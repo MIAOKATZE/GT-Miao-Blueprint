@@ -388,6 +388,7 @@ public final class HologramNativeViewportRegression {
                 check(
                     state.withMetadata(new NBTTagCompound()).nativeViewport == state.nativeViewport,
                     "metadata keeps native owner");
+                HologramCompactViewportRegression.assertNativeGeometry(state);
                 check(!doc.dirty(), "existing open is clean");
                 var ui = new HologramUiModules(null);
                 ui.session.initializeIsolated(state, (op, req) -> {
@@ -1244,6 +1245,7 @@ public final class HologramNativeViewportRegression {
             var draft = doc.nativeDraft();
             var idx = new HologramNativeViewport.Index(draft.space(), () -> true);
             var state = HologramLocalBlueprintWorkspace.nativeView(doc.nativeEditorMetadata(), draft, idx, null);
+            HologramCompactViewportRegression.assertNativeGeometry(state);
             long ready = System.nanoTime();
             var review = new HologramLocalMaterialReview(state, new NBTTagCompound());
             long read = System.nanoTime();

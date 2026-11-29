@@ -75,6 +75,7 @@ public final class HologramSnapshotCodecRegression {
             malformedUtf();
             badFragment();
             palette();
+            compact();
         } catch (IOException e) {
             throw new AssertionError(e);
         }
@@ -124,7 +125,7 @@ public final class HologramSnapshotCodecRegression {
         for (int length = 0; length < 8; length++)
             rejects(Arrays.copyOf(packed, length), "truncated packed header cannot enter legacy parsing");
         byte[] future = packed.clone();
-        future[7] = 2;
+        future[7] = 3;
         rejects(future, "unknown palette wire version is rejected");
         NBTTagCompound bad = (NBTTagCompound) decoded.copy();
         bad.getTagList("cells", 10)
@@ -173,6 +174,20 @@ public final class HologramSnapshotCodecRegression {
             !HologramSnapshotPalette.isPacked((NBTTagCompound) roundtrip.copy()),
             "legacy copy also retains ordinary format identity");
         collision = (NBTTagCompound) source.copy();
+        collision.setIntArray(HologramSnapshotPalette.POSITIONS_KEY, new int[] { 7, 8, 9 });
+        roundtrip = HologramSnapshotCodec.decode(HologramSnapshotCodec.compressPacked(collision));
+        SimpleAssert.that(
+            !HologramSnapshotPalette.isPacked(roundtrip),
+            "ordinary legacy extensions with new v2 array names never silently upgrade");
+        SimpleAssert.eq(collision, roundtrip, "new reserved array spelling preserves ordinary legacy field content");
+        NBTTagCompound v1Extension = (NBTTagCompound) decoded.copy();
+        v1Extension.setIntArray(HologramSnapshotPalette.POSITIONS_KEY, new int[] { 7, 8, 9 });
+        roundtrip = HologramSnapshotCodec.decode(HologramSnapshotCodec.compressPacked(v1Extension));
+        SimpleAssert.eq(
+            collision,
+            expand(roundtrip),
+            "historical packed v1 root extensions retain their meaning when names later become v2 fields");
+        collision = (NBTTagCompound) source.copy();
         collision.getTagList("cells", 10)
             .getCompoundTagAt(0)
             .setString(HologramSnapshotPalette.REFERENCE_KEY, "extension");
@@ -186,6 +201,158 @@ public final class HologramSnapshotCodecRegression {
             cancelled = true;
         }
         SimpleAssert.that(cancelled, "dictionary construction cooperates with worker cancellation");
+    }
+
+    private static void compact() throws IOException {
+        NBTTagCompound metadata = new NBTTagCompound();
+        metadata.setInteger("x", -120);
+        metadata.setInteger("y", 64);
+        metadata.setInteger("z", 510);
+        metadata.setString("future", "preserved");
+        HologramSnapshotPalette.CompactBuilder builder = new HologramSnapshotPalette.CompactBuilder(metadata, 4);
+        NBTTagCompound solid = new NBTTagCompound();
+        solid.setString("wantId", "minecraft:stone");
+        NBTTagCompound stack = new NBTTagCompound();
+        stack.setByte("Count", (byte) 3);
+        stack.setShort("Damage", (short) 7);
+        NBTTagCompound custom = new NBTTagCompound();
+        custom.setString("nested", "exact material NBT");
+        stack.setTag("tag", custom);
+        solid.setTag("targetStack", stack);
+        NBTTagCompound display = new NBTTagCompound();
+        display.setInteger("texturePage", 2);
+        display.setInteger("textureIndex", 17);
+        display.setInteger("color", 0x1287ab);
+        solid.setTag("targetDisplay", display);
+        solid.setInteger("targetFacing", 5);
+        int stone = builder.addDescriptor(solid);
+        NBTTagCompound air = new NBTTagCompound();
+        air.setString("wantId", "minecraft:air");
+        air.setBoolean("nativeRequiredAir", true);
+        int requiredAir = builder.addDescriptor(air);
+        builder.add(-7, 2, 4, stone);
+        builder.add(5, -3, -9, stone);
+        builder.add(0, 0, 0, requiredAir);
+        NBTTagCompound root = builder.finish();
+        SimpleAssert.that(!root.hasKey("cells"), "v2 producer never creates per-cell compounds");
+        byte[] bytes = HologramSnapshotCodec.compressPacked(root);
+        SimpleAssert.eq(2, (int) bytes[7], "direct compact wire explicitly writes v2");
+        NBTTagCompound decoded = HologramSnapshotCodec.decode(bytes);
+        SimpleAssert.that(HologramSnapshotPalette.isCompact(decoded), "v2 has validated runtime provenance");
+        var source = HologramSnapshotPalette.compactSource(decoded);
+        SimpleAssert.eq(3, source.size(), "trimmed primitive arrays preserve all cells");
+        SimpleAssert.eq(2, source.descriptorCount(), "repeated coordinates share exact frozen descriptors");
+        SimpleAssert.eq(-127, source.x(0), "negative local x adds to frozen anchor");
+        SimpleAssert.eq(61, source.y(1), "negative local y adds to frozen anchor");
+        SimpleAssert.eq(501, source.z(1), "negative local z adds to frozen anchor");
+        SimpleAssert.eq(solid, source.descriptor(0), "complete stack/display descriptors survive exact roundtrip");
+        SimpleAssert
+            .that(source.descriptor(0) == source.descriptor(1), "shared dictionary remains shared after decode");
+        SimpleAssert.that(
+            source.row(2)
+                .getBoolean("nativeRequiredAir"),
+            "required air owns its coordinate");
+        NBTTagCompound row = source.row(0);
+        row.getCompoundTag("targetStack")
+            .getCompoundTag("tag")
+            .setString("nested", "edited");
+        SimpleAssert.eq(solid, source.descriptor(0), "lazy editing row owns its nested NBT");
+
+        NBTTagCompound expanded = expandCompact(decoded);
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        CompressedStreamTools.write(expanded, new DataOutputStream(raw));
+        TrackingSize tracker = new TrackingSize();
+        CompressedStreamTools.func_152457_a(HologramSnapshotCodec.compress(expanded), tracker);
+        SimpleAssert.eq(
+            expanded,
+            expandCompact(HologramSnapshotCodec.decode(bytes, raw.size(), tracker.bytes)),
+            "v2 exact logical byte and allocation budget matches six-coordinate legacy rows");
+        rejects(bytes, raw.size() - 1, tracker.bytes, "v2 logical expansion raw budget is enforced");
+        rejects(bytes, raw.size(), tracker.bytes - 1, "v2 logical expansion tracker budget is enforced");
+        NBTTagCompound bad = (NBTTagCompound) decoded.copy();
+        bad.setIntArray(HologramSnapshotPalette.POSITIONS_KEY, new int[] { 0, 0 });
+        rejects(uncheckedPacked(bad), "v2 position array lengths cannot truncate cells");
+        bad = (NBTTagCompound) decoded.copy();
+        bad.getIntArray(HologramSnapshotPalette.REFERENCES_KEY)[0] = -1;
+        rejects(uncheckedPacked(bad), "v2 negative descriptor reference is rejected");
+        bad = (NBTTagCompound) decoded.copy();
+        bad.getIntArray(HologramSnapshotPalette.REFERENCES_KEY)[0] = 2;
+        rejects(uncheckedPacked(bad), "v2 out-of-range descriptor reference is rejected");
+        bad = (NBTTagCompound) decoded.copy();
+        bad.setLong(HologramSnapshotPalette.REFERENCES_KEY, 0);
+        rejects(uncheckedPacked(bad), "v2 descriptor array type cannot coerce");
+        bad = (NBTTagCompound) decoded.copy();
+        bad.setInteger("x", Integer.MAX_VALUE);
+        rejects(uncheckedPacked(bad), "v2 absolute coordinate overflow is rejected");
+        bad = (NBTTagCompound) decoded.copy();
+        bad.getTagList(HologramSnapshotPalette.PALETTE_KEY, 10)
+            .getCompoundTagAt(0)
+            .setInteger("dx", 0);
+        rejects(uncheckedPacked(bad), "v2 descriptor cannot override primitive coordinates");
+        byte[] mismatch = bytes.clone();
+        mismatch[7] = 1;
+        rejects(mismatch, "v1 header cannot disguise a v2 envelope");
+
+        builder = new HologramSnapshotPalette.CompactBuilder(metadata, 65_537);
+        for (int i = 0; i < 65_537; i++) {
+            NBTTagCompound unique = new NBTTagCompound();
+            unique.setInteger("unique", i);
+            builder.add(i, 0, 0, builder.addDescriptor(unique));
+        }
+        decoded = HologramSnapshotCodec.decode(HologramSnapshotCodec.compressPacked(builder.finish()));
+        SimpleAssert.eq(
+            65_537,
+            HologramSnapshotPalette.compactSource(decoded)
+                .descriptorCount(),
+            "v2 preserves legal high-uniqueness models beyond the v1 65536 optimization cap");
+        builder = new HologramSnapshotPalette.CompactBuilder(metadata, 2);
+        for (int i = 0; i < 2; i++) {
+            NBTTagCompound large = new NBTTagCompound();
+            large.setInteger("unique", i);
+            large.setByteArray("completeNbt", new byte[9 * 1024 * 1024]);
+            builder.add(i, 0, 0, builder.addDescriptor(large));
+        }
+        decoded = HologramSnapshotCodec.decode(HologramSnapshotCodec.compressPacked(builder.finish()));
+        SimpleAssert.eq(
+            9 * 1024 * 1024,
+            HologramSnapshotPalette.compactSource(decoded)
+                .descriptor(1)
+                .getByteArray("completeNbt").length,
+            "v2 dictionary may exceed the v1 16 MiB optimization cap within original logical byte limits");
+        boolean cancelled = false;
+        try {
+            HologramSnapshotCodec.compress(root, () -> false, written -> {}, true);
+        } catch (java.io.InterruptedIOException expected) {
+            cancelled = true;
+        }
+        SimpleAssert.that(cancelled, "direct compact validation cooperates with encoder cancellation");
+    }
+
+    private static byte[] uncheckedPacked(NBTTagCompound root) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream header = new DataOutputStream(bytes);
+        header.writeInt(0x47545350);
+        header.writeInt(root.getInteger(HologramSnapshotPalette.VERSION_KEY));
+        try (DataOutputStream payload = new DataOutputStream(new GZIPOutputStream(bytes))) {
+            CompressedStreamTools.write(root, payload);
+        }
+        return bytes.toByteArray();
+    }
+
+    private static NBTTagCompound expandCompact(NBTTagCompound root) {
+        NBTTagCompound result = new NBTTagCompound();
+        for (Object name : root.func_150296_c()) {
+            String key = (String) name;
+            if (!HologramSnapshotPalette.metadataKey(key)) result.setTag(
+                key,
+                root.getTag(key)
+                    .copy());
+        }
+        NBTTagList rows = new NBTTagList();
+        var source = HologramSnapshotPalette.compactSource(root);
+        for (int i = 0; i < source.size(); i++) rows.appendTag(source.row(i));
+        result.setTag("cells", rows);
+        return result;
     }
 
     static NBTTagCompound paletteFixture() {
@@ -223,7 +390,7 @@ public final class HologramSnapshotCodecRegression {
         NBTTagCompound expanded = new NBTTagCompound();
         for (Object name : root.func_150296_c()) {
             String key = (String) name;
-            if (!HologramSnapshotPalette.metadataKey(key) && !"cells".equals(key)) expanded.setTag(
+            if (!HologramSnapshotPalette.metadataKey(root, key) && !"cells".equals(key)) expanded.setTag(
                 key,
                 root.getTag(key)
                     .copy());

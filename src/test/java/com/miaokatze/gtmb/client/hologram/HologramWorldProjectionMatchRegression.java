@@ -3,12 +3,10 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -64,6 +62,7 @@ public final class HologramWorldProjectionMatchRegression {
             movingPose(world);
             gtIdentity(world, unsafe);
             nativePayload(world);
+            unresolvedIsNotFailure(world);
         } finally {
             MiaoVisonLiteRenderer.releaseWorld();
             singleton.set(null, previous);
@@ -73,71 +72,63 @@ public final class HologramWorldProjectionMatchRegression {
     private static void ordinaryEvents(FixtureWorld world) throws Exception {
         HologramState state = state(false, 15, 16, 64);
         install(state, new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]));
-        Object first = group(15, 64, 0), adjacent = group(16, 64, 0), far = group(64, 64, 0);
-        check(ghosts().size() == 3, "unbuilt ordinary cells remain visible");
-        field(first.getClass(), "built").setInt(first, 7);
-        field(adjacent.getClass(), "built").setInt(adjacent, 8);
-        field(far.getClass(), "built").setInt(far, 9);
+        var mesh = helper();
+        check(visible(state, 0) && visible(state, 1) && visible(state, 2), "unbuilt cells remain visible");
+        long queries = mesh.matchQueries();
         int reads = world.reads;
-        HologramClient.nativeTileChanged((net.minecraft.world.World) null, 15, 64, 0);
+        mesh.prepare(state, world, Integer.MAX_VALUE, mesh.transform());
         check(
-            ((Set<?>) field(first.getClass(), "dirtyMatches").get(first)).isEmpty(),
-            "a tile packet without the active world cannot dirty its projection");
+            world.reads == reads && mesh.matchQueries() == queries && mesh.compilations() == 0,
+            "unchanged preparation performs no idle world query or compilation");
+        HologramClient.nativeTileChanged((net.minecraft.world.World) null, 15, 64, 0);
+        check(mesh.pendingSections() == 0, "a packet without the active world cannot dirty projection");
         world.put(15, 64, 0, Blocks.stone, 0);
         HologramClient.nativeTileChanged(world, 15, 64, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
-        check(world.reads == reads, "events only enqueue changes");
+        int dirty = mesh.pendingSections();
+        check(world.reads == reads && mesh.matchQueries() == queries, "events queue changes without world scans");
         check(
-            field(first.getClass(), "built").getInt(first) == 0
-                && field(adjacent.getClass(), "built").getInt(adjacent) == 0
-                && field(far.getClass(), "built").getInt(far) == 9,
-            "only changed region and shared boundary retire batches");
+            mesh.sectionDirty(new HologramRegionCache.Key(0, 4, 0))
+                && mesh.sectionDirty(new HologramRegionCache.Key(1, 4, 0))
+                && !mesh.sectionDirty(new HologramRegionCache.Key(4, 4, 0)),
+            "only changed section and occupied boundary neighbor become dirty");
+        MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
+        check(mesh.pendingSections() == dirty, "duplicate native events merge into the same dirty work");
         check(
-            ((Set<?>) field(first.getClass(), "dirtyMatches").get(first)).size() == 1,
-            "duplicate block events merge");
-        ready(state, first);
-        check(
-            ghosts().size() == 2 && MiaoVisonLiteRenderer.lastWorldMatched == 1,
-            "external placement hides exactly its matching ghost");
-        check(world.reads == reads + 1, "one changed coordinate is reread; neighboring geometry stays cached");
+            !visible(state, 0) && visible(state, 1) && visible(state, 2),
+            "external placement hides exactly its matching target");
         world.put(15, 64, 0, Blocks.air, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
-        ready(state, first);
-        check(
-            ghosts().size() == 3 && MiaoVisonLiteRenderer.lastWorldMatched == 0,
-            "external removal restores the ghost despite the old snapshot status");
+        check(visible(state, 0), "external removal restores target despite stale satisfied snapshot status");
         world.put(15, 64, 0, Blocks.dirt, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
-        ready(state, first);
-        check(ghosts().size() == 3, "a wrong replacement stays visible");
-        OutlineTessellator outlines = new OutlineTessellator();
+        check(visible(state, 0), "a wrong replacement remains visible");
+        var problems = (Map<?, ?>) field(HologramWorldMesh.class, "problems").get(mesh);
         check(
-            MiaoVisonLiteRenderer.emitWorldProblemOutline(outlines, state, state.cells.get(0), false) == 24
-                && outlines.vertices == 24,
-            "a new wrong replacement submits actual world edges despite stale satisfied status");
+            problems.containsKey(new HologramRegionCache.Key(0, 4, 0)),
+            "native include records a real conflict for the world overlay");
+        world.put(15, 64, 0, Blocks.air, 0);
+        check(
+            visible(state, 0) && mesh.problemCells() == 0,
+            "external conflict removal clears its stale semantic outline");
         world.put(15, 64, 0, Blocks.stone, 0);
         MiaoVisonLiteRenderer.worldChunkChanged(0, 0, 1 << 4);
-        MiaoVisonLiteRenderer.worldChunkChanged(0, 0, 1 << 4);
         check(
-            field(first.getClass(), "allMatchesDirty").getBoolean(first),
-            "received section merges its matching work");
-        check(!field(far.getClass(), "allMatchesDirty").getBoolean(far), "unrelated chunk remains untouched");
-        ready(state, first);
-        check(ghosts().size() == 2, "S21/S26 section data updates the same world mask without a screen");
+            mesh.sectionDirty(new HologramRegionCache.Key(0, 4, 0))
+                && !mesh.sectionDirty(new HologramRegionCache.Key(4, 4, 0)),
+            "S21/S26 data queues relevant sections without touching distant targets");
+        check(!visible(state, 0), "received section data uses the same exact world matching gate");
         world.unloaded = true;
         MiaoVisonLiteRenderer.worldChunkChanged(0, 0, 0xffff);
-        ready(state, first);
-        check(ghosts().size() == 3, "chunk unload stops claiming the target is matched");
+        check(visible(state, 0), "unloaded chunk cannot prove target match");
         world.unloaded = false;
         check(
-            field(MiaoVisonLiteRenderer.class, "worldState").get(null) == state
-                && field(MiaoVisonLiteRenderer.class, "worldIndex").getInt(null) == state.cells.size()
-                && groups().size() == 3,
-            "events preserve the snapshot, full target index and unaffected groups");
+            state.cells.size() == 3 && state.regions.at(64, 64, 0) != null,
+            "world changes retain complete immutable UI/picking source");
         MiaoVisonLiteRenderer.releaseWorld();
         MiaoVisonLiteRenderer.worldChunkChanged(0, 0, 0xffff);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
-        check(groups().isEmpty(), "world teardown drops pending changes");
+        check(mesh.pendingSections() == 0 && mesh.descriptorTargets() == 0, "world teardown drops all owned work");
         world.blocks.clear();
     }
 
@@ -152,59 +143,42 @@ public final class HologramWorldProjectionMatchRegression {
             "translated/rotated authored pivot is reversible");
         world.put(15, 64, 0, Blocks.stone, 0);
         install(state, transform);
-        check(ghosts().size() == 1, "a source-position match never hides a moved virtual target");
+        check(visible(state, 0), "source-position match cannot hide a moved target");
         world.put(at[0], at[1], at[2], Blocks.stone, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(at[0], at[1], at[2]);
-        ready(state, group(15, 64, 0));
-        check(ghosts().isEmpty(), "world events use the final rotated destination");
+        check(!visible(state, 0), "matching uses final rotated destination");
         var next = new MiaoVisonLiteRenderer.WorldTransform(101, 70, -30, pose, new int[] { 2, 64, -1 });
-        method("updateWorldTransform", MiaoVisonLiteRenderer.WorldTransform.class).invoke(null, next);
-        ready(state, group(15, 64, 0));
-        check(ghosts().size() == 1, "moving the anchor invalidates old matching evidence");
+        helper().prepare(state, world, Integer.MAX_VALUE, next);
+        check(visible(state, 0), "moving anchor invalidates former matching identity");
         check(
             state.cells.size() == 1 && state.regions.at(15, 64, 0) != null,
-            "world masking retains the full UI preview and picking index");
+            "world masking leaves full UI/picking index intact");
         world.blocks.clear();
     }
 
     private static void duplicateEvents(FixtureWorld world) throws Exception {
         HologramState original = state(false, 15, 15);
         NBTTagCompound source = (NBTTagCompound) original.data.copy();
-        NBTTagList rows = new NBTTagList();
+        var rows = new NBTTagList();
         rows.appendTag(
             original.cells.get(0)
                 .tag());
-        NBTTagCompound second = original.cells.get(1)
+        var second = original.cells.get(1)
             .tag();
         second.setString("wantId", "minecraft:glass");
         rows.appendTag(second);
         source.setTag("cells", rows);
         HologramState state = new HologramState(source);
         install(state, new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]));
-        Object region = group(15, 64, 0);
-        Set<?> occluders = (Set<?>) field(MiaoVisonLiteRenderer.class, "worldOccluders").get(null);
-        check(
-            ghosts().size() == 1 && occluders.size() == 1,
-            "duplicate stone/glass rows share one ghost coordinate and retain the opaque stone contribution");
+        check(visible(state, 0) && visible(state, 1), "overlapping targets preserve independent ordinal identity");
         world.put(15, 64, 0, Blocks.stone, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
         check(
-            ((Set<?>) field(region.getClass(), "dirtyMatches").get(region)).size() == 2,
-            "a native event invalidates every row at the changed coordinate");
-        ready(state, region);
-        check(
-            ghosts().size() == 1 && occluders.isEmpty() && MiaoVisonLiteRenderer.lastWorldMatched == 1,
-            "matching stone withdraws only its opaque contribution while unmatched glass remains");
-        check(
-            !(Boolean) method("worldGhostCell", HologramState.Cell.class).invoke(null, state.cells.get(0))
-                && (Boolean) method("worldGhostCell", HologramState.Cell.class).invoke(null, state.cells.get(1)),
-            "the real geometry gate draws only the unmatched row of a shared coordinate");
+            !visible(state, 0) && visible(state, 1) && helper().matchedCells() == 1,
+            "matching stone hides only its own row while overlapping unmatched glass remains");
         world.put(15, 64, 0, Blocks.air, 0);
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
-        ready(state, region);
-        check(
-            ghosts().size() == 1 && occluders.size() == 1 && MiaoVisonLiteRenderer.lastWorldMatched == 0,
-            "removal restores both row contributions without duplicating their coordinate");
+        check(visible(state, 0) && visible(state, 1), "removal restores both target rows");
         world.blocks.clear();
     }
 
@@ -238,7 +212,9 @@ public final class HologramWorldProjectionMatchRegression {
         cell.display(false)
             .setTag("nativeTile", payload);
         install(model, new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]));
-        check(ghosts().isEmpty(), "the real renderer mask hides an existing GT model despite server-only business NBT");
+        check(
+            !visible(model, 0),
+            "the real native mesh filter hides existing GT model despite server-only business NBT");
         MiaoVisonLiteRenderer.releaseWorld();
         NBTTagCompound visual = new NBTTagCompound();
         visual.setInteger("color", 4);
@@ -304,6 +280,28 @@ public final class HologramWorldProjectionMatchRegression {
         }
     }
 
+    private static void unresolvedIsNotFailure(FixtureWorld world) throws Exception {
+        for (String status : new String[] { "unknown", "unsupported" }) {
+            var data = state(false, 31).fullData();
+            data.getTagList("cells", 10)
+                .getCompoundTagAt(0)
+                .setString("status", status);
+            var source = new HologramState(data);
+            world.blocks.clear();
+            install(source, new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]));
+            check(
+                visible(source, 0) && helper().problemCells() == 0,
+                "unresolved native target is not a proven model/world failure: " + status);
+            world.put(31, 64, 0, Blocks.dirt, 0);
+            check(
+                visible(source, 0) && helper().problemCells() == 1,
+                "actual occupied conflict retains its semantic problem independently of readiness");
+            world.put(31, 64, 0, Blocks.air, 0);
+            check(visible(source, 0) && helper().problemCells() == 0, "cleared live conflict removes its old outline");
+        }
+        world.blocks.clear();
+    }
+
     private static HologramState state(boolean virtual, int... xs) {
         NBTTagCompound source = new NBTTagCompound();
         source.setString("session", "projection-match-fixture");
@@ -324,47 +322,22 @@ public final class HologramWorldProjectionMatchRegression {
 
     private static void install(HologramState state, MiaoVisonLiteRenderer.WorldTransform transform) throws Exception {
         MiaoVisonLiteRenderer.releaseWorld();
-        field(MiaoVisonLiteRenderer.class, "worldState").set(null, state);
-        field(MiaoVisonLiteRenderer.class, "worldTransform").set(null, transform);
-        method("indexWorld", HologramState.class, long.class).invoke(null, state, Long.MAX_VALUE);
+        helper().prepare(state, Minecraft.getMinecraft().theWorld, Integer.MAX_VALUE, transform);
     }
 
-    private static void ready(HologramState state, Object group) throws Exception {
-        check(
-            (Boolean) method("readyForWorldGeometry", HologramState.class, group.getClass(), long.class)
-                .invoke(null, state, group, Long.MAX_VALUE),
-            "changed-mask refresh finishes");
+    private static HologramWorldMesh helper() throws Exception {
+        return (HologramWorldMesh) field(MiaoVisonLiteRenderer.class, "nativeWorldMesh").get(null);
     }
 
-    private static Map<?, ?> groups() throws Exception {
-        return (Map<?, ?>) field(MiaoVisonLiteRenderer.class, "worldGroups").get(null);
-    }
-
-    private static Set<?> ghosts() throws Exception {
-        return (Set<?>) field(MiaoVisonLiteRenderer.class, "worldGhosts").get(null);
-    }
-
-    private static Object group(int x, int y, int z) throws Exception {
-        for (Object group : groups().values()) {
-            List<?> cells = (List<?>) field(group.getClass(), "cells").get(group);
-            if (!cells.isEmpty()) {
-                HologramState.Cell cell = (HologramState.Cell) cells.get(0);
-                if (cell.x >> 4 == x >> 4 && cell.y >> 4 == y >> 4 && cell.z >> 4 == z >> 4) return group;
-            }
-        }
-        throw new AssertionError("missing world region");
+    private static boolean visible(HologramState state, int index) throws Exception {
+        var cell = state.cells.get(index);
+        return helper().include(index, cell.x, cell.y, cell.z, cell);
     }
 
     private static Field field(Class<?> owner, String name) throws Exception {
         Field field = owner.getDeclaredField(name);
         field.setAccessible(true);
         return field;
-    }
-
-    private static Method method(String name, Class<?>... parameters) throws Exception {
-        Method method = MiaoVisonLiteRenderer.class.getDeclaredMethod(name, parameters);
-        method.setAccessible(true);
-        return method;
     }
 
     private static void check(boolean value, String message) {

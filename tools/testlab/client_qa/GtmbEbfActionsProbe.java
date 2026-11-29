@@ -39,7 +39,8 @@ public final class GtmbEbfActionsProbe {
     }
 
     private GtmbEbfActionsProbe(Object minecraft, String run, Path output) throws Exception {
-        if (!"ebf-actions".equals(System.getProperty("miaotest.host.profile"))
+        String profile = System.getProperty("miaotest.host.profile");
+        if (!("ebf-actions".equals(profile) || "preview-performance".equals(profile))
             || !Boolean.getBoolean("miaotest.host.environment")) throw new IllegalStateException("Exact host profile required");
         mc = minecraft;
         server = call(mc, "getIntegratedServer|func_71401_C");
@@ -53,6 +54,9 @@ public final class GtmbEbfActionsProbe {
         System.setProperty("gtmb.testlab.fourMachineRuntime", "true");
         System.setProperty("gtmb.testlab.fourMachineSlice", "ebf-actions");
         System.setProperty("gtmb.testlab.fourMachinePerformance", "true");
+        // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
+        System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
+        System.setProperty("gtmb.testlab.nativeSectionMesh", Boolean.toString("preview-performance".equals(profile)));
         Class<?> probe = Class.forName("com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe");
         Constructor<?> create = probe.getDeclaredConstructor(Path.class, Path.class, UUID.class, Map.class);
         create.setAccessible(true);
@@ -82,18 +86,31 @@ public final class GtmbEbfActionsProbe {
         if (terminal) return;
         try {
             if (error != null && !errorRecorded) {
-                invoke("fail", error.toString());
-                errorRecorded = true;
-                ending = true;
+                recordFailure(error);
             }
             if (!ending) ending = Boolean.TRUE.equals(invoke("client", mc));
         } catch (Throwable failed) {
-            if (error == null) error = failed;
-            invoke("fail", failed.toString());
-            errorRecorded = true;
-            ending = true;
+            recordFailure(failed);
         }
-        if (ending && Boolean.TRUE.equals(invoke("finish", mc))) terminal = true;
+        if (ending) {
+            try {
+                if (Boolean.TRUE.equals(invoke("finish", mc))) terminal = true;
+            } catch (Throwable failed) {
+                recordFailure(failed);
+                // Keep the owned world alive: the next finish step must settle the attempt and restore its actor.
+            }
+        }
+    }
+
+    private void recordFailure(Throwable failed) {
+        if (error == null) error = failed;
+        ending = true;
+        if (errorRecorded) return;
+        errorRecorded = true;
+        try { invoke("fail", failed.toString()); }
+        catch (Throwable reporting) {
+            if (reporting != error) error.addSuppressed(reporting);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

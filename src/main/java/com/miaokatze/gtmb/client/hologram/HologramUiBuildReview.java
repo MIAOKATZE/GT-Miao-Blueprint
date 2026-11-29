@@ -73,6 +73,8 @@ final class HologramUiBuildReview implements LocalView {
     private HologramMaterialConfirmationDialog materialDialog, localMaterialDialog;
     private String localMaterialNotice = "";
     private HologramLocalMaterialReview localMaterials;
+    private HologramNativeTargetReview preparedNativeReview;
+    private HologramLocalMaterialReview preparedCompactQuote;
     private HologramClientStockNative.DeclarationSite localStockSite;
     private int nativeRecoveryDestination;
     private int localMaterialSelectionVersion;
@@ -83,6 +85,9 @@ final class HologramUiBuildReview implements LocalView {
         HologramState state = ui.session.state();
         if (state.data.getBoolean("localStandardController")) return state.data.getBoolean("nativeTargetReady");
         int job = state.data.getInteger("job");
+        if (state.compactViewport != null) return ui.session.localDocument() && !state.data.getBoolean("targetClosed")
+            && !state.data.getBoolean("localPlanPending")
+            && !HologramBackgroundTasks.busy();
         if (state.nativeViewport != null) return ui.session.localDocument() && state.nativeViewport.currentProviders()
             && !HologramBackgroundTasks.busy();
         // The sealed target supplies whole-structure materials independently from candidate enrichment.
@@ -107,9 +112,15 @@ final class HologramUiBuildReview implements LocalView {
     private boolean openNativeLocalMaterials(boolean construction) {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         HologramState state = ui.session.state();
-        if (state.nativeViewport != null && ui.session.localDocument()) {
+        if ((state.nativeViewport != null || state.compactViewport != null) && ui.session.localDocument()) {
             closeLocalMaterials();
-            localMaterials = new HologramLocalMaterialReview(state, ui.config.configuration(), ui.preview.selection());
+            localMaterials = new HologramLocalMaterialReview(
+                state,
+                ui.config.configuration(),
+                ui.preview.selection(),
+                false,
+                null,
+                preparedCompactQuote);
             localMaterialSelectionVersion = ui.preview.selection()
                 .version();
             return true;
@@ -131,7 +142,8 @@ final class HologramUiBuildReview implements LocalView {
                 state,
                 settings,
                 ui.preview.selection(),
-                sealedWholeTarget);
+                sealedWholeTarget,
+                preparedNativeReview);
             localStockSite = root.stockNativeSite();
             localMaterialNotice = "";
             localMaterialSelectionVersion = ui.preview.selection()
@@ -147,7 +159,8 @@ final class HologramUiBuildReview implements LocalView {
     private boolean localMaterialsCurrent() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         return localMaterials != null && root != null
-            && (ui.session.state().nativeViewport != null ? localMaterialPaneCurrent()
+            && (ui.session.state().nativeViewport != null || ui.session.state().compactViewport != null
+                ? localMaterialPaneCurrent()
                 : root.localMaterialOwnerCurrent(ui))
             && localMaterials.current(ui.session.state(), ui.preview.layer())
             && (ui.session.state().data.getBoolean("localStandardController")
@@ -157,7 +170,14 @@ final class HologramUiBuildReview implements LocalView {
     }
 
     void closeLocalMaterials() {
-        if (localMaterials != null) localMaterials.close();
+        if (localMaterials != null) {
+            preparedCompactQuote = localMaterials.reusableCompact(ui.session.state(), localMaterials.settings())
+                ? localMaterials
+                : null;
+            preparedNativeReview = localMaterials.hatchDelta != null && localMaterials.hatchDelta.ready()
+                && localMaterials.hatchDelta.current(ui.session.state()) ? localMaterials.hatchDelta : null;
+            localMaterials.close();
+        }
         localMaterials = null;
         localStockSite = null;
         localMaterialNotice = "";
@@ -169,8 +189,8 @@ final class HologramUiBuildReview implements LocalView {
         return root != null && root.ui == ui
             && ui.host.minecraft() != null
             && ui.host.minecraft().currentScreen == root
-            && (root.localControllerStandard()
-                || ui.session.localDocument() && ui.session.state().nativeViewport != null);
+            && (root.localControllerStandard() || ui.session.localDocument()
+                && (ui.session.state().nativeViewport != null || ui.session.state().compactViewport != null));
     }
 
     private void retireStaleLocalMaterials() {
@@ -187,6 +207,8 @@ final class HologramUiBuildReview implements LocalView {
             : !blocker.isEmpty() ? blocker + " " + projectorOr("stock.reopen_back_tip", "返回后请重新打开材料窗口。")
                 : projectorOr("stock.scope_changed", "施工范围或计划已变化，返回后请重新打开材料窗口。");
         // Retire the exact asynchronous ticket before dropping the pane's last reference.
+        preparedNativeReview = null;
+        preparedCompactQuote = null;
         localMaterials.close();
         localMaterials = null;
         localStockSite = null;
@@ -258,9 +280,15 @@ final class HologramUiBuildReview implements LocalView {
         if (localMaterials == null)
             return localMaterialNotice.isEmpty() ? projectorOr("stock.reopen", "请重新打开材料页。") : localMaterialNotice;
         if (!localMaterialsCurrent()) return projectorOr("stock.site_changed", "施工范围或现场已变化，请重新打开材料页。");
+        if (!localMaterials.ready()) return localMaterials.status();
+        if (localHatchDelta() && !localMaterials.hatchDelta.removal
+            && localMaterials.hatchDelta.targetDigest()
+                .isEmpty())
+            return projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。");
         NBTTagCompound settings = localMaterials.settings();
         if (!ui.session.nativeConstructionEditable(settings)) return localMaterialEditingReason();
-        if (ui.session.state().nativeViewport != null) {
+        if (ui.session.state().nativeViewport != null
+            || ui.session.localDocument() && ui.session.state().compactViewport != null) {
             // Saved file placement does not carry replacement/demolition authority. Never convert a different
             // requested operation into a build just because the material panel displays a native viewport.
             if (settings.getInteger("mode") != 0 || ui.session.state().data.getInteger("mode") != 0)
@@ -305,7 +333,8 @@ final class HologramUiBuildReview implements LocalView {
 
     @Override
     public String localSubmitLabel() {
-        if (ui.session.state().nativeViewport != null)
+        if (ui.session.state().nativeViewport != null
+            || ui.session.localDocument() && ui.session.state().compactViewport != null)
             return ui.library.savedNativePlacementReady() ? projectorOr("stock.position_build", "定位并施工")
                 : projectorOr("stock.save_first", "请先保存蓝图");
         if (ui.session.state().data.getBoolean("localStandardController"))
@@ -369,8 +398,10 @@ final class HologramUiBuildReview implements LocalView {
     void submitLocalMaterials() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         if (root != null) submitLocalMaterials(
-            settings -> ui.session.state().nativeViewport != null ? ui.library.placeNativeSaved()
-                : root.confirmStockNative(settings, localStockSite));
+            settings -> ui.session.state().nativeViewport != null
+                || ui.session.localDocument() && ui.session.state().compactViewport != null
+                    ? ui.library.placeNativeSaved()
+                    : root.confirmStockNative(settings, localStockSite));
     }
 
     void stockNativeNotice(String message) {
@@ -426,8 +457,11 @@ final class HologramUiBuildReview implements LocalView {
             && unobstructed;
         net.minecraft.entity.player.EntityPlayer player = ui.host.minecraft().thePlayer;
         if (local && player != null) {
-            if (localMaterials != null)
+            if (localMaterials != null) {
                 localMaterials.tick(player.inventory.mainInventory, player.inventory.currentItem);
+                if (localMaterials.ready()) ui.host.parent()
+                    .nativeReviewPrepared(localMaterials.hatchDelta);
+            }
             if (localMaterialDialog == null) localMaterialDialog = new HologramMaterialConfirmationDialog(
                 ui.host.parent()
                     .panel(),
@@ -738,6 +772,8 @@ final class HologramUiBuildReview implements LocalView {
 
     void resetSession(long nonce) {
         closeLocalMaterials();
+        preparedNativeReview = null;
+        preparedCompactQuote = null;
         seenPlacementReviewNonce = nonce;
         seenOperationReviewSequence = -1;
         requestedOperationReviewSequence = -1;
@@ -762,6 +798,8 @@ final class HologramUiBuildReview implements LocalView {
 
     void pauseForImport() {
         closeLocalMaterials();
+        preparedNativeReview = null;
+        preparedCompactQuote = null;
         confirmation = false;
     }
 

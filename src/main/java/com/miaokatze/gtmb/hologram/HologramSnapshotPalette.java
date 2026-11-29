@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,10 +21,13 @@ import net.minecraft.nbt.NBTTagString;
 /** Snapshot-only exact descriptors. References never contain or invoke game objects. */
 public final class HologramSnapshotPalette {
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
+    public static final int LEGACY_VERSION = 1;
     public static final String VERSION_KEY = "snapshotPaletteVersion";
     public static final String PALETTE_KEY = "snapshotPalette";
     public static final String REFERENCE_KEY = "snapshotDescriptor";
+    public static final String POSITIONS_KEY = "snapshotPositions";
+    public static final String REFERENCES_KEY = "snapshotDescriptors";
     private static final int MAX_DESCRIPTORS = 65536;
     private static final long MAX_DESCRIPTOR_BYTES = 16L * 1024 * 1024;
     private static final int RAW_BYTES = 128 * 1024 * 1024;
@@ -37,7 +41,150 @@ public final class HologramSnapshotPalette {
     }
 
     public static boolean metadataKey(String key) {
-        return VERSION_KEY.equals(key) || PALETTE_KEY.equals(key);
+        return VERSION_KEY.equals(key) || PALETTE_KEY.equals(key)
+            || POSITIONS_KEY.equals(key)
+            || REFERENCES_KEY.equals(key);
+    }
+
+    public static boolean metadataKey(NBTTagCompound root, String key) {
+        return VERSION_KEY.equals(key) || PALETTE_KEY.equals(key)
+            || isCompact(root) && (POSITIONS_KEY.equals(key) || REFERENCES_KEY.equals(key));
+    }
+
+    public static boolean isCompact(NBTTagCompound root) {
+        return isPacked(root) && root.getInteger(VERSION_KEY) == VERSION;
+    }
+
+    /** Captures validated arrays once. Descriptors are frozen owner data and must be treated read-only. */
+    public static CompactSource compactSource(NBTTagCompound root) {
+        if (!isCompact(root)) throw new IllegalArgumentException("Expected compact snapshot");
+        return new CompactSource(root);
+    }
+
+    public static int cellCount(NBTTagCompound root) {
+        return isCompact(root) ? root.getIntArray(REFERENCES_KEY).length
+            : root.getTagList("cells", 10)
+                .tagCount();
+    }
+
+    public static final class CompactSource {
+
+        private final int[] positions, references;
+        private final NBTTagList palette;
+        private final int x, y, z;
+
+        private CompactSource(NBTTagCompound root) {
+            positions = root.getIntArray(POSITIONS_KEY);
+            references = root.getIntArray(REFERENCES_KEY);
+            palette = root.getTagList(PALETTE_KEY, 10);
+            x = root.getInteger("x");
+            y = root.getInteger("y");
+            z = root.getInteger("z");
+        }
+
+        public int size() {
+            return references.length;
+        }
+
+        public int descriptorCount() {
+            return palette.tagCount();
+        }
+
+        public int descriptorIndex(int ordinal) {
+            return references[ordinal];
+        }
+
+        public NBTTagCompound descriptorAt(int index) {
+            return palette.getCompoundTagAt(index);
+        }
+
+        public NBTTagCompound descriptor(int ordinal) {
+            return descriptorAt(descriptorIndex(ordinal));
+        }
+
+        public int dx(int ordinal) {
+            return positions[ordinal * 3];
+        }
+
+        public int dy(int ordinal) {
+            return positions[ordinal * 3 + 1];
+        }
+
+        public int dz(int ordinal) {
+            return positions[ordinal * 3 + 2];
+        }
+
+        public int x(int ordinal) {
+            return x + dx(ordinal);
+        }
+
+        public int y(int ordinal) {
+            return y + dy(ordinal);
+        }
+
+        public int z(int ordinal) {
+            return z + dz(ordinal);
+        }
+
+        /** Editing/export alone materializes the rich row; geometry reads the arrays and dictionary directly. */
+        public NBTTagCompound row(int ordinal) {
+            NBTTagCompound row = (NBTTagCompound) descriptor(ordinal).copy();
+            row.setInteger("x", x(ordinal));
+            row.setInteger("y", y(ordinal));
+            row.setInteger("z", z(ordinal));
+            row.setInteger("dx", dx(ordinal));
+            row.setInteger("dy", dy(ordinal));
+            row.setInteger("dz", dz(ordinal));
+            return row;
+        }
+    }
+
+    /** Owner-side primitive accumulation, with no per-cell position compounds. */
+    static final class CompactBuilder {
+
+        private final Packed root = new Packed();
+        private final NBTTagList palette = new NBTTagList();
+        private final int[] positions, references;
+        private int size;
+
+        CompactBuilder(NBTTagCompound metadata, int capacity) {
+            if (!HologramBlueprintLimits.accepts(capacity)) throw new IllegalArgumentException("snapshot cell count");
+            positions = new int[Math.multiplyExact(capacity, 3)];
+            references = new int[capacity];
+            for (Object name : metadata.func_150296_c()) {
+                String key = (String) name;
+                if (metadataKey(key) || "cells".equals(key))
+                    throw new IllegalArgumentException("snapshot compact metadata collision");
+                root.setTag(key, metadata.getTag(key));
+            }
+        }
+
+        int addDescriptor(NBTTagCompound descriptor) {
+            int index = palette.tagCount();
+            palette.appendTag(descriptor);
+            return index;
+        }
+
+        void add(int dx, int dy, int dz, int descriptor) {
+            if (size >= references.length) throw new IllegalStateException("snapshot cell count");
+            positions[size * 3] = dx;
+            positions[size * 3 + 1] = dy;
+            positions[size * 3 + 2] = dz;
+            references[size++] = descriptor;
+        }
+
+        void setReference(int ordinal, int descriptor) {
+            if (ordinal < 0 || ordinal >= size) throw new IndexOutOfBoundsException();
+            references[ordinal] = descriptor;
+        }
+
+        NBTTagCompound finish() {
+            root.setInteger(VERSION_KEY, VERSION);
+            root.setTag(PALETTE_KEY, palette);
+            root.setIntArray(POSITIONS_KEY, size == references.length ? positions : Arrays.copyOf(positions, size * 3));
+            root.setIntArray(REFERENCES_KEY, size == references.length ? references : Arrays.copyOf(references, size));
+            return root;
+        }
     }
 
     public static boolean coordinateKey(String key) {
@@ -62,7 +209,9 @@ public final class HologramSnapshotPalette {
             || "cellDelta".equals(source.getString("snapshotKind"))
             || source.getBoolean("areaSelectionOnly")
             || source.hasKey(VERSION_KEY)
-            || source.hasKey(PALETTE_KEY)) return source;
+            || source.hasKey(PALETTE_KEY)
+            || source.hasKey(POSITIONS_KEY)
+            || source.hasKey(REFERENCES_KEY)) return source;
         NBTTagList rows = source.getTagList("cells", 10);
         if (rows.tagCount() < 2 || rows.tagCount() > HologramBlueprintLimits.MAX_CELLS) return source;
         Packed result = new Packed();
@@ -103,7 +252,7 @@ public final class HologramSnapshotPalette {
             position.setInteger(REFERENCE_KEY, index);
             positions.appendTag(position);
         }
-        result.setInteger(VERSION_KEY, VERSION);
+        result.setInteger(VERSION_KEY, LEGACY_VERSION);
         result.setTag(PALETTE_KEY, palette);
         result.setTag("cells", positions);
         // Unique or tiny rows need not pay an envelope/dictionary overhead.
@@ -125,7 +274,11 @@ public final class HologramSnapshotPalette {
     }
 
     private static void validate(NBTTagCompound root, int rawLimit, long nbtLimit) throws IOException {
-        if (!root.hasKey(VERSION_KEY, 3) || root.getInteger(VERSION_KEY) != VERSION
+        if (root.hasKey(VERSION_KEY, 3) && root.getInteger(VERSION_KEY) == VERSION) {
+            validateCompact(root, rawLimit, nbtLimit, () -> true);
+            return;
+        }
+        if (!root.hasKey(VERSION_KEY, 3) || root.getInteger(VERSION_KEY) != LEGACY_VERSION
             || !compoundList(root, PALETTE_KEY)
             || !compoundList(root, "cells")
             || root.getBoolean("partial")) throw new IOException("snapshot palette envelope");
@@ -146,7 +299,7 @@ public final class HologramSnapshotPalette {
         NBTTagCompound metadata = new NBTTagCompound();
         for (Object name : root.func_150296_c()) {
             String key = (String) name;
-            if (!metadataKey(key) && !"cells".equals(key)) metadata.setTag(key, root.getTag(key));
+            if (!metadataKey(root, key) && !"cells".equals(key)) metadata.setTag(key, root.getTag(key));
         }
         Size logical = baseline(metadata, () -> true);
         for (int i = 0; i < rows.tagCount(); i++) {
@@ -166,6 +319,54 @@ public final class HologramSnapshotPalette {
             logical.add(position);
             logical.bytes--;
             logical.tags--;
+            logical.check(rawLimit, nbtLimit);
+        }
+        logical.check(rawLimit, nbtLimit);
+    }
+
+    static void validateCompact(NBTTagCompound root, int rawLimit, long nbtLimit, BooleanSupplier current)
+        throws IOException {
+        if (!compoundList(root, PALETTE_KEY) || !root.hasKey(POSITIONS_KEY, 11)
+            || !root.hasKey(REFERENCES_KEY, 11)
+            || root.hasKey("cells")
+            || root.getBoolean("partial")) throw new IOException("snapshot compact envelope");
+        for (String axis : new String[] { "x", "y", "z" })
+            if (!root.hasKey(axis, 3)) throw new IOException("snapshot compact anchor type");
+        CompactSource source = new CompactSource(root);
+        if (!HologramBlueprintLimits.accepts(source.size()) || source.positions.length != 3L * source.size()
+            || source.descriptorCount() > source.size()) throw new IOException("snapshot compact count budget");
+        List<Size> sizes = new ArrayList<>();
+        long dictionaryBytes = 0;
+        for (int i = 0; i < source.descriptorCount(); i++) {
+            checkpoint(current);
+            NBTTagCompound descriptor = source.descriptorAt(i);
+            for (Object name : descriptor.func_150296_c())
+                if (coordinateKey((String) name) || REFERENCE_KEY.equals(name))
+                    throw new IOException("snapshot compact descriptor field");
+            Size size = measure(descriptor, 2, current);
+            dictionaryBytes += size.bytes;
+            if (dictionaryBytes > rawLimit) throw new IOException("snapshot compact dictionary budget");
+            sizes.add(size);
+        }
+        NBTTagCompound metadata = new NBTTagCompound();
+        for (Object name : root.func_150296_c()) {
+            String key = (String) name;
+            if (!metadataKey(key)) metadata.setTag(key, root.getTag(key));
+        }
+        Size logical = baseline(metadata, current);
+        for (int i = 0; i < source.size(); i++) {
+            checkpoint(current);
+            int reference = source.descriptorIndex(i);
+            if (reference < 0 || reference >= sizes.size()) throw new IOException("snapshot compact reference range");
+            for (int axis = 0; axis < 3; axis++) {
+                long absolute = (long) (axis == 0 ? source.x : axis == 1 ? source.y : source.z)
+                    + source.positions[i * 3 + axis];
+                if (absolute < Integer.MIN_VALUE || absolute > Integer.MAX_VALUE)
+                    throw new IOException("snapshot compact coordinate range");
+            }
+            logical.add(sizes.get(reference));
+            logical.bytes += 51; // Six named INT fields: x/y/z (8 bytes), dx/dy/dz (9 bytes).
+            logical.tags += 6;
             logical.check(rawLimit, nbtLimit);
         }
         logical.check(rawLimit, nbtLimit);

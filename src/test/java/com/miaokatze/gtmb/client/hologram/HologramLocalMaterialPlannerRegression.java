@@ -22,49 +22,57 @@ public final class HologramLocalMaterialPlannerRegression {
 
     public static void run() {
         capturedNativeMaterials();
+        privateCompactPricing();
         HologramState repeated = state(123_369, 0);
         NBTTagCompound config = configuration();
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(repeated, config);
         ItemStack[] stock = { new ItemStack(Blocks.stone, 3), new ItemStack(Blocks.stone, 7) };
-        review.tick(stock, 0);
+        SimpleAssert.that(!review.ready(), "opening a whole native review performs no synchronous target scan");
+        review.advance(Long.MAX_VALUE, 1);
+        SimpleAssert.that(!review.ready(), "a one-cell budget cannot claim a complete material quote");
+        reviews(review, stock, 0, 64);
         SimpleAssert.that(
             review.ready() && review.visible()
                 .getTagList("rows", 10)
                 .tagCount() == 1,
-            "the complete published native target opens one grouped material row without a queued scan");
+            "bounded explicit review produces one exact grouped material row");
         HologramSelection selected = new HologramSelection();
         selected.bindMaterials(repeated);
         selected.click(1, false);
         selected.click(2, true);
-        var selectedFacts = selected.materialResult(repeated);
-        java.util.List<HologramState.Cell> unreadable = new java.util.AbstractList<>() {
-
-            @Override
-            public HologramState.Cell get(int ignored) {
-                throw new AssertionError("material open read geometry");
-            }
-
-            @Override
-            public int size() {
-                throw new AssertionError("material open read geometry size");
-            }
-        };
         SimpleAssert.that(
-            repeated.localMaterialIndex.select(unreadable, 2, 0, 1, new int[] { 1, 2 }, selectedFacts) == selectedFacts
-                && selectedFacts.targets() == 2,
-            "explicit selection review consumes totals computed during selection mutation, never geometry");
+            selected.materialResult(repeated) == null && repeated.localMaterialIndex == null,
+            "coordinate selection does not reintroduce eager whole-target material pricing");
+        var blueprintFlags = new NBTTagCompound();
+        blueprintFlags.setBoolean("localStandardController", false);
+        HologramState blueprint = repeated.withMetadata(blueprintFlags);
+        var selectedConfig = configuration();
+        selectedConfig.setInteger("scope", 2);
+        selectedConfig.setIntArray("selectedIndices", new int[] { 1, 2 });
+        var selectedQuote = new HologramLocalMaterialReview(blueprint, selectedConfig, selected);
+        SimpleAssert.that(!selectedQuote.ready(), "compact selection quote starts without synchronous pricing");
+        reviews(selectedQuote, stock, 0, 20);
+        SimpleAssert.eq(
+            "2",
+            HologramMaterialReview.amount(
+                selectedQuote.visible()
+                    .getTagList("rows", 10)
+                    .getCompoundTagAt(0),
+                "required"),
+            "explicit selected compact quote includes exactly its frozen ordinals");
         selected.click(1, true);
-        SimpleAssert.eq(
-            1,
-            selected.materialResult(repeated)
-                .targets(),
-            "deselection removes exactly its prior contribution");
+        SimpleAssert.that(selected.contains(2) && !selected.contains(1), "deselection retires only its coordinate");
         selected.clear();
+        SimpleAssert.eq(0, selected.size(), "clearing selection changes no frozen quote or whole target");
         SimpleAssert.eq(
-            0,
-            selected.materialResult(repeated)
-                .targets(),
-            "clearing selection retires all selected costs");
+            "2",
+            HologramMaterialReview.amount(
+                selectedQuote.visible()
+                    .getTagList("rows", 10)
+                    .getCompoundTagAt(0),
+                "required"),
+            "later visual selection cannot silently shrink the open frozen quote");
+        selectedQuote.close();
         reviews(review, stock, 0, 20);
         NBTTagCompound row = review.visible()
             .getTagList("rows", 10)
@@ -120,6 +128,7 @@ public final class HologramLocalMaterialPlannerRegression {
     private static void capturedNativeMaterials() {
         HologramState geometry = state(6, 2, true);
         HologramLocalMaterialReview captured = new HologramLocalMaterialReview(geometry, configuration(), null, true);
+        captured.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         captured.tick(new ItemStack[] { new ItemStack(Blocks.chest, 40), new ItemStack(Blocks.chest, 2) }, 0);
         NBTTagList rows = captured.visible()
             .getTagList("rows", 10);
@@ -190,10 +199,98 @@ public final class HologramLocalMaterialPlannerRegression {
             "a recapture shell cannot serve the old geometry's list");
     }
 
+    private static void privateCompactPricing() {
+        try {
+            var tile = new NBTTagCompound();
+            tile.setString("id", "Chest");
+            var inventory = new NBTTagList();
+            var stored = new ItemStack(Blocks.dirt, 3).writeToNBT(new NBTTagCompound());
+            stored.setByte("Slot", (byte) 0);
+            inventory.appendTag(stored);
+            tile.setTag("Items", inventory);
+            var cell = new com.google.gson.JsonObject();
+            cell.addProperty("x", 0);
+            cell.addProperty("y", 0);
+            cell.addProperty("z", 0);
+            cell.addProperty("block", "minecraft:chest");
+            cell.addProperty("item", "minecraft:chest");
+            cell.addProperty("count", 1);
+            var encode = com.miaokatze.gtmb.hologram.HologramBlueprintNbt.class
+                .getDeclaredMethod("encodeCanonical", NBTTagCompound.class);
+            encode.setAccessible(true);
+            cell.addProperty("tileNbt", (String) encode.invoke(null, tile));
+            var cells = new com.google.gson.JsonArray();
+            cells.add(cell);
+            var blueprint = new com.google.gson.JsonObject();
+            blueprint.addProperty("schema", 2);
+            blueprint.add("cells", cells);
+            var json = new com.google.gson.JsonObject();
+            json.addProperty("schema", 2);
+            json.add("blueprint", blueprint);
+            byte[] packed = com.miaokatze.gtmb.hologram.HologramBlueprintCompactCodec.recompress(
+                json.toString()
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                com.miaokatze.gtmb.hologram.HologramBlueprintArtifact.MAX_JSON_BYTES);
+            var editor = com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument
+                .openForEditor(packed, "", () -> true)
+                .editor();
+            var preparation = new HologramState.Preparation(
+                editor.metadata(),
+                true,
+                new HologramBlueprintPreview.CompactCells(editor));
+            while (!preparation.step(2, Long.MAX_VALUE)) {}
+            var source = preparation.result();
+            SimpleAssert.that(source.localMaterialIndex == null, "private compact source has no eager pricing index");
+            var quote = new HologramLocalMaterialReview(source, configuration());
+            SimpleAssert.that(!quote.ready(), "private compact quote starts only on explicit review");
+            reviews(quote, null, -1, 20);
+            boolean shell = false, payload = false;
+            var rows = quote.visible()
+                .getTagList("rows", 10);
+            for (int i = 0; i < rows.tagCount(); i++) {
+                var row = rows.getCompoundTagAt(i);
+                ItemStack item = com.miaokatze.gtmb.hologram.HologramMaterialQuote.readItem(row);
+                if (item == null) continue;
+                if (item.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.chest))
+                    shell = "1".equals(HologramMaterialReview.amount(row, "required"));
+                if (item.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.dirt))
+                    payload = "3".equals(HologramMaterialReview.amount(row, "required"));
+            }
+            SimpleAssert.that(
+                quote.ready() && shell && payload,
+                "explicit compact review prices origin cell and complete private inventory, not sanitized appearance");
+            quote.close();
+            var reused = new HologramLocalMaterialReview(source, configuration(), null, false, null, quote);
+            SimpleAssert.that(
+                reused.ready() && reused.current(source, 0),
+                "unchanged compact source/scope reuses its completed quote without repeating whole-source pricing");
+            var changed = new NBTTagCompound();
+            changed.setLong("planRevision", source.data.getLong("planRevision") + 1);
+            SimpleAssert
+                .that(!reused.current(source.withMetadata(changed), 0), "new revision retires private compact quote");
+            var cancelled = new HologramLocalMaterialReview(source, configuration());
+            cancelled.advance(Long.MAX_VALUE, 1);
+            cancelled.close();
+            cancelled.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+            SimpleAssert.that(!cancelled.ready(), "cancelled compact preparation cannot publish its estimate");
+            var policies = new NBTTagCompound();
+            policies.setBoolean("retainNbt", false);
+            var selective = new HologramLocalMaterialReview(source.withMetadata(policies), configuration());
+            reviews(selective, null, -1, 20);
+            SimpleAssert.that(
+                selective.ready() && selective.visible()
+                    .getInteger("unaccounted") == 1,
+                "selective private NBT policies remain explicitly unaccounted until server placement review");
+        } catch (java.io.IOException | ReflectiveOperationException failure) {
+            throw new AssertionError("private compact material source", failure);
+        }
+    }
+
     static int reviews(HologramLocalMaterialReview review, ItemStack[] stock, int slot, int limit) {
         int ticks = 0;
         review.tick(stock, slot);
         while (!review.ready() && ticks < limit) {
+            review.advance(Long.MAX_VALUE, 8192);
             review.tick(stock, slot);
             ticks++;
         }

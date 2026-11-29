@@ -33,7 +33,7 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
  */
 final class HologramNativeViewport {
 
-    static final class Ranges extends AbstractList<Integer> {
+    static class Ranges extends AbstractList<Integer> {
 
         int[] ends = new int[4], starts = new int[4];
         int size, ranges;
@@ -64,9 +64,73 @@ final class HologramNativeViewport {
         }
     }
 
+    static final class RegionRanges extends Ranges {
+
+        private long[] descriptors = new long[4];
+        private int[] locals = new int[4];
+
+        void add(int rank, int count, int x, int y, int z, long descriptor) {
+            int local = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+            if (ranges > 0) {
+                int last = ranges - 1;
+                int length = ends[last] - (last == 0 ? 0 : ends[last - 1]);
+                if (rank == starts[last] + length && descriptors[last] == descriptor
+                    && (locals[last] & 15) + length < 16
+                    && local == locals[last] + length) {
+                    size += count;
+                    ends[last] = size;
+                    return;
+                }
+            }
+            if (ranges == starts.length) {
+                int capacity = ranges * 2;
+                starts = Arrays.copyOf(starts, capacity);
+                ends = Arrays.copyOf(ends, capacity);
+                locals = Arrays.copyOf(locals, capacity);
+                descriptors = Arrays.copyOf(descriptors, capacity);
+            }
+            starts[ranges] = rank;
+            locals[ranges] = local;
+            descriptors[ranges] = descriptor;
+            ends[ranges++] = (size += count);
+        }
+
+        void visit(HologramRegionCache.Key key, int start, int end, HologramNativeViewport viewport,
+            HologramRenderGeometry.Visitor visitor) {
+            if (start >= end) return;
+            int span = Arrays.binarySearch(ends, 0, ranges, start + 1);
+            if (span < 0) span = -span - 1;
+            for (int i = start; i < end; span++) {
+                int offset = i - (span == 0 ? 0 : ends[span - 1]);
+                int rank = starts[span] + offset;
+                int p = locals[span], x = (key.x << 4) + (p & 15) + offset;
+                int y = (key.y << 4) + (p >> 8), z = (key.z << 4) + ((p >> 4) & 15);
+                int stop = Math.min(end, ends[span]);
+                long descriptor = descriptors[span];
+                while (i < stop) {
+                    visitor.cell(rank, x++, y, z, viewport.renderDescriptor(rank, descriptor));
+                    rank++;
+                    i++;
+                }
+            }
+        }
+
+        int spanAt(int x, int y, int z) {
+            int local = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+            int span = Arrays.binarySearch(locals, 0, ranges, local);
+            if (span < 0) span = -span - 2;
+            if (span < 0 || local - locals[span] >= ends[span] - (span == 0 ? 0 : ends[span - 1])) return -1;
+            return span;
+        }
+
+        int rankAt(int span, int x) {
+            return starts[span] + (x & 15) - (locals[span] & 15);
+        }
+    }
+
     static final class Index {
 
-        final Map<HologramRegionCache.Key, Ranges> regions = new LinkedHashMap<>();
+        final Map<HologramRegionCache.Key, RegionRanges> regions = new LinkedHashMap<>();
         final Map<Integer, Map<Long, Integer>> layers = new HashMap<>();
         final Map<Long, Ranges> variants = new LinkedHashMap<>();
         final Map<Long, int[]> extents = new HashMap<>();
@@ -97,8 +161,9 @@ final class HologramNativeViewport {
                 while (count != 0) {
                     int x = (int) (f.minX + p % f.sizeX), z = (int) (f.minZ + p / f.sizeX);
                     int n = (int) Math.min(count, Math.min(16 - (x & 15), f.sizeX - p % f.sizeX));
-                    regions.computeIfAbsent(new HologramRegionCache.Key(x >> 4, y >> 4, z >> 4), k -> new Ranges())
-                        .add(rank, n);
+                    regions
+                        .computeIfAbsent(new HologramRegionCache.Key(x >> 4, y >> 4, z >> 4), k -> new RegionRanges())
+                        .add(rank, n, x, y, z, variant);
                     rank += n;
                     p += n;
                     count -= n;
@@ -179,6 +244,26 @@ final class HologramNativeViewport {
     private final Map<Integer, Map<Resolved, Integer>> layerAdjust;
     final NativeBlueprintSpatialView geometry;
     final HologramRegionCache regions;
+
+    /** Renderers borrow immutable descriptor examples; only an edit/pick materializes a positional Cell. */
+    HologramState.Cell renderDescriptor(int ordinal, long descriptor) {
+        return edited.getOrDefault(ordinal, descriptors.get(descriptor)).example;
+    }
+
+    HologramState.Cell renderAt(int x, int y, int z) {
+        return renderAt(x, y, z, null);
+    }
+
+    HologramState.Cell renderAt(int x, int y, int z, HologramNativeMesh.CellFilter visible) {
+        var region = index.regions.get(HologramRegionCache.key(x, y, z));
+        if (region == null) return null;
+        int span = region.spanAt(x, y, z);
+        if (span < 0) return null;
+        int rank = region.rankAt(span, x);
+        var descriptor = renderDescriptor(rank, region.descriptors[span]);
+        return visible == null || visible.visible(rank, x, y, z, descriptor) ? descriptor : null;
+    }
+
     private final long providerVersion, resourceVersion;
     private final Map<Integer, HologramLocalMaterialIndex.Result> layerTotals = new HashMap<>();
     private HologramLocalMaterialIndex.Result total;

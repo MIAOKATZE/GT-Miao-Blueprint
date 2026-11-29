@@ -340,12 +340,18 @@ public final class HologramLocalPreviewRegression {
                 .metadata(),
             true,
             new HologramBlueprintPreview.CompactCells(opened.editor()));
-        SimpleAssert.that(!packed.step(1, Long.MAX_VALUE), "a packed editor produces a bounded initial prefix");
-        HologramState prefix = packed.firstDisplay();
-        SimpleAssert.that(
-            prefix.data.getBoolean("displayPartial") && prefix.cells.get(0).x == -48,
-            "the prefix has the real document ordinal and stays nonauthoritative");
+        SimpleAssert.that(!packed.step(1, Long.MAX_VALUE), "a packed editor prepares descriptors within its budget");
+        SimpleAssert
+            .eq(null, packed.firstDisplay(), "an unsealed primitive index is not published as an early rich row");
         while (!packed.step(5, Long.MAX_VALUE)) {}
+        SimpleAssert.that(
+            packed.result().parsedCells == 0 && packed.result().compactViewport.materializedCells() == 0,
+            "sealed compact geometry owns its complete index without positional editor materialization");
+        // Camera ownership is a separate unit contract. This marker is synthetic, never an early publication.
+        NBTTagCompound openingMetadata = new NBTTagCompound();
+        openingMetadata.setBoolean("displayPartial", true);
+        HologramState prefix = packed.result()
+            .withMetadata(openingMetadata);
         HologramState.Preparation expanded = new HologramState.Preparation(
             opened.document()
                 .snapshot(),
@@ -364,7 +370,7 @@ public final class HologramLocalPreviewRegression {
         SimpleAssert.eq(
             expanded.result().regions.bounds()[3],
             prefix.regions.bounds()[3],
-            "early camera fits the whole target");
+            "the sealed source camera fits the whole target");
         openingCamera(prefix, packed.result());
 
         NBTTagCompound edit = new NBTTagCompound();
@@ -470,21 +476,16 @@ public final class HologramLocalPreviewRegression {
             "compact local display keeps position records outside NBT");
         SimpleAssert.eq(127, direct.cells.size(), "excluded rows do not enter coordinates or native preparation");
         HologramState.Preparation task = new HologramState.Preparation(direct.snapshot, true, direct.cells);
-        SimpleAssert.that(!task.step(5, Long.MAX_VALUE), "compact preparation cooperatively publishes a prefix");
-        HologramState early = task.firstDisplay();
-        SimpleAssert.eq(5, early.cells.size(), "first compact display retains bounded early publication");
+        SimpleAssert.that(!task.step(5, Long.MAX_VALUE), "compact descriptor/index preparation is bounded");
+        SimpleAssert.eq(null, task.firstDisplay(), "unsealed primitive index grants no early editor state");
         while (!task.step(17, Long.MAX_VALUE)) {}
         HologramState rendered = task.result();
+        HologramState early = rendered;
         SimpleAssert.eq(
             2,
             rendered.plainDisplayExamples.size(),
             "compact display exposes one marked topology example per ordinary appearance");
-        SimpleAssert.that(
-            early.plainDisplayExamples.isEmpty(),
-            "partial library preview stays on the existing incremental render path");
-        SimpleAssert.that(
-            !early.completeBaseline() && rendered.completeBaseline(),
-            "only the final compact display has complete baseline provenance");
+        SimpleAssert.that(rendered.completeBaseline(), "sealed compact index has complete baseline provenance");
 
         NBTTagCompound expanded = HologramBlueprintPreview.snapshot(exact);
         NBTTagList expandedRows = expanded.getTagList("cells", 10);
@@ -499,10 +500,6 @@ public final class HologramLocalPreviewRegression {
             expandedState.structureMembers,
             rendered.structureMembers,
             "implicit membership still exposes each accepted cell index in order");
-        SimpleAssert.eq(
-            Arrays.asList(0, 1, 2, 3, 4),
-            early.structureMembers.get(""),
-            "early publication owns only its bounded membership prefix");
         SimpleAssert.that(
             Arrays.equals(expandedState.regions.bounds(), rendered.regions.bounds()),
             "sealed compact regions give the same exact content bounds");

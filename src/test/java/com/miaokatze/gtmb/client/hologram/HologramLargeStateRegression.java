@@ -935,7 +935,9 @@ public final class HologramLargeStateRegression {
         NBTTagList rows = legacySource.getTagList("cells", 10);
         for (int i = 0; i < rows.tagCount(); i++)
             rows.func_150304_a(i, new CountingDescriptor(rows.getCompoundTagAt(i), reads, loads, absentStacks, true));
-        HologramState legacy = new HologramState(legacySource);
+        HologramState.Preparation legacyTask = new HologramState.Preparation(legacySource);
+        while (!legacyTask.step(4096, Long.MAX_VALUE)) {}
+        HologramState legacy = legacyTask.result();
         SimpleAssert.eq(rows.tagCount(), reads.get(), "legacy reads descriptor fields once per cell");
         SimpleAssert.eq(2 * rows.tagCount(), loads.get(), "legacy loads target and candidate stacks per cell");
         SimpleAssert.eq(0, absentStacks.get(), "absent actual stacks need no empty compound or load");
@@ -999,8 +1001,12 @@ public final class HologramLargeStateRegression {
             HologramState publicState = new HologramState(decoded);
             SimpleAssert.that(
                 publicState.cells.get(0)
-                    .descriptorIdentity() == publicState.cells.get(0),
-                "public packed construction retains the original independent parsing contract");
+                    .descriptorIdentity()
+                    == publicState.cells.get(1)
+                        .descriptorIdentity()
+                    && publicState.cells.get(0)
+                        .descriptorIdentity() != second.descriptorIdentity(),
+                "public packed construction owns an independent copied dictionary while sharing its local template");
             SimpleAssert.that(
                 legacy.cells.get(0)
                     .descriptorIdentity() == legacy.cells.get(0),

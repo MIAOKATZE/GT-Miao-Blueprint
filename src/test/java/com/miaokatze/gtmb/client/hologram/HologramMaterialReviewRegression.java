@@ -237,6 +237,7 @@ public final class HologramMaterialReviewRegression {
         selection.bindMaterials(displayed);
         selection.load(new int[] { 0, 2, 3, 4 }, 2, displayed.cells.size());
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(displayed, config, selection);
+        review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         ItemStack[] backpack = { new ItemStack(net.minecraft.init.Blocks.stone, 2, 0) };
         review.tick(backpack, -1);
 
@@ -338,6 +339,7 @@ public final class HologramMaterialReviewRegression {
         field(HologramScreen.class, "openingToolId").set(screen, "");
         NBTTagCompound metadata = new NBTTagCompound();
         metadata.setBoolean("localStandardController", true);
+        metadata.setString("nativeTargetDigest", "fixture-estimate-identity");
         metadata.setBoolean("supported", true);
         metadata.setBoolean("projectionDataComplete", true);
         NBTTagList cells = new NBTTagList();
@@ -368,6 +370,8 @@ public final class HologramMaterialReviewRegression {
             ui.preview.activateControl(26) && view.localFrame() != null && ui.session.sequence() == 0,
             "material view 26 opens the matching mode 0 local estimate without a session command");
         HologramLocalMaterialReview frozen = ui.review.localMaterials();
+        SimpleAssert.that(!frozen.ready(), "opening review does no synchronous whole-target preparation");
+        frozen.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         int[] attempts = { 0 };
         ui.review.submitLocalMaterials(settings -> {
             attempts[0]++;
@@ -408,6 +412,7 @@ public final class HologramMaterialReviewRegression {
         SimpleAssert.that(ui.review.openNativeLocalMaterials(), "the local target opens a single material pane");
         ui.review.refreshLocalMaterials();
         HologramLocalMaterialReview detailed = ui.review.localMaterials();
+        detailed.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         LocalFrame frame = view.localFrame();
         SimpleAssert.that(
             detailed != null && frame != null

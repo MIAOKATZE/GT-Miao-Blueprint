@@ -22,12 +22,13 @@ final class HologramRegionCache {
     }
 
     private Lookup nativeLookup;
+    private Lookup sourceLookup;
 
     HologramRegionCache(Map<Key, List<HologramState.Cell>> lists, int[] bounds, Lookup lookup) {
         regions = Collections.unmodifiableMap(lists);
         this.bounds = bounds.clone();
         packedRegions = null;
-        nativeLookup = lookup;
+        nativeLookup = sourceLookup = lookup;
     }
 
     private static final int REGION_CELLS = 4096;
@@ -44,6 +45,7 @@ final class HologramRegionCache {
     private HologramRegionCache(HologramRegionCache source, int[] bounds) {
         regions = source.regions;
         nativeLookup = source.nativeLookup;
+        sourceLookup = source.sourceLookup;
         packedRegions = source.packedRegions;
         this.bounds = bounds;
     }
@@ -146,6 +148,12 @@ final class HologramRegionCache {
         });
         regions = Collections.unmodifiableMap(result);
         packedRegions = packedRegions(result);
+        sourceLookup = previous.sourceLookup;
+        if (sourceLookup != null) nativeLookup = (x, y, z) -> {
+            List<HologramState.Cell> sealed = result.get(new Key(x >> 4, y >> 4, z >> 4));
+            return sealed instanceof Region ? ((Region) sealed).at(local(x, y, z))
+                : sealed == null ? null : sourceLookup.at(x, y, z);
+        };
         if (!topology) {
             bounds = previous.bounds;
             return;
@@ -153,7 +161,7 @@ final class HologramRegionCache {
         bounds = new int[] { Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE,
             Integer.MIN_VALUE, Integer.MIN_VALUE };
         for (List<HologramState.Cell> region : result.values()) {
-            int[] extent = ((Region) region).bounds;
+            int[] extent = region instanceof Region ? ((Region) region).bounds : regionBounds(region);
             for (int axis = 0; axis < 3; axis++) {
                 bounds[axis] = Math.min(bounds[axis], extent[axis]);
                 bounds[axis + 3] = Math.max(bounds[axis + 3], extent[axis + 3]);
@@ -180,9 +188,13 @@ final class HologramRegionCache {
     HologramState.Cell at(int x, int y, int z) {
         if (nativeLookup != null) return nativeLookup.at(x, y, z);
         int rx = x >> 4, ry = y >> 4, rz = z >> 4;
-        Region region = canPack(rx, ry, rz) ? packedRegions.get(CoordinatePacker.pack(rx, ry, rz))
-            : (Region) regions.get(new Key(rx, ry, rz));
-        return region == null ? null : region.at(local(x, y, z));
+        List<HologramState.Cell> list = packedRegions != null && canPack(rx, ry, rz)
+            ? packedRegions.get(CoordinatePacker.pack(rx, ry, rz))
+            : regions.get(new Key(rx, ry, rz));
+        if (list == null) return null;
+        if (list instanceof Region) return ((Region) list).at(local(x, y, z));
+        for (HologramState.Cell c : list) if (c.x == x && c.y == y && c.z == z) return c;
+        return null;
     }
 
     /** Reuse the published 16-cube index; full chunk data may also clear omitted sections. */
@@ -193,6 +205,7 @@ final class HologramRegionCache {
     }
 
     private static Long2ObjectOpenHashMap<Region> packedRegions(Map<Key, List<HologramState.Cell>> regions) {
+        for (List<HologramState.Cell> value : regions.values()) if (!(value instanceof Region)) return null;
         Long2ObjectOpenHashMap<Region> packed = new Long2ObjectOpenHashMap<>(regions.size());
         regions.forEach(
             (key, region) -> {
@@ -202,7 +215,7 @@ final class HologramRegionCache {
         return packed;
     }
 
-    private static boolean canPack(int x, int y, int z) {
+    static boolean canPack(int x, int y, int z) {
         return x == (x << 6 >> 6) && y == (y << 20 >> 20) && z == (z << 6 >> 6);
     }
 
@@ -318,6 +331,10 @@ final class HologramRegionCache {
 
     static Key key(HologramState.Cell cell) {
         return new Key(cell.x >> 4, cell.y >> 4, cell.z >> 4);
+    }
+
+    static Key key(int x, int y, int z) {
+        return new Key(x >> 4, y >> 4, z >> 4);
     }
 
     static java.util.Set<Key> affected(HologramState state) {

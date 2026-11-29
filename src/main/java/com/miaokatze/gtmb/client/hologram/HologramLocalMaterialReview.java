@@ -20,7 +20,7 @@ import com.miaokatze.gtmb.hologram.HologramControllerMaterialCounts;
 import com.miaokatze.gtmb.hologram.HologramMaterialQuote;
 import com.miaokatze.gtmb.hologram.HologramMaterials;
 
-/** Reads capture-time material contributions; only detached inventory comparison occurs in this pane. */
+/** Explicit bounded source pricing and detached stock comparison owned by the existing material pane. */
 final class HologramLocalMaterialReview {
 
     private final HologramState source;
@@ -33,6 +33,13 @@ final class HologramLocalMaterialReview {
     private NBTTagCompound theory, visible = new NBTTagCompound();
     private ItemStack[] observed;
     private int observedSlot = -1;
+    private HologramLocalMaterialIndex.Builder compactBuilder;
+    private HologramLocalMaterialIndex.Review compactReview;
+    private final java.util.IdentityHashMap<Object, NBTTagCompound> retainedTiles = new java.util.IdentityHashMap<>();
+    private int compactCursor;
+    private String compactFamily;
+    private final long compactNativeGeneration = com.miaokatze.gtmb.hologram.HologramStaticMaterials.nativeGeneration();
+    private final long compactResourceGeneration = com.miaokatze.gtmb.api.ResourceContainers.generation();
 
     HologramLocalMaterialReview(HologramState source, NBTTagCompound settings) {
         this(source, settings, null);
@@ -44,6 +51,16 @@ final class HologramLocalMaterialReview {
 
     HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
         boolean sealedWholeTarget) {
+        this(source, settings, selectedMaterials, sealedWholeTarget, null);
+    }
+
+    HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
+        boolean sealedWholeTarget, HologramNativeTargetReview prepared) {
+        this(source, settings, selectedMaterials, sealedWholeTarget, prepared, null);
+    }
+
+    HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
+        boolean sealedWholeTarget, HologramNativeTargetReview prepared, HologramLocalMaterialReview compactQuote) {
         this.source = source;
         this.sealedWholeTarget = sealedWholeTarget;
         this.settings = (NBTTagCompound) settings.copy();
@@ -52,14 +69,10 @@ final class HologramLocalMaterialReview {
         layer = settings.getInteger("layer");
         selection = this.settings.getIntArray("selectedIndices");
         hatchDelta = source.data.getBoolean("localStandardController")
-            ? new HologramNativeTargetReview(source, this.settings)
+            ? prepared != null && prepared.ready() && prepared.current(source) ? prepared
+                : new HologramNativeTargetReview(source, this.settings)
             : null;
-        if (hatchDelta != null) {
-            theory = hatchDelta.theory;
-            targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
-            visible = stockRows(theory, null, -1);
-            return;
-        }
+        if (hatchDelta != null) return;
         if (source.nativeViewport != null) {
             var result = scope == 2 && selection.length > 1 && selectedMaterials != null
                 ? selectedMaterials.materialResult(source)
@@ -69,6 +82,13 @@ final class HologramLocalMaterialReview {
                 targetCount = result.targets();
                 unaccounted = theory.getInteger("unaccounted");
             }
+        } else if (source.compactViewport != null) {
+            if (compactQuote != null && compactQuote.reusableCompact(source, this.settings)) {
+                theory = compactQuote.theory;
+                targetCount = compactQuote.targetCount;
+                unaccounted = compactQuote.unaccounted;
+                visible = stockRows(theory, null, -1);
+            } else compactBuilder = new HologramLocalMaterialIndex.Builder(source.data, false);
         } else if (source.localMaterialIndex != null && source.localMaterialIndex.current()) {
             HologramLocalMaterialIndex.Result result = source.localMaterialIndex.select(
                 source.cells,
@@ -90,6 +110,10 @@ final class HologramLocalMaterialReview {
     void close() {
         closed = true;
         stock.close();
+        compactBuilder = null;
+        compactReview = null;
+        retainedTiles.clear();
+        if (hatchDelta != null && !hatchDelta.ready()) hatchDelta.close();
     }
 
     boolean current(HologramState state, int layer) {
@@ -104,11 +128,28 @@ final class HologramLocalMaterialReview {
                 || HologramPlacementConfirmation.nativeDemolitionReview(state.data));
         if (source.nativeViewport != null)
             return !closed && source == state && this.layer == layer && source.nativeViewport.currentProviders();
+        if (source.compactViewport != null) return !closed && compactCurrent(state, layer);
         return !closed && source.localMaterialIndex == state.localMaterialIndex
             && state.localMaterialIndex != null
             && state.localMaterialIndex.current()
             && (sealedWholeTarget || !state.data.getBoolean("capturePending"))
             && sameScope(state, layer);
+    }
+
+    private boolean compactCurrent(HologramState state, int layer) {
+        return source.cells == state.cells && source.compactViewport == state.compactViewport
+            && sameScope(state, layer)
+            && compactNativeGeneration == com.miaokatze.gtmb.hologram.HologramStaticMaterials.nativeGeneration()
+            && compactResourceGeneration == com.miaokatze.gtmb.api.ResourceContainers.generation();
+    }
+
+    boolean reusableCompact(HologramState state, NBTTagCompound nextSettings) {
+        return source.compactViewport != null && hatchDelta == null
+            && theory != null
+            && compactCurrent(state, nextSettings.getInteger("layer"))
+            && scope == nextSettings.getInteger("scope")
+            && selected == (nextSettings.hasKey("selected", 3) ? nextSettings.getInteger("selected") : -1)
+            && java.util.Arrays.equals(selection, nextSettings.getIntArray("selectedIndices"));
     }
 
     boolean wholeLedgerStillSelected(NBTTagCompound active) {
@@ -153,6 +194,11 @@ final class HologramLocalMaterialReview {
 
     String status() {
         if (hatchDelta != null) return hatchDelta.status();
+        if (!ready() && source.compactViewport != null)
+            return projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。") + " "
+                + compactCursor
+                + "/"
+                + compactWorkSize();
         if (!ready() && source.nativeViewport != null)
             return projectorOr("native.ui.this_scope_is_not_calculated_it_cannot", "此范围尚未核算，不能作为零用量");
         if (!ready())
@@ -170,7 +216,70 @@ final class HologramLocalMaterialReview {
         return ready() && targetCount == 0;
     }
 
+    private int compactWorkSize() {
+        return scope == 2 ? selection.length > 0 ? selection.length : selected >= 0 ? 1 : 0 : source.cells.size();
+    }
+
+    void advance(long deadline, int maxCells) {
+        if (closed) return;
+        if (hatchDelta != null && theory == null) {
+            hatchDelta.advance(deadline, maxCells);
+            if (!hatchDelta.ready()) return;
+            theory = hatchDelta.theory;
+            targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
+            visible = stockRows(theory, null, -1);
+        }
+        if (compactBuilder != null) {
+            int work = 0;
+            if (scope == 3 && compactFamily == null)
+                compactFamily = selected >= 0 && selected < source.cells.size() ? source.cells.get(selected).family
+                    : "";
+            while (compactCursor < compactWorkSize() && work++ < maxCells && System.nanoTime() < deadline) {
+                int ordinal = scope == 2 ? selection.length > 0 ? selection[compactCursor++] : selected
+                    : compactCursor++;
+                if (scope == 2 && selection.length == 0) compactCursor++;
+                if (ordinal < 0 || ordinal >= source.cells.size()) continue;
+                var cell = source.cells.get(ordinal);
+                if (scope == 1 && cell.dy != layer
+                    || scope == 3 && (compactFamily.isEmpty() || !compactFamily.equals(cell.family))) continue;
+                Object descriptor = source.compactViewport.descriptorAt(ordinal)
+                    .descriptorIdentity();
+                if (!retainedTiles.containsKey(descriptor)) {
+                    NBTTagCompound material = source.compactViewport.privateMaterial(ordinal);
+                    retainedTiles.put(
+                        descriptor,
+                        material != null && material.hasKey("previewTile", 10) ? material.getCompoundTag("previewTile")
+                            : null);
+                }
+                NBTTagCompound retained = retainedTiles.get(descriptor);
+                boolean selective = source.data.hasKey("retainedNbtKeys")
+                    || source.data.hasKey("retainNbt") && !source.data.getBoolean("retainNbt")
+                    || source.data.hasKey("retainCovers") && !source.data.getBoolean("retainCovers")
+                    || source.data.hasKey("processingNbt")
+                    || source.data.hasKey("semanticNbt")
+                    || source.data.hasKey("quantumGroupingNbt");
+                if (selective && (retained != null || cell.targetStack != null && cell.targetStack.hasTagCompound()))
+                    compactBuilder.unaccounted(cell);
+                else compactBuilder.add(cell, retained);
+            }
+            if (compactCursor < compactWorkSize()) return;
+            compactReview = compactBuilder.review();
+            compactBuilder = null;
+            retainedTiles.clear();
+        }
+        if (compactReview != null && compactReview.advance(deadline, maxCells)) {
+            var result = compactReview.result();
+            compactReview = null;
+            theory = result.theory();
+            targetCount = result.targets();
+            unaccounted = theory.getInteger("unaccounted");
+            visible = stockRows(theory, null, -1);
+        }
+    }
+
     void tick(ItemStack[] inventory, int protectedSlot) {
+        if (closed) return;
+        advance(System.nanoTime() + 3_000_000L, 8192);
         refresh(inventory, protectedSlot);
         if (theory != null) stock.tick(theory, sourceSettings());
     }

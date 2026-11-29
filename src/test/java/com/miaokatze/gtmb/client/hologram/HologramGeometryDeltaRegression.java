@@ -116,66 +116,46 @@ public final class HologramGeometryDeltaRegression {
     @SuppressWarnings("unchecked")
     private static void rendererRegionReuse(HologramState base, HologramState next) {
         try {
-            java.lang.reflect.Field cacheField = MiaoVisonLiteRenderer.class.getDeclaredField("previewRegions"),
-                visibleField = MiaoVisonLiteRenderer.class.getDeclaredField("visibleState"),
-                preparationField = MiaoVisonLiteRenderer.class.getDeclaredField("previewPreparation");
-            cacheField.setAccessible(true);
-            visibleField.setAccessible(true);
-            preparationField.setAccessible(true);
-            java.util.Map<HologramRegionCache.Key, Object> cache = (java.util.Map<HologramRegionCache.Key, Object>) cacheField
-                .get(HologramRenderer.editor());
-            java.util.Map<HologramRegionCache.Key, Object> saved = new java.util.LinkedHashMap<>(cache);
-            Object visible = visibleField.get(HologramRenderer.editor()),
-                preparation = preparationField.get(HologramRenderer.editor());
-            Class<?> regionType = Class.forName(MiaoVisonLiteRenderer.class.getName() + "$PreviewRegion");
-            java.lang.reflect.Constructor<?> constructor = regionType.getDeclaredConstructor();
-            constructor.setAccessible(true);
-            Object retained = constructor.newInstance(), changed = constructor.newInstance();
-            java.lang.reflect.Field complete = regionType.getDeclaredField("complete"),
-                prepared = regionType.getDeclaredField("prepared");
-            complete.setAccessible(true);
-            prepared.setAccessible(true);
-            complete.setBoolean(retained, true);
-            prepared.setInt(retained, 1);
-            HologramRegionCache.Key distant = new HologramRegionCache.Key(8, 0, 0);
-            try {
-                cache.clear();
-                cache.put(distant, retained);
-                cache.put(new HologramRegionCache.Key(0, 0, 0), changed);
-                visibleField.set(HologramRenderer.editor(), base);
+            var renderer = HologramRenderer.editor();
+            var meshField = MiaoVisonLiteRenderer.class.getDeclaredField("nativeMesh");
+            var geometryField = MiaoVisonLiteRenderer.class.getDeclaredField("nativeGeometry");
+            var visibleField = MiaoVisonLiteRenderer.class.getDeclaredField("visibleState");
+            var sectionsField = HologramNativeMesh.class.getDeclaredField("sections");
+            for (var field : new java.lang.reflect.Field[] { meshField, geometryField, visibleField, sectionsField })
+                field.setAccessible(true);
+            Object oldMesh = meshField.get(renderer), oldGeometry = geometryField.get(renderer),
+                oldVisible = visibleField.get(renderer);
+            var geometry = new HologramRenderGeometry(base);
+            try (var mesh = new HologramNativeMesh(geometry, false)) {
+                var sections = (java.util.Map<HologramRegionCache.Key, Object>) sectionsField.get(mesh);
+                var distant = new HologramRegionCache.Key(8, 0, 0);
+                Object retained = sections.get(distant);
+                Object changed = sections.get(new HologramRegionCache.Key(0, 0, 0));
+                meshField.set(renderer, mesh);
+                geometryField.set(renderer, geometry);
+                visibleField.set(renderer, base);
                 HologramRenderer.snapshotChanged(base, next);
                 SimpleAssert.that(
-                    cache.get(distant) == retained,
-                    "actual renderer invalidation retains a completed distant region and its prepared geometry");
-                SimpleAssert
-                    .eq(1, prepared.getInt(retained), "a local patch does not restart the distant native preparation");
+                    sections.get(distant) == retained,
+                    "a local publication retains the real distant native section owner");
                 SimpleAssert.that(
-                    !cache.containsKey(new HologramRegionCache.Key(0, 0, 0)),
-                    "the changed endpoint is retired before the new render cursor runs");
-                Object cursor = preparationField.get(HologramRenderer.editor());
-                java.lang.reflect.Field state = cursor.getClass()
-                    .getDeclaredField("state"),
-                    boundary = cursor.getClass()
-                        .getDeclaredField("boundary");
-                state.setAccessible(true);
-                boundary.setAccessible(true);
-                SimpleAssert.that(state.get(cursor) == next, "a patch cursor owns the exact new snapshot identity");
-                SimpleAssert
-                    .eq(null, boundary.get(cursor), "a local patch does not rescan the entire occupancy boundary");
-                java.lang.reflect.Field completePresentation = cursor.getClass()
-                    .getDeclaredField("completeGeometryPresented");
-                completePresentation.setAccessible(true);
+                    sections.get(new HologramRegionCache.Key(0, 0, 0)) != changed,
+                    "changed source endpoint retires its previous native section");
                 SimpleAssert.that(
-                    !completePresentation.getBoolean(cursor),
-                    "a dirty patch cannot inherit the prior revision's camera-only complete presentation stamp");
+                    ((HologramRenderGeometry) geometryField.get(renderer)).state == next,
+                    "renderer binds the exact new immutable geometry source");
+                SimpleAssert
+                    .eq(0L, mesh.compilations(), "invalidation schedules work without compiling in publication");
+                SimpleAssert.that(
+                    !renderer.previewMeshReady(next),
+                    "an uncompiled patch cannot borrow a prior complete presentation");
             } finally {
-                cache.clear();
-                cache.putAll(saved);
-                visibleField.set(HologramRenderer.editor(), visible);
-                preparationField.set(HologramRenderer.editor(), preparation);
+                meshField.set(renderer, oldMesh);
+                geometryField.set(renderer, oldGeometry);
+                visibleField.set(renderer, oldVisible);
             }
         } catch (ReflectiveOperationException failure) {
-            throw new AssertionError("progressive renderer delta ownership", failure);
+            throw new AssertionError("native renderer delta ownership", failure);
         }
     }
 

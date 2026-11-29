@@ -340,27 +340,47 @@ final class HologramSessionPolicy {
 
     static String sourceMod(Class<?> type) {
         String className = type.getName();
-        for (cpw.mods.fml.common.ModContainer mod : cpw.mods.fml.common.Loader.instance()
-            .getModList()) {
-            try {
-                java.net.URL location = type.getProtectionDomain()
-                    .getCodeSource()
-                    .getLocation();
-                if (mod.getSource() != null && mod.getSource()
-                    .getCanonicalFile()
-                    .equals(new java.io.File(location.toURI()).getCanonicalFile())) return mod.getModId();
-            } catch (Exception ignored) { /* The package fallback also supports synthetic test classes. */ }
+        java.nio.file.Path source = codeSourcePath(type);
+        String packageMatch = null;
+        var mods = cpw.mods.fml.common.Loader.instance()
+            .getModList();
+        for (cpw.mods.fml.common.ModContainer mod : mods) {
+            java.io.File file = mod.getSource();
+            if (source != null && file != null
+                && source.equals(
+                    file.toPath()
+                        .toAbsolutePath()
+                        .normalize()))
+                return mod.getModId();
             Object instance = mod.getMod();
-            if (instance != null) {
+            if (packageMatch == null && instance != null) {
                 String modClass = instance.getClass()
                     .getName();
                 int last = modClass.lastIndexOf('.');
-                if (last > 0 && className.startsWith(modClass.substring(0, last) + ".")) return mod.getModId();
+                if (last > 0 && className.startsWith(modClass.substring(0, last) + ".")) packageMatch = mod.getModId();
             }
         }
+        if (packageMatch != null) return packageMatch;
         if (className.startsWith("gregtech.")) return "gregtech";
         if (className.startsWith("tectech.")) return "tectech";
         return "";
+    }
+
+    private static java.nio.file.Path codeSourcePath(Class<?> type) {
+        var domain = type.getProtectionDomain()
+            .getCodeSource();
+        if (domain == null) return null;
+        try {
+            java.net.URL location = domain.getLocation();
+            if (location == null) return null;
+            if ("jar".equals(location.getProtocol())
+                && location.openConnection() instanceof java.net.JarURLConnection jar) location = jar.getJarFileURL();
+            return java.nio.file.Paths.get(location.toURI())
+                .toAbsolutePath()
+                .normalize();
+        } catch (java.io.IOException | java.net.URISyntaxException | IllegalArgumentException unknown) {
+            return null;
+        }
     }
 
     static NBTTagCompound boundedChannels(NBTTagCompound input) {

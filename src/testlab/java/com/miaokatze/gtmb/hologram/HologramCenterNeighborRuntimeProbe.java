@@ -20,6 +20,7 @@ import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -32,11 +33,15 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.ForgeChunkManager;
 
+import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 import com.miaokatze.gtmb.util.ProbeChunkTickets;
 
@@ -81,6 +86,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private BaseMetaTileEntity live;
     private HologramNativeSitePlan reader;
     private HologramNativeTargetPlan target;
+    private List<HologramNativeTargetPlan.Cell> measurementCells;
     private HologramNativeCapture.Adapter forbidNeighborNbt;
     private TileEntity neighborTile;
     private NBTTagCompound neighborBefore, baselineMetrics;
@@ -320,6 +326,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 String cellHash = cellSignature(reader.siteCells());
                 if (observation == 0) {
                     baselineCells = cellHash;
+                    if ("preview-performance".equals(System.getProperty("miaotest.host.profile")))
+                        measurementCells = reader.siteCells();
                     baselineMetrics = metrics(reader.settings());
                     report.setInteger(
                         "actualCellCount",
@@ -421,6 +429,158 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     public NBTTagCompound result() {
         return (NBTTagCompound) report.copy();
+    }
+
+    public static final String MEASUREMENT_BLUEPRINT = "local_85443295-3989-4dbe-9607-bb3ac3975f19";
+
+    /** Only the naturally formed, owned center can supply this fixture; the real save path publishes each revision. */
+    public NativeBlueprintPairStore.Receipt measurementBlueprint(Path directory,
+        NativeBlueprintPairStore.Receipt before) throws Exception {
+        require(
+            done && !closed && report.getBoolean("passed") && measurementCells != null && actor.worldObj == world,
+            "No proven owned center for the measurement file");
+        var status = HologramOreCenterSiteAccess.read(live);
+        require(
+            status.mask() == 31 && ((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine,
+            "Expected the same formed five-sector center");
+        if (before != null) {
+            boolean painted = false;
+            for (var port : nativePorts) {
+                if (!(world.getTileEntity(x + port.x(), y + port.y(), z + port.z()) instanceof BaseMetaTileEntity tile)
+                    || !(tile.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch))
+                    continue;
+                byte oldColor = tile.getColorization(), color = (byte) (oldColor == 6 ? 11 : 6);
+                tile.setColorization(color);
+                require(tile.getColorization() == color, "Native hatch paint did not persist");
+                report.setIntArray("measurementPaintOffset", new int[] { port.x(), port.y(), port.z() });
+                report.setInteger("measurementPaintBefore", oldColor);
+                report.setInteger("measurementPaintAfter", color);
+                painted = true;
+                break;
+            }
+            require(painted, "Owned center did not expose a real hatch");
+        }
+
+        var header = new JsonObject();
+        header.addProperty("id", MEASUREMENT_BLUEPRINT);
+        header.addProperty("name", "C");
+        header.addProperty("schema", 2);
+        header.addProperty("authorName", actor.getCommandSenderName());
+        header.addProperty(
+            "authorUuid",
+            actor.getUniqueID()
+                .toString());
+        header.addProperty("createdAt", 1L);
+        header.addProperty("controllerType", "area");
+        header.addProperty("controllerId", -1);
+        header.addProperty("controllerFacing", -1);
+        header.addProperty("retainNbt", true);
+        header.addProperty("retainCovers", true);
+        header.addProperty("deidentificationLevel", 0);
+        header.addProperty("deidentificationChosen", true);
+
+        int count = measurementCells.size() + 1;
+        int[] descriptors = new int[count];
+        List<JsonObject> rows = new ArrayList<>();
+        Map<List<Object>, Integer> byMaterial = new LinkedHashMap<>();
+        for (int i = 0; i < count; i++) {
+            var cell = i == 0 ? null : measurementCells.get(i - 1);
+            int dx = cell == null ? 0 : cell.dx(), dy = cell == null ? 0 : cell.dy(), dz = cell == null ? 0 : cell.dz();
+            Block block = world.getBlock(x + dx, y + dy, z + dz);
+            int meta = world.getBlockMetadata(x + dx, y + dy, z + dz);
+            require(cell == null || block == cell.block() && meta == cell.metadata(), "File source geometry changed");
+            TileEntity tile = block.hasTileEntity(meta) ? world.getTileEntity(x + dx, y + dy, z + dz) : null;
+            ItemStack stack = cell == null ? controllerItem : cell.material();
+            require(stack != null && stack.getItem() != null, "Center blueprint fixture item missing");
+            int facing = tile instanceof BaseMetaTileEntity gt ? gt.getFrontFacing()
+                .ordinal() : -1;
+            String tileData = tile == null ? ""
+                : HologramBlueprintNbt.encodeCaptured(block, HologramNativeCapture.capture(tile));
+            String itemData = stack.hasTagCompound() ? HologramBlueprintNbt.encodeCaptured(stack.getTagCompound()) : "";
+            List<Object> key = java.util.Arrays
+                .asList(block, meta, stack.getItem(), stack.getItemDamage(), facing, tileData, itemData);
+            Integer rank = byMaterial.get(key);
+            if (rank == null) {
+                var row = new JsonObject();
+                row.addProperty("block", Block.blockRegistry.getNameForObject(block));
+                row.addProperty("metadata", meta);
+                row.addProperty("item", Item.itemRegistry.getNameForObject(stack.getItem()));
+                row.addProperty("damage", stack.getItemDamage());
+                if (facing >= 0) row.addProperty("facing", facing);
+                if (!tileData.isEmpty()) row.addProperty("tileNbt", tileData);
+                if (!itemData.isEmpty()) row.addProperty("itemNbt", itemData);
+                rank = rows.size();
+                rows.add(row);
+                byMaterial.put(key, rank);
+            }
+            descriptors[i] = rank;
+        }
+
+        byte[] data = NativeBlueprintMigration
+            .author(header, new JsonObject(), count, new NativeBlueprintMigration.IndexedAuthoredCell() {
+
+                @Override
+                public int descriptor(int index) {
+                    return descriptors[index];
+                }
+
+                @Override
+                public int coordinate(int index, int axis) {
+                    if (index == 0) return 0;
+                    var cell = measurementCells.get(index - 1);
+                    return axis == 0 ? cell.dx() : axis == 1 ? cell.dy() : cell.dz();
+                }
+
+                @Override
+                public JsonObject at(int index) {
+                    var row = new JsonObject();
+                    for (var property : rows.get(descriptor(index))
+                        .entrySet()) row.add(property.getKey(), property.getValue());
+                    row.addProperty("x", coordinate(index, 0));
+                    row.addProperty("y", coordinate(index, 1));
+                    row.addProperty("z", coordinate(index, 2));
+                    return row;
+                }
+            }, () -> !closed).bytes;
+        // The fixture cover is not the measured preview. Measurement requires a correct full native mesh.
+        var image = new java.awt.image.BufferedImage(640, 640, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(320, 320, 0xffffffff);
+        var png = new java.io.ByteArrayOutputStream();
+        require(javax.imageio.ImageIO.write(image, "png", png), "Fixture cover unavailable");
+        HologramNativeBlueprintStorage.Prepared prepared;
+        if (before == null) prepared = HologramNativeBlueprintStorage.prepareAuthoredSave(
+            directory,
+            MEASUREMENT_BLUEPRINT,
+            data,
+            HologramBlueprintArtifact.hash(data),
+            png.toByteArray(),
+            () -> !closed);
+        else {
+            Path path = Files.createTempFile(directory, "painted-center-", ".gtnb");
+            try {
+                Files.write(path, data);
+                try (var source = NativeBlueprintDefinition.open(path)) {
+                    prepared = HologramNativeBlueprintStorage.prepareSave(
+                        directory,
+                        MEASUREMENT_BLUEPRINT,
+                        source,
+                        png.toByteArray(),
+                        () -> !closed,
+                        before,
+                        false);
+                }
+            } finally {
+                Files.deleteIfExists(path);
+            }
+        }
+        var receipt = HologramNativeBlueprintStorage.activate(directory, prepared, prepared.revision, () -> !closed);
+        try (var source = NativeBlueprintDefinition.open(receipt.source)) {
+            require(
+                source.spatial()
+                    .size() == count,
+                "Saved fixture lost proved members");
+        }
+        return receipt;
     }
 
     private HologramNativeStructurePreview openGeometry(int sectors) throws Exception {

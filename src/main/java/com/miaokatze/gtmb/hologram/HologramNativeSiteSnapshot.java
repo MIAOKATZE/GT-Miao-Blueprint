@@ -2,12 +2,15 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 import net.minecraft.block.Block;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+
+import com.github.bsideup.jabel.Desugar;
 
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
@@ -18,17 +21,23 @@ import gregtech.common.blocks.ItemMachines;
 final class HologramNativeSiteSnapshot {
 
     private final BaseMetaTileEntity controller;
-    private final List<HologramNativeTargetPlan.Cell> cells;
-    private final NBTTagCompound metadata;
-    private final NBTTagList rows = new NBTTagList();
-    private int cursor;
+    private final long revision;
+    private final HologramSnapshotPalette.CompactBuilder compact;
+    private final Map<DescriptorKey, Integer> descriptors = new HashMap<>();
     private boolean executable = true;
 
-    HologramNativeSiteSnapshot(BaseMetaTileEntity controller, List<HologramNativeTargetPlan.Cell> cells,
-        NBTTagCompound settings, String digest, long revision) {
+    HologramNativeSiteSnapshot(BaseMetaTileEntity controller, int members, long revision) {
         this.controller = controller;
-        this.cells = cells;
-        metadata = (NBTTagCompound) settings.copy();
+        this.revision = revision;
+        compact = new HologramSnapshotPalette.CompactBuilder(
+            new NBTTagCompound(),
+            Math.min(HologramBlueprintLimits.MAX_CELLS, Math.addExact(members, 1)));
+        // The controller stays at ordinal zero, with its appearance sampled at the final proof boundary.
+        compact.add(0, 0, 0, -1);
+    }
+
+    NBTTagCompound finish(NBTTagCompound settings) {
+        NBTTagCompound metadata = (NBTTagCompound) settings.copy();
         metadata.setString("session", "native-site");
         metadata.setString("generation", "native-site:" + revision);
         metadata.setString("editorWorkspace", "projection");
@@ -43,10 +52,11 @@ final class HologramNativeSiteSnapshot {
         metadata.setBoolean("capturePending", false);
         metadata.setBoolean("projectionDataComplete", true);
         metadata.setBoolean("nativeTargetReady", true);
+        metadata.setBoolean("nativeDigestReady", false);
         metadata.setBoolean("nativeSiteSnapshot", true);
         metadata.setBoolean("nativeExecutionSupported", true);
         metadata.setBoolean("siteFormed", true);
-        metadata.setString("nativeTargetDigest", digest);
+        metadata.setString("nativeTargetDigest", "");
         metadata.setLong("nativeTargetRevision", revision);
         metadata.setInteger("dimension", controller.getWorldObj().provider.dimensionId);
         metadata.setInteger("x", controller.xCoord);
@@ -93,18 +103,7 @@ final class HologramNativeSiteSnapshot {
             null,
             null,
             false);
-        rows.appendTag(row(anchor, true));
-    }
-
-    boolean advance(long deadline) {
-        while (cursor < cells.size() && System.nanoTime() < deadline) {
-            var cell = cells.get(cursor++);
-            if (!cell.requiredAir() && (cell.material() == null || cell.material()
-                .getItem() == null)) executable = false;
-            if (cell.dx() != 0 || cell.dy() != 0 || cell.dz() != 0) rows.appendTag(row(cell, false));
-        }
-        if (cursor != cells.size()) return false;
-        metadata.setTag("cells", rows);
+        compact.setReference(0, compact.addDescriptor(descriptor(anchor, true)));
         metadata.setBoolean("nativeExecutionSupported", executable);
         metadata.setInteger("siteOccupied", metadata.getInteger("siteNonAir"));
         metadata.setInteger("siteMatchingSolid", metadata.getInteger("siteNonAir"));
@@ -115,51 +114,85 @@ final class HologramNativeSiteSnapshot {
         metadata.setInteger("siteUnknown", 0);
         metadata.setInteger("siteMissing", 0);
         metadata.setInteger("siteDifferent", 0);
-        return true;
+        NBTTagCompound result = compact.finish();
+        for (Object name : metadata.func_150296_c()) {
+            String key = (String) name;
+            if (HologramSnapshotPalette.metadataKey(key) || "cells".equals(key))
+                throw new IllegalArgumentException("snapshot compact metadata collision");
+            result.setTag(key, metadata.getTag(key));
+        }
+        return result;
     }
 
-    NBTTagCompound result() {
-        return metadata;
+    void append(HologramNativeTargetPlan.Cell cell) {
+        ItemStack material = cell.material();
+        if (!cell.requiredAir() && (material == null || material.getItem() == null)) executable = false;
+        DescriptorKey key = new DescriptorKey(
+            cell.block(),
+            cell.metadata(),
+            material == null ? null : material.getItem(),
+            material == null ? 0 : material.getItemDamage(),
+            material == null ? 0 : material.stackSize,
+            material == null ? null : material.getTagCompound(),
+            cell.facing(),
+            cell.display(),
+            cell.requiredAir());
+        Integer index = descriptors.get(key);
+        if (index == null) {
+            index = compact.addDescriptor(descriptor(cell, false));
+            descriptors.put(key, index);
+        }
+        compact.add(cell.dx(), cell.dy(), cell.dz(), index);
     }
 
-    private NBTTagCompound row(HologramNativeTargetPlan.Cell cell, boolean anchor) {
+    static NBTTagCompound descriptor(HologramNativeTargetPlan.Cell cell, boolean anchor) {
         String id = Block.blockRegistry.getNameForObject(cell.block());
         boolean machine = cell.material() != null && cell.material()
             .getItem() instanceof ItemMachines;
         boolean hatch = machine && ItemMachines.getMetaTileEntity(cell.material()) instanceof MTEHatch;
-        NBTTagCompound row = new HologramControllerTarget.Cell(
-            controller.xCoord + cell.dx(),
-            controller.yCoord + cell.dy(),
-            controller.zCoord + cell.dz(),
-            cell.dx(),
-            cell.dy(),
-            cell.dz(),
-            id,
-            id,
-            cell.metadata(),
-            cell.metadata(),
-            cell.block(),
-            cell.block(),
-            cell.material(),
-            cell.material(),
-            cell.display(),
-            cell.display(),
-            anchor,
-            false,
-            false,
-            anchor ? "protected" : "satisfied",
-            anchor ? "controller" : hatch ? "hatch" : "block",
-            "",
-            machine ? "item" : "block",
-            "",
-            cell.facing(),
-            cell.facing(),
-            null,
-            null,
-            0,
-            false,
-            HologramControllerTarget.TargetKind.MATERIAL).tag();
+        NBTTagCompound row = new NBTTagCompound();
+        row.setString("id", id);
+        row.setString("wantId", id);
+        row.setInteger("meta", cell.metadata());
+        row.setInteger("wantMeta", cell.metadata());
+        row.setBoolean("anchor", anchor);
+        row.setBoolean("inScope", true);
+        row.setBoolean("missingBlock", false);
+        row.setBoolean("iconOnly", false);
+        row.setString("status", anchor ? "protected" : "satisfied");
+        row.setString("role", anchor ? "controller" : hatch ? "hatch" : "block");
+        row.setString("family", "");
+        row.setString("renderKind", machine ? "item" : "block");
+        row.setInteger("actualFacing", cell.facing());
+        row.setInteger("targetFacing", cell.facing());
+        if (cell.material() != null) {
+            NBTTagCompound stack = cell.material()
+                .writeToNBT(new NBTTagCompound());
+            if (stack.hasKey("tag", 10)) stack.setTag(
+                "tag",
+                stack.getTag("tag")
+                    .copy());
+            row.setTag("actualStack", stack);
+            row.setTag("targetStack", stack.copy());
+        }
+        if (cell.display() != null) {
+            row.setTag(
+                "actualDisplay",
+                cell.display()
+                    .copy());
+            row.setTag(
+                "targetDisplay",
+                cell.display()
+                    .copy());
+        }
+        if (!anchor) row.setString("prompt", "");
+        row.setInteger("hintIndex", 0);
         row.setBoolean("nativeRequiredAir", cell.requiredAir());
         return row;
     }
+
+    /** Frozen owner values are compared before any stack/display serialization. Tile NBT is never exposed. */
+    @Desugar
+    private record DescriptorKey(Block block, int metadata, Item item, int damage, int count, NBTTagCompound itemTag,
+        int facing, NBTTagCompound display, boolean requiredAir) {}
 }

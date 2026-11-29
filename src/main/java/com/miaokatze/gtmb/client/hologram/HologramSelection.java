@@ -393,6 +393,12 @@ public final class HologramSelection {
         return result;
     }
 
+    /** Owner-thread cursors cancel on version change; they need no complete positional copy. */
+    java.util.Iterator<Integer> indexCursor() {
+        return java.util.Collections.unmodifiableSet(indices)
+            .iterator();
+    }
+
     /** Memory reads can race a replacement snapshot; never dereference a retired index. */
     int[] positions(HologramState state) {
         int[] result = new int[indices.size() * 3];

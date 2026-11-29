@@ -105,7 +105,8 @@ final class HologramActionDispatcher {
         // Each action gets fresh material connections only if it actually queries or changes materials.
         s.materialContext = null;
         if (action.getInteger("clientSnapshotProtocol") == 1) s.cellDeltaProtocol = true;
-        if (action.hasKey("clientSnapshotPalette", 3) && action.getInteger("clientSnapshotPalette") == 1)
+        if (action.hasKey("clientSnapshotPalette", 3)
+            && action.getInteger("clientSnapshotPalette") == HologramSnapshotPalette.VERSION)
             s.snapshotPaletteProtocol = true;
         if ("requestFullSnapshot".equals(action.getString("op"))) {
             long tick = player.worldObj.getTotalWorldTime();

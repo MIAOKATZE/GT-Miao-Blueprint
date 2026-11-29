@@ -34,9 +34,6 @@ import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 /** A native projector run on an owned controller/world. It never reads or edits the player's world. */
 public final class HologramNativeTargetPlan implements AutoCloseable {
 
-    private static final java.lang.reflect.Field NBT_ROWS = cpw.mods.fml.relauncher.ReflectionHelper
-        .findField(NBTTagList.class, "tagList", "field_74747_a");
-
     @Desugar
     public record Offset(int x, int y, int z) {}
 
@@ -51,7 +48,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final ExtendedFacing facing;
     private final ItemStack trigger;
     private HologramNativeStructurePreview nativeRun;
-    private final List<Cell> cells = new ArrayList<>();
+    private List<Cell> cells = new ArrayList<>();
     private HologramChannelTrace.Report channels;
     private IStructureDefinition<?> definition;
     private String failure = "";
@@ -61,6 +58,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final java.util.Map<Offset, NBTTagCompound> siteChoices = new java.util.HashMap<>();
     private int phase;
     private boolean closed;
+    private boolean geometryOnly;
     private java.util.Iterator<HologramNativePreviewWorld.Placement> placementCursor;
     private java.util.Iterator<HologramProjectorSimulation.Position> visitedCursor;
     private final java.util.NavigableMap<Offset, Cell> digestCells = new java.util.TreeMap<>(
@@ -144,6 +142,18 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     static HologramNativeTargetPlan fromSite(int id, ExtendedFacing facing, List<Cell> cells,
         NBTTagCompound configuration) {
         return new HologramNativeTargetPlan(id, facing, cells, configuration);
+    }
+
+    /** Reuse only a server-owned completed identity and immutable proved cells. */
+    static HologramNativeTargetPlan fromSite(int id, ExtendedFacing facing, List<Cell> cells,
+        NBTTagCompound configuration, String digest) {
+        if (digest == null || digest.isEmpty()) throw new IllegalArgumentException("Missing proved target digest");
+        var plan = new HologramNativeTargetPlan(id, facing, cells, configuration);
+        plan.cells = cells;
+        plan.frozenCursor = null;
+        plan.targetDigest = digest;
+        plan.phase = 6;
+        return plan;
     }
 
     static BaseMetaTileEntity freshController(int id, ExtendedFacing facing) throws IOException {
@@ -351,6 +361,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return phase == 6;
     }
 
+    /** Preview accepts proved geometry without preparing construction identity. Never used by BEGIN. */
+    public boolean advanceGeometry(long deadline) throws IOException {
+        geometryOnly = true;
+        return advance(deadline);
+    }
+
     /** Advances only the current request, on its original logical thread, using the caller's deadline. */
     public boolean advance(long deadline) throws IOException {
         if (ready()) return true;
@@ -359,7 +375,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             while (System.nanoTime() < deadline) {
                 switch (phase) {
                     case 10 -> {
-                        if (!declarationPlan.advance(deadline)) return false;
+                        if (!(geometryOnly ? declarationPlan.advanceGeometry(deadline)
+                            : declarationPlan.advance(deadline))) return false;
                         phase = 8;
                     }
                     case 8 -> {
@@ -402,7 +419,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                             if (cell.dx() == 0 && cell.dy() == 0 && cell.dz() == 0) continue;
                             cell = editedHatches.getOrDefault(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
                             cells.add(cell);
-                            digestCells.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
+                            if (!geometryOnly) digestCells.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
                         } else {
                             frozenCursor = null;
                             phase = 4;
@@ -447,12 +464,13 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     case 4 -> {
                         if (cells.isEmpty()) throw new IOException("原生流程未提供可构建的完整结构足迹。");
                         if (validation != null) validation.requireConfiguredChoices(Collections.emptyList());
-                        try {
-                            digest = java.security.MessageDigest.getInstance("SHA-256");
-                        } catch (java.security.NoSuchAlgorithmException impossible) {
-                            throw new IllegalStateException(impossible);
+                        if (geometryOnly) {
+                            digestCells.clear();
+                            if (nativeRun != null) nativeRun.close();
+                            phase = 6;
+                            return true;
                         }
-                        updateDigest(controllerId + ":" + facing.ordinal() + "\n");
+                        digest = HologramNativeTargetDigest.begin(controllerId, facing.ordinal());
                         digestCursor = digestCells.values()
                             .iterator();
                         phase++;
@@ -460,10 +478,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     case 5 -> {
                         if (digestCursor.hasNext()) updateDigest(digestCell(digestCursor.next()));
                         else {
-                            StringBuilder hex = new StringBuilder();
-                            for (byte b : digest.digest())
-                                hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
-                            targetDigest = hex.toString();
+                            targetDigest = HologramNativeTargetDigest.finish(digest);
                             digestCursor = null;
                             digestCells.clear();
                             digest = null;
@@ -517,7 +532,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     private void updateDigest(String value) {
-        digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        HologramNativeTargetDigest.append(digest, value);
     }
 
     private boolean applySiteBlocks(long deadline) throws IOException {
@@ -841,7 +856,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             air);
         if (validation != null) validation.recordConfiguredChoice(cell);
         cells.add(cell);
-        digestCells.put(p, cell);
+        if (!geometryOnly) digestCells.put(p, cell);
         HologramBlueprintLimits.require(1L + cells.size());
     }
 
@@ -898,65 +913,16 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     private String digestCell(Cell cell) {
-        StringBuilder value = new StringBuilder();
-        value.append(cell.dx())
-            .append(',')
-            .append(cell.dy())
-            .append(',')
-            .append(cell.dz())
-            .append('|')
-            .append(Block.blockRegistry.getNameForObject(cell.block()))
-            .append('|')
-            .append(cell.metadata())
-            .append('|')
-            .append(
-                cell.material() == null ? "air"
-                    : canonical(
-                        cell.material()
-                            .writeToNBT(new NBTTagCompound())))
-            .append('|')
-            .append(cell.facing())
-            .append('|')
-            .append(cell.requiredAir());
-        if (cell.display() != null)
-            for (String key : new String[] { "texturePage", "textureIndex", "color" }) value.append('|')
-                .append(key)
-                .append('=')
-                .append(
-                    cell.display()
-                        .getInteger(key));
-        value.append('\n');
-        return value.toString();
-    }
-
-    private static String canonical(net.minecraft.nbt.NBTBase tag) {
-        if (tag instanceof NBTTagCompound compound) {
-            List<String> keys = new ArrayList<>();
-            for (Object key : compound.func_150296_c()) keys.add((String) key);
-            Collections.sort(keys);
-            StringBuilder value = new StringBuilder("{");
-            for (String key : keys) value.append(key.length())
-                .append(':')
-                .append(key)
-                .append('=')
-                .append(canonical(compound.getTag(key)))
-                .append(';');
-            return value.append('}')
-                .toString();
-        }
-        if (tag instanceof NBTTagList list) {
-            StringBuilder value = new StringBuilder("[");
-            try {
-                for (Object entry : (List<?>) NBT_ROWS.get(list))
-                    value.append(canonical((net.minecraft.nbt.NBTBase) entry))
-                        .append(';');
-            } catch (IllegalAccessException inaccessible) {
-                throw new IllegalStateException(inaccessible);
-            }
-            return value.append(']')
-                .toString();
-        }
-        return tag.getId() + ":" + tag;
+        return HologramNativeTargetDigest.cell(
+            cell.dx(),
+            cell.dy(),
+            cell.dz(),
+            Block.blockRegistry.getNameForObject(cell.block()),
+            cell.metadata(),
+            HologramNativeTargetDigest.material(cell.material()),
+            cell.facing(),
+            cell.requiredAir(),
+            cell.display());
     }
 
     IStructureDefinition<?> definition() {

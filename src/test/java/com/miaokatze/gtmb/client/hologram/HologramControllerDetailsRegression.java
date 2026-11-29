@@ -295,6 +295,7 @@ public final class HologramControllerDetailsRegression {
                 .isEmpty(),
             "a controller header without the published target cannot claim material readiness");
         var liveReview = new HologramLocalMaterialReview(ready, settings);
+        liveReview.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             liveReview.ready() && liveReview.current(ready, 0)
                 && liveReview.hatchDelta.unknown == 1
@@ -707,7 +708,9 @@ public final class HologramControllerDetailsRegression {
             "confirmation settings do not mutate the published target configuration");
         full.getCompoundTag("channels")
             .setInteger("width", 9);
+        source.data.setString("nativeTargetDigest", "fixture-estimate-identity");
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(source, full, ui.preview.selection());
+        review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             review.ready() && review.hatchDelta != null
                 && review.hatchDelta.exchanges == 1
@@ -723,7 +726,9 @@ public final class HologramControllerDetailsRegression {
         conflict.getTagList("cells", 10)
             .getCompoundTagAt(0)
             .setTag("actualStack", new ItemStack(Blocks.dirt).writeToNBT(new NBTTagCompound()));
+        conflict.setString("nativeTargetDigest", "fixture-estimate-identity");
         HologramNativeTargetReview conflictingBuild = new HologramNativeTargetReview(new HologramState(conflict), full);
+        conflictingBuild.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             conflictingBuild.conflicts == 1 && !conflictingBuild.blocker.isEmpty()
                 && conflictingBuild.removals == 0
@@ -747,6 +752,7 @@ public final class HologramControllerDetailsRegression {
         NBTTagCompound whole = new NBTTagCompound();
         whole.setInteger("scope", 0);
         HologramLocalMaterialReview removal = new HologramLocalMaterialReview(observed, whole);
+        removal.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             removal.ready() && removal.hatchDelta.removals == 1
                 && removal.hatchDelta.blocker.isEmpty()

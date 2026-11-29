@@ -115,12 +115,7 @@ public final class HologramBlueprintPreview {
                 HologramSavedMaterialSource.Tally tally = savedPrivateSource
                     ? new HologramSavedMaterialSource.Tally(view.blueprint, view.cells())
                     : null;
-                NBTTagCompound display = expandedDisplay(
-                    view.blueprint,
-                    view.blueprint.getAsJsonArray("cells"),
-                    progress,
-                    tally);
-                return new DisplayInput(display, null, tally == null ? null : tally.snapshot());
+                return expandedInput(view.blueprint, view.blueprint.getAsJsonArray("cells"), progress, tally);
             }
             CompactCells cells = new CompactCells(view.cells(), view.materials());
             Payloads payloads = new Payloads();
@@ -220,12 +215,19 @@ public final class HologramBlueprintPreview {
         final NBTTagCompound snapshot;
         final CompactCells cells;
         final HologramSavedMaterialSource savedMaterials;
+        final boolean compactSource;
 
         DisplayInput(NBTTagCompound snapshot, CompactCells cells) {
             this(snapshot, cells, null);
         }
 
         DisplayInput(NBTTagCompound snapshot, CompactCells cells, HologramSavedMaterialSource savedMaterials) {
+            this(snapshot, cells, savedMaterials, cells != null);
+        }
+
+        DisplayInput(NBTTagCompound snapshot, CompactCells cells, HologramSavedMaterialSource savedMaterials,
+            boolean compactSource) {
+            this.compactSource = compactSource;
             this.snapshot = snapshot;
             this.cells = cells;
             this.savedMaterials = savedMaterials;
@@ -321,6 +323,36 @@ public final class HologramBlueprintPreview {
         NBTTagCompound copyMaterial(int index) {
             return (NBTTagCompound) materials[index].copy();
         }
+    }
+
+    /** Legacy JSON enters the same primitive consumer once; it never becomes a full list of editor Cells. */
+    private static DisplayInput expandedInput(JsonObject blueprint, JsonArray sourceCells,
+        java.util.function.BiConsumer<Integer, Integer> progress, HologramSavedMaterialSource.Tally tally)
+        throws IOException {
+        if (sourceCells == null || sourceCells.size() == 0) throw new IOException("Blueprint preview has no cells");
+        CompactCells cells = new CompactCells(sourceCells.size(), Math.max(1, Math.min(64, sourceCells.size())));
+        Map<NBTTagCompound, Integer> dictionary = new HashMap<>();
+        Payloads payloads = new Payloads();
+        if (progress != null) progress.accept(0, sourceCells.size());
+        for (int index = 0; index < sourceCells.size(); index++) {
+            if (progress != null && ((index + 1) & 255) == 0) progress.accept(index + 1, sourceCells.size());
+            JsonObject source = sourceCells.get(index)
+                .getAsJsonObject();
+            if (excluded(source)) continue;
+            int x = coordinate(source, "x"), y = coordinate(source, "y"), z = coordinate(source, "z");
+            NBTTagCompound descriptor = displayMaterial(source, payloads);
+            Integer material = dictionary.get(descriptor);
+            if (material == null) {
+                material = dictionary.size();
+                dictionary.put(descriptor, material);
+                cells.putMaterial(material, descriptor);
+            }
+            cells.add(x, y, z, material);
+            if (tally != null) tally.includeExpanded(source);
+        }
+        if (cells.size() == 0) throw new IOException("Blueprint preview has no buildable cells");
+        if (progress != null) progress.accept(sourceCells.size(), sourceCells.size());
+        return new DisplayInput(displayMetadata(blueprint), cells, tally == null ? null : tally.snapshot(), false);
     }
 
     private static NBTTagCompound expandedDisplay(JsonObject blueprint, JsonArray sourceCells,
@@ -718,19 +750,8 @@ public final class HologramBlueprintPreview {
             mark(request.saveTrace, Stage.NATIVE_SUBMIT_BEGIN);
             viewport
                 .preview(state, 0, 0, SIZE, SIZE, request.yaw, request.pitch, 1, Integer.MAX_VALUE, 0, -1, -1, -1, -1);
-            // A native shape must never be silently replaced with the renderer's diagnostic cube fallback.
-            for (HologramState.Cell cell : state.cells) {
-                Block block = cell.block(false);
-                if (HologramNativeTiles.supported(block)) {
-                    if (!HologramBlockRender.ready(cell, false)) throw new IOException(
-                        "Native blueprint model unavailable: " + cell.wantId
-                            + ": "
-                            + HologramBlockRender.failure(cell, false));
-                    if (HologramBlockRender.missingTexture(cell, false))
-                        throw new IOException("Native blueprint material unavailable: " + cell.wantId);
-                } else if (block != Blocks.air && HologramTextures.material(cell, false).fallback)
-                    throw new IOException("Blueprint material unavailable: " + cell.wantId);
-            }
+            String materialFailure = viewport.captureFailure(state);
+            if (!materialFailure.isEmpty()) throw new IOException(materialFailure);
             request.nativeRendering = true;
             mark(request.saveTrace, Stage.NATIVE_SUBMIT_CHECKED);
             request.requireCurrent();

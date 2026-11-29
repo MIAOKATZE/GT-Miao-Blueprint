@@ -111,16 +111,14 @@ final class HologramNativeControllerAccessRegression {
         create.setAccessible(true);
         var ownedObservation = waitingType.getDeclaredField("observation");
         ownedObservation.setAccessible(true);
-        var offsets = HologramNativeProjectionJob.Observation.class.getDeclaredField("offsets");
-        offsets.setAccessible(true);
+        var snapshot = HologramNativeProjectionJob.Observation.class.getDeclaredField("frozenSnapshot");
+        snapshot.setAccessible(true);
         for (boolean reset : new boolean[] { false, true }) {
             var lease = gate.acquire(new Object());
             var waiting = create.newInstance(null, null, lease);
             var pending = (HologramNativeProjectionJob.Observation) unsafe
                 .allocateInstance(HologramNativeProjectionJob.Observation.class);
-            var coordinates = new java.util.ArrayList<HologramNativeTargetPlan.Offset>();
-            coordinates.add(new HologramNativeTargetPlan.Offset(1, 2, 3));
-            offsets.set(pending, coordinates);
+            snapshot.set(pending, new net.minecraft.nbt.NBTTagCompound());
             ownedObservation.set(waiting, pending);
             inbox.addLast(waiting);
             SimpleAssert.eq(1, gate.size(), "a sliced observation retains its ingress capacity until it terminates");
@@ -129,7 +127,7 @@ final class HologramNativeControllerAccessRegression {
             SimpleAssert.that(
                 inbox.isEmpty() && gate.size() == 0 && !lease.active(),
                 "disconnect and reset both release pending observation ingress ownership");
-            SimpleAssert.that(coordinates.isEmpty(), "unpublished footprint coordinates are released at termination");
+            SimpleAssert.that(pending.snapshot() == null, "unpublished site snapshot is released at termination");
             try {
                 pending.advance(Long.MAX_VALUE);
                 throw new AssertionError("retired observation resumed");

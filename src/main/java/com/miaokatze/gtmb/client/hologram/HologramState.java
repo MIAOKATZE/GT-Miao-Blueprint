@@ -48,6 +48,7 @@ final class HologramState {
     private int minWorldX, maxWorldX, minWorldY, maxWorldY, minWorldZ, maxWorldZ;
 
     HologramNativeViewport nativeViewport;
+    HologramCompactViewport compactViewport;
     private HologramState installedSite;
 
     HologramState controllerView(int view) {
@@ -108,62 +109,20 @@ final class HologramState {
     }
 
     HologramState(NBTTagCompound source) {
-        controllerMaterialCounts = null;
-        HologramLocalMaterialIndex.Builder materialIndex = source.getBoolean("localStandardController")
-            ? new HologramLocalMaterialIndex.Builder(source)
-            : null;
-        fullBaseline = fullBaseline(source);
-        controllerTargetIdentity = null;
-        plainDisplayExamples = Collections.emptyList();
-        parentIdentity = null;
-        changedIndices = new int[0];
-        data = metadata(source);
-        session = data.getString("session");
-        minWorldX = maxWorldX = data.getInteger("x");
-        minWorldY = maxWorldY = data.getInteger("y");
-        minWorldZ = maxWorldZ = data.getInteger("z");
-        List<Cell> parsed = new ArrayList<>();
-        NBTTagList list = source.getTagList("cells", 10);
-        boolean packed = HologramSnapshotPalette.isPacked(source);
-        if (packed) try {
+        this(prepareFully(source));
+    }
+
+    private static Preparation prepareFully(NBTTagCompound source) {
+        if (!HologramBlueprintLimits.accepts(HologramSnapshotPalette.cellCount(source)))
+            throw new IllegalArgumentException("Blueprint cell count exceeds limit");
+        if (HologramSnapshotPalette.isPacked(source)) try {
             HologramSnapshotPalette.validate(source);
         } catch (java.io.IOException invalid) {
             throw new IllegalArgumentException(invalid.getMessage(), invalid);
         }
-        NBTTagList palette = packed ? (NBTTagList) source.getTagList(HologramSnapshotPalette.PALETTE_KEY, 10)
-            .copy() : null;
-        if (!HologramBlueprintLimits.accepts(list.tagCount()))
-            throw new IllegalArgumentException("Blueprint cell count exceeds limit");
-        parsedCells = list.tagCount();
-        for (int i = 0; i < list.tagCount(); i++) {
-            NBTTagCompound row = list.getCompoundTagAt(i);
-            Cell cell = packed
-                ? new Cell(
-                    i,
-                    palette.getCompoundTagAt(row.getInteger(HologramSnapshotPalette.REFERENCE_KEY)),
-                    (NBTTagCompound) row.copy(),
-                    true)
-                : new Cell(i, row);
-            parsed.add(cell);
-            if (materialIndex != null) materialIndex.add(cell);
-            minWorldX = Math.min(minWorldX, cell.x);
-            maxWorldX = Math.max(maxWorldX, cell.x);
-            minWorldY = Math.min(minWorldY, cell.y);
-            maxWorldY = Math.max(maxWorldY, cell.y);
-            minWorldZ = Math.min(minWorldZ, cell.z);
-            maxWorldZ = Math.max(maxWorldZ, cell.z);
-            if (i == 0) {
-                minY = cell.dy;
-                maxY = cell.dy;
-            }
-            minY = Math.min(minY, cell.dy);
-            maxY = Math.max(maxY, cell.dy);
-        }
-        cells = new CellPages(parsed);
-        localMaterialIndex = materialIndex == null ? null : materialIndex.seal();
-        regions = new HologramRegionCache(cells);
-        structureMembers = memberships(cells);
-        materials = readMaterials(data);
+        Preparation preparation = new Preparation((NBTTagCompound) source.copy());
+        while (!preparation.step(4096, Long.MAX_VALUE)) {}
+        return preparation;
     }
 
     private HologramState(Preparation ready) {
@@ -172,12 +131,30 @@ final class HologramState {
         localMaterialIndex = ready.materialIndex == null ? null : ready.materialIndex.seal();
         fullBaseline = ready.fullBaseline;
         controllerTargetIdentity = null;
-        plainDisplayExamples = Collections.unmodifiableList(ready.plainDisplayExamples);
+        plainDisplayExamples = Collections.unmodifiableList(
+            ready.compactViewport == null ? ready.plainDisplayExamples : ready.compactViewport.ordinaryExamples);
         parentIdentity = null;
         changedIndices = new int[0];
         data = ready.data;
         session = data.getString("session");
-        parsedCells = ready.cellPosition;
+        parsedCells = ready.compactViewport == null ? ready.cellPosition : 0;
+        if (ready.compactViewport != null) {
+            compactViewport = ready.compactViewport;
+            cells = compactViewport.cells;
+            regions = compactViewport.regions();
+            structureMembers = Collections.unmodifiableMap(compactViewport.memberships);
+            materials = Collections.unmodifiableList(readMaterials(data));
+            int[] b = compactViewport.bounds;
+            minWorldX = Math.min(b[0], data.getInteger("x"));
+            minWorldY = Math.min(b[1], data.getInteger("y"));
+            minWorldZ = Math.min(b[2], data.getInteger("z"));
+            maxWorldX = Math.max(b[3], data.getInteger("x"));
+            maxWorldY = Math.max(b[4], data.getInteger("y"));
+            maxWorldZ = Math.max(b[5], data.getInteger("z"));
+            minY = b[1] - data.getInteger("y");
+            maxY = b[4] - data.getInteger("y");
+            return;
+        }
         cells = new CellPages(ready.pages.toArray(new Cell[ready.pages.size()][]), parsedCells);
         regions = ready.regions.finish();
         boolean compact = ready.anonymousCompact;
@@ -214,8 +191,10 @@ final class HologramState {
         private final java.util.Map<String, List<Integer>> structureMembers;
         private final int minY, maxY, minWorldX, minWorldY, minWorldZ, maxWorldX, maxWorldY, maxWorldZ;
         private final boolean fullBaseline;
+        private final HologramCompactViewport compactViewport;
 
         LocalGeometry(HologramState view) {
+            compactViewport = view.compactViewport;
             cells = view.cells;
             regions = view.regions;
             materials = view.materials;
@@ -243,6 +222,7 @@ final class HologramState {
         localMaterialIndex = null;
         data = metadata(fresh);
         session = data.getString("session");
+        compactViewport = geometry.compactViewport;
         cells = geometry.cells;
         regions = geometry.regions;
         materials = geometry.materials;
@@ -284,6 +264,7 @@ final class HologramState {
             "nativeTargetRevision",
             "nativeTargetReady",
             "nativeTargetDigest",
+            "nativeDigestReady",
             "nativeExecutionSupported",
             "localStructureUnavailable",
             "supported",
@@ -307,6 +288,7 @@ final class HologramState {
     /** Metadata decorators share geometry; preserve the incoming publication's renderer and selection obligations. */
     private HologramState(HologramState decorated, HologramState publication) {
         nativeViewport = decorated.nativeViewport;
+        compactViewport = decorated.compactViewport;
         installedSite = decorated.installedSite;
         controllerMaterialCounts = decorated.controllerMaterialCounts;
         localMaterialIndex = decorated.localMaterialIndex;
@@ -409,6 +391,7 @@ final class HologramState {
         private int minY, maxY, minWorldX, maxWorldX, minWorldY, maxWorldY, minWorldZ, maxWorldZ;
         private HologramState result;
         private Preparation sitePreparation;
+        private final HologramCompactViewport compactViewport;
         private final boolean displayRows;
         private final boolean showMeOutputCapacity;
         private final boolean anonymousCompact;
@@ -457,6 +440,10 @@ final class HologramState {
             HologramBlueprintPreview.CompactCells compactCells, List<HologramControllerTarget.Cell> controllerCells,
             HologramControllerMaterialCounts controllerMaterialCounts) {
             this.source = source;
+            compactViewport = compactCells != null || controllerCells != null
+                || HologramSnapshotPalette.isCompact(source)
+                    ? new HologramCompactViewport(source, compactCells, controllerCells)
+                    : null;
             packed = HologramSnapshotPalette.isPacked(source);
             projection = source.getBoolean("structureProjection");
             descriptors = packed ? new java.util.IdentityHashMap<>() : null;
@@ -467,17 +454,17 @@ final class HologramState {
             anonymousCompact = compactCells != null && !compactCells.editorRows();
             this.controllerCells = controllerCells;
             this.controllerMaterialCounts = controllerMaterialCounts;
-            materialIndex = source.getBoolean("localStandardController") && !source.getBoolean("controllerSiteDisplay")
-                ? new HologramLocalMaterialIndex.Builder(source)
-                : null;
+            materialIndex = compactViewport == null && source.getBoolean("localStandardController")
+                && !source.getBoolean("controllerSiteDisplay") ? new HologramLocalMaterialIndex.Builder(source) : null;
             regions = new HologramRegionCache.Builder(compactCells != null || controllerCells != null);
             compactMaterials = compactCells == null ? null : new DescriptorTemplate[compactCells.materialCount()];
             seenCompactMaterials = compactCells == null ? null : new boolean[compactCells.materialCount()];
             fullBaseline = controllerCells != null || compactCells != null || fullBaseline(source);
             data = metadata(source, false);
             rows = source.getTagList("cells", 10);
-            cellCount = controllerCells != null ? controllerCells.size()
-                : compactCells == null ? rows.tagCount() : compactCells.size();
+            cellCount = compactViewport != null ? compactViewport.size()
+                : controllerCells != null ? controllerCells.size()
+                    : compactCells == null ? rows.tagCount() : compactCells.size();
             // Packed private geometry has a bounded local decoder, not the legacy NBT/wire admission.
             if (!(compactCells == null ? HologramBlueprintLimits.accepts(cellCount)
                 : HologramBlueprintLimits.acceptsLocal(cellCount)))
@@ -510,6 +497,14 @@ final class HologramState {
             if (maxWork < 1 || maxNanos < 1) throw new IllegalArgumentException("Client preparation budget");
             long started = System.nanoTime();
             lastStepWork = 0;
+            if (compactViewport != null) {
+                int before = compactViewport.processedWork();
+                boolean complete = compactViewport.step(maxWork, maxNanos);
+                cellPosition = compactViewport.completed();
+                lastStepWork = compactViewport.processedWork() - before;
+                if (complete) stage = 4;
+                return complete;
+            }
             while (stage < 4 && lastStepWork < maxWork
                 && (maxNanos == Long.MAX_VALUE || lastStepWork == 0 || System.nanoTime() - started < maxNanos)) {
                 if (stage == 0) {
@@ -570,9 +565,32 @@ final class HologramState {
         }
 
         boolean canPrepareCompactIndex() {
-            return compactCells != null && cellCount >= 32_768
+            return compactViewport == null && compactCells != null
+                && cellCount >= 32_768
                 && compactMaterials.length <= 64
                 && materialRows.tagCount() == 0;
+        }
+
+        boolean canDetachSiteIndex(int synchronousRows) {
+            return cellCount > synchronousRows && compactViewport != null && source.getBoolean("nativeSiteSnapshot");
+        }
+
+        DetachedIndex detachSiteIndex(long nanos) {
+            checkClientOwner();
+            int descriptors = compactViewport.unresolvedDescriptors();
+            if (descriptors > 0) compactViewport.step(descriptors, nanos);
+            if (compactViewport.unresolvedDescriptors() != 0) return null;
+            detachedIndex = true;
+            return new DetachedIndex(this, null);
+        }
+
+        boolean isDetached() {
+            return detachedIndex;
+        }
+
+        void resumeUnqueuedSiteIndex() {
+            // The executor refused admission. No worker could have claimed the immutable descriptors.
+            detachedIndex = false;
         }
 
         /** Resolve the renderer's mod-facing descriptors here. Only detached row assembly goes to the worker. */
@@ -734,13 +752,16 @@ final class HologramState {
             if (stage != 4) throw new IllegalStateException("Client snapshot is incomplete");
             if (result == null) {
                 result = new HologramState(this);
-                if (packed) HologramRuntimeMetrics.clientDescriptorsPrepared(descriptors.size(), rows.tagCount());
+                if (packed) HologramRuntimeMetrics.clientDescriptorsPrepared(
+                    compactViewport == null ? descriptors.size() : compactViewport.descriptorCount(),
+                    compactViewport == null ? rows.tagCount() : compactViewport.size());
             }
             return result;
         }
 
         HologramState firstDisplay() {
-            return cellPosition == 0 ? null : new HologramState(this, Math.min(256, cellPosition));
+            return compactViewport != null ? (stage == 4 ? result() : null)
+                : cellPosition == 0 ? null : new HologramState(this, Math.min(256, cellPosition));
         }
     }
 
@@ -782,6 +803,7 @@ final class HologramState {
 
     private HologramState(HologramState base, NBTTagCompound patch, boolean decoration) {
         nativeViewport = base.nativeViewport;
+        compactViewport = base.compactViewport;
         installedSite = base.installedSite;
         if (nativeViewport != null && (patch.getBoolean("topology") || patch.getTagList("cells", 10)
             .tagCount() != 0))
@@ -843,7 +865,7 @@ final class HologramState {
         topologyChanged = patch.getBoolean("topology");
         int nextSize = topologyChanged ? patch.getInteger("cellCount") : base.cells.size();
         CellPages pages = parsedCells == 0 && nextSize == base.cells.size() ? null
-            : new CellPages((CellPages) base.cells, nextSize);
+            : new CellPages(base.cells, nextSize);
         List<Cell> before = new ArrayList<>();
         for (int index = nextSize; index < base.cells.size(); index++) before.add(base.cells.get(index));
         java.util.Set<Integer> indices = new java.util.HashSet<>();
@@ -1013,7 +1035,7 @@ final class HologramState {
     }
 
     static boolean fullBaseline(NBTTagCompound source) {
-        return source.hasKey("cells", 9) && !source.getBoolean("partial")
+        return (source.hasKey("cells", 9) || HologramSnapshotPalette.isCompact(source)) && !source.getBoolean("partial")
             && !source.getBoolean("areaSelectionOnly")
             && !source.getBoolean("displayPartial")
             && !source.getBoolean("areaSelectionShell");
@@ -1065,7 +1087,7 @@ final class HologramState {
                 && !key.equals("baseRevision")
                 && !key.equals("processingPatch")
                 && !key.equals("processingConfirmedStages")
-                && !(packed && HologramSnapshotPalette.metadataKey(key)))
+                && !(packed && HologramSnapshotPalette.metadataKey(source, key)))
                 result.setTag(
                     key,
                     copy ? source.getTag(key)
@@ -1156,10 +1178,12 @@ final class HologramState {
     private static final class CellPages extends java.util.AbstractList<Cell> implements java.util.RandomAccess {
 
         final Cell[][] pages;
+        final List<Cell> borrowed;
         final int size;
         final java.util.Set<Integer> copied = new java.util.HashSet<>();
 
         CellPages(List<Cell> source) {
+            borrowed = null;
             size = source.size();
             pages = new Cell[(size + 255) >> 8][];
             for (int page = 0; page < pages.length; page++) {
@@ -1168,12 +1192,15 @@ final class HologramState {
             }
         }
 
-        CellPages(CellPages base, int nextSize) {
+        CellPages(List<Cell> base, int nextSize) {
             size = nextSize;
-            pages = java.util.Arrays.copyOf(base.pages, (nextSize + 255) >> 8);
+            borrowed = base instanceof CellPages ? ((CellPages) base).borrowed : base;
+            pages = base instanceof CellPages ? java.util.Arrays.copyOf(((CellPages) base).pages, (nextSize + 255) >> 8)
+                : new Cell[(nextSize + 255) >> 8][];
             for (int page = 0; page < pages.length; page++) {
                 int length = Math.min(256, size - (page << 8));
                 if (pages[page] == null) {
+                    if (borrowed != null && (page << 8) < borrowed.size()) continue;
                     pages[page] = new Cell[length];
                     copied.add(page);
                 } else if (pages[page].length != length) {
@@ -1184,20 +1211,27 @@ final class HologramState {
         }
 
         CellPages(Cell[][] pages, int size) {
+            borrowed = null;
             this.pages = pages;
             this.size = size;
         }
 
         void replace(int index, Cell cell) {
             int page = index >> 8;
-            if (copied.add(page)) pages[page] = pages[page].clone();
+            if (pages[page] == null) {
+                int length = Math.min(256, size - (page << 8));
+                pages[page] = new Cell[length];
+                for (int i = 0; i < length && (page << 8) + i < borrowed.size(); i++)
+                    pages[page][i] = borrowed.get((page << 8) + i);
+                copied.add(page);
+            } else if (copied.add(page)) pages[page] = pages[page].clone();
             pages[page][index & 255] = cell;
         }
 
         @Override
         public Cell get(int index) {
             if (index < 0 || index >= size) throw new IndexOutOfBoundsException();
-            return pages[index >> 8][index & 255];
+            return pages[index >> 8] == null ? borrowed.get(index) : pages[index >> 8][index & 255];
         }
 
         @Override
@@ -1551,7 +1585,7 @@ final class HologramState {
             }
         }
 
-        private Cell(int index, HologramControllerTarget.Cell target) {
+        Cell(int index, HologramControllerTarget.Cell target) {
             raw = null;
             controllerCell = target;
             controllerDetails = null;
@@ -1633,6 +1667,13 @@ final class HologramState {
             return actual ? prototype.actualDisplay : prototype.targetDisplay;
         }
 
+        boolean hasDisplay(boolean actual) {
+            if (descriptorTemplate != null) return descriptorTemplate.values.hasDisplay(actual);
+            if (controllerCell != null)
+                return (actual ? controllerCell.actualDisplay() : controllerCell.targetDisplay()) != null;
+            return raw.hasKey(actual ? "actualDisplay" : "targetDisplay", 10);
+        }
+
         boolean hasDisplayTag(boolean actual, String key, int type) {
             return displayValue(actual).hasKey(key, type);
         }
@@ -1667,7 +1708,9 @@ final class HologramState {
         }
 
         boolean nativeRequiredAir() {
-            return raw.getBoolean("nativeRequiredAir");
+            return descriptorTemplate != null ? descriptorTemplate.values.nativeRequiredAir()
+                : controllerCell != null ? controllerCell.kind() == HologramControllerTarget.TargetKind.REQUIRED_AIR
+                    : raw.getBoolean("nativeRequiredAir");
         }
 
         String hintIcon(int side) {

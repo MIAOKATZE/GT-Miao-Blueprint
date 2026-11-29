@@ -11,9 +11,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 import javax.imageio.ImageIO;
 
@@ -40,17 +37,6 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 final class HologramLocalBlueprintWorkspace {
 
     private static final boolean PACKED_AUTHORING = Boolean.getBoolean("gtmb.localBlueprint.packedAuthoring");
-    private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(
-        1,
-        1,
-        0L,
-        TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(8),
-        job -> {
-            Thread thread = new Thread(job, "GTMB private blueprint files");
-            thread.setDaemon(true);
-            return thread;
-        });
 
     /** Captured on the client thread; the file worker never queries current Minecraft ownership. */
     static final class PresentationOwner {
@@ -1531,7 +1517,7 @@ final class HologramLocalBlueprintWorkspace {
     private void work(Task current, FileWork operation) {
         if (retiredView(current)) return; // A late server response must not enqueue an old editor open.
         try {
-            IO.execute(() -> {
+            HologramClientPreparation.execute(() -> {
                 try {
                     if (current(current)) operation.run();
                     else if (!retiredView(current)) failed(current, new IOException("蓝图已修改，请重试"));

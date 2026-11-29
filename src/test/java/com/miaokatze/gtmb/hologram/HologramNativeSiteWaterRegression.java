@@ -109,18 +109,19 @@ public final class HologramNativeSiteWaterRegression {
             Object cell = read.invoke(plan, 1, 128, 0);
             Method collect = HologramNativeSitePlan.class.getDeclaredMethod(
                 "collect",
-                HologramNativeTargetPlan.Offset.class,
+                int.class,
+                int.class,
+                int.class,
                 IStructureElement.class,
                 cell.getClass());
             collect.setAccessible(true);
-            collect.invoke(plan, new HologramNativeTargetPlan.Offset(1, 0, 0), element, cell);
+            collect.invoke(plan, 1, 0, 0, element, cell);
             var field = HologramNativeSitePlan.class.getDeclaredField("cells");
             field.setAccessible(true);
             @SuppressWarnings("unchecked")
             var cells = (List<HologramNativeTargetPlan.Cell>) field.get(plan);
             require(
-                plan.footprint()
-                    .size() == (retained ? 1 : 0) && cells.size() == (retained ? 1 : 0),
+                cells.size() == (retained ? 1 : 0),
                 "Source material/removal membership disagrees for " + actual + " / " + element);
             if (retained) require(
                 cells.get(0)

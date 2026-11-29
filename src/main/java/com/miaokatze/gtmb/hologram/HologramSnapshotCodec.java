@@ -58,28 +58,26 @@ public final class HologramSnapshotCodec {
         if (palette) tag = HologramSnapshotPalette.pack(tag, current);
         boolean packed = HologramSnapshotPalette.isPacked(tag);
         if (packed && !palette) throw new IOException("packed snapshot requires negotiated encoding");
+        if (HologramSnapshotPalette.isCompact(tag))
+            HologramSnapshotPalette.validateCompact(tag, rawLimit, 512L * 1024 * 1024, current);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         if (packed) {
             DataOutputStream header = new DataOutputStream(bytes);
             header.writeInt(PALETTE_MAGIC);
-            header.writeInt(HologramSnapshotPalette.VERSION);
+            header.writeInt(tag.getInteger(HologramSnapshotPalette.VERSION_KEY));
         }
+        var gzip = new GZIPOutputStream(new LimitedOutput(bytes, compressedLimit - (packed ? 8 : 0)));
+        // Vanilla emits int arrays one value at a time. Keep byte accounting and cancellation
+        // at the existing bounded checkpoint size, ahead of the compressor and after coalescing.
         try (DataOutputStream output = new DataOutputStream(
-            new LimitedOutput(
-                new BufferedOutputStream(
-                    new GZIPOutputStream(new LimitedOutput(bytes, compressedLimit - (packed ? 8 : 0)))),
-                rawLimit,
-                current,
-                progress))) {
+            new BufferedOutputStream(new LimitedOutput(gzip, rawLimit, current, progress)))) {
             CompressedStreamTools.write(tag, output);
         }
         byte[] encoded = bytes.toByteArray();
         if (packed && HologramRuntimeMetrics.isEnabled()) {
             HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.PALETTE_SNAPSHOTS_ENCODED, 1);
-            HologramRuntimeMetrics.add(
-                HologramRuntimeMetrics.Counter.PALETTE_ROWS_ENCODED,
-                tag.getTagList("cells", 10)
-                    .tagCount());
+            HologramRuntimeMetrics
+                .add(HologramRuntimeMetrics.Counter.PALETTE_ROWS_ENCODED, HologramSnapshotPalette.cellCount(tag));
             HologramRuntimeMetrics.add(
                 HologramRuntimeMetrics.Counter.PALETTE_DESCRIPTORS_ENCODED,
                 tag.getTagList(HologramSnapshotPalette.PALETTE_KEY, 10)
@@ -94,10 +92,14 @@ public final class HologramSnapshotCodec {
     }
 
     static NBTTagCompound decode(byte[] bytes, int rawLimit, long nbtLimit) throws IOException {
+        if (bytes.length > HologramSnapshotAssembly.MAX_BYTES) throw new IOException("snapshot compressed byte budget");
         int offset = 0;
+        int version = 0;
         if (bytes.length > 0 && bytes[0] == 0x47) {
             try (DataInputStream header = new DataInputStream(new ByteArrayInputStream(bytes))) {
-                if (header.readInt() != PALETTE_MAGIC || header.readInt() != HologramSnapshotPalette.VERSION)
+                if (header.readInt() != PALETTE_MAGIC) throw new IOException("snapshot palette wire magic");
+                version = header.readInt();
+                if (version != HologramSnapshotPalette.LEGACY_VERSION && version != HologramSnapshotPalette.VERSION)
                     throw new IOException("snapshot palette wire version");
             }
             offset = 8;
@@ -117,6 +119,9 @@ public final class HologramSnapshotCodec {
                 new GZIPInputStream(new ByteArrayInputStream(bytes, offset, bytes.length - offset))))) {
             NBTTagCompound root = CompressedStreamTools.func_152456_a(input, new NBTSizeTracker(nbtLimit));
             if (offset == 0) return root;
+            if (!root.hasKey(HologramSnapshotPalette.VERSION_KEY, 3)
+                || root.getInteger(HologramSnapshotPalette.VERSION_KEY) != version)
+                throw new IOException("snapshot palette envelope version");
             NBTTagCompound packed = HologramSnapshotPalette.admit(root, rawLimit, nbtLimit);
             HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.PALETTE_SNAPSHOTS_DECODED, 1);
             return packed;

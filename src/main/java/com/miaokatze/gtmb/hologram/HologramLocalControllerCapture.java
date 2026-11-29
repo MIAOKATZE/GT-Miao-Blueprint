@@ -58,7 +58,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final String session, generation;
     private NBTTagList rows;
     private List<HologramControllerTarget.Cell> targetCells;
-    private HologramControllerMaterialCounts.Builder targetMaterials;
     private boolean targetPublished;
     private HologramNativePresetIndex presetIndex;
     private final Map<IStructureElement<?>, Map<HologramBlueprintResources.ExactKey, Integer>> facingMasks = new IdentityHashMap<>();
@@ -341,8 +340,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 metadata.getInteger("siteUnknown"),
                 (System.nanoTime() - openedAt) / 1_000_000L);
         }
-        HologramControllerMaterialCounts materials = targetMaterials.seal();
-        targetMaterials = null;
         if (installedCells != null) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
             "Controller preview stage=installed-site generation={} nativeGroups={} declared={} observedNonAir={} unknown={}",
             generation,
@@ -350,7 +347,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             installedCells.size(),
             installedNonAir,
             installedUnknown);
-        return new HologramControllerTarget.Projection(metadata, targetCells, materials, installedCells);
+        return new HologramControllerTarget.Projection(metadata, targetCells, null, installedCells);
     }
 
     private boolean stepRows(int maxRows, long maxNanos, boolean targetOnly) throws IOException {
@@ -360,7 +357,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             if (rows != null) throw new IllegalStateException("Local controller capture needs full rows");
             if (targetCells == null) {
                 targetCells = new ArrayList<>();
-                targetMaterials = new HologramControllerMaterialCounts.Builder();
                 if (!nativeWorkflow && !alreadyDetached && world.isRemote)
                     presetIndex = new HologramNativePresetIndex(liveContext);
                 if (!nativeWorkflow && !alreadyDetached && world.isRemote) {
@@ -782,7 +778,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         publishedCapabilities = null;
         rows = null;
         targetCells = null;
-        targetMaterials = null;
         installedShape = null;
         installedCells = null;
         installedOverlap = null;
@@ -799,7 +794,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (nativeWorkflow) {
             if (nativeTarget == null) nativeTarget = HologramNativeTargetPlan
                 .begin(controllerId, facing, trigger, settings, adoptedSite, adoptedSiteSettings);
-            if (!nativeTarget.advance(deadline)) return false;
+            if (!nativeTarget.advanceGeometry(deadline)) return false;
             detachedTile = nativeTarget.controller();
             detachedContext = nativeTarget.context();
             report = nativeTarget.channels();
@@ -983,12 +978,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         state.setBoolean("supported", true);
         state.setBoolean("keepController", true);
         state.setBoolean("quotesIncomplete", true);
-        boolean ready = publishTarget && nativeTarget != null
-            && nativeTarget.complete()
-            && nativeTarget.targetDigest() != null
-            && !nativeTarget.targetDigest()
-                .isEmpty();
+        boolean ready = publishTarget && nativeTarget != null && nativeTarget.complete();
         state.setBoolean("nativeTargetReady", ready);
+        state.setBoolean("nativeDigestReady", false);
         state.setBoolean(
             "nativeExecutionSupported",
             nativeWorkflow && ready
@@ -1000,7 +992,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                         cell -> cell.requiredAir() || cell.material() != null && cell.material()
                             .getItem() != null));
         if (ready) {
-            state.setString("nativeTargetDigest", nativeTarget.targetDigest());
+            state.setString("nativeTargetDigest", "");
             state.setBoolean(
                 "siteFormed",
                 liveContext instanceof gregtech.api.metatileentity.implementations.MTEMultiBlockBase machine
@@ -1074,7 +1066,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             if (target.anchor()) previewAnchor = target;
             int index = targetCells.size();
             targetCells.add(target);
-            targetMaterials.add(target, x, y, z);
             if (presetIndex != null) presetIndex.record(cell.element, target, index);
             if (installedOverlap != null && HologramNativePreviewWorld.packable(target.x(), target.y(), target.z()))
                 installedOverlap.put(CoordinatePacker.pack(target.x(), target.y(), target.z()), target);
@@ -1220,7 +1211,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             cell.hintIndex,
             observationMissing || gtIdentityMissing,
             cell.nativeSourceWater ? HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER
-                : HologramControllerTarget.TargetKind.MATERIAL);
+                : nativeWorkflow && !installedOnly && block == Blocks.air
+                    ? HologramControllerTarget.TargetKind.REQUIRED_AIR
+                    : HologramControllerTarget.TargetKind.MATERIAL);
     }
 
     private void writeCandidates(NBTTagCompound row, HologramCapture.Cell cell, ItemStack material) {

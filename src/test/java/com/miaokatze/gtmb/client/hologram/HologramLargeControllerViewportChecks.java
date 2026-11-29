@@ -14,7 +14,10 @@ public final class HologramLargeControllerViewportChecks {
 
     public static int[] verify(HologramControllerTarget.Projection model) throws Exception {
         HologramState.Preparation preparation = new HologramState.Preparation(model);
-        while (!preparation.step(4093, Long.MAX_VALUE)) { /* deliberately cross region and frame boundaries */ }
+        int turns = 0;
+        while (!preparation.step(4093, Long.MAX_VALUE)) {
+            if (++turns > 100) throw new AssertionError("Controller viewport preparation did not finish");
+        }
         HologramState state = preparation.result();
         Method candidate = MiaoVisonLiteRenderer.class.getDeclaredMethod(
             "previewVisible",

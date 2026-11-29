@@ -43,7 +43,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private String openingToolId;
     private int openingSlot;
     private HologramLocalControllerCapture localController;
-    private HologramState.Preparation localControllerPreparation;
+    private volatile HologramState.Preparation localControllerPreparation;
     private boolean nativeSiteProjectionPending, nativeSiteProjectionAdopted;
     private boolean nativeSiteDeclarationReady;
     private java.util.List<com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Cell> nativeSiteCells = java.util.Collections
@@ -721,10 +721,32 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         return HologramClientStockNative.OWNER.pending(this);
     }
 
+    /** Digest completion updates business metadata while retaining the exact geometry source. */
+    void nativeReviewPrepared(HologramNativeTargetReview review) {
+        if (review == null || !review.ready()
+            || review.removal
+            || review.targetDigest()
+                .isEmpty())
+            return;
+        var state = ui.session.state();
+        if (review.targetDigest()
+            .equals(state.data.getString("nativeTargetDigest")) && state.data.getBoolean("nativeDigestReady")) return;
+        var changes = new NBTTagCompound();
+        changes.setString("nativeTargetDigest", review.targetDigest());
+        changes.setBoolean("nativeDigestReady", true);
+        updateState(state.withMetadata(changes));
+    }
+
     boolean confirmStockNative(NBTTagCompound settings, HologramClientStockNative.DeclarationSite paneSite) {
         if (!localControllerStandard()) return false;
         var state = ui.session.state();
         var nativeState = nativeControllerState();
+        if (nativeState.action() != com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH
+            && state.data.getString("nativeTargetDigest")
+                .isEmpty()) {
+            ui.session.notice(projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。"));
+            return false;
+        }
         String blocker = nativeActionBlocker(nativeState.action());
         if (!blocker.isEmpty()) {
             ui.session.notice(blocker);
@@ -988,19 +1010,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 throw new java.io.IOException("LOCAL_CONTROLLER_CHANGED");
             long deadline = System.nanoTime() + LOCAL_CONTROLLER_FRAME_NANOS;
             if (nativeSiteProjectionPending) {
-                if (!localControllerPreparation
-                    .step(LOCAL_CONTROLLER_FRAME_ROWS, Math.max(1, deadline - System.nanoTime()))) return;
-                localControllerTarget = carryLocalControllerPreferences(
-                    localControllerPreparation.result(),
-                    ui.session.state());
-                localControllerBaseline = localControllerTarget;
-                nativeSiteCells = frozenSiteCells(localControllerTarget);
-                localController.adoptSite(nativeSiteCells, nativeSiteSettings);
-                localControllerPreparation = null;
-                nativeSiteProjectionPending = false;
-                publishLocalController(
-                    localControllerTarget,
-                    HologramRuntimeMetrics.LoadStage.CLIENT_CONTROLLER_TARGET);
+                var preparation = localControllerPreparation;
+                long remaining = Math.max(1, deadline - System.nanoTime());
+                if (preparation.isDetached() || preparation.canDetachSiteIndex(LOCAL_CONTROLLER_FRAME_ROWS)
+                    && queueSiteIndex(client, preparation, remaining)) return;
+                if (!preparation.step(LOCAL_CONTROLLER_FRAME_ROWS, remaining)) return;
+                installNativeSite(preparation.result());
                 return;
             }
             if (localControllerTarget == null) {
@@ -1025,52 +1040,101 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
         } catch (java.io.IOException | RuntimeException | LinkageError failure) {
             retire = true;
-            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
-                .debug("Local controller standard structure unavailable", failure);
-            String status = HologramClient.text(
-                "controllerLocalUnavailable",
-                projectorOr("native.ui.this_controller_has_no_available_local_native", "此控制器没有可用的本地标准结构"));
-            if (failure.getMessage() != null && !failure.getMessage()
-                .isEmpty()) status = HologramNativeUiText.reason(failure.getMessage());
-            nativeControllerState().targetFailed(status);
-            nativeObservationNeeded = true;
-            if (failure instanceof java.io.IOException
-                && "LOCAL_NATIVE_PREVIEW_INCOMPLETE".equals(failure.getMessage())) {
-                boolean retained = localControllerPrevious != null && !localControllerPrevious.cells.isEmpty();
-                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn(
-                    "Controller preview stage=capture-failed generation={} reason=LOCAL_NATIVE_PREVIEW_INCOMPLETE retainedPrevious={}",
-                    ui.session.state().data.getString("generation"),
-                    retained);
-                status = retained
-                    ? projectorOr(
-                        "native.ui.the_native_declaration_returned_an_incomplete_structure",
-                        "原生声明未返回完整结构，已保留上一次预览")
-                    : projectorOr(
-                        "native.ui.the_native_declaration_returned_an_incomplete_structure_261",
-                        "原生声明未返回完整结构，未显示不完整的预览");
-            }
-            if (localControllerPrevious != null && !localControllerPrevious.cells.isEmpty()) {
-                updateState(
-                    failedControllerTarget(
-                        localControllerPrevious,
-                        withNativeControllerState(localControllerPreferences(ui.session.state().data)),
-                        status));
-                nativeTargetSettings = targetSettings(localControllerPrevious);
-                ui.session.notice(status);
-            } else {
-                // Read-only site observation remains possible even when no target has ever been published.
-                if (nativeTargetSettings == null && pendingNativeTargetSettings != null)
-                    nativeTargetSettings = (NBTTagCompound) pendingNativeTargetSettings.copy();
-                NBTTagCompound unavailable = withNativeControllerState(
-                    localControllerPreferences(ui.session.state().data));
-                unavailable.setBoolean("supported", false);
-                unavailable.setBoolean("localStructureUnavailable", true);
-                // Failure publication uses only already-owned metadata. Never call back into the
-                // incomplete native target (or its capabilities) while handling its exception.
-                updateState(failedControllerTarget(ui.session.state(), unavailable, status));
-            }
+            failLocalController(failure);
         } finally {
             if (retire) retireLocalController();
+        }
+    }
+
+    private boolean queueSiteIndex(Minecraft client, HologramState.Preparation preparation, long nanos) {
+        var index = preparation.detachSiteIndex(nanos);
+        if (index == null) return true;
+        try {
+            HologramClientPreparation.execute(() -> {
+                try {
+                    HologramState site = index.finish(() -> localControllerPreparation == preparation);
+                    if (site != null) client.func_152344_a(() -> completeSiteIndex(preparation, site, null));
+                } catch (RuntimeException | LinkageError failure) {
+                    client.func_152344_a(() -> completeSiteIndex(preparation, null, failure));
+                }
+            });
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException busy) {
+            preparation.resumeUnqueuedSiteIndex();
+            return false;
+        }
+    }
+
+    private void completeSiteIndex(HologramState.Preparation preparation, HologramState site, Throwable failure) {
+        if (localControllerPreparation != preparation) return;
+        if (!controllerContextCurrent()) {
+            retireLocalController();
+            return;
+        }
+        if (failure == null) try {
+            installNativeSite(site);
+            return;
+        } catch (RuntimeException | LinkageError unavailable) {
+            failure = unavailable;
+        }
+        try {
+            failLocalController(failure);
+        } finally {
+            retireLocalController();
+        }
+    }
+
+    private void installNativeSite(HologramState site) {
+        localControllerTarget = carryLocalControllerPreferences(site, ui.session.state());
+        localControllerBaseline = localControllerTarget;
+        nativeSiteCells = frozenSiteCells(localControllerTarget);
+        localController.adoptSite(nativeSiteCells, nativeSiteSettings);
+        localControllerPreparation = null;
+        nativeSiteProjectionPending = false;
+        publishLocalController(localControllerTarget, HologramRuntimeMetrics.LoadStage.CLIENT_CONTROLLER_TARGET);
+    }
+
+    private void failLocalController(Throwable failure) {
+        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Local controller standard structure unavailable", failure);
+        String status = HologramClient.text(
+            "controllerLocalUnavailable",
+            projectorOr("native.ui.this_controller_has_no_available_local_native", "此控制器没有可用的本地标准结构"));
+        if (failure.getMessage() != null && !failure.getMessage()
+            .isEmpty()) status = HologramNativeUiText.reason(failure.getMessage());
+        nativeControllerState().targetFailed(status);
+        nativeObservationNeeded = true;
+        if (failure instanceof java.io.IOException && "LOCAL_NATIVE_PREVIEW_INCOMPLETE".equals(failure.getMessage())) {
+            boolean retained = localControllerPrevious != null && !localControllerPrevious.cells.isEmpty();
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn(
+                "Controller preview stage=capture-failed generation={} reason=LOCAL_NATIVE_PREVIEW_INCOMPLETE retainedPrevious={}",
+                ui.session.state().data.getString("generation"),
+                retained);
+            status = retained
+                ? projectorOr(
+                    "native.ui.the_native_declaration_returned_an_incomplete_structure",
+                    "原生声明未返回完整结构，已保留上一次预览")
+                : projectorOr(
+                    "native.ui.the_native_declaration_returned_an_incomplete_structure_261",
+                    "原生声明未返回完整结构，未显示不完整的预览");
+        }
+        if (localControllerPrevious != null && !localControllerPrevious.cells.isEmpty()) {
+            updateState(
+                failedControllerTarget(
+                    localControllerPrevious,
+                    withNativeControllerState(localControllerPreferences(ui.session.state().data)),
+                    status));
+            nativeTargetSettings = targetSettings(localControllerPrevious);
+            ui.session.notice(status);
+        } else {
+            // Read-only site observation remains possible even when no target has ever been published.
+            if (nativeTargetSettings == null && pendingNativeTargetSettings != null)
+                nativeTargetSettings = (NBTTagCompound) pendingNativeTargetSettings.copy();
+            NBTTagCompound unavailable = withNativeControllerState(localControllerPreferences(ui.session.state().data));
+            unavailable.setBoolean("supported", false);
+            unavailable.setBoolean("localStructureUnavailable", true);
+            // Failure publication uses only already-owned metadata. Never call back into the
+            // incomplete native target (or its capabilities) while handling its exception.
+            updateState(failedControllerTarget(ui.session.state(), unavailable, status));
         }
     }
 

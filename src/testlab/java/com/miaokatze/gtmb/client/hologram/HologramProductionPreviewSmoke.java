@@ -411,10 +411,13 @@ public final class HologramProductionPreviewSmoke {
                 // Every control block/metadata/native tile comes directly from the original world.
                 NBTTagCompound control = sourceControl(state.data);
                 write(current ? "source-current-control.nbt" : "source-target-control.nbt", control);
-                NBTTagCompound reference = HologramSourcePreviewReference.renderReference(control, state.data, current);
-                screenshot(
-                    current ? "production-native-source-current-reference.png"
-                        : "production-native-source-target-reference.png");
+                NBTTagCompound reference = HologramSourcePreviewReference.renderReference(
+                    control,
+                    state.data,
+                    current,
+                    output.resolve(
+                        current ? "production-native-source-current-reference.png"
+                            : "production-native-source-target-reference.png"));
                 write(
                     current ? "source-current-reference-receipt.nbt" : "source-target-reference-receipt.nbt",
                     reference);
