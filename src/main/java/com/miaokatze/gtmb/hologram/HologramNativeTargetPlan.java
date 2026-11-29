@@ -59,6 +59,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private int phase;
     private boolean closed;
     private boolean geometryOnly;
+    private boolean executionMaterialsPresent = true;
+    private boolean retainedSiteFootprint;
     private java.util.Iterator<HologramNativePreviewWorld.Placement> placementCursor;
     private java.util.Iterator<HologramProjectorSimulation.Position> visitedCursor;
     private final java.util.NavigableMap<Offset, Cell> digestCells = new java.util.TreeMap<>(
@@ -136,6 +138,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         trigger = canonicalTrigger(Math.max(1, config.getInteger("main")), config.getCompoundTag("channels"));
         validation = null;
         frozenCursor = actual.iterator();
+        retainedSiteFootprint = true;
         phase = 7;
     }
 
@@ -418,7 +421,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                             Cell cell = frozenCursor.next();
                             if (cell.dx() == 0 && cell.dy() == 0 && cell.dz() == 0) continue;
                             cell = editedHatches.getOrDefault(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
-                            cells.add(cell);
+                            appendCell(cell);
                             if (!geometryOnly) digestCells.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
                         } else {
                             frozenCursor = null;
@@ -626,6 +629,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         generated.nativeRun = null;
         inheritedCursor = inheritedSite.iterator();
         frozenCursor = null;
+        retainedSiteFootprint = false;
         retainedHatches.clear();
         retainedChoiceCells.clear();
         editedHatches.clear();
@@ -855,9 +859,23 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             nativeRun.triggerAt(x, y, z),
             air);
         if (validation != null) validation.recordConfiguredChoice(cell);
-        cells.add(cell);
+        appendCell(cell);
         if (!geometryOnly) digestCells.put(p, cell);
         HologramBlueprintLimits.require(1L + cells.size());
+    }
+
+    private void appendCell(Cell cell) {
+        cells.add(cell);
+        if (!cell.requiredAir() && (cell.material() == null || cell.material().getItem() == null))
+            executionMaterialsPresent = false;
+    }
+
+    boolean executionMaterialsPresent() {
+        return executionMaterialsPresent;
+    }
+
+    boolean retainsProvedSiteFootprint() {
+        return complete() && (retainedSiteFootprint || requireSameSiteShape);
     }
 
     /** Existing mixin seams delegate into the shared native runner. */

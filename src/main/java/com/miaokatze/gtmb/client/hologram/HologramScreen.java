@@ -62,6 +62,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private boolean nativeObservationNeeded = true;
     private boolean nativeSiteInitialized;
     private NBTTagCompound pendingNativeTargetSettings;
+    private NBTTagCompound controllerOptionsFallback;
+    private boolean rememberControllerOptions;
     private HologramState suspendedLocalBlueprint;
 
     private final Object openedWorld, openedConnection, openedPlayer;
@@ -261,6 +263,9 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     key,
                     settings.getTag(key)
                         .copy());
+            if (action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD
+                && settings.getBoolean(com.miaokatze.gtmb.hologram.HologramStockNativeWire.USE_DECORATION_VOUCHER))
+                configuration.setBoolean(com.miaokatze.gtmb.hologram.HologramStockNativeWire.USE_DECORATION_VOUCHER, true);
             var explicit = settings.getTagList("nativeHatchChoices", 10);
             if (explicit.tagCount() > 128) return null;
             for (int i = 0; i < explicit.tagCount(); i++) {
@@ -384,16 +389,15 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
             NBTTagCompound initial = initialSiteConfiguration(ui.config.configuration(), settings);
             nativeSiteSettings = (NBTTagCompound) settings.copy();
-            if (localController != null) localController.close();
-            localController = new HologramLocalControllerCapture(
-                openingController,
-                minecraft().thePlayer.dimension,
-                localControllerSide,
-                minecraft().thePlayer.getHeldItem(),
-                initial,
-                ui.session.state().session);
-            nativeTargetSettings = (NBTTagCompound) initial.copy();
-            pendingNativeTargetSettings = (NBTTagCompound) initial.copy();
+            var site = stockNativeSite();
+            if (settings.getBoolean("sitePlanning") && site != null) {
+                var remembered = HologramControllerPreferences.recall(site, initial);
+                if (remembered != initial) {
+                    controllerOptionsFallback = initial;
+                    initial = remembered;
+                }
+            }
+            startInitialNativeTarget(initial);
             nativeSiteInitialized = true;
             if (reply.siteSnapshot() != null) {
                 NBTTagCompound snapshot = reply.siteSnapshot();
@@ -415,6 +419,19 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     .withMetadata(changes));
         }
         return true;
+    }
+
+    private void startInitialNativeTarget(NBTTagCompound initial) {
+        if (localController != null) localController.close();
+        localController = new HologramLocalControllerCapture(
+            openingController,
+            minecraft().thePlayer.dimension,
+            localControllerSide,
+            minecraft().thePlayer.getHeldItem(),
+            initial,
+            ui.session.state().session);
+        nativeTargetSettings = (NBTTagCompound) initial.copy();
+        pendingNativeTargetSettings = (NBTTagCompound) initial.copy();
     }
 
     static NBTTagCompound initialSiteConfiguration(NBTTagCompound preferences, NBTTagCompound site) {
@@ -919,6 +936,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         pendingControllerToolSettings = live;
         localControllerPrevious = fallback;
         pendingNativeTargetSettings = (NBTTagCompound) settings.copy();
+        rememberControllerOptions = request != null;
         NBTTagCompound reading = localController.opening();
         reading = withNativeControllerState(reading);
         reading.setString(
@@ -1039,6 +1057,14 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     .debug("Local native declaration options unavailable", unavailable);
             }
         } catch (java.io.IOException | RuntimeException | LinkageError failure) {
+            if (controllerOptionsFallback != null && controllerContextCurrent()) {
+                var defaults = controllerOptionsFallback;
+                controllerOptionsFallback = null;
+                localControllerPreparation = null;
+                startInitialNativeTarget(defaults);
+                updateState(new HologramState(withNativeControllerState(localController.opening())));
+                return;
+            }
             retire = true;
             failLocalController(failure);
         } finally {
@@ -1298,6 +1324,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             nativeControllerState().targetReady();
             if (pendingNativeTargetSettings != null) nativeTargetSettings = pendingNativeTargetSettings;
             pendingNativeTargetSettings = null;
+            controllerOptionsFallback = null;
+            if (rememberControllerOptions) {
+                rememberControllerOptions = false;
+                var site = stockNativeSite();
+                if (site != null) HologramControllerPreferences.remember(site, nativeTargetSettings, nativeSiteSettings);
+            }
             state = state.withMetadata(mergeNativeTargetMetadata(state.data));
             ui.preview.chooseControllerSiteView(state.data);
             updateState(state);
@@ -1345,6 +1377,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         localControllerPrevious = null;
         pendingNativeTargetSettings = null;
         pendingControllerToolSettings = null;
+        controllerOptionsFallback = null;
+        rememberControllerOptions = false;
     }
 
     private void cancelNativeObservation() {

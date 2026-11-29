@@ -97,6 +97,7 @@ final class HologramFourMachineRuntimeProbe {
     private List<Target> damaged;
     private String screenshot;
     private volatile com.miaokatze.gtmb.hologram.HologramCenterNeighborRuntimeProbe centerNeighbor;
+    private volatile HologramCenterConstructionTiming centerTiming;
     private volatile NBTTagCompound centerEvidence;
     private volatile boolean centerUiVerified;
     private boolean centerUiAssembled;
@@ -217,6 +218,7 @@ final class HologramFourMachineRuntimeProbe {
                     centerEvidence = evidence;
                 }
                 if (previewMeasurements != null) previewMeasurements.server(centerNeighbor);
+                if (centerTiming != null) centerTiming.server();
                 if (!centerUiVerified) return;
                 centerNeighbor.close();
                 report.put(
@@ -250,10 +252,20 @@ final class HologramFourMachineRuntimeProbe {
 
     boolean client(Minecraft mc) throws Exception {
         if (done) return true;
+        var timing = centerTiming;
+        if (timing != null) {
+            if (!timing.client(mc)) return false;
+            report.put("centerConstructionTimingPassed", timing.passed());
+            return true;
+        }
         require(System.nanoTime() - since < 100_000_000_000L, "Four-machine EBF phase timed out: " + phase);
         var center = centerNeighbor;
         if (!ready && !centerUiVerified && center != null && center.done()) {
-            verifyCenterUi(mc);
+            if (HologramCenterConstructionTiming.PROFILE.equals(System.getProperty("miaotest.host.profile"))) {
+                var evidence = centerEvidence;
+                if (evidence == null) return false;
+                centerTiming = new HologramCenterConstructionTiming(save, center, evidence, report);
+            } else verifyCenterUi(mc);
             return false;
         }
         if (!ready || mc.thePlayer == null || mc.theWorld == null) return false;
@@ -1746,6 +1758,7 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
+        if (centerTiming != null) centerTiming.guiPost(gui);
         if (previewMeasurements != null) previewMeasurements.guiPost(gui, frame);
         if (gui != screen) return;
         if (!nativeSectionVerified && Boolean.getBoolean("gtmb.testlab.nativeSectionMesh")
@@ -1844,6 +1857,7 @@ final class HologramFourMachineRuntimeProbe {
     boolean finish(Minecraft mc) throws Exception {
         if (restored) return true;
         if (retainedBlueprint != null) return finishRetainedBlueprint(mc);
+        if (centerTiming != null && !centerTiming.close(mc)) return false;
         if (previewMeasurements != null) previewMeasurements.close();
         performance.close();
         var context = HologramClientStockNative.context(mc);
@@ -1863,6 +1877,9 @@ final class HologramFourMachineRuntimeProbe {
             if (System.nanoTime() < cleanupAuditAt) return false;
             if (cleanup == null) cleanup = fixture.request(() -> {
                 if (centerNeighbor != null) {
+                    // In this profile the center itself is the business destination. Its evidence must
+                    // survive a failed native rollback, just like the ordinary fixture destination.
+                    if (centerTiming != null && !fixture.recoveryState().getBoolean("clear")) return fixture.restore();
                     centerNeighbor.close();
                     centerNeighbor = null;
                 }
@@ -1978,7 +1995,8 @@ final class HologramFourMachineRuntimeProbe {
                 && Boolean.TRUE.equals(report.get("presetClearedToCasing"))
                 && Boolean.TRUE.equals(report.get("presetRepairedAfterClear"))
                 || ebfRepairSlice && Boolean.TRUE.equals(report.get("ebfRepairSlicePassed"))
-                || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed")))
+                || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
+                || Boolean.TRUE.equals(report.get("centerConstructionTimingPassed")))
                 && (!Boolean.TRUE.equals(report.get("retainedBlueprintStarted"))
                     || Boolean.TRUE.equals(report.get("retainedBlueprintPassed")))
                 && !report.containsKey("failure"));

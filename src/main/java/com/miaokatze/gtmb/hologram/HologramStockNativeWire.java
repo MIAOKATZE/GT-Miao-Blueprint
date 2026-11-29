@@ -20,6 +20,7 @@ public final class HologramStockNativeWire {
     public static final int VERSION = 10;
     private static final String VERSION_KEY = "nativeStockVersion", REQUEST = "nativeStockRequest",
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
+    public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
 
     public enum Command {
 
@@ -130,6 +131,10 @@ public final class HologramStockNativeWire {
             return (NBTTagCompound) configuration.copy();
         }
 
+        public boolean usesDecorationVoucher() {
+            return configuration.getBoolean(USE_DECORATION_VOUCHER);
+        }
+
         public Projection withConfiguration(NBTTagCompound config) {
             return new Projection(
                 controller,
@@ -160,8 +165,12 @@ public final class HologramStockNativeWire {
                 if (!"presetActive".equals(name) && !"hatchTier".equals(name)
                     && !"hatchDowngrade".equals(name)
                     && !"hatchProfile".equals(name)
-                    && !"readSiteSettings".equals(name)) return false;
+                    && !"readSiteSettings".equals(name)
+                    && !USE_DECORATION_VOUCHER.equals(name)) return false;
             if (configuration.hasKey("readSiteSettings") && !exactBoolean(configuration, "readSiteSettings"))
+                return false;
+            if (configuration.hasKey(USE_DECORATION_VOUCHER)
+                && (operation != Operation.BUILD || !exactBoolean(configuration, USE_DECORATION_VOUCHER)))
                 return false;
             if (configuration.toString()
                 .length() > 65536) return false;
@@ -281,6 +290,7 @@ public final class HologramStockNativeWire {
                 && tool != null
                 && (tool.getMostSignificantBits() != 0 || tool.getLeastSignificantBits() != 0)
                 && intent().valid()
+                && (!probe || !projection.configuration.hasKey(USE_DECORATION_VOUCHER))
                 && (probe || projection.operation() == Operation.DEMOLISH
                     || !projection.nativeTargetDigest()
                         .isEmpty());

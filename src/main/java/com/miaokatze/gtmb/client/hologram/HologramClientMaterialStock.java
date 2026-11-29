@@ -121,8 +121,10 @@ final class HologramClientMaterialStock {
     private Object world, connection, player;
     private String tool;
     private int slot;
-    private long request, sent, refreshed;
-    private NBTTagCompound observed;
+    private long request, sent;
+    private NBTTagCompound observed, demand;
+    private int sourceKey = -1;
+    private boolean quoteNeeded = true;
     private boolean closed;
     private String message = "";
 
@@ -131,7 +133,7 @@ final class HologramClientMaterialStock {
         pending.remove(request, this);
         inbox.set(null);
         world = connection = player = null;
-        observed = null;
+        observed = demand = null;
         tool = null;
     }
 
@@ -152,6 +154,12 @@ final class HologramClientMaterialStock {
             close();
             return;
         }
+        int nextSourceKey = HologramProjectedMainPolicy.structurePlacementKey(settings, true);
+        if (demand != theory || sourceKey != nextSourceKey) {
+            demand = theory;
+            sourceKey = nextSourceKey;
+            invalidateDemand();
+        }
         NBTTagCompound reply = inbox.getAndSet(null);
         if (reply != null && reply.getLong("id") == request) {
             request = 0;
@@ -168,7 +176,11 @@ final class HologramClientMaterialStock {
             observed = null;
             message = HologramUiText.projectorOr("stock.sources_unavailable", "Material sources unavailable");
         }
-        if (request == 0 && now - refreshed >= 1_000_000_000L) send(theory, settings, "stock");
+        // The standalone stock pane still receives the existing active AE order's progress here.
+        if (request == 0 && (quoteNeeded || ordering() && now - sent >= 1_000_000_000L)) {
+            quoteNeeded = false;
+            send(theory, settings, "stock");
+        }
     }
 
     private boolean current(Minecraft client) {
@@ -208,12 +220,22 @@ final class HologramClientMaterialStock {
     }
 
     void refresh() {
+        invalidateDemand();
+    }
+
+    void invalidateDemand() {
+        pending.remove(request, this);
+        request = 0;
+        inbox.set(null);
         observed = null;
-        refreshed = 0;
+        quoteNeeded = true;
     }
 
     void order(NBTTagCompound theory, HologramMaterials.Settings settings) {
-        if (ready()) send(theory, settings, ordering() ? "cancelOrder" : "order");
+        if (!ready()) return;
+        boolean cancel = ordering();
+        if (cancel) quoteNeeded = true;
+        send(theory, settings, cancel ? "cancelOrder" : "order");
     }
 
     private void send(NBTTagCompound theory, HologramMaterials.Settings settings, String operation) {
@@ -249,7 +271,7 @@ final class HologramClientMaterialStock {
             .forEach(requested::appendTag);
         long id = sequence.incrementAndGet();
         request = id;
-        sent = refreshed = System.nanoTime();
+        sent = System.nanoTime();
         pending.put(id, this);
         int mask = HologramProjectedMainPolicy.structurePlacementKey(settings, true);
         String order = observed == null ? ""

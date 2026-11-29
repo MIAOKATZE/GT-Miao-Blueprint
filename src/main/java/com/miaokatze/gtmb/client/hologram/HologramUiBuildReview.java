@@ -15,6 +15,8 @@ import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.Loc
 import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.LocalFrame;
 import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.LocalView;
 import com.miaokatze.gtmb.client.hologram.HologramUiMemory.UiMemory;
+import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 /** Internal review workflow; composed by the workstation, never part of the mod extension API. */
 final class HologramUiBuildReview implements LocalView {
@@ -76,6 +78,7 @@ final class HologramUiBuildReview implements LocalView {
     private HologramNativeTargetReview preparedNativeReview;
     private HologramLocalMaterialReview preparedCompactQuote;
     private HologramClientStockNative.DeclarationSite localStockSite;
+    private boolean localVoucherRequested;
     private int nativeRecoveryDestination;
     private int localMaterialSelectionVersion;
     private NBTTagCompound presentedMaterialState;
@@ -180,6 +183,7 @@ final class HologramUiBuildReview implements LocalView {
         }
         localMaterials = null;
         localStockSite = null;
+        localVoucherRequested = false;
         localMaterialNotice = "";
         if (localMaterialDialog != null) localMaterialDialog.close();
     }
@@ -212,6 +216,7 @@ final class HologramUiBuildReview implements LocalView {
         localMaterials.close();
         localMaterials = null;
         localStockSite = null;
+        localVoucherRequested = false;
     }
 
     void refreshLocalMaterials() {
@@ -249,6 +254,11 @@ final class HologramUiBuildReview implements LocalView {
         if (!localMaterialNotice.isEmpty()) status = localMaterialNotice;
         else if (!blocker.isEmpty()) status = blocker;
         else if (localHatchDelta()) status = localMaterials.status();
+        if (localVoucherRequested && blocker.isEmpty() && localMaterialNotice.isEmpty()
+            && !ui.host.minecraft().isIntegratedServerRunning())
+            status = projectorOr(
+                "native.ui.estimated_target_demand_containers_ae_permissions_and",
+                "预计目标用量，抵扣与权限由服务器在施工时核定。") + " · " + status;
         return new LocalFrame(
             localMaterials.visible(),
             scope,
@@ -303,6 +313,7 @@ final class HologramUiBuildReview implements LocalView {
                 : root.nativeActionBlocker(
                     root.nativeControllerState()
                         .action());
+            if (blocker.isEmpty() && localVoucherRequested) blocker = localVoucherBlocker();
             return !blocker.isEmpty() ? blocker : localHatchDelta() ? localMaterials.hatchDelta.blocker : "";
         }
         String blocker = HologramPlacementConfirmation
@@ -329,6 +340,44 @@ final class HologramUiBuildReview implements LocalView {
     @Override
     public String localOrderLabel() {
         return localMaterials == null ? "AE" : localMaterials.orderLabel();
+    }
+
+    @Override
+    public boolean localVoucherAvailable() {
+        return localVoucherRequested ? localMaterialsCurrent() : localVoucherBlocker().isEmpty();
+    }
+
+    @Override
+    public String localVoucherBlocker() {
+        if (!localMaterialsCurrent() || !ui.session.state().data.getBoolean("localStandardController")
+            || ui.session.state().data.getInteger("nativeAction") != HologramStockNativeWire.Operation.BUILD.uiIndex())
+            return LocalView.super.localVoucherBlocker();
+        var client = ui.host.minecraft();
+        if (client.thePlayer == null || !client.thePlayer.capabilities.allowEdit)
+            return LocalView.super.localVoucherBlocker();
+        if (client.thePlayer.capabilities.isCreativeMode)
+            return projectorOr("native.ui.creative_mode_does_not_consume_vouchers", "创造模式不消耗抵用券");
+        var settings = HologramLibraryClient.INSTANCE.config();
+        if (!HologramDecorationVoucher.enabled() || !client.isIntegratedServerRunning()
+            && settings.hasKey("nativeDecorationVoucher", 1) && !settings.getBoolean("nativeDecorationVoucher"))
+            return projectorOr(
+                "native.ui.decorative_vouchers_are_disabled_by_server_configuration",
+                "服务器配置已禁用猫猫装饰抵用券。");
+        return localMaterials.hasVoucherDemand() ? ""
+            : projectorOr(
+                "native.ui.this_request_has_no_eligible_building_material",
+                "本次没有可抵扣的建筑材料需求。");
+    }
+
+    @Override
+    public boolean localVoucherSelected() {
+        return localVoucherRequested;
+    }
+
+    @Override
+    public String localVoucherLabel() {
+        return localVoucherRequested ? projectorOr("native.ui.decorative_discount_146", "✓ 装饰抵扣")
+            : LocalView.super.localVoucherLabel();
     }
 
     @Override
@@ -388,6 +437,12 @@ final class HologramUiBuildReview implements LocalView {
             case ORDER -> {
                 if (localMaterialsCurrent()) localMaterials.order();
             }
+            case VOUCHER -> {
+                if (!localVoucherAvailable()) return;
+                localVoucherRequested = !localVoucherRequested;
+                localMaterials.setVoucherSelected(localVoucherRequested);
+                localMaterialNotice = "";
+            }
             case SUBMIT -> submitLocalMaterials();
             case RECOVERY_DESTINATION -> {
                 if (localRecoveryAvailable()) nativeRecoveryDestination = (nativeRecoveryDestination + 1) % 3;
@@ -416,10 +471,18 @@ final class HologramUiBuildReview implements LocalView {
                 if (localMaterials != null || !localMaterialNotice.isEmpty()) localSubmitDenied();
                 return;
             }
+            if (localVoucherRequested && HologramDecorationVoucher.available(ui.host.minecraft().thePlayer) == 0) {
+                localMaterialNotice = projectorOr(
+                    "native.ui.discount_shown_add_one_decorative_voucher_to",
+                    "生存施工前请在主背包补充一张猫猫装饰抵用券，或取消勾选。");
+                ui.session.notice(localMaterialNotice);
+                return;
+            }
             com.miaokatze.gtmb.hologram.HologramStockActionTrace.event("client.click", null, "confirm");
             ui.session.notice("");
             // True means only that this local action sent or scheduled the request, never server acceptance.
             NBTTagCompound settings = localMaterials.settings();
+            if (localVoucherRequested) settings.setBoolean(HologramStockNativeWire.USE_DECORATION_VOUCHER, true);
             if (reviewedNativeRecovery()) settings.setInteger("demolitionDestination", nativeRecoveryDestination);
             if (dispatch.test(settings)) {
                 // A cold PROBE is not placement acceptance; leave its status or refusal in the existing dialog.

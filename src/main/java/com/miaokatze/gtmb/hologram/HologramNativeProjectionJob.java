@@ -111,6 +111,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private final boolean creative;
     private int next, fundCursor;
     private boolean anchorRemoved, startedWriting;
+    private boolean voucherNeeded;
     private java.util.Iterator<ItemStack> fundRows;
 
     HologramNativeProjectionJob(HologramWorkspace.ActionEndpoint endpoint, HologramSession session, Projection intent,
@@ -473,6 +474,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             .forEach(channels::setInteger);
         var trigger = HologramNativeTargetPlan.canonicalTrigger(main, channels);
         var config = intent.configuration();
+        config.removeTag(HologramStockNativeWire.USE_DECORATION_VOUCHER);
         config.setInteger("main", main);
         config.setTag("channels", channels.copy());
         var choices = new NBTTagList();
@@ -815,9 +817,13 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             var cell = work.get(fundCursor++);
             int x = session.x + cell.dx(), y = session.y + cell.dy(), z = session.z + cell.dz();
             if (!endpoint.world.blockExists(x, y, z)) throw new IOException("施工范围包含未加载区块。");
-            if (intent.operation() == Operation.DEMOLISH || cell.requiredAir()
-                || cell.material() == null
-                || HologramNativeConstruction.matches(session, placements.get(cell), x, y, z)) continue;
+            if (intent.operation() == Operation.DEMOLISH || cell.requiredAir() || cell.material() == null) continue;
+            var prepared = placements.get(cell);
+            if (HologramNativeConstruction.matches(session, prepared, x, y, z)) continue;
+            if (HologramNativeConstruction.usesVoucher(session, prepared)) {
+                voucherNeeded = true;
+                continue;
+            }
             ItemStack item = cell.material();
             var id = HologramValues.stackKey(item);
             var aggregate = funding.get(id);
@@ -838,6 +844,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (!current()) throw new IOException("施工上下文已变化。");
         }
         if (fundRows.hasNext()) return false;
+        if (voucherNeeded && HologramDecorationVoucher.available(endpoint.player) == 0)
+            throw new IOException("装饰抵用券不足，本格未施工。");
         if (!creative && intent.operation() != Operation.BUILD)
             recovery.requireDemolitionDestination(intent.destination());
         return true;

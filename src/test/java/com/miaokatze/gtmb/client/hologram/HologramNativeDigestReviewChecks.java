@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramNativeMaterialDelta;
 import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -177,14 +178,21 @@ final class HologramNativeDigestReviewChecks {
         captured.add(controller(anchor, true));
         var metadata = (NBTTagCompound) root.copy();
         metadata.removeTag("cells");
+        var materials = new HologramNativeMaterialDelta.Builder();
+        captured.forEach(materials::add);
         var preparation = new HologramState.Preparation(
-            new com.miaokatze.gtmb.hologram.HologramControllerTarget.Projection(metadata, captured, null));
+            new com.miaokatze.gtmb.hologram.HologramControllerTarget.Projection(
+                metadata, captured, null, null, materials.seal()));
         while (!preparation.step(2, Long.MAX_VALUE)) {}
         var compactState = preparation.result();
         SimpleAssert.that(
             compactState.compactViewport != null && compactState.localMaterialIndex == null,
             "first native source publication has no whole material preparation barrier");
         var compactReview = new HologramNativeTargetReview(compactState, new NBTTagCompound());
+        compactReview.advance(Long.MAX_VALUE, 2);
+        SimpleAssert.that(
+            compactReview.materialsReady() && !compactReview.ready(),
+            "collected material counts are ready by kind while canonical identity remains independently bounded");
         compactReview.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.eq(
             expected,

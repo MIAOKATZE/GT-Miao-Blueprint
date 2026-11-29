@@ -30,6 +30,7 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
@@ -77,7 +78,48 @@ public final class HologramStockNativeClientRegression {
     }
 
     public static void run() throws ReflectiveOperationException {
+        rememberedControllerOptions();
         run(false);
+    }
+
+    private static void rememberedControllerOptions() {
+        var north = ExtendedFacing.of(ForgeDirection.NORTH);
+        var east = ExtendedFacing.of(ForgeDirection.EAST);
+        var first = new HologramClientStockNative.DeclarationSite(null, null, 11, north.ordinal());
+        var rotated = new HologramClientStockNative.DeclarationSite(null, null, 11, east.ordinal());
+        var other = new HologramClientStockNative.DeclarationSite(null, null, 12, east.ordinal());
+        var defaults = new NBTTagCompound();
+        defaults.setInteger("main", 1);
+        var configured = new NBTTagCompound();
+        configured.setInteger("main", 5);
+        var channels = new NBTTagCompound();
+        channels.setInteger("ore_center_sectors", 5);
+        configured.setTag("channels", channels);
+        var rows = new NBTTagList();
+        var hatch = new NBTTagCompound();
+        hatch.setInteger("z", 1);
+        hatch.setInteger("id", 21);
+        hatch.setInteger("facing", ForgeDirection.SOUTH.ordinal());
+        hatch.setTag("display", new NBTTagCompound());
+        rows.appendTag(hatch);
+        configured.setTag("nativeHatchChoices", rows);
+        HologramControllerPreferences.clear();
+        try {
+            HologramControllerPreferences.remember(first, configured, null);
+            channels.setInteger("ore_center_sectors", 6);
+            SimpleAssert.that(HologramControllerPreferences.recall(other, defaults) == defaults, "other controller type");
+            var recalled = HologramControllerPreferences.recall(rotated, defaults);
+            SimpleAssert.eq(5, recalled.getInteger("main"), "last same controller main signal");
+            SimpleAssert.eq(5, recalled.getCompoundTag("channels").getInteger("ore_center_sectors"), "copied channels");
+            var row = recalled.getTagList("nativeHatchChoices", 10).getCompoundTagAt(0);
+            SimpleAssert.eq(-1, row.getInteger("x"), "rotated local position");
+            SimpleAssert.eq(ForgeDirection.WEST.ordinal(), row.getInteger("facing"), "rotated hatch face");
+            SimpleAssert.that(!row.hasKey("display"), "preferences carry no installed appearance");
+            HologramControllerPreferences.clear();
+            SimpleAssert.that(HologramControllerPreferences.recall(first, defaults) == defaults, "connection reset");
+        } finally {
+            HologramControllerPreferences.clear();
+        }
     }
 
     static void runNotifications() throws ReflectiveOperationException {

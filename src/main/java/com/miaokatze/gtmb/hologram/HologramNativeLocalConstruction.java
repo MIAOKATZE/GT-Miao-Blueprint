@@ -195,9 +195,6 @@ public final class HologramNativeLocalConstruction {
             || meaningful(header.semanticNbt)) throw new IOException("此原生蓝图含当前原生施工不支持的整图规则；未放置或扣料");
         HologramBlueprintProcessing.validateReceipt(header);
         var source = draft.space();
-        Map<String, Boolean> structures = new HashMap<>();
-        if (header.structures != null)
-            for (var structure : header.structures) structures.put(structure.id, structure.enabled);
         Map<Long, JsonObject> targets = new LinkedHashMap<>();
         LongOpenHashSet excluded = new LongOpenHashSet();
         int total = 0;
@@ -207,10 +204,7 @@ public final class HologramNativeLocalConstruction {
             long descriptor = usage.getKey();
             var wrapper = source.wrapper(descriptor);
             var cell = draft.placementShape(descriptor, wrapper);
-            var members = cell.memberships();
-            if (cell.excluded || "minecraft:air".equals(cell.block)
-                || !members.isEmpty() && members.stream()
-                    .noneMatch(id -> structures.getOrDefault(id, true))) {
+            if (!draft.includesPlacement(cell, cell.memberships())) {
                 excluded.add(descriptor);
                 continue;
             }

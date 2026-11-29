@@ -78,6 +78,22 @@ final class HologramNativeProjectionWireRegression {
                     .confirmation()
                     .equals(warm),
                 "confirmed action survives the actual native codec");
+            String choice = HologramStockNativeWire.USE_DECORATION_VOUCHER;
+            var voucher = HologramStockNativeWire.confirm(warm);
+            voucher.getCompoundTag("projectionConfiguration").setBoolean(choice, true);
+            var admitted = HologramStockNativeWire.readRequest(voucher);
+            if (operation == Operation.BUILD) {
+                SimpleAssert.that(
+                    admitted != null && admitted.confirmation().projection().usesDecorationVoucher(),
+                    "explicit voucher selection survives the native construction codec");
+                voucher.getCompoundTag("projectionConfiguration").setByte(choice, (byte) 2);
+                SimpleAssert.that(HologramStockNativeWire.readRequest(voucher) == null, "voucher bit is exact");
+            } else SimpleAssert.that(admitted == null, "voucher cannot change replacement or demolition payment");
+            var voucherProbe = HologramStockNativeWire.probe(cold);
+            voucherProbe.getCompoundTag("projectionConfiguration").setBoolean(choice, true);
+            SimpleAssert.that(
+                HologramStockNativeWire.readRequest(voucherProbe) == null,
+                "a voucher may only be selected in the mutation confirmation");
             if (operation != Operation.DEMOLISH) {
                 var observationOnly = Confirmation.projection(
                     cold.key(),

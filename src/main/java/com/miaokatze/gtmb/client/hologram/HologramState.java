@@ -19,6 +19,7 @@ import net.minecraft.nbt.NBTTagList;
 import com.miaokatze.gtmb.hologram.HologramBlueprintLimits;
 import com.miaokatze.gtmb.hologram.HologramControllerMaterialCounts;
 import com.miaokatze.gtmb.hologram.HologramControllerTarget;
+import com.miaokatze.gtmb.hologram.HologramNativeMaterialDelta;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.hologram.HologramSnapshotPalette;
 
@@ -32,6 +33,7 @@ final class HologramState {
     final List<Cell> cells;
     final List<Material> materials;
     final HologramControllerMaterialCounts controllerMaterialCounts;
+    final HologramNativeMaterialDelta nativeMaterialDelta;
     final HologramLocalMaterialIndex localMaterialIndex;
     final HologramRegionCache regions;
     final Object identity = new Object();
@@ -78,6 +80,7 @@ final class HologramState {
         materials = Collections.emptyList();
         plainDisplayExamples = viewport.ordinaryExamples;
         controllerMaterialCounts = null;
+        nativeMaterialDelta = null;
         localMaterialIndex = null;
         controllerTargetIdentity = null;
         boolean same = previous != null && previous.nativeViewport != null
@@ -127,6 +130,7 @@ final class HologramState {
 
     private HologramState(Preparation ready) {
         controllerMaterialCounts = ready.controllerMaterialCounts;
+        nativeMaterialDelta = ready.nativeMaterialDelta;
         installedSite = ready.sitePreparation == null ? null : ready.sitePreparation.result();
         localMaterialIndex = ready.materialIndex == null ? null : ready.materialIndex.seal();
         fullBaseline = ready.fullBaseline;
@@ -219,6 +223,7 @@ final class HologramState {
     /** A new local presentation, retaining only sealed CPU geometry and no old publication lineage. */
     private HologramState(NBTTagCompound fresh, LocalGeometry geometry) {
         controllerMaterialCounts = null;
+        nativeMaterialDelta = null;
         localMaterialIndex = null;
         data = metadata(fresh);
         session = data.getString("session");
@@ -291,6 +296,7 @@ final class HologramState {
         compactViewport = decorated.compactViewport;
         installedSite = decorated.installedSite;
         controllerMaterialCounts = decorated.controllerMaterialCounts;
+        nativeMaterialDelta = decorated.nativeMaterialDelta;
         localMaterialIndex = decorated.localMaterialIndex;
         data = decorated.data;
         session = decorated.session;
@@ -319,6 +325,7 @@ final class HologramState {
     /** One bounded early view shares completed cells and owns its small spatial index. */
     private HologramState(Preparation ready, int count) {
         controllerMaterialCounts = null;
+        nativeMaterialDelta = null;
         localMaterialIndex = null;
         fullBaseline = false;
         controllerTargetIdentity = null;
@@ -398,6 +405,7 @@ final class HologramState {
         private final HologramBlueprintPreview.CompactCells compactCells;
         private final List<HologramControllerTarget.Cell> controllerCells;
         private final HologramControllerMaterialCounts controllerMaterialCounts;
+        private final HologramNativeMaterialDelta nativeMaterialDelta;
         private final HologramLocalMaterialIndex.Builder materialIndex;
         private final DescriptorTemplate[] compactMaterials;
         private final boolean[] seenCompactMaterials;
@@ -423,22 +431,22 @@ final class HologramState {
         }
 
         Preparation(NBTTagCompound source, boolean displayRows, HologramBlueprintPreview.CompactCells compactCells) {
-            this(source, displayRows, compactCells, null, null);
+            this(source, displayRows, compactCells, null, null, null);
         }
 
         Preparation(HologramControllerTarget.Projection target) {
-            this(target.metadata(), false, null, target.cells(), target.materialCounts());
+            this(target.metadata(), false, null, target.cells(), target.materialCounts(), target.materialDelta());
             if (target.installedSite() != null) {
                 NBTTagCompound display = (NBTTagCompound) target.metadata()
                     .copy();
                 display.setBoolean("controllerSiteDisplay", true);
-                sitePreparation = new Preparation(display, false, null, target.installedSite(), null);
+                sitePreparation = new Preparation(display, false, null, target.installedSite(), null, null);
             }
         }
 
         private Preparation(NBTTagCompound source, boolean displayRows,
             HologramBlueprintPreview.CompactCells compactCells, List<HologramControllerTarget.Cell> controllerCells,
-            HologramControllerMaterialCounts controllerMaterialCounts) {
+            HologramControllerMaterialCounts controllerMaterialCounts, HologramNativeMaterialDelta nativeMaterialDelta) {
             this.source = source;
             compactViewport = compactCells != null || controllerCells != null
                 || HologramSnapshotPalette.isCompact(source)
@@ -454,6 +462,7 @@ final class HologramState {
             anonymousCompact = compactCells != null && !compactCells.editorRows();
             this.controllerCells = controllerCells;
             this.controllerMaterialCounts = controllerMaterialCounts;
+            this.nativeMaterialDelta = nativeMaterialDelta;
             materialIndex = compactViewport == null && source.getBoolean("localStandardController")
                 && !source.getBoolean("controllerSiteDisplay") ? new HologramLocalMaterialIndex.Builder(source) : null;
             regions = new HologramRegionCache.Builder(compactCells != null || controllerCells != null);
@@ -863,6 +872,11 @@ final class HologramState {
         parsedCells = rows.tagCount();
         changedIndices = new int[parsedCells];
         topologyChanged = patch.getBoolean("topology");
+        if (topologyChanged) data.removeTag("siteTargetFootprintRetained");
+        if (parsedCells != 0 || topologyChanged) {
+            data.removeTag("nativeSiteRecoveryRows");
+            data.removeTag("nativeSiteRecoveryUnknown");
+        }
         int nextSize = topologyChanged ? patch.getInteger("cellCount") : base.cells.size();
         CellPages pages = parsedCells == 0 && nextSize == base.cells.size() ? null
             : new CellPages(base.cells, nextSize);
@@ -898,6 +912,7 @@ final class HologramState {
         changedPreviousCells = Collections.unmodifiableList(before);
         cells = pages == null ? base.cells : pages;
         controllerMaterialCounts = updateControllerMaterialCounts(base, patch);
+        nativeMaterialDelta = updateNativeMaterialDelta(base, patch);
         localMaterialIndex = base.localMaterialIndex == null || patch.getBoolean("capturePending")
             || !base.data.getString("generation")
                 .equals(data.getString("generation"))
@@ -934,6 +949,18 @@ final class HologramState {
             maxY = cells.isEmpty() ? 0 : bounds[4] - data.getInteger("y");
         }
         materials = patch.hasKey("materials") ? readMaterials(data) : base.materials;
+    }
+
+    private HologramNativeMaterialDelta updateNativeMaterialDelta(HologramState base, NBTTagCompound patch) {
+        if (base.nativeMaterialDelta == null || topologyChanged || patch.getBoolean("capturePending")
+            || !base.data.getString("generation").equals(data.getString("generation"))) return null;
+        if (changedIndices.length == 0) return base.nativeMaterialDelta;
+        var edited = new HologramNativeMaterialDelta.Builder(base.nativeMaterialDelta);
+        for (int index : changedIndices) {
+            HologramNativeTargetReview.changeMaterial(edited, base, base.cells.get(index), -1);
+            HologramNativeTargetReview.changeMaterial(edited, this, cells.get(index), 1);
+        }
+        return edited.seal();
     }
 
     /** A delta never copies or reparses the complete cells NBT tree. */

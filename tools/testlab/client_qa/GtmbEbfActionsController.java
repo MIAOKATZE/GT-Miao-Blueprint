@@ -18,8 +18,8 @@ public final class GtmbEbfActionsController {
     public GtmbEbfActionsController(HostClientQa host) {
         this.host = host;
         if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile)
-            || "preview-performance".equals(host.profile)))
-            throw new IllegalArgumentException("Only explicit GTMB ebf-actions/preview-performance profiles may use this driver");
+            || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
+            throw new IllegalArgumentException("Explicit GTMB integrated profile required");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -62,8 +62,15 @@ public final class GtmbEbfActionsController {
         Throwable failure = GtmbEbfActionsProbe.failure();
         GtmbEbfActionsProbe.cleanup();
         if (failure == null) {
-            host.check("ebf.three-native-actions", report.has("ebfActionsSlicePassed")
-                && report.get("ebfActionsSlicePassed").getAsBoolean() && report.get("passed").getAsBoolean(), report.toString());
+            if ("center-construction-timing".equals(host.profile)) {
+                host.check("center.four-construction-phases", report.has("centerConstructionTimingPassed")
+                    && report.get("centerConstructionTimingPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(), report.toString());
+            } else {
+                host.check("ebf.three-native-actions", report.has("ebfActionsSlicePassed")
+                    && report.get("ebfActionsSlicePassed").getAsBoolean() && report.get("passed").getAsBoolean(),
+                    report.toString());
+            }
             host.check("ebf.business-restored", report.get("restored").getAsBoolean()
                 && !report.get("cleanupPending").getAsBoolean() && report.get("recoveryClear").getAsBoolean(),
                 "Actor restored; no pending native journal, delivery or recovery before world unload");

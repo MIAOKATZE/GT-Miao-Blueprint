@@ -460,36 +460,27 @@ final class HologramNativeViewport {
             structureBounds = Collections.unmodifiableMap(boundsByGroup);
             missingStructures = Collections.unmodifiableSet(missing);
         }
-        if (share) {
-            layerTotals.putAll(previous.layerTotals);
-            families.putAll(previous.families);
-        }
+        if (share) layerTotals.putAll(previous.layerTotals);
         if (share && changes.length == 0) {
             total = previous.total;
             bindingGroups = previous.bindingGroups;
+            families.putAll(previous.families);
             return;
         }
         if (share) for (int y : dirtyLayers) layerTotals.put(y, fold(index.layers.get(y), layerAdjust.get(y)));
         else for (var e : index.layers.entrySet())
             layerTotals.put(e.getKey(), fold(e.getValue(), layerAdjust.get(e.getKey())));
-        total = fold(geometry.counts(), totalAdjust);
+        Map<Resolved, Integer> effective = resolvedCounts(geometry.counts(), totalAdjust);
+        total = sum(effective);
         Map<Integer, Integer> groupCounts = new TreeMap<>();
         Map<String, Map<Resolved, Integer>> byFamily = new HashMap<>();
-        geometry.counts()
-            .forEach((k, n) -> {
-                Resolved d = descriptors.get(k);
-                int group = d.source.row.getInteger("savedBindingGroup");
-                if (group > 0) groupCounts.merge(group, n, Integer::sum);
-                String fName = d.source.row.getString("family");
-                if (!fName.isEmpty()) byFamily.computeIfAbsent(fName, unused -> new HashMap<>())
-                    .merge(d, n, Integer::sum);
-            });
-        totalAdjust.forEach((d, n) -> {
+        effective.forEach((d, n) -> {
+            if (n == 0) return;
             int group = d.source.row.getInteger("savedBindingGroup");
             if (group > 0) groupCounts.merge(group, n, Integer::sum);
             String fName = d.source.row.getString("family");
             if (!fName.isEmpty()) byFamily.computeIfAbsent(fName, unused -> new HashMap<>())
-                .merge(d, n, Integer::sum);
+                .put(d, n);
         });
         groupCounts.values()
             .removeIf(n -> n <= 0);
@@ -509,10 +500,14 @@ final class HologramNativeViewport {
     }
 
     private HologramLocalMaterialIndex.Result fold(Map<Long, Integer> counts, Map<Resolved, Integer> delta) {
+        return sum(resolvedCounts(counts, delta));
+    }
+
+    private Map<Resolved, Integer> resolvedCounts(Map<Long, Integer> counts, Map<Resolved, Integer> delta) {
         Map<Resolved, Integer> units = new LinkedHashMap<>();
         counts.forEach((k, n) -> units.merge(descriptors.get(k), n, Integer::sum));
         if (delta != null) delta.forEach((d, n) -> units.merge(d, n, Integer::sum));
-        return sum(units);
+        return units;
     }
 
     private static HologramLocalMaterialIndex.Result sum(Map<Resolved, Integer> units) {

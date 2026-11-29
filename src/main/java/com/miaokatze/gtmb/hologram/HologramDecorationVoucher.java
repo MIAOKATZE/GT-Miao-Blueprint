@@ -115,6 +115,12 @@ public final class HologramDecorationVoucher {
         return false;
     }
 
+    static boolean waivesPlacementCost(Block host, ItemStack sample, HologramDecorMaterials.Descriptor decoration,
+        boolean freeShell) {
+        if (!enabled() || HologramRecovery.hasSeal(sample)) return false;
+        return decoration == null ? !freeShell && covered(host, sample) : hasCovered(host, decoration);
+    }
+
     public static ItemStack stack() {
         return DecorationVoucherRegistry.voucher == null ? null : new ItemStack(DecorationVoucherRegistry.voucher);
     }

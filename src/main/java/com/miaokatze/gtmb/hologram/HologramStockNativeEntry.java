@@ -52,6 +52,8 @@ final class HologramStockNativeEntry {
         final String toolId;
         final HologramProjectedMainPolicy.Snapshot configured;
         final boolean creative;
+        final boolean voucher;
+        private final long voucherRulesRevision;
 
         private Submission(HologramWorkspace.ActionEndpoint endpoint, Intent intent, InventoryPlayer inventory,
             ItemStack[] slots, ItemStack projector, String toolId, HologramProjectedMainPolicy.Snapshot configured,
@@ -64,6 +66,8 @@ final class HologramStockNativeEntry {
             this.toolId = toolId;
             this.configured = configured;
             this.creative = creative;
+            voucher = !creative && intent.projection.usesDecorationVoucher();
+            voucherRulesRevision = voucher ? DecorationVoucherConfig.revision() : 0;
         }
 
         HologramMaterials.Settings sources() {
@@ -87,6 +91,9 @@ final class HologramStockNativeEntry {
                 || slots[intent.slot] != projector
                 || !ItemNekoHologramProjector.isProjector(projector)
                 || !toolId.equals(toolId(projector))) return "手持投影仪已变化，请重新确认。";
+            if (voucher && (!HologramDecorationVoucher.enabled()
+                || voucherRulesRevision != DecorationVoucherConfig.revision()))
+                return "装饰抵用券不可用，未开始施工";
             return null; // Source selection is this explicit request, not the tool's unrelated saved defaults.
         }
     }
@@ -142,7 +149,8 @@ final class HologramStockNativeEntry {
     }
 
     static HologramStockNativeEntry begin(Submission submission) throws IOException {
-        if (submission == null || !submission.current()) throw new IOException("原生操作确认已失效。");
+        String refusal = submission == null ? "原生操作确认已失效。" : submission.refusal();
+        if (refusal != null) throw new IOException(refusal);
         var endpoint = submission.endpoint;
         if (HologramConstructionAuthority.competingWork(endpoint.player, true)) throw new IOException("已有施工或编辑任务。");
         var intent = submission.intent;
@@ -159,6 +167,7 @@ final class HologramStockNativeEntry {
         session.mainExplicit = intent.mainExplicit();
         session.noHatches = intent.noHatches();
         session.materialSettings = submission.sources();
+        session.jobVoucherRequested = submission.voucher;
         var source = new HologramNativeProjectionJob(
             endpoint,
             session,

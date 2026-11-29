@@ -33,6 +33,7 @@ public final class HologramNativeBlueprintDraft {
     private final NativeBlueprintEdits revision;
     private final HologramPresets.Preset header;
     private final Payloads payloads;
+    private final Set<String> disabledStructures;
 
     private static final class Payloads {
 
@@ -101,6 +102,7 @@ public final class HologramNativeBlueprintDraft {
             : new Payloads();
         if (previous != null && revision.sharesHeader(previous.revision)) {
             header = previous.header;
+            disabledStructures = previous.disabledStructures;
             return;
         }
         NativeBlueprintDefinition def = revision.source();
@@ -120,6 +122,12 @@ public final class HologramNativeBlueprintDraft {
         }
         if (this.header.structures == null) this.header.structures = Collections.emptyList();
         if (this.header.hintAreas == null) this.header.hintAreas = Collections.emptyList();
+        Set<String> disabled = new HashSet<>();
+        for (var structure : this.header.structures) {
+            if (structure.enabled) disabled.remove(structure.id);
+            else disabled.add(structure.id);
+        }
+        disabledStructures = Collections.unmodifiableSet(disabled);
     }
 
     HologramPresets.Preset header() {
@@ -225,7 +233,8 @@ public final class HologramNativeBlueprintDraft {
     public boolean sameMaterialPolicy(HologramNativeBlueprintDraft other) {
         return other != null && header.retainNbt == other.header.retainNbt
             && header.retainCovers == other.header.retainCovers
-            && java.util.Objects.equals(header.retainedNbtKeys, other.header.retainedNbtKeys);
+            && Objects.equals(header.retainedNbtKeys, other.header.retainedNbtKeys)
+            && disabledStructures.equals(other.disabledStructures);
     }
 
     public NativeBlueprintEdits revision() {
@@ -284,6 +293,11 @@ public final class HologramNativeBlueprintDraft {
 
     HologramPresets.Cell placementShape(long descriptor, JsonObject wrapper) throws IOException {
         return cell(descriptor, wrapper, false);
+    }
+
+    boolean includesPlacement(HologramPresets.Cell cell, List<String> memberships) {
+        return !cell.excluded && !"minecraft:air".equals(cell.block)
+            && (memberships.isEmpty() || !disabledStructures.containsAll(memberships));
     }
 
     HologramPresets.Cell cell(int rank) throws IOException {
@@ -349,7 +363,8 @@ public final class HologramNativeBlueprintDraft {
             row.setBoolean("missingBlock", true);
         }
         HologramStaticMaterials.Builder bill = new HologramStaticMaterials.Builder();
-        boolean included = !cell.excluded && !"minecraft:air".equals(cell.block);
+        List<String> memberships = cell.memberships();
+        boolean included = includesPlacement(cell, memberships);
         if (included) try {
             if (!revision.source()
                 .allowsGeometryMutation() || cell.count != 1 || cell.missing()) throw new IOException("未解析或不支持的原生材料");
@@ -373,6 +388,6 @@ public final class HologramNativeBlueprintDraft {
             bill = new HologramStaticMaterials.Builder();
             bill.unaccounted("部分保存的方块、物品或附加资源无法在本机核算");
         }
-        return new Descriptor(row, bill.freeze(), included, Collections.unmodifiableList(cell.memberships()));
+        return new Descriptor(row, bill.freeze(), included, Collections.unmodifiableList(memberships));
     }
 }
