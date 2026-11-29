@@ -390,7 +390,8 @@ final class HologramSavedPlacementAdapterRegression {
                     .getTagCompound()
                     .setString(HologramSessionKeys.TOOL_ID, toolId);
                 var attempt = new HologramNativeLocalConstruction.Attempt(1);
-                var plan = HologramNativeLocalConstruction.prepare(draft, receipt, () -> true);
+                var plan = HologramNativeLocalConstruction
+                    .preparePinned(draft, NativeBlueprintPairStore.watchForAdmission(receipt), () -> true);
                 HologramNativeLocalConstruction.submit(
                     attempt,
                     plan,

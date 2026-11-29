@@ -31,6 +31,7 @@ final class HologramLocalMaterialReview {
     final HologramNativeTargetReview hatchDelta;
     private int targetCount, unaccounted;
     private NBTTagCompound theory, visible = new NBTTagCompound();
+    private boolean voucherSelected;
     private ItemStack[] observed;
     private int observedSlot = -1;
     private HologramLocalMaterialIndex.Builder compactBuilder;
@@ -55,12 +56,7 @@ final class HologramLocalMaterialReview {
     }
 
     HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
-        boolean sealedWholeTarget, HologramNativeTargetReview prepared) {
-        this(source, settings, selectedMaterials, sealedWholeTarget, prepared, null);
-    }
-
-    HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
-        boolean sealedWholeTarget, HologramNativeTargetReview prepared, HologramLocalMaterialReview compactQuote) {
+        boolean sealedWholeTarget, HologramLocalMaterialReview compactQuote) {
         this.source = source;
         this.sealedWholeTarget = sealedWholeTarget;
         this.settings = (NBTTagCompound) settings.copy();
@@ -68,11 +64,14 @@ final class HologramLocalMaterialReview {
         scope = settings.getInteger("scope");
         layer = settings.getInteger("layer");
         selection = this.settings.getIntArray("selectedIndices");
-        hatchDelta = source.data.getBoolean("localStandardController")
-            ? prepared != null && prepared.ready() && prepared.current(source) ? prepared
-                : new HologramNativeTargetReview(source, this.settings)
-            : null;
-        if (hatchDelta != null) return;
+        hatchDelta = source.data.getBoolean("localStandardController") ? new HologramNativeTargetReview(source) : null;
+        if (hatchDelta != null) {
+            if (hatchDelta.ready()) {
+                targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
+                applyVoucherChoice();
+            }
+            return;
+        }
         if (source.nativeViewport != null) {
             var result = scope == 2 && selection.length > 1 && selectedMaterials != null
                 ? selectedMaterials.materialResult(source)
@@ -113,7 +112,6 @@ final class HologramLocalMaterialReview {
         compactBuilder = null;
         compactReview = null;
         retainedTiles.clear();
-        if (hatchDelta != null && !hatchDelta.ready()) hatchDelta.close();
     }
 
     boolean current(HologramState state, int layer) {
@@ -222,13 +220,7 @@ final class HologramLocalMaterialReview {
 
     void advance(long deadline, int maxCells) {
         if (closed) return;
-        if (hatchDelta != null && theory == null) {
-            hatchDelta.advance(deadline, maxCells);
-            if (!hatchDelta.ready()) return;
-            theory = hatchDelta.theory;
-            targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
-            visible = stockRows(theory, null, -1);
-        }
+        if (hatchDelta != null) return;
         if (compactBuilder != null) {
             int work = 0;
             if (scope == 3 && compactFamily == null)
@@ -298,6 +290,41 @@ final class HologramLocalMaterialReview {
         stock.refresh();
     }
 
+    boolean hasVoucherDemand() {
+        if (hatchDelta == null || !hatchDelta.ready()
+            || !com.miaokatze.gtmb.hologram.HologramDecorationVoucher.enabled()) return false;
+        NBTTagList rows = hatchDelta.theory.getTagList("rows", 10);
+        for (int i = 0; i < rows.tagCount(); i++) if (rows.getCompoundTagAt(i)
+            .getLong("voucherWaivable") > 0) return true;
+        return false;
+    }
+
+    void setVoucherSelected(boolean selected) {
+        selected &= hasVoucherDemand();
+        if (voucherSelected == selected) return;
+        voucherSelected = selected;
+        applyVoucherChoice();
+        stock.invalidateDemand();
+    }
+
+    private void applyVoucherChoice() {
+        theory = hatchDelta.theory;
+        if (voucherSelected) {
+            theory = (NBTTagCompound) theory.copy();
+            NBTTagList rows = theory.getTagList("rows", 10);
+            for (int i = 0; i < rows.tagCount(); i++) {
+                var row = rows.getCompoundTagAt(i);
+                long covered = row.getLong("voucherWaivable");
+                if (covered <= 0) continue;
+                long need = Math.max(0, row.getLong("required") - covered);
+                row.setBoolean("voucherEligible", true);
+                row.setLong("required", need);
+                row.setLong("missing", need);
+            }
+        }
+        visible = stockRows(theory, observed, observedSlot);
+    }
+
     boolean orderAvailable() {
         return ready() && (sourceSettings().me || stock.ordering()) && stock.ready();
     }
@@ -319,6 +346,7 @@ final class HologramLocalMaterialReview {
         if (!settings.getBoolean("materialMain")) inventory = null;
         if (visible.hasKey("rows", 9) && observedSlot == protectedSlot
             && sameInventory(observed, inventory, protectedSlot)) return;
+        if (observedSlot >= 0) stock.invalidateDemand();
         observedSlot = protectedSlot;
         observed = copyInventory(inventory, protectedSlot);
         visible = stockRows(theory, observed, protectedSlot);

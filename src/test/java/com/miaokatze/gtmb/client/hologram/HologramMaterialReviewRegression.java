@@ -224,7 +224,7 @@ public final class HologramMaterialReviewRegression {
         cells.appendTag(estimateCell(3, false, false)); // Selected, target unresolved.
         cells.appendTag(estimateCell(4, true, true)); // Excluded, even when selected.
         source.setTag("cells", cells);
-        HologramState displayed = new HologramState(source);
+        HologramState displayed = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(source));
         NBTTagCompound config = new NBTTagCompound();
         config.setInteger("scope", 0);
         config.setInteger("layer", 7);
@@ -339,7 +339,6 @@ public final class HologramMaterialReviewRegression {
         field(HologramScreen.class, "openingToolId").set(screen, "");
         NBTTagCompound metadata = new NBTTagCompound();
         metadata.setBoolean("localStandardController", true);
-        metadata.setString("nativeTargetDigest", "fixture-estimate-identity");
         metadata.setBoolean("supported", true);
         metadata.setBoolean("projectionDataComplete", true);
         NBTTagList cells = new NBTTagList();
@@ -361,7 +360,8 @@ public final class HologramMaterialReviewRegression {
             (String) key,
             flags.getTag((String) key)
                 .copy());
-        field(HologramUiSession.class, "state").set(ui.session, new HologramState(metadata));
+        field(HologramUiSession.class, "state")
+            .set(ui.session, HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(metadata)));
 
         field(HologramScreen.class, "nativeTargetSettings").set(screen, ui.config.configuration());
 
@@ -370,8 +370,7 @@ public final class HologramMaterialReviewRegression {
             ui.preview.activateControl(26) && view.localFrame() != null && ui.session.sequence() == 0,
             "material view 26 opens the matching mode 0 local estimate without a session command");
         HologramLocalMaterialReview frozen = ui.review.localMaterials();
-        SimpleAssert.that(!frozen.ready(), "opening review does no synchronous whole-target preparation");
-        frozen.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+        SimpleAssert.that(frozen.ready(), "opening review consumes the existing finalized material summary");
         int[] attempts = { 0 };
         ui.review.submitLocalMaterials(settings -> {
             attempts[0]++;

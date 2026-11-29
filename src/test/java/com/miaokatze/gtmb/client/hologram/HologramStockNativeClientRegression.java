@@ -30,6 +30,7 @@ import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
@@ -77,7 +78,54 @@ public final class HologramStockNativeClientRegression {
     }
 
     public static void run() throws ReflectiveOperationException {
+        rememberedControllerOptions();
         run(false);
+    }
+
+    private static void rememberedControllerOptions() {
+        var north = ExtendedFacing.of(ForgeDirection.NORTH);
+        var east = ExtendedFacing.of(ForgeDirection.EAST);
+        var first = new HologramClientStockNative.DeclarationSite(null, null, 11, north.ordinal());
+        var rotated = new HologramClientStockNative.DeclarationSite(null, null, 11, east.ordinal());
+        var other = new HologramClientStockNative.DeclarationSite(null, null, 12, east.ordinal());
+        var defaults = new NBTTagCompound();
+        defaults.setInteger("main", 1);
+        var configured = new NBTTagCompound();
+        configured.setInteger("main", 5);
+        var channels = new NBTTagCompound();
+        channels.setInteger("ore_center_sectors", 5);
+        configured.setTag("channels", channels);
+        var rows = new NBTTagList();
+        var hatch = new NBTTagCompound();
+        hatch.setInteger("z", 1);
+        hatch.setInteger("id", 21);
+        hatch.setInteger("facing", ForgeDirection.SOUTH.ordinal());
+        hatch.setTag("display", new NBTTagCompound());
+        rows.appendTag(hatch);
+        configured.setTag("nativeHatchChoices", rows);
+        HologramControllerPreferences.clear();
+        try {
+            HologramControllerPreferences.remember(first, configured, null);
+            channels.setInteger("ore_center_sectors", 6);
+            SimpleAssert
+                .that(HologramControllerPreferences.recall(other, defaults) == defaults, "other controller type");
+            var recalled = HologramControllerPreferences.recall(rotated, defaults);
+            SimpleAssert.eq(5, recalled.getInteger("main"), "last same controller main signal");
+            SimpleAssert.eq(
+                5,
+                recalled.getCompoundTag("channels")
+                    .getInteger("ore_center_sectors"),
+                "copied channels");
+            var row = recalled.getTagList("nativeHatchChoices", 10)
+                .getCompoundTagAt(0);
+            SimpleAssert.eq(-1, row.getInteger("x"), "rotated local position");
+            SimpleAssert.eq(ForgeDirection.WEST.ordinal(), row.getInteger("facing"), "rotated hatch face");
+            SimpleAssert.that(!row.hasKey("display"), "preferences carry no installed appearance");
+            HologramControllerPreferences.clear();
+            SimpleAssert.that(HologramControllerPreferences.recall(first, defaults) == defaults, "connection reset");
+        } finally {
+            HologramControllerPreferences.clear();
+        }
     }
 
     static void runNotifications() throws ReflectiveOperationException {
@@ -186,7 +234,6 @@ public final class HologramStockNativeClientRegression {
         metadata.setBoolean("target", true);
         metadata.setBoolean("projectionDataComplete", true);
         metadata.setBoolean("nativeExecutionSupported", true);
-        metadata.setString("nativeTargetDigest", String.join("", java.util.Collections.nCopies(64, "a")));
         metadata.setInteger("siteOccupied", 0);
         metadata.setInteger("siteMatchingSolid", 0);
         metadata.setInteger("main", 1);
@@ -224,7 +271,7 @@ public final class HologramStockNativeClientRegression {
             (String) key,
             actionState.getTag((String) key)
                 .copy());
-        var displayed = new HologramState(metadata);
+        var displayed = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(metadata));
         field(HologramUiSession.class, "state").set(ui.session, displayed);
         field(HologramScreen.class, "localControllerBaseline").set(screen, displayed);
         field(HologramScreen.class, "nativeTargetSettings").set(screen, ui.config.configuration());
@@ -317,31 +364,21 @@ public final class HologramStockNativeClientRegression {
                 "actual existing material button emits exactly one confirmed BEGIN");
             var projectionConfig = recorded.sent.get(0)
                 .getCompoundTag("projectionConfiguration");
-            SimpleAssert.eq(
-                new java.util.LinkedHashSet<>(
-                    java.util.Arrays.asList("presetActive", "hatchTier", "hatchDowngrade", "hatchProfile")),
-                projectionConfig.func_150296_c(),
-                "real Screen confirmation sends only the four preset fields in the strict projection configuration");
-            SimpleAssert.that(
-                !projectionConfig.getBoolean("presetActive") && projectionConfig.hasKey("hatchTier", 3)
-                    && projectionConfig.getInteger("hatchTier") == 0
-                    && projectionConfig.getBoolean("hatchDowngrade")
-                    && projectionConfig.hasKey("hatchProfile", 9),
-                "false preset activation, explicit ULV and exact NBT types survive the real UI codec");
+            SimpleAssert.that(projectionConfig.hasNoTags(), "BEGIN reuses the already prepared preset");
             SimpleAssert.that(
                 ui.config.configuration()
                     .hasKey("scope")
                     && ui.config.configuration()
                         .hasKey("materialMain")
                     && recorded.sent.get(0)
-                        .getInteger("main")
-                        == ui.config.configuration()
-                            .getInteger("main")
-                    && recorded.sent.get(0)
-                        .hasKey("projectionChannels", 10)
-                    && recorded.sent.get(0)
-                        .getIntArray("projectionHatches").length == 0,
-                "UI admission and source settings stay outside preset configuration; no automatic hatches become explicit choices");
+                        .getLong("targetRevision") == nativeState.targetRevision()
+                    && !recorded.sent.get(0)
+                        .hasKey("main")
+                    && !recorded.sent.get(0)
+                        .hasKey("projectionChannels")
+                    && !recorded.sent.get(0)
+                        .hasKey("projectionHatches"),
+                "the real confirmation carries the finalized revision and payment inputs without transmitting geometry choices");
             SimpleAssert.that(
                 client.currentScreen == screen && player.closedScreens == 0
                     && ui.review.localFrame() != null
@@ -626,7 +663,7 @@ public final class HologramStockNativeClientRegression {
                 java.util.Collections.emptyMap(),
                 java.util.Collections.emptyList(),
                 0,
-                sequence).withNativeTargetDigest(String.join("", java.util.Collections.nCopies(64, "a"))));
+                sequence));
     }
 
     private static void clickExistingSubmit(HologramUiModules ui) throws ReflectiveOperationException {

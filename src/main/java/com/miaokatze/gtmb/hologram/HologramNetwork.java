@@ -185,6 +185,33 @@ public final class HologramNetwork {
         return sendStockNativeAction(HologramStockNativeWire.probe(confirmation));
     }
 
+    public static boolean sendStockNativePrepare(HologramStockNativeWire.Confirmation confirmation) {
+        return sendStockNativeAction(HologramStockNativeWire.prepare(confirmation));
+    }
+
+    /** A same-process publication contains only captured immutable values. Incoming packets cannot offer rows. */
+    @cpw.mods.fml.relauncher.SideOnly(Side.CLIENT)
+    public static boolean offerIntegratedStockNative(HologramStockNativeWire.Confirmation request,
+        java.util.List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings) {
+        var client = net.minecraft.client.Minecraft.getMinecraft();
+        if (client == null || client.thePlayer == null
+            || !client.isIntegratedServerRunning()
+            || client.getNetHandler() == null
+            || !request.valid(HologramStockNativeWire.Command.PREPARE)) return false;
+        var server = client.getIntegratedServer();
+        if (server == null || server != net.minecraft.server.MinecraftServer.getServer()) return false;
+        var endpoint = HologramWorkspace
+            .integratedActionEndpoint(client.thePlayer.getUniqueID(), server.getServerOwner());
+        return endpoint != null && stockNativeServer.enqueue(
+            endpoint,
+            new HologramStockNativeWire.Request(HologramStockNativeWire.Command.PREPARE, request.key(), request),
+            new HologramNativeProjectionJob.TargetOffer(cells, settings));
+    }
+
+    static void releaseStockNative(HologramWorkspace.ActionEndpoint endpoint) {
+        stockNativeServer.release(endpoint);
+    }
+
     public static boolean sendStockNativeControl(HologramStockNativeWire.Key key,
         HologramStockNativeWire.Command command) {
         return sendStockNativeAction(HologramStockNativeWire.control(key, command));

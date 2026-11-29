@@ -204,7 +204,7 @@ public final class HologramOreCenterSiteRegression {
         var before = HologramNativeCapture.capture(live);
         long content = scene.contentSignature();
         scene.freeze();
-        String firstDigest = null;
+        String firstTarget = null;
         NBTTagCompound firstMetrics = null;
         for (int opening = 0; opening < 2; opening++) {
             long start = System.nanoTime();
@@ -237,10 +237,11 @@ public final class HologramOreCenterSiteRegression {
                 try (var target = HologramNativeTargetPlan
                     .fromSite(32651, ExtendedFacing.DEFAULT, site.siteCells(), found)) {
                     while (!target.advance(System.nanoTime() + 2_000_000L)) {}
-                    String digest = target.targetDigest();
-                    if (firstDigest != null && !firstDigest.equals(digest))
-                        throw new AssertionError("Reopen actual digest changed");
-                    firstDigest = digest;
+                    if (!target.complete()) throw new AssertionError("Existing site could not finalize");
+                    String signature = HologramCenterNeighborRuntimeProbe.cellSignature(target.cells());
+                    if (firstTarget != null && !firstTarget.equals(signature))
+                        throw new AssertionError("Reopen finalized cells changed");
+                    firstTarget = signature;
                 }
                 HologramNativeProjectionJob.rememberSite(live, new ArrayList<>(site.footprint()), found);
                 if (firstMetrics == null) firstMetrics = readMetrics(found);
@@ -267,21 +268,21 @@ public final class HologramOreCenterSiteRegression {
                         + found.getLong("siteTileNbtCaptures")
                         + " elapsedMs="
                         + (System.nanoTime() - start) / 1_000_000.0
-                        + " digest="
-                        + firstDigest);
+                        + " cellsSignature="
+                        + firstTarget);
             }
         }
         if (!before.equals(HologramNativeCapture.capture(live)) || content != scene.contentSignature())
             throw new AssertionError("Fixed public-status reading modified source controller or blocks");
         if (prefix && Integer.bitCount(mask) < 6)
-            verifyNeighbors(ctor, scene, live, expected, firstDigest, firstMetrics, tier);
+            verifyNeighbors(ctor, scene, live, expected, firstTarget, firstMetrics, tier);
         if (prefix) verifyConflict(scene, live, expected);
         HologramNativeProjectionJob.clearBaselines();
     }
 
     private static void verifyNeighbors(Constructor<?> ctor, Scene scene, BaseMetaTileEntity live,
-        LinkedHashSet<HologramNativeTargetPlan.Offset> expected, String digest, NBTTagCompound metrics, int tier)
-        throws Exception {
+        LinkedHashSet<HologramNativeTargetPlan.Offset> expected, String expectedTarget, NBTTagCompound metrics,
+        int tier) throws Exception {
         var oldHypothetical = geometry(ctor, 4, 6);
         HologramNativeTargetPlan.Offset outside = null;
         for (var cursor = oldHypothetical.currentPlacements(); cursor.hasNext();) {
@@ -332,8 +333,9 @@ public final class HologramOreCenterSiteRegression {
                 try (var target = HologramNativeTargetPlan
                     .fromSite(32651, ExtendedFacing.DEFAULT, site.siteCells(), site.settings())) {
                     while (!target.advance(System.nanoTime() + 2_000_000L)) {}
-                    if (!digest.equals(target.targetDigest()))
-                        throw new AssertionError("An unrelated object changed the source digest");
+                    if (!target.complete()
+                        || !expectedTarget.equals(HologramCenterNeighborRuntimeProbe.cellSignature(target.cells())))
+                        throw new AssertionError("An unrelated object changed the finalized cells");
                 }
             } finally {
                 HologramNativeCapture.unregister(forbid);
@@ -348,7 +350,7 @@ public final class HologramOreCenterSiteRegression {
                     + " outside="
                     + outside
                     + " sourceDigest="
-                    + digest
+                    + expectedTarget
                     + " neighborSerialized=false sourceTier="
                     + tier);
         }

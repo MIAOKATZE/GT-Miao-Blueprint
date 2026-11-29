@@ -23,13 +23,14 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.api.ResourceContainers;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintDraft;
+import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction;
 import com.miaokatze.gtmb.hologram.HologramStaticMaterials;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
 
 /**
  * The editor/render bridge stores only rank spans per occupied region, not duplicate Cells or XYZ.
- * Construction is deliberately not a consumer of this local-format candidate.
+ * Verified saved views collect their immutable execution inputs alongside the material descriptors.
  */
 final class HologramNativeViewport {
 
@@ -194,6 +195,8 @@ final class HologramNativeViewport {
     }
 
     final HologramNativeBlueprintDraft draft;
+    final HologramNativeLocalConstruction.Prepared placement;
+    final String placementFailure;
     final Index index;
     final int[] bounds;
     final Map<String, List<Integer>> memberships;
@@ -294,11 +297,39 @@ final class HologramNativeViewport {
             && draft.sameMaterialPolicy(previous.draft);
         descriptors = share ? previous.descriptors : new HashMap<>();
         boolean capacity = HologramBlueprintPreview.showMeOutputCapacity(meta);
-        if (!share) for (long d : geometry.counts()
-            .keySet()) {
-                if (!current.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
-                descriptors.put(d, new Resolved(draft.resolve(d, geometry.wrapper(d)), capacity));
+        HologramNativeLocalConstruction.CollectedTargets targets = null;
+        boolean reusePlacement = share && previous.draft.revision()
+            .isUnchanged()
+            && draft.revision()
+                .isUnchanged();
+        HologramNativeLocalConstruction.Prepared prepared = reusePlacement ? previous.placement : null;
+        String reason = reusePlacement ? previous.placementFailure : "";
+        if (!share && draft.revision()
+            .isUnchanged()) try {
+                targets = new HologramNativeLocalConstruction.CollectedTargets(draft);
+            } catch (IOException invalid) {
+                reason = invalid.getMessage();
             }
+        if (!share) for (var usage : geometry.counts()
+            .entrySet()) {
+                if (!current.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
+                long d = usage.getKey();
+                var resolved = draft.resolve(d, geometry.wrapper(d));
+                descriptors.put(d, new Resolved(resolved, capacity));
+                if (targets != null) try {
+                    targets.collect(d, resolved, usage.getValue());
+                } catch (IOException invalid) {
+                    reason = invalid.getMessage();
+                    targets = null;
+                }
+            }
+        if (targets != null) try {
+            prepared = targets.finish();
+        } catch (IOException invalid) {
+            reason = invalid.getMessage();
+        }
+        placement = prepared;
+        placementFailure = java.util.Objects.toString(reason, "");
         var f = draft.revision()
             .source()
             .frame();
@@ -460,36 +491,27 @@ final class HologramNativeViewport {
             structureBounds = Collections.unmodifiableMap(boundsByGroup);
             missingStructures = Collections.unmodifiableSet(missing);
         }
-        if (share) {
-            layerTotals.putAll(previous.layerTotals);
-            families.putAll(previous.families);
-        }
+        if (share) layerTotals.putAll(previous.layerTotals);
         if (share && changes.length == 0) {
             total = previous.total;
             bindingGroups = previous.bindingGroups;
+            families.putAll(previous.families);
             return;
         }
         if (share) for (int y : dirtyLayers) layerTotals.put(y, fold(index.layers.get(y), layerAdjust.get(y)));
         else for (var e : index.layers.entrySet())
             layerTotals.put(e.getKey(), fold(e.getValue(), layerAdjust.get(e.getKey())));
-        total = fold(geometry.counts(), totalAdjust);
+        Map<Resolved, Integer> effective = resolvedCounts(geometry.counts(), totalAdjust);
+        total = sum(effective);
         Map<Integer, Integer> groupCounts = new TreeMap<>();
         Map<String, Map<Resolved, Integer>> byFamily = new HashMap<>();
-        geometry.counts()
-            .forEach((k, n) -> {
-                Resolved d = descriptors.get(k);
-                int group = d.source.row.getInteger("savedBindingGroup");
-                if (group > 0) groupCounts.merge(group, n, Integer::sum);
-                String fName = d.source.row.getString("family");
-                if (!fName.isEmpty()) byFamily.computeIfAbsent(fName, unused -> new HashMap<>())
-                    .merge(d, n, Integer::sum);
-            });
-        totalAdjust.forEach((d, n) -> {
+        effective.forEach((d, n) -> {
+            if (n == 0) return;
             int group = d.source.row.getInteger("savedBindingGroup");
             if (group > 0) groupCounts.merge(group, n, Integer::sum);
             String fName = d.source.row.getString("family");
             if (!fName.isEmpty()) byFamily.computeIfAbsent(fName, unused -> new HashMap<>())
-                .merge(d, n, Integer::sum);
+                .put(d, n);
         });
         groupCounts.values()
             .removeIf(n -> n <= 0);
@@ -509,10 +531,14 @@ final class HologramNativeViewport {
     }
 
     private HologramLocalMaterialIndex.Result fold(Map<Long, Integer> counts, Map<Resolved, Integer> delta) {
+        return sum(resolvedCounts(counts, delta));
+    }
+
+    private Map<Resolved, Integer> resolvedCounts(Map<Long, Integer> counts, Map<Resolved, Integer> delta) {
         Map<Resolved, Integer> units = new LinkedHashMap<>();
         counts.forEach((k, n) -> units.merge(descriptors.get(k), n, Integer::sum));
         if (delta != null) delta.forEach((d, n) -> units.merge(d, n, Integer::sum));
-        return sum(units);
+        return units;
     }
 
     private static HologramLocalMaterialIndex.Result sum(Map<Resolved, Integer> units) {

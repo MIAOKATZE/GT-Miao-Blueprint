@@ -156,7 +156,8 @@ public final class HologramNativeSitePlanRegression {
             return base;
         }
 
-        private static String readSite(Scene world, BaseMetaTileEntity live, int coilTier) throws Exception {
+        private static Map<HologramNativeTargetPlan.Offset, NBTTagCompound> readSite(Scene world,
+            BaseMetaTileEntity live, int coilTier) throws Exception {
             var requested = HologramLocalControllerCapture.toolSettings(new ItemStack(Items.stick));
             try (var site = HologramNativeSitePlan.begin(live, requested)) {
                 SimpleAssert.that(site.advance(Long.MAX_VALUE), "member read completes");
@@ -186,8 +187,22 @@ public final class HologramNativeSitePlanRegression {
                     "ordinary member capture does not serialize source hatches");
                 try (var target = HologramNativeTargetPlan
                     .fromSite(CONTROLLER, ExtendedFacing.DEFAULT, site.siteCells(), found)) {
-                    SimpleAssert.that(target.advance(Long.MAX_VALUE), "frozen site digest completes");
-                    String digest = target.targetDigest();
+                    SimpleAssert.that(target.advance(Long.MAX_VALUE), "frozen site execution completes");
+                    var execution = new LinkedHashMap<HologramNativeTargetPlan.Offset, NBTTagCompound>();
+                    for (var cell : target.executionCells()) {
+                        var value = new NBTTagCompound();
+                        value.setString("block", Block.blockRegistry.getNameForObject(cell.block()));
+                        value.setInteger("metadata", cell.metadata());
+                        value.setInteger("facing", cell.facing());
+                        value.setBoolean("requiredAir", cell.requiredAir());
+                        if (cell.material() != null) value.setTag(
+                            "material",
+                            cell.material()
+                                .writeToNBT(new NBTTagCompound()));
+                        if (cell.display() != null) value.setTag("display", cell.display());
+                        if (cell.tileData() != null) value.setTag("tile", cell.tileData());
+                        execution.put(new HologramNativeTargetPlan.Offset(cell.dx(), cell.dy(), cell.dz()), value);
+                    }
                     HologramNativeProjectionJob.rememberSite(live, new java.util.ArrayList<>(site.footprint()), found);
                     System.out.println(
                         "NATIVE_SITE_MEMBER_CASE coil=" + coilTier
@@ -200,9 +215,9 @@ public final class HologramNativeSitePlanRegression {
                             + found.getLong("siteCellReads")
                             + " captureNanos="
                             + found.getLong("siteNativeCaptureNanos")
-                            + " digest="
-                            + digest);
-                    return digest;
+                            + " executionCells="
+                            + execution.size());
+                    return execution;
                 }
             }
         }
@@ -211,7 +226,7 @@ public final class HologramNativeSitePlanRegression {
             HologramNativeProjectionJob.clearBaselines();
             Scene world = HologramResourceWorld.create(Scene::new);
             var live = formedEbf(world, 0, coilTier);
-            String original = readSite(world, live, coilTier);
+            var original = readSite(world, live, coilTier);
             SimpleAssert.eq(original, readSite(world, live, coilTier), "reopening uses the same actual cells");
             var owned = new LinkedHashMap<>(world.cells);
             for (int neighbor = 0; neighbor < 3; neighbor++) {
@@ -249,7 +264,7 @@ public final class HologramNativeSitePlanRegression {
                     SimpleAssert.eq(
                         original,
                         readSite(world, live, coilTier),
-                        "outside block/controller/complete neighbor does not alter source digest");
+                        "outside block/controller/complete neighbor does not alter execution rows");
                 } finally {
                     HologramNativeCapture.unregister(noNeighborCapture);
                     world.armed = false;

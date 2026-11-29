@@ -176,11 +176,8 @@ public final class HologramProjectorLocalizationRegression {
         var config = new net.minecraft.nbt.NBTTagCompound();
         config.setBoolean("localStandardController", true);
         config.setBoolean("nativeTargetReady", true);
-        config.setString("nativeTargetDigest", "fixture-estimate-identity");
         var estimate = new HologramNativeTargetReview(
-            new HologramState(config),
-            new net.minecraft.nbt.NBTTagCompound());
-        estimate.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+            HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(config)));
         SimpleAssert.eq(
             "Complete target: update 0 cells, turn 0 cells, leave 0 matching cells unchanged."
                 + " The server verifies payment, recovery and protection.",
@@ -189,8 +186,8 @@ public final class HologramProjectorLocalizationRegression {
         config.setInteger(
             "nativeAction",
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH.uiIndex());
-        var removal = new HologramNativeTargetReview(new HologramState(config), new net.minecraft.nbt.NBTTagCompound());
-        removal.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+        var removal = new HologramNativeTargetReview(
+            HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(config)));
         SimpleAssert.eq(
             "Whole structure demolition preview: 0 world blocks."
                 + " The server verifies payment, recovery and protection.",

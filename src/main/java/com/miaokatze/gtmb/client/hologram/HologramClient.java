@@ -1922,6 +1922,7 @@ public final class HologramClient {
         HologramLocalControllerGhost.clear();
         controllerOpen.forgetTarget();
         boolean connectionChanged = connection != assemblyConnection;
+        if (connectionChanged || world == null) HologramControllerPreferences.clear();
         previewDistance.sync(false, null, "");
         assembly = new HologramSnapshotAssembly();
         assemblyWorld = world;

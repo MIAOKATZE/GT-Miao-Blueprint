@@ -20,6 +20,8 @@ import net.minecraft.network.INetHandler;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.BlockEvent;
 
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
+
 import cpw.mods.fml.common.eventhandler.Event;
 import cpw.mods.fml.common.eventhandler.EventBus;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
@@ -147,7 +149,8 @@ public final class HologramNativeSavedWorldRegression {
                         f.player.capabilities.allowEdit = !mode.equals("refused");
                         var draft = new HologramNativeBlueprintDraft(
                             new com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintEdits(source));
-                        var ready = HologramNativeLocalConstruction.prepare(draft, receipt, () -> true);
+                        var ready = HologramNativeLocalConstruction
+                            .preparePinned(draft, NativeBlueprintPairStore.watchForAdmission(receipt), () -> true);
                         var attempt = new HologramNativeLocalConstruction.Attempt(1);
                         HologramNativeLocalConstruction.submit(
                             attempt,
@@ -260,7 +263,8 @@ public final class HologramNativeSavedWorldRegression {
                 !replacement.physicalHash.equals(original.physicalHash),
                 "same logical id has two distinguishable versions");
             try {
-                HologramNativeLocalConstruction.prepare(draft, original, () -> true);
+                HologramNativeLocalConstruction
+                    .preparePinned(draft, NativeBlueprintPairStore.watchForAdmission(original), () -> true);
                 throw new AssertionError("stale source borrowed current slot");
             } catch (IOException expected) {
                 require(
@@ -293,7 +297,8 @@ public final class HologramNativeSavedWorldRegression {
                 !HologramSessionPolicy.previewReach(f.player, 8, 64, 8),
                 "distant admission exceeds preview input reach");
         }
-        var ready = HologramNativeLocalConstruction.prepare(draft, original, () -> true);
+        var ready = HologramNativeLocalConstruction
+            .preparePinned(draft, NativeBlueprintPairStore.watchForAdmission(original), () -> true);
         var attempt = new HologramNativeLocalConstruction.Attempt(1);
         HologramNativeLocalConstruction.submit(
             attempt,
@@ -667,7 +672,8 @@ public final class HologramNativeSavedWorldRegression {
         private final MessageContext incoming;
         private final HologramPrivateNativeWire.Server handler = new HologramPrivateNativeWire.Server();
         boolean firstTerminal = true;
-        public int bytes, begins, needs, complete, cancelled, failed, progress, frames;
+        public int bytes, prepares, begins, needs, ready, complete, cancelled, failed, progress, frames;
+        private java.util.UUID latestPrepared;
         HologramPrivateNativeWire.Request lastBegin;
 
         NativeRemoteBridge(ConnectedWorld world, Path root,
@@ -681,6 +687,7 @@ public final class HologramNativeSavedWorldRegression {
                     decoded.fromBytes(buf);
                     require(actor == world.fixture.player, "private receipt goes only to authenticated requester");
                     if (decoded.op == HologramPrivateNativeWire.NEED) needs++;
+                    if (decoded.op == HologramPrivateNativeWire.READY) ready++;
                     if (decoded.op == HologramPrivateNativeWire.COMPLETE) complete++;
                     if (decoded.op == HologramPrivateNativeWire.PROGRESS) progress++;
                     if (decoded.op == HologramPrivateNativeWire.CANCELLED) cancelled++;
@@ -721,7 +728,13 @@ public final class HologramNativeSavedWorldRegression {
                 m.toBytes(buf);
                 var req = new HologramPrivateNativeWire.Request();
                 req.fromBytes(buf);
-                if (req.op == HologramPrivateNativeWire.BEGIN) {
+                if (req.op == HologramPrivateNativeWire.PREPARE) {
+                    prepares++;
+                    latestPrepared = req.id;
+                } else if (req.op == HologramPrivateNativeWire.BEGIN) {
+                    require(
+                        req.id.equals(latestPrepared) && req.sha.isEmpty() && req.length == 0,
+                        "confirmed BEGIN references the previous file preparation and carries no file payload");
                     begins++;
                     lastBegin = req;
                 } else if (req.op == HologramPrivateNativeWire.DATA) {

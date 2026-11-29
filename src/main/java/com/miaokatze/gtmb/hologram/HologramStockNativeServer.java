@@ -30,12 +30,17 @@ final class HologramStockNativeServer {
         final ActionEndpoint endpoint;
         final Request request;
         final HologramRequestGate.Lease slot;
+        final HologramNativeProjectionJob.TargetOffer offer;
         HologramNativeProjectionJob.Observation observation;
+        HologramNativeProjectionJob.Preparation preparation;
+        HologramStockNativeWire.ServerObservation opening;
 
-        Waiting(ActionEndpoint endpoint, Request request, HologramRequestGate.Lease slot) {
+        Waiting(ActionEndpoint endpoint, Request request, HologramRequestGate.Lease slot,
+            HologramNativeProjectionJob.TargetOffer offer) {
             this.endpoint = endpoint;
             this.request = request;
             this.slot = slot;
+            this.offer = offer;
         }
 
         public void close() {
@@ -44,6 +49,7 @@ final class HologramStockNativeServer {
                     observation.close();
                     observation = null;
                 }
+                if (preparation != null) preparation.close();
             } finally {
                 slot.close();
             }
@@ -62,6 +68,9 @@ final class HologramStockNativeServer {
     private final ArrayDeque<Waiting> inbox = new ArrayDeque<>(), stops = new ArrayDeque<>();
     private final Map<UUID, Owned> reporting = new LinkedHashMap<>();
     private final Map<Identity, Reply> results = new LinkedHashMap<>();
+    private final Map<UUID, Waiting> preparing = new LinkedHashMap<>();
+    private final Map<UUID, HologramNativeProjectionJob.PreparedTarget> prepared = new LinkedHashMap<>();
+    private int preparedCells;
     private boolean draining;
 
     HologramStockNativeServer(ReplySink sink) {
@@ -69,6 +78,10 @@ final class HologramStockNativeServer {
     }
 
     boolean enqueue(ActionEndpoint endpoint, Request request) {
+        return enqueue(endpoint, request, null);
+    }
+
+    boolean enqueue(ActionEndpoint endpoint, Request request, HologramNativeProjectionJob.TargetOffer offer) {
         if (request == null || endpoint == null || !HologramWorkspace.currentActionEndpoint(endpoint)) return false;
         boolean stop = request.command() == Command.STOP;
         var slot = (stop ? controls : requests).acquire(endpoint.connection);
@@ -78,7 +91,7 @@ final class HologramStockNativeServer {
                 slot.close();
                 return false;
             }
-            (stop ? stops : inbox).addLast(new Waiting(endpoint, request, slot));
+            (stop ? stops : inbox).addLast(new Waiting(endpoint, request, slot, offer));
         }
         return true;
     }
@@ -98,12 +111,12 @@ final class HologramStockNativeServer {
                     if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint))
                         complete = dispatch(waiting, deadline);
                 } finally {
-                    if (complete) waiting.close();
+                    if (complete) finish(waiting);
                     else if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint)) {
                         synchronized (inbox) {
                             inbox.addLast(waiting);
                         }
-                    } else waiting.close();
+                    } else finish(waiting);
                 }
             }
             for (Owned owned : new ArrayList<>(reporting.values())) {
@@ -124,6 +137,7 @@ final class HologramStockNativeServer {
 
     private boolean dispatch(Waiting waiting, long deadline) {
         if (waiting.observation != null) return advanceObservation(waiting, deadline);
+        if (waiting.preparation != null) return advancePreparation(waiting, deadline);
         var endpoint = waiting.endpoint;
         var request = waiting.request;
         var key = request.key();
@@ -144,16 +158,25 @@ final class HologramStockNativeServer {
         if (request.command() == Command.STOP) {
             if (exact) owned.entry.stop(endpoint, key);
             else {
+                var ready = prepared.get(endpoint.actor);
+                if (ready != null && ready.publisher().endpoint == endpoint
+                    && ready.publisher().intent.request()
+                        .equals(key)) {
+                    forgetTarget(endpoint.actor);
+                    emit(endpoint, new Reply(key, Phase.STOPPED, 0, "原生目标已释放。"));
+                    return true;
+                }
                 // A cancel may overtake only its exact buffered construction or observation.
                 synchronized (inbox) {
                     for (var iterator = inbox.iterator(); iterator.hasNext();) {
                         var queued = iterator.next();
                         if (queued.endpoint == endpoint
-                            && (queued.request.command() == Command.BEGIN || queued.request.command() == Command.PROBE)
+                            && (queued.request.command() == Command.BEGIN || queued.request.command() == Command.PROBE
+                                || queued.request.command() == Command.PREPARE)
                             && queued.request.key()
                                 .equals(key)) {
                             iterator.remove();
-                            queued.close();
+                            finish(queued);
                             if (queued.request.command() == Command.BEGIN) {
                                 HologramConstructionJobs.retire(endpoint.connection, key.sequence());
                                 remember(endpoint, new Reply(key, Phase.STOPPED, 0, "施工已取消，未开始执行。"));
@@ -184,12 +207,34 @@ final class HologramStockNativeServer {
                 return true;
             }
         }
+        if (request.command() == Command.PREPARE) {
+            forgetTarget(endpoint.actor);
+            preparing.remove(endpoint.actor);
+            try {
+                if (request.confirmation()
+                    .projection()
+                    .configuration()
+                    .getBoolean("readSiteSettings")) {
+                    waiting.observation = HologramStockNativeEntry.beginObservation(ingress.submission());
+                    preparing.put(endpoint.actor, waiting);
+                    return advanceObservation(waiting, deadline);
+                }
+                waiting.preparation = new HologramNativeProjectionJob.Preparation(ingress.submission(), waiting.offer);
+                preparing.put(endpoint.actor, waiting);
+                return advancePreparation(waiting, deadline);
+            } catch (IOException | RuntimeException | LinkageError failure) {
+                emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+                return true;
+            }
+        }
         if (!HologramConstructionJobs.retire(endpoint.connection, key.sequence())) {
             emit(endpoint, new Reply(key, Phase.UNKNOWN, -1, "施工请求已处理，未重复执行。"));
             return true;
         }
         try {
-            var entry = HologramStockNativeEntry.begin(ingress.submission());
+            var target = prepared.get(endpoint.actor);
+            var entry = HologramStockNativeEntry.begin(ingress.submission(), target);
+            forgetTarget(endpoint.actor);
             reporting.put(endpoint.actor, new Owned(endpoint, key, entry));
             emit(endpoint, new Reply(key, Phase.ACCEPTED, 0, ""));
         } catch (IOException | RuntimeException | LinkageError failure) {
@@ -198,10 +243,78 @@ final class HologramStockNativeServer {
         return true;
     }
 
+    private boolean advancePreparation(Waiting waiting, long deadline) {
+        var endpoint = waiting.endpoint;
+        var key = waiting.request.key();
+        if (preparing.get(endpoint.actor) != waiting) return true;
+        try {
+            if (!waiting.preparation.advance(deadline)) return false;
+            if (!waiting.slot.active()) return true;
+            publishPrepared(
+                waiting,
+                waiting.preparation.target(),
+                waiting.opening == null ? waiting.preparation.observation() : waiting.opening,
+                waiting.preparation.snapshot());
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+        }
+        return true;
+    }
+
+    private void publishPrepared(Waiting waiting, HologramNativeProjectionJob.PreparedTarget target,
+        HologramStockNativeWire.ServerObservation observation, net.minecraft.nbt.NBTTagCompound snapshot) {
+        while (!prepared.isEmpty() && preparedCells + target.cells()
+            .size() > HologramBlueprintLimits.MAX_CELLS) forgetTarget(
+                prepared.keySet()
+                    .iterator()
+                    .next());
+        prepared.put(waiting.endpoint.actor, target);
+        preparedCells += target.cells()
+            .size();
+        emit(waiting.endpoint, new Reply(waiting.request.key(), Phase.CAPABLE, 0, "", observation, snapshot));
+    }
+
+    private void finish(Waiting waiting) {
+        if (waiting.endpoint != null) preparing.remove(waiting.endpoint.actor, waiting);
+        waiting.close();
+    }
+
+    private void forgetTarget(UUID actor) {
+        var previous = prepared.remove(actor);
+        if (previous != null) preparedCells -= previous.cells()
+            .size();
+    }
+
+    void release(ActionEndpoint endpoint) {
+        var target = prepared.get(endpoint.actor);
+        if (target != null && target.publisher().endpoint == endpoint) forgetTarget(endpoint.actor);
+        var pending = preparing.get(endpoint.actor);
+        if (pending != null && pending.endpoint == endpoint) preparing.remove(endpoint.actor);
+    }
+
     private boolean advanceObservation(Waiting waiting, long deadline) {
         try {
+            boolean preparingTarget = waiting.request.command() == Command.PREPARE;
+            if (preparingTarget && preparing.get(waiting.endpoint.actor) != waiting) return true;
             if (!waiting.observation.advance(deadline)) return false;
             if (!waiting.slot.active()) return true;
+            if (preparingTarget) {
+                waiting.opening = waiting.observation.result();
+                if (waiting.opening.stage() == HologramStockNativeWire.Stage.FORMED) {
+                    publishPrepared(
+                        waiting,
+                        waiting.observation.finalizedSite(),
+                        waiting.opening,
+                        waiting.observation.snapshot());
+                    return true;
+                }
+                waiting.preparation = new HologramNativeProjectionJob.Preparation(
+                    waiting.observation.submission(),
+                    waiting.offer);
+                waiting.observation.close();
+                waiting.observation = null;
+                return advancePreparation(waiting, deadline);
+            }
             emit(
                 waiting.endpoint,
                 new Reply(
@@ -249,6 +362,9 @@ final class HologramStockNativeServer {
         for (var owned : reporting.values()) owned.entry.stop(owned.endpoint, owned.key);
         reporting.clear();
         results.clear();
+        preparing.clear();
+        prepared.clear();
+        preparedCells = 0;
         synchronized (inbox) {
             for (var waiting : inbox) waiting.close();
             for (var waiting : stops) waiting.close();

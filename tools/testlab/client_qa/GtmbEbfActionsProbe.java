@@ -40,7 +40,8 @@ public final class GtmbEbfActionsProbe {
 
     private GtmbEbfActionsProbe(Object minecraft, String run, Path output) throws Exception {
         String profile = System.getProperty("miaotest.host.profile");
-        if (!("ebf-actions".equals(profile) || "preview-performance".equals(profile))
+        if (!("ebf-actions".equals(profile) || "preview-performance".equals(profile)
+            || "center-construction-timing".equals(profile))
             || !Boolean.getBoolean("miaotest.host.environment")) throw new IllegalStateException("Exact host profile required");
         mc = minecraft;
         server = call(mc, "getIntegratedServer|func_71401_C");
@@ -56,7 +57,8 @@ public final class GtmbEbfActionsProbe {
         System.setProperty("gtmb.testlab.fourMachinePerformance", "true");
         // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
         System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
-        System.setProperty("gtmb.testlab.nativeSectionMesh", Boolean.toString("preview-performance".equals(profile)));
+        System.setProperty("gtmb.testlab.nativeSectionMesh",
+            Boolean.toString("preview-performance".equals(profile) || "center-construction-timing".equals(profile)));
         Class<?> probe = Class.forName("com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe");
         Constructor<?> create = probe.getDeclaredConstructor(Path.class, Path.class, UUID.class, Map.class);
         create.setAccessible(true);

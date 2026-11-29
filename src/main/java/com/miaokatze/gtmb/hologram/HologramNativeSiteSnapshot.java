@@ -9,6 +9,7 @@ import net.minecraft.block.Block;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.github.bsideup.jabel.Desugar;
 
@@ -24,6 +25,7 @@ final class HologramNativeSiteSnapshot {
     private final long revision;
     private final HologramSnapshotPalette.CompactBuilder compact;
     private final Map<DescriptorKey, Integer> descriptors = new HashMap<>();
+    private final HologramNativeMaterialDelta.Builder materials = new HologramNativeMaterialDelta.Builder();
     private boolean executable = true;
 
     HologramNativeSiteSnapshot(BaseMetaTileEntity controller, int members, long revision) {
@@ -52,11 +54,9 @@ final class HologramNativeSiteSnapshot {
         metadata.setBoolean("capturePending", false);
         metadata.setBoolean("projectionDataComplete", true);
         metadata.setBoolean("nativeTargetReady", true);
-        metadata.setBoolean("nativeDigestReady", false);
         metadata.setBoolean("nativeSiteSnapshot", true);
         metadata.setBoolean("nativeExecutionSupported", true);
         metadata.setBoolean("siteFormed", true);
-        metadata.setString("nativeTargetDigest", "");
         metadata.setLong("nativeTargetRevision", revision);
         metadata.setInteger("dimension", controller.getWorldObj().provider.dimensionId);
         metadata.setInteger("x", controller.xCoord);
@@ -114,6 +114,20 @@ final class HologramNativeSiteSnapshot {
         metadata.setInteger("siteUnknown", 0);
         metadata.setInteger("siteMissing", 0);
         metadata.setInteger("siteDifferent", 0);
+        var recovery = materials.seal()
+            .forOperation(HologramStockNativeWire.Operation.DEMOLISH);
+        NBTTagList recoveryRows = new NBTTagList();
+        for (var amount : recovery.rows()) {
+            NBTTagCompound row = new NBTTagCompound();
+            row.setTag(
+                "item",
+                amount.sample()
+                    .writeToNBT(new NBTTagCompound()));
+            row.setLong("recovered", amount.recovered());
+            recoveryRows.appendTag(row);
+        }
+        metadata.setTag("nativeSiteRecoveryRows", recoveryRows);
+        metadata.setInteger("nativeSiteRecoveryUnknown", recovery.unknown());
         NBTTagCompound result = compact.finish();
         for (Object name : metadata.func_150296_c()) {
             String key = (String) name;
@@ -126,6 +140,7 @@ final class HologramNativeSiteSnapshot {
 
     void append(HologramNativeTargetPlan.Cell cell) {
         ItemStack material = cell.material();
+        materials.remove(false, cell.block(), material);
         if (!cell.requiredAir() && (material == null || material.getItem() == null)) executable = false;
         DescriptorKey key = new DescriptorKey(
             cell.block(),

@@ -22,7 +22,12 @@ public final class HologramControllerTarget {
     /** The capture owns the cells and stops adding to the list before publishing it. */
     @Desugar
     public record Projection(NBTTagCompound metadata, List<Cell> cells, HologramControllerMaterialCounts materialCounts,
-        List<Cell> installedSite) {
+        List<Cell> installedSite, HologramNativeMaterialDelta materialDelta) {
+
+        public Projection(NBTTagCompound metadata, List<Cell> cells, HologramControllerMaterialCounts materialCounts,
+            List<Cell> installedSite) {
+            this(metadata, cells, materialCounts, installedSite, null);
+        }
 
         public Projection(NBTTagCompound metadata, List<Cell> cells, HologramControllerMaterialCounts materialCounts) {
             this(metadata, cells, materialCounts, null);

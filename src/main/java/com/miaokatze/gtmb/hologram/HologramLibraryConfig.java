@@ -135,7 +135,7 @@ public final class HologramLibraryConfig {
             tag.setInteger("uploadKiB", uploadKiB);
             tag.setInteger("downloadKiB", downloadKiB);
             tag.setInteger("maxUploads", maxUploads);
-            tag.setInteger("nativeSavedProtocol", 1);
+            tag.setInteger("nativeSavedProtocol", HologramPrivateNativeWire.VERSION);
             tag.setBoolean("nativeDecorationVoucher", HologramDecorationVoucher.enabled());
             tag.setInteger("privateNativeCacheSlots", nativeCacheSlots);
             tag.setLong("configRevision", revision);

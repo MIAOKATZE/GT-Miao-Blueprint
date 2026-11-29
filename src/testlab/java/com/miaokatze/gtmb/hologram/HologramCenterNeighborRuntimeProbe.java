@@ -87,6 +87,15 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private HologramNativeSitePlan reader;
     private HologramNativeTargetPlan target;
     private List<HologramNativeTargetPlan.Cell> measurementCells;
+    private NBTTagList measurementChoices;
+    private Iterator<HologramNativeTargetPlan.Offset> resetForConstruction;
+    private boolean constructionBenchmarkCreative;
+    private net.minecraft.world.IWorldAccess constructionWrites;
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet observedConstructionWrites = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private volatile int constructionWriteCount;
+    private volatile long constructionFirstWrite, constructionLastWrite;
+    private volatile long[] firstWriteTargetCalls;
+    private HologramNativeTargetPlan.Offset constructionPaintedHatch;
     private HologramNativeCapture.Adapter forbidNeighborNbt;
     private TileEntity neighborTile;
     private NBTTagCompound neighborBefore, baselineMetrics;
@@ -95,7 +104,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private Block neighborBlock;
     private int neighborMetadata;
     private long previousNeighborTick;
-    private String baselineDigest, baselineCells;
+    private String baselineTarget, baselineCells;
     private int phase, observation, formationTicks, standingZ;
     private int lastFormationTier = Integer.MIN_VALUE, lastFormationMask = Integer.MIN_VALUE;
     private boolean lastFormationFormed, lastFormationChecking;
@@ -326,8 +335,13 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 String cellHash = cellSignature(reader.siteCells());
                 if (observation == 0) {
                     baselineCells = cellHash;
-                    if ("preview-performance".equals(System.getProperty("miaotest.host.profile")))
+                    if ("preview-performance".equals(System.getProperty("miaotest.host.profile"))
+                        || "center-construction-timing".equals(System.getProperty("miaotest.host.profile")))
                         measurementCells = reader.siteCells();
+                    if ("center-construction-timing".equals(System.getProperty("miaotest.host.profile")))
+                        measurementChoices = (NBTTagList) reader.settings()
+                            .getTagList("nativeHatchChoices", 10)
+                            .copy();
                     baselineMetrics = metrics(reader.settings());
                     report.setInteger(
                         "actualCellCount",
@@ -360,13 +374,14 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             }
             if (phase == 7) {
                 if (!advanceWithNeighborAudit(false, deadline)) return;
-                String digest = target.targetDigest();
+                require(target.complete(), "Existing site could not finalize as a native target");
+                String signature = cellSignature(target.cells());
                 if (observation == 0) {
-                    baselineDigest = digest;
-                    report.setString("targetDigest", digest);
-                    report.setDouble("targetFreezeDigestMs", (System.nanoTime() - targetStart) / 1_000_000.0);
+                    baselineTarget = signature;
+                    report.setString("targetCellSignature", signature);
+                    report.setDouble("targetFreezeMs", (System.nanoTime() - targetStart) / 1_000_000.0);
                 } else {
-                    require(baselineDigest.equals(digest), "Unrelated neighbor changed native target digest");
+                    require(baselineTarget.equals(signature), "Unrelated neighbor changed finalized target cells");
                     var row = new NBTTagCompound();
                     row.setString("kind", observation == 1 ? "ordinary-block" : "foreign-controller");
                     row.setInteger("x", x + neighborPosition.x());
@@ -375,12 +390,12 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     row.setBoolean("sourceRead", false);
                     row.setBoolean("sourceNbtCaptured", false);
                     row.setBoolean("sameCells", true);
-                    row.setBoolean("sameDigest", true);
+                    row.setBoolean("sameTargetCells", true);
                     row.setBoolean("sameReadMetrics", true);
                     row.setTag("synchronousNeighborAudit", neighborAudit);
                     row.setTag("metrics", metrics(reader.settings()));
                     row.setDouble("sourceElapsedMs", sourceElapsedNanos / 1_000_000.0);
-                    row.setDouble("targetFreezeDigestMs", (System.nanoTime() - targetStart) / 1_000_000.0);
+                    row.setDouble("targetFreezeMs", (System.nanoTime() - targetStart) / 1_000_000.0);
                     neighbors.appendTag(row);
                 }
                 closeObservation();
@@ -433,9 +448,203 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     public static final String MEASUREMENT_BLUEPRINT = "local_85443295-3989-4dbe-9607-bb3ac3975f19";
 
+    public NBTTagList constructionChoices() {
+        require(measurementChoices != null, "Native center installation choices unavailable");
+        var result = new NBTTagList();
+        for (int i = 0; i < measurementChoices.tagCount(); i++) {
+            NBTTagCompound member = measurementChoices.getCompoundTagAt(i);
+            var choice = new NBTTagCompound();
+            for (String key : new String[] { "x", "y", "z", "id", "facing" })
+                choice.setInteger(key, member.getInteger(key));
+            result.appendTag(choice);
+        }
+        return result;
+    }
+
+    /** Native fixture transitions are outside the measured window and touch only its already proven air footprint. */
+    public boolean prepareConstructionTiming(boolean controllerOnly, long deadline) {
+        require(done && !closed && measurementCells != null, "Expected the complete owned five-sector fixture");
+        require(!actor.canCommandSenderUseCommand(2, "miaotest"), "Timing actor must have no OP role");
+        if (resetForConstruction == null) {
+            stopConstructionTiming();
+            assertNativeChunks("before-construction-timing");
+            resetForConstruction = expected.iterator();
+            actor.setGameType(GameType.CREATIVE);
+            constructionBenchmarkCreative = true;
+            world.setBlockToAir(x, y, z);
+        }
+        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        try {
+            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            while (resetForConstruction.hasNext() && System.nanoTime() < deadline) {
+                var at = resetForConstruction.next();
+                world.setBlockToAir(x + at.x(), y + at.y(), z + at.z());
+            }
+        } finally {
+            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+        }
+        if (resetForConstruction.hasNext()) return false;
+        resetForConstruction = null;
+        if (controllerOnly) live = placeController(x, y, z);
+        startConstructionTiming(controllerOnly);
+        return true;
+    }
+
+    private void startConstructionTiming(boolean controllerOnly) {
+        observedConstructionWrites.clear();
+        constructionFirstWrite = constructionLastWrite = 0;
+        firstWriteTargetCalls = null;
+        constructionWriteCount = 0;
+        var wanted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(measurementCells.size() + 1);
+        for (var at : measurementCells) wanted.add(CoordinatePacker.pack(x + at.dx(), y + at.dy(), z + at.dz()));
+        if (!controllerOnly) wanted.add(CoordinatePacker.pack(x, y, z));
+        constructionWrites = (net.minecraft.world.IWorldAccess) java.lang.reflect.Proxy.newProxyInstance(
+            net.minecraft.world.IWorldAccess.class.getClassLoader(),
+            new Class<?>[] { net.minecraft.world.IWorldAccess.class },
+            (proxy, method, arguments) -> {
+                if (method.getDeclaringClass() == Object.class) return switch (method.getName()) {
+                    case "equals" -> proxy == arguments[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    default -> "GTMB owned center placement timing";
+                };
+                if (arguments != null && arguments.length == 3
+                    && arguments[0] instanceof Integer px
+                    && arguments[1] instanceof Integer py
+                    && arguments[2] instanceof Integer pz) {
+                    long key = CoordinatePacker.pack(px, py, pz);
+                    if (wanted.contains(key) && !world.isAirBlock(px, py, pz) && observedConstructionWrites.add(key)) {
+                        long now = System.nanoTime();
+                        if (constructionWriteCount == 0) {
+                            constructionFirstWrite = now;
+                            firstWriteTargetCalls = com.miaokatze.gtmb.testlab.costs.FinalizedTargetAudit.snapshot();
+                        }
+                        constructionLastWrite = now;
+                        constructionWriteCount++;
+                    }
+                }
+                return null;
+            });
+        world.addWorldAccess(constructionWrites);
+    }
+
+    public void stopConstructionTiming() {
+        if (constructionWrites == null) return;
+        world.removeWorldAccess(constructionWrites);
+        constructionWrites = null;
+    }
+
+    public long[] constructionWriteTimes() {
+        return new long[] { constructionFirstWrite, constructionLastWrite, constructionWriteCount };
+    }
+
+    public long[] firstWriteTargetCalls() {
+        return firstWriteTargetCalls;
+    }
+
+    /** Read the controller's native result without changing formation or loading any new chunks. */
+    public NBTTagCompound timedCenterStatus() throws ReflectiveOperationException {
+        var result = new NBTTagCompound();
+        result.setLong("worldTick", world.getTotalWorldTime());
+        if (!(world.getTileEntity(x, y, z) instanceof BaseMetaTileEntity tile)
+            || !(tile.getMetaTileEntity() instanceof MTEMultiBlockBase machine)
+            || tile.getMetaTileID() != controllerItem.getItemDamage()) return result;
+        var nativeStatus = (NBTTagCompound) machine.getClass()
+            .getMethod("operationStatus")
+            .invoke(machine);
+        result.setTag("nativeStatus", nativeStatus);
+        result.setBoolean("mMachine", machine.mMachine);
+        if (machine.mMachine) try {
+            var site = HologramOreCenterSiteAccess.read(tile);
+            result.setBoolean("exactSite", site.tier() == 0 && site.mask() == (1 << SECTORS) - 1);
+        } catch (IOException reason) {
+            result.setString("siteUnavailable", reason.getMessage());
+        }
+        return result;
+    }
+
+    /** Compare the complete physical result with the independent source rows, including the native port orientation. */
+    public NBTTagCompound verifyTimedConstructionWorld(boolean savedBlueprint) {
+        var result = new NBTTagCompound();
+        var mismatches = new NBTTagList();
+        var ports = new NBTTagList();
+        var anchor = nativeCellState(x, y, z);
+        boolean controllerMatches = anchor.getInteger("machineId") == controllerItem.getItemDamage()
+            && anchor.getInteger("facing") == ExtendedFacing.DEFAULT.getDirection()
+                .ordinal();
+        int wrong = controllerMatches ? 0 : 1;
+        boolean paintedHatchMatches = false;
+        result.setTag("controller", anchor);
+        for (var at : measurementCells) {
+            int px = x + at.dx(), py = y + at.dy(), pz = z + at.dz();
+            var material = at.material();
+            boolean port = material != null && material.getItem() instanceof ItemMachines;
+            boolean matches = world.getBlock(px, py, pz) == at.block()
+                && world.getBlockMetadata(px, py, pz) == at.metadata();
+            if (port) matches &= world.getTileEntity(px, py, pz) instanceof BaseMetaTileEntity tile
+                && tile.getMetaTileID() == material.getItemDamage()
+                && tile.getFrontFacing()
+                    .ordinal() == at.facing();
+            if (savedBlueprint && constructionPaintedHatch != null
+                && constructionPaintedHatch.x() == at.dx()
+                && constructionPaintedHatch.y() == at.dy()
+                && constructionPaintedHatch.z() == at.dz()) {
+                paintedHatchMatches = world.getTileEntity(px, py, pz) instanceof BaseMetaTileEntity tile
+                    && tile.getColorization() == 6;
+                matches &= paintedHatchMatches;
+            }
+            if (!matches) wrong++;
+            if (port || !matches && mismatches.tagCount() < 24) {
+                var row = new NBTTagCompound();
+                var source = new NBTTagCompound();
+                source.setString("block", String.valueOf(Block.blockRegistry.getNameForObject(at.block())));
+                source.setInteger("meta", at.metadata());
+                source.setInteger("facing", at.facing());
+                if (material != null) source.setTag("item", material.writeToNBT(new NBTTagCompound()));
+                row.setTag("expected", source);
+                row.setTag("actual", nativeCellState(px, py, pz));
+                if (port) ports.appendTag(row);
+                if (!matches && mismatches.tagCount() < 24) mismatches.appendTag(row.copy());
+            }
+        }
+        result.setInteger("expectedControllerId", controllerItem.getItemDamage());
+        result.setInteger(
+            "expectedControllerFacing",
+            ExtendedFacing.DEFAULT.getDirection()
+                .ordinal());
+        result.setInteger("checkedCells", measurementCells.size() + 1);
+        result.setInteger("mismatchedCells", wrong);
+        result.setTag("firstMismatches", mismatches);
+        result.setTag("nativePorts", ports);
+        if (savedBlueprint) result.setBoolean("selectedNativeHatchColorRetained", paintedHatchMatches);
+        return result;
+    }
+
     /** Only the naturally formed, owned center can supply this fixture; the real save path publishes each revision. */
     public NativeBlueprintPairStore.Receipt measurementBlueprint(Path directory,
         NativeBlueprintPairStore.Receipt before) throws Exception {
+        return measurementBlueprint(directory, before, false);
+    }
+
+    /** Save the same captured source using the editor's selected NBT fields for portable construction. */
+    public NativeBlueprintPairStore.Receipt constructionMeasurementBlueprint(Path directory) throws Exception {
+        return measurementBlueprint(directory, null, true);
+    }
+
+    /** Reuse the same fixture's first native hatch as the expected colored member for an archived input file. */
+    public void expectConstructionBlueprintPaint() {
+        require(done && !closed, "Expected the same formed center for the construction archive");
+        for (var port : nativePorts) {
+            if (!(world.getTileEntity(x + port.x(), y + port.y(), z + port.z()) instanceof BaseMetaTileEntity tile)
+                || !(tile.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch))
+                continue;
+            constructionPaintedHatch = new HologramNativeTargetPlan.Offset(port.x(), port.y(), port.z());
+            return;
+        }
+        throw new AssertionError("Owned center did not expose a real hatch");
+    }
+
+    private NativeBlueprintPairStore.Receipt measurementBlueprint(Path directory,
+        NativeBlueprintPairStore.Receipt before, boolean selectPortableNbt) throws Exception {
         require(
             done && !closed && report.getBoolean("passed") && measurementCells != null && actor.worldObj == world,
             "No proven owned center for the measurement file");
@@ -443,15 +652,17 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         require(
             status.mask() == 31 && ((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine,
             "Expected the same formed five-sector center");
-        if (before != null) {
+        if (before != null || selectPortableNbt) {
             boolean painted = false;
             for (var port : nativePorts) {
                 if (!(world.getTileEntity(x + port.x(), y + port.y(), z + port.z()) instanceof BaseMetaTileEntity tile)
                     || !(tile.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch))
                     continue;
-                byte oldColor = tile.getColorization(), color = (byte) (oldColor == 6 ? 11 : 6);
+                byte oldColor = tile.getColorization(), color = (byte) (selectPortableNbt || oldColor != 6 ? 6 : 11);
                 tile.setColorization(color);
                 require(tile.getColorization() == color, "Native hatch paint did not persist");
+                if (selectPortableNbt)
+                    constructionPaintedHatch = new HologramNativeTargetPlan.Offset(port.x(), port.y(), port.z());
                 report.setIntArray("measurementPaintOffset", new int[] { port.x(), port.y(), port.z() });
                 report.setInteger("measurementPaintBefore", oldColor);
                 report.setInteger("measurementPaintAfter", color);
@@ -476,6 +687,12 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         header.addProperty("controllerFacing", -1);
         header.addProperty("retainNbt", true);
         header.addProperty("retainCovers", true);
+        List<String> portableNbt = java.util.Arrays.asList("mFacing", "mColor");
+        if (selectPortableNbt) {
+            var retained = new com.google.gson.JsonArray();
+            for (String field : portableNbt) retained.add(new com.google.gson.JsonPrimitive(field));
+            header.add("retainedNbtKeys", retained);
+        }
         header.addProperty("deidentificationLevel", 0);
         header.addProperty("deidentificationChosen", true);
 
@@ -494,8 +711,14 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             require(stack != null && stack.getItem() != null, "Center blueprint fixture item missing");
             int facing = tile instanceof BaseMetaTileEntity gt ? gt.getFrontFacing()
                 .ordinal() : -1;
-            String tileData = tile == null ? ""
-                : HologramBlueprintNbt.encodeCaptured(block, HologramNativeCapture.capture(tile));
+            String tileData = "";
+            if (tile != null) {
+                var captured = HologramNativeCapture.capture(tile);
+                // Comparison files contain the same legitimate portable fields on each owned run. Default
+                // full-NBT capture would include transient controller runtime state in the file identity.
+                tileData = selectPortableNbt ? HologramBlueprintNbt.filterDecoded(block, captured, portableNbt, true)
+                    : HologramBlueprintNbt.encodeCaptured(block, captured);
+            }
             String itemData = stack.hasTagCompound() ? HologramBlueprintNbt.encodeCaptured(stack.getTagCompound()) : "";
             List<Object> key = java.util.Arrays
                 .asList(block, meta, stack.getItem(), stack.getItemDamage(), facing, tileData, itemData);
@@ -1061,6 +1284,11 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     @Override
     public void close() throws Exception {
         if (closed) return;
+        stopConstructionTiming();
+        if (constructionBenchmarkCreative) {
+            actor.setGameType(GameType.SURVIVAL);
+            constructionBenchmarkCreative = false;
+        }
         closeObservation();
         if (geometry != null) {
             geometry.close();
@@ -1229,7 +1457,13 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 "tileClass",
                 tile.getClass()
                     .getName());
-            if (tile instanceof BaseMetaTileEntity base) result.setInteger("machineId", base.getMetaTileID());
+            if (tile instanceof BaseMetaTileEntity base) {
+                result.setInteger("machineId", base.getMetaTileID());
+                result.setInteger(
+                    "facing",
+                    base.getFrontFacing()
+                        .ordinal());
+            }
         }
         return result;
     }
@@ -1286,7 +1520,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return result;
     }
 
-    private static String cellSignature(List<HologramNativeTargetPlan.Cell> cells) throws Exception {
+    static String cellSignature(List<HologramNativeTargetPlan.Cell> cells) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         for (var cell : cells) {
             String row = cell.dx() + ","

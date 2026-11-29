@@ -14,19 +14,21 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.github.bsideup.jabel.Desugar;
 
-/** Authenticated native-projector intent only. The server rebuilds the complete target independently. */
+/** Prepared native target configuration and confirmation of one already published revision. */
 public final class HologramStockNativeWire {
 
-    public static final int VERSION = 10;
+    public static final int VERSION = 11;
     private static final String VERSION_KEY = "nativeStockVersion", REQUEST = "nativeStockRequest",
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
+    public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
 
     public enum Command {
 
         BEGIN,
         STOP,
         STATUS,
-        PROBE;
+        PROBE,
+        PREPARE;
 
         boolean begins() {
             return this == BEGIN;
@@ -106,21 +108,14 @@ public final class HologramStockNativeWire {
 
     @Desugar
     public record Projection(int controller, Operation operation, Map<String, Integer> channels,
-        List<HatchChoice> hatches, int destination, long targetRevision, NBTTagCompound configuration,
-        String nativeTargetDigest) {
+        List<HatchChoice> hatches, int destination, long targetRevision, NBTTagCompound configuration) {
 
         public Projection(int controller, Operation operation, Map<String, Integer> channels, List<HatchChoice> hatches,
             int destination, long targetRevision) {
-            this(controller, operation, channels, hatches, destination, targetRevision, new NBTTagCompound(), "");
-        }
-
-        public Projection(int controller, Operation operation, Map<String, Integer> channels, List<HatchChoice> hatches,
-            int destination, long targetRevision, NBTTagCompound configuration) {
-            this(controller, operation, channels, hatches, destination, targetRevision, configuration, "");
+            this(controller, operation, channels, hatches, destination, targetRevision, new NBTTagCompound());
         }
 
         public Projection {
-            nativeTargetDigest = nativeTargetDigest == null ? "" : nativeTargetDigest;
             configuration = configuration == null ? new NBTTagCompound() : (NBTTagCompound) configuration.copy();
             channels = Collections.unmodifiableMap(new LinkedHashMap<>(channels));
             hatches = Collections.unmodifiableList(new ArrayList<>(hatches));
@@ -130,39 +125,25 @@ public final class HologramStockNativeWire {
             return (NBTTagCompound) configuration.copy();
         }
 
-        public Projection withConfiguration(NBTTagCompound config) {
-            return new Projection(
-                controller,
-                operation,
-                channels,
-                hatches,
-                destination,
-                targetRevision,
-                config,
-                nativeTargetDigest);
+        public boolean usesDecorationVoucher() {
+            return configuration.getBoolean(USE_DECORATION_VOUCHER);
         }
 
-        public Projection withNativeTargetDigest(String digest) {
-            return new Projection(
-                controller,
-                operation,
-                channels,
-                hatches,
-                destination,
-                targetRevision,
-                configuration,
-                digest);
+        public Projection withConfiguration(NBTTagCompound config) {
+            return new Projection(controller, operation, channels, hatches, destination, targetRevision, config);
         }
 
         boolean valid() {
-            if (!nativeTargetDigest.isEmpty() && !nativeTargetDigest.matches("[0-9a-f]{64}")) return false;
             for (Object name : configuration.func_150296_c())
                 if (!"presetActive".equals(name) && !"hatchTier".equals(name)
                     && !"hatchDowngrade".equals(name)
                     && !"hatchProfile".equals(name)
-                    && !"readSiteSettings".equals(name)) return false;
+                    && !"readSiteSettings".equals(name)
+                    && !USE_DECORATION_VOUCHER.equals(name)) return false;
             if (configuration.hasKey("readSiteSettings") && !exactBoolean(configuration, "readSiteSettings"))
                 return false;
+            if (configuration.hasKey(USE_DECORATION_VOUCHER)
+                && (operation != Operation.BUILD || !exactBoolean(configuration, USE_DECORATION_VOUCHER))) return false;
             if (configuration.toString()
                 .length() > 65536) return false;
             if (controller <= 0 || controller > Short.MAX_VALUE
@@ -276,14 +257,19 @@ public final class HologramStockNativeWire {
                 projection);
         }
 
-        boolean valid(boolean probe) {
+        boolean valid(Command command) {
+            var config = projection == null ? null : projection.configuration;
             return key != null && key.validNonce()
                 && tool != null
                 && (tool.getMostSignificantBits() != 0 || tool.getLeastSignificantBits() != 0)
                 && intent().valid()
-                && (probe || projection.operation() == Operation.DEMOLISH
-                    || !projection.nativeTargetDigest()
-                        .isEmpty());
+                && (command != Command.BEGIN ? !config.hasKey(USE_DECORATION_VOUCHER)
+                    : projection.channels()
+                        .isEmpty()
+                        && projection.hatches()
+                            .isEmpty()
+                        && config.func_150296_c()
+                            .size() == (config.hasKey(USE_DECORATION_VOUCHER) ? 1 : 0));
         }
     }
 
@@ -317,6 +303,10 @@ public final class HologramStockNativeWire {
         return preparedAction(value, Command.PROBE);
     }
 
+    public static NBTTagCompound prepare(Confirmation value) {
+        return preparedAction(value, Command.PREPARE);
+    }
+
     public static final class InvalidConfirmation extends IllegalArgumentException {
 
         private static final long serialVersionUID = 1L;
@@ -327,7 +317,7 @@ public final class HologramStockNativeWire {
     }
 
     private static NBTTagCompound preparedAction(Confirmation value, Command command) {
-        if (value == null || !value.valid(command == Command.PROBE)) throw new InvalidConfirmation();
+        if (value == null || !value.valid(command)) throw new InvalidConfirmation();
         var tag = action(value.key(), command);
         tag.setString(
             "tool",
@@ -340,13 +330,9 @@ public final class HologramStockNativeWire {
         tag.setInteger("side", value.side());
         tag.setInteger("slot", value.slot());
         tag.setInteger("facing", value.facing());
-        tag.setInteger("main", value.main());
-        tag.setBoolean("mainExplicit", value.mainExplicit());
-        tag.setBoolean("noHatches", value.noHatches());
         tag.setInteger("priority", value.priority());
         tag.setInteger("sources", value.sources());
         var target = value.projection();
-        tag.setString("nativeTargetDigest", target.nativeTargetDigest());
         tag.setTag("projectionConfiguration", target.configuration());
         tag.setInteger("projectionController", target.controller());
         tag.setInteger(
@@ -355,6 +341,10 @@ public final class HologramStockNativeWire {
                 .wireId());
         tag.setLong("targetRevision", target.targetRevision());
         tag.setInteger("destination", target.destination());
+        if (command == Command.BEGIN) return tag;
+        tag.setInteger("main", value.main());
+        tag.setBoolean("mainExplicit", value.mainExplicit());
+        tag.setBoolean("noHatches", value.noHatches());
         var channels = new NBTTagCompound();
         target.channels()
             .forEach(channels::setInteger);
@@ -401,17 +391,16 @@ public final class HologramStockNativeWire {
     }
 
     private static Request readProjectionRequest(NBTTagCompound tag, Command command, Key key) {
+        boolean begin = command == Command.BEGIN;
         if (tag.func_150296_c()
-            .size() != 26 || !tag.hasKey("projectionConfiguration", 10)
-            || !tag.hasKey("tool", 8)
-            || !tag.hasKey("nativeTargetDigest", 8)
-            || !exactBoolean(tag, "mainExplicit")
-            || !exactBoolean(tag, "noHatches")) return null;
-        for (String field : new String[] { "dimension", "x", "y", "z", "side", "slot", "facing", "main", "priority",
-            "sources", "projectionController", "projectionOperation", "destination" })
-            if (!tag.hasKey(field, 3)) return null;
-        if (!tag.hasKey("targetRevision", 4) || !tag.hasKey("projectionChannels", 10)
-            || !tag.hasKey("projectionHatches", 11)) return null;
+            .size() != (begin ? 20 : 25) || !tag.hasKey("projectionConfiguration", 10)
+            || !tag.hasKey("tool", 8)) return null;
+        for (String field : new String[] { "dimension", "x", "y", "z", "side", "slot", "facing", "priority", "sources",
+            "projectionController", "projectionOperation", "destination" }) if (!tag.hasKey(field, 3)) return null;
+        if (!tag.hasKey("targetRevision", 4) || !begin && (!tag.hasKey("main", 3) || !exactBoolean(tag, "mainExplicit")
+            || !exactBoolean(tag, "noHatches")
+            || !tag.hasKey("projectionChannels", 10)
+            || !tag.hasKey("projectionHatches", 11))) return null;
         Operation operation = Operation.fromWireId(tag.getInteger("projectionOperation"));
         if (operation == null) return null;
         var channels = tag.getCompoundTag("projectionChannels");
@@ -430,8 +419,7 @@ public final class HologramStockNativeWire {
             choices,
             tag.getInteger("destination"),
             tag.getLong("targetRevision"),
-            tag.getCompoundTag("projectionConfiguration"),
-            tag.getString("nativeTargetDigest"));
+            tag.getCompoundTag("projectionConfiguration"));
         var confirm = Confirmation.projection(
             key,
             tag.getInteger("dimension"),
@@ -442,12 +430,12 @@ public final class HologramStockNativeWire {
             tag.getInteger("side"),
             tag.getInteger("slot"),
             tag.getInteger("facing"),
-            tag.getInteger("main"),
+            begin ? 1 : tag.getInteger("main"),
             tag.getBoolean("mainExplicit"),
             tag.getBoolean("noHatches"),
             tag.getInteger("sources"),
             target);
-        return confirm.priority() == tag.getInteger("priority") && confirm.valid(command == Command.PROBE)
+        return confirm.priority() == tag.getInteger("priority") && confirm.valid(command)
             ? new Request(command, key, confirm)
             : null;
     }

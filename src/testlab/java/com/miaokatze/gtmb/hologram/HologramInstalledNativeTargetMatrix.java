@@ -104,7 +104,7 @@ public final class HologramInstalledNativeTargetMatrix {
         result.setInteger("nonAirTargets", blocks);
         result.setInteger("targetsWithoutVisitedElement", withoutElement);
         result.setInteger("footprintCells", positions.size());
-        result.setString("targetDigest", target.targetDigest());
+        result.setBoolean("finalized", target.complete());
         result.setLong("elapsedNanos", System.nanoTime() - started);
         results.appendTag(result);
         cursor++;

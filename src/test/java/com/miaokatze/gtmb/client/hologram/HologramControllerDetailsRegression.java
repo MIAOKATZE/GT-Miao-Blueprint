@@ -154,12 +154,10 @@ public final class HologramControllerDetailsRegression {
         NBTTagCompound sealedMetadata = new NBTTagCompound();
         sealedMetadata.setBoolean("nativeTargetReady", true);
         sealedMetadata.setBoolean("nativeExecutionSupported", true);
-        sealedMetadata.setString("nativeTargetDigest", "previous-complete-target");
         HologramState sealed = published.withMetadata(sealedMetadata);
         HologramState failed = HologramScreen.failedControllerTarget(sealed, new NBTTagCompound(), "native failed");
         SimpleAssert.that(
             !failed.data.getBoolean("nativeTargetReady") && !failed.data.getBoolean("nativeExecutionSupported")
-                && !failed.data.hasKey("nativeTargetDigest")
                 && !failed.data.getBoolean("capturePending"),
             "failure publication retires stale execution evidence without consulting the broken capture");
         SimpleAssert.that(
@@ -167,7 +165,7 @@ public final class HologramControllerDetailsRegression {
                 && failed.reusesControllerGeometry(sealed),
             "failure metadata retains the same renderer geometry and material preparation");
         SimpleAssert.that(
-            sealed.data.getBoolean("nativeTargetReady") && sealed.data.hasKey("nativeTargetDigest"),
+            sealed.data.getBoolean("nativeTargetReady") && sealed.data.getBoolean("nativeExecutionSupported"),
             "retiring a failed presentation does not mutate the previous immutable publication");
         NBTTagCompound requestedSettings = (NBTTagCompound) publishedSettings.copy();
         requestedSettings.getCompoundTag("channels")
@@ -280,8 +278,9 @@ public final class HologramControllerDetailsRegression {
         SimpleAssert.that(preparation.step(32, Long.MAX_VALUE), "native target and ledger are published together");
         NBTTagCompound published = new NBTTagCompound();
         published.setBoolean("nativeTargetReady", true);
-        HologramState ready = preparation.result()
-            .withMetadata(published);
+        HologramState ready = HologramFinalizedMaterialReviewChecks.withMaterials(
+            preparation.result()
+                .withMetadata(published));
         NBTTagCompound settings = new NBTTagCompound();
         settings.setInteger("scope", 0);
         SimpleAssert.that(
@@ -672,7 +671,7 @@ public final class HologramControllerDetailsRegression {
             .getCompoundTagAt(0);
         existing.setString("id", "minecraft:stone");
         existing.setTag("actualStack", new ItemStack(Blocks.stone).writeToNBT(new NBTTagCompound()));
-        HologramState source = new HologramState(input);
+        HologramState source = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(input));
         HologramUiModules ui = new HologramUiModules(null);
         try {
             var field = HologramUiSession.class.getDeclaredField("state");
@@ -708,7 +707,6 @@ public final class HologramControllerDetailsRegression {
             "confirmation settings do not mutate the published target configuration");
         full.getCompoundTag("channels")
             .setInteger("width", 9);
-        source.data.setString("nativeTargetDigest", "fixture-estimate-identity");
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(source, full, ui.preview.selection());
         review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
@@ -726,9 +724,8 @@ public final class HologramControllerDetailsRegression {
         conflict.getTagList("cells", 10)
             .getCompoundTagAt(0)
             .setTag("actualStack", new ItemStack(Blocks.dirt).writeToNBT(new NBTTagCompound()));
-        conflict.setString("nativeTargetDigest", "fixture-estimate-identity");
-        HologramNativeTargetReview conflictingBuild = new HologramNativeTargetReview(new HologramState(conflict), full);
-        conflictingBuild.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+        HologramNativeTargetReview conflictingBuild = new HologramNativeTargetReview(
+            HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(conflict)));
         SimpleAssert.that(
             conflictingBuild.conflicts == 1 && !conflictingBuild.blocker.isEmpty()
                 && conflictingBuild.removals == 0
@@ -748,7 +745,7 @@ public final class HologramControllerDetailsRegression {
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH.uiIndex());
         demolition.setBoolean("nativeTargetReady", true);
         demolition.setString("nativeStage", "FORMED");
-        HologramState observed = source.withMetadata(demolition);
+        HologramState observed = HologramFinalizedMaterialReviewChecks.withMaterials(source.withMetadata(demolition));
         NBTTagCompound whole = new NBTTagCompound();
         whole.setInteger("scope", 0);
         HologramLocalMaterialReview removal = new HologramLocalMaterialReview(observed, whole);

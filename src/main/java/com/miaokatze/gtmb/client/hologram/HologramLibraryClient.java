@@ -323,6 +323,7 @@ final class HologramLibraryClient {
         final byte[] json;
         final FrozenDraft draft;
         final NativeBlueprintPairStore.Receipt nativeReceipt;
+        NativeBlueprintPairStore.AdmissionVersion nativeVersion;
         private final boolean indexedDisplayPath;
         NBTTagCompound snapshot;
         HologramBlueprintPreview.CompactCells compactCells;
@@ -1850,6 +1851,7 @@ final class HologramLibraryClient {
             if (placement) requireNativePlacementFile(path);
             DisplaySource reused = placement ? reuseSavedEditorDisplay(id, path, expected, viewport, files) : null;
             var live = reused == null ? null : NativeBlueprintPairStore.watchForAdmission(reused.nativeReceipt);
+            if (reused != null) reused.nativeVersion = live;
             DisplaySource source = reused == null ? readSavedDisplaySource(id, path, !placement, token, epoch) : reused;
             if (expected != null && !NativeBlueprintPairStore.sameReceipt(expected, source.nativeReceipt))
                 throw new IOException("已保存的蓝图版本已变化，请重新打开");
@@ -1996,6 +1998,8 @@ final class HologramLibraryClient {
             var cached = nativePreviewCache;
             if (cached != null && NativeBlueprintPairStore.sameReceipt(cached.nativeReceipt, receipt)
                 && stamp.equals(cached.stamp)
+                && cached.nativeVersion != null
+                && cached.nativeVersion.getAsBoolean()
                 && cached.state.nativeViewport.currentProviders()
                 && (!thumbnail || cached.thumbnail != null)) return cached;
         }
@@ -2026,9 +2030,8 @@ final class HologramLibraryClient {
             source.state = state;
             if (image != null) source.thumbnail = decodeDisplayImage(image[0]);
             synchronized (localPreviews) {
-                if (!live.getAsBoolean()
-                    || !NativeBlueprintPairStore.sameReceipt(receipt, NativeBlueprintPairStore.receipt(directory, id)))
-                    throw new IOException("蓝图引用已变化，请重新打开");
+                if (!live.getAsBoolean()) throw new IOException("蓝图引用已变化，请重新打开");
+                source.nativeVersion = NativeBlueprintPairStore.watchForAdmission(receipt);
                 replaceNativePreviewCache(source);
                 pinned = true;
             }
@@ -2707,7 +2710,7 @@ final class HologramLibraryClient {
             }
             progressCompleted();
             finishBackgroundTask(backgroundTaskToken, true, "蓝图预览已准备好");
-            HologramLocalPlacement.INSTANCE.install(source);
+            HologramLocalPlacement.INSTANCE.install(this, source);
         } else {
             if (displayEpoch == browseEpoch) {
                 browseState = source.state;
@@ -2875,6 +2878,7 @@ final class HologramLibraryClient {
 
         READY(""),
         SOURCE("仅可施工已保存的原生蓝图；请先保存或转换"),
+        VERSION("蓝图未定稿或保存版本已变化，请重新打开"),
         NATIVE_PENDING("当前服务器未提供已保存原生蓝图施工"),
         MODE("需要编辑权限"),
         MATERIALS("请至少开启一种有效材料来源"),
@@ -2892,8 +2896,10 @@ final class HologramLibraryClient {
     PlainAvailability plainPlacementAvailability(HologramLocalPlacement.Submission submission, Minecraft client) {
         DisplaySource source = submission == null ? null : submission.source();
         boolean nativeSource = source != null && source.nativeReceipt != null;
-        if (nativeSource && (client == null || !client.isIntegratedServerRunning()
-            && (config.getInteger("nativeSavedProtocol") != 1 || !HologramClientRemoteNativePlacement.available())))
+        if (nativeSource
+            && (client == null || !client.isIntegratedServerRunning() && (config.getInteger("nativeSavedProtocol")
+                != com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION
+                || !HologramClientRemoteNativePlacement.available())))
             return PlainAvailability.NATIVE_PENDING;
         var player = client == null ? null : client.thePlayer;
         ItemStack held = player == null ? null : player.getHeldItem();
@@ -2904,6 +2910,9 @@ final class HologramLibraryClient {
             HologramMaterials.read(held),
             canonicalProjectorId(projectorId(held)),
             nativeSource);
+        if (support == PlainAvailability.READY && (source.nativeVersion == null || !source.nativeVersion.getAsBoolean()
+            || submission.display().nativeViewport == null
+            || submission.display().nativeViewport.placement == null)) return PlainAvailability.VERSION;
         return support == PlainAvailability.READY && (busy() || HologramBackgroundTasks.busy()) ? PlainAvailability.BUSY
             : support;
     }
@@ -2921,7 +2930,7 @@ final class HologramLibraryClient {
      * Only the existing confirmed construction click can enter. Unsupported public/draft/advanced paths
      * do not inspect or transmit a full file and never fall back to the legacy geometry upload.
      */
-    boolean prepareLocalPlacement(HologramLocalPlacement.Submission submission, boolean direct) {
+    boolean submitLocalPlacement(HologramLocalPlacement.Submission submission, boolean direct) {
         if (!direct || submission == null
             || !submission.current()
             || submission.source().draft != null
@@ -2933,8 +2942,8 @@ final class HologramLibraryClient {
         ItemStack held = mc.thePlayer.getHeldItem();
         if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)) return false;
         if (submission.source().nativeReceipt != null)
-            return mc.isIntegratedServerRunning() ? HologramClientNativePlacement.start(this, submission, mc)
-                : HologramClientRemoteNativePlacement.start(this, submission, mc);
+            return mc.isIntegratedServerRunning() ? HologramClientNativePlacement.start(submission, mc)
+                : HologramClientRemoteNativePlacement.start(submission, mc);
         return false;
     }
 

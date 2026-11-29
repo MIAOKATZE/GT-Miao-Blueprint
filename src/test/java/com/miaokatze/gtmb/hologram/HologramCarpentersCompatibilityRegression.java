@@ -310,6 +310,18 @@ final class HologramCarpentersCompatibilityRegression {
         SimpleAssert.that(
             !HologramDecorationVoucher.covered(slope, industrial),
             "a Carpenter host cannot waive an embedded industrial material");
+        var shell = new ItemStack(slope);
+        SimpleAssert.that(
+            !HologramDecorationVoucher.waivesPlacementCost(
+                slope,
+                shell,
+                new HologramDecorMaterials.Descriptor(java.util.Collections.singletonList(industrial)),
+                false),
+            "a covered host with a fully payable native descriptor cannot consume the voucher");
+        SimpleAssert.that(
+            HologramDecorationVoucher.waivesPlacementCost(slope, shell, descriptor, false)
+                && !HologramDecorationVoucher.waivesPlacementCost(slope, shell, null, true),
+            "a native discount must waive a real cost, including when the ordinary shell is already free");
         NBTTagCompound malformed = (NBTTagCompound) tag.copy();
         NBTTagList attrs = malformed.getTagList("cbAttrList", 10);
         attrs.appendTag(

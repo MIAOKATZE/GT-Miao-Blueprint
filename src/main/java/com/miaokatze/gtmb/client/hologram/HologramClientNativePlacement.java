@@ -21,7 +21,7 @@ final class HologramClientNativePlacement {
 
     private HologramClientNativePlacement() {}
 
-    static boolean start(HologramLibraryClient owner, HologramLocalPlacement.Submission source, Minecraft client) {
+    static boolean start(HologramLocalPlacement.Submission source, Minecraft client) {
         if (active != null || !source.current() || !client.isIntegratedServerRunning()) return false;
         var server = client.getIntegratedServer();
         var localPlayer = client.thePlayer;
@@ -31,6 +31,9 @@ final class HologramClientNativePlacement {
             return false;
         var actor = localPlayer.getUniqueID();
         var connection = client.getNetHandler();
+        var version = source.source().nativeVersion;
+        var ready = source.display().nativeViewport.placement;
+        if (version == null || !version.getAsBoolean() || ready == null) return false;
         long intent = HologramNetwork.nextConstructionIntentSequence();
         if (intent <= 0) return false;
         Attempt attempt = new Attempt(intent);
@@ -46,38 +49,24 @@ final class HologramClientNativePlacement {
         var point = new int[] { options.getInteger("x"), options.getInteger("y"), options.getInteger("z") };
         int dimension = localPlayer.dimension;
         String tool = HologramLibraryClient.projectorId(localPlayer.getHeldItem());
-        owner.projectedWork(() -> {
-            var ready = HologramNativeLocalConstruction.prepare(
-                source.display().nativeViewport.draft,
-                source.source().nativeReceipt,
-                () -> !job.retired && !attempt.cancelled());
-            owner.projectedMain(() -> {
-                if (active != job || job.retired) return;
-                if (!source.current() || client.getIntegratedServer() != server
-                    || client.getNetHandler() != connection) {
-                    job.fail("原生施工上下文已变化");
-                    return;
-                }
-                HologramPlacementTiming.clientPhase("blueprint", attempt.id, "integrated_submit");
-                HologramNativeLocalConstruction.submit(attempt, ready, () -> {
-                    var config = server.getConfigurationManager();
-                    if (!server.isServerRunning() || config == null) return null;
-                    for (Object current : config.playerEntityList)
-                        if (current instanceof EntityPlayerMP player && actor.equals(player.getUniqueID())
-                            && player.getCommandSenderName()
-                                .equals(server.getServerOwner()))
-                            return player;
-                    return null;
-                },
-                    tool,
-                    dimension,
-                    point,
-                    options.getIntArray("previewPose"),
-                    options.getInteger("reviewedSources"),
-                    options.getBoolean("voucherRequested"),
-                    options.getIntArray("savedBindingSlots"));
-            });
-        }, failure -> job.fail(HologramNativeUiText.reason(failure.getMessage())));
+        HologramPlacementTiming.clientPhase("blueprint", attempt.id, "integrated_submit");
+        HologramNativeLocalConstruction.submit(attempt, ready.bound(version), () -> {
+            var config = server.getConfigurationManager();
+            if (!server.isServerRunning() || config == null) return null;
+            for (Object current : config.playerEntityList)
+                if (current instanceof EntityPlayerMP player && actor.equals(player.getUniqueID())
+                    && player.getCommandSenderName()
+                        .equals(server.getServerOwner()))
+                    return player;
+            return null;
+        },
+            tool,
+            dimension,
+            point,
+            options.getIntArray("previewPose"),
+            options.getInteger("reviewedSources"),
+            options.getBoolean("voucherRequested"),
+            options.getIntArray("savedBindingSlots"));
         return true;
     }
 
@@ -173,11 +162,6 @@ final class HologramClientNativePlacement {
             this.world = world;
             this.connection = connection;
             this.source = source;
-        }
-
-        void fail(String detail) {
-            boolean cancelled = attempt.cancelled();
-            finish(cancelled ? Outcome.CANCELLED : Outcome.FAILED, seen + 1, 0, 0, 0, cancelled ? "施工已取消" : detail);
         }
 
         void finish(Outcome outcome, long serial, int placed, int satisfied, int total, String detail) {

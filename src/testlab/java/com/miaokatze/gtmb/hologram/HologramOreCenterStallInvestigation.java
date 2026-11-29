@@ -344,9 +344,6 @@ public final class HologramOreCenterStallInvestigation {
                 break;
             }
             if (!done || !target.complete()
-                || target.targetDigest() == null
-                || target.targetDigest()
-                    .length() != 64
                 || target.cells()
                     .size() != expected(sectors))
                 throw new AssertionError("Actual server native target/footprint incomplete");
@@ -378,8 +375,8 @@ public final class HologramOreCenterStallInvestigation {
                     + " cells="
                     + target.cells()
                         .size()
-                    + " digest="
-                    + target.targetDigest());
+                    + " finalized="
+                    + target.complete());
         }
     }
 

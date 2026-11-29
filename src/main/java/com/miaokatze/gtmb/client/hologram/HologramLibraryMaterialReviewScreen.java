@@ -28,10 +28,11 @@ import com.miaokatze.gtmb.hologram.HologramPlacementTiming;
 final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implements LocalView {
 
     private final HologramLocalPlacement placement;
+    private final HologramLibraryClient library;
     private final Ticket ticket;
     private final CapturedDescription description;
     private HologramMaterialConfirmationDialog dialog;
-    private PlainAvailability availability = PlainAvailability.SOURCE;
+    private PlainAvailability availability;
     private boolean voucherSelected;
     private final java.util.List<Integer> bindGroups;
     private int groupCursor;
@@ -83,13 +84,16 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             .toArray();
     }
 
-    HologramLibraryMaterialReviewScreen(HologramLocalPlacement placement, Submission frozen, Minecraft client) {
+    HologramLibraryMaterialReviewScreen(HologramLocalPlacement placement, HologramLibraryClient library,
+        Submission frozen, Minecraft client) {
         super("library_material_review", 1, 1);
         this.placement = placement;
+        this.library = library;
         var view = frozen.display().nativeViewport;
         bindGroups = frozen.source().nativeReceipt != null && view != null ? view.bindingGroups
             : java.util.Collections.emptyList();
         ticket = new Ticket(placement, frozen, client, this);
+        availability = library.plainPlacementAvailability(frozen, client);
         description = frozen.source().nativeReceipt == null
             ? new CapturedDescription(HologramLibraryMaterialForecast.fromCapture(frozen.source()))
             : new CapturedDescription(frozen.display(), client.thePlayer.getHeldItem());
@@ -121,13 +125,13 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         if (submitted) return submittedFrame;
         Minecraft client = Minecraft.getMinecraft();
         if (!ticket.current(client)) return null;
-        availability = HologramLibraryClient.INSTANCE.plainPlacementAvailability(ticket.frozen, client);
+        availability = library.plainPlacementAvailability(ticket.frozen, client);
         LocalFrame frame = description.frame(() -> client.thePlayer.inventory.mainInventory, ticket.slot);
         return availability == PlainAvailability.READY ? frame
             : new LocalFrame(
                 frame.rows(),
                 frame.scope(),
-                frame.status() + " · " + availability.reason,
+                frame.status() + " · " + localSubmitBlocker(),
                 frame.emptyLabel(),
                 frame.ready(),
                 frame.description());
@@ -163,6 +167,9 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public String localSubmitBlocker() {
+        var view = ticket.frozen.display().nativeViewport;
+        if (availability == PlainAvailability.VERSION && view != null && !view.placementFailure.isEmpty())
+            return view.placementFailure;
         return availability == PlainAvailability.READY ? "" : availability.reason;
     }
 
@@ -241,7 +248,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                 if (description.nativeReview != null) description.nativeReview.refreshSources();
             } else if (action == LocalAction.SUBMIT && ticket.current(client)) {
                 try (var ignored = HologramPlacementTiming.clientClick(clicked)) {
-                    availability = HologramLibraryClient.INSTANCE.plainPlacementAvailability(ticket.frozen, client);
+                    availability = library.plainPlacementAvailability(ticket.frozen, client);
                     if (availability != PlainAvailability.READY) {
                         HologramClient.selectionNotice(availability.reason + "，未开始施工。");
                     } else {

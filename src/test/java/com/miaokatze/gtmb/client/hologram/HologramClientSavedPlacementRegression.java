@@ -234,7 +234,7 @@ public final class HologramClientSavedPlacementRegression {
             player.fixtureName = actor.getCommandSenderName();
             field(HologramLibraryClient.class, "libraryActor").set(owner, player.fixtureId);
             ((NBTTagCompound) field(HologramLibraryClient.class, "config").get(owner))
-                .setInteger("nativeSavedProtocol", 1);
+                .setInteger("nativeSavedProtocol", com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION);
             var root = Files.createTempDirectory("gtmb-native-remote-full-");
             var lib = new HologramClientLibrary(root);
             var prior = field(HologramClientRemoteNativePlacement.class, "wire").get(null);
@@ -255,7 +255,7 @@ public final class HologramClientSavedPlacementRegression {
                         var old = src;
                         var def = old.state.nativeViewport.draft.revision()
                             .source();
-                        placement.install(old);
+                        placement.install(owner, old);
                         server.replaceNative(lib.directory(), id, 5);
                         src = owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0);
                         var pinned = def.spatial()
@@ -283,7 +283,24 @@ public final class HologramClientSavedPlacementRegression {
                     if (round == 4) actor.capabilities.allowEdit = false;
                     if (round == 5) actor.capabilities.allowEdit = true;
 
-                    placement.install(src);
+                    placement.install(owner, src);
+                    if (round == 0) {
+                        long beforeConfirmation = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                        while (bridge.ready == 0 && System.nanoTime() < beforeConfirmation) {
+                            client.drain();
+                            server.serverQueue();
+                            bridge.tick();
+                            HologramClientRemoteNativePlacement.tick(client);
+                            Thread.sleep(1);
+                        }
+                        SimpleAssert.that(
+                            bridge.prepares == 1 && bridge.ready == 1
+                                && bridge.begins == 0
+                                && bridge.bytes == expected
+                                && server.writes() == 0
+                                && server.stock() == 9,
+                            "cold source, retained descriptors and server pin complete before confirm or world writes");
+                    }
                     field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                     field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 + round });
                     int[] requestedBindings = round == 0 ? new int[] { 2, 7 * 64 + 3 } : new int[0];
@@ -292,7 +309,7 @@ public final class HologramClientSavedPlacementRegression {
                         .paymentChoice(frozen, round == 0 && savedVoucherChoice(frozen), requestedBindings);
                     SimpleAssert.that(
                         confirmed != null && !HologramLibraryMaterialReviewScreen
-                            .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::prepareLocalPlacement),
+                            .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
                         "real remote saved-source material submit is enabled");
                     field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -311,7 +328,7 @@ public final class HologramClientSavedPlacementRegression {
                         bridge.tick();
                         if ((round == 1 && bridge.complete == 2 || round == 3 && bridge.cancelled == 1)
                             && !newProjection) {
-                            placement.install(src);
+                            placement.install(owner, src);
                             field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                             field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 21, 64, 21 });
                             field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
@@ -383,14 +400,14 @@ public final class HologramClientSavedPlacementRegression {
                     noSources.main = noSources.containers = noSources.me = false;
                     com.miaokatze.gtmb.hologram.HologramMaterials.write(actor.getHeldItem(), noSources);
                     com.miaokatze.gtmb.hologram.HologramMaterials.write(player.getHeldItem(), noSources);
-                    placement.install(owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0));
+                    placement.install(owner, owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0));
                     field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                     field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 9, 64, 8 });
                     var free = HologramLibraryMaterialReviewScreen
                         .paymentChoice(placement.freeze(HologramLocalPlacement.reviewOptions()), true);
                     SimpleAssert.that(
                         !HologramLibraryMaterialReviewScreen
-                            .dispatchRefused(LocalAction.SUBMIT, () -> free, owner::prepareLocalPlacement),
+                            .dispatchRefused(LocalAction.SUBMIT, () -> free, owner::submitLocalPlacement),
                         "creative material-page submit uses the same dedicated protocol");
                     field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -446,7 +463,7 @@ public final class HologramClientSavedPlacementRegression {
             player.fixtureName = actor.getCommandSenderName();
             field(HologramLibraryClient.class, "libraryActor").set(owner, player.fixtureId);
             ((NBTTagCompound) field(HologramLibraryClient.class, "config").get(owner))
-                .setInteger("nativeSavedProtocol", 1);
+                .setInteger("nativeSavedProtocol", com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION);
             var root = Files.createTempDirectory("gtmb-native-varied-");
             var lib = new HologramClientLibrary(root);
             var prior = field(HologramClientRemoteNativePlacement.class, "wire").get(null);
@@ -468,12 +485,12 @@ public final class HologramClientSavedPlacementRegression {
                     while (!parsed.step(4096, Long.MAX_VALUE)) {}
                     legacy.state = parsed.result();
                 }
-                placement.install(legacy);
+                placement.install(owner, legacy);
                 field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                 field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
                 var refused = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
-                    refused != null && !owner.prepareLocalPlacement(refused, true)
+                    refused != null && !owner.submitLocalPlacement(refused, true)
                         && bridge.begins == 0
                         && server.writes() == 0,
                     "old source cannot submit or emit a construction packet");
@@ -483,13 +500,13 @@ public final class HologramClientSavedPlacementRegression {
                         .contains("已转换") && java.util.Arrays.equals(oldBytes, Files.readAllBytes(old)),
                     "formal converter atomically saves native without touching old file");
                 var src = owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0);
-                placement.install(src);
+                placement.install(owner, src);
                 field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                 field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
-                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::prepareLocalPlacement),
+                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
                     "formal material confirmation accepts non-whitelist native targets");
                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -560,7 +577,7 @@ public final class HologramClientSavedPlacementRegression {
                 Files.createDirectories(library.directory());
                 server.saveNative(library.directory(), id, 257);
                 var src = owner.readSavedDisplaySource(id, library.savedDisplayPath(id), false, 0, 0);
-                placement.install(src);
+                placement.install(owner, src);
                 Object originalLease = field(HologramLocalPlacement.class, "nativeLease").get(placement);
                 field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                 field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
@@ -573,7 +590,7 @@ public final class HologramClientSavedPlacementRegression {
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
-                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::prepareLocalPlacement),
+                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
                     "positive native material submit");
                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                 boolean cancelled = false, replaced = false;
@@ -592,7 +609,7 @@ public final class HologramClientSavedPlacementRegression {
                                 cancelled = true;
                             }
                             if (replaceProjection && !replaced) {
-                                placement.install(src);
+                                placement.install(owner, src);
                                 field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
                                 field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 21, 64, 21 });
                                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
