@@ -14,7 +14,8 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 /** One editable native target and an independently server-observed machine state. */
 final class HologramNativeControllerState {
 
-    private long targetRevision = 1;
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_TARGET_REVISION = new java.util.concurrent.atomic.AtomicLong();
+    private long targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
     private boolean observed;
     private boolean targetReady;
     private Stage stage = Stage.UNKNOWN;
@@ -31,9 +32,8 @@ final class HologramNativeControllerState {
     }
 
     void targetChanged() {
-        targetRevision++;
+        targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
         targetReady = false;
-        invalidateObservation();
         targetReason = projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。");
     }
 

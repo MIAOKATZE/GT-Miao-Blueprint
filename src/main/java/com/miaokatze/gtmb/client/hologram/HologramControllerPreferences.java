@@ -18,8 +18,8 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.HatchChoice;
 /** The player's last accepted settings per controller type and connection. */
 final class HologramControllerPreferences {
 
-    private static final String[] OPTIONS = {
-        "main", "mainExplicit", "channels", "presetActive", "hatchTier", "hatchDowngrade", "hatchProfile" };
+    private static final String[] OPTIONS = { "main", "mainExplicit", "channels", "presetActive", "hatchTier",
+        "hatchDowngrade", "hatchProfile" };
     private static final int TYPES = 64;
     private static final Map<Integer, Entry> remembered = new LinkedHashMap<>(16, 0.75f, true);
 
@@ -50,7 +50,8 @@ final class HologramControllerPreferences {
         options.setTag("nativeHatchChoices", chosen);
         remembered.put(site.controllerId(), new Entry(ExtendedFacing.byIndex(site.facing()), options));
         if (remembered.size() > TYPES) {
-            var first = remembered.keySet().iterator();
+            var first = remembered.keySet()
+                .iterator();
             first.next();
             first.remove();
         }
@@ -63,7 +64,8 @@ final class HologramControllerPreferences {
         copyOptions(entry.options(), configured);
         var facing = ExtendedFacing.byIndex(site.facing());
         var hatches = new NBTTagList();
-        var rows = entry.options().getTagList("nativeHatchChoices", 10);
+        var rows = entry.options()
+            .getTagList("nativeHatchChoices", 10);
         for (int i = 0; i < rows.tagCount(); i++)
             hatches.appendTag(tag(reorient(choice(rows.getCompoundTagAt(i)), entry.facing(), facing)));
         configured.setTag("nativeHatchChoices", hatches);
@@ -72,14 +74,20 @@ final class HologramControllerPreferences {
 
     private static void copyOptions(NBTTagCompound from, NBTTagCompound to) {
         for (String name : OPTIONS) {
-            if (from.hasKey(name)) to.setTag(name, from.getTag(name).copy());
+            if (from.hasKey(name)) to.setTag(
+                name,
+                from.getTag(name)
+                    .copy());
             else to.removeTag(name);
         }
     }
 
     private static HatchChoice choice(NBTTagCompound row) {
         return new HatchChoice(
-            row.getInteger("x"), row.getInteger("y"), row.getInteger("z"), row.getInteger("id"),
+            row.getInteger("x"),
+            row.getInteger("y"),
+            row.getInteger("z"),
+            row.getInteger("id"),
             row.hasKey("facing", 3) ? row.getInteger("facing") : -1);
     }
 

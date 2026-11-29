@@ -57,6 +57,12 @@ final class HologramState {
         return view == 1 && installedSite != null ? installedSite : this;
     }
 
+    HologramState withControllerSite(HologramState site) {
+        HologramState result = new HologramState(this, this);
+        result.installedSite = site;
+        return result;
+    }
+
     /** Translate display hits by exact coordinate rather than accidentally reusing a different cell index. */
     int matchingIndex(HologramState other, int index) {
         if (index < 0 || index >= cells.size()) return -1;
@@ -268,8 +274,7 @@ final class HologramState {
             "nativeStage",
             "nativeTargetRevision",
             "nativeTargetReady",
-            "nativeTargetDigest",
-            "nativeDigestReady",
+            HologramNativeMaterialDelta.SNAPSHOT_KEY,
             "nativeExecutionSupported",
             "localStructureUnavailable",
             "supported",
@@ -446,7 +451,8 @@ final class HologramState {
 
         private Preparation(NBTTagCompound source, boolean displayRows,
             HologramBlueprintPreview.CompactCells compactCells, List<HologramControllerTarget.Cell> controllerCells,
-            HologramControllerMaterialCounts controllerMaterialCounts, HologramNativeMaterialDelta nativeMaterialDelta) {
+            HologramControllerMaterialCounts controllerMaterialCounts,
+            HologramNativeMaterialDelta nativeMaterialDelta) {
             this.source = source;
             compactViewport = compactCells != null || controllerCells != null
                 || HologramSnapshotPalette.isCompact(source)
@@ -581,7 +587,8 @@ final class HologramState {
         }
 
         boolean canDetachSiteIndex(int synchronousRows) {
-            return cellCount > synchronousRows && compactViewport != null && source.getBoolean("nativeSiteSnapshot");
+            return cellCount > synchronousRows && compactViewport != null
+                && (source.getBoolean("nativeSiteSnapshot") || source.getBoolean("nativeTargetSnapshot"));
         }
 
         DetachedIndex detachSiteIndex(long nanos) {
@@ -838,10 +845,8 @@ final class HologramState {
             // has a separate presentation session; an in-place patch must not change that owner.
             if (decoration || !"session".equals(key)) data.setTag(key, updates.getTag(key));
         }
-        if (updates.hasKey("nativeTargetReady", 1) && !updates.getBoolean("nativeTargetReady")) {
-            data.removeTag("nativeTargetDigest");
+        if (updates.hasKey("nativeTargetReady", 1) && !updates.getBoolean("nativeTargetReady"))
             data.setBoolean("nativeExecutionSupported", false);
-        }
         if (patch.hasKey("processingPatch", 10) || patch.hasKey("processingConfirmedStages", 9)) {
             NBTTagCompound processing = shallow(data.getCompoundTag("processing"));
             NBTTagCompound replacements = patch.getCompoundTag("processingPatch");
@@ -952,8 +957,11 @@ final class HologramState {
     }
 
     private HologramNativeMaterialDelta updateNativeMaterialDelta(HologramState base, NBTTagCompound patch) {
-        if (base.nativeMaterialDelta == null || topologyChanged || patch.getBoolean("capturePending")
-            || !base.data.getString("generation").equals(data.getString("generation"))) return null;
+        if (base.nativeMaterialDelta == null || topologyChanged
+            || patch.getBoolean("capturePending")
+            || !base.data.getString("generation")
+                .equals(data.getString("generation")))
+            return null;
         if (changedIndices.length == 0) return base.nativeMaterialDelta;
         var edited = new HologramNativeMaterialDelta.Builder(base.nativeMaterialDelta);
         for (int index : changedIndices) {

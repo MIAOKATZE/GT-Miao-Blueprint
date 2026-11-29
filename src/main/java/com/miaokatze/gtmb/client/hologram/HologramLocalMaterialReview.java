@@ -56,12 +56,7 @@ final class HologramLocalMaterialReview {
     }
 
     HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
-        boolean sealedWholeTarget, HologramNativeTargetReview prepared) {
-        this(source, settings, selectedMaterials, sealedWholeTarget, prepared, null);
-    }
-
-    HologramLocalMaterialReview(HologramState source, NBTTagCompound settings, HologramSelection selectedMaterials,
-        boolean sealedWholeTarget, HologramNativeTargetReview prepared, HologramLocalMaterialReview compactQuote) {
+        boolean sealedWholeTarget, HologramLocalMaterialReview compactQuote) {
         this.source = source;
         this.sealedWholeTarget = sealedWholeTarget;
         this.settings = (NBTTagCompound) settings.copy();
@@ -69,11 +64,14 @@ final class HologramLocalMaterialReview {
         scope = settings.getInteger("scope");
         layer = settings.getInteger("layer");
         selection = this.settings.getIntArray("selectedIndices");
-        hatchDelta = source.data.getBoolean("localStandardController")
-            ? prepared != null && prepared.ready() && prepared.current(source) ? prepared
-                : new HologramNativeTargetReview(source, this.settings)
-            : null;
-        if (hatchDelta != null) return;
+        hatchDelta = source.data.getBoolean("localStandardController") ? new HologramNativeTargetReview(source) : null;
+        if (hatchDelta != null) {
+            if (hatchDelta.ready()) {
+                targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
+                applyVoucherChoice();
+            }
+            return;
+        }
         if (source.nativeViewport != null) {
             var result = scope == 2 && selection.length > 1 && selectedMaterials != null
                 ? selectedMaterials.materialResult(source)
@@ -114,7 +112,6 @@ final class HologramLocalMaterialReview {
         compactBuilder = null;
         compactReview = null;
         retainedTiles.clear();
-        if (hatchDelta != null && !hatchDelta.ready()) hatchDelta.close();
     }
 
     boolean current(HologramState state, int layer) {
@@ -223,14 +220,7 @@ final class HologramLocalMaterialReview {
 
     void advance(long deadline, int maxCells) {
         if (closed) return;
-        if (hatchDelta != null) {
-            hatchDelta.advance(deadline, maxCells);
-            if (theory == null && hatchDelta.materialsReady()) {
-                targetCount = hatchDelta.exchanges + hatchDelta.turns + hatchDelta.removals;
-                applyVoucherChoice();
-            }
-            return;
-        }
+        if (hatchDelta != null) return;
         if (compactBuilder != null) {
             int work = 0;
             if (scope == 3 && compactFamily == null)
@@ -301,11 +291,11 @@ final class HologramLocalMaterialReview {
     }
 
     boolean hasVoucherDemand() {
-        if (hatchDelta == null || !hatchDelta.materialsReady()
+        if (hatchDelta == null || !hatchDelta.ready()
             || !com.miaokatze.gtmb.hologram.HologramDecorationVoucher.enabled()) return false;
         NBTTagList rows = hatchDelta.theory.getTagList("rows", 10);
-        for (int i = 0; i < rows.tagCount(); i++)
-            if (rows.getCompoundTagAt(i).getLong("voucherWaivable") > 0) return true;
+        for (int i = 0; i < rows.tagCount(); i++) if (rows.getCompoundTagAt(i)
+            .getLong("voucherWaivable") > 0) return true;
         return false;
     }
 

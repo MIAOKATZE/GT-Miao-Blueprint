@@ -65,7 +65,8 @@ public final class GtmbEbfActionsController {
             if ("center-construction-timing".equals(host.profile)) {
                 host.check("center.four-construction-phases", report.has("centerConstructionTimingPassed")
                     && report.get("centerConstructionTimingPassed").getAsBoolean()
-                    && report.get("passed").getAsBoolean(), report.toString());
+                    && report.get("passed").getAsBoolean(),
+                    "Physical structure and saved blueprint writes, preview frames and applicable client confirmation contract");
             } else {
                 host.check("ebf.three-native-actions", report.has("ebfActionsSlicePassed")
                     && report.get("ebfActionsSlicePassed").getAsBoolean() && report.get("passed").getAsBoolean(),

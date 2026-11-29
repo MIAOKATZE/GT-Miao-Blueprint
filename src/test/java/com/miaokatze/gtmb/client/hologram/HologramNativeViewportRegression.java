@@ -678,15 +678,19 @@ public final class HologramNativeViewportRegression {
     private static void exerciseSavedMaterialMembership(Path game, byte[] png) throws Exception {
         HologramClientLibrary library = new HologramClientLibrary(game.resolve("materials"));
         Files.createDirectories(library.directory());
-        String json = String.format("""
-            {"schema":2,"blueprint":{"schema":2,"id":"%s","name":"Scoped materials","authorName":"Fixture",
-            "authorUuid":"%s","structures":[{"id":"off","enabled":false},{"id":"on","enabled":true}],"cells":[
-            {"x":0,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1,"structureId":"off"},
-            {"x":1,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1,"structureIds":["off","on"]},
-            {"x":2,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1}]}}
-            """, ID, UUID_TEXT);
+        String json = String.format(
+            """
+                {"schema":2,"blueprint":{"schema":2,"id":"%s","name":"Scoped materials","authorName":"Fixture",
+                "authorUuid":"%s","structures":[{"id":"off","enabled":false},{"id":"on","enabled":true}],"cells":[
+                {"x":0,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1,"structureId":"off"},
+                {"x":1,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1,"structureIds":["off","on"]},
+                {"x":2,"y":0,"z":0,"block":"minecraft:stone","item":"minecraft:stone","count":1}]}}
+                """,
+            ID,
+            UUID_TEXT);
         HologramBlueprintArtifact.writePair(
-            library.directory().resolve(ID + ".json"),
+            library.directory()
+                .resolve(ID + ".json"),
             json.getBytes(StandardCharsets.UTF_8),
             png);
         var staged = library.prepareNativeUpgrade(ID, () -> true);
@@ -697,19 +701,22 @@ public final class HologramNativeViewportRegression {
             var index = new HologramNativeViewport.Index(base.space(), () -> true);
             var before = HologramLocalBlueprintWorkspace.nativeView(document.nativeEditorMetadata(), base, index, null);
             var bill = before.nativeViewport.material(0, 0, -1, new int[0]);
-            check(bill.targets() == 2 && hasRequired(bill.theory(), "2"), "saved material total uses enabled memberships");
+            check(
+                bill.targets() == 2 && hasRequired(bill.theory(), "2"),
+                "saved material total uses enabled memberships");
             var exclude = new NBTTagCompound();
-            exclude.setInteger("selected", base.space().atPosition(1, 0, 0).ordinal);
+            exclude.setInteger(
+                "selected",
+                base.space()
+                    .atPosition(1, 0, 0).ordinal);
             exclude.setBoolean("excluded", true);
             document.apply("editCellFlags", exclude);
-            var after = HologramLocalBlueprintWorkspace.nativeView(
-                document.nativeEditorMetadata(),
-                document.nativeDraft(),
-                index,
-                before.nativeViewport);
+            var after = HologramLocalBlueprintWorkspace
+                .nativeView(document.nativeEditorMetadata(), document.nativeDraft(), index, before.nativeViewport);
             var reduced = after.nativeViewport.material(0, 0, -1, new int[0]);
             check(
-                after.nativeViewport.index == index && reduced.targets() == 1 && hasRequired(reduced.theory(), "1")
+                after.nativeViewport.index == index && reduced.targets() == 1
+                    && hasRequired(reduced.theory(), "1")
                     && bill.targets() == 2,
                 "point edit updates saved materials without replacing geometry or the original bill");
         } finally {

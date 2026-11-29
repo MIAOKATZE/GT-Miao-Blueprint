@@ -41,7 +41,7 @@ final class HologramNativeProjectionWireRegression {
                 Collections.singletonList(new HatchChoice(-1, 0, 1, 44, 2)),
                 1,
                 27,
-                settings).withNativeTargetDigest(String.join("", Collections.nCopies(64, "a")));
+                settings);
             channels.clear();
             settings.setInteger("hatchTier", 9);
             SimpleAssert.that(
@@ -65,14 +65,34 @@ final class HologramNativeProjectionWireRegression {
                 false,
                 21,
                 target);
-            var packet = HologramStockNativeWire.probe(cold);
+            var packet = HologramStockNativeWire.prepare(cold);
             var decoded = HologramStockNativeWire.readRequest(packet);
             SimpleAssert.that(
                 decoded != null && decoded.confirmation()
                     .projection()
                     .equals(target),
                 "every action carries the complete named-channel/preset/hatch/recovery intent");
-            var warm = cold;
+            var warm = Confirmation.projection(
+                cold.key(),
+                cold.dimension(),
+                cold.tool(),
+                cold.x(),
+                cold.y(),
+                cold.z(),
+                cold.side(),
+                cold.slot(),
+                cold.facing(),
+                1,
+                false,
+                false,
+                cold.sources(),
+                new Projection(
+                    target.controller(),
+                    operation,
+                    Collections.emptyMap(),
+                    Collections.emptyList(),
+                    target.destination(),
+                    target.targetRevision()));
             SimpleAssert.that(
                 HologramStockNativeWire.readRequest(HologramStockNativeWire.confirm(warm))
                     .confirmation()
@@ -80,45 +100,38 @@ final class HologramNativeProjectionWireRegression {
                 "confirmed action survives the actual native codec");
             String choice = HologramStockNativeWire.USE_DECORATION_VOUCHER;
             var voucher = HologramStockNativeWire.confirm(warm);
-            voucher.getCompoundTag("projectionConfiguration").setBoolean(choice, true);
+            voucher.getCompoundTag("projectionConfiguration")
+                .setBoolean(choice, true);
             var admitted = HologramStockNativeWire.readRequest(voucher);
             if (operation == Operation.BUILD) {
                 SimpleAssert.that(
-                    admitted != null && admitted.confirmation().projection().usesDecorationVoucher(),
+                    admitted != null && admitted.confirmation()
+                        .projection()
+                        .usesDecorationVoucher(),
                     "explicit voucher selection survives the native construction codec");
-                voucher.getCompoundTag("projectionConfiguration").setByte(choice, (byte) 2);
+                voucher.getCompoundTag("projectionConfiguration")
+                    .setByte(choice, (byte) 2);
                 SimpleAssert.that(HologramStockNativeWire.readRequest(voucher) == null, "voucher bit is exact");
             } else SimpleAssert.that(admitted == null, "voucher cannot change replacement or demolition payment");
             var voucherProbe = HologramStockNativeWire.probe(cold);
-            voucherProbe.getCompoundTag("projectionConfiguration").setBoolean(choice, true);
+            voucherProbe.getCompoundTag("projectionConfiguration")
+                .setBoolean(choice, true);
             SimpleAssert.that(
                 HologramStockNativeWire.readRequest(voucherProbe) == null,
                 "a voucher may only be selected in the mutation confirmation");
-            if (operation != Operation.DEMOLISH) {
-                var observationOnly = Confirmation.projection(
-                    cold.key(),
-                    cold.dimension(),
-                    cold.tool(),
-                    cold.x(),
-                    cold.y(),
-                    cold.z(),
-                    cold.side(),
-                    cold.slot(),
-                    cold.facing(),
-                    cold.main(),
-                    cold.mainExplicit(),
-                    cold.noHatches(),
-                    cold.sources(),
-                    target.withNativeTargetDigest(""));
-                SimpleAssert.that(
-                    HologramStockNativeWire.readRequest(HologramStockNativeWire.probe(observationOnly)) != null,
-                    "an observation can precede publication of a complete target");
-                try {
-                    HologramStockNativeWire.confirm(observationOnly);
-                    throw new AssertionError("A construction without its frozen target digest was admitted");
-                } catch (HologramStockNativeWire.InvalidConfirmation expected) {
-                    // Reading a stage is deliberately weaker than confirming a mutation.
-                }
+            var begin = HologramStockNativeWire.confirm(warm);
+            SimpleAssert.that(
+                !begin.hasKey("nativeTargetDigest") && !begin.hasKey("projectionChannels")
+                    && !begin.hasKey("projectionHatches")
+                    && !begin.hasKey("main"),
+                "confirmation carries revision and payment choices only");
+            begin.setString("nativeTargetDigest", String.join("", Collections.nCopies(64, "a")));
+            SimpleAssert.that(HologramStockNativeWire.readRequest(begin) == null, "old digest is rejected");
+            try {
+                HologramStockNativeWire.confirm(cold);
+                throw new AssertionError("A configuration was accepted in BEGIN");
+            } catch (HologramStockNativeWire.InvalidConfirmation expected) {
+                // Configuration belongs to PREPARE; BEGIN can only consume a prepared version.
             }
             SimpleAssert.eq(
                 operation.wireId(),

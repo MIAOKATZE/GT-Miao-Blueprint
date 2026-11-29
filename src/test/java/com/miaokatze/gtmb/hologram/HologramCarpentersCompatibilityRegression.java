@@ -312,10 +312,11 @@ final class HologramCarpentersCompatibilityRegression {
             "a Carpenter host cannot waive an embedded industrial material");
         var shell = new ItemStack(slope);
         SimpleAssert.that(
-            !HologramDecorationVoucher
-                .waivesPlacementCost(
-                    slope, shell,
-                    new HologramDecorMaterials.Descriptor(java.util.Collections.singletonList(industrial)), false),
+            !HologramDecorationVoucher.waivesPlacementCost(
+                slope,
+                shell,
+                new HologramDecorMaterials.Descriptor(java.util.Collections.singletonList(industrial)),
+                false),
             "a covered host with a fully payable native descriptor cannot consume the voucher");
         SimpleAssert.that(
             HologramDecorationVoucher.waivesPlacementCost(slope, shell, descriptor, false)

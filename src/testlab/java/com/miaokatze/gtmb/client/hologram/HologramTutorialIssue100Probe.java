@@ -339,7 +339,7 @@ public final class HologramTutorialIssue100Probe {
                     "",
                     "");
                 source.state = localFixture();
-                HologramLocalPlacement.INSTANCE.install(source);
+                HologramLocalPlacement.INSTANCE.install(HologramLibraryClient.INSTANCE, source);
                 background = HologramLocalPlacement.INSTANCE.display();
                 mc.thePlayer.rotationPitch = 65;
                 startFrame = frame;

@@ -40,8 +40,9 @@ final class HologramFourMachineWireAudit {
     static final class Begin {
 
         final UUID request;
-        final int ordinal, operation, sources, destination;
-        final String targetDigest;
+        final int ordinal, operation, sources, destination, version;
+        final long targetRevision, time;
+        final boolean hasDigest, hasTargetConfiguration;
 
         Begin(UUID request, int ordinal, NBTTagCompound payload) {
             this.request = request;
@@ -49,7 +50,12 @@ final class HologramFourMachineWireAudit {
             operation = payload.getInteger("projectionOperation");
             sources = payload.getInteger("sources");
             destination = payload.getInteger("destination");
-            targetDigest = payload.getString("nativeTargetDigest");
+            version = payload.getInteger("nativeStockVersion");
+            targetRevision = payload.getLong("targetRevision");
+            time = System.nanoTime();
+            hasDigest = payload.hasKey("nativeTargetDigest");
+            hasTargetConfiguration = payload.hasKey("main") || payload.hasKey("projectionChannels")
+                || payload.hasKey("projectionHatches");
         }
     }
 

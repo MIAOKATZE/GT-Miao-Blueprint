@@ -75,7 +75,6 @@ final class HologramUiBuildReview implements LocalView {
     private HologramMaterialConfirmationDialog materialDialog, localMaterialDialog;
     private String localMaterialNotice = "";
     private HologramLocalMaterialReview localMaterials;
-    private HologramNativeTargetReview preparedNativeReview;
     private HologramLocalMaterialReview preparedCompactQuote;
     private HologramClientStockNative.DeclarationSite localStockSite;
     private boolean localVoucherRequested;
@@ -122,7 +121,6 @@ final class HologramUiBuildReview implements LocalView {
                 ui.config.configuration(),
                 ui.preview.selection(),
                 false,
-                null,
                 preparedCompactQuote);
             localMaterialSelectionVersion = ui.preview.selection()
                 .version();
@@ -145,8 +143,7 @@ final class HologramUiBuildReview implements LocalView {
                 state,
                 settings,
                 ui.preview.selection(),
-                sealedWholeTarget,
-                preparedNativeReview);
+                sealedWholeTarget);
             localStockSite = root.stockNativeSite();
             localMaterialNotice = "";
             localMaterialSelectionVersion = ui.preview.selection()
@@ -177,8 +174,6 @@ final class HologramUiBuildReview implements LocalView {
             preparedCompactQuote = localMaterials.reusableCompact(ui.session.state(), localMaterials.settings())
                 ? localMaterials
                 : null;
-            preparedNativeReview = localMaterials.hatchDelta != null && localMaterials.hatchDelta.ready()
-                && localMaterials.hatchDelta.current(ui.session.state()) ? localMaterials.hatchDelta : null;
             localMaterials.close();
         }
         localMaterials = null;
@@ -211,7 +206,6 @@ final class HologramUiBuildReview implements LocalView {
             : !blocker.isEmpty() ? blocker + " " + projectorOr("stock.reopen_back_tip", "返回后请重新打开材料窗口。")
                 : projectorOr("stock.scope_changed", "施工范围或计划已变化，返回后请重新打开材料窗口。");
         // Retire the exact asynchronous ticket before dropping the pane's last reference.
-        preparedNativeReview = null;
         preparedCompactQuote = null;
         localMaterials.close();
         localMaterials = null;
@@ -254,8 +248,10 @@ final class HologramUiBuildReview implements LocalView {
         if (!localMaterialNotice.isEmpty()) status = localMaterialNotice;
         else if (!blocker.isEmpty()) status = blocker;
         else if (localHatchDelta()) status = localMaterials.status();
-        if (localVoucherRequested && blocker.isEmpty() && localMaterialNotice.isEmpty()
-            && !ui.host.minecraft().isIntegratedServerRunning())
+        if (localVoucherRequested && blocker.isEmpty()
+            && localMaterialNotice.isEmpty()
+            && !ui.host.minecraft()
+                .isIntegratedServerRunning())
             status = projectorOr(
                 "native.ui.estimated_target_demand_containers_ae_permissions_and",
                 "预计目标用量，抵扣与权限由服务器在施工时核定。") + " · " + status;
@@ -291,10 +287,6 @@ final class HologramUiBuildReview implements LocalView {
             return localMaterialNotice.isEmpty() ? projectorOr("stock.reopen", "请重新打开材料页。") : localMaterialNotice;
         if (!localMaterialsCurrent()) return projectorOr("stock.site_changed", "施工范围或现场已变化，请重新打开材料页。");
         if (!localMaterials.ready()) return localMaterials.status();
-        if (localHatchDelta() && !localMaterials.hatchDelta.removal
-            && localMaterials.hatchDelta.targetDigest()
-                .isEmpty())
-            return projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。");
         NBTTagCompound settings = localMaterials.settings();
         if (!ui.session.nativeConstructionEditable(settings)) return localMaterialEditingReason();
         if (ui.session.state().nativeViewport != null
@@ -358,15 +350,14 @@ final class HologramUiBuildReview implements LocalView {
         if (client.thePlayer.capabilities.isCreativeMode)
             return projectorOr("native.ui.creative_mode_does_not_consume_vouchers", "创造模式不消耗抵用券");
         var settings = HologramLibraryClient.INSTANCE.config();
-        if (!HologramDecorationVoucher.enabled() || !client.isIntegratedServerRunning()
-            && settings.hasKey("nativeDecorationVoucher", 1) && !settings.getBoolean("nativeDecorationVoucher"))
+        if (!HologramDecorationVoucher.enabled()
+            || !client.isIntegratedServerRunning() && settings.hasKey("nativeDecorationVoucher", 1)
+                && !settings.getBoolean("nativeDecorationVoucher"))
             return projectorOr(
                 "native.ui.decorative_vouchers_are_disabled_by_server_configuration",
                 "服务器配置已禁用猫猫装饰抵用券。");
         return localMaterials.hasVoucherDemand() ? ""
-            : projectorOr(
-                "native.ui.this_request_has_no_eligible_building_material",
-                "本次没有可抵扣的建筑材料需求。");
+            : projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
     }
 
     @Override
@@ -485,7 +476,6 @@ final class HologramUiBuildReview implements LocalView {
             if (localVoucherRequested) settings.setBoolean(HologramStockNativeWire.USE_DECORATION_VOUCHER, true);
             if (reviewedNativeRecovery()) settings.setInteger("demolitionDestination", nativeRecoveryDestination);
             if (dispatch.test(settings)) {
-                // A cold PROBE is not placement acceptance; leave its status or refusal in the existing dialog.
                 HologramScreen root = ui.host == null ? null : ui.host.parent();
                 if (localStockSite == null || root == null || !root.stockNativePending()) closeLocalMaterials();
             } else {
@@ -520,11 +510,8 @@ final class HologramUiBuildReview implements LocalView {
             && unobstructed;
         net.minecraft.entity.player.EntityPlayer player = ui.host.minecraft().thePlayer;
         if (local && player != null) {
-            if (localMaterials != null) {
+            if (localMaterials != null)
                 localMaterials.tick(player.inventory.mainInventory, player.inventory.currentItem);
-                if (localMaterials.ready()) ui.host.parent()
-                    .nativeReviewPrepared(localMaterials.hatchDelta);
-            }
             if (localMaterialDialog == null) localMaterialDialog = new HologramMaterialConfirmationDialog(
                 ui.host.parent()
                     .panel(),
@@ -835,7 +822,6 @@ final class HologramUiBuildReview implements LocalView {
 
     void resetSession(long nonce) {
         closeLocalMaterials();
-        preparedNativeReview = null;
         preparedCompactQuote = null;
         seenPlacementReviewNonce = nonce;
         seenOperationReviewSequence = -1;
@@ -861,7 +847,6 @@ final class HologramUiBuildReview implements LocalView {
 
     void pauseForImport() {
         closeLocalMaterials();
-        preparedNativeReview = null;
         preparedCompactQuote = null;
         confirmation = false;
     }

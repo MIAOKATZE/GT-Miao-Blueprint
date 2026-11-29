@@ -17,6 +17,7 @@ final class HologramLocalPlacement {
     private HologramState display;
     private com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition.Lease nativeLease;
     private HologramLibraryClient.DisplaySource source;
+    private HologramLibraryClient library;
     private Object world, connection, player;
     private boolean locked, submitting;
     private long lockGeneration;
@@ -133,12 +134,13 @@ final class HologramLocalPlacement {
         return bounds;
     }
 
-    void install(HologramLibraryClient.DisplaySource prepared) {
+    void install(HologramLibraryClient library, HologramLibraryClient.DisplaySource prepared) {
         clear();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.thePlayer == null) return;
         nativeLease = prepared.pinNative();
         source = prepared;
+        this.library = library;
         world = mc.theWorld;
         connection = mc.getNetHandler();
         player = mc.thePlayer;
@@ -148,6 +150,7 @@ final class HologramLocalPlacement {
         unlinkedTool = toolId.isEmpty() ? held : null;
         display = displayForPlacement(prepared.state, mc.thePlayer.dimension);
         mc.displayGuiScreen(null);
+        HologramClientRemoteNativePlacement.prepare(library, prepared, mc);
     }
 
     static HologramState displayForPlacement(HologramState artifact, int dimension) {
@@ -222,7 +225,7 @@ final class HologramLocalPlacement {
             Submission frozen = freeze(reviewOptions());
             if (frozen == null) return;
             try {
-                new HologramLibraryMaterialReviewScreen(this, frozen, client).openFrom(null);
+                new HologramLibraryMaterialReviewScreen(this, library, frozen, client).openFrom(null);
             } catch (RuntimeException failure) {
                 HologramClient.selectionNotice("未打开本地材料窗口，请返回预览重试。");
             }
@@ -231,12 +234,14 @@ final class HologramLocalPlacement {
 
     boolean submitFrozen(Submission submission, boolean direct) {
         if (submitting || !submission.current()) return false;
-        submitting = HologramLibraryClient.INSTANCE.prepareLocalPlacement(submission, direct);
+        submitting = library.submitLocalPlacement(submission, direct);
         return submitting;
     }
 
     void retry() {
         submitting = false;
+        if (source != null && currentContext())
+            HologramClientRemoteNativePlacement.prepare(library, source, Minecraft.getMinecraft());
     }
 
     /** A settled task may change only the exact projection frozen for that submission. */
@@ -305,12 +310,14 @@ final class HologramLocalPlacement {
 
     void clear() {
         if (display != null) HologramRenderer.nativeSnapshotChanged();
+        if (source != null) HologramClientRemoteNativePlacement.release(source);
         display = null;
         lifetime = new HologramHeldProjectionLifetime();
         toolSlot = -1;
         toolId = "";
         unlinkedTool = null;
         source = null;
+        library = null;
         if (nativeLease != null) {
             nativeLease.close();
             nativeLease = null;

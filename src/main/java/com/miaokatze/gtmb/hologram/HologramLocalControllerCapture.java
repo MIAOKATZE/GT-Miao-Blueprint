@@ -58,7 +58,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final String session, generation;
     private NBTTagList rows;
     private List<HologramControllerTarget.Cell> targetCells;
+    private int targetCellCount;
     private HologramNativeMaterialDelta.Builder materialDelta;
+    private HologramNativeMaterialDelta.Builder priorRecovery;
+    private PriorCellLookup priorSite;
+    private long compactTargetRevision;
+    private HologramNativeTargetSnapshot compactTarget;
     private int sitePresent, siteUnknown, siteHatches, siteMissing, siteDifferent, siteMatching;
     private boolean targetPublished;
     private HologramNativePresetIndex presetIndex;
@@ -126,6 +131,22 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             throw new IllegalStateException("Native site must be adopted before declaration preparation");
         adoptedSite = actual == null ? java.util.Collections.emptyList() : actual;
         adoptedSiteSettings = siteSettings == null ? null : (NBTTagCompound) siteSettings.copy();
+    }
+
+    @FunctionalInterface
+    public interface PriorCellLookup {
+
+        void subtract(HologramNativeMaterialDelta.Builder recovery, int dx, int dy, int dz);
+    }
+
+    /** A proved site's existing recovery groups are reduced against the next result during its normal collection. */
+    public void adoptSiteRecovery(NBTTagCompound installedSnapshot, PriorCellLookup lookup) {
+        if (geometryReady || targetPublished
+            || lookup == null
+            || installedSnapshot == null
+            || !installedSnapshot.hasKey("nativeSiteRecoveryRows", 9)) return;
+        priorRecovery = HologramNativeMaterialDelta.Builder.installedRecovery(installedSnapshot);
+        priorSite = lookup;
     }
 
     private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
@@ -337,7 +358,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 nativePreview == null || nativePreview.nativeResult() == Integer.MIN_VALUE ? "n/a"
                     : Integer.toString(nativePreview.nativeResult()),
                 nativePreview == null ? 0 : nativePreview.extraDisplayCells(),
-                targetCells.size(),
+                targetCellCount,
                 metadata.getInteger("siteOccupied"),
                 metadata.getInteger("siteUnknown"),
                 (System.nanoTime() - openedAt) / 1_000_000L);
@@ -349,8 +370,41 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             installedCells.size(),
             installedNonAir,
             installedUnknown);
+        if (materialDelta != null && priorRecovery != null) {
+            materialDelta.includeOldOnly(priorRecovery);
+            priorRecovery = null;
+            priorSite = null;
+        }
         return new HologramControllerTarget.Projection(
-            metadata, targetCells, null, installedCells, materialDelta == null ? null : materialDelta.seal());
+            metadata,
+            targetCells,
+            null,
+            installedCells,
+            materialDelta == null ? null : materialDelta.seal());
+    }
+
+    /** Dedicated-server publication writes the existing compact snapshot during normal row collection. */
+    public void publishCompactTarget(long revision) {
+        if (revision <= 0 || geometryReady || !nativeWorkflow)
+            throw new IllegalArgumentException("Invalid compact native target publication");
+        compactTargetRevision = revision;
+    }
+
+    public NBTTagCompound takeCompactTarget(HologramControllerTarget.Projection projection,
+        HologramStockNativeWire.Operation operation) {
+        if (!targetPublished || compactTarget == null || projection.materialDelta() == null)
+            throw new IllegalStateException("Compact native target is not finalized");
+        var target = compactTarget;
+        compactTarget = null;
+        return target.finish(
+            projection.metadata(),
+            projection.materialDelta()
+                .forOperation(operation));
+    }
+
+    public List<HologramNativeTargetPlan.Cell> executionCells() {
+        return targetPublished && nativeTarget != null ? nativeTarget.executionCells()
+            : java.util.Collections.emptyList();
     }
 
     private boolean stepRows(int maxRows, long maxNanos, boolean targetOnly) throws IOException {
@@ -783,6 +837,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         rows = null;
         targetCells = null;
         materialDelta = null;
+        priorRecovery = null;
+        priorSite = null;
+        compactTarget = null;
         installedShape = null;
         installedCells = null;
         installedOverlap = null;
@@ -799,7 +856,15 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (nativeWorkflow) {
             if (nativeTarget == null) nativeTarget = HologramNativeTargetPlan
                 .begin(controllerId, facing, trigger, settings, adoptedSite, adoptedSiteSettings);
-            if (!nativeTarget.advanceGeometry(deadline)) return false;
+            if (!nativeTarget.advance(deadline)) return false;
+            if (nativeTarget.retainsProvedSiteFootprint()) {
+                priorRecovery = null;
+                priorSite = null;
+            }
+            if (compactTargetRevision > 0) compactTarget = new HologramNativeTargetSnapshot(
+                compactTargetRevision,
+                nativeTarget.cells()
+                    .size() + 1);
             detachedTile = nativeTarget.controller();
             detachedContext = nativeTarget.context();
             report = nativeTarget.channels();
@@ -985,7 +1050,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         state.setBoolean("quotesIncomplete", true);
         boolean ready = publishTarget && nativeTarget != null && nativeTarget.complete();
         state.setBoolean("nativeTargetReady", ready);
-        state.setBoolean("nativeDigestReady", false);
         state.setBoolean(
             "nativeExecutionSupported",
             nativeWorkflow && ready
@@ -993,7 +1057,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                     || settings.getBoolean("siteExplicitTarget"))
                 && nativeTarget.executionMaterialsPresent());
         if (ready) {
-            state.setString("nativeTargetDigest", "");
             state.setBoolean("siteTargetFootprintRetained", nativeTarget.retainsProvedSiteFootprint());
             state.setBoolean(
                 "siteFormed",
@@ -1055,10 +1118,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         HologramControllerTarget.Cell target = target(cell);
         if (targetOnly) {
             if (target.anchor()) previewAnchor = target;
-            int index = targetCells.size();
-            targetCells.add(target);
+            int index = targetCellCount++;
+            if (compactTarget == null) targetCells.add(target);
+            else compactTarget.append(target);
             if (materialDelta != null && !target.anchor()) {
                 materialDelta.add(target);
+                if (priorRecovery != null) priorSite.subtract(priorRecovery, target.dx(), target.dy(), target.dz());
                 observeCollectedCell(target);
             }
             if (presetIndex != null) presetIndex.record(cell.element, target, index);

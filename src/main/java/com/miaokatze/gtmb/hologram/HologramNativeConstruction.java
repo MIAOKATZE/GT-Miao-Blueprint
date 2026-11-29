@@ -700,8 +700,8 @@ final class HologramNativeConstruction {
     }
 
     static boolean usesVoucher(HologramSession session, Prepared target) {
-        return session.jobVoucherRequested
-            && HologramDecorationVoucher.waivesPlacementCost(target.block, target.sample, target.decoration, target.freeShell);
+        return session.jobVoucherRequested && HologramDecorationVoucher
+            .waivesPlacementCost(target.block, target.sample, target.decoration, target.freeShell);
     }
 
     private static boolean mayAdvance(HologramSession session, BooleanSupplier authority) {

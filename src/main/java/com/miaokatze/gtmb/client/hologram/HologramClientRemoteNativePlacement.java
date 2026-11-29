@@ -50,41 +50,35 @@ public final class HologramClientRemoteNativePlacement {
         return wire != null;
     }
 
-    static boolean start(HologramLibraryClient owner, HologramLocalPlacement.Submission source, Minecraft client) {
+    static void prepare(HologramLibraryClient owner, HologramLibraryClient.DisplaySource source, Minecraft client) {
         if (wire == null || active != null
-            || !source.current()
+            || source.nativeReceipt == null
+            || source.nativeVersion == null
+            || !source.nativeVersion.getAsBoolean()
+            || source.state == null
+            || source.state.nativeViewport == null
+            || source.state.nativeViewport.placement == null
             || client.isIntegratedServerRunning()
-            || client.getNetHandler() == null) return false;
+            || client.getNetHandler() == null
+            || owner.config()
+                .getInteger("nativeSavedProtocol") != HologramPrivateNativeWire.VERSION)
+            return;
         UUID tool;
         try {
             tool = UUID.fromString(HologramLibraryClient.projectorId(client.thePlayer.getHeldItem()));
         } catch (RuntimeException bad) {
-            return false;
+            return;
         }
         Request req = new Request();
-        req.op = BEGIN;
+        req.op = PREPARE;
         req.id = UUID.randomUUID();
         req.tool = tool;
-        req.intent = HologramNetwork.nextConstructionIntentSequence();
-        var opts = source.intent();
-        req.x = opts.getInteger("x");
-        req.y = opts.getInteger("y");
-        req.z = opts.getInteger("z");
         req.dimension = client.thePlayer.dimension;
-        req.pose = opts.getIntArray("previewPose");
-        req.sources = opts.getInteger("reviewedSources");
-        req.voucher = opts.getBoolean("voucherRequested");
-        req.bindingSlots = opts.getIntArray("savedBindingSlots");
-        var receipt = source.source().nativeReceipt;
+        var receipt = source.nativeReceipt;
         req.sha = receipt.physicalHash;
         Task task = new Task(owner, req, client.getNetHandler(), client.theWorld, source);
-        task.ticket = HologramBackgroundTasks
-            .beginOwnedPlacement(req.id, HologramNativeUiText.reason("原生蓝图施工"), task::cancel);
-        if (task.ticket == null) return false;
-        HologramPlacementTiming.clientRequest("blueprint", req.id);
         active = task;
         owner.projectedWork(() -> {
-            var version = NativeBlueprintPairStore.watchForAdmission(receipt);
             FileChannel channel = FileChannel.open(receipt.source, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
             try {
                 req.length = Math.toIntExact(channel.size());
@@ -96,32 +90,74 @@ public final class HologramClientRemoteNativePlacement {
                         return;
                     }
                     task.file = channel;
-                    task.version = version;
                 }
                 owner.projectedMain(() -> {
                     if (task.retired) return;
-                    if (task.cancelled || !version.getAsBoolean()
-                        || !source.current()
-                        || client.getNetHandler() != task.connection) {
+                    if (task.cancelled || !task.version.getAsBoolean() || client.getNetHandler() != task.connection) {
                         task.finish(Outcome.CANCELLED, 0, 0, 0, "已取消或保存版本已改变");
                         return;
                     }
-                    task.begun = true;
-                    HologramPlacementTiming.clientPhase("blueprint", req.id, "begin");
+                    task.preparedRequestSent = true;
+                    HologramPlacementTiming.clientPhase("blueprint", req.id, "prepare_send");
                     wire.accept(req);
+                    task.sendBegin();
                 });
             } catch (IOException | RuntimeException e) {
                 channel.close();
                 throw e;
             }
         }, failure -> task.finish(Outcome.FAILED, 0, 0, 0, "无法打开指定的已保存版本"));
+    }
+
+    static boolean start(HologramLocalPlacement.Submission source, Minecraft client) {
+        Task task = active;
+        if (task == null || task.sourceFiles != source.source()
+            || task.ticket != null
+            || task.retired
+            || task.cancelled
+            || task.world != client.theWorld
+            || task.connection != client.getNetHandler()
+            || !task.version.getAsBoolean()
+            || !source.current()) return false;
+        Request req = new Request();
+        req.op = BEGIN;
+        req.id = task.prepare.id;
+        req.tool = task.prepare.tool;
+        req.intent = HologramNetwork.nextConstructionIntentSequence();
+        if (req.intent <= 0) return false;
+        var opts = source.intent();
+        req.x = opts.getInteger("x");
+        req.y = opts.getInteger("y");
+        req.z = opts.getInteger("z");
+        req.dimension = client.thePlayer.dimension;
+        req.pose = opts.getIntArray("previewPose");
+        req.sources = opts.getInteger("reviewedSources");
+        req.voucher = opts.getBoolean("voucherRequested");
+        req.bindingSlots = opts.getIntArray("savedBindingSlots");
+        task.ticket = HologramBackgroundTasks
+            .beginOwnedPlacement(req.id, HologramNativeUiText.reason("原生蓝图施工"), task::cancel);
+        if (task.ticket == null) return false;
+        HologramPlacementTiming.clientRequest("blueprint", req.id);
+        task.source = source;
+        task.begin = req;
+        task.sendBegin();
         return true;
+    }
+
+    static void release(HologramLibraryClient.DisplaySource source) {
+        Task task = active;
+        if (task == null || task.sourceFiles != source || task.ticket != null) return;
+        try {
+            task.cancel();
+        } finally {
+            task.retire();
+        }
     }
 
     /** Net thread only transfers the bounded decoded reply to the owner thread. Old connections cannot revive a job. */
     static void receive(Reply m, INetHandler connection) {
         Task t = active;
-        if (t != null && !t.retired && t.connection == connection && t.begin.id.equals(m.id)) t.inbox.offer(m);
+        if (t != null && !t.retired && t.connection == connection && t.prepare.id.equals(m.id)) t.inbox.offer(m);
     }
 
     static void tick(Minecraft client) {
@@ -133,7 +169,7 @@ public final class HologramClientRemoteNativePlacement {
         }
         Reply m;
         while (t == active && (m = t.inbox.poll()) != null) t.accept(m);
-        if (t == active && System.nanoTime() - t.last > TimeUnit.MINUTES.toNanos(3)) {
+        if (t == active && (t.ticket != null || !t.ready) && System.nanoTime() - t.last > TimeUnit.MINUTES.toNanos(3)) {
             t.cancel();
             t.finish(Outcome.FAILED, 0, 0, 0, "等待服务器施工回执超时，不能确认结果");
         }
@@ -141,39 +177,55 @@ public final class HologramClientRemoteNativePlacement {
 
     static void show() {
         Task t = active;
-        if (t != null) HologramBackgroundTasks.showOwnedPlacement(t.ticket);
+        if (t != null && t.ticket != null) HologramBackgroundTasks.showOwnedPlacement(t.ticket);
     }
 
     private static final class Task {
 
         final HologramLibraryClient owner;
-        final Request begin;
+        final Request prepare;
         final INetHandler connection;
         final Object world;
-        final HologramLocalPlacement.Submission source;
+        final HologramLibraryClient.DisplaySource sourceFiles;
+        final NativeBlueprintPairStore.AdmissionVersion version;
         final ArrayBlockingQueue<Reply> inbox = new ArrayBlockingQueue<>(64);
+        HologramLocalPlacement.Submission source;
+        Request begin;
         Ticket ticket;
         FileChannel file;
-        volatile NativeBlueprintPairStore.AdmissionVersion version;
         volatile boolean retired;
-        boolean begun, cancelled, reading, started;
+        boolean preparedRequestSent, beginSent, cancelled, reading, started, ready;
         long seen, last = System.nanoTime();
 
-        Task(HologramLibraryClient owner, Request begin, INetHandler connection, Object world,
-            HologramLocalPlacement.Submission source) {
+        Task(HologramLibraryClient owner, Request prepare, INetHandler connection, Object world,
+            HologramLibraryClient.DisplaySource sourceFiles) {
             this.owner = owner;
-            this.begin = begin;
+            this.prepare = prepare;
             this.connection = connection;
             this.world = world;
-            this.source = source;
+            this.sourceFiles = sourceFiles;
+            version = sourceFiles.nativeVersion;
+        }
+
+        void sendBegin() {
+            if (!preparedRequestSent || begin == null || beginSent || retired || cancelled) return;
+            if (!source.current() || !version.getAsBoolean()) {
+                cancel();
+                finish(Outcome.CANCELLED, 0, 0, 0, "已取消或保存版本已改变");
+                return;
+            }
+            beginSent = true;
+            last = System.nanoTime();
+            HologramPlacementTiming.clientPhase("blueprint", begin.id, "begin");
+            wire.accept(begin);
         }
 
         boolean cancel() {
             if (retired || cancelled) return false;
             cancelled = true;
-            if (begun) {
+            if (preparedRequestSent) {
                 Request m = new Request();
-                m.id = begin.id;
+                m.id = prepare.id;
                 m.op = CANCEL;
                 wire.accept(m);
             }
@@ -181,31 +233,31 @@ public final class HologramClientRemoteNativePlacement {
         }
 
         void accept(Reply m) {
-            if (m.seq <= seen || m.offset > begin.length) return;
+            if (m.seq <= seen || m.offset > prepare.length) return;
             seen = m.seq;
             last = System.nanoTime();
             if (!started && (m.op == COMPLETE
                 || m.op == PROGRESS && !HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message))) {
                 started = true;
-                if (source.current()) Minecraft.getMinecraft().thePlayer.closeScreen();
+                if (source != null && source.current()) Minecraft.getMinecraft().thePlayer.closeScreen();
             }
             switch (m.op) {
                 case NEED -> {
                     if (cancelled || reading) return;
-                    if (version == null || !version.getAsBoolean()) {
+                    if (!version.getAsBoolean()) {
                         cancel();
                         return;
                     }
-                    if (m.offset >= begin.length) {
+                    if (m.offset >= prepare.length) {
                         cancel();
                         finish(Outcome.FAILED, 0, 0, 0, "无效的服务器上传偏移");
                         return;
                     }
-                    HologramBackgroundTasks
-                        .observeOwnedPlacement(ticket, Phase.PREFLIGHT, m.seq, m.offset, begin.length);
+                    if (ticket != null) HologramBackgroundTasks
+                        .observeOwnedPlacement(ticket, Phase.PREFLIGHT, m.seq, m.offset, prepare.length);
                     reading = true;
                     owner.projectedWork(() -> {
-                        ByteBuffer bytes = ByteBuffer.allocate(Math.min(FRAME, begin.length - m.offset));
+                        ByteBuffer bytes = ByteBuffer.allocate(Math.min(FRAME, prepare.length - m.offset));
                         long at = m.offset;
                         while (bytes.hasRemaining()) {
                             int n = file.read(bytes, at);
@@ -221,7 +273,7 @@ public final class HologramClientRemoteNativePlacement {
                             }
                             Request data = new Request();
                             data.op = DATA;
-                            data.id = begin.id;
+                            data.id = prepare.id;
                             data.offset = m.offset;
                             data.bytes = bytes.array();
                             wire.accept(data);
@@ -231,13 +283,20 @@ public final class HologramClientRemoteNativePlacement {
                         finish(Outcome.FAILED, 0, 0, 0, "原生源读取失败");
                     });
                 }
+                case READY -> {
+                    ready = true;
+                    HologramPlacementTiming.clientPhase("blueprint", prepare.id, "prepare_ready");
+                    closeFile();
+                }
                 case PROGRESS -> {
+                    if (ticket == null) return;
                     Phase phase = HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message) ? Phase.ADMISSION
                         : Phase.EXECUTING;
                     HologramBackgroundTasks
                         .observeOwnedPlacement(ticket, phase, m.seq, (long) m.placed + m.satisfied, m.total);
                 }
                 case COMPLETE -> {
+                    if (ticket == null) return;
                     HologramPlacementTiming.clientPhase("blueprint", begin.id, "complete_seen");
                     boolean accepted = HologramBackgroundTasks.acceptOwnedPlacementCommit(
                         ticket,
@@ -264,6 +323,10 @@ public final class HologramClientRemoteNativePlacement {
 
         void finish(Outcome outcome, int placed, int satisfied, int total, String why) {
             if (active != this || retired) return;
+            if (ticket == null) {
+                retire();
+                return;
+            }
             boolean accepted = HologramBackgroundTasks.finishOwnedPlacement(
                 ticket,
                 seen + 1,
@@ -272,16 +335,22 @@ public final class HologramClientRemoteNativePlacement {
                 satisfied,
                 total,
                 HologramNativeUiText.reason(why));
-            if (accepted) HologramLocalPlacement.INSTANCE.finish(source, outcome == Outcome.CANCELLED);
             retire();
+            if (accepted) HologramLocalPlacement.INSTANCE.finish(source, outcome == Outcome.CANCELLED);
         }
 
         synchronized void retire() {
             retired = true;
             if (active == this) active = null;
+            closeFile();
+        }
+
+        synchronized void closeFile() {
             if (file != null) try {
                 file.close();
-            } catch (IOException ignored) {}
+            } catch (IOException ignored) {} finally {
+                file = null;
+            }
         }
     }
 }

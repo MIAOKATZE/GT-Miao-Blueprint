@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.testlab.costs;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -19,8 +20,21 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
     }
 
     public List<String> getMixins(Set<String> mods) {
-        if (!Boolean.getBoolean("gtmb.testlab.constructionCosts") || !Boolean.getBoolean("miaotest.host.environment"))
-            return Collections.emptyList();
-        return Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts");
+        if (!Boolean.getBoolean("miaotest.host.environment")) return Collections.emptyList();
+        var mixins = new ArrayList<String>();
+        if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
+            mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
+        if ("center-construction-timing".equals(System.getProperty("miaotest.host.profile"))) {
+            mixins.addAll(
+                Arrays.asList(
+                    "MixinFinalizedStructureAudit",
+                    "MixinFinalizedStructureMaterialsAudit",
+                    "MixinFinalizedBlueprintAudit",
+                    "MixinFinalizedBlueprintDescriptorAudit"));
+            if (getClass().getClassLoader()
+                .getResource("com/miaokatze/gtmb/hologram/HologramNativeTargetDigest.class") != null)
+                mixins.add("MixinLegacyStructureDigestAudit");
+        }
+        return mixins;
     }
 }

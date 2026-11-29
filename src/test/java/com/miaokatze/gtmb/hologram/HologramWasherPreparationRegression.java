@@ -144,10 +144,12 @@ final class HologramWasherPreparationRegression {
                 SimpleAssert.that(
                     !target.nativeFormed(),
                     "default casing geometry does not claim missing mandatory hatches formed");
-                SimpleAssert.that(
-                    target.targetDigest()
-                        .matches("[0-9a-f]{64}"),
-                    "completed real washer target has a canonical digest");
+                SimpleAssert.eq(
+                    target.cells()
+                        .size(),
+                    target.executionCells()
+                        .size(),
+                    "completed real washer target publishes its existing geometry as execution rows");
                 SimpleAssert
                     .eq(originalWorld, controller.getWorldObj(), "completed preparation restores the original world");
             }

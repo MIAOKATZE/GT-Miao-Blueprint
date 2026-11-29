@@ -27,15 +27,13 @@ public final class HologramLocalMaterialPlannerRegression {
         NBTTagCompound config = configuration();
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(repeated, config);
         ItemStack[] stock = { new ItemStack(Blocks.stone, 3), new ItemStack(Blocks.stone, 7) };
-        SimpleAssert.that(!review.ready(), "opening a whole native review performs no synchronous target scan");
-        review.advance(Long.MAX_VALUE, 1);
-        SimpleAssert.that(!review.ready(), "a one-cell budget cannot claim a complete material quote");
+        SimpleAssert.that(review.ready(), "opening a whole native review reads the already finalized groups");
         reviews(review, stock, 0, 64);
         SimpleAssert.that(
             review.ready() && review.visible()
                 .getTagList("rows", 10)
                 .tagCount() == 1,
-            "bounded explicit review produces one exact grouped material row");
+            "the normal target collection produces one exact grouped material row");
         HologramSelection selected = new HologramSelection();
         selected.bindMaterials(repeated);
         selected.click(1, false);
@@ -260,7 +258,7 @@ public final class HologramLocalMaterialPlannerRegression {
                 quote.ready() && shell && payload,
                 "explicit compact review prices origin cell and complete private inventory, not sanitized appearance");
             quote.close();
-            var reused = new HologramLocalMaterialReview(source, configuration(), null, false, null, quote);
+            var reused = new HologramLocalMaterialReview(source, configuration(), null, false, quote);
             SimpleAssert.that(
                 reused.ready() && reused.current(source, 0),
                 "unchanged compact source/scope reuses its completed quote without repeating whole-source pricing");
@@ -312,6 +310,7 @@ public final class HologramLocalMaterialPlannerRegression {
     static HologramState state(int count, int style, boolean captureCounts) {
         HologramControllerMaterialCounts.Builder tally = captureCounts ? new HologramControllerMaterialCounts.Builder()
             : null;
+        var nativeMaterials = new com.miaokatze.gtmb.hologram.HologramNativeMaterialDelta.Builder();
         List<HologramControllerTarget.Cell> cells = new ArrayList<>(count);
         Block[] blocks = { Blocks.stone, Blocks.wool, Blocks.stained_glass, Blocks.chest };
         String[] ids = { "minecraft:stone", "minecraft:wool", "minecraft:stained_glass", "minecraft:chest" };
@@ -370,10 +369,16 @@ public final class HologramLocalMaterialPlannerRegression {
                 false,
                 HologramControllerTarget.TargetKind.MATERIAL);
             cells.add(cell);
+            nativeMaterials.add(cell);
             if (tally != null) tally.add(cell, 0, 0, 0);
         }
         HologramState.Preparation preparation = new HologramState.Preparation(
-            new HologramControllerTarget.Projection(metadata, cells, tally == null ? null : tally.seal()));
+            new HologramControllerTarget.Projection(
+                metadata,
+                cells,
+                tally == null ? null : tally.seal(),
+                null,
+                nativeMaterials.seal()));
         while (!preparation.step(8192, Long.MAX_VALUE)) {
             // Exercise the same frozen structure representation as the local native controller.
         }

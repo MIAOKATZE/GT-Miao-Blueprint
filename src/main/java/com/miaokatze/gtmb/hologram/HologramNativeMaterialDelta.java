@@ -11,6 +11,8 @@ import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
@@ -19,15 +21,38 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 /** Display-only summaries of final target cells and comparisons already made with the site. */
 public final class HologramNativeMaterialDelta {
 
+    public static final String SNAPSHOT_KEY = "nativeTargetMaterials";
+
     @Desugar
     public record Row(ItemStack sample, long required, long recovered, long waivable) {}
 
     @Desugar
     public record Summary(List<Row> rows, int exchanges, int turns, int unchanged, int removals, int unknown,
-        int conflicts) {}
+        int conflicts) {
+
+        public NBTTagCompound toTag() {
+            var tag = new NBTTagCompound();
+            var items = new NBTTagList();
+            for (Row entry : rows) {
+                var row = HologramMaterialQuote.itemRow(entry.sample(), entry.required(), 0);
+                if (entry.recovered() > 0) row.setLong("recovered", entry.recovered());
+                if (entry.waivable() > 0) row.setLong("voucherWaivable", entry.waivable());
+                items.appendTag(row);
+            }
+            tag.setTag("rows", items);
+            tag.setInteger("exchanges", exchanges);
+            tag.setInteger("turns", turns);
+            tag.setInteger("unchanged", unchanged);
+            tag.setInteger("removals", removals);
+            tag.setInteger("unaccounted", unknown);
+            tag.setInteger("conflicts", conflicts);
+            tag.setBoolean("nativeTargetDelta", true);
+            return tag;
+        }
+    }
 
     private final LinkedHashMap<ExactKey, Group> groups;
-    private final int missing, occupied, turns, unchanged, airRemovals, unknown;
+    private final int missing, occupied, turns, unchanged, airRemovals, unknown, oldOnlyRemovals, oldOnlyUnknown;
 
     private HologramNativeMaterialDelta(Builder builder) {
         groups = builder.groups;
@@ -37,6 +62,8 @@ public final class HologramNativeMaterialDelta {
         unchanged = builder.unchanged;
         airRemovals = builder.airRemovals;
         unknown = builder.unknown;
+        oldOnlyRemovals = builder.oldOnlyRemovals;
+        oldOnlyUnknown = builder.oldOnlyUnknown;
     }
 
     public Summary forOperation(Operation operation) {
@@ -47,17 +74,17 @@ public final class HologramNativeMaterialDelta {
             long recovered = build ? 0 : group.recovered;
             long waivable = build && group.covered > 0
                 && HologramDecorationVoucher.covered(Block.getBlockFromItem(group.sample.getItem()), group.sample)
-                    ? group.covered : 0;
-            if (required != 0 || recovered != 0)
-                rows.add(new Row(group.sample.copy(), required, recovered, waivable));
+                    ? group.covered
+                    : 0;
+            if (required != 0 || recovered != 0) rows.add(new Row(group.sample.copy(), required, recovered, waivable));
         });
         return new Summary(
             Collections.unmodifiableList(rows),
             removal ? 0 : build ? missing : missing + occupied,
             removal || build ? 0 : turns,
             removal ? 0 : unchanged,
-            build ? 0 : airRemovals,
-            unknown,
+            build ? 0 : airRemovals + oldOnlyRemovals,
+            unknown + (build ? 0 : oldOnlyUnknown),
             build ? occupied + turns + airRemovals : 0);
     }
 
@@ -87,7 +114,7 @@ public final class HologramNativeMaterialDelta {
 
         private LinkedHashMap<ExactKey, Group> groups = new LinkedHashMap<>();
         private Group last;
-        private int missing, occupied, turns, unchanged, airRemovals, unknown;
+        private int missing, occupied, turns, unchanged, airRemovals, unknown, oldOnlyRemovals, oldOnlyUnknown;
 
         public Builder() {}
 
@@ -99,6 +126,8 @@ public final class HologramNativeMaterialDelta {
             unchanged = source.unchanged;
             airRemovals = source.airRemovals;
             unknown = source.unknown;
+            oldOnlyRemovals = source.oldOnlyRemovals;
+            oldOnlyUnknown = source.oldOnlyUnknown;
         }
 
         public void add(HologramControllerTarget.Cell cell) {
@@ -149,11 +178,36 @@ public final class HologramNativeMaterialDelta {
         }
 
         public void remove(boolean unobserved, Block block, ItemStack actual) {
-            if (unobserved) unknown++;
+            remove(unobserved, block, actual, 1);
+        }
+
+        public void remove(boolean unobserved, Block block, ItemStack actual, int amount) {
+            if (unobserved) unknown += amount;
             else if (block != null && block != Blocks.air) {
-                airRemovals++;
-                if (actual != null) group(actual).recovered++;
-                else unknown++;
+                airRemovals += amount;
+                if (actual != null) group(actual).recovered += amount;
+                else unknown += amount;
+            }
+        }
+
+        static Builder installedRecovery(NBTTagCompound snapshot) {
+            var recovery = new Builder();
+            recovery.airRemovals = snapshot.getInteger("siteOccupied");
+            recovery.unknown = snapshot.getInteger("nativeSiteRecoveryUnknown");
+            NBTTagList rows = snapshot.getTagList("nativeSiteRecoveryRows", 10);
+            for (int i = 0; i < rows.tagCount(); i++) {
+                var row = rows.getCompoundTagAt(i);
+                var sample = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
+                if (sample != null) recovery.group(sample).recovered = row.getLong("recovered");
+            }
+            return recovery;
+        }
+
+        void includeOldOnly(Builder prior) {
+            oldOnlyRemovals += prior.airRemovals;
+            oldOnlyUnknown += prior.unknown;
+            for (var entry : prior.groups.values()) {
+                if (entry.recovered > 0) group(entry.sample).recovered += entry.recovered;
             }
         }
 

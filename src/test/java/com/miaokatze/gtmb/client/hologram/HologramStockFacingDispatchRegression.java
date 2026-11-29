@@ -103,10 +103,10 @@ public final class HologramStockFacingDispatchRegression {
         var target = new HologramStockNativeWire.Projection(
             1000,
             HologramStockNativeWire.Operation.BUILD,
-            Collections.singletonMap("coil", 2),
+            Collections.emptyMap(),
             Collections.emptyList(),
             0,
-            1).withNativeTargetDigest(String.join("", Collections.nCopies(64, "a")));
+            1);
         return Confirmation.projection(
             new Key(UUID.randomUUID(), HologramNetwork.nextConstructionIntentSequence()),
             0,
@@ -135,8 +135,9 @@ public final class HologramStockFacingDispatchRegression {
             || tag.getInteger("sources") != c.sources()
             || tag.getInteger("side") != c.side()
             || tag.getInteger("slot") != c.slot()
-            || tag.getCompoundTag("projectionChannels")
-                .getInteger("coil") != 2)
+            || tag.hasKey("projectionChannels")
+            || tag.getLong("targetRevision") != c.projection()
+                .targetRevision())
             throw new AssertionError("incorrect dispatch " + cmd + " facing=" + c.facing());
     }
 

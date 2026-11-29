@@ -62,9 +62,9 @@ final class HologramPrivateNativeServer implements AutoCloseable {
     static void receive(HologramWorkspace.ActionEndpoint ep, Request m) {
         if (!HologramWorkspace.currentActionEndpoint(ep)) return;
         if (live == null) {
-            if (!allowed(ep, m)) {
-                if (m != null && m.op == BEGIN && m.id != null) HologramPrivateNativeWire
-                    .reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "无施工权限、目标越界或料源已改变"));
+            if (m == null || m.op != PREPARE || !toolCurrent(ep, m)) {
+                if (m != null && (m.op == PREPARE || m.op == BEGIN) && m.id != null)
+                    HologramPrivateNativeWire.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "无施工权限或蓝图准备已失效"));
                 return;
             }
             var svc = HologramLibraryFacade.backend();
@@ -112,21 +112,26 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         }
     }
 
-    private static boolean allowed(HologramWorkspace.ActionEndpoint ep, Request begin) {
-        if (begin == null || begin.op != BEGIN || !HologramWorkspace.currentActionEndpoint(ep)) return false;
+    private static boolean toolCurrent(HologramWorkspace.ActionEndpoint ep, Request request) {
+        if (!HologramWorkspace.currentActionEndpoint(ep)) return false;
         var p = ep.player;
         ItemStack tool = p.getHeldItem();
         return !p.isDead && p.capabilities.allowEdit
-            && p.dimension == begin.dimension
+            && p.dimension == request.dimension
             && ItemNekoHologramProjector.isProjector(tool)
             && tool.hasTagCompound()
-            && begin.tool != null
-            && begin.tool.toString()
+            && request.tool != null
+            && request.tool.toString()
                 .equals(
                     tool.getTagCompound()
-                        .getString(HologramSessionKeys.TOOL_ID))
-            && HologramProjectedMainPolicy
-                .savedPlacementKey(HologramMaterials.read(tool), p.capabilities.isCreativeMode) == begin.sources
+                        .getString(HologramSessionKeys.TOOL_ID));
+    }
+
+    private static boolean allowed(HologramWorkspace.ActionEndpoint ep, Request begin) {
+        return toolCurrent(ep, begin)
+            && HologramProjectedMainPolicy.savedPlacementKey(
+                HologramMaterials.read(ep.player.getHeldItem()),
+                ep.player.capabilities.isCreativeMode) == begin.sources
             && HologramWorldFlow.worldPosition(begin.x, begin.y, begin.z, ep.world.getHeight())
             && ep.world.blockExists(begin.x, begin.y, begin.z);
     }
@@ -135,24 +140,26 @@ final class HologramPrivateNativeServer implements AutoCloseable {
 
         long intent;
         UUID id;
+        UUID rejectedPreparation;
         Reply reply;
     }
 
     private static final class Active {
 
         final HologramWorkspace.ActionEndpoint ep;
-        final Request begin;
-        final HologramNativeLocalConstruction.Attempt attempt;
+        final Request source;
+        Request begin;
+        HologramNativeLocalConstruction.Attempt attempt;
+        HologramNativeLocalConstruction.Prepared prepared;
         volatile HologramPrivateNativeCache.Pin pin;
         volatile boolean retired;
         boolean loading, executing;
         int offset;
         long sequence, resultSequence, last = System.nanoTime();
 
-        Active(HologramWorkspace.ActionEndpoint ep, Request begin) {
+        Active(HologramWorkspace.ActionEndpoint ep, Request source) {
             this.ep = ep;
-            this.begin = begin;
-            attempt = new HologramNativeLocalConstruction.Attempt(begin.intent, begin.id);
+            this.source = source;
         }
     }
 
@@ -165,23 +172,12 @@ final class HologramPrivateNativeServer implements AutoCloseable {
     void accept(HologramWorkspace.ActionEndpoint ep, Request m) {
         if (closed || m == null || m.id == null || !HologramWorkspace.currentActionEndpoint(ep)) return;
         Active a = requests.get(ep.actor);
-        if (m.op == BEGIN) {
-            if (!allowed(ep, m)) {
-                send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "无施工权限、目标越界或料源已改变"));
+        if (m.op == PREPARE) {
+            if (!toolCurrent(ep, m) || a != null || requests.size() + retiring.get() >= 8) {
+                recent.computeIfAbsent(ep, unused -> new Seen()).rejectedPreparation = m.id;
+                send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "过期或已有原生蓝图准备"));
                 return;
             }
-            Seen seen = recent.computeIfAbsent(ep, unused -> new Seen());
-            if (m.id.equals(seen.id) && m.intent == seen.intent) {
-                if (seen.reply != null) send.reply(ep.player, seen.reply);
-                return;
-            }
-            if (m.intent <= seen.intent || a != null || requests.size() + retiring.get() >= 8) {
-                send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "过期或已有原生施工"));
-                return;
-            }
-            seen.intent = m.intent;
-            seen.id = m.id;
-            seen.reply = null;
             Active next = new Active(ep, m);
             requests.put(ep.actor, next);
             int limit = slots.getAsInt();
@@ -197,14 +193,44 @@ final class HologramPrivateNativeServer implements AutoCloseable {
             });
             return;
         }
-        if (a == null || a.ep != ep || !a.begin.id.equals(m.id)) return;
-        if (m.op == CANCEL) {
-            a.attempt.stop();
-            if (!a.executing) end(a, CANCELLED, 0, 0, 0, "施工已取消");
+        if (m.op == BEGIN) {
+            Seen seen = recent.computeIfAbsent(ep, unused -> new Seen());
+            if (m.id.equals(seen.rejectedPreparation)) return;
+            if (m.id.equals(seen.id) && m.intent == seen.intent) {
+                if (seen.reply != null) send.reply(ep.player, seen.reply);
+                return;
+            }
+            if (a == null || a.ep != ep
+                || !a.source.id.equals(m.id)
+                || a.begin != null
+                || !a.source.tool.equals(m.tool)
+                || m.intent <= seen.intent
+                || !allowed(ep, m)) {
+                if (a != null && a.ep == ep && a.source.id.equals(m.id) && a.begin == null)
+                    end(a, FAILED, 0, 0, 0, "无施工权限、目标越界或料源已改变");
+                else send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "原生蓝图准备已失效"));
+                return;
+            }
+            seen.intent = m.intent;
+            seen.id = m.id;
+            seen.reply = null;
+            a.begin = m;
+            a.attempt = new HologramNativeLocalConstruction.Attempt(m.intent, m.id);
+            a.last = System.nanoTime();
+            startPrepared(a);
             return;
         }
-        if (a.executing) return; // Late file frames cannot dispose an in-use execution pin.
-        if (m.op != DATA || a.loading || m.offset != a.offset || !allowed(ep, a.begin)) {
+        if (a == null || a.ep != ep || !a.source.id.equals(m.id)) return;
+        if (m.op == CANCEL) {
+            if (a.attempt == null) retire(a);
+            else {
+                a.attempt.stop();
+                if (!a.executing) end(a, CANCELLED, 0, 0, 0, "施工已取消");
+            }
+            return;
+        }
+        if (a.executing || a.prepared != null) return;
+        if (m.op != DATA || a.loading || m.offset != a.offset || !toolCurrent(ep, a.source)) {
             end(a, FAILED, 0, 0, 0, "上传非预期或上下文已变");
             return;
         }
@@ -213,7 +239,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
             var c = cache(limit);
             int next = c.append(ep.actor, m.id, m.offset, m.bytes, System.nanoTime());
             a.offset = next;
-            if (next < a.begin.length) return null;
+            if (next < a.source.length) return null;
             return prepare(a, c.finish(ep.actor, m.id));
         });
     }
@@ -224,7 +250,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         if (pin.entry.plan == null) pin.entry.plan = HologramNativeLocalConstruction.preparePinned(
             new HologramNativeBlueprintDraft(new NativeBlueprintEdits(pin.definition)),
             () -> true,
-            () -> !a.retired && !a.attempt.cancelled());
+            () -> !a.retired);
         return pin.entry.plan.bound(() -> !a.retired && !pin.closed);
     }
 
@@ -240,7 +266,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                         if (a.retired) return;
                         a.loading = false;
                         a.last = System.nanoTime();
-                        if (!allowed(a.ep, a.begin)) {
+                        if (!toolCurrent(a.ep, a.source)) {
                             end(a, FAILED, 0, 0, 0, "施工上下文已变化");
                             return;
                         }
@@ -248,19 +274,9 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                             emit(a, NEED, 0, 0, 0, "");
                             return;
                         }
-                        a.executing = true;
-                        Request b = a.begin;
-                        HologramNativeLocalConstruction.submit(
-                            a.attempt,
-                            plan,
-                            () -> allowed(a.ep, b) ? a.ep.player : null,
-                            b.tool.toString(),
-                            b.dimension,
-                            new int[] { b.x, b.y, b.z },
-                            b.pose,
-                            b.sources,
-                            b.voucher,
-                            b.bindingSlots);
+                        a.prepared = plan;
+                        emit(a, READY, 0, 0, 0, "");
+                        startPrepared(a);
                     });
                 } catch (Exception e) {
                     ServerTaskScheduler
@@ -272,16 +288,37 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         }
     }
 
+    private void startPrepared(Active a) {
+        Request b = a.begin;
+        if (a.retired || a.executing || b == null || a.prepared == null) return;
+        if (!allowed(a.ep, b)) {
+            end(a, FAILED, 0, 0, 0, "施工上下文已变化");
+            return;
+        }
+        a.executing = true;
+        HologramNativeLocalConstruction.submit(
+            a.attempt,
+            a.prepared,
+            () -> allowed(a.ep, b) ? a.ep.player : null,
+            b.tool.toString(),
+            b.dimension,
+            new int[] { b.x, b.y, b.z },
+            b.pose,
+            b.sources,
+            b.voucher,
+            b.bindingSlots);
+    }
+
     private void emit(Active a, int op, int placed, int satisfied, int total, String why) {
-        Reply m = new Reply(op, a.begin.id, a.offset, placed, satisfied, total, ++a.sequence, why);
+        Reply m = new Reply(op, a.source.id, a.offset, placed, satisfied, total, ++a.sequence, why);
         var seen = recent.get(a.ep);
-        if (seen != null && a.begin.id.equals(seen.id)) seen.reply = m;
+        if (seen != null && a.source.id.equals(seen.id)) seen.reply = m;
         if (HologramWorkspace.currentActionEndpoint(a.ep)) send.reply(a.ep.player, m);
     }
 
     private void end(Active a, int op, int placed, int satisfied, int total, String why) {
         if (a.retired) return;
-        if (!a.executing) a.attempt.finishResult(
+        if (!a.executing && a.attempt != null) a.attempt.finishResult(
             a.ep.player,
             op == COMPLETE ? HologramNativeLocalConstruction.Phase.COMPLETE
                 : op == CANCELLED ? HologramNativeLocalConstruction.Phase.CANCELLED
@@ -289,18 +326,31 @@ final class HologramPrivateNativeServer implements AutoCloseable {
             placed,
             satisfied,
             total);
+        retire(a);
+        // Never leak an endpoint, upload, or source pin when the connection disappears during the last reply.
+        try {
+            emit(a, op, placed, satisfied, total, why);
+        } catch (RuntimeException unavailable) {
+            org.apache.logging.log4j.LogManager.getLogger("GTMB")
+                .debug("Private native terminal reply unavailable", unavailable);
+        }
+    }
+
+    /** Releasing an unconfirmed preview frees its exact file pin without a construction result. */
+    private void retire(Active a) {
+        if (a.begin == null) recent.computeIfAbsent(a.ep, unused -> new Seen()).rejectedPreparation = a.source.id;
         requests.remove(a.ep.actor, a);
         a.retired = true;
-        a.attempt.stop();
+        if (a.attempt != null) a.attempt.stop();
         retiring.incrementAndGet();
         io.execute(() -> {
             try {
                 if (cache != null) {
                     try {
-                        if (a.attempt.admitted()) cache.promote(a.ep.actor, a.begin.id);
+                        if (a.attempt != null && a.attempt.admitted()) cache.promote(a.ep.actor, a.source.id);
                     } finally {
                         try {
-                            cache.abort(a.ep.actor, a.begin.id);
+                            cache.abort(a.ep.actor, a.source.id);
                         } finally {
                             cache.release(a.pin);
                         }
@@ -313,28 +363,21 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                 retiring.decrementAndGet();
             }
         });
-        // Never leak an endpoint, upload, or source pin when the connection disappears during the last reply.
-        try {
-            emit(a, op, placed, satisfied, total, why);
-        } catch (RuntimeException unavailable) {
-            org.apache.logging.log4j.LogManager.getLogger("GTMB")
-                .debug("Private native terminal reply unavailable", unavailable);
-        }
     }
 
     void tick() {
         for (Active a : new ArrayList<>(requests.values())) {
             // Once handed to the common job, its original-slot Source owns execution validity.
             // Upload admission must never rewrite an already committed terminal result after a hand change.
-            if (!HologramWorkspace.currentActionEndpoint(a.ep) || !a.executing && !allowed(a.ep, a.begin)) {
-                a.attempt.stop();
+            if (!HologramWorkspace.currentActionEndpoint(a.ep) || !a.executing && !toolCurrent(a.ep, a.source)) {
+                if (a.attempt != null) a.attempt.stop();
                 if (!a.executing) {
                     end(a, CANCELLED, 0, 0, 0, "原生施工已取消");
                     continue;
                 }
             }
             if (!a.executing) {
-                if (System.nanoTime() - a.last >= HologramPrivateNativeCache.TTL_NANOS)
+                if (a.prepared == null && System.nanoTime() - a.last >= HologramPrivateNativeCache.TTL_NANOS)
                     end(a, FAILED, 0, 0, 0, "上传已超时");
                 continue;
             }

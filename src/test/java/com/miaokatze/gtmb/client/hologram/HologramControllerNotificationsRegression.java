@@ -248,10 +248,6 @@ public final class HologramControllerNotificationsRegression {
             next.cells == original.cells && next.regions == original.regions && next.reusesControllerGeometry(original),
             "notification and Stage metadata retain exact geometry/index identity");
         SimpleAssert.eq(
-            original.data.getString("nativeTargetDigest"),
-            next.data.getString("nativeTargetDigest"),
-            "target digest retained");
-        SimpleAssert.eq(
             original.data.getLong("nativeTargetRevision"),
             next.data.getLong("nativeTargetRevision"),
             "target revision retained");

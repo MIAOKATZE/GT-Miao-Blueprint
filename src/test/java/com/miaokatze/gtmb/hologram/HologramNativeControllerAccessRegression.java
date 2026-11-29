@@ -107,15 +107,21 @@ final class HologramNativeControllerAccessRegression {
         var create = waitingType.getDeclaredConstructor(
             HologramWorkspace.ActionEndpoint.class,
             HologramStockNativeWire.Request.class,
-            HologramRequestGate.Lease.class);
+            HologramRequestGate.Lease.class,
+            HologramNativeProjectionJob.TargetOffer.class);
         create.setAccessible(true);
         var ownedObservation = waitingType.getDeclaredField("observation");
         ownedObservation.setAccessible(true);
         var snapshot = HologramNativeProjectionJob.Observation.class.getDeclaredField("frozenSnapshot");
         snapshot.setAccessible(true);
+        var endpoint = (HologramWorkspace.ActionEndpoint) unsafe
+            .allocateInstance(HologramWorkspace.ActionEndpoint.class);
+        var actor = HologramWorkspace.ActionEndpoint.class.getDeclaredField("actor");
+        actor.setAccessible(true);
+        actor.set(endpoint, UUID.randomUUID());
         for (boolean reset : new boolean[] { false, true }) {
             var lease = gate.acquire(new Object());
-            var waiting = create.newInstance(null, null, lease);
+            var waiting = create.newInstance(endpoint, null, lease, null);
             var pending = (HologramNativeProjectionJob.Observation) unsafe
                 .allocateInstance(HologramNativeProjectionJob.Observation.class);
             snapshot.set(pending, new net.minecraft.nbt.NBTTagCompound());

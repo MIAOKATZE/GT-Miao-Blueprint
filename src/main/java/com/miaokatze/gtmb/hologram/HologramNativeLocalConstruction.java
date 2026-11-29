@@ -18,10 +18,8 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
-import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
-import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
 import com.miaokatze.gtmb.util.ServerTaskScheduler;
 
@@ -139,87 +137,92 @@ public final class HologramNativeLocalConstruction {
 
         private final NativeBlueprintSpatialView source;
         private final BooleanSupplier currentVersion;
-        private final Map<Long, JsonObject> targets;
-        private final LongOpenHashSet excluded;
+        private final Map<Long, HologramNativeBlueprintDraft.Execution> targets;
         private final int total;
         private final HologramNativeBlueprintDraft draft;
 
         private Prepared(NativeBlueprintSpatialView source, BooleanSupplier currentVersion,
-            Map<Long, JsonObject> targets, LongOpenHashSet excluded, int total, HologramNativeBlueprintDraft draft) {
+            Map<Long, HologramNativeBlueprintDraft.Execution> targets, int total, HologramNativeBlueprintDraft draft) {
             this.draft = draft;
             this.source = source;
             this.currentVersion = currentVersion;
             this.targets = targets;
-            this.excluded = excluded;
             this.total = total;
         }
 
-        Prepared bound(BooleanSupplier owner) {
-            return new Prepared(source, owner, targets, excluded, total, draft);
+        public Prepared bound(BooleanSupplier owner) {
+            return new Prepared(source, owner, targets, total, draft);
         }
-    }
-
-    /**
-     * Detached definition and descriptor counts only. Preserve unknown/special blocks with an explicit refusal
-     * rather than charging ordinary shells and throwing away native payloads or block dependencies.
-     */
-    public static Prepared prepare(HologramNativeBlueprintDraft draft, NativeBlueprintPairStore.Receipt receipt,
-        BooleanSupplier current) throws IOException {
-        if (receipt == null || !draft.revision()
-            .source()
-            .revision()
-            .equals(receipt.physicalHash)
-            || !draft.revision()
-                .source()
-                .allowsGeometryMutation()
-            || !draft.revision()
-                .isUnchanged())
-            throw new IOException("原生蓝图版本或语义不可用于施工");
-        return preparePinned(draft, NativeBlueprintPairStore.watchForAdmission(receipt), current);
     }
 
     /** Authenticated cache pins refer to a server-owned validated native file, never to a client source path. */
     static Prepared preparePinned(HologramNativeBlueprintDraft draft, BooleanSupplier version, BooleanSupplier current)
         throws IOException {
-        if (!draft.revision()
-            .source()
-            .allowsGeometryMutation()
-            || !draft.revision()
-                .isUnchanged())
-            throw new IOException("原生蓝图语义不可用于施工");
-        var header = draft.header();
-        if (header.schema != 2 || header.controllerId != -1
-            || header.controllerFacing != null && header.controllerFacing != -1
-            || header.controllerType != null && !header.controllerType.isEmpty()
-                && !"area".equals(header.controllerType)
-            || meaningful(header.semanticNbt)) throw new IOException("此原生蓝图含当前原生施工不支持的整图规则；未放置或扣料");
-        HologramBlueprintProcessing.validateReceipt(header);
         var source = draft.space();
-        Map<Long, JsonObject> targets = new LinkedHashMap<>();
-        LongOpenHashSet excluded = new LongOpenHashSet();
-        int total = 0;
+        var targets = new CollectedTargets(draft);
         for (var usage : source.counts()
             .entrySet()) {
             if (!current.getAsBoolean()) throw new IOException("施工已取消");
             long descriptor = usage.getKey();
             var wrapper = source.wrapper(descriptor);
             var cell = draft.placementShape(descriptor, wrapper);
-            if (!draft.includesPlacement(cell, cell.memberships())) {
-                excluded.add(descriptor);
-                continue;
-            }
+            if (!draft.includesPlacement(cell, cell.memberships())) continue;
             if (cell.block == null || cell.count != 1) throw new IOException("原生蓝图包含无方块身份或数量不正确的目标");
-            targets.put(descriptor, wrapper);
-            total += usage.getValue();
+            targets.add(descriptor, draft.execution(wrapper, cell), usage.getValue());
         }
-        if (total == 0) throw new IOException("此蓝图没有可施工目标");
-        if (header.aeIssues != null) for (var issue : header.aeIssues) if ("blocker".equals(issue.severity)) {
-            var point = source.atPosition(issue.x, issue.y, issue.z);
-            if (point != null && !excluded.contains(point.descriptor))
-                throw new IOException("AE 蓝图仍有未处理的净化问题；请修正对应标记后保存");
+        return targets.finish()
+            .bound(version);
+    }
+
+    /** Collect exactly the executable descriptors already used by the verified viewport's material bill. */
+    public static final class CollectedTargets {
+
+        private final HologramNativeBlueprintDraft draft;
+        private Map<Long, HologramNativeBlueprintDraft.Execution> targets = new LinkedHashMap<>();
+        private int total;
+
+        public CollectedTargets(HologramNativeBlueprintDraft draft) throws IOException {
+            this.draft = draft;
+            if (!draft.revision()
+                .source()
+                .allowsGeometryMutation()
+                || !draft.revision()
+                    .isUnchanged())
+                throw new IOException("原生蓝图语义不可用于施工");
+            var header = draft.header();
+            if (header.schema != 2 || header.controllerId != -1
+                || header.controllerFacing != null && header.controllerFacing != -1
+                || header.controllerType != null && !header.controllerType.isEmpty()
+                    && !"area".equals(header.controllerType)
+                || meaningful(header.semanticNbt)) throw new IOException("此原生蓝图含当前原生施工不支持的整图规则；未放置或扣料");
+            HologramBlueprintProcessing.validateReceipt(header);
         }
-        // Do not substitute the latest generation for the version examined by the player.
-        return new Prepared(source, version, targets, excluded, total, draft);
+
+        public void collect(long descriptor, HologramNativeBlueprintDraft.Descriptor resolved, int count)
+            throws IOException {
+            if (!resolved.included) return;
+            if (!resolved.execution.defined()) throw new IOException("原生蓝图包含无方块身份或数量不正确的目标");
+            add(descriptor, resolved.execution, count);
+        }
+
+        private void add(long descriptor, HologramNativeBlueprintDraft.Execution execution, int count) {
+            targets.put(descriptor, execution);
+            total = Math.addExact(total, count);
+        }
+
+        public Prepared finish() throws IOException {
+            if (total == 0) throw new IOException("此蓝图没有可施工目标");
+            var source = draft.space();
+            var header = draft.header();
+            if (header.aeIssues != null) for (var issue : header.aeIssues) if ("blocker".equals(issue.severity)) {
+                var point = source.atPosition(issue.x, issue.y, issue.z);
+                if (point != null && targets.containsKey(point.descriptor))
+                    throw new IOException("AE 蓝图仍有未处理的净化问题；请修正对应标记后保存");
+            }
+            var complete = java.util.Collections.unmodifiableMap(targets);
+            targets = null;
+            return new Prepared(source, () -> false, complete, total, draft);
+        }
     }
 
     private static boolean meaningful(String value) {
@@ -372,9 +375,9 @@ public final class HologramNativeLocalConstruction {
         attempt.publish(Phase.PREPARING, 0, 0, prepared.total, "正在核对原生施工目标");
     }
 
-    private static HologramNativeConstruction.Prepared resolve(Prepared prepared, HologramSession tx, long descriptor,
-        JsonObject wrapper, int[] recipe, int[] bindingSlots) throws IOException {
-        var cell = prepared.draft.executionCell(descriptor, wrapper);
+    private static HologramNativeConstruction.Prepared resolve(HologramSession tx,
+        HologramNativeBlueprintDraft.Execution execution, int[] recipe, int[] bindingSlots) throws IOException {
+        var cell = execution.mutableCell();
         Block block = cell.block();
         ItemStack sample = cell.stack();
         if (block == null || sample == null || cell.missing()) throw new IOException(
@@ -468,7 +471,7 @@ public final class HologramNativeLocalConstruction {
         final int[] rotated = new int[3];
         final Map<Long, HologramNativeConstruction.Prepared> samples = new HashMap<>();
         final java.util.Set<Long> controllers = new java.util.HashSet<>();
-        final Iterator<Map.Entry<Long, JsonObject>> unresolved;
+        final Iterator<Map.Entry<Long, HologramNativeBlueprintDraft.Execution>> unresolved;
         final EntityPlayerMP player;
         final World world;
         final boolean creative;
@@ -534,9 +537,9 @@ public final class HologramNativeLocalConstruction {
             while (unresolved.hasNext() && System.nanoTime() < deadline) {
                 if (!current()) throw new IOException("施工上下文已变化。");
                 var row = unresolved.next();
-                samples.put(row.getKey(), resolve(prepared, tx, row.getKey(), row.getValue(), recipe, bindingSlots));
-                if (prepared.draft.executionCell(row.getKey(), row.getValue()).controller)
-                    controllers.add(row.getKey());
+                samples.put(row.getKey(), resolve(tx, row.getValue(), recipe, bindingSlots));
+                if (row.getValue()
+                    .controller()) controllers.add(row.getKey());
             }
             if (unresolved.hasNext()) return false;
             if (!assetsPrepared) {

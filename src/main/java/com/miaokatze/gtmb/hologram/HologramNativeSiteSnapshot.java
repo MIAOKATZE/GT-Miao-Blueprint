@@ -54,11 +54,9 @@ final class HologramNativeSiteSnapshot {
         metadata.setBoolean("capturePending", false);
         metadata.setBoolean("projectionDataComplete", true);
         metadata.setBoolean("nativeTargetReady", true);
-        metadata.setBoolean("nativeDigestReady", false);
         metadata.setBoolean("nativeSiteSnapshot", true);
         metadata.setBoolean("nativeExecutionSupported", true);
         metadata.setBoolean("siteFormed", true);
-        metadata.setString("nativeTargetDigest", "");
         metadata.setLong("nativeTargetRevision", revision);
         metadata.setInteger("dimension", controller.getWorldObj().provider.dimensionId);
         metadata.setInteger("x", controller.xCoord);
@@ -116,11 +114,15 @@ final class HologramNativeSiteSnapshot {
         metadata.setInteger("siteUnknown", 0);
         metadata.setInteger("siteMissing", 0);
         metadata.setInteger("siteDifferent", 0);
-        var recovery = materials.seal().forOperation(HologramStockNativeWire.Operation.DEMOLISH);
+        var recovery = materials.seal()
+            .forOperation(HologramStockNativeWire.Operation.DEMOLISH);
         NBTTagList recoveryRows = new NBTTagList();
         for (var amount : recovery.rows()) {
             NBTTagCompound row = new NBTTagCompound();
-            row.setTag("item", amount.sample().writeToNBT(new NBTTagCompound()));
+            row.setTag(
+                "item",
+                amount.sample()
+                    .writeToNBT(new NBTTagCompound()));
             row.setLong("recovered", amount.recovered());
             recoveryRows.appendTag(row);
         }

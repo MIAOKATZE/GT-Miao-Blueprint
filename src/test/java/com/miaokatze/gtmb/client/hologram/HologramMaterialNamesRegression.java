@@ -57,7 +57,7 @@ public final class HologramMaterialNamesRegression {
             if (id == 0) throw new AssertionError("No free registry ID for the GT material fixture");
             register.invoke(Block.blockRegistry, id, HOST, host, new BitSet());
             register.invoke(Item.itemRegistry, id, HOST, item, new BitSet());
-            HologramNativeDigestReviewChecks.run(host, first);
+            HologramFinalizedMaterialReviewChecks.run();
             // Genuine MTE#getLocalName and GT ItemMachines#getItemStackDisplayName. No mod lifecycle/world starts.
             GregTechAPI.METATILEENTITIES[first] = prototype("fixture_gtmb_material_name_1");
             GregTechAPI.METATILEENTITIES[second] = prototype("fixture_gtmb_material_name_2");
@@ -153,9 +153,8 @@ public final class HologramMaterialNamesRegression {
                     .writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
             list.appendTag(row);
         }
-        data.setString("nativeTargetDigest", "fixture-estimate-identity");
         data.setTag("cells", list);
-        var state = new HologramState(data);
+        var state = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(data));
         var settings = new net.minecraft.nbt.NBTTagCompound();
         settings.setInteger("scope", 2);
         settings.setIntArray("selectedIndices", new int[] { 0, 1, 2, 3 });
@@ -191,7 +190,7 @@ public final class HologramMaterialNamesRegression {
             "changing the visual selection cannot shrink the full native replacement estimate");
         list.getCompoundTagAt(4)
             .setBoolean("localObservationMissing", true);
-        var partiallyObserved = new HologramState(data);
+        var partiallyObserved = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(data));
         settings.setInteger("scope", 0);
         settings.setIntArray("selectedIndices", new int[0]);
         review = new HologramLocalMaterialReview(partiallyObserved, settings);

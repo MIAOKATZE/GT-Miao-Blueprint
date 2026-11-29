@@ -18,17 +18,17 @@ import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.relauncher.Side;
 import io.netty.buffer.ByteBuf;
 
-/** Only the saved source SHA and placement controls are present on a hot request. */
+/** A saved file is pinned in the existing transport before its position is confirmed. */
 public final class HologramPrivateNativeWire {
 
     private HologramPrivateNativeWire() {}
 
-    public static final int BEGIN = 1, DATA = 2, CANCEL = 3, NEED = 1, PROGRESS = 2, COMPLETE = 3, FAILED = 4,
-        CANCELLED = 5;
+    public static final int BEGIN = 1, DATA = 2, CANCEL = 3, PREPARE = 4, NEED = 1, PROGRESS = 2, COMPLETE = 3,
+        FAILED = 4, CANCELLED = 5, READY = 6;
     public static final int FRAME = HologramPrivateNativeCache.FRAME;
     /** Internal phase marker in the existing PROGRESS text slot; not an additional wire opcode. */
     public static final String PREPARING_PROGRESS = "native.preparing";
-    private static final int VERSION = 1;
+    public static final int VERSION = 2;
     private static volatile SimpleNetworkWrapper channel;
     private static final HologramRequestGate pending = new HologramRequestGate(3, 64);
     private static volatile java.util.function.BiConsumer<Reply, INetHandler> receiver;
@@ -49,19 +49,13 @@ public final class HologramPrivateNativeWire {
             ok(b.readUnsignedByte() == VERSION);
             op = b.readUnsignedByte();
             id = uuid(b);
-            if (op == BEGIN) {
-                intent = b.readLong();
+            if (op == BEGIN || op == PREPARE) {
                 tool = uuid(b);
                 dimension = b.readInt();
-                x = b.readInt();
-                y = b.readInt();
-                z = b.readInt();
-                sources = b.readUnsignedByte();
-                int v = b.readUnsignedByte();
-                ok(v <= 1);
-                voucher = v == 1;
+            }
+            if (op == PREPARE) {
                 length = b.readInt();
-                ok(intent > 0 && length > 0 && length <= NativeBlueprintLimits.FILE_BYTES);
+                ok(length > 0 && length <= NativeBlueprintLimits.FILE_BYTES);
                 StringBuilder h = new StringBuilder(64);
                 for (int i = 0; i < 32; i++) {
                     int n = b.readUnsignedByte();
@@ -69,6 +63,16 @@ public final class HologramPrivateNativeWire {
                     h.append(Character.forDigit(n & 15, 16));
                 }
                 sha = h.toString();
+            } else if (op == BEGIN) {
+                intent = b.readLong();
+                ok(intent > 0);
+                x = b.readInt();
+                y = b.readInt();
+                z = b.readInt();
+                sources = b.readUnsignedByte();
+                int v = b.readUnsignedByte();
+                ok(v <= 1);
+                voucher = v == 1;
                 int n = b.readUnsignedByte();
                 ok(n <= HologramPreviewPose.MAX_RECIPE_LENGTH);
                 pose = new int[n];
@@ -97,18 +101,25 @@ public final class HologramPrivateNativeWire {
             b.writeByte(VERSION)
                 .writeByte(op);
             uuid(b, id);
-            if (op == BEGIN) {
-                ok(sha != null && sha.matches("[0-9a-f]{64}") && pose.length <= HologramPreviewPose.MAX_RECIPE_LENGTH);
-                b.writeLong(intent);
+            if (op == BEGIN || op == PREPARE) {
                 uuid(b, tool);
-                b.writeInt(dimension)
-                    .writeInt(x)
+                b.writeInt(dimension);
+            }
+            if (op == PREPARE) {
+                ok(
+                    sha != null && sha.matches("[0-9a-f]{64}")
+                        && length > 0
+                        && length <= NativeBlueprintLimits.FILE_BYTES);
+                b.writeInt(length);
+                for (int i = 0; i < 64; i += 2) b.writeByte(Integer.parseInt(sha.substring(i, i + 2), 16));
+            } else if (op == BEGIN) {
+                ok(intent > 0 && pose.length <= HologramPreviewPose.MAX_RECIPE_LENGTH);
+                b.writeLong(intent);
+                b.writeInt(x)
                     .writeInt(y)
                     .writeInt(z)
                     .writeByte(sources)
-                    .writeByte(voucher ? 1 : 0)
-                    .writeInt(length);
-                for (int i = 0; i < 64; i += 2) b.writeByte(Integer.parseInt(sha.substring(i, i + 2), 16));
+                    .writeByte(voucher ? 1 : 0);
                 b.writeByte(pose.length);
                 for (int axis : pose) b.writeByte(axis);
                 ok(HologramSavedBindingChoices.valid(bindingSlots));
@@ -148,7 +159,7 @@ public final class HologramPrivateNativeWire {
         public void fromBytes(ByteBuf b) {
             ok(b.readUnsignedByte() == VERSION);
             op = b.readUnsignedByte();
-            ok(op >= NEED && op <= CANCELLED);
+            ok(op >= NEED && op <= READY);
             id = uuid(b);
             offset = b.readInt();
             placed = b.readInt();

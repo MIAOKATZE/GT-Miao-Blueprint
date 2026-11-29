@@ -23,13 +23,14 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.api.ResourceContainers;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintDraft;
+import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction;
 import com.miaokatze.gtmb.hologram.HologramStaticMaterials;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
 
 /**
  * The editor/render bridge stores only rank spans per occupied region, not duplicate Cells or XYZ.
- * Construction is deliberately not a consumer of this local-format candidate.
+ * Verified saved views collect their immutable execution inputs alongside the material descriptors.
  */
 final class HologramNativeViewport {
 
@@ -194,6 +195,8 @@ final class HologramNativeViewport {
     }
 
     final HologramNativeBlueprintDraft draft;
+    final HologramNativeLocalConstruction.Prepared placement;
+    final String placementFailure;
     final Index index;
     final int[] bounds;
     final Map<String, List<Integer>> memberships;
@@ -294,11 +297,39 @@ final class HologramNativeViewport {
             && draft.sameMaterialPolicy(previous.draft);
         descriptors = share ? previous.descriptors : new HashMap<>();
         boolean capacity = HologramBlueprintPreview.showMeOutputCapacity(meta);
-        if (!share) for (long d : geometry.counts()
-            .keySet()) {
-                if (!current.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
-                descriptors.put(d, new Resolved(draft.resolve(d, geometry.wrapper(d)), capacity));
+        HologramNativeLocalConstruction.CollectedTargets targets = null;
+        boolean reusePlacement = share && previous.draft.revision()
+            .isUnchanged()
+            && draft.revision()
+                .isUnchanged();
+        HologramNativeLocalConstruction.Prepared prepared = reusePlacement ? previous.placement : null;
+        String reason = reusePlacement ? previous.placementFailure : "";
+        if (!share && draft.revision()
+            .isUnchanged()) try {
+                targets = new HologramNativeLocalConstruction.CollectedTargets(draft);
+            } catch (IOException invalid) {
+                reason = invalid.getMessage();
             }
+        if (!share) for (var usage : geometry.counts()
+            .entrySet()) {
+                if (!current.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
+                long d = usage.getKey();
+                var resolved = draft.resolve(d, geometry.wrapper(d));
+                descriptors.put(d, new Resolved(resolved, capacity));
+                if (targets != null) try {
+                    targets.collect(d, resolved, usage.getValue());
+                } catch (IOException invalid) {
+                    reason = invalid.getMessage();
+                    targets = null;
+                }
+            }
+        if (targets != null) try {
+            prepared = targets.finish();
+        } catch (IOException invalid) {
+            reason = invalid.getMessage();
+        }
+        placement = prepared;
+        placementFailure = java.util.Objects.toString(reason, "");
         var f = draft.revision()
             .source()
             .frame();

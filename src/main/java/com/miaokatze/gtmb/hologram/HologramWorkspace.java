@@ -112,6 +112,7 @@ final class HologramWorkspace {
             && previous.dimension == player.dimension) return;
         ACTION_ENDPOINTS
             .put(actor, new ActionEndpoint(actor, player, world, connection, network, channel, provisional));
+        if (previous != null) HologramNetwork.releaseStockNative(previous);
     }
 
     static void revokeActionEndpoint(EntityPlayerMP player) {
@@ -122,6 +123,7 @@ final class HologramWorkspace {
             && previous.network == previous.connection.netManager
             && previous.channel == previous.network.channel()
             && ACTION_ENDPOINTS.remove(actor, previous)) {
+            HologramNetwork.releaseStockNative(previous);
             var job = HologramConstructionJobs.find(player);
             if (job != null) HologramConstructionJobs.cancel(player, job.request);
         }
@@ -177,6 +179,13 @@ final class HologramWorkspace {
         return endpoint != null && endpoint.player == player
             && endpoint.connection == sender
             && currentActionEndpoint(endpoint) ? endpoint : null;
+    }
+
+    static ActionEndpoint integratedActionEndpoint(UUID actor, String host) {
+        var endpoint = ACTION_ENDPOINTS.get(actor);
+        return currentActionEndpoint(endpoint) && endpoint.network.isLocalChannel()
+            && endpoint.player.getCommandSenderName()
+                .equals(host) ? endpoint : null;
     }
 
     static boolean currentActionEndpoint(ActionEndpoint endpoint) {

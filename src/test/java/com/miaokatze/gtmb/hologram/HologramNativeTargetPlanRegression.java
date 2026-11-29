@@ -104,10 +104,28 @@ final class HologramNativeTargetPlanRegression {
                 material.material()
                     .getItemDamage(),
                 "actual material reaches payment identity");
+            var executable = target.executionCells()
+                .stream()
+                .filter(cell -> cell.block() == Blocks.wool)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("adopted wool missing from execution"));
+            SimpleAssert.eq(7, executable.metadata(), "the proved material reaches the execution target");
+            SimpleAssert.eq(
+                7,
+                executable.material()
+                    .getItemDamage(),
+                "the exact material pays for the execution row");
             SimpleAssert.that(
-                !initial.targetDigest()
-                    .equals(target.targetDigest()),
-                "adopted material changes execution digest");
+                executable.element() == null && executable.trigger() == null,
+                "execution rows have no declaration or synthetic trigger");
+            executable.material()
+                .setItemDamage(10);
+            SimpleAssert.eq(
+                7,
+                executable.material()
+                    .getItemDamage(),
+                "inspection cannot change construction payment");
+            verifyDetachedCell();
             verifyTypedSiteMaterial(original, signal);
             row.setString("block", "minecraft:stone");
             try {
@@ -120,6 +138,48 @@ final class HologramNativeTargetPlanRegression {
             GregTechAPI.METATILEENTITIES[ID] = previous;
             GregTechAPI.sBlockMachines = previousBlock;
         }
+    }
+
+    private static void verifyDetachedCell() {
+        var material = new ItemStack(Blocks.wool, 1, 7);
+        var payload = new NBTTagCompound();
+        payload.setInteger("facing", 3);
+        material.setTagCompound(payload);
+        var captured = new HologramNativeTargetPlan.Cell(
+            0,
+            1,
+            0,
+            Blocks.wool,
+            7,
+            material,
+            3,
+            payload,
+            payload,
+            null,
+            material,
+            false);
+        var execution = captured.execution();
+        payload.setInteger("facing", 4);
+        execution.display()
+            .setInteger("facing", 5);
+        SimpleAssert.eq(3, execution.facing(), "the detached value keeps the native orientation");
+        SimpleAssert.eq(
+            3,
+            execution.display()
+                .getInteger("facing"),
+            "the display tag is owned and read-only");
+        SimpleAssert.eq(
+            3,
+            execution.tileData()
+                .getInteger("facing"),
+            "the placement tag is owned and read-only");
+        SimpleAssert.eq(
+            3,
+            execution.material()
+                .getTagCompound()
+                .getInteger("facing"),
+            "the exact item payload is owned and read-only");
+        SimpleAssert.that(execution == execution.execution(), "already detached cells are reused");
     }
 
     private static void verifyTypedSiteMaterial(HologramNativeTargetPlan.Cell original, ItemStack signal)
@@ -240,7 +300,23 @@ final class HologramNativeTargetPlanRegression {
                         .getString("nativeMaterial"),
                     "exact material NBT follows the write coordinate, including same-coordinate replacement");
             }
-            SimpleAssert.eq(target.footprint(), compile(true).footprint(), "footprint reuses completed native output");
+            var detachedRows = target.executionCells();
+            SimpleAssert.eq(
+                target.cells()
+                    .size(),
+                detachedRows.size(),
+                "one published row for every final write");
+            SimpleAssert.that(detachedRows == target.executionCells(), "confirmation reuses the published list");
+            try {
+                detachedRows.clear();
+                throw new AssertionError("the finalized execution list is mutable");
+            } catch (UnsupportedOperationException expected) {}
+            var footprint = compile(true);
+            SimpleAssert.eq(target.footprint(), footprint.footprint(), "footprint reuses completed native output");
+            SimpleAssert.that(
+                footprint.executionCells()
+                    .isEmpty(),
+                "footprint-only runs publish no execution data");
             SimpleAssert.that(
                 !target.footprint()
                     .contains(new HologramNativeTargetPlan.Offset(7, 0, 0)),
@@ -339,8 +415,11 @@ final class HologramNativeTargetPlanRegression {
                 var field = HologramLocalControllerCapture.class.getDeclaredField("nativeTarget");
                 field.setAccessible(true);
                 var plan = (HologramNativeTargetPlan) field.get(capture);
-                SimpleAssert.that(plan != null && !plan.ready(), "the original null-digest failure phase exists");
-                SimpleAssert.eq(null, plan.targetDigest(), "the incomplete plan has no invented digest");
+                SimpleAssert.that(plan != null && !plan.ready(), "the native plan has not finished");
+                SimpleAssert.that(
+                    plan.executionCells()
+                        .isEmpty(),
+                    "an incomplete plan publishes no execution cells");
                 assertUnavailableTarget(capture.opening());
                 assertUnavailableTarget(capture.unavailable("fixture pending failure"));
                 try {
@@ -363,8 +442,6 @@ final class HologramNativeTargetPlanRegression {
     private static void assertUnavailableTarget(NBTTagCompound state) {
         SimpleAssert.that(!state.getBoolean("nativeTargetReady"), "pending/failed/cancelled target is not ready");
         SimpleAssert.that(!state.getBoolean("nativeExecutionSupported"), "empty cells never authorize execution");
-        SimpleAssert
-            .that(!state.hasKey("nativeTargetDigest"), "failure metadata never publishes a null or stale digest");
     }
 
     private static void verifyWater() throws IOException {

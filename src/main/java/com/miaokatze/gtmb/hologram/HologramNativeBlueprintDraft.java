@@ -315,30 +315,77 @@ public final class HologramNativeBlueprintDraft {
         public final HologramStaticMaterials.Contribution contribution;
         public final boolean included;
         public final List<String> memberships;
+        final Execution execution;
 
-        Descriptor(NBTTagCompound row, HologramStaticMaterials.Contribution c, boolean i, List<String> m) {
+        Descriptor(NBTTagCompound row, HologramStaticMaterials.Contribution c, boolean i, List<String> m,
+            Execution execution) {
             this.row = row;
             contribution = c;
             included = i;
             memberships = m;
+            this.execution = execution;
         }
     }
 
-    /** Read typed source payload through the same retention policy as the material bill. */
-    HologramPresets.Cell executionCell(long descriptor, JsonObject wrapper) throws IOException {
-        var cell = placementShape(descriptor, wrapper);
-        var source = revision.source();
-        var block = cell.block();
+    /** The retained source fields are shared with the bill; live placement receives its own mutable copy. */
+    static final class Execution {
+
+        private final HologramPresets.Cell shape;
+        private final NBTTagCompound tile, item;
+        private final String invalidPayload;
+
+        Execution(HologramPresets.Cell shape, NBTTagCompound tile, NBTTagCompound item, String invalidPayload) {
+            this.shape = shape;
+            this.tile = tile;
+            this.item = item;
+            this.invalidPayload = invalidPayload;
+        }
+
+        boolean controller() {
+            return shape.controller;
+        }
+
+        boolean defined() {
+            return shape.block != null && shape.count == 1;
+        }
+
+        HologramPresets.Cell mutableCell() throws IOException {
+            if (invalidPayload != null) throw new IOException(invalidPayload);
+            var cell = HologramSnapshotMetadataSource.copyCell(shape);
+            cell.tileNbt = tile == null || tile.hasNoTags() ? ""
+                : HologramBlueprintNbt.encodeCanonical(cell.block(), tile);
+            cell.itemNbt = item == null || item.hasNoTags() ? "" : HologramBlueprintNbt.encodeCanonical(item);
+            return cell;
+        }
+    }
+
+    private Execution execution(HologramPresets.Cell cell, NBTTagCompound tile, NBTTagCompound item) {
         var keys = header.retainNbt ? header.retainedNbtKeys : Collections.<String>emptyList();
-        var tile = payloads.get(source, source.payloadRef(wrapper, "tileNbt"));
-        var item = payloads.get(source, source.payloadRef(wrapper, "itemNbt"));
-        if (tile != null) tile = HologramBlueprintNbt
-            .resolveNativePayload(HologramBlueprintNbt.filterSelection(block, tile, keys, header.retainCovers));
-        if (item != null) item = HologramBlueprintNbt
-            .resolveNativePayload(HologramBlueprintNbt.filterSelection(item, keys, header.retainCovers));
-        cell.tileNbt = tile == null || tile.hasNoTags() ? "" : HologramBlueprintNbt.encodeCanonical(block, tile);
-        cell.itemNbt = item == null || item.hasNoTags() ? "" : HologramBlueprintNbt.encodeCanonical(item);
-        return cell;
+        try {
+            if (tile != null) tile = HologramBlueprintNbt.resolveNativePayload(
+                HologramBlueprintNbt.filterSelection(cell.block(), tile, keys, header.retainCovers));
+            if (item != null) item = HologramBlueprintNbt
+                .resolveNativePayload(HologramBlueprintNbt.filterSelection(item, keys, header.retainCovers));
+            return new Execution(cell, tile, item, null);
+        } catch (IOException unsupported) {
+            return new Execution(
+                cell,
+                null,
+                null,
+                unsupported.getMessage() == null ? "保留的原生设备数据不可用于施工" : unsupported.getMessage());
+        }
+    }
+
+    Execution execution(JsonObject wrapper, HologramPresets.Cell cell) throws IOException {
+        var source = revision.source();
+        return execution(
+            cell,
+            payloads.get(source, source.payloadRef(wrapper, "tileNbt")),
+            payloads.get(source, source.payloadRef(wrapper, "itemNbt")));
+    }
+
+    HologramPresets.Cell executionCell(long descriptor, JsonObject wrapper) throws IOException {
+        return execution(wrapper, placementShape(descriptor, wrapper)).mutableCell();
     }
 
     /** One full source descriptor (including retained tile/item payload), not its render appearance. */
@@ -365,21 +412,17 @@ public final class HologramNativeBlueprintDraft {
         HologramStaticMaterials.Builder bill = new HologramStaticMaterials.Builder();
         List<String> memberships = cell.memberships();
         boolean included = includesPlacement(cell, memberships);
+        Execution execution = included ? execution(cell, rawTile, rawItem) : null;
         if (included) try {
             if (!revision.source()
                 .allowsGeometryMutation() || cell.count != 1 || cell.missing()) throw new IOException("未解析或不支持的原生材料");
+            if (execution.invalidPayload != null) throw new IOException(execution.invalidPayload);
             ItemStack item = cell.stack();
             Block block = (cell.block == null || cell.block.isEmpty()) && item != null
                 ? Block.getBlockFromItem(item.getItem())
                 : cell.block();
             if (item == null || block == null || block == Blocks.air) throw new IOException("未解析的方块或物品");
-            List<String> keys = header.retainNbt ? header.retainedNbtKeys : Collections.emptyList();
-            NBTTagCompound tile = rawTile == null ? null
-                : HologramBlueprintNbt.resolveNativePayload(
-                    HologramBlueprintNbt.filterSelection(block, rawTile, keys, header.retainCovers));
-            NBTTagCompound it = rawItem == null ? null
-                : HologramBlueprintNbt
-                    .resolveNativePayload(HologramBlueprintNbt.filterSelection(rawItem, keys, header.retainCovers));
+            NBTTagCompound tile = execution.tile, it = execution.item;
             int bindingGroup = HologramSavedBindingChoices.requiredGroup(tile);
             if (bindingGroup != 0) row.setInteger("savedBindingGroup", bindingGroup);
             if (it != null) item.setTagCompound(it);
@@ -388,6 +431,6 @@ public final class HologramNativeBlueprintDraft {
             bill = new HologramStaticMaterials.Builder();
             bill.unaccounted("部分保存的方块、物品或附加资源无法在本机核算");
         }
-        return new Descriptor(row, bill.freeze(), included, Collections.unmodifiableList(memberships));
+        return new Descriptor(row, bill.freeze(), included, Collections.unmodifiableList(memberships), execution);
     }
 }
