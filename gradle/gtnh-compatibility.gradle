@@ -72,6 +72,8 @@ def linkageAsm = configurations.create('gtnhLinkageAsm') {
 dependencies.add(linkageAsm.name, 'org.ow2.asm:asm-tree:9.9')
 def linkageTasks = []
 def primaryPack = providers.gradleProperty('gtmbTargetGtnh').getOrElse('2.9.2')
+def coreVersion = providers.gradleProperty('miaokatzeCoreVersion').getOrElse('0.2.32')
+def coreCoordinate = "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:dev"
 def profiles = compatibilityMatrix.collectEntries { pack, versions ->
     def profile = [version: pack, dependencies: versions]
     def graph = configurations.create('gtnh' + profile.version.replace('.', '') + 'Fixture') {
@@ -85,13 +87,13 @@ def profiles = compatibilityMatrix.collectEntries { pack, versions ->
     }
     def localCore = providers.gradleProperty('miaokatzeCoreDevJar').orNull
     if (localCore != null) dependencies.add(graph.name, files(localCore))
-    else dependencies.add(graph.name, 'com.miaokatze.miaokatzecore:miaokatzecore:0.2.31:dev') { transitive = false }
+    else dependencies.add(graph.name, coreCoordinate) { transitive = false }
     def coordinateList = profile.dependencies.collect { module, version ->
         "com.github.GTNewHorizons:${module}:${version}" + (module == 'GT5-Unofficial' ? '' : (module == 'lwjgl3ify' ? ':api' : ':dev'))
     }
     def resolution = tasks.register('resolveGTNH' + profile.version.replace('.', '') + 'Fixtures', GTNHFixtureReport) {
         artifacts.from(graph)
-        coordinates.set(coordinateList + [localCore ?: 'com.miaokatze.miaokatzecore:miaokatzecore:0.2.31:dev'])
+        coordinates.set(coordinateList + [localCore ?: coreCoordinate])
         report.set(layout.buildDirectory.file('reports/compatibility/resolved-' + profile.version + '.json'))
     }
     def muiNormal = configurations.detachedConfiguration(dependencies.create("com.github.GTNewHorizons:ModularUI2:${versions.ModularUI2}"))
