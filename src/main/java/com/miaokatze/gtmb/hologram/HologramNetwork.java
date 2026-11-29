@@ -992,7 +992,7 @@ public final class HologramNetwork {
                 continue;
             }
             if (snapshot.encoding == null) {
-                // Native wire v9 requires this existing palette decoder on both ends; no workspace owner
+                // Native wire v10 requires the compact palette decoder on both ends; no workspace owner
                 // is needed to negotiate it a second time for the same typed native receipt.
                 boolean palette = box.owner != null && box.owner.snapshotPaletteProtocol
                     || snapshot.owned.hasKey(NATIVE_SITE_REPLY, 10);

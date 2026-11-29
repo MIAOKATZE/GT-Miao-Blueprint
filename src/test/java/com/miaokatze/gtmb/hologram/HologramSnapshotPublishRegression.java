@@ -533,21 +533,26 @@ public final class HologramSnapshotPublishRegression {
             NBTTagCompound advertised = new HologramNetwork.Action(action).tag;
             SimpleAssert
                 .eq(1, advertised.getInteger("clientSnapshotProtocol"), "new client retains old delta advertisement");
-            SimpleAssert
-                .eq(1, advertised.getInteger("clientSnapshotPalette"), "new client explicitly advertises palette v1");
+            SimpleAssert.eq(
+                HologramSnapshotPalette.VERSION,
+                advertised.getInteger("clientSnapshotPalette"),
+                "new client explicitly advertises the current palette capability");
             HologramActionDispatcher.handle(player, advertised);
             SimpleAssert.that(!session.snapshotPaletteProtocol, "stale session cannot negotiate another owner");
             action.setString("session", session.id);
-            action.setLong("clientSnapshotPalette", 1);
+            action.setLong("clientSnapshotPalette", HologramSnapshotPalette.VERSION);
             HologramActionDispatcher.handle(player, action);
             SimpleAssert
                 .that(!session.snapshotPaletteProtocol, "capability type is exact rather than numeric coercion");
+            action.setInteger("clientSnapshotPalette", HologramSnapshotPalette.LEGACY_VERSION);
+            HologramActionDispatcher.handle(player, action);
+            SimpleAssert.that(!session.snapshotPaletteProtocol, "old v1 capability cannot authorize v2 output");
             action.removeTag("clientSnapshotPalette");
             for (boolean capable : new boolean[] { false, true }) {
                 HologramActionDispatcher.handle(player, capable ? new HologramNetwork.Action(action).tag : action);
                 SimpleAssert.that(
                     session.snapshotPaletteProtocol == capable,
-                    "legacy absence and explicit v1 negotiate independently");
+                    "legacy absence and explicit current capability negotiate independently");
                 HologramArea area = new HologramArea();
                 HologramSession staged = HologramAreaWorkflow.importStaging(session, area);
                 SimpleAssert.eq(session.id, staged.id, "ordinary area import retains the wire session nonce");

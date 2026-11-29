@@ -2114,7 +2114,7 @@ final class HologramLibraryClient {
         source.snapshot = input.snapshot;
         source.compactCells = input.cells;
         source.savedMaterials = input.savedMaterials;
-        source.compactSource = input.cells != null;
+        source.compactSource = input.compactSource;
         return source;
     }
 
@@ -2387,7 +2387,7 @@ final class HologramLibraryClient {
                     identity.hash(),
                     String.valueOf(identity.revision()));
                 prepared.compactCells = input.cells;
-                prepared.compactSource = input.cells != null;
+                prepared.compactSource = input.compactSource;
                 prepared.thumbnail = decodeDisplayImage(artifact.png);
             }
             display = prepared;
@@ -2606,7 +2606,7 @@ final class HologramLibraryClient {
                         (done, total) -> observeDisplay(token, "library.parse", done, total, "cells"));
                     source = new DisplaySource(key, stamp, json, input.snapshot, "", "", "", "");
                     source.compactCells = input.cells;
-                    source.compactSource = input.cells != null;
+                    source.compactSource = input.compactSource;
                 }
             }
             if (placement) source.requireStoredUse();

@@ -1,0 +1,762 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import java.lang.reflect.Field;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.OpenGlHelper;
+import net.minecraft.client.renderer.RenderBlocks;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraft.client.renderer.tileentity.TileEntityRendererDispatcher;
+import net.minecraft.client.renderer.tileentity.TileEntitySpecialRenderer;
+import net.minecraft.init.Blocks;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.IBlockAccess;
+import net.minecraftforge.client.ForgeHooksClient;
+import net.minecraftforge.client.MinecraftForgeClient;
+
+import org.lwjgl.opengl.GL11;
+
+import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteDisplayList;
+import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
+
+import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
+import cpw.mods.fml.client.registry.RenderingRegistry;
+import cpw.mods.fml.relauncher.ReflectionHelper;
+
+/**
+ * Render-thread-owned resident native sections. Geometry is in section-local block coordinates, independent of
+ * viewport matrices. Only unfinished slices compile; camera changes touch the transparent subset alone.
+ */
+final class HologramNativeMesh implements AutoCloseable {
+
+    interface CellFilter {
+
+        boolean visible(int ordinal, int x, int y, int z, HologramState.Cell descriptor);
+    }
+
+    interface SectionFilter {
+
+        boolean visible(HologramRegionCache.Key section);
+    }
+
+    static final class Marker {
+
+        final int ordinal, x, y, z;
+        final HologramState.Cell cell;
+
+        Marker(Entry entry) {
+            ordinal = entry.ordinal;
+            x = entry.x;
+            y = entry.y;
+            z = entry.z;
+            cell = entry.cell;
+        }
+    }
+
+    private static final int CELLS_PER_BATCH = 1024;
+    private static final Field HANDLERS = ReflectionHelper.findField(RenderingRegistry.class, "blockRenderers");
+    private static final Field WORLD_PASS = ReflectionHelper.findField(ForgeHooksClient.class, "worldRenderPass");
+    private static final Field DRAWING = ReflectionHelper.findField(Tessellator.class, "isDrawing", "field_78415_z");
+    private static final Field VERTICES = ReflectionHelper.findField(Tessellator.class, "vertexCount", "field_78406_i");
+    private boolean strictMaterials;
+    private int[] materialWitness;
+    private final Thread owner = Thread.currentThread();
+    private final boolean current;
+    private final CellFilter filter;
+    private final float nodeOpacity;
+    private final Map<HologramRegionCache.Key, Section> sections = new LinkedHashMap<>();
+    private final ArrayDeque<Section> pending = new ArrayDeque<>();
+    private final Map<String, String> failures = new LinkedHashMap<>();
+    private final List<Batch> alphaOrder = new ArrayList<>();
+    private final Set<Section> dynamicSections = new java.util.LinkedHashSet<>();
+    private List<Marker> markerCache;
+    private List<Marker> problemCache;
+    private HologramRenderGeometry geometry;
+    private HologramBlockAccess access;
+    private int compiledCells;
+    private int compiledVisibleCells, compiledNativeCells, compiledGTCells, residentBatches;
+    private long compilations;
+    private boolean alphaDirty = true, closed;
+    private double cameraX = Double.NaN, cameraY, cameraZ;
+    private int priorityX = Integer.MIN_VALUE, priorityY, priorityZ;
+
+    HologramNativeMesh(HologramRenderGeometry geometry, boolean current) {
+        this(geometry, current, (ordinal, x, y, z, descriptor) -> true);
+    }
+
+    HologramNativeMesh(HologramRenderGeometry geometry, boolean current, CellFilter filter) {
+        this(geometry, current, filter, true);
+    }
+
+    HologramNativeMesh(HologramRenderGeometry geometry, boolean current, CellFilter filter, boolean keepAllNeighbors) {
+        this(geometry, current, filter, keepAllNeighbors, .96f);
+    }
+
+    HologramNativeMesh(HologramRenderGeometry geometry, boolean current, CellFilter filter, boolean keepAllNeighbors,
+        float nodeOpacity) {
+        this.geometry = geometry;
+        this.current = current;
+        this.filter = filter;
+        this.nodeOpacity = nodeOpacity;
+        access = new HologramBlockAccess(geometry, current, keepAllNeighbors ? null : filter);
+        for (HologramRegionCache.Key key : geometry.sections()) {
+            Section section = new Section(key);
+            sections.put(key, section);
+            pending.add(section);
+        }
+    }
+
+    void requireCaptureMaterials() {
+        requireOwner();
+        if (compiledCells != 0) throw new IllegalStateException("Capture policy must precede native compilation");
+        strictMaterials = true;
+    }
+
+    /** The caller retains its existing time/cell budget. No work occurs when every section is resident. */
+    int advance(long deadlineNanos, int maximumCells) {
+        return advance(deadlineNanos, maximumCells, section -> true);
+    }
+
+    int advance(long deadlineNanos, int maximumCells, SectionFilter visible) {
+        requireOwner();
+        int consumed = 0;
+        int skipped = 0;
+        while (!pending.isEmpty() && consumed < maximumCells && System.nanoTime() < deadlineNanos) {
+            Section section = pending.peek();
+            if (!visible.visible(section.key)) {
+                pending.addLast(pending.removeFirst());
+                if (++skipped >= pending.size()) break;
+                continue;
+            }
+            skipped = 0;
+            int count = Math.min(
+                CELLS_PER_BATCH,
+                Math.min(geometry.sectionSize(section.key) - section.offset, maximumCells - consumed));
+            if (count <= 0) {
+                pending.remove();
+                continue;
+            }
+            // This is a bounded coordinate/descriptor window, never an editable Cell expansion.
+            List<Entry> entries = new ArrayList<>(count);
+            geometry.visit(
+                section.key,
+                section.offset,
+                count,
+                (ordinal, x, y, z, descriptor) -> entries.add(new Entry(ordinal, x, y, z, descriptor)));
+            compile(section, entries);
+            section.offset += count;
+            compiledCells += count;
+            consumed += count;
+            if (section.offset >= geometry.sectionSize(section.key)) pending.remove();
+        }
+        return consumed;
+    }
+
+    void prioritize(double x, double y, double z) {
+        int sx = (int) Math.floor(x / 16), sy = (int) Math.floor(y / 16), sz = (int) Math.floor(z / 16);
+        if (sx == priorityX && sy == priorityY && sz == priorityZ) return;
+        priorityX = sx;
+        priorityY = sy;
+        priorityZ = sz;
+        if (pending.size() < 2) return;
+        List<Section> order = new ArrayList<>(pending);
+        order.sort(Comparator.comparingDouble(section -> {
+            double dx = section.x + 8 - x, dy = section.y + 8 - y, dz = section.z + 8 - z;
+            return dx * dx + dy * dy + dz * dz;
+        }));
+        pending.clear();
+        pending.addAll(order);
+    }
+
+    private void compile(Section section, List<Entry> entries) {
+        entries.removeIf(entry -> !filter.visible(entry.ordinal, entry.x, entry.y, entry.z, entry.cell));
+        List<LinkNodes> nodes = new ArrayList<>();
+        int previousVisible = section.visible;
+        for (Entry entry : entries) {
+            if (strictMaterials && (entry.cell.missingBlock || entry.cell.sourceMissing))
+                fail(entry, new IllegalStateException("Blueprint material unavailable: " + entry.cell.wantId));
+            if (MiaoVisonLiteRenderer.problemOutline(geometry.state, entry.ordinal, entry.cell, current))
+                section.problemMarkers.add(new Marker(entry));
+            boolean useActual = actual(entry.cell);
+            Block block = entry.cell.block(useActual);
+            if (block == null || block == Blocks.air || (!current && entry.cell.status.equals("removed"))) continue;
+            entry.block = block;
+            entry.metadata = useActual ? entry.cell.meta : entry.cell.wantMeta;
+            if (entry.cell.hasDisplayTag(useActual, "gt.covers", 9)) {
+                List<HologramLinkNodePreview.Node> visual = HologramLinkNodePreview.prepare(entry.cell, useActual);
+                if (!visual.isEmpty()) {
+                    LinkNodes relief = new LinkNodes(entry, visual);
+                    nodes.add(relief);
+                }
+            }
+            section.visible++;
+            compiledVisibleCells++;
+            net.minecraft.item.ItemStack stack = useActual ? entry.cell.actualStack : entry.cell.targetStack;
+            if (stack != null && stack.getItem() instanceof gregtech.common.blocks.ItemMachines) {
+                section.gtCells++;
+                compiledGTCells++;
+            }
+            // These small semantic overlays retain descriptor identity, with independent primitive coordinates.
+            if (entry.cell.anchor || entry.cell.role.equals("controller")
+                || entry.cell.role.contains("interface")
+                || hatch(entry.cell.actualStack)
+                || hatch(entry.cell.targetStack)) section.markers.add(new Marker(entry));
+            if (block.hasTileEntity(entry.metadata) || block.getRenderType() >= 42) {
+                section.nativeCells++;
+                compiledNativeCells++;
+            }
+        }
+        if (section.visible != previousVisible) {
+            for (int pass = 0; pass < 2; pass++)
+                record(section, entries, pass, pass == 1 ? nodes : Collections.emptyList());
+        }
+        compilations++;
+        alphaDirty = true;
+        markerCache = null;
+        problemCache = null;
+    }
+
+    /** The original handler emits to the shared native batch, just as it does while compiling terrain. */
+    private void record(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes) {
+        MiaoVisonLiteDisplayList list = null;
+        MiaoVisonLiteRenderScope.ClientTessState caller = null;
+        int oldPass = MinecraftForgeClient.getRenderPass(), oldWorldPass = ForgeHooksClient.getWorldRenderPass();
+        Tessellator tess = Tessellator.instance;
+        boolean retained = false;
+        MiaoVisonLiteRenderScope scope = MiaoVisonLiteRenderScope.enter();
+        try {
+            caller = new MiaoVisonLiteRenderScope.ClientTessState(tess);
+            WORLD_PASS.setInt(null, pass);
+            ForgeHooksClient.setRenderPass(pass);
+            prepareTexture();
+            RenderBlocks renderer = renderer(access);
+            for (Entry entry : entries) {
+                Block block = entry.block;
+                if (block == null) continue;
+                var adapter = HologramNativeRenderRegistry.adapter(block);
+                int meta = entry.metadata;
+                if (adapter != null && adapter.invisible(block, meta)) continue;
+                // Some handlers set shared renderer state in this predicate. Call it in the actual pass,
+                // immediately before consumption, instead of sorting entries into a second set of lists.
+                if (!block.canRenderInPass(pass)) continue;
+                if (list == null) list = beginList(section);
+                if (adapter != null && adapter.doubleSided(block)) {
+                    finishQuads(tess);
+                    GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
+                    try {
+                        GL11.glDisable(GL11.GL_CULL_FACE);
+                        beginQuads(tess);
+                        render(section, entry, block, meta, adapter, renderer);
+                        finishQuads(tess);
+                    } finally {
+                        GL11.glPopAttrib();
+                    }
+                } else {
+                    if (!DRAWING.getBoolean(tess)) beginQuads(tess);
+                    render(section, entry, block, meta, adapter, renderer);
+                }
+            }
+            finishQuads(tess);
+            if (!nodes.isEmpty()) {
+                if (list == null) list = beginList(section);
+                for (LinkNodes relief : nodes) {
+                    GL11.glPushMatrix();
+                    try {
+                        tess.setTranslation(0, 0, 0);
+                        GL11.glTranslated(relief.entry.x, relief.entry.y, relief.entry.z);
+                        HologramLinkNodePreview.draw(relief.nodes, nodeOpacity);
+                    } finally {
+                        GL11.glPopMatrix();
+                    }
+                }
+            }
+            if (list != null) {
+                GL11.glPopMatrix();
+                list.finish();
+                section.batches.add(new Batch(section, pass, list));
+                residentBatches++;
+                retained = true;
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            if (caller != null) TessellatorManager.discardTessellator(tess);
+            for (Entry entry : entries) fail(entry, failure);
+        } finally {
+            try {
+                if (!retained && list != null) list.close();
+            } finally {
+                try {
+                    restore(caller, oldPass, oldWorldPass);
+                } finally {
+                    scope.close();
+                }
+            }
+        }
+    }
+
+    private static MiaoVisonLiteDisplayList beginList(Section section) {
+        MiaoVisonLiteDisplayList list = MiaoVisonLiteDisplayList.allocate();
+        if (list == null) throw new IllegalStateException("Native section display-list allocation failed");
+        try {
+            list.begin();
+            GL11.glPushMatrix();
+            GL11.glTranslated(-section.x, -section.y, -section.z);
+            return list;
+        } catch (RuntimeException | LinkageError failure) {
+            list.close();
+            throw failure;
+        }
+    }
+
+    private static void beginQuads(Tessellator tess) {
+        tess.startDrawingQuads();
+        tess.setTranslation(0, 0, 0);
+        tess.setBrightness(0xf000f0);
+        tess.setColorOpaque_F(1, 1, 1);
+    }
+
+    private void finishQuads(Tessellator tess) throws IllegalAccessException {
+        if (!DRAWING.getBoolean(tess)) return;
+        if (strictMaterials) {
+            int count = VERTICES.getInt(tess);
+            if (count > 0) {
+                materialWitness = HologramVertexData.read(tess, count, materialWitness);
+                var absent = Minecraft.getMinecraft()
+                    .getTextureMapBlocks()
+                    .getAtlasSprite("missingno");
+                for (int first = 0; first + 3 < count; first += 4) {
+                    double u = 0, v = 0;
+                    for (int at = first * 8; at < (first + 4) * 8; at += 8) {
+                        u += Float.intBitsToFloat(materialWitness[at + 3]) * .25;
+                        v += Float.intBitsToFloat(materialWitness[at + 4]) * .25;
+                    }
+                    if (u > absent.getMinU() + 1e-6 && u < absent.getMaxU() - 1e-6
+                        && v > absent.getMinV() + 1e-6
+                        && v < absent.getMaxV() - 1e-6)
+                        throw new IllegalStateException("Native blueprint batch uses missing atlas material");
+                }
+            }
+        }
+        tess.draw();
+    }
+
+    private void render(Section section, Entry entry, Block block, int meta,
+        HologramNativeRenderRegistry.Adapter adapter, RenderBlocks renderer) throws ReflectiveOperationException {
+        float minX = (float) block.getBlockBoundsMinX(), minY = (float) block.getBlockBoundsMinY(),
+            minZ = (float) block.getBlockBoundsMinZ(), maxX = (float) block.getBlockBoundsMaxX(),
+            maxY = (float) block.getBlockBoundsMaxY(), maxZ = (float) block.getBlockBoundsMaxZ();
+        HologramNativeRenderRegistry.RenderScope scope = null;
+        HologramAeNativeRender.CableContext cable = null;
+        try {
+            IBlockAccess view = access;
+            boolean needsTile = adapter == null ? block.hasTileEntity(meta) : adapter.requiresTile(block, meta);
+            TileEntity tile = needsTile ? access.getTileEntity(entry.x, entry.y, entry.z) : null;
+            if (needsTile && tile == null) throw new IllegalStateException(
+                "Native tile unavailable: " + access.failure(entry.x, entry.y, entry.z));
+            boolean dynamic = tile != null && TileEntityRendererDispatcher.instance.getSpecialRenderer(tile) != null;
+            if (dynamic) {
+                section.dynamic.put(key(entry.x, entry.y, entry.z), tile);
+                dynamicSections.add(section);
+            }
+            ISimpleBlockRenderingHandler registered = null;
+            if (adapter != null) {
+                registered = adapter.renderer(block, handler(block));
+                scope = adapter.renderScope(block, tile, registered);
+                if (scope != null) {
+                    view = scope.access();
+                    renderer = renderer(view);
+                }
+            }
+            if (tile != null) cable = HologramAeNativeRender.cableContext(block, tile);
+            if (registered != null) {
+                block.setBlockBoundsBasedOnState(view, entry.x, entry.y, entry.z);
+                renderer.setRenderBoundsFromBlock(block);
+            }
+            boolean rendered = registered == null ? renderer.renderBlockByRenderType(block, entry.x, entry.y, entry.z)
+                : registered.renderWorldBlock(view, entry.x, entry.y, entry.z, block, block.getRenderType(), renderer);
+            if (!rendered && block.getRenderType() < 0
+                && !dynamic
+                && (adapter == null || !adapter.allowsEmptyGeometry(block, meta, view, entry.x, entry.y, entry.z)))
+                throw new IllegalStateException("Native renderer has no static geometry");
+        } finally {
+            try {
+                if (cable != null) cable.close();
+            } finally {
+                try {
+                    if (scope != null) scope.close();
+                } finally {
+                    MiaoVisonLiteRenderScope.releaseNativeContext(block);
+                    block.setBlockBounds(minX, minY, minZ, maxX, maxY, maxZ);
+                }
+            }
+        }
+    }
+
+    private static RenderBlocks renderer(IBlockAccess access) {
+        RenderBlocks renderer = new RenderBlocks(access);
+        renderer.enableAO = false;
+        renderer.renderAllFaces = false;
+        return renderer;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ISimpleBlockRenderingHandler handler(Block block) throws ReflectiveOperationException {
+        return ((Map<Integer, ISimpleBlockRenderingHandler>) HANDLERS.get(RenderingRegistry.instance()))
+            .get(block.getRenderType());
+    }
+
+    private boolean actual(HologramState.Cell cell) {
+        return current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+    }
+
+    private static boolean hatch(net.minecraft.item.ItemStack stack) {
+        if (stack == null || !(stack.getItem() instanceof gregtech.common.blocks.ItemMachines)) return false;
+        int id = stack.getItemDamage();
+        return id >= 0 && id < gregtech.api.GregTechAPI.METATILEENTITIES.length
+            && gregtech.api.GregTechAPI.METATILEENTITIES[id] instanceof gregtech.api.metatileentity.implementations.MTEHatch;
+    }
+
+    /** Camera coordinates are in the caller's untransformed block space. Opaque batches never change here. */
+    int draw(int pass, double x, double y, double z) {
+        return draw(pass, x, y, z, section -> true);
+    }
+
+    int draw(int pass, double x, double y, double z, SectionFilter visible) {
+        requireOwner();
+        boolean cameraChanged = x != cameraX || y != cameraY || z != cameraZ;
+        if (pass == 1 && (alphaDirty || cameraChanged)) {
+            alphaOrder.clear();
+            for (Section section : sections.values())
+                for (Batch batch : section.batches) if (batch.pass == 1) alphaOrder.add(batch);
+            alphaOrder.sort(
+                Comparator.comparingDouble((Batch batch) -> batch.distance(x, y, z))
+                    .reversed());
+            cameraX = x;
+            cameraY = y;
+            cameraZ = z;
+            alphaDirty = false;
+        }
+        int drawn = 0;
+        try (MiaoVisonLiteRenderScope ignored = MiaoVisonLiteRenderScope.enter()) {
+            prepareTexture();
+            if (pass == 1) for (Batch batch : alphaOrder) {
+                if (visible.visible(batch.section.key)) {
+                    batch.draw();
+                    drawn++;
+                }
+            }
+            else for (Section section : sections.values())
+                for (Batch batch : section.batches) if (batch.pass == pass && visible.visible(section.key)) {
+                    batch.draw();
+                    drawn++;
+                }
+        }
+        return drawn;
+    }
+
+    /** Optional native TESRs run only on the detached visual tiles admitted by the existing native factories. */
+    void drawDynamic(int pass, float partialTicks) {
+        drawDynamic(pass, partialTicks, section -> true);
+    }
+
+    void drawDynamic(int pass, float partialTicks, SectionFilter visible) {
+        requireOwner();
+        TileEntityRendererDispatcher dispatcher = TileEntityRendererDispatcher.instance;
+        for (Section section : dynamicSections) for (TileEntity tile : section.dynamic.values()) {
+            if (!visible.visible(section.key)) continue;
+            if (failures.containsKey(key(tile.xCoord, tile.yCoord, tile.zCoord))) continue;
+            net.minecraft.world.World oldWorld = dispatcher.field_147550_f;
+            net.minecraft.entity.EntityLivingBase oldCamera = dispatcher.field_147551_g;
+            int oldPass = MinecraftForgeClient.getRenderPass(), oldWorldPass = ForgeHooksClient.getWorldRenderPass();
+            MiaoVisonLiteRenderScope.ClientTessState tess = null;
+            MiaoVisonLiteRenderScope scope = MiaoVisonLiteRenderScope.enter();
+            try {
+                ForgeHooksClient.setRenderPass(pass);
+                WORLD_PASS.setInt(null, pass);
+                if (!tile.shouldRenderInPass(pass)) continue;
+                TileEntitySpecialRenderer renderer = dispatcher.getSpecialRenderer(tile);
+                if (renderer == null) continue;
+                tess = new MiaoVisonLiteRenderScope.ClientTessState(Tessellator.instance);
+                dispatcher.field_147550_f = tile.getWorldObj();
+                dispatcher.field_147551_g = null;
+                prepareTexture();
+                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+                renderer.renderTileEntityAt(tile, tile.xCoord, tile.yCoord, tile.zCoord, partialTicks);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                failures.put(
+                    key(tile.xCoord, tile.yCoord, tile.zCoord),
+                    "TESR " + failure.getClass()
+                        .getSimpleName() + ": " + failure.getMessage());
+            } finally {
+                dispatcher.field_147550_f = oldWorld;
+                dispatcher.field_147551_g = oldCamera;
+                try {
+                    restore(tess, oldPass, oldWorldPass);
+                } finally {
+                    try {
+                        MiaoVisonLiteRenderScope
+                            .releaseNativeContext(access.getBlock(tile.xCoord, tile.yCoord, tile.zCoord));
+                    } finally {
+                        scope.close();
+                    }
+                }
+            }
+        }
+    }
+
+    void invalidate(Set<HologramRegionCache.Key> dirty, HologramRenderGeometry replacement) {
+        requireOwner();
+        geometry = replacement;
+        access.replaceGeometry(replacement, dirty);
+        if (dirty.isEmpty()) return;
+        for (HologramRegionCache.Key key : dirty) {
+            Section old = sections.remove(key);
+            if (old != null) {
+                pending.remove(old);
+                dynamicSections.remove(old);
+                compiledCells -= old.offset;
+                compiledVisibleCells -= old.visible;
+                compiledNativeCells -= old.nativeCells;
+                compiledGTCells -= old.gtCells;
+                residentBatches -= old.batches.size();
+                old.close();
+            }
+            if (replacement.sections()
+                .contains(key)) {
+                Section next = new Section(key);
+                sections.put(key, next);
+                pending.add(next);
+            }
+        }
+        failures.keySet()
+            .removeIf(position -> {
+                String[] xyz = position.split(":");
+                return dirty.contains(
+                    new HologramRegionCache.Key(
+                        Integer.parseInt(xyz[0]) >> 4,
+                        Integer.parseInt(xyz[1]) >> 4,
+                        Integer.parseInt(xyz[2]) >> 4));
+            });
+        alphaDirty = true;
+        markerCache = null;
+        problemCache = null;
+    }
+
+    boolean complete() {
+        return pending.isEmpty();
+    }
+
+    HologramBlockAccess access() {
+        return access;
+    }
+
+    CellFilter visibility() {
+        return filter;
+    }
+
+    boolean ready() {
+        return residentBatches > 0 || complete() && failures.isEmpty();
+    }
+
+    int compiledCells() {
+        return compiledCells;
+    }
+
+    int compiledVisibleCells() {
+        return compiledVisibleCells;
+    }
+
+    int compiledNativeCells() {
+        return compiledNativeCells;
+    }
+
+    int compiledGTCells() {
+        return compiledGTCells;
+    }
+
+    List<Marker> markers() {
+        if (markerCache != null) return markerCache;
+        List<Marker> result = new ArrayList<>();
+        for (Section section : sections.values()) result.addAll(section.markers);
+        markerCache = Collections.unmodifiableList(result);
+        return markerCache;
+    }
+
+    List<Marker> problems() {
+        if (problemCache != null) return problemCache;
+        List<Marker> result = new ArrayList<>();
+        for (Section section : sections.values()) result.addAll(section.problemMarkers);
+        problemCache = Collections.unmodifiableList(result);
+        return problemCache;
+    }
+
+    long compilations() {
+        return compilations;
+    }
+
+    String failure(int x, int y, int z) {
+        return failures.getOrDefault(key(x, y, z), "");
+    }
+
+    Map<String, String> failures() {
+        return Collections.unmodifiableMap(failures);
+    }
+
+    private void fail(Entry entry, Throwable failure) {
+        failures.put(
+            key(entry.x, entry.y, entry.z),
+            failure.getClass()
+                .getSimpleName() + ": "
+                + failure.getMessage());
+    }
+
+    private static String key(int x, int y, int z) {
+        return x + ":" + y + ":" + z;
+    }
+
+    private static void restore(MiaoVisonLiteRenderScope.ClientTessState caller, int pass, int worldPass) {
+        try {
+            if (caller != null) caller.restore();
+        } catch (IllegalAccessException failure) {
+            throw new IllegalStateException("Cannot restore native Tessellator state", failure);
+        } finally {
+            ForgeHooksClient.setRenderPass(pass);
+            try {
+                WORLD_PASS.setInt(null, worldPass);
+            } catch (IllegalAccessException failure) {
+                throw new IllegalStateException("Cannot restore native Forge pass", failure);
+            }
+        }
+    }
+
+    private static void prepareTexture() {
+        OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+        OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glMatrixMode(GL11.GL_TEXTURE);
+        GL11.glLoadIdentity();
+        GL11.glMatrixMode(GL11.GL_MODELVIEW);
+        Minecraft.getMinecraft()
+            .getTextureManager()
+            .bindTexture(TextureMap.locationBlocksTexture);
+        GL11.glColor4f(1, 1, 1, 1);
+    }
+
+    private void requireOwner() {
+        if (owner != Thread.currentThread() || closed) throw new IllegalStateException("Native mesh owner unavailable");
+    }
+
+    @Override
+    public void close() {
+        if (closed) return;
+        requireOwner();
+        for (Section section : sections.values()) section.close();
+        sections.clear();
+        pending.clear();
+        alphaOrder.clear();
+        dynamicSections.clear();
+        failures.clear();
+        access.close();
+        closed = true;
+    }
+
+    private static final class Entry {
+
+        final int ordinal, x, y, z;
+        final HologramState.Cell cell;
+        Block block;
+        int metadata;
+
+        Entry(int ordinal, int x, int y, int z, HologramState.Cell cell) {
+            this.ordinal = ordinal;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.cell = cell;
+        }
+    }
+
+    private static final class Section implements AutoCloseable {
+
+        final HologramRegionCache.Key key;
+        final int x, y, z;
+        final List<Batch> batches = new ArrayList<>();
+        final List<Marker> markers = new ArrayList<>();
+        final List<Marker> problemMarkers = new ArrayList<>();
+        final Map<String, TileEntity> dynamic = new LinkedHashMap<>();
+        int offset, visible, nativeCells, gtCells;
+
+        Section(HologramRegionCache.Key key) {
+            this.key = key;
+            x = key.x << 4;
+            y = key.y << 4;
+            z = key.z << 4;
+        }
+
+        @Override
+        public void close() {
+            for (Batch batch : batches) batch.close();
+            batches.clear();
+            markers.clear();
+            problemMarkers.clear();
+            dynamic.clear();
+        }
+    }
+
+    private static final class LinkNodes {
+
+        final Entry entry;
+        final List<HologramLinkNodePreview.Node> nodes;
+
+        LinkNodes(Entry entry, List<HologramLinkNodePreview.Node> nodes) {
+            this.entry = entry;
+            this.nodes = nodes;
+        }
+    }
+
+    private static final class Batch implements AutoCloseable {
+
+        final Section section;
+        final int pass;
+        final MiaoVisonLiteDisplayList commands;
+
+        Batch(Section section, int pass, MiaoVisonLiteDisplayList commands) {
+            this.section = section;
+            this.pass = pass;
+            this.commands = commands;
+        }
+
+        double distance(double x, double y, double z) {
+            double dx = section.x + 8 - x, dy = section.y + 8 - y, dz = section.z + 8 - z;
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        void draw() {
+            GL11.glPushMatrix();
+            try {
+                GL11.glTranslated(section.x, section.y, section.z);
+                commands.draw();
+            } finally {
+                GL11.glPopMatrix();
+            }
+        }
+
+        @Override
+        public void close() {
+            commands.close();
+        }
+    }
+}

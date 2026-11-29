@@ -135,14 +135,12 @@ final class HologramUiMemory {
 
     int[] rememberedSelection(UiMemory memory) {
         if (memory.revision == ui.session.revision()) return memory.indices;
-        java.util.Map<String, Integer> coordinates = new java.util.HashMap<>();
-        for (HologramState.Cell cell : ui.session.state().cells)
-            coordinates.put(cell.x + "," + cell.y + "," + cell.z, cell.index);
+        HologramRenderGeometry geometry = new HologramRenderGeometry(ui.session.state());
         int[] indices = new int[memory.positions.length / 3];
         for (int i = 0; i < indices.length; i++) {
-            Integer index = coordinates
-                .get(memory.positions[i * 3] + "," + memory.positions[i * 3 + 1] + "," + memory.positions[i * 3 + 2]);
-            if (index == null) return null;
+            int index = geometry
+                .ordinalAt(memory.positions[i * 3], memory.positions[i * 3 + 1], memory.positions[i * 3 + 2]);
+            if (index < 0) return null;
             indices[i] = index;
         }
         return indices;

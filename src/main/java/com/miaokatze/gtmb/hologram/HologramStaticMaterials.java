@@ -169,18 +169,51 @@ public final class HologramStaticMaterials {
             if (detail.isEmpty()) detail = reason == null ? "材料未核算" : reason;
         }
 
+        /** Incrementally copies only the finished exact summary rows, on the existing review owner. */
+        public final class Snapshot {
+
+            private final NBTTagCompound result = new NBTTagCompound();
+            private final NBTTagList output = new NBTTagList();
+            private java.util.Iterator<NBTTagCompound> cursor = rows.values()
+                .iterator();
+
+            private Snapshot() {
+                result.setInteger("version", 1);
+                result.setBoolean("complete", unaccounted == 0);
+                result.setInteger("unaccounted", unaccounted);
+                result.setString("detail", detail);
+                result.setBoolean("cacheReviewRequired", cacheReviewRequired);
+                result.setBoolean("alternatives", alternatives);
+            }
+
+            public boolean advance(long deadline, int maximumRows) {
+                int done = 0;
+                while (cursor != null && done++ < maximumRows && System.nanoTime() < deadline) {
+                    if (cursor.hasNext()) output.appendTag(
+                        cursor.next()
+                            .copy());
+                    else {
+                        cursor = null;
+                        result.setTag("rows", output);
+                    }
+                }
+                return cursor == null;
+            }
+
+            public NBTTagCompound result() {
+                if (cursor != null) throw new IllegalStateException("Material summary is pending");
+                return result;
+            }
+        }
+
+        public Snapshot beginSnapshot() {
+            return new Snapshot();
+        }
+
         public NBTTagCompound snapshot() {
-            NBTTagCompound result = new NBTTagCompound();
-            result.setInteger("version", 1);
-            result.setBoolean("complete", unaccounted == 0);
-            result.setInteger("unaccounted", unaccounted);
-            result.setString("detail", detail);
-            result.setBoolean("cacheReviewRequired", cacheReviewRequired);
-            result.setBoolean("alternatives", alternatives);
-            NBTTagList list = new NBTTagList();
-            for (NBTTagCompound row : rows.values()) list.appendTag(row.copy());
-            result.setTag("rows", list);
-            return result;
+            var cursor = beginSnapshot();
+            cursor.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+            return cursor.result();
         }
 
         /** Public appearance previews cannot disclose private inventories, recipes, owners, or device tags. */

@@ -16,12 +16,14 @@ import net.minecraftforge.common.util.ForgeDirection;
 /** Isolated, bounded render snapshot. Never exposes a live world or a live tile entity to renderers. */
 final class HologramBlockAccess implements IBlockAccess {
 
-    private final HologramRegionCache cells;
+    private HologramRegionCache.Lookup cells;
     private final boolean current;
+    private final HologramNativeMesh.CellFilter neighborFilter;
     private final Map<String, TileEntity> tiles = new HashMap<>();
     private final Map<String, String> failures = new HashMap<>();
     private final java.util.Set<String> loaded = new java.util.HashSet<>();
     private final java.util.Set<String> topologyPrepared = new java.util.HashSet<>();
+    private final Map<HologramRegionCache.Key, java.util.Set<String>> loadedSections = new HashMap<>();
     private boolean preparingTopology;
     private boolean loadingTile;
     private HologramRenderWorld renderWorld;
@@ -32,7 +34,24 @@ final class HologramBlockAccess implements IBlockAccess {
 
     HologramBlockAccess(HologramState state, boolean current) {
         this.current = current;
-        cells = state.regions;
+        neighborFilter = null;
+        cells = state.regions::at;
+    }
+
+    /** Native geometry supplies descriptor identity independently of the queried position. */
+    HologramBlockAccess(HologramRenderGeometry geometry, boolean current) {
+        this(geometry, current, null);
+    }
+
+    HologramBlockAccess(HologramRenderGeometry geometry, boolean current,
+        HologramNativeMesh.CellFilter neighborFilter) {
+        this.current = current;
+        this.neighborFilter = neighborFilter;
+        cells = lookup(geometry);
+    }
+
+    private HologramRegionCache.Lookup lookup(HologramRenderGeometry geometry) {
+        return neighborFilter == null ? geometry::at : (x, y, z) -> geometry.at(x, y, z, neighborFilter);
     }
 
     private static String key(int x, int y, int z) {
@@ -64,23 +83,19 @@ final class HologramBlockAccess implements IBlockAccess {
                 return tile;
             }
             loaded.add(key);
+            loadedSections
+                .computeIfAbsent(
+                    new HologramRegionCache.Key(x >> 4, y >> 4, z >> 4),
+                    unused -> new java.util.HashSet<>())
+                .add(key);
             HologramState.Cell cell = cells.at(x, y, z);
             if (cell == null) return null;
             boolean actual = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
-            if (!cell.hasDisplayTag(actual, "nativeTile", 10)) return null;
             if (renderWorld == null) renderWorld = new HologramRenderWorld(this);
             TileEntity tile;
             loadingTile = true;
             try {
-                tile = HologramNativeTiles.create(
-                    getBlock(x, y, z),
-                    getBlockMetadata(x, y, z),
-                    cell.display(actual)
-                        .getCompoundTag("nativeTile"),
-                    renderWorld,
-                    x,
-                    y,
-                    z);
+                tile = HologramNativeTiles.createVisual(cell, actual, renderWorld, x, y, z);
             } finally {
                 loadingTile = false;
             }
@@ -134,6 +149,32 @@ final class HologramBlockAccess implements IBlockAccess {
 
     boolean contains(int x, int y, int z) {
         return cells.at(x, y, z) != null;
+    }
+
+    void close() {
+        // Admission never runs validate/join; disposal must not dispatch removal/grid hooks either.
+        for (TileEntity tile : tiles.values()) tile.setWorldObj(null);
+        tiles.clear();
+        loaded.clear();
+        topologyPrepared.clear();
+        failures.clear();
+        loadedSections.clear();
+        renderWorld = null;
+    }
+
+    void replaceGeometry(HologramRenderGeometry geometry, java.util.Set<HologramRegionCache.Key> dirty) {
+        cells = lookup(geometry);
+        for (HologramRegionCache.Key section : dirty) {
+            java.util.Set<String> keys = loadedSections.remove(section);
+            if (keys == null) continue;
+            for (String position : keys) {
+                TileEntity tile = tiles.remove(position);
+                if (tile != null) tile.setWorldObj(null);
+                loaded.remove(position);
+                topologyPrepared.remove(position);
+                failures.remove(position);
+            }
+        }
     }
 
     private boolean actual(HologramState.Cell cell) {

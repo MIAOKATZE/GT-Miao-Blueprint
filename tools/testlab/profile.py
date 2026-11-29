@@ -5,7 +5,7 @@ CLIENT_RUNNER = None
 CLIENT_WORKSPACE = 'miaotest-client-qa'
 CLIENT_METADATA = ('client-launch.json', 'host-helper-compile.json')
 CLIENT_TOPOLOGY = 'native-menu-MUI'
-CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions')
+CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', 'preview-performance')
 CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
@@ -21,9 +21,11 @@ def client_mode(args, config, preparing, blockers):
 
 
 def client_details(mode):
-    if mode == 'ebf-actions':
+    if mode in ('ebf-actions', 'preview-performance'):
         return {'topology': 'native-integrated-world-GT-three-actions', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True,
+                'previewMeasurements': mode == 'preview-performance',
+                'retainedBlueprint': mode == 'preview-performance',
                 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode == 'world-projection-events':
         return {'topology': 'native-integrated-world-GT-events', 'ownedIntegrated': True,

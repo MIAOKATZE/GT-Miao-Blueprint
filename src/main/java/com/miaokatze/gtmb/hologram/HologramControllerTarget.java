@@ -40,6 +40,7 @@ public final class HologramControllerTarget {
 
     public enum TargetKind {
         MATERIAL,
+        REQUIRED_AIR,
         MACHINE_SOURCE_WATER
     }
 
@@ -69,6 +70,7 @@ public final class HologramControllerTarget {
             row.setBoolean("inScope", true);
             row.setBoolean("missingBlock", missingBlock);
             row.setBoolean("iconOnly", iconOnly);
+            if (kind == TargetKind.REQUIRED_AIR) row.setBoolean("nativeRequiredAir", true);
             if (kind == TargetKind.MACHINE_SOURCE_WATER) HologramNativeSourceWater.describe(row);
             row.setString("status", status);
             row.setString("role", role);

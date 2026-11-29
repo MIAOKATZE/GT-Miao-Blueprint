@@ -16,8 +16,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.client.hologram.HologramClient;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key;
@@ -40,6 +42,7 @@ public final class HologramNativeSiteSnapshotRegression {
 
     public static void main(String[] args) throws Exception {
         if (!MinecraftTestBootstrap.enter(HologramNativeSiteSnapshotRegression.class, args)) return;
+        descriptorGolden();
         Thread.currentThread()
             .setName("Server thread");
         var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
@@ -53,9 +56,10 @@ public final class HologramNativeSiteSnapshotRegression {
             NBTTagCompound owned = serverQueue(unsafe);
             NBTTagCompound decoded = HologramSnapshotCodec.decode(HologramSnapshotCodec.compressPacked(owned));
             SimpleAssert.that(
-                decoded != owned && decoded.getTagList("cells", 10)
-                    .tagCount() == 128,
-                "existing snapshot codec reconstructs the complete standard cell root");
+                decoded != owned && HologramSnapshotPalette.isCompact(decoded)
+                    && HologramSnapshotPalette.cellCount(decoded) == 128
+                    && !decoded.hasKey("cells"),
+                "existing snapshot codec reconstructs complete v2 arrays without rich cell rows");
             clientConsume(unsafe, decoded);
             System.out
                 .println("NATIVE_SITE_SNAPSHOT_PASS cells=128 sharedQueue=true borrowedDecodedRoot=true exactAck=true");
@@ -64,6 +68,79 @@ public final class HologramNativeSiteSnapshotRegression {
             HologramNetwork.setStockNativeReplies(previousReceiver);
             channel.set(null, previousChannel);
             SENT.clear();
+        }
+    }
+
+    /** Compare the direct dictionary writer with the original rich DTO's exact field and NBT semantics. */
+    private static void descriptorGolden() {
+        ItemStack material = new ItemStack(Items.diamond, 3, 7);
+        NBTTagCompound payload = new NBTTagCompound();
+        payload.setString("custom", "retain complete material NBT");
+        payload.setIntArray("nested", new int[] { 1, -2, 3 });
+        material.setTagCompound(payload);
+        NBTTagCompound display = new NBTTagCompound();
+        display.setInteger("texturePage", 2);
+        display.setInteger("textureIndex", 65);
+        display.setInteger("color", 0x83ab25);
+        for (boolean anchor : new boolean[] { false, true }) {
+            for (boolean requiredAir : new boolean[] { false, true }) {
+                var cell = new HologramNativeTargetPlan.Cell(
+                    -5,
+                    3,
+                    7,
+                    Blocks.stone,
+                    4,
+                    material,
+                    5,
+                    display,
+                    null,
+                    null,
+                    null,
+                    requiredAir);
+                NBTTagCompound expected = new HologramControllerTarget.Cell(
+                    0,
+                    0,
+                    0,
+                    -5,
+                    3,
+                    7,
+                    "minecraft:stone",
+                    "minecraft:stone",
+                    4,
+                    4,
+                    Blocks.stone,
+                    Blocks.stone,
+                    material,
+                    material,
+                    display,
+                    display,
+                    anchor,
+                    false,
+                    false,
+                    anchor ? "protected" : "satisfied",
+                    anchor ? "controller" : "block",
+                    "",
+                    "block",
+                    "",
+                    5,
+                    5,
+                    null,
+                    null,
+                    0,
+                    false,
+                    HologramControllerTarget.TargetKind.MATERIAL).tag();
+                for (String key : new String[] { "x", "y", "z", "dx", "dy", "dz" }) expected.removeTag(key);
+                expected.setBoolean("nativeRequiredAir", requiredAir);
+                NBTTagCompound actual = HologramNativeSiteSnapshot.descriptor(cell, anchor);
+                SimpleAssert.eq(expected, actual, "direct descriptor exactly preserves legacy rich DTO semantics");
+                actual.getCompoundTag("targetStack")
+                    .getCompoundTag("tag")
+                    .setString("custom", "mutated");
+                SimpleAssert.eq(
+                    "retain complete material NBT",
+                    payload.getString("custom"),
+                    "dictionary capture freezes the owner material NBT");
+            }
         }
     }
 
@@ -78,18 +155,22 @@ public final class HologramNativeSiteSnapshotRegression {
         HologramNetwork.snapshotFlowAction(player, advertisement);
         var key = new Key(UUID.randomUUID(), 1);
         var observation = new ServerObservation(236, 0, 64, 0, Stage.FORMED, 7, "");
-        var root = new NBTTagCompound();
+        var metadata = new NBTTagCompound();
         // Native receipts deliberately do not become editor/workspace snapshots.
-        root.setString("generation", "not-an-editor-generation");
-        NBTTagList cells = new NBTTagList();
+        metadata.setString("generation", "not-an-editor-generation");
+        metadata.setInteger("x", 0);
+        metadata.setInteger("y", 64);
+        metadata.setInteger("z", 0);
+        var compact = new HologramSnapshotPalette.CompactBuilder(metadata, 128);
+        var descriptor = new NBTTagCompound();
+        descriptor.setString("id", "minecraft:stone");
+        descriptor.setString("wantId", "minecraft:stone");
+        int reference = compact.addDescriptor(descriptor);
         for (int i = 0; i < 128; i++) {
-            var cell = new NBTTagCompound();
-            cell.setInteger("dx", i);
-            cell.setString("id", "minecraft:stone");
-            cell.setString("wantId", "minecraft:stone");
-            cells.appendTag(cell);
+            compact.add(i, 0, 0, reference);
         }
-        root.setTag("cells", cells);
+        var root = compact.finish();
+        int[] positions = root.getIntArray(HologramSnapshotPalette.POSITIONS_KEY);
         var send = HologramNetwork.class
             .getDeclaredMethod("sendStockNativeReply", HologramWorkspace.ActionEndpoint.class, Reply.class);
         send.setAccessible(true);
@@ -98,11 +179,11 @@ public final class HologramNativeSiteSnapshotRegression {
             send.invoke(null, endpoint, new Reply(key, Phase.CAPABLE, 0, "", observation, root));
             SimpleAssert.eq(smallBefore, SENT.size(), "a full site reply never enters the small State packet codec");
             SimpleAssert.that(
-                root.getTagList("cells", 10) == cells && root.getString("session")
+                root.getIntArray(HologramSnapshotPalette.POSITIONS_KEY) == positions && root.getString("session")
                     .equals(
                         key.request()
                             .toString()),
-                "server transfer retains its owned cell list and uses the existing request identity");
+                "server transfer retains its owned primitive coordinates and uses the existing request identity");
             Map<?, ?> outgoing = (Map<?, ?>) field(HologramNetwork.class, "outgoing").get(null);
             Object box = outgoing.get(player.getUniqueID());
             var queue = (java.util.Deque<?>) field(box.getClass(), "snapshots").get(box);
@@ -158,9 +239,10 @@ public final class HologramNativeSiteSnapshotRegression {
                     .siteSnapshot() == root
                     && received.get()
                         .siteSnapshot()
-                        .getTagList("cells", 10) == root.getTagList("cells", 10)
+                        .getIntArray(HologramSnapshotPalette.POSITIONS_KEY)
+                        == root.getIntArray(HologramSnapshotPalette.POSITIONS_KEY)
                     && from.get() == connection,
-                "typed native delivery borrows the decoded root and cells without a second full copy");
+                "typed native delivery borrows the decoded root and primitive arrays without a second full copy");
             SimpleAssert.eq(
                 77L,
                 field(HologramClient.class, "snapshotFlowConsumed").getLong(null),

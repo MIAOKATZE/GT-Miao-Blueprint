@@ -2207,13 +2207,11 @@ final class HologramUiPreview {
         int[] indices = state.getIntArray("selection");
         if (state.getLong("revision") != ui.session.revision()) {
             int[] positions = state.getIntArray("positions");
-            java.util.Map<String, Integer> coordinates = new java.util.HashMap<>();
-            for (HologramState.Cell cell : ui.session.state().cells)
-                coordinates.put(cell.x + "," + cell.y + "," + cell.z, cell.index);
+            HologramRenderGeometry geometry = new HologramRenderGeometry(ui.session.state());
             java.util.List<Integer> retained = new java.util.ArrayList<>();
             for (int i = 0; i + 2 < positions.length; i += 3) {
-                Integer index = coordinates.get(positions[i] + "," + positions[i + 1] + "," + positions[i + 2]);
-                if (index != null) retained.add(index);
+                int index = geometry.ordinalAt(positions[i], positions[i + 1], positions[i + 2]);
+                if (index >= 0) retained.add(index);
             }
             indices = new int[retained.size()];
             for (int i = 0; i < indices.length; i++) indices[i] = retained.get(i);

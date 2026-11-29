@@ -57,6 +57,7 @@ public final class HologramMaterialNamesRegression {
             if (id == 0) throw new AssertionError("No free registry ID for the GT material fixture");
             register.invoke(Block.blockRegistry, id, HOST, host, new BitSet());
             register.invoke(Item.itemRegistry, id, HOST, item, new BitSet());
+            HologramNativeDigestReviewChecks.run(host, first);
             // Genuine MTE#getLocalName and GT ItemMachines#getItemStackDisplayName. No mod lifecycle/world starts.
             GregTechAPI.METATILEENTITIES[first] = prototype("fixture_gtmb_material_name_1");
             GregTechAPI.METATILEENTITIES[second] = prototype("fixture_gtmb_material_name_2");
@@ -152,12 +153,14 @@ public final class HologramMaterialNamesRegression {
                     .writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
             list.appendTag(row);
         }
+        data.setString("nativeTargetDigest", "fixture-estimate-identity");
         data.setTag("cells", list);
         var state = new HologramState(data);
         var settings = new net.minecraft.nbt.NBTTagCompound();
         settings.setInteger("scope", 2);
         settings.setIntArray("selectedIndices", new int[] { 0, 1, 2, 3 });
         var review = new HologramLocalMaterialReview(state, settings);
+        review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         var delta = review.hatchDelta;
         var rows = review.visible()
             .getTagList("rows", 10);
@@ -182,6 +185,7 @@ public final class HologramMaterialNamesRegression {
             "full-target swaps retain exact subtype names and distinct recovery identity; rotation charges no new item");
         settings.setIntArray("selectedIndices", new int[] { 0, 4 });
         review = new HologramLocalMaterialReview(state, settings);
+        review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             review.hatchDelta.exchanges == 4 && review.hatchDelta.turns == 1,
             "changing the visual selection cannot shrink the full native replacement estimate");
@@ -191,6 +195,7 @@ public final class HologramMaterialNamesRegression {
         settings.setInteger("scope", 0);
         settings.setIntArray("selectedIndices", new int[0]);
         review = new HologramLocalMaterialReview(partiallyObserved, settings);
+        review.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         SimpleAssert.that(
             review.ready() && review.hatchDelta.unknown == 1
                 && review.hatchDelta.exchanges == 3

@@ -22,9 +22,9 @@ import com.miaokatze.gtmb.hologram.HologramControllerMaterialCounts;
 import com.miaokatze.gtmb.hologram.HologramStaticMaterials;
 
 /**
- * Capture-local resource index, assembled in the existing owner-thread target preparation pass.
- * Opening a material pane never walks geometry or calls a native provider. Exact target tags remain
- * distinct; appearance NBT is never used as retained resource data. This is not a payment capability.
+ * Exact resource contributions used by bounded explicit review and existing indexed consumers.
+ * Providers resolve on the original game owner; exact target tags remain distinct. Private retained source NBT
+ * is supplied explicitly and never inferred from appearance. This is not a payment capability.
  */
 final class HologramLocalMaterialIndex {
 
@@ -35,7 +35,8 @@ final class HologramLocalMaterialIndex {
     // Cell stacks are capture-owned and read-only (ControllerTarget.Cell and State.Cell). Borrow the
     // exact identity from that sealed source rather than retaining another complete input NBT tree.
     // Native providers receive a copy below; edits publish a different cell/source, never mutate this key.
-    private record Key(Block block, int metadata, Item item, int damage, NBTTagCompound tag, boolean unresolved) {}
+    private record Key(Block block, int metadata, Item item, int damage, NBTTagCompound tag, NBTTagCompound tile,
+        boolean unresolved) {}
 
     private static final class Unit {
 
@@ -51,9 +52,12 @@ final class HologramLocalMaterialIndex {
             ItemStack target = new ItemStack(key.item, 1, key.damage);
             if (key.tag != null) target.setTagCompound((NBTTagCompound) key.tag.copy());
             try {
-                // Native targets contain the item payload only, exactly as the old estimator did.
-                // A displayed tile is never a retained tile and cannot become a bill.
-                value.add(key.block, key.metadata, target, null, target.getTagCompound());
+                // Controllers supply only their item payload. Private blueprint review may explicitly supply
+                // its retained source tile; a displayed/sanitized tile never becomes a bill.
+                NBTTagCompound retained = key.tile == null ? null : (NBTTagCompound) key.tile.copy();
+                if (retained != null)
+                    com.miaokatze.gtmb.hologram.HologramBlueprintNbt.resolvePreviewIdentities(retained);
+                value.add(key.block, key.metadata, target, retained, target.getTagCompound());
             } catch (IOException | RuntimeException | LinkageError unavailable) {
                 value = new HologramStaticMaterials.Builder();
                 value.unaccounted("部分目标的材料身份或原生资源无法在本机核算");
@@ -176,6 +180,10 @@ final class HologramLocalMaterialIndex {
     }
 
     private static Key key(HologramState.Cell cell) {
+        return key(cell, null);
+    }
+
+    private static Key key(HologramState.Cell cell, NBTTagCompound retainedTile) {
         ItemStack target = cell.targetStack;
         return new Key(
             cell.block(false),
@@ -183,20 +191,64 @@ final class HologramLocalMaterialIndex {
             target == null ? null : target.getItem(),
             target == null ? 0 : target.getItemDamage(),
             target == null ? null : target.getTagCompound(),
+            retainedTile,
             target == null || cell.missingBlock || cell.iconOnly);
     }
 
     private static boolean included(HologramState.Cell cell, int x, int y, int z) {
+        return included(cell, x, y, z, true);
+    }
+
+    private static boolean included(HologramState.Cell cell, int x, int y, int z, boolean controllerOrigin) {
         return !cell.excluded && cell.inScope
             && !cell.anchor
             && !"minecraft:air".equals(cell.wantId)
-            && !(cell.x == x && cell.y == y && cell.z == z)
+            && (!controllerOrigin || !(cell.x == x && cell.y == y && cell.z == z))
             && !HologramControllerMaterialCounts.sourceWater(cell.capturedNativeTarget(), x, y, z);
+    }
+
+    /** Explicit scoped quote over already resolved descriptor contributions; no second complete index is published. */
+    static final class Review {
+
+        private java.util.Iterator<Map.Entry<Unit, Integer>> cursor;
+        private final HologramStaticMaterials.Builder total = new HologramStaticMaterials.Builder();
+        private HologramStaticMaterials.Builder.Snapshot rows;
+        private Result result;
+        private final int targets;
+
+        Review(Group group) {
+            cursor = group.counts.entrySet()
+                .iterator();
+            targets = group.targets;
+        }
+
+        boolean advance(long deadline, int maximumUnits) {
+            int done = 0;
+            while (cursor != null && done++ < maximumUnits && System.nanoTime() < deadline) {
+                if (cursor.hasNext()) {
+                    var entry = cursor.next();
+                    total.addResolved(entry.getKey().resolved, entry.getValue());
+                } else {
+                    cursor = null;
+                    rows = total.beginSnapshot();
+                }
+            }
+            if (rows != null && rows.advance(deadline, Math.max(0, maximumUnits - done))) {
+                result = new Result(rows.result(), targets);
+                rows = null;
+            }
+            return result != null;
+        }
+
+        Result result() {
+            return result;
+        }
     }
 
     static final class Builder {
 
         private final int x, y, z;
+        private final boolean controllerOrigin;
         private final long nativeGeneration, resourceGeneration;
         private final Map<Key, Unit> units;
         private final Group all;
@@ -207,6 +259,11 @@ final class HologramLocalMaterialIndex {
         private boolean sealed;
 
         Builder(NBTTagCompound metadata) {
+            this(metadata, true);
+        }
+
+        Builder(NBTTagCompound metadata, boolean controllerOrigin) {
+            this.controllerOrigin = controllerOrigin;
             nativeGeneration = HologramStaticMaterials.nativeGeneration();
             resourceGeneration = ResourceContainers.generation();
             x = metadata.getInteger("x");
@@ -219,6 +276,7 @@ final class HologramLocalMaterialIndex {
         }
 
         private Builder(HologramLocalMaterialIndex original) {
+            controllerOrigin = true;
             nativeGeneration = original.nativeGeneration;
             resourceGeneration = original.resourceGeneration;
             x = original.x;
@@ -234,10 +292,23 @@ final class HologramLocalMaterialIndex {
             add(cell, 1);
         }
 
+        void add(HologramState.Cell cell, NBTTagCompound retainedTile) {
+            add(cell, 1, retainedTile, false);
+        }
+
+        void unaccounted(HologramState.Cell cell) {
+            add(cell, 1, null, true);
+        }
+
         private void add(HologramState.Cell cell, int delta) {
+            add(cell, delta, null, false);
+        }
+
+        private void add(HologramState.Cell cell, int delta, NBTTagCompound retainedTile, boolean unresolved) {
             if (sealed) throw new IllegalStateException("Material index already published");
-            if (!included(cell, x, y, z)) return;
-            Key key = key(cell);
+            if (!included(cell, x, y, z, controllerOrigin)) return;
+            Key key = key(cell, retainedTile);
+            if (unresolved) key = new Key(key.block, key.metadata, key.item, key.damage, key.tag, key.tile, true);
             Unit unit = units.get(key);
             if (unit == null) {
                 if (delta < 0) throw new IllegalStateException("Missing old material identity");
@@ -259,6 +330,12 @@ final class HologramLocalMaterialIndex {
                 families.get(cell.family)
                     .add(unit, delta);
             }
+        }
+
+        Review review() {
+            if (sealed) throw new IllegalStateException("Material index already published");
+            sealed = true;
+            return new Review(all);
         }
 
         HologramLocalMaterialIndex seal() {

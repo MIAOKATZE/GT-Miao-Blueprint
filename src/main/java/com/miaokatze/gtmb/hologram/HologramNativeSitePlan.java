@@ -35,11 +35,25 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.threads.RunnableMachineUpdate;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 /** One native membership capture, or one publicly identified center layout. Never searches tool parameters. */
 final class HologramNativeSitePlan implements AutoCloseable {
 
     private static final ThreadLocal<HologramNativeSitePlan> ACTIVE = new ThreadLocal<>();
+    private static final ISurvivalBuildEnvironment READ_ONLY = new ISurvivalBuildEnvironment() {
+
+        @Override
+        public com.gtnewhorizon.structurelib.structure.IItemSource getSource() {
+            throw new IllegalStateException("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
+        }
+
+        @Override
+        public net.minecraft.entity.player.EntityPlayer getActor() {
+            throw new IllegalStateException("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
+        }
+    };
 
     private final BaseMetaTileEntity live;
     private final World source;
@@ -47,39 +61,43 @@ final class HologramNativeSitePlan implements AutoCloseable {
     private final ExtendedFacing facing;
     private final NBTTagCompound settings;
     private final NBTTagCompound controllerConfiguration = new NBTTagCompound();
+    private final Long displayRevision;
+    private HologramNativeSiteSnapshot snapshot;
     private final Map<HologramNativeTargetPlan.Offset, IStructureElement<?>> members = new LinkedHashMap<>();
-    private final Set<HologramNativeTargetPlan.Offset> footprint = new LinkedHashSet<>();
-    private final Map<Long, SceneCell> scene = new LinkedHashMap<>();
+    private final Long2ObjectLinkedOpenHashMap<SceneCell> scene = new Long2ObjectLinkedOpenHashMap<>();
     private final List<HologramNativeTargetPlan.Cell> cells = new ArrayList<>();
     private final NBTTagList hatches = new NBTTagList();
     private final HologramLocalControllerSite materialEvidence = new HologramLocalControllerSite();
     private final Map<IStructureElement<?>, Boolean> optionalWater = new IdentityHashMap<>();
     private List<HologramNativeTargetPlan.Cell> frozenCells = Collections.emptyList();
     private Iterator<Map.Entry<HologramNativeTargetPlan.Offset, IStructureElement<?>>> memberCursor;
-    private Iterator<Map.Entry<Long, SceneCell>> validation;
+    private Iterator<Long2ObjectMap.Entry<SceneCell>> validation;
     private HologramOreCenterSiteAccess.State center;
-    private HologramNativeStructurePreview geometry;
-    private Iterator<HologramNativePreviewWorld.Placement> placements;
-    private Iterator<HologramProjectorSimulation.Position> visited;
     private BaseMetaTileEntity candidate;
     private SiteWorld mirror;
     private ISurvivalConstructable constructable;
-    private ISurvivalBuildEnvironment environment;
     private ItemStack trigger;
     private int phase, nativeRounds, nonAir;
     private long cellReads, validationReads, tileNbtCaptures, nativeCalls, captureCalls;
-    private long captureNanos, geometryNanos, acceptanceNanos, geometryCalls;
+    private long captureNanos, acceptanceNanos;
     private boolean closed, complete, accepted;
     private String failure = "";
 
     static HologramNativeSitePlan begin(BaseMetaTileEntity live, NBTTagCompound requested) throws IOException {
-        return new HologramNativeSitePlan(live, requested);
+        return new HologramNativeSitePlan(live, requested, null);
     }
 
-    private HologramNativeSitePlan(BaseMetaTileEntity live, NBTTagCompound requested) throws IOException {
+    static HologramNativeSitePlan beginDisplay(BaseMetaTileEntity live, NBTTagCompound requested, long revision)
+        throws IOException {
+        return new HologramNativeSitePlan(live, requested, revision);
+    }
+
+    private HologramNativeSitePlan(BaseMetaTileEntity live, NBTTagCompound requested, Long displayRevision)
+        throws IOException {
         if (live == null || !(live.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>found))
             throw new IOException("控制器不支持原生成员读取。");
         this.live = live;
+        this.displayRevision = displayRevision;
         machine = found;
         source = live.getWorldObj();
         facing = found.getExtendedFacing();
@@ -108,8 +126,10 @@ final class HologramNativeSitePlan implements AutoCloseable {
                         settings.setBoolean("siteInheritedParameters", false);
                         settings.setInteger("siteNativeSectorMask", center.mask());
                         captureConfiguration();
-                        startGeometry();
-                        phase = 10;
+                        trigger = HologramNativeTargetPlan
+                            .canonicalTrigger(settings.getInteger("main"), settings.getCompoundTag("channels"));
+                        startAcceptance();
+                        phase = 3;
                     } else {
                         long start = System.nanoTime();
                         HologramNativeSiteCapture.Result captured;
@@ -133,71 +153,42 @@ final class HologramNativeSitePlan implements AutoCloseable {
                             .iterator();
                         phase = 1;
                     }
-                } else if (phase == 10) {
-                    long start = System.nanoTime();
-                    boolean done;
-                    try {
-                        done = geometry.advance(deadline);
-                    } finally {
-                        geometryNanos += System.nanoTime() - start;
-                    }
-                    if (!done) return false;
-                    geometryCalls = geometry.passes();
-                    placements = geometry.placements();
-                    visited = geometry.visitedPositions();
-                    phase = 11;
-                } else if (phase == 11) {
-                    while (placements.hasNext() && System.nanoTime() < deadline) {
-                        var p = placements.next();
-                        addMember(
-                            offset(p.x(), p.y(), p.z()),
-                            geometry.targetWorld()
-                                .hasPlacement(p.x(), p.y(), p.z()) ? geometry.elementAt(p.x(), p.y(), p.z()) : null);
-                    }
-                    if (placements.hasNext()) return false;
-                    while (visited.hasNext() && System.nanoTime() < deadline) {
-                        var p = visited.next();
-                        addMember(offset(p.x(), p.y(), p.z()), geometry.elementAt(p.x(), p.y(), p.z()));
-                    }
-                    if (visited.hasNext()) return false;
-                    geometry.close();
-                    geometry = null;
-                    placements = null;
-                    visited = null;
-                    if (members.isEmpty()) return fail("NATIVE_SITE_CENTER_EMPTY_LAYOUT");
-                    startAcceptance();
-                    phase = 12;
-                } else if (phase == 12) {
+                } else if (phase == 3) {
                     if (!advanceAcceptance(deadline)) return false;
                     if (!accepted) return fail("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
-                    memberCursor = members.entrySet()
-                        .iterator();
-                    phase = 1;
+                    if (scene.isEmpty()) return fail("NATIVE_SITE_CENTER_EMPTY_LAYOUT");
+                    if (displayRevision != null)
+                        snapshot = new HologramNativeSiteSnapshot(live, scene.size(), displayRevision);
+                    // GTSR's reviewed survival cursor reads only the selected layout's current coordinate.
+                    // The final accepted readset is the layout, including actual substituted ports.
+                    validation = scene.long2ObjectEntrySet()
+                        .fastIterator();
+                    phase = 2;
                 } else if (phase == 1) {
+                    if (displayRevision != null && snapshot == null)
+                        snapshot = new HologramNativeSiteSnapshot(live, members.size(), displayRevision);
                     while (memberCursor.hasNext() && System.nanoTime() < deadline) {
                         var member = memberCursor.next();
                         var at = member.getKey();
                         int x = live.xCoord + at.x(), y = live.yCoord + at.y(), z = live.zCoord + at.z();
-                        if (center != null && !mirror.touched.contains(CoordinatePacker.pack(x, y, z)))
-                            return fail("NATIVE_SITE_CENTER_UNPROVED_MEMBER");
                         SceneCell actual = read(x, y, z);
-                        collect(at, member.getValue(), actual);
+                        collect(at.x(), at.y(), at.z(), member.getValue(), actual);
                     }
                     if (memberCursor.hasNext()) return false;
                     memberCursor = null;
-                    validation = scene.entrySet()
-                        .iterator();
+                    validation = scene.long2ObjectEntrySet()
+                        .fastIterator();
                     phase = 2;
                 } else if (phase == 2) {
                     while (validation.hasNext() && System.nanoTime() < deadline) {
                         var entry = validation.next();
-                        long key = entry.getKey();
-                        if (!entry.getValue()
-                            .current(
-                                CoordinatePacker.unpackX(key),
-                                CoordinatePacker.unpackY(key),
-                                CoordinatePacker.unpackZ(key)))
-                            return fail("NATIVE_SITE_READSET_CHANGED");
+                        long key = entry.getLongKey();
+                        int x = CoordinatePacker.unpackX(key), y = CoordinatePacker.unpackY(key),
+                            z = CoordinatePacker.unpackZ(key);
+                        SceneCell actual = entry.getValue();
+                        if (!actual.current(x, y, z)) return fail("NATIVE_SITE_READSET_CHANGED");
+                        if (center != null && (x != live.xCoord || y != live.yCoord || z != live.zCoord))
+                            collect(x - live.xCoord, y - live.yCoord, z - live.zCoord, null, actual);
                     }
                     if (validation.hasNext()) return false;
                     validation = null;
@@ -214,8 +205,9 @@ final class HologramNativeSitePlan implements AutoCloseable {
                     settings.setBoolean("siteKnown", accepted);
                     settings.setInteger("siteUnknown", 0);
                     settings.setInteger("siteNonAir", nonAir);
-                    settings.setInteger("siteFootprintCells", footprint.size());
-                    frozenCells = Collections.unmodifiableList(new ArrayList<>(cells));
+                    settings.setInteger("siteFootprintCells", cells.size());
+                    // Collection ends permanently here. The baseline and display can borrow the frozen list.
+                    frozenCells = Collections.unmodifiableList(cells);
                     complete = true;
                     publishMetrics();
                 } else throw new IOException("原生现场读取阶段无效。");
@@ -243,36 +235,11 @@ final class HologramNativeSitePlan implements AutoCloseable {
         return fresh;
     }
 
-    private void startGeometry() throws IOException {
-        candidate = fresh();
-        Object context = candidate.getMetaTileEntity();
-        IConstructable nativeConstructable = HologramStructureDiscovery.localConstructable(candidate, context, facing);
-        trigger = HologramNativeTargetPlan
-            .canonicalTrigger(settings.getInteger("main"), settings.getCompoundTag("channels"));
-        geometry = new HologramNativeStructurePreview(
-            candidate,
-            context,
-            nativeConstructable,
-            false,
-            trigger,
-            this::fresh,
-            facing,
-            false);
-        var config = new NBTTagCompound();
-        config.setBoolean("footprintOnly", true);
-        config.setBoolean("rangeOnly", true);
-        geometry.configure(config);
-    }
-
     private void addMember(HologramNativeTargetPlan.Offset at, IStructureElement<?> element) throws IOException {
         if (at.x() == 0 && at.y() == 0 && at.z() == 0) return;
         if (members.size() >= HologramBlueprintLimits.MAX_CELLS && !members.containsKey(at))
             throw new IOException("NATIVE_SITE_MEMBER_LIMIT");
         members.putIfAbsent(at, element);
-    }
-
-    private HologramNativeTargetPlan.Offset offset(int x, int y, int z) {
-        return new HologramNativeTargetPlan.Offset(x - live.xCoord, y - live.yCoord, z - live.zCoord);
     }
 
     private void startAcceptance() throws IOException {
@@ -284,10 +251,6 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (!(nativeConstructable instanceof ISurvivalConstructable survival))
             throw new IOException("NATIVE_SITE_CENTER_NO_ACCEPTANCE");
         constructable = survival;
-        environment = ISurvivalBuildEnvironment.create((predicate, simulate, count) -> {
-            mirror.placementAttempted = true;
-            return Collections.emptyMap();
-        }, new HologramProjectorSimulation.Actor(mirror));
     }
 
     private boolean advanceAcceptance(long deadline) {
@@ -300,7 +263,8 @@ final class HologramNativeSitePlan implements AutoCloseable {
                 RunnableMachineUpdate.setCurrentThreadEnabled(false);
                 ACTIVE.set(this);
                 nativeCalls++;
-                int result = constructable.survivalConstruct(trigger.copy(), 4096, environment);
+                // The reviewed GTSR versions ask for materials or an actor only when a cell needs placement.
+                int result = constructable.survivalConstruct(trigger.copy(), 4096, READ_ONLY);
                 if (mirror.rejected || result < -1 || result > 0 || result == 0 && mirror.placementAttempted)
                     return true;
                 if (result == -1) {
@@ -318,11 +282,11 @@ final class HologramNativeSitePlan implements AutoCloseable {
     }
 
     private SceneCell read(int x, int y, int z) throws IOException {
-        if (!HologramNativePreviewWorld.packable(x, y, z) || !source.blockExists(x, y, z))
-            throw new IOException("NATIVE_SITE_UNLOADED_MEMBER");
+        if (!HologramNativePreviewWorld.packable(x, y, z)) throw new IOException("NATIVE_SITE_UNLOADED_MEMBER");
         long key = CoordinatePacker.pack(x, y, z);
         SceneCell found = scene.get(key);
         if (found != null) return found;
+        if (!source.blockExists(x, y, z)) throw new IOException("NATIVE_SITE_UNLOADED_MEMBER");
         if (scene.size() >= HologramBlueprintLimits.MAX_CELLS) throw new IOException("NATIVE_SITE_READSET_LIMIT");
         found = new SceneCell(x, y, z);
         scene.put(key, found);
@@ -330,22 +294,20 @@ final class HologramNativeSitePlan implements AutoCloseable {
         return found;
     }
 
-    private void collect(HologramNativeTargetPlan.Offset at, IStructureElement<?> element, SceneCell actual)
-        throws IOException {
+    private void collect(int dx, int dy, int dz, IStructureElement<?> element, SceneCell actual) throws IOException {
         boolean requiredAir = actual.block == Blocks.air && HologramElementCatalog.nativeAir(element);
         // Successful optional visits stay in the readset, without granting material/removal targets.
         // Null center declarations retain their already accepted native geometry semantics.
         if (actual.block == Blocks.air && !requiredAir && !(center != null && element == null)) return;
         if (HologramNativeSourceWater.optionalWater(actual.block) && allowsNativeAir(element)) return;
-        footprint.add(at);
         if (actual.block != Blocks.air) nonAir++;
         boolean hatch = actual.original instanceof IGregTechTileEntity gt && gt.getMetaTileEntity() instanceof MTEHatch;
         if (hatch) {
             if (hatches.tagCount() >= 128) throw new IOException("NATIVE_SITE_HATCH_LIMIT");
             var row = new NBTTagCompound();
-            row.setInteger("x", at.x());
-            row.setInteger("y", at.y());
-            row.setInteger("z", at.z());
+            row.setInteger("x", dx);
+            row.setInteger("y", dy);
+            row.setInteger("z", dz);
             row.setInteger("id", actual.machineId);
             row.setInteger("facing", actual.direction);
             row.setBoolean("siteNativeAccepted", true);
@@ -366,20 +328,21 @@ final class HologramNativeSitePlan implements AutoCloseable {
             actual.direction,
             false,
             hatch);
-        cells.add(
-            new HologramNativeTargetPlan.Cell(
-                at.x(),
-                at.y(),
-                at.z(),
-                actual.block,
-                actual.meta,
-                actual.item == null ? null : actual.item.copy(),
-                actual.direction,
-                actual.display == null ? null : (NBTTagCompound) actual.display.copy(),
-                actual.data == null ? null : (NBTTagCompound) actual.data.copy(),
-                element,
-                trigger,
-                requiredAir));
+        var cell = new HologramNativeTargetPlan.Cell(
+            dx,
+            dy,
+            dz,
+            actual.block,
+            actual.meta,
+            actual.item == null ? null : actual.item.copy(),
+            actual.direction,
+            actual.display == null ? null : (NBTTagCompound) actual.display.copy(),
+            actual.data == null ? null : (NBTTagCompound) actual.data.copy(),
+            element,
+            trigger,
+            requiredAir);
+        cells.add(cell);
+        if (snapshot != null) snapshot.append(cell);
     }
 
     private boolean allowsNativeAir(IStructureElement<?> element) {
@@ -433,7 +396,6 @@ final class HologramNativeSitePlan implements AutoCloseable {
         settings.setInteger("siteUnknown", 1);
         settings.setString("siteLastCandidateFailure", failure);
         cells.clear();
-        footprint.clear();
         frozenCells = Collections.emptyList();
         complete = true;
         publishMetrics();
@@ -445,8 +407,8 @@ final class HologramNativeSitePlan implements AutoCloseable {
         settings.setLong("siteNativeCalls", nativeCalls);
         settings.setLong("siteNativeCaptureCalls", captureCalls);
         settings.setLong("siteNativeCaptureNanos", captureNanos);
-        settings.setLong("siteGeometryNanos", geometryNanos);
-        settings.setLong("siteGeometryNativeCalls", geometryCalls);
+        settings.setLong("siteGeometryNanos", 0);
+        settings.setLong("siteGeometryNativeCalls", 0);
         settings.setLong("siteAcceptanceNanos", acceptanceNanos);
         settings.setLong("siteUniqueCells", cellReads);
         settings.setLong("siteCellReads", cellReads + validationReads);
@@ -509,7 +471,6 @@ final class HologramNativeSitePlan implements AutoCloseable {
     private final class SiteWorld extends HologramResourceWorld {
 
         private final BaseMetaTileEntity anchor;
-        private final Set<Long> touched = new LinkedHashSet<>();
         private final Map<Long, TileEntity> copies = new LinkedHashMap<>();
         private boolean placementAttempted, rejected;
 
@@ -525,7 +486,6 @@ final class HologramNativeSitePlan implements AutoCloseable {
 
         private SceneCell at(int x, int y, int z) {
             try {
-                touched.add(CoordinatePacker.pack(x, y, z));
                 return read(x, y, z);
             } catch (IOException unavailable) {
                 throw new IllegalStateException(unavailable);
@@ -604,21 +564,26 @@ final class HologramNativeSitePlan implements AutoCloseable {
     }
 
     Set<HologramNativeTargetPlan.Offset> footprint() {
-        return Collections.unmodifiableSet(footprint);
+        Set<HologramNativeTargetPlan.Offset> offsets = new LinkedHashSet<>();
+        for (var cell : frozenCells) offsets.add(new HologramNativeTargetPlan.Offset(cell.dx(), cell.dy(), cell.dz()));
+        return Collections.unmodifiableSet(offsets);
     }
 
     List<HologramNativeTargetPlan.Cell> siteCells() {
         return frozenCells;
     }
 
+    NBTTagCompound takeDisplaySnapshot(NBTTagCompound settings) throws IOException {
+        if (!complete || !accepted || !this.settings.getBoolean("siteKnown") || snapshot == null)
+            throw new IOException("NATIVE_SITE_DISPLAY_NOT_PROVED");
+        var display = snapshot.finish(settings);
+        snapshot = null;
+        return display;
+    }
+
     private void releaseNative() {
-        if (geometry != null) geometry.close();
-        geometry = null;
-        placements = null;
-        visited = null;
         candidate = null;
         mirror = null;
-        environment = null;
         constructable = null;
     }
 
@@ -628,6 +593,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
         releaseNative();
         memberCursor = null;
         validation = null;
+        snapshot = null;
         scene.clear();
         members.clear();
     }

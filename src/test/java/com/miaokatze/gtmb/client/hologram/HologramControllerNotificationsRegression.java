@@ -87,7 +87,14 @@ public final class HologramControllerNotificationsRegression {
         var visible = field(MiaoVisonLiteRenderer.class, "visibleState");
         var displayed = field(MiaoVisonLiteRenderer.class, "displayedState");
         Object oldVisible = visible.get(renderer), oldDisplayed = displayed.get(renderer);
-        Object faces = field(MiaoVisonLiteRenderer.class, "cachedFaces").get(renderer);
+        var meshField = field(MiaoVisonLiteRenderer.class, "nativeMesh");
+        var geometryField = field(MiaoVisonLiteRenderer.class, "nativeGeometry");
+        Object oldMesh = meshField.get(renderer), oldGeometry = geometryField.get(renderer);
+        var geometry = new HologramRenderGeometry(original);
+        var nativeMesh = new HologramNativeMesh(geometry, false);
+        meshField.set(renderer, nativeMesh);
+        geometryField.set(renderer, geometry);
+        Object faces = nativeMesh;
         var textures = renderer.assets().textures;
         HologramState oldTextureSnapshot = textures.snapshot;
         var oldMaterial = textures.cells.get(row);
@@ -189,6 +196,9 @@ public final class HologramControllerNotificationsRegression {
                                         // reference.
             visible.set(renderer, oldVisible);
             displayed.set(renderer, oldDisplayed);
+            nativeMesh.close();
+            meshField.set(renderer, oldMesh);
+            geometryField.set(renderer, oldGeometry);
             textures.snapshot = oldTextureSnapshot;
             if (oldMaterial == null) textures.cells.remove(row);
             else textures.cells.put(row, oldMaterial);
@@ -254,9 +264,9 @@ public final class HologramControllerNotificationsRegression {
                 && field(MiaoVisonLiteRenderer.class, "displayedState").get(renderer) == next,
             "existing renderer presentation advances without republishing geometry");
         SimpleAssert.that(
-            field(MiaoVisonLiteRenderer.class, "cachedFaces").get(renderer) == faces
+            field(MiaoVisonLiteRenderer.class, "nativeMesh").get(renderer) == faces
                 && renderer.assets().textures.cells.get(original.cells.get(0)) == material,
-            "face and material caches are retained, not released or rebuilt");
+            "native mesh owner and materials survive authority-only metadata events");
     }
 
     private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {

@@ -4,7 +4,6 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
-import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
@@ -13,7 +12,7 @@ import net.minecraft.nbt.NBTTagList;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
 
-/** Checks real editor face emission for opaque floors beneath native cable/workbench/slope models. */
+/** Checks complete native source/model residency and sample locations below cable/workbench/slope models. */
 public final class HologramAdjacentPreviewVerification {
 
     private HologramAdjacentPreviewVerification() {}
@@ -29,64 +28,65 @@ public final class HologramAdjacentPreviewVerification {
         require(
             (renderedView == 1 || renderedMode == 2) == current,
             "adjacency witness requires the actual displayed target/current view");
-        List<?> faces = (List<?>) field(MiaoVisonLiteRenderer.class, "cachedFaces").get(HologramRenderer.editor());
-        HologramState state = new HologramState(snapshot);
+        var renderer = HologramRenderer.editor();
+        var mesh = (HologramNativeMesh) field(MiaoVisonLiteRenderer.class, "nativeMesh").get(renderer);
+        var geometry = (HologramRenderGeometry) field(MiaoVisonLiteRenderer.class, "nativeGeometry").get(renderer);
+        var camera = (HologramEditorCameraFrame) field(MiaoVisonLiteRenderer.class, "presentedFrame").get(renderer);
+        var presentation = renderer.materialPresentation();
+        require(
+            mesh != null && geometry != null
+                && geometry.state == rendered
+                && camera != null
+                && mesh.ready()
+                && mesh.complete()
+                && mesh.failures()
+                    .isEmpty()
+                && mesh.compiledCells() == geometry.size(),
+            "adjacency witness requires the complete actual native model with no hidden native failures");
+        require(
+            presentation != null && presentation.state() == rendered && presentation.complete(),
+            "adjacency witness requires this source's naturally presented material frame");
         NBTTagList rows = new NBTTagList();
         int floors = 0;
-        for (HologramState.Cell floor : state.cells) {
+        for (HologramState.Cell floor : rendered.cells) {
             Block block = floor.block(current || floor.anchor);
             if (block == null || !block.isOpaqueCube()
                 || !block.renderAsNormalBlock()
                 || HologramNativeTiles.supported(block)
                 || floor.iconOnly) continue;
-            for (HologramState.Cell above : state.cells) {
-                if (above.x != floor.x || above.y != floor.y + 1 || above.z != floor.z) continue;
-                Block nativeBlock = above.block(current || above.anchor);
-                if (!HologramNativeTiles.supported(nativeBlock)) continue;
-                int emitted = 0;
-                double[][] top = null;
-                for (Object face : faces) {
-                    HologramState.Cell owner = (HologramState.Cell) field(face.getClass(), "cell").get(face);
-                    if (owner.x != floor.x || owner.y != floor.y
-                        || owner.z != floor.z
-                        || field(face.getClass(), "nativeModel").getBoolean(face)
-                        || field(face.getClass(), "empty").getBoolean(face)) continue;
-                    int side = field(face.getClass(), "side").getInt(face);
-                    emitted |= 1 << side;
-                    if (side == 1) {
-                        double[] points = (double[]) field(face.getClass(), "points").get(face);
-                        top = new double[][] { java.util.Arrays.copyOfRange(points, 9, 12),
-                            java.util.Arrays.copyOfRange(points, 21, 24), java.util.Arrays.copyOfRange(points, 18, 21),
-                            java.util.Arrays.copyOfRange(points, 6, 9) };
-                    }
-                }
-                require(
-                    (emitted & 2) != 0,
-                    "ordinary floor top was omitted below " + (current ? above.id : above.wantId)
-                        + " at "
-                        + floor.x
-                        + ":"
-                        + floor.y
-                        + ":"
-                        + floor.z);
-                NBTTagCompound row = new NBTTagCompound();
-                row.setString("floor", current ? floor.id : floor.wantId);
-                row.setString("above", current ? above.id : above.wantId);
-                row.setInteger("x", floor.x);
-                row.setInteger("y", floor.y);
-                row.setInteger("z", floor.z);
-                row.setInteger("actualEmittedFaceMask", emitted);
-                row.setTag("floorTopProjectedVertices", vectors(top));
-                row.setTag(
-                    "floorTopFramebufferVertices",
-                    vectors(HologramSourcePreviewReference.framebufferPoints(top)));
-                rows.appendTag(row);
-                floors++;
-            }
+            HologramState.Cell above = geometry.at(floor.x, floor.y + 1, floor.z);
+            if (above == null || !HologramNativeTiles.supported(above.block(current || above.anchor))) continue;
+            require(
+                geometry.ordinalAt(floor.x, floor.y, floor.z) >= 0
+                    && geometry.ordinalAt(floor.x, floor.y + 1, floor.z) >= 0,
+                "opaque floor and native neighbor must both belong to the actual native source");
+            double[][] top = new double[][] { camera.project(floor.dx - .5, floor.dy + .5, floor.dz - .5),
+                camera.project(floor.dx - .5, floor.dy + .5, floor.dz + .5),
+                camera.project(floor.dx + .5, floor.dy + .5, floor.dz + .5),
+                camera.project(floor.dx + .5, floor.dy + .5, floor.dz - .5) };
+            NBTTagCompound row = new NBTTagCompound();
+            row.setString("floor", current ? floor.id : floor.wantId);
+            row.setString("above", current ? above.id : above.wantId);
+            row.setInteger("x", floor.x);
+            row.setInteger("y", floor.y);
+            row.setInteger("z", floor.z);
+            row.setBoolean("nativeSourceMembershipVerified", true);
+            // These are expected sample coordinates. Actual surface visibility is verified by the captured image.
+            row.setTag("expectedFloorTopProjectedVertices", vectors(top));
+            rows.appendTag(row);
+            floors++;
         }
         require(floors >= 2, "adjacency fixture must include at least two opaque floors below native models");
         NBTTagCompound receipt = new NBTTagCompound();
         receipt.setBoolean("current", current);
+        receipt.setBoolean("nativeModelComplete", mesh.complete());
+        receipt.setInteger("nativeCompiledCells", mesh.compiledCells());
+        receipt.setInteger("nativeVisibleCells", mesh.compiledVisibleCells());
+        receipt.setInteger(
+            "nativeFailures",
+            mesh.failures()
+                .size());
+        receipt.setLong("naturalMaterialSerial", presentation.serial());
         receipt.setInteger("nativeAdjacentFloors", floors);
         receipt.setTag("floors", rows);
         return receipt;

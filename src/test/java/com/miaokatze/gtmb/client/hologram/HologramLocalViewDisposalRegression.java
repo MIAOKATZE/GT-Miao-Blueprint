@@ -49,7 +49,7 @@ public final class HologramLocalViewDisposalRegression {
             taskField.set(next, nextOpen);
             taskField.set(saving, durableSave);
 
-            var workerField = type.getDeclaredField("IO");
+            var workerField = HologramClientPreparation.class.getDeclaredField("WORKER");
             workerField.setAccessible(true);
             var worker = (ThreadPoolExecutor) workerField.get(null);
             var enqueue = type.getDeclaredMethod("work", taskType, fileWorkType);

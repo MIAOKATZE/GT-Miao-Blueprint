@@ -17,7 +17,7 @@ import com.github.bsideup.jabel.Desugar;
 /** Authenticated native-projector intent only. The server rebuilds the complete target independently. */
 public final class HologramStockNativeWire {
 
-    public static final int VERSION = 9;
+    public static final int VERSION = 10;
     private static final String VERSION_KEY = "nativeStockVersion", REQUEST = "nativeStockRequest",
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
 

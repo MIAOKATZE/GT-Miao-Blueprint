@@ -227,7 +227,12 @@ final class HologramJobVisuals {
     }
 
     static String status(HologramState state, HologramState.Cell cell) {
-        Outcome outcome = state == basis ? outcomes.get(cell.index) : null;
+        return status(state, cell.index, cell);
+    }
+
+    /** Render descriptors may represent many coordinates; receipts always use the coordinate's real ordinal. */
+    static String status(HologramState state, int ordinal, HologramState.Cell cell) {
+        Outcome outcome = state == basis ? outcomes.get(ordinal) : null;
         if (outcome == null) return cell.status;
         if (!outcome.success && ("placed".equals(outcome.status) || "replaced".equals(outcome.status)
             || "removed".equals(outcome.status))) return "failed";
@@ -236,12 +241,20 @@ final class HologramJobVisuals {
 
     /** Only a receipt owned by this snapshot proves a failed attempt; site absence alone does not. */
     static boolean failed(HologramState state, HologramState.Cell cell) {
-        Outcome outcome = state == basis ? outcomes.get(cell.index) : null;
+        return failed(state, cell.index);
+    }
+
+    static boolean failed(HologramState state, int ordinal) {
+        Outcome outcome = state == basis ? outcomes.get(ordinal) : null;
         return outcome != null && !outcome.success;
     }
 
     static boolean completed(HologramState state, HologramState.Cell cell) {
-        String status = status(state, cell);
+        return completed(state, cell.index, cell);
+    }
+
+    static boolean completed(HologramState state, int ordinal, HologramState.Cell cell) {
+        String status = status(state, ordinal, cell);
         return "placed".equals(status) || "replaced".equals(status) || "removed".equals(status);
     }
 

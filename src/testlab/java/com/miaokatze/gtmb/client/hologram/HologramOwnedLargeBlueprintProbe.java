@@ -26,15 +26,20 @@ import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.play.server.S09PacketHeldItemChange;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings.GameType;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.world.BlockEvent;
 
 import com.github.bsideup.jabel.Desugar;
 import com.google.gson.JsonObject;
@@ -50,6 +55,8 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+
 /** Uses the real saved-native catalog, normal lock/material confirmation and real integrated server. */
 final class HologramOwnedLargeBlueprintProbe {
 
@@ -60,8 +67,8 @@ final class HologramOwnedLargeBlueprintProbe {
     private final Path save;
     private final UUID actorId, toolId = UUID.randomUUID();
     private final String id = "local_" + UUID.randomUUID();
-    private final int prefix = Integer.getInteger(FLAG + "Prefix", 0);
-    private final boolean finite = Boolean.getBoolean(FLAG + "Finite");
+    private final int prefix;
+    private final boolean finite, retainedNbt;
     private final HologramFourMachinePerformanceProbe performance;
     private final long started = System.nanoTime();
     private final Map<String, Object> evidence = new LinkedHashMap<>();
@@ -82,11 +89,23 @@ final class HologramOwnedLargeBlueprintProbe {
     private volatile long firstWorldNanos;
     private CompletableFuture<Catalog> file;
     private Object originalStore, temporaryStore;
-    private Attempt attempt;
+    private volatile Attempt attempt;
     private int clientStage;
     private boolean cancellationSent;
     private volatile boolean postObserved;
     private long confirming;
+    private volatile boolean vetoEnabled, vetoVerified;
+    private volatile boolean cleanupRequested;
+    private volatile boolean preparingFile;
+    private volatile boolean clientOwnerRetired;
+    private volatile Throwable observationFailure;
+    private volatile int vetoHits;
+    private boolean observerRegistered;
+    private boolean retrying, actorBorrowed, targetAirProven;
+    private final List<int[]> temporaryBlocks = new ArrayList<>();
+    private int standZ;
+    private static final String CHEST_NAME = "GTMB retained private blueprint fixture";
+    private static final String TREASURE_NAME = "GTMB retained blueprint payment receipt";
 
     @Desugar
     private record Witness(int x, int y, int z, String block, int metadata) {}
@@ -96,15 +115,28 @@ final class HologramOwnedLargeBlueprintProbe {
         NativeBlueprintDefinition.Frame frame, List<Witness> witnesses, String inputSha, String inputKind) {}
 
     HologramOwnedLargeBlueprintProbe(Path save, UUID actorId) {
+        this(save, actorId, false);
+    }
+
+    /** Selected by the owned modern profile, independently of preserved legacy launch properties. */
+    static HologramOwnedLargeBlueprintProbe retainedNbt(Path save, UUID actorId) {
+        return new HologramOwnedLargeBlueprintProbe(save, actorId, true);
+    }
+
+    private HologramOwnedLargeBlueprintProbe(Path save, UUID actorId, boolean retainedNbt) {
         this.save = save;
         this.actorId = actorId;
+        this.retainedNbt = retainedNbt;
+        prefix = retainedNbt ? 0 : Integer.getInteger(FLAG + "Prefix", 0);
+        finite = retainedNbt || Boolean.getBoolean(FLAG + "Finite");
         require(prefix >= 0 && prefix <= SYNTHETIC_MAX, "Invalid prefix");
         require(
-            !finite || System.getProperty(FLAG + "File", "")
-                .isEmpty(),
+            retainedNbt || !finite
+                || System.getProperty(FLAG + "File", "")
+                    .isEmpty(),
             "Finite fixture uses generated exact inputs only");
         require(!finite || prefix == 0 || prefix == 128, "Finite cancellation uses the explicit 128-cell threshold");
-        performance = finite || Boolean.getBoolean(FLAG + "Performance")
+        performance = !retainedNbt && (finite || Boolean.getBoolean(FLAG + "Performance"))
             ? new HologramFourMachinePerformanceProbe(evidence, true)
             : null;
     }
@@ -137,6 +169,10 @@ final class HologramOwnedLargeBlueprintProbe {
                 && world.playerEntities.size() == 1
                 && world.playerEntities.get(0) == actor,
             "Owned actor changed");
+        if (retainedNbt && cleanupRequested) {
+            cleanupRetainedServer();
+            return;
+        }
         if (catalog == null) return;
         if (!ready) {
             stageWorld(catalog);
@@ -147,7 +183,9 @@ final class HologramOwnedLargeBlueprintProbe {
             require(
                 world.getBlock(ax, ay - 1, az) == Blocks.glass && world.setBlockToAir(ax, ay - 1, az),
                 "Owned temporary lock support did not clear");
-            for (var w : catalog.witnesses) require(air(w), "Pre-confirmation sample already occupied " + w);
+            for (var w : catalog.witnesses) require(
+                air(w) || retainedNbt && vetoVerified && w.block.equals("minecraft:stone") && matches(w),
+                "Pre-confirmation sample already occupied " + w);
             cleared = true;
         } else if (worldStage >= 2 && !witnessedTerminal) {
             int matches = 0;
@@ -158,14 +196,29 @@ final class HologramOwnedLargeBlueprintProbe {
             }
             if (terminal == null) return;
             if (performance != null && !postObserved) return;
+            if (retainedNbt && !retainedRecoveryClear()) return;
             worldMatches = matches;
+            if (retainedNbt && !vetoVerified) {
+                verifyVetoRefund();
+                vetoEnabled = false;
+                require(
+                    owned.isAirBlock(ax, ay - 1, az) && owned.setBlock(ax, ay - 1, az, Blocks.glass),
+                    "Retained retry support is not empty owned space");
+                temporaryBlocks.add(new int[] { ax, ay - 1, az });
+                witnessedTerminal = true;
+                vetoVerified = true;
+                return;
+            }
             witnessedTerminal = true;
             restoreFixtureActor();
+            if (retainedNbt) restoreSmallWorld();
             restored = true;
         }
     }
 
     boolean client(Minecraft mc, Map<String, Object> out) throws Exception {
+        if (observationFailure != null)
+            throw new IllegalStateException("Retained attempt observation failed", observationFailure);
         require(System.nanoTime() - started < 435_000_000_000L, "Large native timeout at stage " + clientStage);
         require(
             mc.thePlayer.getUniqueID()
@@ -176,11 +229,14 @@ final class HologramOwnedLargeBlueprintProbe {
             Files.createDirectory(isolated);
             temporaryStore = new HologramClientLibrary(isolated);
             var actorName = mc.thePlayer.getCommandSenderName();
+            preparingFile = true;
             file = CompletableFuture.supplyAsync(() -> {
                 try {
                     return prepare(((HologramClientLibrary) temporaryStore).directory(), actorName);
                 } catch (Exception failure) {
                     throw new java.util.concurrent.CompletionException(failure);
+                } finally {
+                    preparingFile = false;
                 }
             });
             return false;
@@ -201,7 +257,7 @@ final class HologramOwnedLargeBlueprintProbe {
                     cause = cause.getCause();
                 }
                 evidence.put("stagingFailure", stages);
-                out.put("largeBlueprint", evidence);
+                out.put(retainedNbt ? "retainedBlueprint" : "largeBlueprint", evidence);
                 throw new IllegalStateException(
                     "Native test file could not be staged: " + String.join(" <- ", stages),
                     failure.getCause());
@@ -211,7 +267,7 @@ final class HologramOwnedLargeBlueprintProbe {
             evidence.put("publishedNativeSha256", catalog.receipt.physicalHash);
             evidence.put("nativeFileElements", catalog.elements);
             evidence.put("expectedConstructionTargets", catalog.expected);
-            out.put("largeBlueprint", evidence);
+            out.put(retainedNbt ? "retainedBlueprint" : "largeBlueprint", evidence);
         }
         if (!ready) return false;
         var placement = HologramLocalPlacement.INSTANCE;
@@ -220,7 +276,7 @@ final class HologramOwnedLargeBlueprintProbe {
                 ItemStack held = mc.thePlayer.getHeldItem();
                 if (!ours(held)) return false;
                 var library = HologramLibraryClient.INSTANCE;
-                originalStore = library.privateStore();
+                if (originalStore == null) originalStore = library.privateStore();
                 field(HologramLibraryClient.class, "store").set(library, temporaryStore);
                 require(
                     library.previewLocal(id, true, catalog.receipt),
@@ -254,6 +310,8 @@ final class HologramOwnedLargeBlueprintProbe {
                 require(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen, "Normal review retired early");
                 var review = (HologramLibraryMaterialReviewScreen) mc.currentScreen;
                 if (!cleared || !review.localSubmitAvailable()) return false;
+                if (retainedNbt && (review.localFrame() == null || !review.localFrame()
+                    .ready())) return false;
                 confirming = System.nanoTime();
                 worldStage = 2;
                 if (performance != null) performance.submitted(
@@ -311,6 +369,27 @@ final class HologramOwnedLargeBlueprintProbe {
                 clientStage++;
             }
             case 4 -> {
+                if (retainedNbt && !retrying) {
+                    if (!vetoVerified || !witnessedTerminal) return false;
+                    require(
+                        terminal.phase == HologramNativeLocalConstruction.Phase.FAILED,
+                        "Protected retained-NBT placement did not report a failed/partial terminal");
+                    require(
+                        placement.worldDisplay(System.nanoTime()) == null,
+                        "Refused retained placement kept an active world projection");
+                    evidence.put("permissionRefusalProjectionRetired", true);
+                    evidence.put("permissionRefusalPhase", terminal.phase.name());
+                    terminal = null;
+                    attempt = null;
+                    witnessedTerminal = false;
+                    cleared = false;
+                    worldStage = 0;
+                    clientStage = 0;
+                    retrying = true;
+                    evidence.remove("manuallyClosedDuringConstruction");
+                    evidence.remove("admissionClientPolls");
+                    return false;
+                }
                 if (performance != null && !postObserved) {
                     if (!performance.completed(attempt.id.toString())) return false;
                     postObserved = true;
@@ -325,11 +404,11 @@ final class HologramOwnedLargeBlueprintProbe {
                 evidence.put("firstObservedWriteNanos", witnessedFirst ? firstWorldNanos - confirming : null);
                 evidence.put("verifyCreativeNoDebit", !finite);
                 require(
-                    terminal.total == catalog.expected && terminal.satisfied == 0 && witnessedFirst,
+                    terminal.total == catalog.expected && terminal.satisfied == (retainedNbt ? 1 : 0) && witnessedFirst,
                     "No real world write or incorrect exact construction receipt: " + terminal.detail);
                 if (prefix == 0) require(
                     terminal.phase == HologramNativeLocalConstruction.Phase.COMPLETE
-                        && terminal.placed == catalog.expected
+                        && terminal.placed == (retainedNbt ? 1 : catalog.expected)
                         && worldMatches == catalog.witnesses.size(),
                     "Actual full construction or matching world sample failed: " + terminal.detail);
                 else require(
@@ -348,12 +427,44 @@ final class HologramOwnedLargeBlueprintProbe {
     }
 
     void clientCleanup(Minecraft mc) throws Exception {
+        vetoEnabled = false;
+        unregisterObserver();
         if (performance != null) performance.close();
         HologramLocalPlacement.INSTANCE.clear();
         if (temporaryStore != null && originalStore != null)
             field(HologramLibraryClient.class, "store").set(HologramLibraryClient.INSTANCE, originalStore);
         if (file != null && !file.isDone()) file.cancel(true);
         if (mc.theWorld != null) mc.displayGuiScreen(null);
+    }
+
+    /**
+     * Failure cleanup uses normal attempt cancellation; the server must independently prove refunds before restoration.
+     */
+    void requestRetainedCleanup(Minecraft mc) throws Exception {
+        require(retainedNbt, "Retained cleanup called for another scenario");
+        cleanupRequested = true;
+        vetoEnabled = false;
+        unregisterObserver();
+        if (attempt == null && worldStage >= 2) attempt = attempt();
+        if (attempt != null) attempt.stop();
+        clientCleanup(mc);
+    }
+
+    boolean retainedCleanupComplete() {
+        if (retainedNbt && cleanupRequested && attempt != null && attempt.cancelled()) {
+            try {
+                // A cancelled prepare may retire on the native client's failure callback before submit ever
+                // publishes an Attempt result. The real owner must be gone as well as every server guard clear.
+                clientOwnerRetired = attempt() == null;
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("Cannot verify retained client owner retirement", failure);
+            }
+        }
+        return retainedNbt && restored && !observerRegistered;
+    }
+
+    Map<String, Object> retainedEvidence() {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(evidence));
     }
 
     private void stageWorld(Catalog data) {
@@ -374,6 +485,11 @@ final class HologramOwnedLargeBlueprintProbe {
         require(
             owned.isAirBlock(ax, ay - 1, az) && owned.setBlock(ax, ay - 1, az, Blocks.glass),
             "Cannot stage temporary support in empty test site");
+        if (retainedNbt) {
+            temporaryBlocks.add(new int[] { ax, ay - 1, az });
+            for (Witness witness : data.witnesses) require(air(witness), "Retained target is not empty owned space");
+            targetAirProven = true;
+        }
         startingInventory = inventory();
         startingSlot = actor.inventory.currentItem;
         startingX = actor.posX;
@@ -403,6 +519,7 @@ final class HologramOwnedLargeBlueprintProbe {
             }
             for (int i = 0; i < actor.inventory.mainInventory.length; i++)
                 actor.inventory.setInventorySlotContents(i, null);
+            if (retainedNbt) actorBorrowed = true;
         }
         toolSlot = -1;
         for (int i = 0; i < 9; i++) if (actor.inventory.getStackInSlot(i) == null) {
@@ -421,17 +538,33 @@ final class HologramOwnedLargeBlueprintProbe {
             require(
                 !actor.canCommandSenderUseCommand(2, "miaotest") && !actor.capabilities.isCreativeMode,
                 "Finite blueprint business actor must be non-OP survival");
-            Block[] blocks = { Blocks.stonebrick, Blocks.quartz_block, Blocks.glowstone };
-            int slot = 1;
-            for (Block block : blocks) for (int stack = 0; stack < 8; stack++)
-                actor.inventory.setInventorySlotContents(slot++, new ItemStack(block, 64, 0));
-            int standZ = Math.toIntExact(lowZ) - 3;
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) require(
-                owned.isAirBlock(ax + dx, ay, standZ + dz) && owned.setBlock(ax + dx, ay, standZ + dz, Blocks.glass),
-                "Finite actor stand is not empty owned space");
+            if (retainedNbt) {
+                actor.inventory.setInventorySlotContents(1, new ItemStack(Blocks.stone));
+                actor.inventory.setInventorySlotContents(2, new ItemStack(Blocks.chest));
+                actor.inventory.setInventorySlotContents(3, treasure());
+                vetoEnabled = true;
+                MinecraftForge.EVENT_BUS.register(this);
+                observerRegistered = true;
+            } else {
+                Block[] blocks = { Blocks.stonebrick, Blocks.quartz_block, Blocks.glowstone };
+                int slot = 1;
+                for (Block block : blocks) for (int stack = 0; stack < 8; stack++)
+                    actor.inventory.setInventorySlotContents(slot++, new ItemStack(block, 64, 0));
+            }
+            standZ = Math.toIntExact(lowZ) - 3;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                require(
+                    owned.isAirBlock(ax + dx, ay, standZ + dz)
+                        && owned.setBlock(ax + dx, ay, standZ + dz, Blocks.glass),
+                    "Finite actor stand is not empty owned space");
+                if (retainedNbt) temporaryBlocks.add(new int[] { ax + dx, ay, standZ + dz });
+            }
             actor.playerNetServerHandler.setPlayerLocation(ax + .5, ay + 1., standZ + .5, 0F, 0F);
-            evidence.put("finiteMaterialsSupplied", 1536);
-            evidence.put("finiteMaterialKinds", "512 stonebrick + 512 quartz_block + 512 glowstone; no replenishment");
+            evidence.put("finiteMaterialsSupplied", retainedNbt ? 9 : 1536);
+            evidence.put(
+                "finiteMaterialKinds",
+                retainedNbt ? "1 stone + 1 chest + 7 named diamonds; no replenishment"
+                    : "512 stonebrick + 512 quartz_block + 512 glowstone; no replenishment");
         } else {
             actor.setGameType(GameType.CREATIVE);
             actor.capabilities.isFlying = true;
@@ -445,13 +578,7 @@ final class HologramOwnedLargeBlueprintProbe {
         require(ours(actor.inventory.getStackInSlot(toolSlot)), "Fixture projector identity changed");
         if (finite) {
             verifyFiniteDebit();
-            actor.inventory.readFromNBT((NBTTagList) startingInventory.copy());
-            actor.inventory.currentItem = startingSlot;
-            actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(startingSlot));
-            actor.playerNetServerHandler.setPlayerLocation(startingX, startingY, startingZ, startingYaw, startingPitch);
-            require(startingInventory.equals(inventory()), "Finite fixture inventory restoration differs");
-            evidence.put("finiteActorInventoryRestored", true);
-            actor.inventoryContainer.detectAndSendChanges();
+            restoreBorrowedActor();
             return;
         }
         actor.inventory.setInventorySlotContents(toolSlot, null);
@@ -485,6 +612,37 @@ final class HologramOwnedLargeBlueprintProbe {
             actor.theItemInWorldManager.getGameType() == GameType.SURVIVAL && !actor.capabilities.isCreativeMode
                 && !actor.canCommandSenderUseCommand(2, "miaotest"),
             "Finite business identity or game mode changed");
+        if (retainedNbt) {
+            verifyRetainedConservation();
+            require(
+                vetoVerified && terminal != null
+                    && terminal.phase == HologramNativeLocalConstruction.Phase.COMPLETE
+                    && terminal.placed == 1
+                    && terminal.satisfied == 1,
+                "Retained retry did not place only its refused chest");
+            require(
+                owned.getTileEntity(chestX(), chestY(), chestZ()) instanceof TileEntityChest,
+                "Saved native chest missing after real BUILD");
+            NBTTagCompound actual = new NBTTagCompound();
+            owned.getTileEntity(chestX(), chestY(), chestZ())
+                .writeToNBT(actual);
+            require(
+                expectedChest(chestX(), chestY(), chestZ()).equals(actual),
+                "Full native retained chest NBT differs");
+            try {
+                require(
+                    catalog.receipt.physicalHash
+                        .equals(HologramBlueprintArtifact.hash(Files.readAllBytes(catalog.receipt.source))),
+                    "Placement modified the saved private blueprint source");
+            } catch (java.io.IOException failure) {
+                throw new IllegalStateException("Cannot verify retained source after placement", failure);
+            }
+            evidence.put("retainedNativeChestNbt", actual.toString());
+            evidence.put("retainedFullNbtVerified", true);
+            evidence.put("retainedSourceFileUnchanged", true);
+            evidence.put("finiteExactDebitAndRefundVerified", true);
+            return;
+        }
         Block[] blocks = { Blocks.stonebrick, Blocks.quartz_block, Blocks.glowstone };
         int[] placed = new int[3], remaining = new int[3];
         for (int n = 0; n < 1536; n++) {
@@ -533,6 +691,246 @@ final class HologramOwnedLargeBlueprintProbe {
         }
     }
 
+    private void restoreBorrowedActor() {
+        actor.inventory.readFromNBT((NBTTagList) startingInventory.copy());
+        actor.inventory.currentItem = startingSlot;
+        actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(startingSlot));
+        actor.playerNetServerHandler.setPlayerLocation(startingX, startingY, startingZ, startingYaw, startingPitch);
+        require(startingInventory.equals(inventory()), "Finite fixture inventory restoration differs");
+        if (retainedNbt) require(
+            actor.inventory.currentItem == startingSlot && actor.posX == startingX
+                && actor.posY == startingY
+                && actor.posZ == startingZ
+                && actor.rotationYaw == startingYaw
+                && actor.rotationPitch == startingPitch,
+            "Retained fixture actor slot/position/pose did not restore exactly");
+        evidence.put("finiteActorInventoryRestored", true);
+        if (retainedNbt) evidence.put("actorRestored", true);
+        actor.inventoryContainer.detectAndSendChanges();
+        actorBorrowed = false;
+    }
+
+    private void cleanupRetainedServer() {
+        if (restored) return;
+        if (preparingFile) return;
+        if (attempt != null) {
+            var phase = attempt.result().phase;
+            if (phase == HologramNativeLocalConstruction.Phase.EXECUTING
+                || phase == HologramNativeLocalConstruction.Phase.PREPARING && !clientOwnerRetired) return;
+        }
+        if (!retainedRecoveryClear()) return;
+        if (actorBorrowed) {
+            verifyRetainedConservation();
+            restoreBorrowedActor();
+        } else {
+            require(
+                startingInventory == null || startingInventory.equals(inventory()),
+                "Untouched retained actor inventory differs from its original snapshot");
+            evidence.put("actorRestored", true);
+            evidence.put("materialConserved", true);
+        }
+        restoreSmallWorld();
+        evidence.put("retainedCleanupComplete", true);
+        restored = true;
+    }
+
+    private boolean retainedRecoveryClear() {
+        boolean clear = !recoveryFlag(
+            "HologramConstructionJournal",
+            "pending",
+            net.minecraft.entity.player.EntityPlayer.class)
+            && !recoveryFlag("HologramMaterials$Context", "pendingWorldRecovery", EntityPlayerMP.class)
+            && !recoveryFlag("HologramConstructionAuthority", "hasKnownRecovery", EntityPlayerMP.class)
+            && !recoveryFlag("HologramNativeLocalConstruction", "active", EntityPlayerMP.class)
+            && !recoveryFlag("HologramDemolition", "active", EntityPlayerMP.class);
+        evidence.put("retainedRecoveryClear", clear);
+        evidence.put("recoveryClear", clear);
+        return clear;
+    }
+
+    private void verifyVetoRefund() {
+        require(
+            vetoHits > 0 && terminal.phase == HologramNativeLocalConstruction.Phase.FAILED
+                && terminal.total == 2
+                && terminal.placed == 1
+                && terminal.satisfied == 0,
+            "First retained BUILD must place only stone and refuse the fully restored chest");
+        require(
+            owned.isAirBlock(chestX(), chestY(), chestZ()) && owned.getTileEntity(chestX(), chestY(), chestZ()) == null,
+            "Protection refusal did not restore empty target and remove restored chest NBT");
+        verifyRetainedConservation();
+        require(
+            stock(Item.getItemFromBlock(Blocks.chest), null) == 1
+                && stock(Items.diamond, treasure().getTagCompound()) == 7,
+            "Protection refusal did not refund the chest and all seven exact named contents");
+        evidence.put("permissionVetoEvents", vetoHits);
+        evidence.put("permissionObservedRestoredPrivateNbt", true);
+        evidence.put("permissionRefundExact", true);
+    }
+
+    @SubscribeEvent
+    public void retainedPlace(BlockEvent.PlaceEvent event) {
+        if (!retainedNbt || owned == null || catalog == null || event.world != owned || event.player != actor) return;
+        if (attempt == null) try {
+            // Two cells can finish between client observations. During an actual native place event the
+            // production owner is necessarily still executing, so retain its real Attempt here, without
+            // manufacturing a terminal or slowing down the common job scheduler.
+            attempt = attempt();
+            if (attempt == null) observationFailure = new IllegalStateException("Native placement has no active owner");
+        } catch (ReflectiveOperationException failure) {
+            observationFailure = failure;
+        }
+        if (!vetoEnabled || event.x != chestX() || event.y != chestY() || event.z != chestZ()) return;
+        if (!(owned.getTileEntity(event.x, event.y, event.z) instanceof TileEntityChest chest)) return;
+        NBTTagCompound actual = new NBTTagCompound();
+        chest.writeToNBT(actual);
+        // Vanilla posts its first event before retained NBT restoration. Refuse only the native transaction's
+        // final event, after the exact private inventory/configuration has actually been applied.
+        if (!expectedChest(event.x, event.y, event.z).equals(actual)) return;
+        vetoHits++;
+        event.setCanceled(true);
+    }
+
+    private void unregisterObserver() {
+        if (observerRegistered) {
+            MinecraftForge.EVENT_BUS.unregister(this);
+            observerRegistered = false;
+        }
+        if (retainedNbt) evidence.put("observerRemoved", true);
+    }
+
+    private void verifyRetainedConservation() {
+        int stoneWorld = 0, chestWorld = 0;
+        for (Witness witness : catalog.witnesses) {
+            require(air(witness) || matches(witness), "Retained fixture target changed to an unrelated block/meta");
+            if (!matches(witness)) continue;
+            if (witness.block.equals("minecraft:stone")) stoneWorld++;
+            else {
+                require(witness.block.equals("minecraft:chest"), "Unexpected retained fixture material");
+                NBTTagCompound actual = new NBTTagCompound();
+                require(
+                    owned.getTileEntity(ax + witness.x, ay + witness.y, az + witness.z) instanceof TileEntityChest,
+                    "Retained chest lost its native tile");
+                owned.getTileEntity(ax + witness.x, ay + witness.y, az + witness.z)
+                    .writeToNBT(actual);
+                require(
+                    expectedChest(ax + witness.x, ay + witness.y, az + witness.z).equals(actual),
+                    "Retained fixture chest does not match its full expected native NBT");
+                chestWorld++;
+            }
+        }
+        int stoneStock = stock(Item.getItemFromBlock(Blocks.stone), null);
+        int chestStock = stock(Item.getItemFromBlock(Blocks.chest), null);
+        int diamondStock = stock(Items.diamond, treasure().getTagCompound());
+        require(
+            stoneWorld + stoneStock == 1 && chestWorld + chestStock == 1 && chestWorld * 7 + diamondStock == 7,
+            "Retained native BUILD lost or duplicated finite materials/private contents");
+        for (ItemStack item : actor.inventory.mainInventory) {
+            if (item == null || ours(item)) continue;
+            require(
+                item.getItemDamage() == 0
+                    && (item.getItem() == Item.getItemFromBlock(Blocks.stone) && !item.hasTagCompound()
+                        || item.getItem() == Item.getItemFromBlock(Blocks.chest) && !item.hasTagCompound()
+                        || item.getItem() == Items.diamond
+                            && java.util.Objects.equals(item.getTagCompound(), treasure().getTagCompound())),
+                "Retained payment inventory contains an unrelated item or altered NBT");
+        }
+        evidence.put("retainedActualStoneDebit", stoneWorld);
+        evidence.put("retainedActualChestDebit", chestWorld);
+        evidence.put("retainedActualDiamondDebit", chestWorld * 7);
+        evidence.put("retainedInventoryRemaining", new int[] { stoneStock, chestStock, diamondStock });
+        require(
+            owned.getEntitiesWithinAABB(
+                net.minecraft.entity.item.EntityItem.class,
+                net.minecraft.util.AxisAlignedBB
+                    .getBoundingBox(chestX() - 3, chestY() - 1, chestZ() - 1, chestX() + 2, chestY() + 2, chestZ() + 2))
+                .isEmpty(),
+            "Retained placement/refund leaked unaccounted physical item entities");
+        evidence.put("materialConserved", true);
+    }
+
+    private int stock(Item item, NBTTagCompound tag) {
+        int count = 0;
+        for (ItemStack stack : actor.inventory.mainInventory) if (stack != null && stack.getItem() == item
+            && stack.getItemDamage() == 0
+            && java.util.Objects.equals(stack.getTagCompound(), tag)) count += stack.stackSize;
+        return count;
+    }
+
+    private Witness chest() {
+        for (Witness witness : catalog.witnesses) if (witness.block.equals("minecraft:chest")) return witness;
+        throw new IllegalStateException("Retained saved fixture has no chest coordinate");
+    }
+
+    private int chestX() {
+        return ax + chest().x;
+    }
+
+    private int chestY() {
+        return ay + chest().y;
+    }
+
+    private int chestZ() {
+        return az + chest().z;
+    }
+
+    private void restoreSmallWorld() {
+        if (targetAirProven) for (Witness witness : catalog.witnesses) {
+            require(air(witness) || matches(witness), "Cannot clear an unrelated retained fixture target");
+            if (!air(witness)) clearOwnedFixtureCell(ax + witness.x, ay + witness.y, az + witness.z);
+        }
+        for (int[] at : temporaryBlocks) {
+            require(
+                owned.isAirBlock(at[0], at[1], at[2]) || owned.getBlock(at[0], at[1], at[2]) == Blocks.glass,
+                "Cannot clear an unrelated retained fixture support");
+            if (!owned.isAirBlock(at[0], at[1], at[2])) require(
+                owned.setBlockToAir(at[0], at[1], at[2]),
+                "Cannot restore the original empty support coordinate");
+        }
+        temporaryBlocks.clear();
+        unregisterObserver();
+        evidence.put("retainedFixtureWorldRestored", true);
+        evidence.put("worldRestored", true);
+        evidence.put("retainedCleanupComplete", true);
+    }
+
+    private void clearOwnedFixtureCell(int x, int y, int z) {
+        try {
+            var clear = Class.forName("com.miaokatze.gtmb.testlab.TestLabFixtureWorld")
+                .getDeclaredMethod("clear", WorldServer.class, int.class, int.class, int.class);
+            clear.setAccessible(true);
+            // Reuse the native lab's inventory-safe fixture discard; ordinary block-break cleanup would spill
+            // the paid retained contents and turn recovery into a source of unaccounted physical diamonds.
+            clear.invoke(null, owned, x, y, z);
+            owned.getChunkFromBlockCoords(x, z)
+                .generateSkylightMap();
+            owned.markBlockForUpdate(x, y, z);
+            require(
+                owned.isAirBlock(x, y, z) && owned.getTileEntity(x, y, z) == null,
+                "Cannot restore the owned retained target to its original air");
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Owned retained fixture discard failed", failure);
+        }
+    }
+
+    private static ItemStack treasure() {
+        ItemStack treasure = new ItemStack(Items.diamond, 7);
+        treasure.setStackDisplayName(TREASURE_NAME);
+        return treasure;
+    }
+
+    private static NBTTagCompound expectedChest(int x, int y, int z) {
+        TileEntityChest chest = new TileEntityChest();
+        chest.xCoord = x;
+        chest.yCoord = y;
+        chest.zCoord = z;
+        chest.setInventorySlotContents(4, treasure());
+        NBTTagCompound tag = new NBTTagCompound();
+        chest.writeToNBT(tag);
+        tag.setString("CustomName", CHEST_NAME);
+        return tag;
+    }
+
     private boolean ours(ItemStack item) {
         return item != null && item.getItem() == ProjectorRegistry.projector
             && item.hasTagCompound()
@@ -558,16 +956,20 @@ final class HologramOwnedLargeBlueprintProbe {
     }
 
     private Catalog prepare(Path directory, String author) throws Exception {
-        String source = System.getProperty(FLAG + "File", "");
+        String source = retainedNbt ? "" : System.getProperty(FLAG + "File", "");
         final byte[] bytes;
         final String sha;
         String kind;
         if (source.isEmpty()) {
-            int cells = Integer.getInteger(FLAG + "Cells", finite ? 1536 : 32_768);
-            require(finite ? cells == 1536 : cells >= 4096 && cells <= SYNTHETIC_MAX, "Invalid synthetic cell count");
-            bytes = synthetic(author, cells);
+            int cells = retainedNbt ? 2 : Integer.getInteger(FLAG + "Cells", finite ? 1536 : 32_768);
+            require(
+                retainedNbt ? cells == 2 : finite ? cells == 1536 : cells >= 4096 && cells <= SYNTHETIC_MAX,
+                "Invalid synthetic cell count");
+            bytes = retainedNbt ? retainedSynthetic(author) : synthetic(author, cells);
             sha = HologramBlueprintArtifact.hash(bytes);
-            kind = "generated three-material native pressure fixture (not original Nxer/DOT)";
+            kind = retainedNbt
+                ? "owned level-0 private native file: stone and chest with seven named real diamonds/CustomName"
+                : "generated three-material native pressure fixture (not original Nxer/DOT)";
         } else {
             byte[] input = pinned(Paths.get(source), FLAG + "Sha256", 128 * 1024 * 1024);
             sha = HologramBlueprintArtifact.hash(input);
@@ -612,9 +1014,10 @@ final class HologramOwnedLargeBlueprintProbe {
                 }
             }
             require(
-                (finite ? expected == 1536 : expected >= 4096) && (prefix == 0 || prefix < expected),
+                (retainedNbt ? expected == 2 : finite ? expected == 1536 : expected >= 4096)
+                    && (prefix == 0 || prefix < expected),
                 "Fixture size/prefix not meaningful");
-            int samples = prefix == 0 ? SAMPLE_LIMIT : Math.min(space.size(), SAMPLE_LIMIT * 2);
+            int samples = prefix == 0 ? Math.min(space.size(), SAMPLE_LIMIT) : Math.min(space.size(), SAMPLE_LIMIT * 2);
             for (int i = 0; i < samples; i++) {
                 // Dense early witnesses cover bounded prefix; distributed witnesses cover a full completion.
                 int ordinal = prefix == 0 ? (int) ((long) i * (space.size() - 1) / (samples - 1)) : i;
@@ -632,7 +1035,7 @@ final class HologramOwnedLargeBlueprintProbe {
                             .getAsInt() : 0));
             }
             require(!locations.isEmpty(), "No independent block/metadata witnesses");
-            if (finite || Boolean.getBoolean(FLAG + "Performance")) {
+            if (!retainedNbt && (finite || Boolean.getBoolean(FLAG + "Performance"))) {
                 StringBuilder canonical = new StringBuilder(
                     finite ? "gtmb-finite-native-1536-three-material-v1\n" : "gtmb-large-native-three-material-v1\n");
                 canonical.append(frame.minX)
@@ -750,6 +1153,54 @@ final class HologramOwnedLargeBlueprintProbe {
                     row.addProperty("item", blocks[descriptor(n)]);
                     row.addProperty("metadata", 0);
                     row.addProperty("damage", 0);
+                    return row;
+                }
+            },
+                () -> !Thread.currentThread()
+                    .isInterrupted()).bytes;
+    }
+
+    private byte[] retainedSynthetic(String author) throws Exception {
+        JsonObject header = new JsonObject();
+        header.addProperty("id", id);
+        header.addProperty("name", "Owned finite retained private chest BUILD");
+        header.addProperty("schema", 2);
+        header.addProperty("controllerType", "area");
+        header.addProperty("controllerId", -1);
+        header.addProperty("controllerFacing", -1);
+        header.addProperty("authorName", author);
+        header.addProperty("authorUuid", actorId.toString());
+        header.addProperty("createdAt", 1L);
+        header.addProperty("retainNbt", true);
+        header.addProperty("retainCovers", true);
+        header.addProperty("deidentificationLevel", 0);
+        header.addProperty("deidentificationChosen", true);
+        var encoder = Class.forName("com.miaokatze.gtmb.hologram.HologramBlueprintNbt")
+            .getDeclaredMethod("encodeCaptured", Block.class, NBTTagCompound.class);
+        encoder.setAccessible(true);
+        String tile = (String) encoder.invoke(null, Blocks.chest, expectedChest(2, 0, 0));
+        return NativeBlueprintMigration
+            .author(header, new JsonObject(), 2, new NativeBlueprintMigration.IndexedAuthoredCell() {
+
+                public int coordinate(int n, int axis) {
+                    return axis == 0 ? n * 2 : 0;
+                }
+
+                public int descriptor(int n) {
+                    return n;
+                }
+
+                public JsonObject at(int n) {
+                    JsonObject row = new JsonObject();
+                    row.addProperty("x", coordinate(n, 0));
+                    row.addProperty("y", 0);
+                    row.addProperty("z", 0);
+                    row.addProperty("block", n == 0 ? "minecraft:stone" : "minecraft:chest");
+                    row.addProperty("item", n == 0 ? "minecraft:stone" : "minecraft:chest");
+                    row.addProperty("metadata", n == 0 ? 0 : 2);
+                    row.addProperty("damage", 0);
+                    // Vanilla chests store direction in metadata. The separate facing field is for GT machines.
+                    if (n == 1) row.addProperty("tileNbt", tile);
                     return row;
                 }
             },

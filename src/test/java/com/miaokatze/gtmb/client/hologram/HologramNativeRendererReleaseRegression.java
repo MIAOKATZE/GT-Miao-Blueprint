@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.Map;
 import java.util.stream.Stream;
 
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
@@ -19,7 +18,7 @@ import com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintCodecRegression;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 
-/** Cold native reopen -> real renderer's CPU projection -> the same projection release called on world change. */
+/** Cold native reopen -> real native section owner -> the release called on world change. No GL claim. */
 public final class HologramNativeRendererReleaseRegression {
 
     private static final String ID = "local_63fde59e-7b9e-4779-a90e-2a63e0211d02";
@@ -55,11 +54,10 @@ public final class HologramNativeRendererReleaseRegression {
                     HologramClient.clearProjection();
                     verify(a, "groupA", aBounds);
                     verify(b, "groupB", bBounds);
-                    if (field("structureBoundsState").get(editor) != null
-                        || field("structureBoundsState").get(browse) != null
-                        || field("cachedStructureBounds").get(editor) == b.nativeViewport.structureBounds
-                        || field("cachedStructureBounds").get(browse) == b.nativeViewport.structureBounds)
-                        throw new AssertionError("released renderer retained its previous blueprint");
+                    if (field("nativeMesh").get(editor) != null || field("nativeMesh").get(browse) != null
+                        || field("nativeGeometry").get(editor) != null
+                        || field("nativeGeometry").get(browse) != null)
+                        throw new AssertionError("released renderer retained its previous native source or mesh owner");
                     System.out.println(
                         "GTMB_NATIVE_RENDERER_RELEASE_PASS 2 snapshots, editor+browse, replacement, repeated world cleanup");
                 } finally {
@@ -129,15 +127,18 @@ public final class HologramNativeRendererReleaseRegression {
         return field;
     }
 
-    // Reach the exact CPU stage used by the viewport, without a test-only setter or a GL context/framebuffer.
+    // Own the actual uncompiled native source. Tests assert source ownership/release, never a successful GL frame.
     private static void project(MiaoVisonLiteRenderer renderer, HologramState state) throws Exception {
-        field("projectedFrame").set(renderer, new HologramEditorCameraFrame(0, 0, 128, 128, .3, -.5, 1, 0, 0, 0, 20));
-        Method build = MiaoVisonLiteRenderer.class.getDeclaredMethod("buildStructureBoxes", HologramState.class);
-        build.setAccessible(true);
-        build.invoke(renderer, state);
-        if (!((Map<?, ?>) field("structureBoxes").get(renderer)).keySet()
-            .equals(state.nativeViewport.structureBounds.keySet())
-            || field("cachedStructureBounds").get(renderer) != state.nativeViewport.structureBounds)
-            throw new AssertionError("fixture did not exercise the renderer's real native snapshot bounds");
+        Method release = MiaoVisonLiteRenderer.class.getDeclaredMethod("releasePreview");
+        release.setAccessible(true);
+        release.invoke(renderer);
+        var geometry = new HologramRenderGeometry(state);
+        var mesh = new HologramNativeMesh(geometry, false);
+        field("nativeGeometry").set(renderer, geometry);
+        field("nativeMesh").set(renderer, mesh);
+        if (mesh.ready() || mesh.compilations() != 0)
+            throw new AssertionError("a native source allocation cannot claim a rendered model");
+        if (geometry.bounds() == null || geometry.size() != state.cells.size())
+            throw new AssertionError("native owner lost its exact source extent or cell count");
     }
 }

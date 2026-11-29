@@ -183,12 +183,12 @@ public final class HologramPrivateEditPerformanceRegression {
             rows.materials(),
             new int[] { 0, 0, 0, 32_767, 0, 0 });
         var shortcut = new HologramState.Preparation(base, true, new HologramBlueprintPreview.CompactCells(largeRows));
-        SimpleAssert
-            .that(shortcut.canPrepareCompactIndex(), "large low-cardinality materialized view uses detached index");
-        SimpleAssert.eq(
-            null,
-            fast.bind(doc, true, base, shortcut, true),
-            "Fast preference never pulls an eligible detached view back into cooperative client preparation");
+        SimpleAssert.that(
+            !shortcut.canPrepareCompactIndex(),
+            "compact source keeps its single primitive index without a detached Cell expansion");
+        SimpleAssert.that(
+            fast.bind(doc, true, base, shortcut, true) != null,
+            "The admitted cooperative budget also applies to a large primitive index without a Cell worker");
 
         var legacy = new HologramState.Preparation(doc.snapshot(), true);
         var regular = new HologramState.Preparation(base, true, new HologramBlueprintPreview.CompactCells(rows));

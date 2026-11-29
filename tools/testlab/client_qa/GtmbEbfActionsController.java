@@ -17,8 +17,9 @@ public final class GtmbEbfActionsController {
 
     public GtmbEbfActionsController(HostClientQa host) {
         this.host = host;
-        if (!"gtmb".equals(host.module) || !"ebf-actions".equals(host.profile))
-            throw new IllegalArgumentException("Only the explicit GTMB ebf-actions profile may use this driver");
+        if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile)
+            || "preview-performance".equals(host.profile)))
+            throw new IllegalArgumentException("Only explicit GTMB ebf-actions/preview-performance profiles may use this driver");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -66,6 +67,14 @@ public final class GtmbEbfActionsController {
             host.check("ebf.business-restored", report.get("restored").getAsBoolean()
                 && !report.get("cleanupPending").getAsBoolean() && report.get("recoveryClear").getAsBoolean(),
                 "Actor restored; no pending native journal, delivery or recovery before world unload");
+            if ("preview-performance".equals(host.profile)) {
+                host.check("preview.natural-measurements", report.has("previewMeasurementPassed")
+                    && report.get("previewMeasurementPassed").getAsBoolean(),
+                    "Three warm center reopens, native/compact/expanded 40k and camera residency observations completed");
+                host.check("blueprint.retained-nbt-paid-build", report.has("retainedBlueprintPassed")
+                    && report.get("retainedBlueprintPassed").getAsBoolean(),
+                    "Saved retained-NBT blueprint completed real finite payment, veto/refund retry and actor restoration");
+            }
         }
         host.finish(failure);
     }

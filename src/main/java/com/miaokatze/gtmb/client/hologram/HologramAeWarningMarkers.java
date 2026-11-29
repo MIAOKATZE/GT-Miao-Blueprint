@@ -34,11 +34,12 @@ final class HologramAeWarningMarkers {
         }
         if (grouped.isEmpty()) return result;
         Map<String, int[]> currentBounds = new LinkedHashMap<>();
-        if (state.nativeViewport != null) for (var entry : grouped.entrySet()) {
+        if (state.nativeViewport != null || state.compactViewport != null) for (var entry : grouped.entrySet()) {
             HologramAeReviewModel.Issue issue = entry.getValue()
                 .get(0);
             if (!issue.structureId.isEmpty()) {
-                int[] bounds = state.nativeViewport.structureBounds.get(issue.structureId);
+                int[] bounds = HologramRenderer.structureBounds(state)
+                    .get(issue.structureId);
                 if (bounds != null) currentBounds.put(entry.getKey(), bounds.clone());
             } else {
                 HologramState.Cell cell = state.regions.at(issue.x, issue.y, issue.z);

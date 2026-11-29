@@ -295,6 +295,7 @@ public final class HologramStockNativeClientRegression {
             SimpleAssert.that(
                 !screen.reviewLocalConstruction(ui.config.configuration()) && recorded.sent.isEmpty(),
                 "former direct/default scan/preflight cannot masquerade as visible confirmation");
+            finishMaterialReview(ui);
             NBTTagCompound pending = new NBTTagCompound();
             pending.setBoolean("currentPlacementPending", true);
             field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(pending));
@@ -634,6 +635,7 @@ public final class HologramStockNativeClientRegression {
 
     private static void clickExistingSubmit(HologramUiModules ui, boolean expectedAvailable)
         throws ReflectiveOperationException {
+        if (expectedAvailable) finishMaterialReview(ui);
         SimpleAssert.eq(expectedAvailable, ui.review.localSubmitAvailable(), "exact local pane submit availability");
         var dialog = new HologramMaterialConfirmationDialog(
             new ModularPanel("gtmb_stock_button_fixture"),
@@ -665,6 +667,13 @@ public final class HologramStockNativeClientRegression {
         submit.onUpdate(); // Apply the production widget's live enabled predicate before the headless callback.
         SimpleAssert
             .eq(Interactable.Result.SUCCESS, submit.onMousePressed(0), "actual primary button callback handled");
+    }
+
+    private static void finishMaterialReview(HologramUiModules ui) throws ReflectiveOperationException {
+        // The detached widget fixture has no client tick to finish its explicit material review.
+        var review = (HologramLocalMaterialReview) field(HologramUiBuildReview.class, "localMaterials").get(ui.review);
+        SimpleAssert.that(review != null, "an admitted pane owns the material review");
+        review.advance(Long.MAX_VALUE, 32);
     }
 
     private static void deliver(Reply reply, NetHandlerPlayClient handler) throws ReflectiveOperationException {

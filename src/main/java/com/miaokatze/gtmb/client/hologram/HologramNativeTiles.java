@@ -11,10 +11,88 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.common.blocks.ItemMachines;
+
 /** Exact optional native APIs; no recursive renderer field discovery or world tile reuse. */
 final class HologramNativeTiles {
 
     private HologramNativeTiles() {}
+
+    /** GT's native factory receives visual fields only, never inventories or full live machine NBT. */
+    static TileEntity createVisual(HologramState.Cell cell, boolean current, World world, int x, int y, int z)
+        throws ReflectiveOperationException {
+        Block block = cell.block(current);
+        net.minecraft.item.ItemStack stack = current ? cell.actualStack : cell.targetStack;
+        if (stack != null && stack.getItem() instanceof ItemMachines) {
+            TileEntity tile = block.createTileEntity(null, current ? cell.meta : cell.wantMeta);
+            if (!(tile instanceof IGregTechTileEntity))
+                throw new IllegalArgumentException("GT factory did not create a native base tile");
+            NBTTagCompound display = cell.display(current);
+            NBTTagCompound visual = new NBTTagCompound();
+            visual.setInteger("mID", stack.getItemDamage());
+            int facing = current ? cell.actualFacing : cell.targetFacing;
+            if (display.hasKey("facing")) facing = display.getInteger("facing");
+            visual.setShort("mFacing", (short) (facing >= 0 && facing < 6 ? facing : 2));
+            int color = display.hasKey("color") ? Math.max(-1, Math.min(15, display.getInteger("color"))) : -1;
+            visual.setByte("mColor", (byte) (color + 1));
+            visual.setBoolean("mActive", display.getBoolean("active"));
+            visual.setByte("mConnections", (byte) display.getInteger("connections"));
+            byte[] redstone = new byte[6];
+            int mask = display.getInteger("redstoneMask");
+            for (int side = 0; side < 6; side++) redstone[side] = (byte) ((mask & 1 << side) == 0 ? 0 : 15);
+            visual.setByteArray("mRedstoneSided", redstone);
+            for (String key : new String[] { "texturePage", "textureIndex" })
+                if (display.hasKey(key)) visual.setInteger(key, display.getInteger(key));
+            if (display.hasKey("gt.covers", 9)) visual.setTag(
+                "gt.covers",
+                display.getTag("gt.covers")
+                    .copy());
+            // .277 BaseMetaPipeEntity joins its managed client cable set when a world is already bound.
+            // Decode first with no world; setInitialValuesAsNBT also invokes the native cover and skin readers.
+            tile.setWorldObj(null);
+            ((IGregTechTileEntity) tile).setInitialValuesAsNBT(visual, (short) stack.getItemDamage());
+            tile.xCoord = x;
+            tile.yCoord = y;
+            tile.zCoord = z;
+            tile.setWorldObj(world);
+            if (((IGregTechTileEntity) tile).getMetaTileEntity() == null)
+                throw new IllegalArgumentException("GT native machine identity unavailable: " + stack.getItemDamage());
+            return tile;
+        }
+        if (HologramNativeRenderRegistry.adapter(block) == null && block.getClass()
+            .getName()
+            .startsWith("net.minecraft.block.")) {
+            TileEntity tile = block.createTileEntity(world, current ? cell.meta : cell.wantMeta);
+            if (tile == null) return null;
+            // Vanilla fixed models (furnace/hopper/chest) also have tiles, even when their geometry needs only
+            // block metadata. The native factory is sufficient; retained visual NBT is applied when supplied.
+            if (cell.hasDisplayTag(current, "nativeTile", 10)) {
+                NBTTagCompound visual = (NBTTagCompound) cell.display(current)
+                    .getCompoundTag("nativeTile")
+                    .copy();
+                visual.setInteger("x", x);
+                visual.setInteger("y", y);
+                visual.setInteger("z", z);
+                tile.readFromNBT(visual);
+            }
+            tile.xCoord = x;
+            tile.yCoord = y;
+            tile.zCoord = z;
+            tile.setWorldObj(world);
+            return tile;
+        }
+        if (!cell.hasDisplayTag(current, "nativeTile", 10)) return null;
+        return create(
+            block,
+            current ? cell.meta : cell.wantMeta,
+            cell.display(current)
+                .getCompoundTag("nativeTile"),
+            world,
+            x,
+            y,
+            z);
+    }
 
     static boolean supported(Block block) {
         if (block == null) return false;
