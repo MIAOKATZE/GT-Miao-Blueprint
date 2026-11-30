@@ -2016,22 +2016,65 @@ public final class HologramMaterials {
         }
 
         private void dropAtPlayer(ItemStack stack, NBTTagCompound receipt, long deadline) {
-            if (player.isDead || player.worldObj == null
-                || player.worldObj != recoveryWorld
-                || player.worldObj.isRemote
-                || !player.worldObj.playerEntities.contains(player)) return;
+            if (!canDropAtPlayer()) return;
             while (stack.stackSize > 0 && System.nanoTime() < deadline) {
-                int amount = Math.min(stack.stackSize, Math.max(1, stack.getMaxStackSize()));
-                EntityItem drop = new EntityItem(
-                    player.worldObj,
-                    player.posX,
-                    player.posY,
-                    player.posZ,
-                    copy(stack, amount));
+                int amount = dropStackSize(stack);
+                EntityItem drop = itemAtPlayer(stack, amount);
                 if (!player.worldObj.spawnEntityInWorld(drop)) return;
                 stack.stackSize -= amount;
                 receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
             }
+        }
+
+        /** Attempts one legal item entity. An unconfirmed attempt leaves only this stack in flight. */
+        int dropPrepaidStackAtPlayer(ItemStack stack, IntConsumer beforeSpawn, IntConsumer confirmedSpawn) {
+            if (stack.stackSize <= 0 || !canDropPrepaidAtPlayer()) return 0;
+            int amount = dropStackSize(stack);
+            EntityItem drop = itemAtPlayer(stack, amount);
+            beforeSpawn.accept(amount);
+            if (!canDropPrepaidAtPlayer()) {
+                confirmedSpawn.accept(0);
+                return 0;
+            }
+            if (!recoveryWorld.spawnEntityInWorld(drop)) {
+                // Forge can cancel the original spawn, kill this entity and spawn the item's replacement.
+                if (drop.isDead) throw new IllegalStateException("Native item spawn result is unconfirmed");
+                confirmedSpawn.accept(0);
+                return 0;
+            }
+            // EntityItem#getEntityItem substitutes stone for a cleared native stack.
+            ItemStack spawned = drop.getDataWatcher()
+                .getWatchableObjectItemStack(10);
+            if (drop.isDead || spawned == null
+                || spawned.stackSize != amount
+                || !stack.isItemEqual(spawned)
+                || !ItemStack.areItemStackTagsEqual(stack, spawned))
+                throw new IllegalStateException("Native item spawn did not confirm the offered stack");
+            confirmedSpawn.accept(amount);
+            // Adding an entity alone can leave a chunk clean if it was already saved in this tick.
+            recoveryWorld.getChunkFromChunkCoords(drop.chunkCoordX, drop.chunkCoordZ)
+                .setChunkModified();
+            return amount;
+        }
+
+        private boolean canDropPrepaidAtPlayer() {
+            return canDropAtPlayer() && HologramWorkspace.actionPlayer(player.getUniqueID()) == player
+                && player.isEntityAlive();
+        }
+
+        private boolean canDropAtPlayer() {
+            return !player.isDead && player.worldObj != null
+                && player.worldObj == recoveryWorld
+                && !recoveryWorld.isRemote
+                && recoveryWorld.playerEntities.contains(player);
+        }
+
+        private static int dropStackSize(ItemStack stack) {
+            return Math.min(stack.stackSize, Math.max(1, stack.getMaxStackSize()));
+        }
+
+        private EntityItem itemAtPlayer(ItemStack stack, int amount) {
+            return new EntityItem(player.worldObj, player.posX, player.posY, player.posZ, copy(stack, amount));
         }
 
         private void recover(ItemStack stack) {

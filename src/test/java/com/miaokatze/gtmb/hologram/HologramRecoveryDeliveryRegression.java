@@ -6,9 +6,12 @@ package com.miaokatze.gtmb.hologram;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
+import net.minecraft.entity.DataWatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
@@ -17,8 +20,15 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.network.NetHandlerPlayServer;
+import net.minecraft.network.NetworkManager;
+import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
+
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 
 /** Real persisted receipts and spawn acknowledgements; native ME permissions are covered by opt-in acceptance. */
 final class HologramRecoveryDeliveryRegression {
@@ -105,9 +115,101 @@ final class HologramRecoveryDeliveryRegression {
             require(
                 callbackFailure.dropped() == 126 && callbackFailure.pending() == 0,
                 "the next flush offers only real remainder");
+
+            prepaidNativeDrop();
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Recovery delivery regression", failure);
         }
+    }
+
+    private static void prepaidNativeDrop() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        ItemStack remainder = fixture.stack(130);
+        List<Integer> attempted = new ArrayList<>();
+        List<Integer> confirmed = new ArrayList<>();
+        require(
+            fixture.context.dropPrepaidStackAtPlayer(remainder, attempted::add, confirmed::add) == 0
+                && attempted.isEmpty()
+                && confirmed.isEmpty(),
+            "prepaid drop requires an authenticated player endpoint");
+
+        var watcher = new DataWatcher(fixture.player);
+        watcher.addObject(6, 20.0F);
+        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
+        watcherField.setAccessible(true);
+        watcherField.set(fixture.player, watcher);
+        var network = new NetworkManager(false);
+        var channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        try {
+            Field channelField = NetworkManager.class.getDeclaredField("channel");
+            channelField.setAccessible(true);
+            channelField.set(network, channel);
+            new NetHandlerPlayServer(null, network, fixture.player);
+            HologramWorkspace.publishActionEndpoint(fixture.player, false);
+
+            var chunk = new Chunk(
+                fixture.world,
+                MathHelper.floor_double(fixture.player.posX / 16.0D),
+                MathHelper.floor_double(fixture.player.posZ / 16.0D));
+            fixture.world.dropChunk = chunk;
+            fixture.world.acceptedSpawns = 1;
+            int count = fixture.context.dropPrepaidStackAtPlayer(remainder, amount -> {
+                require(fixture.world.drops.isEmpty(), "attempt is recorded before the native spawn");
+                attempted.add(amount);
+            }, amount -> {
+                require(fixture.dropped() == amount && !chunk.isModified, "acknowledge the spawn before marking dirty");
+                confirmed.add(amount);
+            });
+            require(
+                count == 64 && remainder.stackSize == 130
+                    && chunk.isModified
+                    && attempted.equals(Collections.singletonList(64))
+                    && confirmed.equals(Collections.singletonList(64)),
+                "exactly one legal stack is confirmed and its chunk is marked for saving");
+            fixture.verifyDrops();
+            remainder.stackSize -= count;
+            chunk.isModified = false;
+
+            int rejected = fixture.context.dropPrepaidStackAtPlayer(remainder, attempted::add, confirmed::add);
+            require(
+                rejected == 0 && remainder.stackSize == 66
+                    && fixture.dropped() == 64
+                    && !chunk.isModified
+                    && attempted.equals(Arrays.asList(64, 64))
+                    && confirmed.equals(Arrays.asList(64, 0)),
+                "a rejection after successful delivery confirms zero and preserves that success");
+
+            fixture.world.replaceRejectedDrop = true;
+            requireUnconfirmedDrop(fixture, remainder, attempted, confirmed);
+            require(
+                attempted.equals(Arrays.asList(64, 64, 64)) && confirmed.equals(Arrays.asList(64, 0))
+                    && fixture.dropped() == 128,
+                "a replaced original can have a drop even though the native result cannot confirm delivery");
+
+            fixture.world.acceptedSpawns = Integer.MAX_VALUE;
+            fixture.world.onAcceptedDrop = item -> item.getEntityItem()
+                .getTagCompound()
+                .setString("fixture", "changed");
+            requireUnconfirmedDrop(fixture, remainder, attempted, confirmed);
+            fixture.world.onAcceptedDrop = Entity::setDead;
+            requireUnconfirmedDrop(fixture, remainder, attempted, confirmed);
+            require(
+                attempted.equals(Arrays.asList(64, 64, 64, 64, 64)) && confirmed.equals(Arrays.asList(64, 0)),
+                "a native success cannot confirm changed or dead item entities");
+        } finally {
+            HologramWorkspace.revokeActionEndpoint(fixture.player);
+            channel.close();
+        }
+    }
+
+    private static void requireUnconfirmedDrop(Fixture fixture, ItemStack item, List<Integer> attempted,
+        List<Integer> confirmed) {
+        try {
+            fixture.context.dropPrepaidStackAtPlayer(item, attempted::add, confirmed::add);
+        } catch (IllegalStateException expected) {
+            return;
+        }
+        throw new AssertionError("ambiguous spawn did not retain its in-flight attempt");
     }
 
     static final class Fixture {
@@ -200,6 +302,9 @@ final class HologramRecoveryDeliveryRegression {
         List<EntityItem> drops;
         int acceptedSpawns;
         int failAfterSpawns;
+        Chunk dropChunk;
+        boolean replaceRejectedDrop;
+        Consumer<EntityItem> onAcceptedDrop;
 
         RecoveryWorld() {
             super(null, null, "recovery-delivery", 0, null, null);
@@ -209,9 +314,32 @@ final class HologramRecoveryDeliveryRegression {
         public boolean spawnEntityInWorld(Entity entity) {
             require(entity instanceof EntityItem, "recovery spawns actual item entities");
             if (drops.size() >= failAfterSpawns) throw new IllegalStateException("fixture spawn callback failure");
-            if (drops.size() >= acceptedSpawns) return false;
-            drops.add((EntityItem) entity);
+            EntityItem item = (EntityItem) entity;
+            if (drops.size() >= acceptedSpawns) {
+                if (replaceRejectedDrop) {
+                    item.setDead();
+                    drops.add(
+                        new EntityItem(
+                            this,
+                            item.posX,
+                            item.posY,
+                            item.posZ,
+                            item.getEntityItem()
+                                .copy()));
+                }
+                return false;
+            }
+            if (dropChunk != null) dropChunk.addEntity(entity);
+            if (onAcceptedDrop != null) onAcceptedDrop.accept(item);
+            drops.add(item);
             return true;
+        }
+
+        @Override
+        public Chunk getChunkFromChunkCoords(int x, int z) {
+            if (dropChunk == null) return super.getChunkFromChunkCoords(x, z);
+            require(x == dropChunk.xPosition && z == dropChunk.zPosition, "mark the chunk holding the actual drop");
+            return dropChunk;
         }
     }
 

@@ -444,6 +444,7 @@ public final class HologramNativeLocalConstruction {
     }
 
     public static void stopServer() {
+        HologramPrepaidMaterials.stopDeferred();
         HologramConstructionJobs.stopAll("世界已关闭");
         for (Attempt pending : PENDING) {
             pending.stop();

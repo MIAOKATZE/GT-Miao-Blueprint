@@ -234,8 +234,11 @@ final class HologramConstructionJobs {
 
     static void stopAll(String reason) {
         for (Job job : new ArrayList<>(JOBS.values())) {
+            job.closing = true;
             job.cancelled = true;
-            if (!job.executing) job.finish(End.CANCELLED, reason);
+            if (job.executing) continue;
+            if (job.terminal) job.publishTerminal(System.nanoTime());
+            else job.finish(End.CANCELLED, reason);
         }
     }
 
@@ -259,7 +262,7 @@ final class HologramConstructionJobs {
         int executionSlices;
         long completed, satisfied, blocked;
         int controllerCursor, retryCursor;
-        boolean prepared, ready, cancelled, executing, terminal, publishing;
+        boolean prepared, ready, cancelled, executing, terminal, publishing, closing;
         HologramPrepaidMaterials prepaid;
         HologramMaterials.Context recovery;
         End end;
@@ -306,7 +309,11 @@ final class HologramConstructionJobs {
         }
 
         void step(long deadline) {
-            if (terminal || executing) return;
+            if (executing) return;
+            if (terminal) {
+                publishTerminal(deadline);
+                return;
+            }
             executing = true;
             try {
                 if (!current()) {
@@ -433,7 +440,7 @@ final class HologramConstructionJobs {
                     failure.getMessage() == null ? "施工异常，已提交结果保留。" : failure.getMessage());
             } finally {
                 executing = false;
-                if (terminal) publishTerminal();
+                if (terminal) publishTerminal(deadline);
                 else source.progress(this);
             }
         }
@@ -523,18 +530,24 @@ final class HologramConstructionJobs {
             terminal = true;
             end = outcome;
             reason = detail == null ? "" : detail;
-            if (!executing) publishTerminal();
+            if (!executing) publishTerminal(System.nanoTime() + HologramWorkBudget.tickNanos());
         }
 
-        private void publishTerminal() {
+        private void publishTerminal(long deadline) {
             if (publishing || JOBS.get(player.getUniqueID()) != this) return;
             publishing = true;
             if (prepaid != null) {
                 try {
                     var endpoint = HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler);
-                    prepaid
-                        .settle(session.slot, player.isEntityAlive() && endpoint != null && endpoint.player == player);
-                    if (endpoint != null && endpoint.player == player) prepaid.report();
+                    if (!prepaid.settle(
+                        session.slot,
+                        endpoint != null && endpoint.player == player && player.isEntityAlive(),
+                        () -> !closing && HologramWorkspace.actionPlayer(player.getUniqueID()) == player,
+                        deadline)) {
+                        publishing = false;
+                        return;
+                    }
+                    if (HologramWorkspace.actionPlayer(player.getUniqueID()) == player) prepaid.report();
                     if (!prepaid.settled()) {
                         end = End.RECOVERY_PENDING;
                         reason = "存在待核定或待交付施工记录。";
@@ -547,7 +560,7 @@ final class HologramConstructionJobs {
                 }
             }
             JOBS.remove(player.getUniqueID(), this);
-            if (prepaid != null && !prepaid.settled()) {
+            if (!closing && prepaid != null && !prepaid.settled()) {
                 var successor = HologramWorkspace.actionPlayer(player.getUniqueID());
                 if (successor != null && successor != player) HologramLifecycle.recoverPrepaid(successor);
             }

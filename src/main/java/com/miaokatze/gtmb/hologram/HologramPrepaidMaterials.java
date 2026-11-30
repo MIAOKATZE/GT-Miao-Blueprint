@@ -8,8 +8,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -20,6 +22,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.MathHelper;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
@@ -29,7 +32,10 @@ final class HologramPrepaidMaterials {
 
     /** One settlement owns the live balance until its remaining items are durably recorded. */
     private static final Map<Path, HologramPrepaidMaterials> OWNED_SETTLEMENTS = new LinkedHashMap<>();
+    /** Recovery without a construction job only joins the tick after a successful partial drop. */
+    private static final Set<HologramPrepaidMaterials> RECOVERING_DROPS = new LinkedHashSet<>();
     private static MinecraftServer runtimeServer;
+    private static boolean stopping;
     private static String runtime = UUID.randomUUID()
         .toString();
 
@@ -37,7 +43,9 @@ final class HologramPrepaidMaterials {
         MinecraftServer server = MinecraftServer.getServer();
         if (runtimeServer != server) {
             OWNED_SETTLEMENTS.clear();
+            RECOVERING_DROPS.clear();
             runtimeServer = server;
+            stopping = false;
             runtime = UUID.randomUUID()
                 .toString();
         }
@@ -127,6 +135,7 @@ final class HologramPrepaidMaterials {
     private HologramMaterials.Context.Prepayment prepayment;
     private NBTTagCompound lastSaved;
     private EntityPlayerMP settlementPlayer;
+    private HologramMaterials.Context dropContext;
     private boolean frozen, settling, complete, saveFailed;
     private int debits;
 
@@ -365,17 +374,24 @@ final class HologramPrepaidMaterials {
     }
 
     void settle(int protectedSlot, boolean deliver) {
-        settle(player, protectedSlot, deliver);
+        settle(protectedSlot, deliver, () -> false, System.nanoTime());
     }
 
-    private void settle(EntityPlayerMP actor, int protectedSlot, boolean deliver) {
+    /** Returns false only when the same live balance can continue dropping on the next tick. */
+    boolean settle(int protectedSlot, boolean deliver, BooleanSupplier canDrop, long deadline) {
+        return settle(player, protectedSlot, deliver, canDrop, deadline);
+    }
+
+    private boolean settle(EntityPlayerMP actor, int protectedSlot, boolean deliver, BooleanSupplier canDrop,
+        long deadline) {
         runtime();
-        if (settled() || settling) return;
+        if (settled() || settling) return true;
         var current = OWNED_SETTLEMENTS.putIfAbsent(journal.file(), this);
-        if (current != null && current != this) return;
+        if (current != null && current != this) return true;
         settlementPlayer = actor;
         prepayment = null;
         settling = true;
+        boolean continued = false;
         try {
             if (journal.legacy()) {
                 requireSave(actor);
@@ -384,15 +400,26 @@ final class HologramPrepaidMaterials {
                 try {
                     requireSave(actor);
                     if (lastSaved != null || saveFailed) journal.requireCurrent();
-                    if (deliver) deliver(actor, protectedSlot);
+                    if (deliver && dropContext == null) {
+                        var context = deliver(actor, protectedSlot);
+                        if (!balance.isEmpty() && !unresolved() && canDrop.getAsBoolean()) dropContext = context;
+                    }
+                    if (deliver && dropContext != null && !dropSome(actor, canDrop, deadline)) {
+                        continued = true;
+                        return false;
+                    }
                 } catch (RuntimeException | LinkageError failure) {
                     GTMiaoBlueprint.LOG.warn("Prepaid construction delivery retained", failure);
                 }
                 publishDeferred(actor);
             }
+            return true;
         } finally {
             settling = false;
-            if (!saveFailed) OWNED_SETTLEMENTS.remove(journal.file(), this);
+            if (!continued) {
+                dropContext = null;
+                if (!saveFailed) OWNED_SETTLEMENTS.remove(journal.file(), this);
+            }
         }
     }
 
@@ -444,14 +471,14 @@ final class HologramPrepaidMaterials {
         return !recorded.isEmpty() && !recorded.equals(runtime());
     }
 
-    private void deliver(EntityPlayerMP actor, int protectedSlot) {
+    private HologramMaterials.Context deliver(EntityPlayerMP actor, int protectedSlot) {
         if (receipt.hasKey("refundPending") || externalSaveUnverified()
             || !journal.legacy() && receipt.hasKey("debitPending")
             || receipt.getCompoundTag("cellPending")
                 .getString("state")
                 .equals("writing"))
-            return;
-        if (balance.isEmpty()) return;
+            return null;
+        if (balance.isEmpty()) return null;
         var settings = new HologramMaterials.Settings();
         var context = new HologramMaterials.Context(actor, settings, protectedSlot);
         String me = context.prepaidMeDestination(receipt.getString("meSource"));
@@ -481,6 +508,39 @@ final class HologramPrepaidMaterials {
             context.returnPrepaidMain(item, new NBTTagCompound(), journal.legacy());
             confirmedReturn("returnedMain", amount, item);
         }
+        return context;
+    }
+
+    private boolean dropSome(EntityPlayerMP actor, BooleanSupplier canDrop, long deadline) {
+        do {
+            if (stopping || balance.isEmpty() || !canDrop.getAsBoolean()) return true;
+            var row = balance.values()
+                .iterator()
+                .next();
+            var item = copy(row.sample, (int) Math.min(Integer.MAX_VALUE, row.amount));
+            int dropped = dropContext.dropPrepaidStackAtPlayer(
+                item,
+                offered -> recordOperation(
+                    "refundPending",
+                    "ground",
+                    dropPosition(actor),
+                    Collections.singletonList(copy(item, offered))),
+                accepted -> {
+                    recordReturn("returnedGround", item, accepted);
+                    receipt.removeTag("refundPending");
+                });
+            if (dropped == 0) return true;
+        } while (System.nanoTime() < deadline);
+        return balance.isEmpty() || stopping || !canDrop.getAsBoolean();
+    }
+
+    private static String dropPosition(EntityPlayerMP actor) {
+        return actor.dimension + ":"
+            + MathHelper.floor_double(actor.posX)
+            + ","
+            + MathHelper.floor_double(actor.posY)
+            + ","
+            + MathHelper.floor_double(actor.posZ);
     }
 
     private void returnMe(HologramMaterials.Context context, String source, ItemStack item) {
@@ -539,6 +599,7 @@ final class HologramPrepaidMaterials {
                 receipt.getLong("returnedMe"),
                 receipt.getLong("returnedBackpack"),
                 receipt.getLong("returnedMain"),
+                receipt.getLong("returnedGround"),
                 knownRemaining(),
                 unknownAmount()));
         if (saveFailed) actor.addChatMessage(new ChatComponentTranslation("gtmb.hologram.result.prepaid_unsaved"));
@@ -615,16 +676,62 @@ final class HologramPrepaidMaterials {
             || pending.receipt.hasKey("cellPending")) throw new IllegalStateException("该凭据不是只待核对外部存档，或另有未确认操作。");
         pending.receipt.removeTag("externalDebitRuntime");
         pending.persist();
-        pending.settle(player, player.inventory.currentItem, player.isEntityAlive());
+        pending.settle(player, player.inventory.currentItem, player.isEntityAlive(), () -> false, System.nanoTime());
         pending.report(player);
     }
 
     static void resume(EntityPlayerMP player) {
-        if (HologramConstructionJobs.active(player)) return;
+        runtime();
+        if (stopping || HologramConstructionJobs.active(player)) return;
         var pending = recoverable(player);
-        if (pending == null || pending.settling || !player.isEntityAlive()) return;
-        pending.settle(player, player.inventory.currentItem, true);
-        pending.report(player);
+        if (pending == null || pending.settling || !online(player)) return;
+        if (RECOVERING_DROPS.contains(pending)) {
+            if (pending.settlementPlayer == player) return;
+            pending.deferDrops();
+            pending = recoverable(player);
+            if (pending == null) return;
+        }
+        pending.resumeOnline(player, HologramWorkBudget.deadline(HologramWorkBudget.SLICE_NANOS));
+    }
+
+    private static boolean online(EntityPlayerMP player) {
+        return HologramWorkspace.actionPlayer(player.getUniqueID()) == player && player.isEntityAlive();
+    }
+
+    private void resumeOnline(EntityPlayerMP actor, long deadline) {
+        RECOVERING_DROPS.remove(this);
+        if (settle(actor, actor.inventory.currentItem, true, () -> !stopping && online(actor), deadline)) {
+            if (online(actor)) report(actor);
+        } else RECOVERING_DROPS.add(this);
+    }
+
+    private void deferDrops() {
+        RECOVERING_DROPS.remove(this);
+        settle(settlementPlayer, settlementPlayer.inventory.currentItem, false, () -> false, System.nanoTime());
+    }
+
+    static void tickDeferred(long deadline) {
+        if (RECOVERING_DROPS.isEmpty() || stopping || System.nanoTime() >= deadline) return;
+        var pending = new ArrayList<>(RECOVERING_DROPS);
+        for (int index = 0; index < pending.size(); index++) {
+            long now = System.nanoTime();
+            if (now >= deadline) break;
+            var recovery = pending.get(index);
+            if (!RECOVERING_DROPS.contains(recovery)) continue;
+            var actor = recovery.settlementPlayer;
+            if (!online(actor)) {
+                recovery.deferDrops();
+                var successor = HologramWorkspace.actionPlayer(actor.getUniqueID());
+                if (successor != null && successor != actor) resume(successor);
+            } else recovery.resumeOnline(actor, now + (deadline - now) / (pending.size() - index));
+        }
+    }
+
+    /** Close shared recovery before jobs finish and before the server saves and unloads its worlds. */
+    static void stopDeferred() {
+        runtime();
+        stopping = true;
+        for (var pending : new ArrayList<>(RECOVERING_DROPS)) pending.deferDrops();
     }
 
     /** Called after jobs retire and before orderly shutdown discards the live balances. */
