@@ -21,6 +21,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S09PacketHeldItemChange;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
 
@@ -30,6 +31,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.gtmb.register.ProjectorRegistry;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import appeng.api.AEApi;
@@ -348,9 +350,16 @@ public final class HologramDedicatedConstructionProbe {
         sources.main = arm == 0;
         sources.containers = arm == 1;
         sources.me = ae;
-        ItemStack tool = actor.getHeldItem();
+        int slot = fixture.toolSlot();
+        ItemStack tool = actor.inventory.getStackInSlot(slot);
+        require(tool != null && tool.getItem() == ProjectorRegistry.projector, "Owned stock projector slot changed");
+        // Bank discovery finishes on a later tick. An earlier arm's selection packet can arrive in between.
+        if (actor.inventory.currentItem != slot) {
+            actor.inventory.currentItem = slot;
+            actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(slot));
+        }
         HologramMaterials.write(tool, sources);
-        HologramService.initializeHeldProjectorIdentity(actor, world, fixture.toolSlot(), tool);
+        HologramService.initializeHeldProjectorIdentity(actor, world, slot, tool);
         require(
             tool.getTagCompound()
                 .hasKey(HologramSessionKeys.TOOL_ID, 8),
