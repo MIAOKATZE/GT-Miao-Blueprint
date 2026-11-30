@@ -12,6 +12,7 @@ import java.util.WeakHashMap;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
@@ -109,14 +110,27 @@ final class HologramConstructionJobs {
     private HologramConstructionJobs() {}
 
     static Job start(UUID request, long sequence, Source source) throws IOException {
+        return start(request, sequence, source, false);
+    }
+
+    static Job startPrepared(UUID request, long sequence, Source source) throws IOException {
+        return start(request, sequence, source, true);
+    }
+
+    private static Job start(UUID request, long sequence, Source source, boolean prepared) throws IOException {
         HologramSession seat = source.session();
         EntityPlayerMP player = seat.player;
         Object connection = player.playerNetServerHandler;
         if (sequence > 0 && !retire(connection, sequence)) throw new IOException("施工请求已处理，未重复执行。");
         if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
-        if (HologramConstructionAuthority.hasKnownRecovery(player)) throw new IOException("存在待核定或待交付施工记录。");
+        if (!prepared && HologramConstructionAuthority.hasKnownRecovery(player))
+            throw new IOException("存在待核定或待交付施工记录。");
         if (!source.current()) throw new IOException("施工上下文已变化。");
+        // Native source validation may re-enter admission before it returns.
+        if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
+        if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
+        boolean retired = prepared && HologramConstructionAuthority.closePreviousForPreparedJob(player);
         Job job = new Job(request, source);
         if (JOBS.putIfAbsent(player.getUniqueID(), job) != null) throw new IOException("已有施工任务，请先取消或等待结束。");
         // Register before the native close callback, but do not let a reentrant tick run world work yet.
@@ -125,6 +139,15 @@ final class HologramConstructionJobs {
         String detail = "";
         boolean closing = false;
         try {
+            if (retired && player.playerNetServerHandler != null) {
+                try {
+                    player.addChatMessage(
+                        new ChatComponentTranslation("gtmb.hologram.projector.native.recovery_retired"));
+                } catch (RuntimeException unavailable) {
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                        .debug("Previous recovery notice unavailable", unavailable);
+                }
+            }
             if (player.playerNetServerHandler != null && player.openContainer != null
                 && player.inventoryContainer != null) {
                 closing = true;

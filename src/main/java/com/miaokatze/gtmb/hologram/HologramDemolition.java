@@ -125,12 +125,10 @@ public final class HologramDemolition {
     /** Reattach only persisted demolition receipts after login/respawn; no world work is restored. */
     public static void resumeRecovery(EntityPlayerMP player) {
         if (!connected(player) || player.isDead || !HologramMaterials.Context.pendingWorldRecovery(player)) return;
-        try {
-            HologramMaterials.Context materials = recoveryContext(player, player.inventory.currentItem, -2);
-            DELIVERIES.put(player.getUniqueID(), new Delivery(player, player.worldObj, materials));
-        } catch (RuntimeException | LinkageError failure) {
-            GTMiaoBlueprint.LOG.warn("Cannot reattach area demolition recovery; receipts retained", failure);
-        }
+        UUID actor = player.getUniqueID();
+        Delivery current = DELIVERIES.get(actor);
+        if (current != null && current.player == player && current.world == player.worldObj) return;
+        DELIVERIES.put(actor, new Delivery(player, player.worldObj));
     }
 
     static HologramMaterials.Context recoveryContext(EntityPlayerMP player, int slot, int destination) {
@@ -185,10 +183,9 @@ public final class HologramDemolition {
         final World world;
         HologramMaterials.Context materials;
 
-        Delivery(EntityPlayerMP player, World world, HologramMaterials.Context materials) {
+        Delivery(EntityPlayerMP player, World world) {
             this.player = player;
             this.world = world;
-            this.materials = materials;
         }
     }
 

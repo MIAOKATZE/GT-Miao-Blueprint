@@ -84,10 +84,29 @@ final class HologramNativeControllerAccessRegression {
                 "revoking native access also stops a previously accessible public controller");
             SimpleAssert.that(machine.accessReads >= 7, "every attempt consults the actual native access callback");
             pendingObservationOwnership(unsafe);
+            progressCadence();
             baselineIdentity(tile, machine);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("native controller business access fixture", failure);
         }
+    }
+
+    private static void progressCadence() throws ReflectiveOperationException {
+        var type = Class.forName("com.miaokatze.gtmb.hologram.HologramStockNativeServer$Owned");
+        var create = type.getDeclaredConstructor(
+            HologramWorkspace.ActionEndpoint.class,
+            HologramStockNativeWire.Key.class,
+            HologramStockNativeEntry.class);
+        create.setAccessible(true);
+        Object owner = create.newInstance(null, null, null);
+        var progress = type.getDeclaredMethod("updateProgress", long.class, int.class, String.class);
+        progress.setAccessible(true);
+        long tick = HologramWorkBudget.serverTickSerial();
+        SimpleAssert.eq(false, progress.invoke(owner, tick + 4, 1, ""), "pending progress waits for its window");
+        SimpleAssert.eq(true, progress.invoke(owner, tick + 5, 2, ""), "one latest count is sent after five ticks");
+        SimpleAssert.eq(false, progress.invoke(owner, tick + 10, 2, ""), "unchanged progress stays quiet");
+        SimpleAssert.eq(true, progress.invoke(owner, tick + 10, 3, ""), "a changed count uses the open window");
+        SimpleAssert.eq(false, progress.invoke(owner, tick + 11, 4, ""), "the next packet does not burst");
     }
 
     /** Exercise the existing inbox's ownership boundaries without constructing or checking a live world. */

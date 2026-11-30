@@ -320,6 +320,8 @@ public final class HologramBackgroundTasks {
         if (!busy() && completedToken == ticket.token) return completion;
         if (!ownsPlacement(ticket)) return "";
         if (cancelling) return "正在取消，请等待服务端收尾";
+        if (HologramClientRemoteNativePlacement.waitingForServer(ticket))
+            return HologramUiText.projectorOr("stock.hud_waiting", "Waiting for the server result");
         HologramProgress progress = ownedPlacementView(ticket);
         if (progress == null) return "";
         String summary = HologramProgressView.summary(progress, System.nanoTime());

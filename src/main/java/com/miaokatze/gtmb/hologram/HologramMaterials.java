@@ -183,7 +183,6 @@ public final class HologramMaterials {
         private final int protectedSlot;
         private final int demolitionDestination;
         private final World recoveryWorld;
-        private final List<Container> containers = new ArrayList<>();
         private final List<ItemStackExtractor> adapters = new ArrayList<>();
         private final boolean nativeSources;
         private List<InventoryUtility.InventoryProvider<?>> providerOrder;
@@ -240,13 +239,8 @@ public final class HologramMaterials {
         }
 
         /** Providers own equipped/Baubles discovery and conditional Ender access, in native player order. */
-        private List<NativeInventory> discoverContainers() {
-            return discoverContainers(null);
-        }
-
-        private List<NativeInventory> discoverContainers(Transaction transaction) {
-            containers.clear();
-            List<NativeInventory> inventories = new ArrayList<>();
+        private List<InventoryContainers> discoverContainers(Transaction transaction) {
+            List<InventoryContainers> inventories = new ArrayList<>();
             if (!settings.containers) return inventories;
             java.util.Set<ItemStack> seen = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             java.util.Set<String> backpackIds = new java.util.HashSet<>();
@@ -263,13 +257,16 @@ public final class HologramMaterials {
                     NativeInventory inventory = new NativeInventory(provider, player);
                     if (transaction != null) transaction.checkGuard();
                     if (inventory.inventory == null) continue;
-                    inventories.add(inventory);
+                    var candidates = new InventoryContainers(inventory);
+                    inventories.add(candidates);
                     for (ItemStack source : inventory.inventory)
-                        discoverContainer(source, inventory, seen, backpackIds, transaction);
+                        discoverContainer(source, candidates, seen, backpackIds, transaction);
                 }
             } else {
+                var candidates = new InventoryContainers(null);
+                inventories.add(candidates);
                 for (int slot = 0; slot < player.inventory.mainInventory.length; slot++) {
-                    discoverContainer(player.inventory.mainInventory[slot], null, seen, backpackIds, transaction);
+                    discoverContainer(player.inventory.mainInventory[slot], candidates, seen, backpackIds, transaction);
                 }
             }
             return inventories;
@@ -281,7 +278,7 @@ public final class HologramMaterials {
                 && stack == player.inventory.mainInventory[protectedSlot];
         }
 
-        private void discoverContainer(ItemStack source, NativeInventory inventory, java.util.Set<ItemStack> seen,
+        private void discoverContainer(ItemStack source, InventoryContainers candidates, java.util.Set<ItemStack> seen,
             java.util.Set<String> backpackIds, Transaction transaction) {
             if (source == null || source.stackSize <= 0 || protectedStack(source) || !seen.add(source)) return;
             int slot = -1;
@@ -300,7 +297,7 @@ public final class HologramMaterials {
                     .registries()
                     .wireless()
                     .isWirelessTerminal(source)) break;
-                containers.add(new Container(slot, source, adapter, inventory));
+                candidates.add(new Container(slot, source, adapter));
                 if (adapter.isAPIImplemented(APIType.IS_VALID_SOURCE)) break;
             }
         }
@@ -420,15 +417,18 @@ public final class HologramMaterials {
                 : raw ? ItemStackPredicate.from(stack, ItemStackPredicate.NBTMode.EXACT) : paymentPredicate(stack);
             int kind = fuzzy || raw ? -1 : HologramGtswnPlacementMaterials.supplyKind(stack);
             long total = kind < 0 ? 0 : Math.min(limit, HologramGtswnPlacementMaterials.supplyCount(player, kind));
+            if (total >= limit) return total;
             Map<ItemStack, Integer> local = new LinkedHashMap<>();
             // Native generic container adapters accept int. Report that proven bounded stock, rather than
             // pretending that repeated SIMULATE calls traversed distinct items in the same container.
-            if (settings.main) fromMain(predicate, true, Integer.MAX_VALUE, local);
-            if (settings.containers) fromContainers(
+            int localLimit = (int) Math.min(Integer.MAX_VALUE, limit - total);
+            if (settings.main) fromMain(predicate, true, localLimit, local);
+            int remaining = localLimit - amount(local);
+            if (settings.containers && remaining > 0) fromContainers(
                 predicate,
                 !raw && (fuzzy || coordinatePayment(stack) || kind >= 0) ? null : stack,
                 true,
-                Integer.MAX_VALUE - amount(local),
+                remaining,
                 local,
                 null);
             total += Math.min(limit - total, (long) amount(local));
@@ -770,29 +770,34 @@ public final class HologramMaterials {
                         if (slot != protectedSlot) addChoice(result, player.inventory.mainInventory[slot]);
                     }
                 } else if (type == 1 && settings.containers) {
-                    for (NativeInventory inventory : discoverContainers()) {
-                        if (inventory.main) continue;
+                    var inventories = discoverContainers(null);
+                    for (InventoryContainers group : inventories) {
+                        var inventory = group.inventory;
+                        if (inventory == null || inventory.main) continue;
                         for (ItemStack stack : inventory.inventory)
                             if (!protectedStack(stack) && result.size() < maximum) addChoice(result, stack);
                     }
-                    for (Container container : new ArrayList<>(containers)) {
-                        if (!container.current(player) || !container.adapter.isAPIImplemented(APIType.MAIN)
-                            || !container.adapter.isValidSource(container.source, player)) continue;
-                        while (result.size() < maximum && System.nanoTime() <= deadline) {
-                            int before = result.size();
-                            container.adapter.takeFromStack(
-                                stack -> placeable(stack) && !contains(result, stack),
-                                true,
-                                1,
-                                (stack, number) -> {
-                                    if (number > 0 && result.size() < maximum) addChoice(result, stack);
-                                },
-                                container.source,
-                                null,
-                                player);
-                            if (result.size() == before) break;
+                    catalogContainers: for (InventoryContainers group : inventories) {
+                        for (Container container : group.candidates) {
+                            if (!container.current(player, group.inventory)
+                                || !container.adapter.isAPIImplemented(APIType.MAIN)
+                                || !container.adapter.isValidSource(container.source, player)) continue;
+                            while (result.size() < maximum && System.nanoTime() <= deadline) {
+                                int before = result.size();
+                                container.adapter.takeFromStack(
+                                    stack -> placeable(stack) && !contains(result, stack),
+                                    true,
+                                    1,
+                                    (stack, number) -> {
+                                        if (number > 0 && result.size() < maximum) addChoice(result, stack);
+                                    },
+                                    container.source,
+                                    null,
+                                    player);
+                                if (result.size() == before) break;
+                            }
+                            if (result.size() >= maximum || System.nanoTime() > deadline) break catalogContainers;
                         }
-                        if (result.size() >= maximum || System.nanoTime() > deadline) break;
                     }
                 } else if (type == 2 && settings.me && terminalAvailable()) {
                     IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
@@ -940,11 +945,13 @@ public final class HologramMaterials {
         private void takeNativeInventory(Iterable<ItemStack> inventory, Predicate<ItemStack> predicate,
             boolean simulate, int count, Map<ItemStack, Integer> result,
             HologramMaterialReservations.Selection allocation) {
-            java.util.Set<HologramBlueprintResources.ExactKey> attempted = new java.util.HashSet<>();
+            boolean guarded = allocation != null && allocation.guarded;
+            java.util.Set<HologramBlueprintResources.ExactKey> attempted = guarded ? new java.util.HashSet<>()
+                : Collections.emptySet();
             do {
                 Predicate<ItemStack> selected = predicate;
                 int permitted = count;
-                if (allocation != null && allocation.guarded) {
+                if (guarded) {
                     Map<ItemStack, Integer> probe = InventoryUtility.takeFromInventory(
                         inventory,
                         stack -> predicate.test(stack) && !attempted.contains(HologramValues.lookupKey(stack)),
@@ -969,7 +976,7 @@ public final class HologramMaterials {
                         count -= entry.getValue();
                     }
                 }
-            } while (count > 0 && allocation != null && allocation.guarded && attempted.size() < 96);
+            } while (count > 0 && guarded && attempted.size() < 96);
         }
 
         private void fromContainers(Predicate<ItemStack> predicate, ItemStack exact, boolean simulate, int count,
@@ -980,20 +987,19 @@ public final class HologramMaterials {
         private void fromContainers(Predicate<ItemStack> predicate, ItemStack exact, boolean simulate, int count,
             Map<ItemStack, Integer> result, Transaction transaction,
             HologramMaterialReservations.Selection allocation) {
-            List<NativeInventory> inventories = discoverContainers(simulate ? null : transaction);
-            List<Container> candidates = new ArrayList<>(containers);
-            if (!nativeSources) inventories.add(null);
+            if (count <= 0) return;
+            var inventories = discoverContainers(simulate ? null : transaction);
             java.util.Set<ItemStack> direct = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-            for (NativeInventory inventory : inventories) {
+            for (InventoryContainers group : inventories) {
+                var inventory = group.inventory;
                 int beforeInventory = amount(result);
                 if (inventory != null && !inventory.main)
                     fromNativeInventory(inventory, predicate, simulate, count, result, transaction, allocation, direct);
                 count -= amount(result) - beforeInventory;
-                for (Container container : candidates) {
-                    if (container.inventory != inventory) continue;
-                    if (count <= 0) return;
+                if (count <= 0) return;
+                for (Container container : group.candidates) {
                     if (!simulate && transaction != null) transaction.checkGuard();
-                    boolean current = container.current(player);
+                    boolean current = container.current(player, inventory);
                     if (!simulate && transaction != null) transaction.checkGuard();
                     if (!current) continue;
                     boolean valid = container.adapter.isValidSource(container.source, player);
@@ -1087,14 +1093,15 @@ public final class HologramMaterials {
                             extraction.containerStates.put(source.slot, source.source.copy());
                             extraction.paymentChanged();
                         }
-                        if (invoked && !simulate && source.inventory != null && !source.inventory.main) {
+                        if (invoked && !simulate && inventory != null && !inventory.main) {
                             if (extraction != null) extraction.checkGuard();
-                            source.inventory.markDirty();
+                            inventory.markDirty();
                             if (extraction != null) extraction.checkGuard();
                         }
                     }
                     if (invoked && extraction != null) extraction.acknowledged();
                     count -= amount(result) - before;
+                    if (count <= 0) return;
                 }
             }
         }
@@ -1102,6 +1109,7 @@ public final class HologramMaterials {
         private void fromNativeInventory(NativeInventory inventory, Predicate<ItemStack> predicate, boolean simulate,
             int count, Map<ItemStack, Integer> result, Transaction transaction,
             HologramMaterialReservations.Selection allocation, java.util.Set<ItemStack> seen) {
+            if (count <= 0) return;
             java.util.Set<ItemStack> allowed = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             for (ItemStack stack : inventory.inventory) {
                 if (stack == null || protectedStack(stack) || !seen.add(stack)) continue;
@@ -1109,6 +1117,7 @@ public final class HologramMaterials {
                 for (ItemStack carried : player.inventory.mainInventory) if (carried == stack) main = true;
                 if (!main) allowed.add(stack);
             }
+            if (allowed.isEmpty()) return;
             Iterable<ItemStack> selected = HologramMaterialSources.filtered(inventory.inventory, allowed::contains);
             Map<ItemStack, Integer> extracted = new LinkedHashMap<>();
             if (!simulate && transaction != null) transaction.requestedInventory(count);
@@ -1424,7 +1433,6 @@ public final class HologramMaterials {
                 && settings.main
                 && !settings.containers
                 && !settings.me
-                && containers.isEmpty()
                 && terminal == null
                 && terminalStack == null;
         }
@@ -1432,20 +1440,10 @@ public final class HologramMaterials {
         /** Must follow the service's main inventory snapshot restore, before returning fallback materials. */
         public void afterInventoryRestore() {
             if (reservations != null) reservations.invalidateStock();
-            for (Map.Entry<Integer, ItemStack> entry : retainedContainers.entrySet()) {
-                ItemStack restored = entry.getValue()
+            for (Map.Entry<Integer, ItemStack> entry : retainedContainers.entrySet())
+                player.inventory.mainInventory[entry.getKey()] = entry.getValue()
                     .copy();
-                player.inventory.mainInventory[entry.getKey()] = restored;
-                for (Container container : containers)
-                    if (container.slot == entry.getKey()) container.source = restored;
-            }
             retainedContainers.clear();
-            for (Container container : containers) {
-                ItemStack current = container.slot < 0 ? container.source
-                    : player.inventory.mainInventory[container.slot];
-                if (current != null && current.isItemEqual(container.source)
-                    && ItemStack.areItemStackTagsEqual(current, container.source)) container.source = current;
-            }
             refreshTerminal();
             flushRecovery();
         }
@@ -2465,21 +2463,34 @@ public final class HologramMaterials {
         }
     }
 
-    private static final class Container {
+    private static final class InventoryContainers {
 
-        final int slot;
-        ItemStack source;
-        final ItemStackExtractor adapter;
         final NativeInventory inventory;
+        List<Container> candidates = Collections.emptyList();
 
-        Container(int slot, ItemStack source, ItemStackExtractor adapter, NativeInventory inventory) {
-            this.slot = slot;
-            this.source = source;
-            this.adapter = adapter;
+        InventoryContainers(NativeInventory inventory) {
             this.inventory = inventory;
         }
 
-        boolean current(EntityPlayerMP player) {
+        void add(Container candidate) {
+            if (candidates.isEmpty()) candidates = new ArrayList<>();
+            candidates.add(candidate);
+        }
+    }
+
+    private static final class Container {
+
+        final int slot;
+        final ItemStack source;
+        final ItemStackExtractor adapter;
+
+        Container(int slot, ItemStack source, ItemStackExtractor adapter) {
+            this.slot = slot;
+            this.source = source;
+            this.adapter = adapter;
+        }
+
+        boolean current(EntityPlayerMP player, NativeInventory inventory) {
             return inventory == null ? slot >= 0 && player.inventory.mainInventory[slot] == source
                 : inventory.contains(player, source);
         }

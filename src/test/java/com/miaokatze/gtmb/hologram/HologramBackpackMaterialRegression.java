@@ -4,10 +4,16 @@ package com.miaokatze.gtmb.hologram;
 
 import java.lang.reflect.Field;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.UUID;
 
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.InventoryBasic;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -16,6 +22,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
 
+import com.gtnewhorizon.structurelib.SortedRegistry;
+import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -30,7 +38,7 @@ public final class HologramBackpackMaterialRegression {
             if (MinecraftTestBootstrap.enter(HologramBackpackMaterialRegression.class, args)) {
                 HologramNativeSavedWorldRegression.withConnectedWorld(0, world -> check(world));
                 System.out.println(
-                    "PASS real Backpack 2.6.18 save, large inventory, source aliases, debit and refund contract");
+                    "PASS real Backpack 2.6.18 save, large inventory, source aliases, debit, refund and no-op provider contracts");
             }
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -158,6 +166,7 @@ public final class HologramBackpackMaterialRegression {
             } finally {
                 player.openContainer = previousContainer;
             }
+            providerShortCircuit(player, root);
         } finally {
             config.getField("FORBIDDEN_DIMENSIONS")
                 .set(null, oldDimensions);
@@ -171,6 +180,84 @@ public final class HologramBackpackMaterialRegression {
                 for (var file : files.sorted(java.util.Comparator.reverseOrder())
                     .collect(java.util.stream.Collectors.toList())) Files.delete(file);
             }
+        }
+    }
+
+    private static void providerShortCircuit(EntityPlayerMP player, Path root) throws Exception {
+        var first = new InventoryBasic("first", false, 1);
+        var second = new InventoryBasic("second", false, 1);
+        int[] discoveries = { 0 };
+        String provider = "gtmb-short-circuit-" + player.getUniqueID();
+        InventoryUtility.registerInventoryProvider(provider + "-first", InventoryUtility.newInventoryProvider(p -> {
+            if (p != player) return null;
+            discoveries[0]++;
+            return first;
+        }));
+        InventoryUtility.registerInventoryProvider(provider + "-second", InventoryUtility.newInventoryProvider(p -> {
+            if (p != player) return null;
+            discoveries[0]++;
+            return second;
+        }));
+        var registry = SortedRegistry.getRegistry("inventoryProviders");
+        registry.registerOrdering(
+            player,
+            Arrays.asList("5000-main-inventory", provider + "-first", provider + "-second"),
+            Collections.singletonList("7000-ender-inventory"));
+        ItemStack[] slots = player.inventory.mainInventory;
+        ItemStack previousMain = slots[1], previousBag = slots[2], previousAlias = slots[3];
+        Path previousRoot = HologramConstructionJournal.STORAGE_ROOT.get();
+        HologramConstructionJournal.STORAGE_ROOT.set(Files.createDirectory(root.resolve("journal")));
+        try {
+            slots[2] = slots[3] = null;
+            slots[1] = new ItemStack(Items.apple, 5);
+            var apple = new ItemStack(Items.apple);
+            var settings = new HologramMaterials.Settings();
+            settings.me = false;
+            var stock = new HologramMaterials.Context(player, settings, 0);
+            SimpleAssert.that(stock.takeOne(apple, true), "single-item simulation finds main stock");
+            SimpleAssert.eq(0, discoveries[0], "a satisfied small simulation does not discover equipped inventories");
+
+            slots[1].stackSize = Integer.MAX_VALUE;
+            SimpleAssert.eq(
+                (long) Integer.MAX_VALUE,
+                stock.countLong(apple, Integer.MAX_VALUE + 1L),
+                "a large native simulation respects the combined int limit");
+            SimpleAssert.eq(0, discoveries[0], "an exhausted native int budget skips later native providers");
+
+            slots[1].stackSize = 5;
+            first.setInventorySlotContents(0, new ItemStack(Items.apple, 7));
+            SimpleAssert.eq(7, stock.count(apple, 7), "a remaining deficit reaches the equipped provider");
+            SimpleAssert.eq(7, first.getStackInSlot(0).stackSize, "provider simulation preserves the live stock");
+
+            settings.main = false;
+            first.setInventorySlotContents(0, null);
+            long publications = HologramConstructionJournal.publications;
+            var journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
+            var payment = stock.begin();
+            payment.scopedJournal(journal);
+            SimpleAssert.that(!payment.takeOne(apple, false), "an empty equipped inventory cannot supply a material");
+            SimpleAssert
+                .eq(publications, HologramConstructionJournal.publications, "empty providers publish no journal");
+            SimpleAssert.that(payment.rollbackAction(), "an empty withdrawal closes without recovery evidence");
+
+            first.setInventorySlotContents(0, new ItemStack(Items.apple, 1));
+            second.setInventorySlotContents(0, new ItemStack(Items.apple, 7));
+            journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
+            payment = stock.begin();
+            payment.scopedJournal(journal);
+            SimpleAssert.that(payment.takeOne(apple, false), "the first equipped provider pays the exact amount");
+            SimpleAssert.eq(
+                publications + 1,
+                HologramConstructionJournal.publications,
+                "only the provider that could actually withdraw needs a write-ahead publication");
+            SimpleAssert.eq(null, first.getStackInSlot(0), "the first provider lost exactly one item");
+            SimpleAssert.eq(7, second.getStackInSlot(0).stackSize, "later providers stay untouched after full payment");
+            payment.commit();
+        } finally {
+            HologramConstructionJournal.STORAGE_ROOT.set(previousRoot);
+            slots[1] = previousMain;
+            slots[2] = previousBag;
+            slots[3] = previousAlias;
         }
     }
 

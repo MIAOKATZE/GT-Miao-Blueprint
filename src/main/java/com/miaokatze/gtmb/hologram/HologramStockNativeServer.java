@@ -7,6 +7,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
@@ -18,6 +19,8 @@ import com.miaokatze.gtmb.hologram.HologramWorkspace.ActionEndpoint;
 
 /** Bounded transport inbox, sliced observations and replies. World-changing work belongs to ConstructionJobs. */
 final class HologramStockNativeServer {
+
+    private static final int PROGRESS_INTERVAL_TICKS = 5;
 
     @FunctionalInterface
     interface ReplySink {
@@ -59,8 +62,30 @@ final class HologramStockNativeServer {
     @com.github.bsideup.jabel.Desugar
     private record Identity(UUID actor, Key request) {}
 
-    @com.github.bsideup.jabel.Desugar
-    private record Owned(ActionEndpoint endpoint, Key key, HologramStockNativeEntry entry) {}
+    private static final class Owned {
+
+        final ActionEndpoint endpoint;
+        final Key key;
+        final HologramStockNativeEntry entry;
+        private long progressTick = HologramWorkBudget.serverTickSerial();
+        private int reportedPlaced;
+        private String reportedReason = "";
+
+        Owned(ActionEndpoint endpoint, Key key, HologramStockNativeEntry entry) {
+            this.endpoint = endpoint;
+            this.key = key;
+            this.entry = entry;
+        }
+
+        boolean updateProgress(long tick, int placed, String reason) {
+            if (tick - progressTick < PROGRESS_INTERVAL_TICKS
+                || placed == reportedPlaced && Objects.equals(reason, reportedReason)) return false;
+            progressTick = tick;
+            reportedPlaced = placed;
+            reportedReason = reason;
+            return true;
+        }
+    }
 
     private final ReplySink sink;
     private final HologramRequestGate requests = new HologramRequestGate(2, 64),
@@ -119,16 +144,19 @@ final class HologramStockNativeServer {
                     } else finish(waiting);
                 }
             }
+            long tick = HologramWorkBudget.serverTickSerial();
             for (Owned owned : new ArrayList<>(reporting.values())) {
                 var state = owned.entry.state();
                 var phase = state == HologramNativeProjectionJob.State.COMPLETE ? Phase.COMPLETE
                     : state == HologramNativeProjectionJob.State.RECOVERY_PENDING ? Phase.RECOVERY_PENDING
                         : state == HologramNativeProjectionJob.State.STOPPED ? Phase.STOPPED : Phase.ACTIVE;
-                Reply reply = new Reply(owned.key, phase, owned.entry.placed(), owned.entry.reason());
+                int placed = owned.entry.placed();
+                String reason = owned.entry.reason();
                 if (phase != Phase.ACTIVE) {
                     reporting.remove(owned.endpoint.actor, owned);
-                    remember(owned.endpoint, reply);
-                } else emit(owned.endpoint, reply);
+                    remember(owned.endpoint, new Reply(owned.key, phase, placed, reason));
+                } else if (owned.updateProgress(tick, placed, reason))
+                    emit(owned.endpoint, new Reply(owned.key, phase, placed, reason));
             }
         } finally {
             draining = false;

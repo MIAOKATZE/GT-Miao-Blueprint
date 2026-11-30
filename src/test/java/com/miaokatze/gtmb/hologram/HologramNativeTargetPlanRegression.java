@@ -46,6 +46,7 @@ final class HologramNativeTargetPlanRegression {
                 try {
                     verify();
                     verifyIncompleteCapture();
+                    verifyDedicatedCapture();
                     verifyRawChoices();
                     verifyWater();
                 } catch (IOException | ReflectiveOperationException failure) {
@@ -484,6 +485,33 @@ final class HologramNativeTargetPlanRegression {
     private static void assertUnavailableTarget(NBTTagCompound state) {
         SimpleAssert.that(!state.getBoolean("nativeTargetReady"), "pending/failed/cancelled target is not ready");
         SimpleAssert.that(!state.getBoolean("nativeExecutionSupported"), "empty cells never authorize execution");
+    }
+
+    private static void verifyDedicatedCapture() throws IOException {
+        Block oldBlock = GregTechAPI.sBlockMachines;
+        IMetaTileEntity old = GregTechAPI.METATILEENTITIES[ID];
+        var world = HologramResourceWorld.declarations(Blocks.iron_block, 0);
+        try {
+            GregTechAPI.sBlockMachines = Blocks.iron_block;
+            prototype(ID, new Controller(0));
+            var tile = new BaseMetaTileEntity();
+            tile.setWorldObj(world);
+            tile.yCoord = 128;
+            world.tile = tile;
+            tile.setInitialValuesAsNBT(null, (short) ID);
+            try (var capture = new HologramLocalControllerCapture(tile, 0, 2)) {
+                SimpleAssert.that(!capture.matches(world, 0), "local-only capture still requires a client world");
+                capture.publishCompactTarget(1);
+                SimpleAssert.that(capture.matches(world, 0), "native publication uses the authoritative server world");
+                SimpleAssert.that(!capture.matches(world, 1), "publication retains dimension ownership");
+                SimpleAssert.eq(null, capture.stepTarget(1, 1), "dedicated capture can advance native planning");
+                world.tile = null;
+                SimpleAssert.that(!capture.matches(world, 0), "publication still rejects a replaced controller");
+            }
+        } finally {
+            GregTechAPI.sBlockMachines = oldBlock;
+            GregTechAPI.METATILEENTITIES[ID] = old;
+        }
     }
 
     private static void verifyWater() throws IOException {

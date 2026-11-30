@@ -152,6 +152,8 @@ final class HologramNativeUiText {
             case "施工请求已处理，未重复执行。" -> projectorOr("native.reason.job.replayed", raw);
             case "已有施工任务，请先取消或等待结束。" -> projectorOr("native.reason.job.busy", raw);
             case "存在待核定或待交付施工记录。" -> projectorOr("native.reason.job.recovery", raw);
+            case "存在待交付施工记录。" -> projectorOr("native.reason.job.delivery_pending", raw);
+            case "旧施工凭据已关闭，仍有待交付施工记录。" -> projectorOr("native.reason.job.retired_delivery_pending", raw);
             case "施工上下文已变化。", "施工上下文已变化，未执行部分已停止。" -> projectorOr("native.reason.job.changed", raw);
             case "施工已取消，已提交结果保留。" -> projectorOr("native.reason.job.cancelled", raw);
             case "施工完成。" -> projectorOr("native.reason.job.complete", raw);
@@ -273,6 +275,9 @@ final class HologramNativeUiText {
             case "施工结果待核定，原世界与付款凭据已保留；请联系管理员 /gtmb recovery" -> projectorOr(
                 "native.reason.construction.recovery_review",
                 "施工结果待核定，原世界与付款凭据已保留；请联系管理员 /gtmb recovery");
+            case "施工结果待确认。下次有效施工会关闭可核实的旧凭据。" -> projectorOr(
+                "native.reason.construction.recovery_next_job",
+                "施工结果待确认。下次有效施工会关闭可核实的旧凭据。");
             case "原生组合方块拒绝施工。" -> projectorOr("native.reason.construction.composite_rejected", "原生组合方块拒绝施工。");
             case "原生碰撞检查拒绝施工。" -> projectorOr("native.reason.construction.collision_rejected", "原生碰撞检查拒绝施工。");
             case "原生物品拒绝放置。" -> projectorOr("native.reason.construction.item_rejected", "原生物品拒绝放置。");

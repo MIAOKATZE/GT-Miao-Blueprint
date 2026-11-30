@@ -98,6 +98,7 @@ public final class TestLab {
             handlerRegistered = true;
             if (config.performance) HologramRuntimeMetrics.setEnabled(true);
             event.registerServerCommand(new TestLabCommand(runtime));
+            com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.install();
             reason = "Enabled for the validated save; world remains unloaded until an operation or durable cut redo";
         } catch (Exception failure) {
             if (handlerRegistered && runtime != null) FMLCommonHandler.instance()
@@ -114,6 +115,7 @@ public final class TestLab {
     }
 
     public static void serverStopping() {
+        com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.stop();
         if (runtime == null) return;
         runtime.stop("Server stopping");
         FMLCommonHandler.instance()

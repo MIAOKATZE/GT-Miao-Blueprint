@@ -791,7 +791,7 @@ final class HologramNativeConstruction {
         session.stopTick = true;
         session.defer = false;
         session.phase = "STOPPED";
-        session.status = "施工结果待核定，原世界与付款凭据已保留；请联系管理员 /gtmb recovery";
+        session.status = "施工结果待确认。下次有效施工会关闭可核实的旧凭据。";
     }
 
     private static void writeNative(HologramSession session, Prepared target, ItemStack material, int x, int y, int z,

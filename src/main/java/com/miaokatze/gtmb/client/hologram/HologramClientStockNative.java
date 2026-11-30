@@ -133,7 +133,7 @@ public final class HologramClientStockNative {
                     .operation());
         }
 
-        boolean beginSent, stopSent, uncertain, detached;
+        boolean beginSent, stopSent, waitingForServer, detached;
 
         boolean canStart() {
             return (detached ? owner.detachedBeforeStart : owner.exactBeforeStart).getAsBoolean();
@@ -203,7 +203,7 @@ public final class HologramClientStockNative {
                     return false;
                 }
             } catch (RuntimeException | LinkageError uncertain) {
-                reportUnknown(attempt);
+                waitForServer(attempt);
                 return true;
             }
             HologramStockActionTrace.event("client.sent", issued.key(), "BEGIN");
@@ -235,7 +235,7 @@ public final class HologramClientStockNative {
             if (!attempt.key.equals(reply.key()) || reply.phase() == Phase.CAPABLE
                 || reply.placed() >= 0 && reply.placed() < attempt.placed) return;
             if (reply.phase() == Phase.UNKNOWN) {
-                reportUnknown(attempt);
+                waitForServer(attempt);
                 return;
             }
             if (!attempt.started && (reply.phase() == Phase.ACCEPTED || reply.phase() == Phase.ACTIVE
@@ -246,7 +246,10 @@ public final class HologramClientStockNative {
             int previous = attempt.placed;
             attempt.placed = reply.placed();
             if (reply.phase() == Phase.ACCEPTED || reply.phase() == Phase.ACTIVE) {
-                if (previous < attempt.placed && !attempt.stopSent) attempt.deadline = now + RESULT_NANOS;
+                if (previous < attempt.placed && !attempt.stopSent) {
+                    attempt.deadline = now + RESULT_NANOS;
+                    attempt.waitingForServer = false;
+                }
                 return;
             }
             if (reply.phase() == Phase.COMPLETE) HologramLocalControllerGhost.complete(
@@ -300,8 +303,8 @@ public final class HologramClientStockNative {
                 if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice.accept(
                     now >= attempt.deadline ? projectorOr("stock.probe_no_confirmation", "服务器未确认支持此短请求；未发送施工指令。")
                         : projectorOr("stock.request_stale", "当前确认已变化，未发送施工指令。"));
-            } else if (attempt.beginSent && now >= attempt.deadline && !attempt.uncertain) {
-                reportUnknown(attempt);
+            } else if (attempt.beginSent && now >= attempt.deadline) {
+                waitForServer(attempt);
             }
         }
 
@@ -335,6 +338,7 @@ public final class HologramClientStockNative {
         String worldStatus(Context context, long now) {
             if (pendingHere(context)) {
                 if (active.stopSent) return projectorOr("stock.hud_stopping", "Stopping placement");
+                if (active.waitingForServer) return projectorOr("stock.hud_waiting", "Waiting for the server result");
                 if (!active.beginSent) return projectorOr("stock.hud_preparing", "Confirming placement");
                 return projectorOr(
                     "stock.confirmed_cells",
@@ -360,13 +364,11 @@ public final class HologramClientStockNative {
             return active != null && active.owner.view == view;
         }
 
-        private void reportUnknown(Attempt attempt) {
-            if (attempt.uncertain) return;
-            attempt.uncertain = true;
-            boolean stopped = stopOnce(attempt);
-            if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice.accept(
-                (stopped ? projectorOr("stock.unknown_stop", "尚无法确认%1$s结果。已请求停止，未确认停工。", attempt.operationLabel())
-                    : projectorOr("stock.unknown_no_retry", "尚无法确认%1$s结果。没有重试；请先核对现场。", attempt.operationLabel())));
+        private void waitForServer(Attempt attempt) {
+            if (attempt.waitingForServer || attempt.stopSent) return;
+            attempt.waitingForServer = true;
+            if (attempt.owner.visible.getAsBoolean())
+                attempt.owner.notice.accept(projectorOr("stock.hud_waiting", "Waiting for the server result"));
         }
 
         private boolean stopOnce(Attempt attempt) {

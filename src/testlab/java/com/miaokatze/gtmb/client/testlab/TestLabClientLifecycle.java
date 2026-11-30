@@ -22,6 +22,7 @@ public final class TestLabClientLifecycle {
             .bus()
             .register(new TestLabClientLifecycle());
         installed = true;
+        com.miaokatze.gtmb.client.hologram.HologramDedicatedConstructionClient.install();
     }
 
     @SubscribeEvent
