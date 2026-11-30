@@ -43,6 +43,7 @@ import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
+import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
 
 /** One setup -> build -> probe -> apply -> collect pipeline, shared by native targets and detached previews. */
 final class HologramProjectorSimulation implements AutoCloseable {
@@ -334,7 +335,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
     }
 
     boolean useDirectConstruct() {
-        return nativePreset != null;
+        // The Forge's survival return counts its rings but ignores the shaft. Its construct declares the full target.
+        return nativePreset != null || construction && context instanceof MTEForgeOfGods;
     }
 
     void beginReplay(HologramNativePreviewItems source) {

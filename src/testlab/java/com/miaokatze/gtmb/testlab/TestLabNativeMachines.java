@@ -8,7 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -21,6 +23,8 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan;
+import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -255,7 +259,7 @@ final class TestLabNativeMachines {
             nativeMachine instanceof IAlignment && nativeMachine instanceof IConstructable,
             "Native structure construction/alignment contract unavailable");
         ((IAlignment) nativeMachine).setExtendedFacing(ExtendedFacing.NORTH_NORMAL_NONE);
-        verifyDefinition(machine, nativeMachine);
+        verifyDefinition(machine, base);
         ItemStack trigger = item.copy();
         trigger.stackSize = 1;
         long before = System.nanoTime();
@@ -269,17 +273,19 @@ final class TestLabNativeMachines {
         machine.data.setTag("controllerItem", item.writeToNBT(new NBTTagCompound()));
     }
 
-    private static void verifyDefinition(Machine machine, Object controller) throws Exception {
+    private static void verifyDefinition(Machine machine, BaseMetaTileEntity controller) throws Exception {
         String[][] shape;
-        if ("forge-of-gods".equals(machine.spec.id)) {
+        boolean forge = "forge-of-gods".equals(machine.spec.id);
+        if (forge) {
             shape = (String[][]) Class
                 .forName("tectech.thing.metaTileEntity.multi.godforge.structure.ForgeOfGodsStructureString")
                 .getField("MAIN_STRUCTURE")
                 .get(null);
         } else if ("bec-observation".equals(machine.spec.id)) {
-            shape = (String[][]) controller.getClass()
+            var context = controller.getMetaTileEntity();
+            shape = (String[][]) context.getClass()
                 .getMethod("getDefinition")
-                .invoke(controller);
+                .invoke(context);
         } else return;
         int width = 0, height = 0, controllers = 0;
         for (int z = 0; z < shape.length; z++) {
@@ -299,6 +305,40 @@ final class TestLabNativeMachines {
                 && shape.length == machine.spec.length
                 && controllers == 1,
             "Actual native structure dimensions differ from reviewed fixture");
+        if (forge) verifyForgeTarget(machine, controller.getMetaTileID(), shape);
+    }
+
+    private static void verifyForgeTarget(Machine machine, int controllerId, String[][] shape) throws IOException {
+        var facing = ExtendedFacing.NORTH_NORMAL_NONE;
+        Set<Offset> expected = new HashSet<>();
+        int[] relative = new int[3], world = new int[3];
+        for (int c = 0; c < shape.length; c++) {
+            relative[2] = c - machine.spec.c;
+            for (int b = 0; b < shape[c].length; b++) {
+                relative[1] = b - machine.spec.b;
+                String row = shape[c][b];
+                for (int a = 0; a < row.length(); a++) {
+                    char element = row.charAt(a);
+                    // The native Forge declares solid elements A through K and required air as L.
+                    if (element < 'A' || element > 'K') continue;
+                    relative[0] = a - machine.spec.a;
+                    facing.getWorldOffset(relative, world);
+                    expected.add(new Offset(world[0], world[1], world[2]));
+                }
+            }
+        }
+        var trigger = HologramNativeTargetPlan.canonicalTrigger(1, new NBTTagCompound());
+        try (var target = HologramNativeTargetPlan.compile(controllerId, facing, trigger, new NBTTagCompound())) {
+            Set<Offset> actual = new HashSet<>();
+            for (var cell : target.cells())
+                if (!cell.requiredAir()) actual.add(new Offset(cell.dx(), cell.dy(), cell.dz()));
+            TestLabTasks.require(
+                !expected.isEmpty() && actual.equals(expected),
+                "Projected Forge body must match every declared shaft and first-ring position: expected "
+                    + expected.size()
+                    + ", got "
+                    + actual.size());
+        }
     }
 
     NBTTagCompound manifest() {
