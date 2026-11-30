@@ -11,9 +11,13 @@ import java.util.Map;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.miaokatze.gtmb.hologram.HologramControllerTarget;
+import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
 import com.miaokatze.gtmb.hologram.HologramSnapshotPalette;
 
+import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /** One index over existing compact arrays. Positional editor objects are created only on demand. */
@@ -28,14 +32,16 @@ final class HologramCompactViewport {
         Integer.MIN_VALUE, Integer.MIN_VALUE };
     private final Long2ObjectOpenHashMap<Int2IntOpenHashMap> positions = new Long2ObjectOpenHashMap<>();
     private final Map<HologramRegionCache.Key, Int2IntOpenHashMap> extendedPositions = new LinkedHashMap<>();
-    private final List<com.miaokatze.gtmb.hologram.HologramControllerTarget.Cell> controller;
-    private final int[] controllerReferences;
+    private final List<HologramControllerTarget.Cell> controller;
+    private final IntArrayList controllerReferences;
     private final Map<Appearance, Integer> controllerDictionary = new LinkedHashMap<>();
     private final List<HologramState.Cell> controllerExamples = new java.util.ArrayList<>();
     private final HologramSnapshotPalette.CompactSource wire;
     private final HologramBlueprintPreview.CompactCells blueprint;
     private final HologramState.DescriptorTemplate[] templates;
     private final HologramState.Cell[] examples;
+    private final Int2IntOpenHashMap blueprintCounts;
+    private final Map<Integer, Int2IntOpenHashMap> blueprintLayers;
     private final int anchorX, anchorY, anchorZ;
     private final boolean capacity;
     private int descriptorCursor, cursor, resolvedDescriptors;
@@ -80,11 +86,20 @@ final class HologramCompactViewport {
         this(source, blueprint, null);
     }
 
+    static HologramCompactViewport collect(HologramLocalControllerCapture capture) {
+        List<HologramControllerTarget.Cell> rows = new java.util.ArrayList<>();
+        var viewport = new HologramCompactViewport(capture.opening(), null, rows);
+        capture.collectTargetRows(rows, viewport::indexRow);
+        return viewport;
+    }
+
     HologramCompactViewport(NBTTagCompound source, HologramBlueprintPreview.CompactCells blueprint,
-        List<com.miaokatze.gtmb.hologram.HologramControllerTarget.Cell> controller) {
+        List<HologramControllerTarget.Cell> controller) {
         this.controller = controller;
-        controllerReferences = controller == null ? null : new int[controller.size()];
+        controllerReferences = controller == null ? null : new IntArrayList(controller.size());
         this.blueprint = blueprint;
+        blueprintCounts = blueprint == null ? null : new Int2IntOpenHashMap();
+        blueprintLayers = blueprint == null ? null : new java.util.HashMap<>();
         wire = blueprint == null && controller == null ? HologramSnapshotPalette.compactSource(source) : null;
         anchorX = wire == null && controller == null ? 0 : source.getInteger("x");
         anchorY = wire == null && controller == null ? 0 : source.getInteger("y");
@@ -120,7 +135,7 @@ final class HologramCompactViewport {
     }
 
     private int descriptor(int i) {
-        return controller != null ? controllerReferences[i]
+        return controller != null ? controllerReferences.getInt(i)
             : wire == null ? blueprint.coordinate(i, 3) : wire.descriptorIndex(i);
     }
 
@@ -148,59 +163,65 @@ final class HologramCompactViewport {
                 resolvedDescriptors++;
                 examples[i] = new HologramState.Cell(-1, templates[i], null, true, 0, 0, 0, 0, 0, 0);
                 if (templates[i].plainRenderExample()) ordinaryExamples.add(examples[i]);
-            } else if (cursor < size()) {
-                int i = cursor++, x = x(i), y = y(i), z = z(i);
-                var key = new HologramRegionCache.Key(x >> 4, y >> 4, z >> 4);
-                var local = HologramRegionCache.canPack(key.x, key.y, key.z) ? positions
-                    .computeIfAbsent(CoordinatePacker.pack(key.x, key.y, key.z), unused -> new Int2IntOpenHashMap(4))
-                    : extendedPositions.computeIfAbsent(key, unused -> new Int2IntOpenHashMap(4));
-                int offset = ((x & 15) << 8) | ((y & 15) << 4) | (z & 15);
-                if (local.get(offset) != 0) throw new IllegalArgumentException("Duplicate compact coordinates");
-                local.put(offset, i + 1);
-                sections.computeIfAbsent(key, unused -> new HologramNativeViewport.Ranges())
-                    .add(i, 1);
-                bounds[0] = Math.min(bounds[0], x);
-                bounds[3] = Math.max(bounds[3], x);
-                bounds[1] = Math.min(bounds[1], y);
-                bounds[4] = Math.max(bounds[4], y);
-                bounds[2] = Math.min(bounds[2], z);
-                bounds[5] = Math.max(bounds[5], z);
-                if (controller != null) {
-                    var captured = controller.get(i);
-                    Appearance keyAppearance = new Appearance(captured);
-                    Integer reference = controllerDictionary.get(keyAppearance);
-                    if (reference == null) {
-                        reference = controllerExamples.size();
-                        controllerDictionary.put(keyAppearance, reference);
-                        controllerExamples.add(new HologramState.Cell(-1, captured));
-                        resolvedDescriptors++;
-                    }
-                    controllerReferences[i] = reference;
-                }
-                var example = descriptorAt(i);
-                if (example == null) throw new IllegalArgumentException("Missing compact descriptor");
-                if (!example.prompt.isEmpty() || example.quantumNetworkHint()) annotationRanks.add(i, 1);
-                List<String> ids = example.structureIds.isEmpty() ? Collections.singletonList("")
-                    : example.structureIds;
-                for (String id : ids) {
-                    ((HologramNativeViewport.Ranges) memberships
-                        .computeIfAbsent(id, unused -> new HologramNativeViewport.Ranges())).add(i, 1);
-                    if (id.isEmpty()) continue;
-                    int[] b = structureBounds.computeIfAbsent(
-                        id,
-                        unused -> new int[] { x - anchorX, y - anchorY, z - anchorZ, x - anchorX, y - anchorY,
-                            z - anchorZ });
-                    b[0] = Math.min(b[0], x - anchorX);
-                    b[3] = Math.max(b[3], x - anchorX);
-                    b[1] = Math.min(b[1], y - anchorY);
-                    b[4] = Math.max(b[4], y - anchorY);
-                    b[2] = Math.min(b[2], z - anchorZ);
-                    b[5] = Math.max(b[5], z - anchorZ);
-                    if (example.sourceMissing) missingStructures.add(id);
-                }
-            } else return true;
+            } else if (cursor < size()) indexRow();
+            else return true;
         }
         return cursor == size() && descriptorCursor == templates.length;
+    }
+
+    private void indexRow() {
+        int i = cursor++, x = x(i), y = y(i), z = z(i);
+        var key = new HologramRegionCache.Key(x >> 4, y >> 4, z >> 4);
+        var local = HologramRegionCache.canPack(key.x, key.y, key.z)
+            ? positions.computeIfAbsent(CoordinatePacker.pack(key.x, key.y, key.z), unused -> new Int2IntOpenHashMap(4))
+            : extendedPositions.computeIfAbsent(key, unused -> new Int2IntOpenHashMap(4));
+        int offset = ((x & 15) << 8) | ((y & 15) << 4) | (z & 15);
+        if (local.put(offset, i + 1) != 0) throw new IllegalArgumentException("Duplicate compact coordinates");
+        sections.computeIfAbsent(key, unused -> new HologramNativeViewport.Ranges())
+            .add(i, 1);
+        bounds[0] = Math.min(bounds[0], x);
+        bounds[3] = Math.max(bounds[3], x);
+        bounds[1] = Math.min(bounds[1], y);
+        bounds[4] = Math.max(bounds[4], y);
+        bounds[2] = Math.min(bounds[2], z);
+        bounds[5] = Math.max(bounds[5], z);
+        if (controller != null) {
+            var captured = controller.get(i);
+            Appearance appearance = new Appearance(captured);
+            Integer reference = controllerDictionary.get(appearance);
+            if (reference == null) {
+                reference = controllerExamples.size();
+                controllerDictionary.put(appearance, reference);
+                controllerExamples.add(new HologramState.Cell(-1, captured));
+                resolvedDescriptors++;
+            }
+            controllerReferences.add(reference.intValue());
+        }
+        var example = descriptorAt(i);
+        if (example == null) throw new IllegalArgumentException("Missing compact descriptor");
+        if (blueprintCounts != null) {
+            int material = descriptor(i);
+            blueprintCounts.addTo(material, 1);
+            blueprintLayers.computeIfAbsent(y - anchorY, unused -> new Int2IntOpenHashMap())
+                .addTo(material, 1);
+        }
+        if (!example.prompt.isEmpty() || example.quantumNetworkHint()) annotationRanks.add(i, 1);
+        List<String> ids = example.structureIds.isEmpty() ? Collections.singletonList("") : example.structureIds;
+        for (String id : ids) {
+            ((HologramNativeViewport.Ranges) memberships
+                .computeIfAbsent(id, unused -> new HologramNativeViewport.Ranges())).add(i, 1);
+            if (id.isEmpty()) continue;
+            int[] b = structureBounds.computeIfAbsent(
+                id,
+                unused -> new int[] { x - anchorX, y - anchorY, z - anchorZ, x - anchorX, y - anchorY, z - anchorZ });
+            b[0] = Math.min(b[0], x - anchorX);
+            b[3] = Math.max(b[3], x - anchorX);
+            b[1] = Math.min(b[1], y - anchorY);
+            b[4] = Math.max(b[4], y - anchorY);
+            b[2] = Math.min(b[2], z - anchorZ);
+            b[5] = Math.max(b[5], z - anchorZ);
+            if (example.sourceMissing) missingStructures.add(id);
+        }
     }
 
     int completed() {
@@ -217,7 +238,26 @@ final class HologramCompactViewport {
 
     /** Exact private document descriptor; display snapshots and controller sources cannot expose retained payloads. */
     NBTTagCompound privateMaterial(int ordinal) {
-        return blueprint == null ? null : blueprint.copyMaterial(descriptor(ordinal));
+        return compactMaterial(descriptor(ordinal));
+    }
+
+    Int2IntMap materialAmounts(int scope, int layer) {
+        if (blueprintCounts == null) return null;
+        if (scope != 1) return blueprintCounts;
+        var result = blueprintLayers.get(layer);
+        return result == null ? it.unimi.dsi.fastutil.ints.Int2IntMaps.EMPTY_MAP : result;
+    }
+
+    HologramState.Cell materialExample(int descriptor) {
+        return examples[descriptor];
+    }
+
+    int materialLayer(int ordinal) {
+        return y(ordinal) - anchorY;
+    }
+
+    NBTTagCompound compactMaterial(int descriptor) {
+        return blueprint == null ? null : blueprint.copyMaterial(descriptor);
     }
 
     int ordinalAt(int x, int y, int z) {

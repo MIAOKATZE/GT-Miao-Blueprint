@@ -3,16 +3,30 @@ package miaotest.host;
 import static miaotest.host.ClientAccess.call;
 import static miaotest.host.ClientAccess.field;
 
+import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.GtmbEbfActionsProbe;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.EventPriority;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+
 /** Bounded real GUI/native construction scene inside the host's existing owned integrated lifecycle. */
 public final class GtmbEbfActionsController {
     private final HostClientQa host;
+    private final boolean firstFrameRecovery;
     private boolean begun;
+    private boolean recoveryRegistered;
+    private volatile boolean recoveryDone;
+    private Object recoveryReport;
+    private Throwable recoveryFailure;
     private int readyTicks;
 
     public GtmbEbfActionsController(HostClientQa host) {
@@ -20,6 +34,12 @@ public final class GtmbEbfActionsController {
         if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile)
             || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
+        firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
+        if (firstFrameRecovery && (!"center-construction-timing".equals(host.profile)
+            || Boolean.getBoolean("gtmb.testlab.firstFrameAB")
+            || System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint") == null
+            || !System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256", "").matches("[0-9a-f]{64}")))
+            throw new IllegalArgumentException("Explicit GTMB first-frame recovery requires original checkpoint identity");
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -40,7 +60,8 @@ public final class GtmbEbfActionsController {
                 .newInstance(61312138L, Enum.valueOf((Class) gameType, "SURVIVAL"), false, false,
                     field(worldType, "FLAT|field_77138_c"));
             host.launchedIntegrated = true;
-            call(mc, "launchIntegratedServer|func_71371_a", host.world, "Owned GTMB three-action QA", config);
+            call(mc, "launchIntegratedServer|func_71371_a", host.world, "Owned GTMB three-action QA",
+                firstFrameRecovery ? null : config);
             return;
         }
         if (!begun) {
@@ -50,10 +71,30 @@ public final class GtmbEbfActionsController {
             host.check("ebf.real-integrated-login", call(mc, "getIntegratedServer|func_71401_C") == host.integratedServer
                 && call(mc, "getNetHandler|func_147114_u") != null, "Exact owned integrated server and real play connection");
             host.ownedSave(call(host.integratedServer, "worldServerForDimension|func_71218_a", 0));
+            if (firstFrameRecovery) {
+                FMLCommonHandler.instance().bus().register(this);
+                recoveryRegistered = true;
+                begun = true;
+                return;
+            }
             host.check("ebf.survival-actor", !Boolean.TRUE.equals(field(field(player, "capabilities|field_71075_bZ"),
                 "isCreativeMode|field_75098_d")), "No creative actor or permission bypass");
             GtmbEbfActionsProbe.begin(mc, host.run, host.out);
             begun = true;
+        }
+        if (firstFrameRecovery) {
+            if (!recoveryDone) return;
+            cleanup();
+            if (recoveryFailure == null) {
+                JsonObject report = host.gson.toJsonTree(recoveryReport).getAsJsonObject();
+                host.result.add("nativeProfile", report);
+                host.check("center.first-frame-recovery", report.get("centerFirstFrameRecoveryPassed").getAsBoolean()
+                    && report.get("fixtureRestored").getAsBoolean() && report.get("actorRestored").getAsBoolean()
+                    && report.get("restored").getAsBoolean() && !report.get("cleanupPending").getAsBoolean()
+                    && report.get("recoveryClear").getAsBoolean(), "Reopened exact owned actor and fixtures restored by server END tick");
+            }
+            host.finish(recoveryFailure);
+            return;
         }
         GtmbEbfActionsProbe.tick();
         if (!GtmbEbfActionsProbe.done()) return;
@@ -62,11 +103,23 @@ public final class GtmbEbfActionsController {
         Throwable failure = GtmbEbfActionsProbe.failure();
         GtmbEbfActionsProbe.cleanup();
         if (failure == null) {
-            if ("center-construction-timing".equals(host.profile)) {
+            if ("center-construction-timing".equals(host.profile)
+                && Boolean.getBoolean("gtmb.testlab.firstFrameAB")) {
+                host.check("center.first-frame-ab", report.has("firstFrameABPassed")
+                    && report.get("firstFrameABPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Native five-sector preview, first actionable material frame and paired A/B evidence");
+            } else if ("center-construction-timing".equals(host.profile)) {
                 host.check("center.four-construction-phases", report.has("centerConstructionTimingPassed")
                     && report.get("centerConstructionTimingPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Physical structure and saved blueprint writes, preview frames and applicable client confirmation contract");
+            } else if (("ebf-actions".equals(host.profile) || "preview-performance".equals(host.profile))
+                && Boolean.getBoolean("gtmb.testlab.survivalPreflight")) {
+                host.check("ebf.survival-preflight", report.has("survivalPreflightPassed")
+                    && report.get("survivalPreflightPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Real non-OP funding upper bound, exact success and pre-write refusal");
             } else {
                 host.check("ebf.three-native-actions", report.has("ebfActionsSlicePassed")
                     && report.get("ebfActionsSlicePassed").getAsBoolean() && report.get("passed").getAsBoolean(),
@@ -79,15 +132,59 @@ public final class GtmbEbfActionsController {
                 host.check("preview.natural-measurements", report.has("previewMeasurementPassed")
                     && report.get("previewMeasurementPassed").getAsBoolean(),
                     "Three warm center reopens, native/compact/expanded 40k and camera residency observations completed");
-                host.check("blueprint.retained-nbt-paid-build", report.has("retainedBlueprintPassed")
-                    && report.get("retainedBlueprintPassed").getAsBoolean(),
-                    "Saved retained-NBT blueprint completed real finite payment, veto/refund retry and actor restoration");
+                if (!Boolean.getBoolean("gtmb.testlab.dedupTiming"))
+                    host.check("blueprint.retained-nbt-paid-build", report.has("retainedBlueprintPassed")
+                        && report.get("retainedBlueprintPassed").getAsBoolean(),
+                        "Saved retained-NBT blueprint completed real finite payment, veto/refund retry and actor restoration");
             }
         }
         host.finish(failure);
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void recoverOnServer(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || recoveryDone) return;
+        try {
+            Object server = host.integratedServer;
+            if (server == null || Thread.currentThread() != host.integratedThread
+                || FMLCommonHandler.instance().getMinecraftServerInstance() != server)
+                throw new IllegalStateException("First-frame recovery requires the exact integrated server thread");
+            Object world = call(server, "worldServerForDimension|func_71218_a", 0);
+            Path save = host.ownedSave(world);
+            List<?> players = (List<?>) field(call(server, "getConfigurationManager|func_71203_ab"),
+                "playerEntityList|field_72404_b");
+            if (players.size() != 1) throw new IllegalStateException("First-frame recovery requires the sole real actor");
+            Object actor = players.get(0);
+            UUID expected = UUID.fromString(System.getProperty("miaotest.host.actorUuid"));
+            OwnedClientScope.actor(Paths.get(System.getProperty("miaotest.host.worldPath")), save, host.run, expected,
+                (UUID) call(actor, "getUniqueID|func_110124_au"), players.size());
+            Class<?> recovery = Class.forName("com.miaokatze.gtmb.hologram.HologramCenterFirstFrameRecovery");
+            String checkpoint = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint");
+            String checkpointSha = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256");
+            String center = System.getProperty("gtmb.testlab.centerRecoveryCheckpoint");
+            if (center == null) recoveryReport = recovery.getMethod("restore", Object.class, Object.class,
+                String.class, String.class, String.class, String.class, String.class)
+                .invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint, checkpointSha);
+            else recoveryReport = recovery.getMethod("restore", Object.class, Object.class, String.class,
+                String.class, String.class, String.class, String.class, String.class, String.class)
+                .invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint, checkpointSha,
+                    center, System.getProperty("gtmb.testlab.centerRecoveryCheckpointSha256"));
+            if (!(recoveryReport instanceof Map)) throw new IllegalStateException("Missing native recovery receipt");
+        } catch (InvocationTargetException failure) {
+            recoveryFailure = failure.getCause();
+        } catch (Throwable failure) {
+            recoveryFailure = failure;
+        } finally {
+            recoveryDone = true;
+        }
+    }
+
     public void cleanup() throws Exception {
-        if (begun && GtmbEbfActionsProbe.done()) GtmbEbfActionsProbe.cleanup();
+        if (firstFrameRecovery) {
+            if (recoveryRegistered) {
+                FMLCommonHandler.instance().bus().unregister(this);
+                recoveryRegistered = false;
+            }
+        } else if (begun && GtmbEbfActionsProbe.done()) GtmbEbfActionsProbe.cleanup();
     }
 }

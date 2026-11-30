@@ -10,6 +10,7 @@ import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -18,7 +19,7 @@ import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
-/** Display-only summaries of final target cells and comparisons already made with the site. */
+/** Final target material groups and the display comparison already made with the site. */
 public final class HologramNativeMaterialDelta {
 
     public static final String SNAPSHOT_KEY = "nativeTargetMaterials";
@@ -53,6 +54,8 @@ public final class HologramNativeMaterialDelta {
 
     private final LinkedHashMap<ExactKey, Group> groups;
     private final int missing, occupied, turns, unchanged, airRemovals, unknown, oldOnlyRemovals, oldOnlyUnknown;
+    private final int executionRows;
+    private final boolean executionMaterialsKnown;
 
     private HologramNativeMaterialDelta(Builder builder) {
         groups = builder.groups;
@@ -64,6 +67,28 @@ public final class HologramNativeMaterialDelta {
         unknown = builder.unknown;
         oldOnlyRemovals = builder.oldOnlyRemovals;
         oldOnlyUnknown = builder.oldOnlyUnknown;
+        executionRows = builder.executionRows;
+        executionMaterialsKnown = builder.executionMaterialsKnown;
+    }
+
+    /** Whole-target upper limit for ordinary shell payment only. A null result requires live comparison. */
+    List<ItemStack> maximumPayment(int targetRows) {
+        if (targetRows == 0 || executionRows != targetRows || !executionMaterialsKnown) return null;
+        List<ItemStack> demand = new ArrayList<>(groups.size());
+        for (Group group : groups.values()) {
+            if (group.potential == 0) continue;
+            var sample = group.sample;
+            var tag = sample.getTagCompound();
+            // StructureLib treats an empty tag as absent, independently of the display grouping.
+            if (tag != null && tag.hasNoTags() || HologramRecovery.hasSeal(sample)
+                || HologramCoordinatePolicies.reviewedCoordinateItem(sample)
+                || HologramGtswnPlacementMaterials.supplyKind(sample) >= 0
+                || HologramEssentia.shellMaterial(sample) != sample) return null;
+            var row = sample.copy();
+            row.stackSize = group.potential;
+            demand.add(row);
+        }
+        return demand;
     }
 
     public Summary forOperation(Operation operation) {
@@ -93,6 +118,7 @@ public final class HologramNativeMaterialDelta {
         final ExactKey identity;
         final ItemStack sample;
         long missing, occupied, recovered, covered;
+        int potential;
 
         Group(ItemStack item) {
             sample = item.copy();
@@ -115,6 +141,8 @@ public final class HologramNativeMaterialDelta {
         private LinkedHashMap<ExactKey, Group> groups = new LinkedHashMap<>();
         private Group last;
         private int missing, occupied, turns, unchanged, airRemovals, unknown, oldOnlyRemovals, oldOnlyUnknown;
+        private int executionRows;
+        private boolean executionMaterialsKnown = true;
 
         public Builder() {}
 
@@ -142,6 +170,19 @@ public final class HologramNativeMaterialDelta {
                 cell.targetStack(),
                 cell.targetFacing(),
                 1);
+        }
+
+        void addExecutionMaterial(boolean requiredAir, ItemStack material) {
+            executionRows++;
+            if (requiredAir || !executionMaterialsKnown) return;
+            if (material == null || material.getItem() == null) {
+                executionMaterialsKnown = false;
+                return;
+            }
+            // The native payment predicate reads raw damage and reserves -1 for wildcard payment.
+            int rawDamage = Items.feather.getDamage(material);
+            if (rawDamage < 0 || rawDamage != material.getItemDamage()) executionMaterialsKnown = false;
+            else group(material).potential++;
         }
 
         public void change(boolean unobserved, Block actualBlock, ItemStack actual, int actualFacing, String targetId,

@@ -238,6 +238,7 @@ final class HologramNativeTargetPlanRegression {
                 }
             }
         }
+        verifyDetachedSiteChannels(actual, site);
         var outsideDefaultShape = new HologramNativeTargetPlan.Cell(
             actual.dx() + 1,
             actual.dy(),
@@ -271,6 +272,47 @@ final class HologramNativeTargetPlanRegression {
                         .contains("主尺寸"),
                     "shape guard reports the missing main evidence");
             }
+        }
+    }
+
+    private static void verifyDetachedSiteChannels(HologramNativeTargetPlan.Cell actual, NBTTagCompound site)
+        throws IOException {
+        Thread thread = Thread.currentThread();
+        String previousName = thread.getName();
+        thread.setName("Client thread");
+        try {
+            SimpleAssert.that(
+                cpw.mods.fml.common.FMLCommonHandler.instance()
+                    .getEffectiveSide()
+                    .isClient(),
+                "detached target edits use the client declaration runner");
+            var requested = (NBTTagCompound) site.copy();
+            var channels = requested.getCompoundTag("channels");
+            channels.setInteger("shell", 2);
+            var detached = actual.execution();
+            try (var retained = HologramNativeTargetPlan.begin(
+                ID,
+                ExtendedFacing.DEFAULT,
+                HologramNativeTargetPlan.canonicalTrigger(1, channels),
+                requested,
+                java.util.Collections.singletonList(detached),
+                site)) {
+                SimpleAssert.that(retained.advance(Long.MAX_VALUE), "client edit resolves the missing native element");
+                SimpleAssert.eq(
+                    1,
+                    retained.executionCells()
+                        .size(),
+                    "only the final retained target is published");
+                SimpleAssert.eq(
+                    0,
+                    retained.executionCells()
+                        .get(0)
+                        .metadata(),
+                    "native channel updates the final cell");
+                SimpleAssert.eq(7, detached.metadata(), "the original site snapshot remains immutable");
+            }
+        } finally {
+            thread.setName(previousName);
         }
     }
 

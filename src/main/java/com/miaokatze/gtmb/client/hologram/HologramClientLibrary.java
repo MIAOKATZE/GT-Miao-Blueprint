@@ -371,14 +371,6 @@ final class HologramClientLibrary {
         return preparePrivateDocumentSave(data, preview, id, stillCurrent, trace, LocalSaveIntent.STRICT);
     }
 
-    /** Native counterpart of the frozen editor save. Stage2 hands ownership to the exact accepted revision. */
-    HologramNativeBlueprintStorage.Prepared prepareEditorSave(NativeBlueprintDefinition frozen, byte[] png, String id,
-        java.util.function.BooleanSupplier stillCurrent, NativeBlueprintPairStore.Receipt expected,
-        boolean requireVacant) throws IOException {
-        return HologramNativeBlueprintStorage
-            .prepareSave(directory, id, frozen, png, stillCurrent, expected, requireVacant);
-    }
-
     EditorSave prepareEditorSave(FrozenDraft prepared, byte[] freshlyCapturedPng, String id,
         java.util.function.BooleanSupplier stillCurrent, HologramLocalSaveTrace trace) throws IOException {
         HologramBlueprintArtifact.Artifact pair = prepared.bindLocalSave(id, freshlyCapturedPng);

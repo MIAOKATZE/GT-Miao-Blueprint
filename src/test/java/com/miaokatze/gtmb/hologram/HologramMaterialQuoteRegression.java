@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -37,6 +38,7 @@ final class HologramMaterialQuoteRegression {
     static void run() {
         try {
             wireIdentityAndLongCounts();
+            nativeTargetUpperBoundUsesFinalizedMaterials();
             sharedFuzzyStockProtectsExactContents();
             actualFuzzyPaymentProtectsLaterExactMachine();
             Item sensor = sensorCard();
@@ -46,6 +48,7 @@ final class HologramMaterialQuoteRegression {
             indexedCoordinateQuotesPreserveOverflowBoundary(sensor);
             boundToolSlotSurvivesHotbarSelection();
             voucherProjectionAndExactStockSnapshot();
+            blueprintVoucherKeepsIdenticalRetainedAssetsPayable();
             headlessAeLongArithmetic();
             boundedObservationGrowth();
             preparedQuotesUseObservedBudgetsAndFenceTheNextBlueprint();
@@ -56,6 +59,102 @@ final class HologramMaterialQuoteRegression {
         } catch (Exception failure) {
             throw new AssertionError("Material quote regression", failure);
         }
+    }
+
+    private static void nativeTargetUpperBoundUsesFinalizedMaterials() {
+        var collected = new HologramNativeMaterialDelta.Builder();
+        var stone = new ItemStack(Blocks.stone);
+        var wool = new ItemStack(Blocks.wool, 1, 2);
+        collected.change(false, Blocks.stone, stone, -1, "minecraft:stone", Blocks.stone, stone, -1, 1);
+        collected.addExecutionMaterial(false, stone);
+        collected.addExecutionMaterial(false, stone);
+        collected.addExecutionMaterial(false, wool);
+        collected.addExecutionMaterial(true, null);
+        var finalized = collected.seal();
+        var upper = finalized.maximumPayment(4);
+        require(
+            upper != null && upper.size() == 2
+                && upper.get(0)
+                    .getItem() == stone.getItem()
+                && upper.get(0).stackSize == 2
+                && upper.get(1)
+                    .getItem() == wool.getItem()
+                && upper.get(1)
+                    .getItemDamage() == 2
+                && upper.get(1).stackSize == 1,
+            "Frozen execution count includes existing blocks and preserves exact material variants");
+        require(
+            finalized.forOperation(HologramStockNativeWire.Operation.BUILD)
+                .rows()
+                .isEmpty(),
+            "Potential payment does not leak into the independently finalized display count");
+        upper.get(0).stackSize = 99;
+        require(
+            finalized.maximumPayment(4)
+                .get(0).stackSize == 2 && finalized.maximumPayment(3) == null,
+            "Consumers cannot mutate the bound or apply it to unmatched execution rows");
+        require(
+            new HologramNativeMaterialDelta.Builder(finalized).seal()
+                .maximumPayment(4) == null,
+            "Edited visual estimates do not inherit a detached execution proof");
+        var incomplete = new HologramNativeMaterialDelta.Builder();
+        incomplete.addExecutionMaterial(false, null);
+        require(
+            incomplete.seal()
+                .maximumPayment(1) == null,
+            "Unresolved materials always require precise preflight");
+        var aliasesEmptyNbt = new HologramNativeMaterialDelta.Builder();
+        var empty = stone.copy();
+        empty.setTagCompound(new NBTTagCompound());
+        aliasesEmptyNbt.addExecutionMaterial(false, stone);
+        aliasesEmptyNbt.addExecutionMaterial(false, empty);
+        require(
+            aliasesEmptyNbt.seal()
+                .maximumPayment(2) == null,
+            "StructureLib empty and absent NBT can reach one physical stock stack");
+        var aliasesMetadata = new HologramNativeMaterialDelta.Builder();
+        var projectedDamage = new Item() {
+
+            @Override
+            public int getDamage(ItemStack stack) {
+                return 2;
+            }
+        };
+        aliasesMetadata.addExecutionMaterial(false, new ItemStack(projectedDamage, 1, 1));
+        require(
+            aliasesMetadata.seal()
+                .maximumPayment(1) == null,
+            "A mod may expose different metadata than the raw identity used by the native stock predicate");
+    }
+
+    private static void blueprintVoucherKeepsIdenticalRetainedAssetsPayable() throws Exception {
+        ItemStack wool = new ItemStack(Blocks.wool, 1, 0);
+        require(HologramDecorationVoucher.covered(Blocks.wool, wool), "fixture wool uses the default voucher rules");
+        var decorative = new HologramStaticMaterials.Builder();
+        decorative.add(Blocks.wool, 0, wool, null, null);
+        var chest = new NBTTagCompound();
+        chest.setString("id", "Chest");
+        var assets = new NBTTagList();
+        var stored = new ItemStack(Blocks.wool, 5, 0).writeToNBT(new NBTTagCompound());
+        stored.setByte("Slot", (byte) 0);
+        assets.appendTag(stored);
+        chest.setTag("Items", assets);
+        var container = new HologramStaticMaterials.Builder();
+        container.add(Blocks.chest, 0, new ItemStack(Blocks.chest), chest, null);
+        var blueprint = new HologramStaticMaterials.Builder();
+        blueprint.addResolved(decorative.freeze(), 7);
+        blueprint.addResolved(container.freeze(), 2);
+        var rows = blueprint.snapshot()
+            .getTagList("rows", 10);
+        for (int i = 0; i < rows.tagCount(); i++) {
+            var row = rows.getCompoundTagAt(i);
+            if (!"minecraft:wool".equals(row.getString("itemRegistry"))) continue;
+            require(
+                "17".equals(row.getString("requiredExact")) && row.getLong("voucherWaivable") == 7,
+                "only the seven shell contributions are waivable; the ten identical retained wool items remain");
+            return;
+        }
+        throw new AssertionError("Wool material row absent");
     }
 
     private static void nativeCalculationCallbackOwnsTheCurrentRequest() throws Exception {

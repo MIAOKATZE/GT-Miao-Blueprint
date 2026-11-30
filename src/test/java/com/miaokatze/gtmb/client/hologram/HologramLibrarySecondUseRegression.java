@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.player.InventoryPlayer;
+import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -163,6 +164,7 @@ final class HologramLibrarySecondUseRegression {
         NetHandlerPlayClient network = (NetHandlerPlayClient) unsafe.allocateInstance(NetHandlerPlayClient.class);
         field(EntityClientPlayerMP.class, "sendQueue").set(player, network);
         player.inventory = new InventoryPlayer(player);
+        player.capabilities = new PlayerCapabilities();
         ItemStack projector = new ItemStack(new ItemNekoHologramProjector());
         projector.setTagCompound(new NBTTagCompound());
         projector.getTagCompound()
@@ -231,6 +233,12 @@ final class HologramLibrarySecondUseRegression {
             ticket.consume(client) == null,
             "unchanged world and inventory cannot substitute for connection ownership");
         field(EntityClientPlayerMP.class, "sendQueue").set(player, network);
+        ticket = new Ticket(placement, frozen, client, newer);
+        player.capabilities.isCreativeMode = true;
+        SimpleAssert.that(ticket.consume(client) == null, "a confirmation cannot cross a game mode change");
+        player.capabilities.isCreativeMode = false;
+        SimpleAssert
+            .that(ticket.consume(client) == null, "returning to the old mode cannot revive a stale confirmation");
         ticket = new Ticket(placement, frozen, client, newer);
         field(HologramLocalPlacement.class, "lockGeneration").setLong(placement, 1);
         SimpleAssert.that(ticket.consume(client) == null, "relocking the same source and position invalidates escrow");

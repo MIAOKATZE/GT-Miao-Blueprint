@@ -1920,6 +1920,7 @@ public final class HologramClient {
             .getNetHandler();
         if (world == assemblyWorld && connection == assemblyConnection) return;
         HologramLocalControllerGhost.clear();
+        HologramScreen.clearRetainedSite();
         controllerOpen.forgetTarget();
         boolean connectionChanged = connection != assemblyConnection;
         if (connectionChanged || world == null) HologramControllerPreferences.clear();

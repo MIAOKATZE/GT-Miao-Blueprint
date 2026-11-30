@@ -213,13 +213,29 @@ public final class HologramDecorMaterials {
 
     /** Native factory/material validation still runs, including in creative with an empty inventory. */
     public static Descriptor describe(Block block, int metadata, NBTTagCompound payload) throws IOException {
+        return describeNative(
+            block,
+            decorationPayload(block, payload),
+            HologramNativePlacement.materials(block, metadata, payload));
+    }
+
+    /** The descriptor's theoretical bill has already asked the native adapter for these same drops. */
+    static Descriptor describe(Block block, NBTTagCompound payload, List<ItemStack> drops) throws IOException {
+        return describeNative(block, decorationPayload(block, payload), drops);
+    }
+
+    private static NBTTagCompound decorationPayload(Block block, NBTTagCompound payload) throws IOException {
         if (!supports(block, payload))
             throw new IOException("Unregistered native decoration family or AE resource host");
         NBTTagCompound nativeTag = HologramBlueprintNbt.nativePayload(payload);
         if (block.getClass()
             .getName()
             .startsWith("com.carpentersblocks.block.")) carpenterAttributeCosts(nativeTag);
-        List<ItemStack> drops = HologramNativePlacement.materials(block, metadata, payload);
+        return nativeTag;
+    }
+
+    private static Descriptor describeNative(Block block, NBTTagCompound nativeTag, List<ItemStack> drops)
+        throws IOException {
         List<Cost> result = new ArrayList<>();
         String family = block.getClass()
             .getName();

@@ -32,6 +32,7 @@ import net.minecraft.world.WorldSettings.GameType;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.ForgeChunkManager;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -47,6 +48,7 @@ import com.miaokatze.gtmb.util.ProbeChunkTickets;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
@@ -55,6 +57,10 @@ import gregtech.common.blocks.ItemMachines;
 public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     private static final int SECTORS = 5;
+    private static final boolean CANDIDATE_TIMING = Boolean.getBoolean("gtmb.testlab.centerCandidateTiming")
+        && ("center-construction-timing".equals(System.getProperty("miaotest.host.profile"))
+            || "preview-performance".equals(System.getProperty("miaotest.host.profile"))
+                && Boolean.getBoolean("gtmb.testlab.dedupTiming"));
 
     private static final String CENTER = "com.miaokatze.gtsr.common.machine.orecenter.MTEMineralIntegrationCenter";
     private static final String[] READ_METRICS = { "siteNativeCalls", "siteNativeCaptureCalls",
@@ -77,6 +83,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private final Map<Long, ForgeChunkManager.Ticket> chunkLeases = new LinkedHashMap<>();
     private final List<ForgeChunkManager.Ticket> chunkTickets = new ArrayList<>();
     private final List<HologramNativeTargetPlan.Offset> nativePorts = new ArrayList<>();
+    private final Map<HologramNativeTargetPlan.Offset, PortSeed> nativePortSeeds = new LinkedHashMap<>();
     private final List<HologramNativeTargetPlan.Offset> floor = new ArrayList<>();
     private HologramNativeTargetPlan.Offset neighborPosition;
     private HologramNativeStructurePreview geometry;
@@ -111,6 +118,9 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private long readStart, sourceElapsedNanos, targetStart;
     private volatile boolean done;
     private boolean closed, mutationStarted, actorMoved;
+
+    @com.github.bsideup.jabel.Desugar
+    private record PortSeed(int id, ForgeDirection facing) {}
 
     public static HologramCenterNeighborRuntimeProbe begin(WorldServer world, EntityPlayerMP actor, int x, int y, int z)
         throws Exception {
@@ -176,7 +186,10 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         report.setInteger("anchorY", y);
         report.setInteger("anchorZ", z);
         report.setInteger("controllerId", controllerItem.getItemDamage());
-        report.setString("fixturePreparation", "Native construct and NEI completion; no GTMB business cost claim");
+        report.setString(
+            "fixturePreparation",
+            CANDIDATE_TIMING ? "Real native construct and native-item ports sourced from detached NEI"
+                : "Native construct and NEI completion; no GTMB business cost claim");
         report.setBoolean("forcedFormedFlag", false);
         report.setBoolean("cleanupPending", false);
         report.setTag("neighbors", neighbors);
@@ -222,8 +235,17 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 while (placements.hasNext() && System.nanoTime() < deadline) {
                     var p = placements.next();
                     expected.add(relative(p.x(), p.y(), p.z()));
-                    if (p.tile() instanceof BaseMetaTileEntity && (p.x() != x || p.y() != y || p.z() != z))
-                        nativePorts.add(relative(p.x(), p.y(), p.z()));
+                    if (p.tile() instanceof BaseMetaTileEntity tile && (p.x() != x || p.y() != y || p.z() != z)) {
+                        var offset = relative(p.x(), p.y(), p.z());
+                        nativePorts.add(offset);
+                        if (CANDIDATE_TIMING) {
+                            require(tile.getMetaTileEntity() instanceof MTEHatch, "Unexpected native example member");
+                            require(
+                                nativePortSeeds.put(offset, new PortSeed(tile.getMetaTileID(), tile.getFrontFacing()))
+                                    == null,
+                                "Duplicate detached example port: " + offset);
+                        }
+                    }
                 }
                 if (placements.hasNext()) return;
                 while (visited.hasNext() && System.nanoTime() < deadline) {
@@ -257,8 +279,14 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 1, standingZ + dz));
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 2, standingZ + dz));
                 }
-                geometry = openGeometry(SECTORS + 1);
-                phase = 2;
+                if (CANDIDATE_TIMING) {
+                    require(nativePortSeeds.size() == 7, "Expected seven .92 native example ports: " + nativePortSeeds);
+                    preflight = owned.iterator();
+                    phase = 4;
+                } else {
+                    geometry = openGeometry(SECTORS + 1);
+                    phase = 2;
+                }
             }
             if (phase == 2) {
                 if (!geometry.advance(deadline)) return;
@@ -399,6 +427,13 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     neighbors.appendTag(row);
                 }
                 closeObservation();
+                if (CANDIDATE_TIMING) {
+                    report.setBoolean("passed", true);
+                    report.setBoolean("centerRetainedForClientUi", true);
+                    report.setString("coverage", "Single proved native .92 five-sector center for same-source timing");
+                    done = true;
+                    return;
+                }
                 if (observation < 2) removeNeighbor();
                 else validateNeighbor();
                 if (++observation <= 2) {
@@ -625,6 +660,19 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return measurementBlueprint(directory, before, false);
     }
 
+    public void paintMeasurementSite() {
+        require(
+            done && !closed && report.getBoolean("passed") && measurementCells != null && actor.worldObj == world,
+            "No proved owned center for the measurement change");
+        paintMeasurementHatch(false);
+    }
+
+    public NativeBlueprintPairStore.Receipt measurementBlueprintAfterPaint(Path directory,
+        NativeBlueprintPairStore.Receipt before) throws Exception {
+        require(before != null && report.hasKey("measurementPaintAfter", 3), "Original measured revision is missing");
+        return measurementBlueprint(directory, before, false, false);
+    }
+
     /** Save the same captured source using the editor's selected NBT fields for portable construction. */
     public NativeBlueprintPairStore.Receipt constructionMeasurementBlueprint(Path directory) throws Exception {
         return measurementBlueprint(directory, null, true);
@@ -645,6 +693,12 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     private NativeBlueprintPairStore.Receipt measurementBlueprint(Path directory,
         NativeBlueprintPairStore.Receipt before, boolean selectPortableNbt) throws Exception {
+        return measurementBlueprint(directory, before, selectPortableNbt, before != null || selectPortableNbt);
+    }
+
+    private NativeBlueprintPairStore.Receipt measurementBlueprint(Path directory,
+        NativeBlueprintPairStore.Receipt before, boolean selectPortableNbt, boolean paintBeforeCapture)
+        throws Exception {
         require(
             done && !closed && report.getBoolean("passed") && measurementCells != null && actor.worldObj == world,
             "No proven owned center for the measurement file");
@@ -652,25 +706,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         require(
             status.mask() == 31 && ((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine,
             "Expected the same formed five-sector center");
-        if (before != null || selectPortableNbt) {
-            boolean painted = false;
-            for (var port : nativePorts) {
-                if (!(world.getTileEntity(x + port.x(), y + port.y(), z + port.z()) instanceof BaseMetaTileEntity tile)
-                    || !(tile.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch))
-                    continue;
-                byte oldColor = tile.getColorization(), color = (byte) (selectPortableNbt || oldColor != 6 ? 6 : 11);
-                tile.setColorization(color);
-                require(tile.getColorization() == color, "Native hatch paint did not persist");
-                if (selectPortableNbt)
-                    constructionPaintedHatch = new HologramNativeTargetPlan.Offset(port.x(), port.y(), port.z());
-                report.setIntArray("measurementPaintOffset", new int[] { port.x(), port.y(), port.z() });
-                report.setInteger("measurementPaintBefore", oldColor);
-                report.setInteger("measurementPaintAfter", color);
-                painted = true;
-                break;
-            }
-            require(painted, "Owned center did not expose a real hatch");
-        }
+        if (paintBeforeCapture) paintMeasurementHatch(selectPortableNbt);
 
         var header = new JsonObject();
         header.addProperty("id", MEASUREMENT_BLUEPRINT);
@@ -806,6 +842,26 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return receipt;
     }
 
+    private void paintMeasurementHatch(boolean selectPortableNbt) {
+        boolean painted = false;
+        for (var port : nativePorts) {
+            if (!(world.getTileEntity(x + port.x(), y + port.y(), z + port.z()) instanceof BaseMetaTileEntity tile)
+                || !(tile.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch))
+                continue;
+            byte oldColor = tile.getColorization(), color = (byte) (selectPortableNbt || oldColor != 6 ? 6 : 11);
+            tile.setColorization(color);
+            require(tile.getColorization() == color, "Native hatch paint did not persist");
+            if (selectPortableNbt)
+                constructionPaintedHatch = new HologramNativeTargetPlan.Offset(port.x(), port.y(), port.z());
+            report.setIntArray("measurementPaintOffset", new int[] { port.x(), port.y(), port.z() });
+            report.setInteger("measurementPaintBefore", oldColor);
+            report.setInteger("measurementPaintAfter", color);
+            painted = true;
+            break;
+        }
+        require(painted, "Owned center did not expose a real hatch");
+    }
+
     private HologramNativeStructurePreview openGeometry(int sectors) throws Exception {
         BaseMetaTileEntity fresh = detached();
         var preview = new HologramNativeStructurePreview(
@@ -898,7 +954,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             checkpoint("native-center-construct", x, y, z);
             ((IConstructable) live.getMetaTileEntity()).construct(signal.copy(), false);
             checkpoint("native-nei-completion-and-ports", x, y, z);
-            live.getMetaTileEntity()
+            if (CANDIDATE_TIMING) installDetachedNativePorts();
+            else live.getMetaTileEntity()
                 .getClass()
                 .getMethod("onPreviewStructureComplete", ItemStack.class)
                 .invoke(live.getMetaTileEntity(), signal.copy());
@@ -919,6 +976,49 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             world.removeWorldAccess(writes);
             RunnableMachineUpdate.setCurrentThreadEnabled(updates);
         }
+    }
+
+    private void installDetachedNativePorts() {
+        for (var entry : nativePortSeeds.entrySet()) {
+            var at = entry.getKey();
+            var seed = entry.getValue();
+            int px = x + at.x(), py = y + at.y(), pz = z + at.z();
+            require(
+                expected.contains(at) && world.getTileEntity(px, py, pz) == null && !world.isAirBlock(px, py, pz),
+                "Detached native port has no matching owned casing at " + at);
+            checkpoint("native-example-port-item-placement", px, py, pz);
+            require(world.setBlockToAir(px, py, pz), "Owned fixture port casing did not clear at " + at);
+            var item = new ItemStack(GregTechAPI.sBlockMachines, 1, seed.id());
+            require(
+                item.getItem() instanceof ItemMachines machines && machines.placeBlockAt(
+                    item,
+                    actor,
+                    world,
+                    px,
+                    py,
+                    pz,
+                    seed.facing()
+                        .ordinal(),
+                    .5F,
+                    .5F,
+                    .5F,
+                    0),
+                "Native example port item did not place at " + at);
+            require(
+                world.getTileEntity(px, py, pz) instanceof BaseMetaTileEntity,
+                "Native example port tile is missing at " + at);
+            var tile = (BaseMetaTileEntity) world.getTileEntity(px, py, pz);
+            tile.setOwnerName(actor.getCommandSenderName());
+            tile.setOwnerUuid(actor.getUniqueID());
+            tile.setFrontFacing(seed.facing());
+            tile.disableWorking();
+            require(
+                tile.getMetaTileID() == seed.id() && tile.getMetaTileEntity() instanceof MTEHatch
+                    && tile.getFrontFacing() == seed.facing(),
+                "Native installed port identity/facing differs at " + at);
+            world.markBlockForUpdate(px, py, pz);
+        }
+        report.setInteger("installedNativeExamplePorts", nativePortSeeds.size());
     }
 
     private BaseMetaTileEntity placeController(int px, int py, int pz) {

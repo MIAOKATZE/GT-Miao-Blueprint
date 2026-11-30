@@ -441,7 +441,13 @@ public final class HologramBlueprintNbt {
     static NBTTagCompound itemForPlacement(String value, UUID ownerUuid, String ownerName, boolean retainNbt,
         boolean retainCovers, List<String> keys) throws IOException {
         if (!retainNbt && !retainCovers) return null;
-        NBTTagCompound result = decode(value);
+        return itemForPlacement(decode(value), ownerUuid, ownerName, retainNbt, retainCovers, keys);
+    }
+
+    static NBTTagCompound itemForPlacement(NBTTagCompound source, UUID ownerUuid, String ownerName, boolean retainNbt,
+        boolean retainCovers, List<String> keys) throws IOException {
+        if (!retainNbt && !retainCovers) return null;
+        NBTTagCompound result = source == null ? null : (NBTTagCompound) source.copy();
         if (result != null) {
             result = filter(result, retainNbt ? keys : java.util.Collections.emptyList(), retainCovers);
             rewrite(result, ownerUuid, ownerName == null ? "" : ownerName, !retainCovers, false);
@@ -476,7 +482,24 @@ public final class HologramBlueprintNbt {
      */
     static NBTTagCompound forPlacement(Block block, int metadata, String value, UUID ownerUuid, String ownerName, int x,
         int y, int z, boolean retainNbt, boolean retainCovers, List<String> keys) throws IOException {
-        NBTTagCompound source = decode(value);
+        return forPlacement(
+            block,
+            metadata,
+            decode(value),
+            ownerUuid,
+            ownerName,
+            x,
+            y,
+            z,
+            retainNbt,
+            retainCovers,
+            keys);
+    }
+
+    static NBTTagCompound forPlacement(Block block, int metadata, NBTTagCompound payload, UUID ownerUuid,
+        String ownerName, int x, int y, int z, boolean retainNbt, boolean retainCovers, List<String> keys)
+        throws IOException {
+        NBTTagCompound source = payload == null ? null : (NBTTagCompound) payload.copy();
         if (!HologramAeBlueprint.supports(block, source)) {
             NBTTagCompound result = forPlacement(source, ownerUuid, ownerName, x, y, z, retainNbt, retainCovers, keys);
             validateTargetCapabilities(block, result);
@@ -490,6 +513,36 @@ public final class HologramBlueprintNbt {
         NBTTagCompound canonical = nativePayload(analysis.payload());
         bindTarget(canonical, x, y, z);
         return tileStateForPlacement(block, metadata, canonical);
+    }
+
+    /** Same canonical item and cover identity conversion for already validated native payloads, in memory. */
+    static NBTTagCompound nativePlacementSource(Block block, NBTTagCompound payload) throws IOException {
+        if (payload == null) return null;
+        checkDepth(payload, 0);
+        var source = canonicalActorPayload(block, payload, null, "", false);
+        normalizeTransportItems(source);
+        OutputStream sink = new OutputStream() {
+
+            @Override
+            public void write(int ignored) {}
+
+            @Override
+            public void write(byte[] ignored, int offset, int length) {}
+        };
+        var size = new LimitedOutput(sink, MAX_EXPANDED);
+        try (var output = new DataOutputStream(size)) {
+            output.writeByte(10);
+            output.writeUTF("");
+            writeCanonicalPayload(source, output, 0);
+        }
+        // Keep the existing compressed limit for the small range where gzip overhead may matter.
+        if (size.written >= MAX_COMPRESSED - 8192) return decode(encodeCanonical(block, payload));
+        try {
+            stableItems(source, false);
+            return source;
+        } catch (RuntimeException invalid) {
+            throw new IOException("蓝图NBT编码无效", invalid);
+        }
     }
 
     /** Binding coordinates are transport, not selected device state; native items may initialize their own empty TE. */

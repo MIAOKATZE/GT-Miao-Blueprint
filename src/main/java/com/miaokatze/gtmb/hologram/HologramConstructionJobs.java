@@ -12,6 +12,7 @@ import java.util.WeakHashMap;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.world.World;
 
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
@@ -302,23 +303,21 @@ final class HologramConstructionJobs {
             var world = player.worldObj;
             if (!world.blockExists(cell.x, cell.y, cell.z)) throw new IOException("施工区块已卸载。");
             source.before(cell);
+            Operation operation = source.operation();
+            if (!cell.air && operation != Operation.DEMOLISH && !source.canReplace()) return place(cell, world, true);
             boolean empty = world.getBlock(cell.x, cell.y, cell.z) == Blocks.air
                 && world.getTileEntity(cell.x, cell.y, cell.z) == null;
-            if (cell.air || source.operation() == Operation.DEMOLISH) {
+            if (cell.air || operation == Operation.DEMOLISH) {
                 if (empty) return HologramNativeConstruction.Outcome.SATISFIED;
-                if (source.operation() == Operation.BUILD) {
+                if (operation == Operation.BUILD) {
                     session.status = "建造要求此位置为空，未移除已有方块。";
                     return HologramNativeConstruction.Outcome.OBSTRUCTED;
                 }
                 return remove(cell) ? HologramNativeConstruction.Outcome.PLACED
                     : HologramNativeConstruction.Outcome.FAILED;
             }
-            if (HologramNativeConstruction.matches(session, cell.prepared, cell.x, cell.y, cell.z))
+            if (!empty && HologramNativeConstruction.matches(session, cell.prepared, cell.x, cell.y, cell.z))
                 return HologramNativeConstruction.Outcome.SATISFIED;
-            if (!empty && !source.canReplace()) {
-                session.status = "建造目标被占用，未修改原方块。";
-                return HologramNativeConstruction.Outcome.OBSTRUCTED;
-            }
             if (!empty && HologramNativeConstruction.synchronizable(session, cell.prepared, cell.x, cell.y, cell.z)) {
                 boolean changed = HologramNativeConstruction
                     .synchronize(session, cell.prepared, cell.x, cell.y, cell.z, this::current);
@@ -332,8 +331,12 @@ final class HologramConstructionJobs {
                 }
                 if (!remove(cell)) return HologramNativeConstruction.Outcome.FAILED;
             }
+            return place(cell, world, false);
+        }
+
+        private HologramNativeConstruction.Outcome place(Target cell, World world, boolean retryOccupied) {
             var outcome = HologramNativeConstruction
-                .place(session, cell.prepared, cell.x, cell.y, cell.z, this::current);
+                .place(session, cell.prepared, cell.x, cell.y, cell.z, this::current, retryOccupied);
             if (outcome == HologramNativeConstruction.Outcome.PLACED) updates.changed(world, cell.x, cell.y, cell.z);
             return outcome;
         }

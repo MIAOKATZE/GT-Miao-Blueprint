@@ -7,11 +7,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.inventory.GuiContainerCreative;
+import net.minecraft.client.gui.inventory.GuiInventory;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
@@ -22,11 +27,18 @@ import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.Loc
 import com.miaokatze.gtmb.hologram.HologramCenterNeighborRuntimeProbe;
 import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction.Attempt;
 import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction.Phase;
+import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.testlab.costs.FinalizedTargetAudit;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatch;
+import gregtech.api.metatileentity.implementations.MTEHatchInput;
+import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
+import gregtech.api.metatileentity.implementations.MTEHatchOutput;
+import gregtech.api.metatileentity.implementations.MTEHatchOutputBus;
 
 /** Explicit host-only A/B timing of actual center and same-file construction. */
 final class HologramCenterConstructionTiming {
@@ -35,17 +47,26 @@ final class HologramCenterConstructionTiming {
     private static final String BLUEPRINT = HologramCenterNeighborRuntimeProbe.MEASUREMENT_BLUEPRINT;
     private static final long FORMATION_WAIT_NANOS = 35_000_000_000L;
     private static final long FRAME_WAIT_NANOS = 65_000_000_000L;
+    private static final boolean CANDIDATE_TIMING = Boolean.getBoolean("gtmb.testlab.centerCandidateTiming");
+    private static final boolean PROJECTION_WITNESS = CANDIDATE_TIMING
+        && Boolean.getBoolean("gtmb.testlab.centerProjectionWitness");
+    private static final String GTSR_2_1_92_SHA256 = "71ec9b27baefd3cef063c27286b9d4aa01d6473dc8140f1fb8d7c3c64d1f767b";
     private final Map<String, Object> structure = new LinkedHashMap<>(), blueprint = new LinkedHashMap<>();
     private final HologramClientLibrary originalStore, ownedStore;
     private final Field libraryStore, nativeMesh, blueprintDialog;
     private final HologramCenterNeighborRuntimeProbe center;
     private final int x, y, z, controller, total;
     private final NBTTagCompound options;
+    private final Map<String, Object> fixedWindow;
     private volatile NativeBlueprintPairStore.Receipt receipt;
     private volatile int requested = 1, prepared, auditRequested, audited;
     private volatile NBTTagCompound audit, formation;
     private volatile long formedAt;
     private HologramScreen screen;
+    private GuiScreen inventory;
+    private HologramState installedView, lockedBlueprint;
+    private int[] lockedBlueprintAnchor;
+    private long lockedAt, previousWorldFrame;
     private HologramFourMachineWireAudit wire;
     private Attempt attempt;
     private int phase, beginBefore, materialVisit;
@@ -53,6 +74,8 @@ final class HologramCenterConstructionTiming {
     private long[] materialCalls, confirmedCalls;
     private boolean materialEvaluated;
     private long phaseStarted = System.nanoTime(), materialOpened, confirmed, terminalSeen, reopen, fullFrame;
+    private long materialConfirmable;
+    private long presetRevision;
     private boolean guideExited, reopenedFormed, fallbackConfigured;
 
     HologramCenterConstructionTiming(Path ownedSave, HologramCenterNeighborRuntimeProbe center, NBTTagCompound evidence,
@@ -68,6 +91,11 @@ final class HologramCenterConstructionTiming {
         controller = evidence.getInteger("controllerId");
         total = evidence.getInteger("actualCellCount") + 1;
         require(total == 136393, "Expected the complete five-sector fixture");
+        if (CANDIDATE_TIMING) require(
+            GTSR_2_1_92_SHA256.equals(evidence.getString("loadedJarSHA256")),
+            "Candidate timing requires the exact GTSR v2.1.92 normal runtime");
+        fixedWindow = CANDIDATE_TIMING ? HologramCenterFirstFrameTiming.window(Minecraft.getMinecraft()) : null;
+        if (fixedWindow != null) parent.put("constructionTimingWindow", fixedWindow);
         Path storePath = Files.createDirectory(ownedSave.resolve("ct"));
         ownedStore = new HologramClientLibrary(storePath);
         var library = HologramLibraryClient.INSTANCE;
@@ -85,12 +113,20 @@ final class HologramCenterConstructionTiming {
         channels.setInteger("ore_center_sectors", 5);
         options.setTag("channels", channels);
         options.setTag("nativeHatchChoices", center.constructionChoices());
+        parent.put(
+            "scope",
+            "Five-sector mineral center and same-source file: real preview, native construction and recovery");
+        parent.put(
+            "input",
+            "Real MUI actions and world rendering on a private desktop, actual non-OP creative construction");
         parent.put("centerConstructionTimings", Arrays.asList(structure, blueprint));
         parent.put(
             "constructionTimingScope",
             "Actual non-OP creative native writes in the same owned 5-sector footprint; separate survival regression required for payment");
         parent.put("constructionTimingSourceCells", total);
         parent.put("constructionTimingSourceDigest", evidence.getString("actualCellsDigest"));
+        parent.put("constructionTimingGtsrSHA256", evidence.getString("loadedJarSHA256"));
+        if (CANDIDATE_TIMING) parent.put("constructionTimingInitialSite", evidence.toString());
         structure.put("kind", "structure");
         blueprint.put("kind", "saved-blueprint");
         blueprint.put("nbtSelection", Arrays.asList("mFacing", "mColor"));
@@ -139,7 +175,21 @@ final class HologramCenterConstructionTiming {
     }
 
     boolean client(Minecraft mc) throws Exception {
-        require(System.nanoTime() - phaseStarted < 180_000_000_000L, "Center timing stage timed out: " + phase);
+        if (System.nanoTime() - phaseStarted >= 180_000_000_000L) {
+            var state = screen == null ? null : screen.ui.session.state();
+            throw new IllegalStateException(
+                "Center timing stage " + phase
+                    + " timed out"
+                    + (state == null ? ""
+                        : " cells=" + state.cells.size()
+                            + " native="
+                            + screen.nativeControllerState()
+                                .metadata()
+                            + " target="
+                            + state.data.getString("nativeTargetReason")
+                            + " notice="
+                            + screen.ui.session.notice()));
+        }
         if (mc.thePlayer == null || mc.theWorld == null || !mc.thePlayer.capabilities.isCreativeMode) return false;
         switch (phase) {
             case 0 -> {
@@ -150,6 +200,12 @@ final class HologramCenterConstructionTiming {
             case 1 -> {
                 if (!centerTargetReady() || fullFrame == 0) return false;
                 reportPreview(structure, "coldDefault");
+                if (CANDIDATE_TIMING) {
+                    require(centerPresetPorts().isEmpty(), "Default center included optional ports");
+                    structure.put("unconfiguredOptionalPorts", 0);
+                    phase = 17;
+                    return false;
+                }
                 beginPreview();
                 configureFiveSectors();
             }
@@ -182,7 +238,8 @@ final class HologramCenterConstructionTiming {
                     .getTagList("rows", 10)
                     .tagCount() > 0)
                     structure.putIfAbsent("materialRowsVisibleNanos", System.nanoTime() - materialOpened);
-                if (!materialEvaluated || !present("materials.control.55")
+                if (!materialEvaluated || CANDIDATE_TIMING && materialConfirmable == 0
+                    || !present("materials.control.55")
                     || !screen.ui.review.materialControlEnabled(55)) return false;
                 if (materialVisit == 0) {
                     if (!present("materials.control.54")) return false;
@@ -250,10 +307,22 @@ final class HologramCenterConstructionTiming {
                     return false;
                 }
                 finishReopen(structure);
-                // Both arms clear the same originally owned air footprint between native tasks.
-                mc.displayGuiScreen(null);
-                screen = null;
-                requested = 2;
+                reportReopenSite();
+                if (PROJECTION_WITNESS && reopenedFormed && fullFrame != 0) {
+                    installedView = screen.ui.session.state()
+                        .controllerView(1);
+                    require(installedView.cells.size() == total, "Formed center has no preserved installed view");
+                    var settings = screen.ui.config.configuration();
+                    settings.getCompoundTag("channels")
+                        .setInteger("ore_center_sectors", 4);
+                    presetRevision = screen.nativeControllerState()
+                        .targetRevision();
+                    screen.refreshLocalController(settings);
+                    phase = 25;
+                    phaseStarted = System.nanoTime();
+                    return false;
+                }
+                return advanceToBlueprint(mc);
             }
             case 7 -> {
                 if (prepared != 2 || mc.currentScreen != null || mc.theWorld.getTileEntity(x, y, z) != null)
@@ -289,6 +358,14 @@ final class HologramCenterConstructionTiming {
                     "Saved center placement did not lock the same footprint");
                 blueprint
                     .put("placementStateReadyNanos", System.nanoTime() - (long) blueprint.remove("placementOpenNanos"));
+                if (PROJECTION_WITNESS) {
+                    lockedBlueprint = placement.display();
+                    lockedBlueprintAnchor = anchor;
+                    lockedAt = System.nanoTime();
+                    phase = 23;
+                    phaseStarted = System.nanoTime();
+                    return false;
+                }
                 beginMaterial(0);
                 placement.use(false);
             }
@@ -309,7 +386,9 @@ final class HologramCenterConstructionTiming {
                     .getTagList("rows", 10)
                     .tagCount() > 0)
                     blueprint.putIfAbsent("materialRowsVisibleNanos", System.nanoTime() - materialOpened);
-                if (!materialEvaluated || !review.localSubmitAvailable() || !frame.ready()) return false;
+                if (!materialEvaluated || CANDIDATE_TIMING && materialConfirmable == 0
+                    || !review.localSubmitAvailable()
+                    || !frame.ready()) return false;
                 if (materialVisit == 0) {
                     review.localAction(LocalAction.BACK);
                     materialVisit++;
@@ -340,12 +419,9 @@ final class HologramCenterConstructionTiming {
             }
             case 12 -> {
                 if (mc.currentScreen != screen || exitGuide()) return false;
-                var open = HologramUiLibrary.class
-                    .getDeclaredMethod("sendPresetSwitch", String.class, String.class, boolean.class);
-                open.setAccessible(true);
                 beginPreview();
                 blueprint.put("reopenMode", "saved-blueprint");
-                open.invoke(screen.ui.library, "editPreset", BLUEPRINT, false);
+                openSavedBlueprint();
             }
             case 13 -> {
                 if (fullFrame == 0 && System.nanoTime() - reopen < FRAME_WAIT_NANOS) return false;
@@ -355,11 +431,173 @@ final class HologramCenterConstructionTiming {
                 mc.displayGuiScreen(null);
                 return true;
             }
+            case 14 -> {
+                if (prepared != 2 || mc.currentScreen != null) return false;
+                screen = HologramScreen.localWorkspace(mc.thePlayer.getHeldItem(), mc.thePlayer.dimension);
+                guideExited = false;
+                screen.openFrom(null);
+            }
+            case 15 -> {
+                if (mc.currentScreen != screen || exitGuide()) return false;
+                beginPreview();
+                openSavedBlueprint();
+            }
+            case 16 -> {
+                if (fullFrame == 0) return false;
+                reportPreview(blueprint, "coldFile");
+                mc.displayGuiScreen(null);
+                screen = null;
+                phase = 7;
+                phaseStarted = System.nanoTime();
+                return false;
+            }
+            case 17 -> {
+                if (!present("control.94")) {
+                    if (present("launcher.4")) click("launcher.4");
+                    return false;
+                }
+                click("control.94");
+            }
+            case 18 -> {
+                if (!present("control.1701")) return false;
+                click("control.1701");
+            }
+            case 19 -> {
+                if (!present("control.106")) return false;
+                presetRevision = screen.nativeControllerState()
+                    .targetRevision();
+                click("control.106");
+            }
+            case 20 -> {
+                if (!centerTargetReady() || screen.nativeControllerState()
+                    .targetRevision() == presetRevision || !screen.ui.session.state().data.getBoolean("presetActive"))
+                    return false;
+                require(
+                    screen.ui.session.state().data.getInteger("hatchTier") == 1,
+                    "Center basic preset did not carry the selected LV tier");
+                var ports = centerPresetPorts();
+                require(
+                    ports.keySet()
+                        .containsAll(Arrays.asList("input-bus", "input-hatch", "output-bus", "output-hatch")),
+                    "Center preset did not produce its four required material ports: " + ports);
+                structure.put("lvPresetPorts", ports);
+                if (!present("control.94")) {
+                    if (present("launcher.4")) click("launcher.4");
+                    return false;
+                }
+                click("control.94");
+            }
+            case 21 -> {
+                if (!present("control.107")) return false;
+                presetRevision = screen.nativeControllerState()
+                    .targetRevision();
+                click("control.107");
+            }
+            case 22 -> {
+                if (!centerTargetReady() || screen.nativeControllerState()
+                    .targetRevision() == presetRevision || screen.ui.session.state().data.getBoolean("presetActive"))
+                    return false;
+                require(centerPresetPorts().isEmpty(), "Clearing center preset left optional ports in the target");
+                structure.put("clearedOptionalPorts", 0);
+                beginPreview();
+                configureFiveSectors();
+                phase = 2;
+                phaseStarted = System.nanoTime();
+                return false;
+            }
+            case 23 -> {
+                var witness = lockedBlueprintWorldFrame();
+                if (witness == null) return false;
+                blueprint.put("placementLockToFirstWorldDrawNanos", System.nanoTime() - lockedAt);
+                previousWorldFrame = witness.generation;
+                inventory = new GuiInventory(mc.thePlayer);
+                mc.displayGuiScreen(inventory);
+            }
+            case 24 -> {
+                var witness = lockedBlueprintWorldFrame();
+                require(
+                    mc.currentScreen instanceof GuiInventory || mc.currentScreen instanceof GuiContainerCreative,
+                    "The ordinary inventory action did not open the native inventory");
+                inventory = mc.currentScreen; // Vanilla redirects creative players to GuiContainerCreative.
+                require(
+                    HologramLocalPlacement.INSTANCE.locked()
+                        && Arrays.equals(lockedBlueprintAnchor, HologramLocalPlacement.INSTANCE.anchor()),
+                    "Opening ordinary inventory revoked the saved-blueprint projection");
+                if (witness == null || witness.generation <= previousWorldFrame) return false;
+                blueprint.put("placementWorldDrawWhileInventoryOpen", true);
+                blueprint.put("placementWorldDrawLists", witness.lists);
+                mc.displayGuiScreen(null);
+                beginMaterial(0);
+                HologramLocalPlacement.INSTANCE.use(false);
+                phase = 9;
+                phaseStarted = System.nanoTime();
+                return false;
+            }
+            case 25 -> {
+                var model = screen.ui.session.state();
+                var target = model.controllerView(0);
+                if (!centerTargetReady() || presetRevision == screen.nativeControllerState()
+                    .targetRevision()
+                    || model.data.getCompoundTag("channels")
+                        .getInteger("ore_center_sectors") != 4
+                    || target.cells.size() >= total
+                    || !rendering(target)) return false;
+                require(
+                    model.controllerView(1).cells == installedView.cells,
+                    "Editing the formed target replaced its separately witnessed installed model");
+                structure.put("formedChangedPreviewCells", target.cells.size());
+                structure.put("formedInstalledPreviewCells", installedView.cells.size());
+                screen.ui.preview.view(1);
+            }
+            case 26 -> {
+                if (!rendering(
+                    screen.ui.session.state()
+                        .controllerView(1)))
+                    return false;
+                require(
+                    screen.selectNativeAction(HologramStockNativeWire.Operation.REPLACE.uiIndex()),
+                    "Formed center cannot select replacement after target edit");
+            }
+            case 27 -> {
+                if (!rendering(
+                    screen.ui.session.state()
+                        .controllerView(0)))
+                    return false;
+                structure.put("formedReplacementUsesConfiguredView", true);
+                return advanceToBlueprint(mc);
+            }
             default -> throw new IllegalStateException("Unknown center construction timing phase " + phase);
         }
         phase++;
         phaseStarted = System.nanoTime();
         return false;
+    }
+
+    private boolean advanceToBlueprint(Minecraft mc) {
+        // Both arms clear the same originally owned air footprint between native tasks.
+        mc.displayGuiScreen(null);
+        screen = null;
+        requested = 2;
+        phase = CANDIDATE_TIMING ? 14 : 7;
+        phaseStarted = System.nanoTime();
+        return false;
+    }
+
+    private MiaoVisonLiteRenderer.WorldRenderWitness lockedBlueprintWorldFrame() {
+        var witness = MiaoVisonLiteRenderer.lastWorldRenderWitness();
+        return witness != null && witness.state == lockedBlueprint
+            && witness.lists > 0
+            && witness.anchorX == lockedBlueprintAnchor[0]
+            && witness.anchorY == lockedBlueprintAnchor[1]
+            && witness.anchorZ == lockedBlueprintAnchor[2] ? witness : null;
+    }
+
+    private boolean rendering(HologramState expected) {
+        var state = HologramRenderer.previewDisplayState();
+        return state != null && state.identity == expected.identity
+            && HologramRenderer.editor()
+                .lessonInspection(state)
+                .getBoolean("snapshotPresented");
     }
 
     private boolean openController(Minecraft mc, Map<String, Object> row) {
@@ -397,6 +635,39 @@ final class HologramCenterConstructionTiming {
             options.getTag(key)
                 .copy());
         screen.refreshLocalController(configured);
+    }
+
+    private Map<String, Integer> centerPresetPorts() {
+        var ports = new LinkedHashMap<String, Integer>();
+        var positions = new HashSet<HologramNativeTargetPlan.Offset>();
+        for (var cell : screen.ui.session.state().cells) {
+            var stack = cell.targetStack;
+            if (cell.anchor || stack == null || stack.getItem() != Item.getItemFromBlock(GregTechAPI.sBlockMachines))
+                continue;
+            int id = stack.getItemDamage();
+            if (id < 0 || id >= GregTechAPI.METATILEENTITIES.length
+                || !(GregTechAPI.METATILEENTITIES[id] instanceof MTEHatch hatch)) continue;
+            require(
+                positions.add(new HologramNativeTargetPlan.Offset(cell.dx, cell.dy, cell.dz)) && cell.targetFacing >= 0
+                    && cell.targetFacing < 6,
+                "Center preset produced an unresolved port position or facing");
+            String role = hatch instanceof MTEHatchInputBus ? "input-bus"
+                : hatch instanceof MTEHatchInput ? "input-hatch"
+                    : hatch instanceof MTEHatchOutputBus ? "output-bus"
+                        : hatch instanceof MTEHatchOutput ? "output-hatch"
+                            : hatch.getClass()
+                                .getSimpleName();
+            ports.merge(role, 1, Integer::sum);
+        }
+        require(positions.size() <= 64, "Center preset exceeded the GTSR .92 port limit");
+        return ports;
+    }
+
+    private void openSavedBlueprint() throws ReflectiveOperationException {
+        var open = HologramUiLibrary.class
+            .getDeclaredMethod("sendPresetSwitch", String.class, String.class, boolean.class);
+        open.setAccessible(true);
+        open.invoke(screen.ui.library, "editPreset", BLUEPRINT, false);
     }
 
     private boolean fiveSectorsShown() {
@@ -438,18 +709,29 @@ final class HologramCenterConstructionTiming {
         }
         materialDrawsBefore = oldDraws;
         materialEvaluated = false;
+        materialConfirmable = 0;
     }
 
     private void evaluateFirstMaterialFrame(Map<String, Object> row, NBTTagCompound pane) {
-        if (materialEvaluated || !pane.getBoolean("open") || pane.getLong("drawnFrames") <= materialDrawsBefore) return;
-        materialEvaluated = true;
-        String field = materialVisit == 0 ? "firstMaterialFrame" : "reopenedMaterialFrame";
-        var frame = new LinkedHashMap<String, Object>();
-        frame.put("firstDrawNanos", System.nanoTime() - materialOpened);
-        frame.put("rows", pane.getInteger("rows"));
-        frame.put("confirmAvailable", pane.getBoolean("submitAvailable"));
-        frame.put("blocker", pane.getString("submitBlocker"));
-        row.put(field, frame);
+        if (!pane.getBoolean("open") || pane.getLong("drawnFrames") <= materialDrawsBefore) return;
+        long elapsed = System.nanoTime() - materialOpened;
+        if (!materialEvaluated) {
+            materialEvaluated = true;
+            String field = materialVisit == 0 ? "firstMaterialFrame" : "reopenedMaterialFrame";
+            var frame = new LinkedHashMap<String, Object>();
+            frame.put("firstDrawNanos", elapsed);
+            frame.put("rows", pane.getInteger("rows"));
+            frame.put("confirmAvailable", pane.getBoolean("submitAvailable"));
+            frame.put("blocker", pane.getString("submitBlocker"));
+            row.put(field, frame);
+        }
+        if (materialConfirmable == 0 && pane.getInteger("rows") > 0 && pane.getBoolean("submitAvailable")) {
+            materialConfirmable = elapsed;
+            checkWindow();
+            row.put(
+                materialVisit == 0 ? "firstMaterialConfirmableNanos" : "reopenedMaterialConfirmableNanos",
+                materialConfirmable);
+        }
     }
 
     private void beginPreview() {
@@ -473,12 +755,13 @@ final class HologramCenterConstructionTiming {
             if (dialog != null) evaluateFirstMaterialFrame(blueprint, dialog.probeState(null));
             return;
         }
-        if (gui != screen || fullFrame != 0 || phase != 1 && phase != 2 && phase != 6 && phase != 13) return;
+        if (gui != screen || fullFrame != 0 || phase != 1 && phase != 2 && phase != 6 && phase != 13 && phase != 16)
+            return;
         var state = screen.ui.session.state();
         if (phase == 1 && (!state.data.getBoolean("nativeTargetReady") || state.cells.size() <= 1)) return;
         if (phase == 2 && !fiveSectorsShown()) return;
         if (phase == 6 && (reopenedFormed ? !state.data.getBoolean("nativeSiteSnapshot") : !fiveSectorsShown())) return;
-        if (phase == 13 && (state.nativeViewport == null || !receipt.physicalHash.equals(
+        if ((phase == 13 || phase == 16) && (state.nativeViewport == null || !receipt.physicalHash.equals(
             state.nativeViewport.geometry.definition()
                 .revision())))
             return;
@@ -491,7 +774,10 @@ final class HologramCenterConstructionTiming {
         var render = HologramRenderer.editor()
             .lessonInspection(displayed);
         if (firstPreviewFrame == 0 && render.getBoolean("snapshotPresented")
-            && render.getInteger("presentedVisibleCellCount") > 0) firstPreviewFrame = System.nanoTime();
+            && render.getInteger("presentedVisibleCellCount") > 0) {
+            firstPreviewFrame = System.nanoTime();
+            checkWindow();
+        }
         var mesh = (HologramNativeMesh) nativeMesh.get(HologramRenderer.editor());
         if (mesh == null || !mesh.complete()
             || mesh.compiledCells() != expectedCells
@@ -502,6 +788,13 @@ final class HologramCenterConstructionTiming {
                 .previewMeshReady(displayed))
             return;
         fullFrame = System.nanoTime();
+        checkWindow();
+    }
+
+    private void checkWindow() {
+        require(
+            fixedWindow == null || fixedWindow.equals(HologramCenterFirstFrameTiming.window(Minecraft.getMinecraft())),
+            "Fixed candidate timing window changed between observed frames");
     }
 
     private void finishWrites(Map<String, Object> row, String terminalPhase, int terminalPlaced, int expected,
@@ -550,6 +843,58 @@ final class HologramCenterConstructionTiming {
         row.put("completeFrameCells", total);
     }
 
+    private void reportReopenSite() {
+        if (!CANDIDATE_TIMING || screen == null || wire == null) return;
+        var selected = new HashSet<String>();
+        var observed = new java.util.ArrayList<Map<?, ?>>();
+        for (var event : wire.snapshot()) {
+            if (!(event.get("nanoTime") instanceof Long time) || time < reopen) continue;
+            if ("C2S".equals(event.get("direction")) && Integer.valueOf(HologramStockNativeWire.Command.PROBE.ordinal())
+                .equals(event.get("nativeCommand"))
+                && Integer.valueOf(controller)
+                    .equals(event.get("controller"))
+                && Integer.valueOf(x)
+                    .equals(event.get("x"))
+                && Integer.valueOf(y)
+                    .equals(event.get("y"))
+                && Integer.valueOf(z)
+                    .equals(event.get("z"))
+                && event.get("request") instanceof String request) selected.add(request);
+            if ("S2C".equals(event.get("direction")) && selected.contains(event.get("request"))
+                && event.get("serverObservation") instanceof Map<?, ?>observation) observed.add(observation);
+        }
+        var state = screen.ui.session.state();
+        var adopted = state.controllerView(1).data;
+        var reopened = new LinkedHashMap<String, Object>();
+        boolean completedTarget = state.data.getBoolean("siteFromCompletedTarget")
+            || adopted.getBoolean("siteFromCompletedTarget");
+        reopened.put("adoptedCompletedTarget", completedTarget);
+        for (String measure : new String[] { "siteNativeCalls", "siteCellReads", "siteTileNbtCaptures" }) {
+            if (adopted.hasKey(measure, 99)) reopened.put(measure, adopted.getLong(measure));
+            else if (state.data.hasKey(measure, 99)) reopened.put(measure, state.data.getLong(measure));
+        }
+        reopened.put("nativeProbeReplies", observed);
+        structure.put("reopenCompletedTargetWitness", reopened);
+        require(
+            reopenedFormed && completedTarget
+                && observed.stream()
+                    .anyMatch(reply -> Boolean.TRUE.equals(reply.get("siteFromCompletedTarget"))),
+            "The formed center did not adopt the completed target on both sides");
+        var choices = adopted.getTagList("nativeHatchChoices", 10);
+        require(
+            choices.tagCount() == center.constructionChoices()
+                .tagCount(),
+            "Completed target did not carry every native hatch choice");
+        for (int i = 0; i < choices.tagCount(); i++) {
+            var row = choices.getCompoundTagAt(i);
+            ItemStack item = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
+            require(
+                item != null && item.getItemDamage() == row.getInteger("id"),
+                "Completed target omitted native portable item identity for a hatch");
+        }
+        reopened.put("nativeHatchItemChoices", choices.tagCount());
+    }
+
     private void reportAudit(Map<String, Object> row) {
         int checked = audit.getInteger("checkedCells"), wrong = audit.getInteger("mismatchedCells");
         row.put("verifiedWorldCells", checked - wrong);
@@ -561,6 +906,9 @@ final class HologramCenterConstructionTiming {
 
     boolean passed() {
         return correct(structure) && correct(blueprint)
+            && (!CANDIDATE_TIMING || blueprint.containsKey("coldFileToCompleteFrameNanos"))
+            && (!PROJECTION_WITNESS || Boolean.TRUE.equals(blueprint.get("placementWorldDrawWhileInventoryOpen"))
+                && Boolean.TRUE.equals(structure.get("formedReplacementUsesConfiguredView")))
             && Boolean.TRUE.equals(blueprint.get("selectedNativeHatchColorRetained"))
             && (HologramStockNativeWire.VERSION < 11 || finalizedFlowPassed());
     }
@@ -619,8 +967,8 @@ final class HologramCenterConstructionTiming {
             libraryStore.set(library, originalStore);
         }
         require(libraryStore.get(library) == originalStore, "Measurement library owner changed");
-        if (mc.currentScreen == screen || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen)
-            mc.displayGuiScreen(null);
+        if (mc.currentScreen == screen || mc.currentScreen == inventory
+            || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen) mc.displayGuiScreen(null);
         return true;
     }
 

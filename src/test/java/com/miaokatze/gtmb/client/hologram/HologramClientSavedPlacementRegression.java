@@ -184,13 +184,16 @@ public final class HologramClientSavedPlacementRegression {
         }
 
         /** No GL wrapper: exercise the actual frozen-ticket button predicate and deferred voucher action. */
-        boolean savedVoucherChoice(HologramLocalPlacement.Submission frozen) throws Exception {
+        void verifyOrdinaryStoneVoucherUnavailable(HologramLocalPlacement.Submission frozen) throws Exception {
             var screen = (HologramLibraryMaterialReviewScreen) unsafe
                 .allocateInstance(HologramLibraryMaterialReviewScreen.class);
             var deferred = new HologramUiDeferredAction();
             field(HologramMuiScreen.class, "deferredAction").set(screen, deferred);
             field(HologramLibraryMaterialReviewScreen.class, "ticket")
                 .set(screen, new HologramLibraryMaterialReviewScreen.Ticket(placement, frozen, client, screen));
+            field(HologramLibraryMaterialReviewScreen.class, "description").set(
+                screen,
+                new HologramLibraryMaterialReviewScreen.CapturedDescription(frozen.display(), player.getHeldItem()));
             var config = HologramLibraryClient.INSTANCE.config();
             var before = config.getTag("nativeDecorationVoucher");
             var prev = client.currentScreen;
@@ -200,8 +203,8 @@ public final class HologramClientSavedPlacementRegression {
                     .set(screen, HologramLibraryClient.PlainAvailability.BUSY);
                 config.setBoolean("nativeDecorationVoucher", true);
                 SimpleAssert.that(
-                    screen.localVoucherAvailable() && !screen.localSubmitAvailable(),
-                    "payment choice is independent of construction readiness");
+                    !screen.localVoucherAvailable() && !screen.localSubmitAvailable(),
+                    "a saved source containing only ordinary stone does not advertise a discount");
                 config.setBoolean("nativeDecorationVoucher", false);
                 SimpleAssert.that(
                     !screen.localVoucherAvailable() && screen.localVoucherBlocker()
@@ -210,11 +213,9 @@ public final class HologramClientSavedPlacementRegression {
                 config.setBoolean("nativeDecorationVoucher", true);
                 screen.localAction(LocalAction.VOUCHER);
                 deferred.run(true);
-                SimpleAssert.that(screen.localVoucherSelected(), "formal voucher action selected");
+                SimpleAssert.that(!screen.localVoucherSelected(), "an ineligible descriptor cannot select a voucher");
                 player.capabilities.isCreativeMode = true;
                 SimpleAssert.that(!screen.localVoucherSelected(), "creative never forwards a stale voucher selection");
-                player.capabilities.isCreativeMode = false;
-                return screen.localVoucherSelected();
             } finally {
                 if (before == null) config.removeTag("nativeDecorationVoucher");
                 else config.setTag("nativeDecorationVoucher", before);
@@ -305,8 +306,10 @@ public final class HologramClientSavedPlacementRegression {
                     field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 + round });
                     int[] requestedBindings = round == 0 ? new int[] { 2, 7 * 64 + 3 } : new int[0];
                     var frozen = placement.freeze(HologramLocalPlacement.reviewOptions());
+                    if (round == 0) verifyOrdinaryStoneVoucherUnavailable(frozen);
                     var confirmed = HologramLibraryMaterialReviewScreen
-                        .paymentChoice(frozen, round == 0 && savedVoucherChoice(frozen), requestedBindings);
+                        .paymentChoice(frozen, round == 0, requestedBindings); // Explicit wire request tests server
+                                                                               // rules.
                     SimpleAssert.that(
                         confirmed != null && !HologramLibraryMaterialReviewScreen
                             .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),

@@ -91,6 +91,7 @@ final class HologramLocalBlueprintWorkspace {
         String message;
         HologramLocalBlueprintDocument destination;
         HologramLibraryClient.SavedEditorFiles savedEditorFiles;
+        NativeBlueprintPairStore.AdmissionVersion savedEditorVersion;
         String notice = "";
         String operation = "";
         long sequence, attachmentRequest;
@@ -388,22 +389,31 @@ final class HologramLocalBlueprintWorkspace {
         if (source.nativePair() != null) {
             var files = source.nativePair();
             String stamp = HologramLibraryClient.nativePairStamp(files);
-            var index = new HologramNativeViewport.Index();
-            var document = openNativeEditorSource(source, localId, index, () -> current(current));
+            var reused = HologramLibraryClient.INSTANCE.borrowSavedDisplay(files, stamp);
+            var index = reused == null ? new HologramNativeViewport.Index() : reused.viewport().index;
+            var document = reused == null ? openNativeEditorSource(source, localId, index, () -> current(current))
+                : HologramLocalBlueprintDocument
+                    .openNativeRetained(reused.viewport().draft, reused.lease(), localId, source.origin(), files);
             if (retiredView(current)) {
                 document.closeNative();
                 return;
             }
             boolean owned = false;
             try {
-                if (stamp.equals(HologramLibraryClient.nativePairStamp(source.nativePair())))
+                boolean unchanged = stamp.equals(HologramLibraryClient.nativePairStamp(files));
+                if (reused != null && (!unchanged || !reused.version()
+                    .getAsBoolean())) throw new IOException("蓝图文件已变化，请重新打开");
+                if (unchanged) {
                     current.savedEditorFiles = new HologramLibraryClient.SavedEditorFiles(
                         source.nativePair(),
                         stamp,
                         document.nativeDraft()
                             .space()
                             .definition());
-                prepareView(current, document, notice, index);
+                    current.savedEditorVersion = reused == null ? NativeBlueprintPairStore.watchForAdmission(files)
+                        : reused.version();
+                }
+                prepareView(current, document, notice, index, reused);
                 owned = true;
             } finally {
                 if (!owned) document.closeNative();
@@ -501,17 +511,8 @@ final class HologramLocalBlueprintWorkspace {
         boolean current = intent == LocalSaveIntent.SAVE_CURRENT;
         if (current && (expected == null || !id.equals(expected.logicalId))) throw new IOException("缺少打开时的蓝图版本；请重新打开");
         if (!current && intent != LocalSaveIntent.SAVE_AS_NEW) throw new IOException("原生蓝图保存必须指定当前版本或另存");
-        Path temp = java.nio.file.Files.createTempFile("gtmb-frozen-native-", ".gtnb");
-        try {
-            immutable.write(temp);
-            try (var frozen = com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition.open(temp)) {
-                var prepared = store.prepareEditorSave(frozen, png, id, owner, current ? expected : null, !current);
-                return com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage
-                    .activate(store.directory(), prepared, frozen.revision(), owner);
-            }
-        } finally {
-            java.nio.file.Files.deleteIfExists(temp);
-        }
+        return com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage
+            .saveEditor(store.directory(), id, immutable, png, owner, current ? expected : null, !current);
     }
 
     static boolean nativeNewSave(HologramLocalBlueprintDocument draft, LocalSaveIntent intent, String replaceId) {
@@ -557,8 +558,9 @@ final class HologramLocalBlueprintWorkspace {
         NativeBlueprintDefinition definition = null;
         try {
             Files.write(temporary, bytes);
-            definition = NativeBlueprintDefinition.open(temporary);
-            var view = HologramLibraryClient.nativeDisplayModel(definition, id, null, current);
+            var index = new HologramNativeViewport.Index();
+            definition = NativeBlueprintDefinition.openIndexed(temporary, frame -> index.collect(frame, current));
+            var view = HologramLibraryClient.nativeDisplayModel(definition, id, null, index, current);
             if (!current.getAsBoolean()) throw new IOException("保存已取消");
             return new NewNativeCapture(id, bytes, definition, temporary, view);
         } catch (IOException | RuntimeException failure) {
@@ -1102,18 +1104,18 @@ final class HologramLocalBlueprintWorkspace {
     }
 
     private void prepareView(Task current, HologramLocalBlueprintDocument document, String notice) throws IOException {
-        prepareView(current, document, notice, null);
+        prepareView(current, document, notice, null, null);
     }
 
     private void prepareView(Task current, HologramLocalBlueprintDocument document, String notice,
-        HologramNativeViewport.Index openedIndex) throws IOException {
+        HologramNativeViewport.Index openedIndex, HologramLibraryClient.SavedDisplayBorrow reused) throws IOException {
         if (document.nativeDraft() != null) {
             var nativeDraft = document.nativeDraft();
             var previous = current.source.nativeViewport;
             var index = openedIndex != null ? openedIndex
                 : previous != null && previous.geometry == nativeDraft.space() ? previous.index
                     : new HologramNativeViewport.Index(nativeDraft.space(), () -> current(current));
-            if (previous == null || previous.geometry != nativeDraft.space())
+            if (reused == null && (previous == null || previous.geometry != nativeDraft.space()))
                 nativeDraft.preparePayloads(() -> current(current));
             var metadata = commandResult(current, document.nativeEditorMetadata(), true, "");
             main(() -> {
@@ -1123,6 +1125,8 @@ final class HologramLocalBlueprintWorkspace {
                     return;
                 }
                 try {
+                    if (reused != null && !reused.version()
+                        .getAsBoolean()) throw new IOException("蓝图文件已变化，请重新打开");
                     // Provider and block access stays on the client owner; spatial indexing was detached on IO.
                     current.destination = document;
                     current.preparedView = publishNativeView(
@@ -1130,7 +1134,12 @@ final class HologramLocalBlueprintWorkspace {
                         nativeDraft,
                         index,
                         current.source,
+                        reused == null ? previous : reused.viewport(),
                         () -> current(current) && screenCurrent(current));
+                    HologramLibraryClient.INSTANCE.rememberSavedEditorDisplay(
+                        current.savedEditorFiles,
+                        current.savedEditorVersion,
+                        current.preparedView.nativeViewport);
                     current.notice = notice;
                     publishView(current);
                 } catch (IOException | RuntimeException failure) {
@@ -1167,9 +1176,16 @@ final class HologramLocalBlueprintWorkspace {
     static HologramState publishNativeView(NBTTagCompound metadata,
         com.miaokatze.gtmb.hologram.HologramNativeBlueprintDraft draft, HologramNativeViewport.Index index,
         HologramState previous, java.util.function.BooleanSupplier current) throws IOException {
-        HologramNativeViewport viewport = previous.nativeViewport;
-        if (viewport != null && viewport.currentProviders() && viewport.draft == draft)
-            return previous.withMetadata(metadata);
+        return publishNativeView(metadata, draft, index, previous, previous.nativeViewport, current);
+    }
+
+    private static HologramState publishNativeView(NBTTagCompound metadata,
+        com.miaokatze.gtmb.hologram.HologramNativeBlueprintDraft draft, HologramNativeViewport.Index index,
+        HologramState previous, HologramNativeViewport viewport, java.util.function.BooleanSupplier current)
+        throws IOException {
+        if (viewport != null && viewport == previous.nativeViewport
+            && viewport.currentProviders()
+            && viewport.draft == draft) return previous.withMetadata(metadata);
         return new HologramState(
             metadata,
             new HologramNativeViewport(draft, index, metadata, viewport, current),

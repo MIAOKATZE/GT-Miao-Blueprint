@@ -67,7 +67,7 @@ public final class HologramStaticMaterials {
         private final Map<Object, NBTTagCompound> rows = new LinkedHashMap<>();
         private int unaccounted;
         private String detail = "";
-        private boolean cacheReviewRequired, alternatives;
+        private boolean cacheReviewRequired, alternatives, voucherDemand;
         private Contribution sealed;
 
         /** Inputs are the retained source payload, not appearance-only NBT from a public preview. */
@@ -92,6 +92,7 @@ public final class HologramStaticMaterials {
             HologramBlueprintResources.Plan plan;
             List<ItemStack> nativeComponents = Collections.emptyList();
             boolean decoration = HologramDecorMaterials.supports(block, selectedTile);
+            HologramDecorMaterials.Descriptor decorationCosts = null;
             if (HologramAeBlueprint.supports(block, selectedTile)) {
                 plan = HologramAeBlueprint.resourcePlan(block, metadata, selectedTile, shell);
             } else {
@@ -107,16 +108,22 @@ public final class HologramStaticMaterials {
                         // belongs to the final server review and must never be inferred from unknown stock.
                         plan.addNativeItems(nativeComponents);
                         alternatives = true;
+                        if (HologramDecorationVoucher.hostAllowed(block))
+                            decorationCosts = HologramDecorMaterials.describe(block, selectedTile, nativeComponents);
                     } else plan
                         .addNativeItems(HologramNativePlacement.additionalMaterials(block, nativeComponents, shell));
                 }
             }
-            if (!decoration && !HologramGtswnPlacementMaterials.freeShell(block, shell))
-                plan.addItems(Collections.singletonList(HologramEssentia.shellMaterial(shell)));
+            boolean shellPayable = !decoration && !HologramGtswnPlacementMaterials.freeShell(block, shell);
+            ItemStack shellCost = shellPayable ? HologramEssentia.shellMaterial(shell) : null;
+            if (shellCost != null) plan.addItems(Collections.singletonList(shellCost));
             plan.addNativeItems(HologramGtswnPlacementMaterials.extraMaterials(block, selectedTile));
             plan.addItems(HologramBlueprintCovers.materials(HologramBlueprintNbt.encodeCanonical(selectedTile)));
             // Commit only after all schemas have been understood, so a failed cell cannot publish half a bill.
             addItems(plan.items);
+            if (shellCost != null && HologramDecorationVoucher.covered(block, target)) addWaivable(shellCost);
+            if (decorationCosts != null) for (var cost : decorationCosts.costs)
+                if (HologramDecorationVoucher.covered(block, cost)) addWaivable(cost.prebuilt);
             for (HologramBlueprintResources.FluidCost cost : plan.fluids) addFluid(cost.stack, cost.amount);
             for (HologramEssentia.Cost cost : plan.essentia) addScalar(
                 "essentia",
@@ -140,12 +147,19 @@ public final class HologramStaticMaterials {
                 Object identity = contribution.identities[index];
                 NBTTagCompound unit = contribution.rows[index];
                 BigInteger quantity = new BigInteger(unit.getString("requiredExact")).multiply(multiplier);
+                long waivable = Math.multiplyExact(unit.getLong("voucherWaivable"), occurrences);
+                voucherDemand |= waivable > 0;
                 NBTTagCompound previous = rows.get(identity);
                 if (previous == null) {
                     NBTTagCompound copy = (NBTTagCompound) unit.copy();
                     copy.setString("requiredExact", quantity.toString());
+                    if (waivable > 0) copy.setLong("voucherWaivable", waivable);
                     rows.put(identity, copy);
-                } else amount(previous, quantity);
+                } else {
+                    amount(previous, quantity);
+                    if (waivable > 0) previous
+                        .setLong("voucherWaivable", Math.addExact(previous.getLong("voucherWaivable"), waivable));
+                }
             }
             unaccounted = Math.addExact(unaccounted, Math.multiplyExact(contribution.unaccounted, occurrences));
             if (detail.isEmpty()) detail = contribution.detail;
@@ -184,6 +198,7 @@ public final class HologramStaticMaterials {
                 result.setString("detail", detail);
                 result.setBoolean("cacheReviewRequired", cacheReviewRequired);
                 result.setBoolean("alternatives", alternatives);
+                result.setBoolean("voucherDemand", voucherDemand);
             }
 
             public boolean advance(long deadline, int maximumRows) {
@@ -222,6 +237,7 @@ public final class HologramStaticMaterials {
             NBTTagList visible = new NBTTagList();
             NBTTagList all = result.getTagList("rows", 10);
             int hidden = 0;
+            boolean visibleVoucherDemand = false;
             for (int i = 0; i < all.tagCount(); i++) {
                 NBTTagCompound row = all.getCompoundTagAt(i);
                 if (row.getCompoundTag("item")
@@ -229,7 +245,10 @@ public final class HologramStaticMaterials {
                     || row.getCompoundTag("fluid")
                         .hasKey("Tag", 10))
                     hidden++;
-                else visible.appendTag(row);
+                else {
+                    visible.appendTag(row);
+                    visibleVoucherDemand |= row.getLong("voucherWaivable") > 0;
+                }
             }
             if (hidden > 0) {
                 result.setBoolean("complete", false);
@@ -238,6 +257,7 @@ public final class HologramStaticMaterials {
             // Provider failures may contain a device owner/frequency or a private NBT value.
             if (!result.getBoolean("complete")) result.setString("detail", "部分材料未公开或无法核算；开始建设后核对完整需求");
             result.setTag("rows", visible);
+            result.setBoolean("voucherDemand", visibleVoucherDemand);
             return result;
         }
 
@@ -257,6 +277,14 @@ public final class HologramStaticMaterials {
                     rows.put(key, row);
                 }
                 amount(row, BigInteger.valueOf(item.stackSize));
+            }
+        }
+
+        private void addWaivable(ItemStack item) {
+            NBTTagCompound row = rows.get(new HologramBlueprintResources.ExactKey(item, null));
+            if (row != null) {
+                row.setLong("voucherWaivable", Math.addExact(row.getLong("voucherWaivable"), item.stackSize));
+                voucherDemand = true;
             }
         }
 

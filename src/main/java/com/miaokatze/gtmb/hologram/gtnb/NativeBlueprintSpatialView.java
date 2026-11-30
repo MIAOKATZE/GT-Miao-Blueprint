@@ -171,7 +171,7 @@ public final class NativeBlueprintSpatialView {
         private Decoded decoded;
         private int pageIndex = -1, runIndex;
         private long position, end, defaultDescriptor, activeDescriptor;
-        private int rank, x, y, z;
+        private int rank, x, y, z, previousLength;
 
         private Cursor() {
             loadOverride();
@@ -206,6 +206,15 @@ public final class NativeBlueprintSpatialView {
         }
 
         public void advance() throws IOException {
+            advance(1);
+        }
+
+        /** Advances over one same-descriptor interval without expanding its cells. Coordinates name its first cell. */
+        public int advanceSpan() throws IOException {
+            return advance(Integer.MAX_VALUE);
+        }
+
+        private int advance(int limit) throws IOException {
             if (!hasNext()) throw new NoSuchElementException();
             if (position == end) {
                 if (decoded == null || runIndex == decoded.ids.length) {
@@ -220,18 +229,29 @@ public final class NativeBlueprintSpatialView {
                     .descriptor(element, definition.defaults.getOrDefault(element, 0));
                 x = (int) (frame.minX + position % frame.sizeX);
                 z = (int) (frame.minZ + position / frame.sizeX);
+            } else if (previousLength != 1) {
+                x = (int) (frame.minX + position % frame.sizeX);
+                z = (int) (frame.minZ + position / frame.sizeX);
             } else if (x == maxX) {
                 x = frame.minX;
                 z++;
             } else x++;
             activeDescriptor = defaultDescriptor;
-            if (nextOverride != null && nextOverride.getKey().y == y && overridePosition == position) {
-                activeDescriptor = NativeBlueprintSpatialView
-                    .descriptor(element(defaultDescriptor), nextOverride.getValue());
-                loadOverride();
+            int count = limit == 1 ? 1 : (int) Math.min(end - position, limit);
+            if (nextOverride != null && nextOverride.getKey().y == y) {
+                if (overridePosition == position) {
+                    activeDescriptor = NativeBlueprintSpatialView
+                        .descriptor(element(defaultDescriptor), nextOverride.getValue());
+                    count = 1;
+                    loadOverride();
+                } else if (limit != 1 && overridePosition - position < count) {
+                    count = (int) (overridePosition - position);
+                }
             }
-            position++;
-            rank++;
+            previousLength = count;
+            position += count;
+            rank += count;
+            return count;
         }
     }
 
@@ -260,29 +280,10 @@ public final class NativeBlueprintSpatialView {
 
     /** One callback per same descriptor interval; coalesced defaults, sparse overlay splits. */
     public void spans(SpanConsumer visitor) throws IOException {
-        var it = definition.overrides.entrySet()
-            .iterator();
-        var next = it.hasNext() ? it.next() : null;
-        for (int i = 0; i < pageYs.length; i++) {
-            int y = pageYs[i], base = pageRanks[i];
-            Decoded page = page(i);
-            for (int r = 0; r < page.ids.length; r++) {
-                int el = page.ids[r], rank = base + page.ranks[r];
-                long start = page.starts[r], end = start + page.ranks[r + 1] - page.ranks[r], position = start;
-                long def = descriptor(el, definition.defaults.getOrDefault(el, 0));
-                while (next != null && next.getKey().y == y) {
-                    var pos = next.getKey();
-                    long at = frame.position(pos.x, pos.z);
-                    if (at >= end) break;
-                    if (at > position)
-                        visitor.span(y, Math.toIntExact(rank + position - start), position, (int) (at - position), def);
-                    visitor.span(y, Math.toIntExact(rank + at - start), at, 1, descriptor(el, next.getValue()));
-                    position = at + 1;
-                    next = it.hasNext() ? it.next() : null;
-                }
-                if (position < end)
-                    visitor.span(y, Math.toIntExact(rank + position - start), position, (int) (end - position), def);
-            }
+        var cursor = cursor();
+        while (cursor.hasNext()) {
+            int count = cursor.advanceSpan();
+            visitor.span(cursor.y, cursor.rank - count, cursor.position - count, count, cursor.activeDescriptor);
         }
     }
 }

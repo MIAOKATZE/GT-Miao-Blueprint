@@ -25,6 +25,7 @@ import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.structure.IItemSource;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
@@ -37,25 +38,20 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /** One native membership capture, or one publicly identified center layout. Never searches tool parameters. */
 final class HologramNativeSitePlan implements AutoCloseable {
 
     private static final ThreadLocal<HologramNativeSitePlan> ACTIVE = new ThreadLocal<>();
-    private static final ISurvivalBuildEnvironment READ_ONLY = new ISurvivalBuildEnvironment() {
-
-        @Override
-        public com.gtnewhorizon.structurelib.structure.IItemSource getSource() {
-            throw new IllegalStateException("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
-        }
-
-        @Override
-        public net.minecraft.entity.player.EntityPlayer getActor() {
-            throw new IllegalStateException("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
-        }
+    private static final Map<World, Set<HologramNativeSitePlan>> OPEN_DISPLAYS = new IdentityHashMap<>();
+    private static volatile boolean displaysOpen;
+    private static final IItemSource NO_MATERIALS = (predicate, simulate, count) -> {
+        throw new IllegalStateException("NATIVE_SITE_CENTER_LAYOUT_REJECTED");
     };
 
     private final BaseMetaTileEntity live;
+    private final Thread thread = Thread.currentThread();
     private final World source;
     private final MTEEnhancedMultiBlockBase<?> machine;
     private final ExtendedFacing facing;
@@ -65,6 +61,8 @@ final class HologramNativeSitePlan implements AutoCloseable {
     private HologramNativeSiteSnapshot snapshot;
     private final Map<HologramNativeTargetPlan.Offset, IStructureElement<?>> members = new LinkedHashMap<>();
     private Long2ObjectLinkedOpenHashMap<SceneCell> scene = new Long2ObjectLinkedOpenHashMap<>();
+    private final LongOpenHashSet columns = new LongOpenHashSet();
+    private final List<HologramNativeTargetPlan.Cell> mutableTiles = new ArrayList<>();
     private final List<HologramNativeTargetPlan.Cell> cells = new ArrayList<>();
     private final NBTTagList hatches = new NBTTagList();
     private final HologramLocalControllerSite materialEvidence = new HologramLocalControllerSite();
@@ -76,11 +74,14 @@ final class HologramNativeSitePlan implements AutoCloseable {
     private BaseMetaTileEntity candidate;
     private SiteWorld mirror;
     private ISurvivalConstructable constructable;
+    private ISurvivalBuildEnvironment acceptance;
     private ItemStack trigger;
     private int phase, nativeRounds, nonAir;
     private long cellReads, validationReads, tileNbtCaptures, nativeCalls, captureCalls;
     private long captureNanos, acceptanceNanos;
     private boolean closed, complete, accepted;
+    private boolean unknownTile;
+    private volatile boolean readsetChanged;
     private String failure = "";
 
     static HologramNativeSitePlan begin(BaseMetaTileEntity live, NBTTagCompound requested) throws IOException {
@@ -89,7 +90,44 @@ final class HologramNativeSitePlan implements AutoCloseable {
 
     static HologramNativeSitePlan beginDisplay(BaseMetaTileEntity live, NBTTagCompound requested, long revision)
         throws IOException {
-        return new HologramNativeSitePlan(live, requested, revision);
+        var site = new HologramNativeSitePlan(live, requested, revision);
+        synchronized (OPEN_DISPLAYS) {
+            OPEN_DISPLAYS.computeIfAbsent(site.source, ignored -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                .add(site);
+            displaysOpen = true;
+        }
+        return site;
+    }
+
+    static void displayWorldChanged(World world, int x, int y, int z, boolean column, boolean notification) {
+        if (!displaysOpen || world.isRemote) return;
+        synchronized (OPEN_DISPLAYS) {
+            var sites = OPEN_DISPLAYS.get(world);
+            if (sites == null) return;
+            for (var site : sites) {
+                if (site.thread != Thread.currentThread()) {
+                    site.readsetChanged = true;
+                    continue;
+                }
+                if (column) {
+                    site.readsetChanged |= site.columns.contains(columnKey(x, z));
+                    continue;
+                }
+                if (x == site.live.xCoord && y == site.live.yCoord && z == site.live.zCoord) {
+                    // Native controller identity and configuration are checked again at the publication boundary.
+                    site.readsetChanged |= !notification;
+                    continue;
+                }
+                if (site.scene == null || !HologramNativePreviewWorld.packable(x, y, z)) continue;
+                var cell = site.scene.get(CoordinatePacker.pack(x, y, z));
+                if (cell == null) continue;
+                site.readsetChanged |= !notification || !cell.matchesNotification(site.cells, world, x, y, z);
+            }
+        }
+    }
+
+    private static long columnKey(int x, int z) {
+        return ((long) x << 32) | (z & 0xffffffffL);
     }
 
     private HologramNativeSitePlan(BaseMetaTileEntity live, NBTTagCompound requested, Long displayRevision)
@@ -113,6 +151,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (closed) throw new IOException("原生现场读取已取消。");
         while (!complete && System.nanoTime() < deadline) {
             requireIdentity();
+            if (readsetChanged) return fail("NATIVE_SITE_READSET_CHANGED");
             try {
                 if (phase == 0) {
                     if (!machine.mMachine) return fail("NATIVE_SITE_UNFORMED");
@@ -196,8 +235,12 @@ final class HologramNativeSitePlan implements AutoCloseable {
                     validation = null;
                     if (!machine.mMachine || !HologramNativeConfiguration.matches(live, null, controllerConfiguration))
                         return fail("NATIVE_SITE_CONTROLLER_CHANGED");
-                    if (center != null && !center.equals(HologramOreCenterSiteAccess.read(live)))
-                        return fail("NATIVE_SITE_CENTER_STATUS_CHANGED");
+                    if (center != null) {
+                        if (!center.equals(HologramOreCenterSiteAccess.read(live)))
+                            return fail("NATIVE_SITE_CENTER_STATUS_CHANGED");
+                        if (center.includesPortCount() && hatches.tagCount() != center.ports())
+                            return fail("NATIVE_SITE_CENTER_PORTS_OUTSIDE_LAYOUT");
+                    }
                     materialEvidence.publish(settings);
                     if (center == null) settings.setTag(
                         "channels",
@@ -253,6 +296,9 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (!(nativeConstructable instanceof ISurvivalConstructable survival))
             throw new IOException("NATIVE_SITE_CENTER_NO_ACCEPTANCE");
         constructable = survival;
+        // StructureLib obtains the actor when creating its walker and the source before each visit.
+        // Block material access itself is denied, while already accepted native cells may be read.
+        acceptance = ISurvivalBuildEnvironment.create(NO_MATERIALS, new HologramProjectorSimulation.Actor(mirror));
     }
 
     private boolean advanceAcceptance(long deadline) {
@@ -265,8 +311,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
                 RunnableMachineUpdate.setCurrentThreadEnabled(false);
                 ACTIVE.set(this);
                 nativeCalls++;
-                // The reviewed GTSR versions ask for materials or an actor only when a cell needs placement.
-                int result = constructable.survivalConstruct(trigger.copy(), 4096, READ_ONLY);
+                int result = constructable.survivalConstruct(trigger.copy(), 4096, acceptance);
                 if (mirror.rejected || result < -1 || result > 0 || result == 0 && mirror.placementAttempted)
                     return true;
                 if (result == -1) {
@@ -292,6 +337,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (scene.size() >= HologramBlueprintLimits.MAX_CELLS) throw new IOException("NATIVE_SITE_READSET_LIMIT");
         found = new SceneCell(source, x, y, z);
         scene.put(key, found);
+        if (displayRevision != null) columns.add(columnKey(x >> 4, z >> 4));
         cellReads++;
         return found;
     }
@@ -345,6 +391,10 @@ final class HologramNativeSitePlan implements AutoCloseable {
             requiredAir);
         actual.ordinal = cells.size();
         cells.add(cell);
+        if (displayRevision != null && actual.block.hasTileEntity(actual.meta)) {
+            if (hatch) mutableTiles.add(cell);
+            else unknownTile = true;
+        }
         if (snapshot != null) snapshot.append(cell);
     }
 
@@ -475,6 +525,14 @@ final class HologramNativeSitePlan implements AutoCloseable {
             return gt.getMetaTileID() == machineId && gt.getFrontFacing()
                 .ordinal() == direction && HologramValues.same(item, HologramGtNativeItemState.sample(block, gt));
         }
+
+        boolean matchesNotification(List<HologramNativeTargetPlan.Cell> cells, World source, int x, int y, int z) {
+            if (original != null) return current(source, x, y, z);
+            if (ordinal >= 0) return matchesDisplay(source, cells.get(ordinal), x, y, z);
+            return !block.hasTileEntity(meta) && source.blockExists(x, y, z)
+                && source.getBlock(x, y, z) == block
+                && source.getBlockMetadata(x, y, z) == meta;
+        }
     }
 
     private final class SiteWorld extends HologramResourceWorld {
@@ -584,25 +642,191 @@ final class HologramNativeSitePlan implements AutoCloseable {
     }
 
     /** Reuse the proved readset's coordinate index, now stripped of live world and tile references. */
-    HologramLocalControllerCapture.PriorCellLookup takePriorCellLookup() {
+    ReadSet takePriorCellLookup() {
         if (!complete || !accepted || scene == null) return null;
         var index = scene;
-        var result = frozenCells;
-        int x = live.xCoord, y = live.yCoord, z = live.zCoord;
         scene = null;
-        return (recovery, dx, dy, dz) -> {
+        return new ReadSet(
+            index,
+            columns,
+            frozenCells,
+            mutableTiles,
+            live,
+            unknownTile || !HologramOreCenterSiteAccess.stablePorts(machine) ? null : center);
+    }
+
+    static final class ReadSet implements HologramLocalControllerCapture.PriorCellLookup {
+
+        final Long2ObjectLinkedOpenHashMap<SceneCell> index;
+        final LongOpenHashSet columns;
+        final List<HologramNativeTargetPlan.Cell> cells, tiles;
+        final List<HologramNativeTargetPlan.Cell> originalCells;
+        final Map<Integer, HologramNativeTargetPlan.Cell> paints;
+        final HologramOreCenterSiteAccess.State center;
+        final NBTTagCompound controllerDisplay;
+        final int x, y, z;
+
+        ReadSet(Long2ObjectLinkedOpenHashMap<SceneCell> index, LongOpenHashSet columns,
+            List<HologramNativeTargetPlan.Cell> cells, List<HologramNativeTargetPlan.Cell> tiles,
+            BaseMetaTileEntity live, HologramOreCenterSiteAccess.State center) {
+            this.index = index;
+            this.columns = columns;
+            this.cells = cells;
+            originalCells = cells;
+            paints = Collections.emptyMap();
+            this.tiles = tiles;
+            this.center = center;
+            controllerDisplay = center == null ? null : HologramDisplaySnapshot.projection(live);
+            x = live.xCoord;
+            y = live.yCoord;
+            z = live.zCoord;
+            columns.add(columnKey(x >> 4, z >> 4));
+        }
+
+        private ReadSet(ReadSet prior, Map<Integer, HologramNativeTargetPlan.Cell> changes) {
+            index = prior.index;
+            columns = prior.columns;
+            center = prior.center;
+            controllerDisplay = prior.controllerDisplay;
+            x = prior.x;
+            y = prior.y;
+            z = prior.z;
+            originalCells = prior.originalCells;
+            var updated = new java.util.HashMap<>(prior.paints);
+            updated.putAll(changes);
+            paints = Collections.unmodifiableMap(updated);
+            cells = new java.util.AbstractList<>() {
+
+                @Override
+                public int size() {
+                    return originalCells.size();
+                }
+
+                @Override
+                public HologramNativeTargetPlan.Cell get(int ordinal) {
+                    var changed = paints.get(ordinal);
+                    return changed != null ? changed : originalCells.get(ordinal);
+                }
+            };
+            var currentTiles = new ArrayList<>(prior.tiles);
+            currentTiles.replaceAll(cell -> {
+                var changed = changes.get(ordinal(cell));
+                return changed == null ? cell : changed;
+            });
+            tiles = Collections.unmodifiableList(currentTiles);
+        }
+
+        ReadSet painted(Map<Integer, HologramNativeTargetPlan.Cell> changes) {
+            return new ReadSet(this, changes);
+        }
+
+        private int ordinal(HologramNativeTargetPlan.Cell cell) {
+            return index.get(CoordinatePacker.pack(x + cell.dx(), y + cell.dy(), z + cell.dz())).ordinal;
+        }
+
+        @Override
+        public void subtract(HologramNativeMaterialDelta.Builder recovery, int dx, int dy, int dz) {
             int bx = x + dx, by = y + dy, bz = z + dz;
             if (!HologramNativePreviewWorld.packable(bx, by, bz)) return;
             SceneCell entry = index.get(CoordinatePacker.pack(bx, by, bz));
             if (entry != null && entry.ordinal >= 0) {
-                var cell = result.get(entry.ordinal);
+                var cell = cells.get(entry.ordinal);
                 recovery.remove(false, cell.block(), cell.material(), -1);
             }
-        };
+        }
+
+        boolean changed(World world, int x, int y, int z, boolean column, boolean notification) {
+            if (column) return columns.contains(columnKey(x, z));
+            if (x == this.x && y == this.y && z == this.z) return !notification;
+            if (!HologramNativePreviewWorld.packable(x, y, z)) return false;
+            SceneCell cell = index.get(CoordinatePacker.pack(x, y, z));
+            if (cell == null) return false;
+            if (!notification) return true;
+            if (cell.ordinal >= 0 && needsPortablePaint(cells.get(cell.ordinal), world, x, y, z) != null) return false;
+            return !cell.matchesNotification(cells, world, x, y, z);
+        }
+
+        boolean displayCurrent(BaseMetaTileEntity controller) throws IOException {
+            var changes = currentPaints(controller);
+            return changes != null && changes.isEmpty();
+        }
+
+        Map<Integer, HologramNativeTargetPlan.Cell> currentPaints(BaseMetaTileEntity controller) throws IOException {
+            if (center == null || !center.equals(HologramOreCenterSiteAccess.read(controller))
+                || !controllerDisplay.equals(HologramDisplaySnapshot.projection(controller))) return null;
+            World world = controller.getWorldObj();
+            Map<Integer, HologramNativeTargetPlan.Cell> result = Collections.emptyMap();
+            for (var cell : tiles) {
+                int bx = x + cell.dx(), by = y + cell.dy(), bz = z + cell.dz();
+                if (matchesDisplay(world, cell, bx, by, bz)) continue;
+                var paint = needsPortablePaint(cell, world, bx, by, bz);
+                if (paint == null) return null;
+                if (result.isEmpty()) result = new LinkedHashMap<>();
+                result.put(
+                    ordinal(cell),
+                    new HologramNativeTargetPlan.Cell(
+                        cell.dx(),
+                        cell.dy(),
+                        cell.dz(),
+                        cell.block(),
+                        cell.metadata(),
+                        cell.material(),
+                        cell.facing(),
+                        paint,
+                        HologramNativeCapture.capture(world.getTileEntity(bx, by, bz)),
+                        cell.element(),
+                        cell.trigger(),
+                        cell.requiredAir()));
+            }
+            return result;
+        }
+
+        /** The reviewed center decides membership by native port identity. Only paint may differ on this fast path. */
+        private NBTTagCompound needsPortablePaint(HologramNativeTargetPlan.Cell cell, World world, int x, int y,
+            int z) {
+            var previous = cell.display();
+            if (center == null || previous == null
+                || !world.blockExists(x, y, z)
+                || world.getBlock(x, y, z) != cell.block()
+                || world.getBlockMetadata(x, y, z) != cell.metadata()
+                || !(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile)
+                || !(tile.getMetaTileEntity() instanceof MTEHatch)) return null;
+            try {
+                if (cell.material() == null
+                    || !HologramValues.same(cell.material(), HologramGtNativeItemState.sample(cell.block(), tile)))
+                    return null;
+                var display = HologramDisplaySnapshot.projection((TileEntity) tile);
+                if (!display.hasKey("color", 3) || !previous.hasKey("color", 3)
+                    || display.getInteger("color") == previous.getInteger("color")) return null;
+                NBTTagCompound expected = (NBTTagCompound) previous.copy();
+                expected.setInteger("color", display.getInteger("color"));
+                return display.equals(expected) ? display : null;
+            } catch (RuntimeException | LinkageError unavailable) {
+                return null;
+            }
+        }
+    }
+
+    private static boolean matchesDisplay(World world, HologramNativeTargetPlan.Cell cell, int x, int y, int z) {
+        if (!world.blockExists(x, y, z) || world.getBlock(x, y, z) != cell.block()
+            || world.getBlockMetadata(x, y, z) != cell.metadata()) return false;
+        if (!cell.block()
+            .hasTileEntity(cell.metadata())) return true;
+        if (!(world.getTileEntity(x, y, z) instanceof IGregTechTileEntity tile) || cell.material() == null)
+            return false;
+        var display = cell.display();
+        try {
+            return tile.getMetaTileID() == cell.material()
+                .getItemDamage() && display != null
+                && display.equals(HologramDisplaySnapshot.projection((TileEntity) tile))
+                && HologramValues.same(cell.material(), HologramGtNativeItemState.sample(cell.block(), tile));
+        } catch (RuntimeException | LinkageError unavailable) {
+            return false;
+        }
     }
 
     NBTTagCompound takeDisplaySnapshot(NBTTagCompound settings) throws IOException {
-        if (!complete || !accepted || !this.settings.getBoolean("siteKnown") || snapshot == null)
+        if (!complete || !accepted || readsetChanged || !this.settings.getBoolean("siteKnown") || snapshot == null)
             throw new IOException("NATIVE_SITE_DISPLAY_NOT_PROVED");
         var display = snapshot.finish(settings);
         snapshot = null;
@@ -613,11 +837,17 @@ final class HologramNativeSitePlan implements AutoCloseable {
         candidate = null;
         mirror = null;
         constructable = null;
+        acceptance = null;
     }
 
     @Override
     public void close() {
         closed = true;
+        if (displayRevision != null) synchronized (OPEN_DISPLAYS) {
+            var active = OPEN_DISPLAYS.get(source);
+            if (active != null && active.remove(this) && active.isEmpty()) OPEN_DISPLAYS.remove(source);
+            displaysOpen = !OPEN_DISPLAYS.isEmpty();
+        }
         releaseNative();
         memberCursor = null;
         validation = null;

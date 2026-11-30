@@ -149,6 +149,47 @@ public final class HologramGeometryDeltaRegression {
                 SimpleAssert.that(
                     !renderer.previewMeshReady(next),
                     "an uncompiled patch cannot borrow a prior complete presentation");
+                var view = MiaoVisonLiteRenderer.class.getDeclaredField("visibleView");
+                var registry = MiaoVisonLiteRenderer.class.getDeclaredField("previewRegistryGeneration");
+                view.setAccessible(true);
+                registry.setAccessible(true);
+                int previousView = view.getInt(renderer);
+                long previousRegistry = registry.getLong(renderer);
+                try {
+                    view.setInt(renderer, 1);
+                    registry.setLong(renderer, HologramNativeRenderRegistry.generation());
+                    NBTTagCompound replacementMode = new NBTTagCompound();
+                    replacementMode.setInteger("mode", 1);
+                    HologramState presented = next.withMetadata(replacementMode);
+                    renderer.retainLocalPresentation(next, presented);
+                    var patch = new NBTTagCompound();
+                    patch.setString("session", "reopened");
+                    var cell = next.cells.get(0);
+                    var row = cell.tag();
+                    row.setInteger("index", 0);
+                    var appearance = new NBTTagCompound();
+                    appearance.setInteger("color", 6);
+                    row.setTag("targetDisplay", appearance);
+                    var rows = new NBTTagList();
+                    rows.appendTag(row);
+                    patch.setTag("cells", rows);
+                    HologramState raw = next.reopenControllerSite(patch);
+                    renderer.reopenSitePatch(next, raw, raw, 1);
+                    SimpleAssert.that(visibleField.get(renderer) == presented, "raw differing mode cannot rebase mesh");
+                    var published = raw.withMetadata(replacementMode);
+                    var changedKey = HologramRegionCache.key(cell.x, cell.y, cell.z);
+                    Object priorSection = sections.get(changedKey);
+                    renderer.reopenSitePatch(next, published, raw, 1);
+                    SimpleAssert.that(
+                        priorSection != null && sections.get(changedKey) != priorSection
+                            && sections.get(distant) == retained
+                            && visibleField.get(renderer) == published
+                            && meshField.get(renderer) == mesh,
+                        "same-coordinate paint rebases the exact final display and only replaces dirty sections");
+                } finally {
+                    view.setInt(renderer, previousView);
+                    registry.setLong(renderer, previousRegistry);
+                }
             } finally {
                 meshField.set(renderer, oldMesh);
                 geometryField.set(renderer, oldGeometry);

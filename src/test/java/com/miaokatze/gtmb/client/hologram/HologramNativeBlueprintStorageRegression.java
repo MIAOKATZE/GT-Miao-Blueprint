@@ -145,8 +145,8 @@ public final class HologramNativeBlueprintStorageRegression {
                     throw new AssertionError("native read leaked into old editor");
                 } catch (java.io.IOException expected) {}
                 String second = "local_88888888-8888-8888-8888-888888888888";
-                HologramNativeBlueprintStorage.Prepared saved = fresh
-                    .prepareEditorSave(nativeSource, originalPng, second, () -> true, null, true);
+                HologramNativeBlueprintStorage.Prepared saved = HologramNativeBlueprintStorage
+                    .prepareSave(dir, second, nativeSource, originalPng, () -> true, null, true);
                 require(
                     fresh.list()
                         .size() == 1,
@@ -302,10 +302,11 @@ public final class HologramNativeBlueprintStorageRegression {
         HologramNativeBlueprintStorage.Prepared thumb;
         try (var opened = cold.readPrivateEditorSource(id)
             .openNative()) {
-            thumb = cold.prepareEditorSave(
+            thumb = HologramNativeBlueprintStorage.prepareSave(
+                dir,
+                id,
                 opened,
                 freshImage,
-                id,
                 () -> true,
                 cold.readPrivateEditorSource(id)
                     .nativePair(),
@@ -412,8 +413,14 @@ public final class HologramNativeBlueprintStorageRegression {
         cold.delete(id);
         // A deliberately reused logical slot is available, even with the exact same source bytes.
         try (var frozen = HologramNativeBlueprintStorage.openPrepared(staged)) {
-            var again = cold.prepareEditorSave(frozen, image, id, () -> true, null, true);
-            HologramNativeBlueprintStorage.activate(dir, again, again.revision, () -> true);
+            HologramNativeBlueprintStorage.saveEditor(
+                dir,
+                id,
+                new com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintEdits(frozen),
+                image,
+                () -> true,
+                null,
+                true);
         }
         require(
             new HologramClientLibrary(gameRoot).list()

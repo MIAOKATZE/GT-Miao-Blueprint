@@ -87,6 +87,13 @@ final class HologramFourMachineWireAudit {
                         if ("serverRules".equals(tag.getString("action")) && tag.hasKey("nativeStockCommand", 1)) {
                             int command = tag.getByte("nativeStockCommand");
                             event.put("nativeCommand", command);
+                            if (command == HologramStockNativeWire.Command.PROBE.ordinal()) {
+                                event.put("request", tag.getString("nativeStockRequest"));
+                                event.put("controller", tag.getInteger("projectionController"));
+                                event.put("x", tag.getInteger("x"));
+                                event.put("y", tag.getInteger("y"));
+                                event.put("z", tag.getInteger("z"));
+                            }
                             if (command == HologramStockNativeWire.Command.BEGIN.ordinal()) synchronized (events) {
                                 beginCommands++;
                                 try {
@@ -144,6 +151,11 @@ final class HologramFourMachineWireAudit {
                             .name());
                     summary.put("targetRevision", observation.targetRevision());
                     summary.put("reason", observation.reason());
+                    var site = observation.siteSettings();
+                    if (site.hasKey("siteFromCompletedTarget", 1))
+                        summary.put("siteFromCompletedTarget", site.getBoolean("siteFromCompletedTarget"));
+                    for (String measure : new String[] { "siteNativeCalls", "siteCellReads", "siteTileNbtCaptures" })
+                        if (site.hasKey(measure, 99)) summary.put(measure, site.getLong(measure));
                     event.put("serverObservation", summary);
                 }
                 synchronized (events) {

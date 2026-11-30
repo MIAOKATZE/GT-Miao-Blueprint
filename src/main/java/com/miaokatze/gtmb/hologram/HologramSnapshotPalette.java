@@ -40,6 +40,17 @@ public final class HologramSnapshotPalette {
         return root instanceof Packed;
     }
 
+    /** Borrow a sealed snapshot's data and give the caller an independent metadata root. */
+    static NBTTagCompound rebindPackedMetadata(NBTTagCompound source) {
+        if (!(source instanceof Packed)) throw new IllegalArgumentException("Expected a sealed packed snapshot");
+        var result = new Packed();
+        for (Object raw : source.func_150296_c()) {
+            String key = (String) raw;
+            result.setTag(key, source.getTag(key));
+        }
+        return result;
+    }
+
     public static boolean metadataKey(String key) {
         return VERSION_KEY.equals(key) || PALETTE_KEY.equals(key)
             || POSITIONS_KEY.equals(key)
@@ -144,11 +155,17 @@ public final class HologramSnapshotPalette {
 
         private final Packed root = new Packed();
         private final NBTTagList palette = new NBTTagList();
-        private final int[] positions, references;
+        private int[] positions, references;
+        private final boolean growable;
         private int size;
 
         CompactBuilder(NBTTagCompound metadata, int capacity) {
+            this(metadata, capacity, false);
+        }
+
+        CompactBuilder(NBTTagCompound metadata, int capacity, boolean growable) {
             if (!HologramBlueprintLimits.accepts(capacity)) throw new IllegalArgumentException("snapshot cell count");
+            this.growable = growable;
             positions = new int[Math.multiplyExact(capacity, 3)];
             references = new int[capacity];
             for (Object name : metadata.func_150296_c()) {
@@ -166,7 +183,13 @@ public final class HologramSnapshotPalette {
         }
 
         void add(int dx, int dy, int dz, int descriptor) {
-            if (size >= references.length) throw new IllegalStateException("snapshot cell count");
+            if (size == references.length) {
+                if (!growable || !HologramBlueprintLimits.accepts((long) size + 1))
+                    throw new IllegalStateException("snapshot cell count");
+                int capacity = (int) Math.min(HologramBlueprintLimits.MAX_CELLS, Math.max(16L, size + size / 2L));
+                references = Arrays.copyOf(references, capacity);
+                positions = Arrays.copyOf(positions, Math.multiplyExact(capacity, 3));
+            }
             positions[size * 3] = dx;
             positions[size * 3 + 1] = dy;
             positions[size * 3 + 2] = dz;

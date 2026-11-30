@@ -21,6 +21,7 @@ import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.Loc
 import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.LocalFrame;
 import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.LocalView;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
 import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramPlacementTiming;
 
@@ -157,12 +158,12 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     @Override
     public boolean localSubmitAvailable() {
         return submitted ? HologramBackgroundTasks.canCancel()
-            : availability == PlainAvailability.READY && ticket.current(Minecraft.getMinecraft());
+            : ticket.current(Minecraft.getMinecraft()) && localSubmitBlocker().isEmpty();
     }
 
     @Override
     public boolean localVoucherAvailable() {
-        return localVoucherBlocker().isEmpty();
+        return voucherSelected ? ticket.current(Minecraft.getMinecraft()) : localVoucherBlocker().isEmpty();
     }
 
     @Override
@@ -170,7 +171,8 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         var view = ticket.frozen.display().nativeViewport;
         if (availability == PlainAvailability.VERSION && view != null && !view.placementFailure.isEmpty())
             return view.placementFailure;
-        return availability == PlainAvailability.READY ? "" : availability.reason;
+        if (availability != PlainAvailability.READY) return availability.reason;
+        return voucherSelected ? localVoucherBlocker() : "";
     }
 
     @Override
@@ -179,19 +181,19 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         if (!ticket.current(client)) return "投影已失效";
         if (ticket.frozen.source().nativeReceipt == null) return "请先保存原生蓝图";
         if (!client.thePlayer.capabilities.allowEdit) return "需要编辑权限";
-        if (client.thePlayer.capabilities.isCreativeMode) return "创造模式无需用券";
         // Selecting payment is a local preference, not a placement request or stock reservation.
         // Older compatible servers did not advertise this option; admission still checks its live policy.
         NBTTagCompound config = HologramLibraryClient.INSTANCE.config();
-        boolean enabled = client.isIntegratedServerRunning()
-            ? com.miaokatze.gtmb.hologram.HologramDecorationVoucher.enabled()
+        boolean enabled = client.isIntegratedServerRunning() ? HologramDecorationVoucher.enabled()
             : !config.hasKey("nativeDecorationVoucher", 1) || config.getBoolean("nativeDecorationVoucher");
-        return enabled ? "" : "服务器已停用装饰券";
+        if (!enabled) return "服务器已停用装饰券";
+        return description.nativeReview != null && description.nativeReview.hasVoucherDemand() ? ""
+            : HologramUiText.projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
     }
 
     @Override
     public boolean localVoucherSelected() {
-        return voucherSelected && localVoucherAvailable();
+        return voucherSelected && ticket.current(Minecraft.getMinecraft());
     }
 
     @Override
@@ -239,7 +241,10 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             else if (action == LocalAction.BIND_SLOT && hasBindingChoices() && ticket.current(client))
                 nextTerminal(client.thePlayer.inventory.mainInventory);
             else if (action == LocalAction.VOUCHER) {
-                if (localVoucherAvailable()) voucherSelected = !voucherSelected;
+                if (localVoucherAvailable()) {
+                    voucherSelected = !voucherSelected;
+                    description.nativeReview.setVoucherSelected(voucherSelected);
+                }
             } else if (action == LocalAction.ORDER) {
                 if (ticket.current(client) && description.nativeReview != null) description.nativeReview.order();
             } else if (action == LocalAction.REFRESH) {
@@ -249,14 +254,19 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             } else if (action == LocalAction.SUBMIT && ticket.current(client)) {
                 try (var ignored = HologramPlacementTiming.clientClick(clicked)) {
                     availability = library.plainPlacementAvailability(ticket.frozen, client);
-                    if (availability != PlainAvailability.READY) {
-                        HologramClient.selectionNotice(availability.reason + "，未开始施工。");
+                    String blocker = localSubmitBlocker();
+                    if (!blocker.isEmpty()) {
+                        HologramClient.selectionNotice(blocker + "，未开始施工。");
                     } else {
                         // Consume retires the screen ticket. Snapshot the validated choice first.
                         boolean payWithVoucher = localVoucherSelected();
-                        if (voucherSelected && !payWithVoucher && !client.thePlayer.capabilities.isCreativeMode) {
-                            voucherSelected = false;
-                            HologramClient.selectionNotice(localVoucherBlocker() + "，请重新确认");
+                        if (payWithVoucher && !client.thePlayer.capabilities.isCreativeMode
+                            && Arrays.stream(client.thePlayer.inventory.mainInventory)
+                                .noneMatch(HologramDecorationVoucher::isVoucher)) {
+                            HologramClient.selectionNotice(
+                                HologramUiText.projectorOr(
+                                    "native.ui.discount_shown_add_one_decorative_voucher_to",
+                                    "生存施工前请在主背包补充一张猫猫装饰抵用券，或取消勾选。"));
                             return;
                         }
                         LocalFrame confirmedFrame = localFrame();
@@ -394,6 +404,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         private final ItemStack tool;
         private final String toolId;
         private final int reviewedSources;
+        private final boolean creative;
         private boolean retired;
 
         Ticket(HologramLocalPlacement placement, Submission frozen, Minecraft client, GuiScreen owner) {
@@ -405,6 +416,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             dimension = client.thePlayer.dimension;
             tool = client.thePlayer.getHeldItem();
             toolId = id(tool);
+            creative = client.thePlayer.capabilities.isCreativeMode;
             var intent = frozen.intent();
             reviewedSources = intent.hasKey("reviewedSources", 3) ? intent.getInteger("reviewedSources")
                 : Integer.MIN_VALUE;
@@ -416,6 +428,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                 && !placement.submitting()
                 && frozen.current(placement, client)
                 && !client.thePlayer.isDead
+                && client.thePlayer.capabilities.isCreativeMode == creative
                 && ItemNekoHologramProjector.isProjector(tool)
                 && client.thePlayer.dimension == dimension
                 && client.thePlayer.inventory.currentItem == slot

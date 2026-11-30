@@ -436,26 +436,37 @@ final class HologramState {
         }
 
         Preparation(NBTTagCompound source, boolean displayRows, HologramBlueprintPreview.CompactCells compactCells) {
-            this(source, displayRows, compactCells, null, null, null);
+            this(source, displayRows, compactCells, null, null, null, null);
         }
 
         Preparation(HologramControllerTarget.Projection target) {
-            this(target.metadata(), false, null, target.cells(), target.materialCounts(), target.materialDelta());
+            this(target, null);
+        }
+
+        Preparation(HologramControllerTarget.Projection target, HologramCompactViewport preparedViewport) {
+            this(
+                target.metadata(),
+                false,
+                null,
+                target.cells(),
+                target.materialCounts(),
+                target.materialDelta(),
+                preparedViewport);
             if (target.installedSite() != null) {
                 NBTTagCompound display = (NBTTagCompound) target.metadata()
                     .copy();
                 display.setBoolean("controllerSiteDisplay", true);
-                sitePreparation = new Preparation(display, false, null, target.installedSite(), null, null);
+                sitePreparation = new Preparation(display, false, null, target.installedSite(), null, null, null);
             }
         }
 
         private Preparation(NBTTagCompound source, boolean displayRows,
             HologramBlueprintPreview.CompactCells compactCells, List<HologramControllerTarget.Cell> controllerCells,
-            HologramControllerMaterialCounts controllerMaterialCounts,
-            HologramNativeMaterialDelta nativeMaterialDelta) {
+            HologramControllerMaterialCounts controllerMaterialCounts, HologramNativeMaterialDelta nativeMaterialDelta,
+            HologramCompactViewport preparedViewport) {
             this.source = source;
-            compactViewport = compactCells != null || controllerCells != null
-                || HologramSnapshotPalette.isCompact(source)
+            compactViewport = preparedViewport != null ? preparedViewport
+                : compactCells != null || controllerCells != null || HologramSnapshotPalette.isCompact(source)
                     ? new HologramCompactViewport(source, compactCells, controllerCells)
                     : null;
             packed = HologramSnapshotPalette.isPacked(source);
@@ -818,6 +829,10 @@ final class HologramState {
     }
 
     private HologramState(HologramState base, NBTTagCompound patch, boolean decoration) {
+        this(base, patch, decoration, base.session);
+    }
+
+    private HologramState(HologramState base, NBTTagCompound patch, boolean decoration, String presentationSession) {
         nativeViewport = base.nativeViewport;
         compactViewport = base.compactViewport;
         installedSite = base.installedSite;
@@ -872,7 +887,7 @@ final class HologramState {
             }
             data.setTag("processing", processing);
         }
-        session = base.session;
+        session = presentationSession;
         NBTTagList rows = patch.getTagList("cells", 10);
         parsedCells = rows.tagCount();
         changedIndices = new int[parsedCells];
@@ -1089,6 +1104,14 @@ final class HologramState {
         return new HologramState(this, changes, true);
     }
 
+    HologramState reopenControllerSite(NBTTagCompound changes) {
+        var reopened = new HologramState(this, changes, true, changes.getString("session"));
+        // A retained site patch contains only colors. Its removal/material identity is unchanged.
+        for (String key : new String[] { "nativeSiteRecoveryRows", "nativeSiteRecoveryUnknown" })
+            if (data.hasKey(key)) reopened.data.setTag(key, data.getTag(key));
+        return reopened;
+    }
+
     /** Called once at installation, after decorating this incoming wire snapshot and before rendering it. */
     HologramState withPublication(HologramState publication) {
         if (!session.equals(publication.session) || cells != publication.cells
@@ -1152,7 +1175,7 @@ final class HologramState {
     }
 
     /** Compact library display rows have one implicit group and use their accepted row order as cell indices. */
-    private static Map<String, List<Integer>> anonymousMembers(int count) {
+    static Map<String, List<Integer>> anonymousMembers(int count) {
         return count == 0 ? Collections.emptyMap() : Collections.singletonMap("", new CellIndexRange(count));
     }
 
@@ -1207,6 +1230,38 @@ final class HologramState {
             else result.put(id, Collections.unmodifiableList(members));
         });
         return Collections.unmodifiableMap(result);
+    }
+
+    /** Already allocated replacement rows in the original compact layout, or null for a different topology. */
+    java.util.PrimitiveIterator.OfInt compactMaterialReplacements() {
+        if (cells == compactViewport.cells) return java.util.stream.IntStream.empty()
+            .iterator();
+        if (!(cells instanceof CellPages pages) || pages.borrowed != compactViewport.cells
+            || cells.size() != compactViewport.size()) return null;
+        return new java.util.PrimitiveIterator.OfInt() {
+
+            int next;
+
+            @Override
+            public boolean hasNext() {
+                while (next < pages.size) {
+                    if (pages.pages[next >> 8] == null) next = ((next >> 8) + 1) << 8;
+                    else if (pages.get(next)
+                        .descriptorIdentity()
+                        == compactViewport.descriptorAt(next)
+                            .descriptorIdentity())
+                        next++;
+                    else return true;
+                }
+                return false;
+            }
+
+            @Override
+            public int nextInt() {
+                if (!hasNext()) throw new java.util.NoSuchElementException();
+                return next++;
+            }
+        };
     }
 
     /** Copy on write pages keep stable server indices without copying N cell references for a one-cell edit. */

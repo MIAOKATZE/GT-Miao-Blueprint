@@ -325,6 +325,12 @@ public final class HologramNativeBlueprintDraft {
             memberships = m;
             this.execution = execution;
         }
+
+        public Descriptor withPrompt(String prompt) {
+            var patched = (NBTTagCompound) row.copy();
+            patched.setString("prompt", prompt);
+            return new Descriptor(patched, contribution, included, memberships, execution);
+        }
     }
 
     /** The retained source fields are shared with the bill; live placement receives its own mutable copy. */

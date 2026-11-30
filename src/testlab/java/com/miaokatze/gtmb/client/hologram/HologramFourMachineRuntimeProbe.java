@@ -49,12 +49,18 @@ final class HologramFourMachineRuntimeProbe {
     private final Path save, output;
     private final UUID actorId;
     private final boolean fullMatrix, ebfRepairSlice, ebfActionsSlice;
+    private final boolean survivalPreflight = Boolean.getBoolean("gtmb.testlab.survivalPreflight")
+        && ("ebf-actions".equals(System.getProperty("miaotest.host.profile"))
+            || "preview-performance".equals(System.getProperty("miaotest.host.profile")));
+    private final boolean inspectCenterMaterials = !Boolean.getBoolean("gtmb.testlab.dedupTiming")
+        || Boolean.getBoolean("gtmb.testlab.dedupFormedReview");
     private final List<MachineCase> cases = new ArrayList<>();
     private final List<Map<String, Object>> caseResults = new ArrayList<>();
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final HologramFourMachinePerformanceProbe performance;
     private final HologramPreviewMeasurements previewMeasurements;
     private boolean centerMeasurementPending, centerMeasured, centerReviewOpened, centerReviewPrepared;
+    private boolean centerReviewLauncherUsed;
     private long centerReviewStarted;
     private boolean nativeSectionVerified;
     private volatile HologramOwnedLargeBlueprintProbe retainedBlueprint;
@@ -84,6 +90,12 @@ final class HologramFourMachineRuntimeProbe {
     private boolean initialGuiPostObserved;
     private long cleanupAuditAt;
     private int phase, ticks, submitPhase;
+    private int survivalSample;
+    private Target survivalGap;
+    private long[] pendingFundingCounts;
+    private long survivalMaterialOpened, survivalMaterialFirstFrame;
+    private boolean survivalMaterialFirstFrameReady;
+    private final List<Map<String, Object>> survivalEvidence = new ArrayList<>();
     private long since = System.nanoTime();
     private final HologramFourMachineScreenVisit screenVisit = new HologramFourMachineScreenVisit();
     private Boolean tutorialObservedActive;
@@ -97,6 +109,7 @@ final class HologramFourMachineRuntimeProbe {
     private List<Target> damaged;
     private String screenshot;
     private volatile com.miaokatze.gtmb.hologram.HologramCenterNeighborRuntimeProbe centerNeighbor;
+    private final HologramCenterFirstFrameTiming firstFrameTiming;
     private volatile HologramCenterConstructionTiming centerTiming;
     private volatile NBTTagCompound centerEvidence;
     private volatile boolean centerUiVerified;
@@ -157,8 +170,10 @@ final class HologramFourMachineRuntimeProbe {
         report.put("steps", steps);
         report.put("cleanupPending", true);
         report.put("input", "Real MUI widget events, normal stock PROBE/BEGIN wire, real non-OP survival actor");
+        if (survivalPreflight) report.put("survivalPreflight", survivalEvidence);
         report.put("retainedBlueprintOutcome", "NOT_RUN");
         parent.put("fourMachineRuntime", report);
+        firstFrameTiming = HologramCenterFirstFrameTiming.enabled() ? new HologramCenterFirstFrameTiming(report) : null;
         performance = new HologramFourMachinePerformanceProbe(report);
         previewMeasurements = Boolean.getBoolean("gtmb.testlab.previewMeasurement")
             && "preview-performance".equals(System.getProperty("miaotest.host.profile"))
@@ -195,10 +210,14 @@ final class HologramFourMachineRuntimeProbe {
         }
         fixture.tick(world);
         if (fixture.isClosed() || fixture.preparationBlocked()) return;
+        if (firstFrameTiming != null) {
+            firstFrameTiming.stage(world, (EntityPlayerMP) world.playerEntities.get(0), fixture.anchor());
+            return;
+        }
         if (!initialStageAttempted) {
             if (fullMatrix && !fixture.bankReady()) return;
             if (!fixture.settleControllerReward()) return;
-            if (ebfActionsSlice) {
+            if (ebfActionsSlice && (!survivalPreflight || previewMeasurements != null)) {
                 if (centerNeighbor == null) {
                     int[] anchor = fixture.anchor();
                     centerNeighbor = com.miaokatze.gtmb.hologram.HologramCenterNeighborRuntimeProbe.begin(
@@ -215,6 +234,7 @@ final class HologramFourMachineRuntimeProbe {
                     NBTTagCompound evidence = centerNeighbor.result();
                     if (!evidence.getBoolean("passed"))
                         throw new IllegalStateException("Native center runtime failed: " + evidence);
+                    since = System.nanoTime();
                     centerEvidence = evidence;
                 }
                 if (previewMeasurements != null) previewMeasurements.server(centerNeighbor);
@@ -252,6 +272,7 @@ final class HologramFourMachineRuntimeProbe {
 
     boolean client(Minecraft mc) throws Exception {
         if (done) return true;
+        if (firstFrameTiming != null) return firstFrameTiming.client(mc, fixture);
         var timing = centerTiming;
         if (timing != null) {
             if (!timing.client(mc)) return false;
@@ -259,17 +280,18 @@ final class HologramFourMachineRuntimeProbe {
             report.put("centerConstructionFinalizedFlowPassed", timing.finalizedFlowPassed());
             return true;
         }
-        require(System.nanoTime() - since < 100_000_000_000L, "Four-machine EBF phase timed out: " + phase);
         var center = centerNeighbor;
         if (!ready && !centerUiVerified && center != null && center.done()) {
+            var evidence = centerEvidence;
+            if (evidence == null) return false;
+            require(System.nanoTime() - since < 100_000_000_000L, "Center display measurements timed out");
             if (HologramCenterConstructionTiming.PROFILE.equals(System.getProperty("miaotest.host.profile"))) {
-                var evidence = centerEvidence;
-                if (evidence == null) return false;
                 centerTiming = new HologramCenterConstructionTiming(save, center, evidence, report);
             } else verifyCenterUi(mc);
             return false;
         }
         if (!ready || mc.thePlayer == null || mc.theWorld == null) return false;
+        require(System.nanoTime() - since < 100_000_000_000L, "Four-machine EBF phase timed out: " + phase);
         report.put("phase", phase);
         report.put("machine", current().spec.key);
         report.put("orientation", current().facing.toString());
@@ -313,7 +335,9 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         if (mc.currentScreen != screen) {
-            if (businessWaitPhase()) requireDetachedBusiness(mc);
+            if (survivalPreflight && survivalSample == 2 && (phase == 57 || phase == 58))
+                require(mc.currentScreen == null, "Shortage probe was replaced by a competing GUI");
+            else if (businessWaitPhase()) requireDetachedBusiness(mc);
             else require(
                 (phase == 28 || phase == 29) && mc.currentScreen == null,
                 "Native machine screen ownership changed");
@@ -372,7 +396,7 @@ final class HologramFourMachineRuntimeProbe {
                         !screen.nativeActionBlocker(action)
                             .isEmpty(),
                         "Controller-only non-build action enabled: " + action);
-                if (!disabledActions()) return false;
+                if (!survivalPreflight && !disabledActions()) return false;
                 target = freeze();
                 int hatchCount = 0, materials = 0;
                 for (Target cell : target) if (cell.item != null) materials++;
@@ -394,6 +418,27 @@ final class HologramFourMachineRuntimeProbe {
                         + target.size());
                 else require(hatchCount == 0 && materials > 0, "Default optional-free native target differs");
                 record("controller-only-default", targetTag(target));
+                if (survivalPreflight) {
+                    if (survivalGap == null) survivalGap = target.stream()
+                        .filter(
+                            cell -> cell.item != null && !cell.hatch()
+                                && cell.item.getItem() instanceof net.minecraft.item.ItemBlock)
+                        .filter(
+                            cell -> !net.minecraft.block.Block.getBlockFromItem(cell.item.getItem())
+                                .hasTileEntity(cell.meta))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException("No ordinary owned casing"));
+                    pending = fixture.request(() -> {
+                        if (survivalSample == 0) fixture.supply(materials(target), false);
+                        else if (survivalSample == 1)
+                            fixture.supply(materials(java.util.Collections.singletonList(survivalGap)), false);
+                        fixture.watch(points(target, true), "SURVIVAL_PREFLIGHT_" + survivalSample);
+                        before = fixture.resources();
+                        return before;
+                    });
+                    phase = 56;
+                    return false;
+                }
                 if (ebfActionsSlice) {
                     if (!present("control.94")) {
                         click("launcher.4");
@@ -991,6 +1036,33 @@ final class HologramFourMachineRuntimeProbe {
                 ticks = 0;
                 since = System.nanoTime();
             }
+            case 56 -> {
+                if (pendingFundingCounts == null) pendingFundingCounts = fundingCounts();
+                if (!submit(HologramStockNativeWire.Operation.BUILD)) return false;
+                next();
+            }
+            case 57 -> {
+                if (survivalSample == 2 ? !shortageRefused() : !completed()) return false;
+                pending = fixture.request(this::audit);
+                next();
+            }
+            case 58 -> {
+                verifySurvivalPreflight();
+                if (++survivalSample == 3) {
+                    report.put("survivalPreflightPassed", true);
+                    return true;
+                }
+                if (mc.currentScreen == screen) mc.displayGuiScreen(null);
+                screen = null;
+                pendingFundingCounts = null;
+                pending = fixture.request(() -> {
+                    fixture.vacateSurvivalPreflightCell(survivalGap.position());
+                    return null;
+                });
+                phase = 0;
+                ticks = 0;
+                since = System.nanoTime();
+            }
             default -> throw new IllegalStateException("Unknown new runtime phase");
         }
         return false;
@@ -1000,6 +1072,7 @@ final class HologramFourMachineRuntimeProbe {
         if (mc.theWorld == null || mc.thePlayer == null) return;
         NBTTagCompound expected = centerEvidence;
         if (expected == null) return;
+        if (previewMeasurements != null && previewMeasurements.leadingFile(mc, expected)) return;
         if (centerMeasurementPending) {
             centerUiVerified = previewMeasurements.tick(mc, expected);
             if (centerUiVerified) report.put("previewMeasurementPassed", true);
@@ -1047,14 +1120,17 @@ final class HologramFourMachineRuntimeProbe {
         }
         if (screenshot != null) return;
         if (!centerMeasured) {
-            if (previewMeasurements != null) previewMeasurements.completed(state);
+            if (previewMeasurements != null) previewMeasurements.completed(state, expected);
             report.put("centerOpenToCompleteNaturalFrameNanos", System.nanoTime() - initialOpenAt);
             centerMeasured = true;
         }
-        if (!centerReviewOpened) {
+        if (inspectCenterMaterials && !centerReviewOpened) {
             if (!present("control.50")) {
                 if (!present("launcher.8")) return;
-                click("launcher.8");
+                if (!centerReviewLauncherUsed) {
+                    click("launcher.8");
+                    centerReviewLauncherUsed = true;
+                }
                 return;
             }
             centerReviewStarted = System.nanoTime();
@@ -1062,11 +1138,12 @@ final class HologramFourMachineRuntimeProbe {
             centerReviewOpened = true;
             return;
         }
-        if (!centerReviewPrepared) {
+        if (inspectCenterMaterials && !centerReviewPrepared) {
             var pane = screen.ui.review.localFrame();
             if (!screen.ui.review.materialDialogOpen() || pane == null || !pane.ready()) return;
             report.put("centerExplicitReviewWaitNanos", System.nanoTime() - centerReviewStarted);
             report.put("centerExplicitReviewVersion", state.data.getLong("nativeTargetRevision"));
+            report.put("centerExplicitReviewConfirmAvailable", screen.ui.review.localSubmitAvailable());
             centerReviewPrepared = true;
         }
         if (screen.ui.review.materialDialogOpen()) {
@@ -1074,7 +1151,8 @@ final class HologramFourMachineRuntimeProbe {
             click("materials.control.54");
             return;
         }
-        HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+        if (Boolean.getBoolean("gtmb.testlab.dedupTiming")) mc.displayGuiScreen(null);
+        else HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
         if (mc.currentScreen == screen) return;
         require(mc.currentScreen == null, "Center native workspace did not return to the owned world");
         report.put("centerOpenToNaturalGuiPostNanos", report.get("initialOpenToNaturalGuiPostNanos"));
@@ -1087,6 +1165,80 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     private volatile NBTTagCompound lastAudit, actualDamage;
+
+    private static long[] fundingCounts() {
+        return com.miaokatze.gtmb.testlab.costs.FinalizedTargetAudit.snapshot();
+    }
+
+    private boolean shortageRefused() {
+        if (submittedBegin == null) submittedBegin = wire.beginAfter(beginsBefore);
+        if (submittedBegin == null) return false;
+        var reply = wire.latest(submittedBegin.request);
+        if (reply == null || reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
+            || reply.phase() == HologramStockNativeWire.Phase.ACTIVE) return false;
+        require(
+            wire.beginCount() == beginsBefore + 1 && reply.placed() == 0
+                && (reply.phase() == HologramStockNativeWire.Phase.STOPPED
+                    || reply.phase() == HologramStockNativeWire.Phase.REFUSED)
+                && reply.reason()
+                    .contains("材料来源不足"),
+            "Expected a real pre-write shortage refusal: " + reply);
+        record("native-survival-shortage", reply.toString());
+        return true;
+    }
+
+    private void verifySurvivalPreflight() {
+        var audit = lastAudit.getCompoundTag("worldWrites");
+        boolean shortage = survivalSample == 2;
+        require(audit.getBoolean("complete"), "Survival write trace incomplete");
+        int writes = audit.getTagList("writes", 10)
+            .tagCount();
+        require(shortage ? writes == 0 : writes > 0, "Unexpected number of observed survival writes: " + writes);
+        if (!shortage) compareWorld(lastAudit, target);
+        var debit = new LinkedHashMap<NBTTagCompound, Long>();
+        if (!shortage)
+            for (var item : materials(survivalSample == 0 ? target : java.util.Collections.singletonList(survivalGap)))
+                debit.merge(HologramFourMachineWorldAudit.identity(item), -1L, Long::sum);
+        var after = lastAudit.getCompoundTag("resources");
+        compareResources(before, after, debit);
+        require(
+            !after.getBoolean("actorCreative") && !after.getBoolean("actorCanOp2"),
+            "Preflight used the wrong real actor");
+        require(
+            survivalMaterialFirstFrame > 0 && survivalMaterialFirstFrameReady,
+            "Settled survival target was not immediately confirmable on the first material frame");
+        var delta = com.miaokatze.gtmb.testlab.costs.FinalizedTargetAudit
+            .differences(pendingFundingCounts, fundingCounts());
+        long checked = delta.get("STRUCTURE_FUNDING_CELL");
+        long boundChecks = delta.get("STRUCTURE_FUNDING_BOUND");
+        require(boundChecks > 0, "Real construction did not try the finalized material bound");
+        require(
+            survivalSample == 0 ? checked == 0 : checked > 0 && checked <= target.size(),
+            "Unexpected precise preflight traversal count: " + checked);
+        var evidence = new LinkedHashMap<String, Object>();
+        evidence.put(
+            "case",
+            java.util.Arrays.asList("upper-bound-covered", "upper-bound-short-actual-covered", "actual-short")
+                .get(survivalSample));
+        evidence.put("nativeRequest", submittedBegin.request.toString());
+        evidence.put("preciseFundingCells", checked);
+        evidence.put("fundingBoundCalls", boundChecks);
+        evidence.put("observedWrites", writes);
+        evidence.put(
+            "expectedDebitedUnits",
+            -debit.values()
+                .stream()
+                .mapToLong(Long::longValue)
+                .sum());
+        evidence.put("firstMaterialFrameNanos", survivalMaterialFirstFrame);
+        evidence.put("firstMaterialFrameConfirmable", survivalMaterialFirstFrameReady);
+        evidence.put("verifiedNoOpSurvival", true);
+        evidence.put(
+            "prepareReason",
+            wire.latest(submittedBegin.request)
+                .reason());
+        survivalEvidence.add(evidence);
+    }
 
     private List<Target> vacateDifferences(List<Target> actual, List<Target> wanted) throws Exception {
         Map<String, Target> desired = new LinkedHashMap<>();
@@ -1208,6 +1360,11 @@ final class HologramFourMachineRuntimeProbe {
                 screen.nativeControllerState()
                     .action() == operation,
                 "Real action button did not select action");
+            if (survivalPreflight) {
+                survivalMaterialOpened = System.nanoTime();
+                survivalMaterialFirstFrame = 0;
+                survivalMaterialFirstFrameReady = false;
+            }
             click("control.50");
             submitPhase++;
             return false;
@@ -1299,7 +1456,12 @@ final class HologramFourMachineRuntimeProbe {
         require(
             reply.phase() == HologramStockNativeWire.Phase.COMPLETE,
             "Actual native action did not complete: " + reply);
-        if (ebfActionsSlice) {
+        if (survivalPreflight) {
+            int expected = survivalSample == 0 ? materials(target).size() : 1;
+            require(
+                reply.placed() == expected,
+                "Survival preflight WRITE count differs: expected=" + expected + " actual=" + reply.placed());
+        } else if (ebfActionsSlice) {
             int solid = 0;
             for (Target cell : target) if (cell.item != null) solid++;
             int expectedPlaced = phase == 11 ? solid : phase == 44 ? 0 : phase == 27 ? solid + 1 : -1;
@@ -1331,7 +1493,9 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     private boolean businessWaitPhase() {
-        return phase == 4 || phase == 11
+        return phase == 57 || phase == 58
+            || phase == 4
+            || phase == 11
             || phase == 17
             || phase == 23
             || phase == 27
@@ -1752,9 +1916,20 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
+        if (firstFrameTiming != null) {
+            firstFrameTiming.guiPost(gui);
+            return;
+        }
         if (centerTiming != null) centerTiming.guiPost(gui);
         if (previewMeasurements != null) previewMeasurements.guiPost(gui, frame);
         if (gui != screen) return;
+        if (survivalPreflight && survivalMaterialOpened != 0 && survivalMaterialFirstFrame == 0) {
+            var pane = screen.ui.review.materialDialogProbeState();
+            if (pane.getBoolean("open") && pane.getLong("drawnFrames") > 0) {
+                survivalMaterialFirstFrame = System.nanoTime() - survivalMaterialOpened;
+                survivalMaterialFirstFrameReady = pane.getBoolean("submitAvailable") && pane.getInteger("rows") > 0;
+            }
+        }
         if (!nativeSectionVerified && Boolean.getBoolean("gtmb.testlab.nativeSectionMesh")
             && screen.ui.session.state().data.getBoolean("nativeSiteSnapshot")
             && screen.ui.session.state().data.getBoolean("nativeTargetReady")
@@ -1851,6 +2026,7 @@ final class HologramFourMachineRuntimeProbe {
     boolean finish(Minecraft mc) throws Exception {
         if (restored) return true;
         if (retainedBlueprint != null) return finishRetainedBlueprint(mc);
+        if (firstFrameTiming != null) firstFrameTiming.close(mc);
         if (centerTiming != null && !centerTiming.close(mc)) return false;
         if (previewMeasurements != null) previewMeasurements.close();
         performance.close();
@@ -1870,7 +2046,12 @@ final class HologramFourMachineRuntimeProbe {
         if (fixture != null) {
             if (System.nanoTime() < cleanupAuditAt) return false;
             if (cleanup == null) cleanup = fixture.request(() -> {
+                if (firstFrameTiming != null) firstFrameTiming.closeServer();
                 if (centerNeighbor != null) {
+                    if (Boolean.getBoolean("gtmb.testlab.centerCandidateTiming")) report.put(
+                        "centerCandidatePreparation",
+                        centerNeighbor.result()
+                            .toString());
                     // In this profile the center itself is the business destination. Its evidence must
                     // survive a failed native rollback, just like the ordinary fixture destination.
                     if (centerTiming != null && !fixture.recoveryState()
@@ -1934,8 +2115,10 @@ final class HologramFourMachineRuntimeProbe {
                 "Native restore guard did not prove complete settlement");
             record("actor-restoration", attempt);
         }
-        if (previewMeasurements != null && Boolean.TRUE.equals(report.get("previewMeasurementPassed"))
-            && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
+        if (previewMeasurements != null && !Boolean.getBoolean("gtmb.testlab.dedupTiming")
+            && Boolean.TRUE.equals(report.get("previewMeasurementPassed"))
+            && (Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
+                || Boolean.TRUE.equals(report.get("survivalPreflightPassed")))
             && !report.containsKey("failure")) {
             require(
                 Boolean.TRUE.equals(report.get("recoveryClear")),
@@ -1991,7 +2174,9 @@ final class HologramFourMachineRuntimeProbe {
                 && Boolean.TRUE.equals(report.get("presetRepairedAfterClear"))
                 || ebfRepairSlice && Boolean.TRUE.equals(report.get("ebfRepairSlicePassed"))
                 || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
-                || Boolean.TRUE.equals(report.get("centerConstructionTimingPassed")))
+                || survivalPreflight && Boolean.TRUE.equals(report.get("survivalPreflightPassed"))
+                || Boolean.TRUE.equals(report.get("centerConstructionTimingPassed"))
+                || Boolean.TRUE.equals(report.get("firstFrameABPassed")))
                 && (!Boolean.TRUE.equals(report.get("retainedBlueprintStarted"))
                     || Boolean.TRUE.equals(report.get("retainedBlueprintPassed")))
                 && !report.containsKey("failure"));

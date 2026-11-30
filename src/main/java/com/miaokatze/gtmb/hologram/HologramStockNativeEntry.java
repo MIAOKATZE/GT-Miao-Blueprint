@@ -66,7 +66,8 @@ final class HologramStockNativeEntry {
             this.toolId = toolId;
             this.configured = configured;
             this.creative = creative;
-            voucher = !creative && intent.projection.usesDecorationVoucher();
+            voucher = intent.projection.operation() == HologramStockNativeWire.Operation.BUILD
+                && intent.projection.usesDecorationVoucher();
             voucherRulesRevision = voucher ? DecorationVoucherConfig.revision() : 0;
         }
 

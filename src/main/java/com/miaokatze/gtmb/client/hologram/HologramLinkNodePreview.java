@@ -46,8 +46,8 @@ final class HologramLinkNodePreview {
         nodes().clear();
     }
 
-    static void advance(HologramState previous, HologramState next) {
-        for (HologramState.Cell cell : next.changedPreviousCells) nodes().remove(cell);
+    static void invalidate(List<HologramState.Cell> retired) {
+        for (HologramState.Cell cell : retired) nodes().remove(cell);
     }
 
     static void clearTextures() {

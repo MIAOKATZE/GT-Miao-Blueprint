@@ -1703,6 +1703,7 @@ public final class HologramMaterials {
         private boolean closed;
         private boolean unknownExternal;
         private boolean sparseLocal;
+        private boolean localSlotsDirty;
         private ItemStack[] localInventory;
         private final Map<Integer, LocalSlot> localSlots = new LinkedHashMap<>();
         private final java.util.Set<Integer> observingLocal = new java.util.HashSet<>();
@@ -1737,8 +1738,10 @@ public final class HologramMaterials {
                 throw new IllegalStateException("Action inventory binding changed");
             for (int slot = 0; slot < localInventory.length; slot++) if (localInventory[slot] == stack) {
                 LocalSlot existing = localSlots.get(slot);
-                if (existing == null) localSlots.put(slot, new LocalSlot(stack.copy(), stack.copy(), stack));
-                else if (!currentLocal(slot, existing))
+                if (existing == null) {
+                    localSlots.put(slot, new LocalSlot(stack.copy(), stack.copy(), stack));
+                    localSlotsDirty = true;
+                } else if (!currentLocal(slot, existing))
                     throw new IllegalStateException("Action material slot changed before extraction");
                 observingLocal.add(slot);
                 return;
@@ -1755,6 +1758,7 @@ public final class HologramMaterials {
                 ItemStack current = localInventory[slot];
                 receipt.reference = current;
                 receipt.after = current == null ? null : current.copy();
+                localSlotsDirty = true;
             }
             observingLocal.clear();
             paymentChanged();
@@ -1786,6 +1790,7 @@ public final class HologramMaterials {
                     localInventory[entry.getKey()] = original == null ? null : original.copy();
                 }
                 localSlots.clear();
+                localSlotsDirty = true;
                 paymentChanged();
                 snapshotPayment();
                 context.player.inventory.markDirty();
@@ -1969,8 +1974,7 @@ public final class HologramMaterials {
 
         void snapshotPayment() {
             if (journal == null) return;
-            if (sparseLocal) {
-                journal.setBoolean("sparseLocal", true);
+            if (sparseLocal && (localSlotsDirty || !journal.hasKey("localSlots", 9))) {
                 NBTTagList slots = new NBTTagList();
                 for (Map.Entry<Integer, LocalSlot> entry : localSlots.entrySet()) {
                     NBTTagCompound tag = new NBTTagCompound();
@@ -1981,11 +1985,28 @@ public final class HologramMaterials {
                     slots.appendTag(tag);
                 }
                 journal.setTag("localSlots", slots);
+                localSlotsDirty = false;
             }
             if (paymentDirty || !journal.hasKey("payment", 10)) {
                 NBTTagCompound ledger = new NBTTagCompound();
                 ledger.setString("energy", energyTaken.toString());
                 ledger.setString("source", context.terminalKey == null ? "" : context.terminalKey);
+                ledger.setIntArray("supplies", terminalSupplies.clone());
+                ledger.setInteger("terminalSlot", terminalSlot);
+                // Ordinary local/creative cells have no attachment to an external payment source.
+                // Keep the resume defaults and emit child receipts only when a source was actually used.
+                if (meItems.isEmpty() && meFluids.isEmpty()
+                    && meEssentia.isEmpty()
+                    && containerItems.isEmpty()
+                    && containerStates.isEmpty()
+                    && cachedEnergyReceipts.isEmpty()
+                    && terminalSupplyReferences[0] == null
+                    && terminalSupplyReferences[1] == null
+                    && terminalState == null) {
+                    journal.setTag("payment", ledger);
+                    paymentDirty = false;
+                    return;
+                }
                 NBTTagList items = new NBTTagList(), fluids = new NBTTagList(), essentia = new NBTTagList();
                 for (IAEItemStack stack : meItems) {
                     NBTTagCompound tag = new NBTTagCompound();
@@ -2022,7 +2043,6 @@ public final class HologramMaterials {
                     energy.appendTag(tag);
                 }
                 ledger.setTag("cachedEnergy", energy);
-                ledger.setIntArray("supplies", terminalSupplies.clone());
                 NBTTagList references = new NBTTagList();
                 for (int i = 0; i < terminalSupplyReferences.length; i++) {
                     NBTTagCompound tag = new NBTTagCompound();
@@ -2032,7 +2052,6 @@ public final class HologramMaterials {
                     references.appendTag(tag);
                 }
                 ledger.setTag("supplyReferences", references);
-                ledger.setInteger("terminalSlot", terminalSlot);
                 if (terminalState != null)
                     ledger.setTag("terminalState", terminalState.writeToNBT(new NBTTagCompound()));
                 journal.setTag("payment", ledger);

@@ -24,7 +24,18 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
         var mixins = new ArrayList<String>();
         if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
             mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
+        if (("ebf-actions".equals(System.getProperty("miaotest.host.profile"))
+            || "preview-performance".equals(System.getProperty("miaotest.host.profile")))
+            && Boolean.getBoolean("gtmb.testlab.survivalPreflight")) mixins.add("MixinStructureFundingAudit");
         if ("center-construction-timing".equals(System.getProperty("miaotest.host.profile"))) {
+            if (Boolean.getBoolean("gtmb.testlab.firstFrameAB")) mixins.addAll(
+                Arrays.asList(
+                    "MixinFirstFrameExecutionCell",
+                    "MixinFirstFrameNativeTarget",
+                    "MixinFirstFrameSimulation",
+                    "MixinFirstFrameMaterials",
+                    "MixinFirstFrameDisplayIndex",
+                    "MixinFirstFrameScreen"));
             mixins.addAll(
                 Arrays.asList(
                     "MixinFinalizedStructureAudit",

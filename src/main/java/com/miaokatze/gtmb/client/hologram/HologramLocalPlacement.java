@@ -26,6 +26,7 @@ final class HologramLocalPlacement {
     private String toolId = "";
     private ItemStack unlinkedTool;
     private int[] anchor;
+    private int[] lastAim;
     private HologramPreviewPose pose = new HologramPreviewPose();
     private final com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat[] nudgeKeys = {
         new com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat(),
@@ -90,7 +91,13 @@ final class HologramLocalPlacement {
     }
 
     int[] anchor() {
-        return locked && anchor != null ? anchor.clone() : HologramClient.localPlacementAnchor();
+        if (locked) return anchor == null ? null : anchor.clone();
+        Minecraft client = Minecraft.getMinecraft();
+        if (!currentContext(client)) return null;
+        if (client.currentScreen != null || !holdsStartingTool(client)) return lastAim == null ? null : lastAim.clone();
+        int[] aim = HologramClient.localPlacementAnchor();
+        if (aim != null) lastAim = aim;
+        return aim;
     }
 
     /** Pixel centers and spatial tests share the exact authored pivot the server subtracts. */
@@ -174,11 +181,14 @@ final class HologramLocalPlacement {
             clear();
             return;
         }
-        ItemStack held = mc.thePlayer.getHeldItem();
-        boolean matchingTool = com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)
-            && mc.thePlayer.inventory.currentItem == toolSlot
+        if (!lifetime.observe(holdsStartingTool(mc), System.nanoTime())) clear();
+    }
+
+    private boolean holdsStartingTool(Minecraft client) {
+        ItemStack held = client.thePlayer.getHeldItem();
+        return com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)
+            && client.thePlayer.inventory.currentItem == toolSlot
             && (toolId.isEmpty() ? held == unlinkedTool : toolId.equals(heldToolId(held)));
-        if (!lifetime.observe(matchingTool, System.nanoTime())) clear();
     }
 
     private static String heldToolId(ItemStack stack) {
@@ -217,6 +227,7 @@ final class HologramLocalPlacement {
                 HologramClient.invalidCameraTarget();
                 return;
             }
+            lastAim = anchor;
             locked = true;
             lockGeneration++;
         } else {
@@ -309,7 +320,7 @@ final class HologramLocalPlacement {
     }
 
     void clear() {
-        if (display != null) HologramRenderer.nativeSnapshotChanged();
+        if (display != null) HologramRenderer.releaseWorldFor(display);
         if (source != null) HologramClientRemoteNativePlacement.release(source);
         display = null;
         lifetime = new HologramHeldProjectionLifetime();
@@ -326,6 +337,7 @@ final class HologramLocalPlacement {
         locked = submitting = false;
         lockGeneration++;
         anchor = null;
+        lastAim = null;
         pose = new HologramPreviewPose();
         for (com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat key : nudgeKeys) key.sample(false, false, true, 0);
     }

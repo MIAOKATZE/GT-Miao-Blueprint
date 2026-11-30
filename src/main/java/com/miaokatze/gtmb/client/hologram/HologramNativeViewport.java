@@ -178,10 +178,21 @@ final class HologramNativeViewport {
         final HologramState.DescriptorTemplate template;
         final HologramNativeBlueprintDraft.Descriptor source;
         final HologramState.Cell example;
+        final Resolved bill;
 
         Resolved(HologramNativeBlueprintDraft.Descriptor d, boolean capacity) throws IOException {
+            this(d, null, capacity);
+        }
+
+        Resolved(Resolved previous, String prompt) throws IOException {
+            this(previous.source.withPrompt(prompt), previous.bill, false);
+        }
+
+        private Resolved(HologramNativeBlueprintDraft.Descriptor d, Resolved bill, boolean capacity)
+            throws IOException {
             source = d;
-            HologramBlueprintPreview.completeCell(d.row, capacity);
+            this.bill = bill == null ? this : bill;
+            if (bill == null) HologramBlueprintPreview.completeCell(d.row, capacity);
             template = new HologramState.DescriptorTemplate(
                 d.row,
                 true,
@@ -255,6 +266,13 @@ final class HologramNativeViewport {
 
     HologramState.Cell renderAt(int x, int y, int z) {
         return renderAt(x, y, z, null);
+    }
+
+    int ordinalAt(int x, int y, int z) {
+        var region = index.regions.get(HologramRegionCache.key(x, y, z));
+        if (region == null) return -1;
+        int span = region.spanAt(x, y, z);
+        return span < 0 ? -1 : region.rankAt(span, x);
     }
 
     HologramState.Cell renderAt(int x, int y, int z, HologramNativeMesh.CellFilter visible) {
@@ -349,27 +367,40 @@ final class HologramNativeViewport {
             Resolved after = base;
             if (draft.revision()
                 .changed(rank)) {
-                after = new Resolved(
-                    draft.resolve(
-                        p.descriptor,
-                        draft.revision()
-                            .wrapper(rank, p.descriptor)),
-                    capacity);
+                var wrapper = draft.revision()
+                    .wrapper(rank, p.descriptor);
+                if (share && draft.revision()
+                    .sameCellExceptPrompt(previous.draft.revision(), rank, p.descriptor)) {
+                    var prompt = wrapper.getAsJsonObject("fields")
+                        .get("prompt");
+                    after = new Resolved(
+                        before,
+                        prompt == null ? base.source.row.getString("prompt")
+                            : prompt.isJsonNull() ? "" : prompt.getAsString());
+                } else after = new Resolved(draft.resolve(p.descriptor, wrapper), capacity);
                 edited.put(rank, after);
             } else edited.remove(rank);
+            if (before.bill == after.bill) continue;
             if (dirtyLayers.add(p.y))
                 layerAdjust.put(p.y, new HashMap<>(layerAdjust.getOrDefault(p.y, Collections.emptyMap())));
-            bump(layerAdjust.get(p.y), before, -1);
-            bump(layerAdjust.get(p.y), after, 1);
-            bump(totalAdjust, before, -1);
-            bump(totalAdjust, after, 1);
+            bump(layerAdjust.get(p.y), before.bill, -1);
+            bump(layerAdjust.get(p.y), after.bill, 1);
+            bump(totalAdjust, before.bill, -1);
+            bump(totalAdjust, after.bill, 1);
         }
         List<HologramState.Cell> examples = new ArrayList<>();
-        for (Resolved d : descriptors.values())
-            if (d.template.plainRenderExample() && examples.size() < 64) examples.add(d.example);
-        for (Resolved d : edited.values())
-            if (d.template.plainRenderExample() && examples.size() < 64) examples.add(d.example);
-        ordinaryExamples = Collections.unmodifiableList(examples);
+        if (share && dirtyLayers.isEmpty()) ordinaryExamples = previous.ordinaryExamples;
+        else {
+            for (Resolved d : descriptors.values()) {
+                if (d.template.plainRenderExample()) examples.add(d.example);
+                if (examples.size() == 64) break;
+            }
+            for (Resolved d : edited.values()) {
+                if (examples.size() == 64) break;
+                if (d.template.plainRenderExample()) examples.add(d.example);
+            }
+            ordinaryExamples = Collections.unmodifiableList(examples);
+        }
         cells = new AbstractList<>() {
 
             public HologramState.Cell get(int i) {
@@ -475,7 +506,8 @@ final class HologramNativeViewport {
             }
             Map<String, List<Integer>> members = new LinkedHashMap<>();
             groups.forEach((k, rs) -> {
-                if (rs.size() == 1) members.put(k, rs.get(0));
+                if (k.isEmpty() && groups.size() == 1) members.putAll(HologramState.anonymousMembers(geometry.size()));
+                else if (rs.size() == 1) members.put(k, rs.get(0));
                 else {
                     // Merge spans, not XYZ or member objects; maintain the original ascending selection order.
                     List<int[]> spans = new ArrayList<>();
@@ -492,7 +524,7 @@ final class HologramNativeViewport {
             missingStructures = Collections.unmodifiableSet(missing);
         }
         if (share) layerTotals.putAll(previous.layerTotals);
-        if (share && changes.length == 0) {
+        if (share && dirtyLayers.isEmpty()) {
             total = previous.total;
             bindingGroups = previous.bindingGroups;
             families.putAll(previous.families);
@@ -577,7 +609,7 @@ final class HologramNativeViewport {
         void change(int ordinal, int delta) {
             try {
                 var p = geometry.atOrdinal(ordinal);
-                Resolved d = edited.getOrDefault(ordinal, descriptors.get(p.descriptor));
+                Resolved d = edited.getOrDefault(ordinal, descriptors.get(p.descriptor)).bill;
                 int n = units.getOrDefault(d, 0) + delta;
                 if (n < 0) throw new IllegalStateException("unbalanced selection");
                 if (n == 0) units.remove(d);

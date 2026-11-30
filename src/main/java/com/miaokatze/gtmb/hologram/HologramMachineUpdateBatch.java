@@ -36,6 +36,9 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
             if (!RunnableMachineUpdate.isEnabled()) return;
             var scope = CURRENT.get();
             if (scope != null && !scope.enabled) return;
+            var recorded = seeds.get(world);
+            // Native block callbacks already requested the real coordinate, including any external updates.
+            if (recorded != null && recorded.contains(CoordinatePacker.pack(x, y, z))) return;
             if (machineBlock(world, x, y, z)) add(world, x, y, z);
         }
 

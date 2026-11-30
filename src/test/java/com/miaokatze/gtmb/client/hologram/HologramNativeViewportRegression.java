@@ -439,6 +439,17 @@ public final class HologramNativeViewportRegression {
                             .contains("1 格未核算"),
                     "unknown cost counted and signalled: " + all.status());
                 check(hasRequired(all.visible(), "2"), "two ordinary blocks are exactly two items: " + all.visible());
+                var promptOnly = new com.miaokatze.gtmb.hologram.HologramNativeBlueprintDraft(
+                    doc.nativeDraft()
+                        .revision()
+                        .annotate(new int[] { a.index }, "same material, new annotation", null));
+                var promptView = HologramLocalBlueprintWorkspace
+                    .nativeView(doc.nativeEditorMetadata(), promptOnly, idx, state.nativeViewport);
+                check(
+                    "same material, new annotation".equals(promptView.cells.get(a.index).prompt)
+                        && promptView.nativeViewport.material(0, 0, -1, new int[0])
+                            == state.nativeViewport.material(0, 0, -1, new int[0]),
+                    "an annotation only publishes new text while retaining the exact settled materials");
                 var selected = new HologramSelection();
                 selected.bindMaterials(state);
                 selected.click(a.index, false);
@@ -875,12 +886,40 @@ public final class HologramNativeViewportRegression {
                             == HologramLibraryClient.PlainAvailability.NATIVE_PENDING,
                         "view-only native source does not silently become an old construction source");
 
-                    var moved = browser.readSavedDisplaySource(ID, later.savedDisplayPath(ID), true, 0, 0);
-                    check(
-                        moved != gallery && moved.state.regions.at(7, 5, -2) != null
-                            && moved.state.regions.at(4, 5, -2) == null
-                            && gallery.state.regions.at(4, 5, -2) != null,
-                        "same logical ID and material totals never reuse replaced coordinates");
+                    var borrowed = browser.borrowSavedDisplay(gallery.nativeReceipt, gallery.stamp);
+                    check(borrowed != null, "editor borrows this exact verified pair");
+                    var editor = HologramLocalBlueprintDocument.openNativeRetained(
+                        borrowed.viewport().draft,
+                        borrowed.lease(),
+                        ID,
+                        HologramLocalBlueprintDocument.LocalEditorOrigin.TRACKED_PRIVATE,
+                        gallery.nativeReceipt);
+                    try {
+                        var editorView = HologramLocalBlueprintWorkspace.nativeView(
+                            editor.nativeEditorMetadata(),
+                            editor.nativeDraft(),
+                            borrowed.viewport().index,
+                            borrowed.viewport());
+                        check(
+                            editorView.nativeViewport.index == gallery.state.nativeViewport.index
+                                && editorView.nativeViewport.material(0, 0, -1, new int[0])
+                                    == gallery.state.nativeViewport.material(0, 0, -1, new int[0]),
+                            "editor reuses the verified display index and settled ledger");
+                        var moved = browser.readSavedDisplaySource(ID, later.savedDisplayPath(ID), true, 0, 0);
+                        check(
+                            moved != gallery && moved.state.regions.at(7, 5, -2) != null
+                                && moved.state.regions.at(4, 5, -2) == null
+                                && gallery.state.regions.at(4, 5, -2) != null,
+                            "same logical ID and material totals never reuse replaced coordinates");
+                        var copied = new java.io.ByteArrayOutputStream();
+                        editor.nativeDraft()
+                            .space()
+                            .definition()
+                            .copyTo(copied);
+                        check(copied.size() > 0, "editor lease survives eviction of the gallery owner");
+                    } finally {
+                        editor.closeNative();
+                    }
                     byte[] goodPng = Files.readAllBytes(gallery.nativeReceipt.png);
                     try {
                         Files.write(gallery.nativeReceipt.png, new byte[] { 1, 2, 3 });
@@ -901,6 +940,21 @@ public final class HologramNativeViewportRegression {
                     } finally {
                         Files.write(gallery.nativeReceipt.png, goodPng);
                     }
+                    String directStamp = HologramLibraryClient.nativePairStamp(a.nativeReceipt());
+                    browser.rememberSavedEditorDisplay(
+                        new HologramLibraryClient.SavedEditorFiles(
+                            a.nativeReceipt(),
+                            directStamp,
+                            av.nativeViewport.geometry.definition()),
+                        NativeBlueprintPairStore.watchForAdmission(a.nativeReceipt()),
+                        av.nativeViewport);
+                    var direct = browser.borrowSavedDisplay(a.nativeReceipt(), directStamp);
+                    check(
+                        direct != null && direct.viewport() == av.nativeViewport,
+                        "first direct saved editor open seeds the single cache for an exact editor reopen");
+                    direct.lease()
+                        .close();
+                    browser.readSavedDisplaySource(ID, later.savedDisplayPath(ID), false, 0, 0);
                     System.out
                         .println("[GTMB-NATIVE-GALLERY] native preview/world/material model and exact revision PASS");
                     var outbound = earlier.publicationArtifact(ID);

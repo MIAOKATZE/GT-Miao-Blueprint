@@ -48,7 +48,7 @@ public final class HologramFourMachineWorldFixture {
     private final int originalSlot, toolSlot;
     private final double originalX, originalY, originalZ;
     private final float originalYaw, originalPitch;
-    private final int x, y = 80, z;
+    private final int x, y, z;
     private final List<int[]> actorFloor = new ArrayList<>();
     private HologramFourMachineAeBank bank;
     private final Path recoveryFile;
@@ -98,8 +98,10 @@ public final class HologramFourMachineWorldFixture {
             empty >= 0 && actor.inventory.getStackInSlot(34) == null,
             "Owned projector and terminal slots unavailable");
         toolSlot = empty;
-        x = ((int) Math.floor(actor.posX) & ~15) + 8;
-        z = ((int) Math.floor(actor.posZ) & ~15) + 8;
+        int[] base = fixtureAnchor(originalX, originalZ);
+        x = base[0];
+        y = base[1];
+        z = base[2];
         NBTTagCompound ledger = new NBTTagCompound();
         ledger.setString("actor", expectedActor.toString());
         ledger.setTag("inventory", originalInventory.copy());
@@ -138,7 +140,7 @@ public final class HologramFourMachineWorldFixture {
                 "PREPARE_BLOCKED: preexisting native recovery/work; actor inventory and AE have not been borrowed: "
                     + admission);
         }
-        for (int[] p : new int[][] { { x + 11, y, z + 11 }, { x - 11, y, z - 11 } }) {
+        for (int[] p : sentinelPositions(anchor())) {
             require(world.isAirBlock(p[0], p[1], p[2]), "Owned sentinel position was not empty");
             sentinels.add(p);
             mutationStarted = true;
@@ -171,6 +173,15 @@ public final class HologramFourMachineWorldFixture {
 
     public int[] anchor() {
         return new int[] { x, y, z };
+    }
+
+    static int[] fixtureAnchor(double actorX, double actorZ) {
+        return new int[] { ((int) Math.floor(actorX) & ~15) + 8, 80, ((int) Math.floor(actorZ) & ~15) + 8 };
+    }
+
+    static int[][] sentinelPositions(int[] anchor) {
+        int x = anchor[0], y = anchor[1], z = anchor[2];
+        return new int[][] { { x + 11, y, z + 11 }, { x - 11, y, z - 11 } };
     }
 
     public int toolSlot() {
@@ -437,6 +448,22 @@ public final class HologramFourMachineWorldFixture {
         return receipt;
     }
 
+    public void vacateSurvivalPreflightCell(int[] position) {
+        require(
+            prepared && !closed
+                && position.length == 3
+                && Math.abs(position[0] - x) <= 12
+                && Math.abs(position[1] - y) <= 10
+                && Math.abs(position[2] - z) <= 12
+                && (position[0] != x || position[1] != y || position[2] != z),
+            "Preflight fixture position is outside the owned body");
+        require(
+            world.getTileEntity(position[0], position[1], position[2]) == null
+                && !world.isAirBlock(position[0], position[1], position[2])
+                && world.setBlockToAir(position[0], position[1], position[2]),
+            "Could not vacate the owned ordinary casing without seeding dropped stock");
+    }
+
     public NBTTagCompound restore() throws Exception {
         NBTTagCompound result = new NBTTagCompound();
         NBTTagCompound recovery = recoveryState();
@@ -519,6 +546,10 @@ public final class HologramFourMachineWorldFixture {
      * Real server-side authority, journal, active owner and persistent delivery receipts; never a client Flow guess.
      */
     public NBTTagCompound recoveryState() {
+        return recoveryState(world, actor);
+    }
+
+    static NBTTagCompound recoveryState(WorldServer world, EntityPlayerMP actor) {
         NBTTagCompound result = new NBTTagCompound();
         boolean journal = HologramConstructionJournal.pending(actor);
         boolean delivery = HologramMaterials.Context.pendingWorldRecovery(actor);

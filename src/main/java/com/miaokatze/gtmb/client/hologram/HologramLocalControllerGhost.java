@@ -79,8 +79,8 @@ final class HologramLocalControllerGhost {
                 || activeRequest == null && workspaceSession != null && !target.session.equals(workspaceSession);
         }
 
-        boolean show(boolean enabled, boolean screenClosed, long now) {
-            return enabled && screenClosed && lifetime.visible(now);
+        boolean show(boolean enabled, boolean worldVisible, long now) {
+            return enabled && worldVisible && lifetime.visible(now);
         }
     }
 
@@ -104,7 +104,6 @@ final class HologramLocalControllerGhost {
 
     static void retain(Minecraft mc, TileEntity controller, String toolId, HologramState target, UUID request) {
         if (request == null && current != null && current.activeRequest != null) return;
-        clear();
         if (!eligible(target) || mc == null
             || mc.theWorld == null
             || mc.getNetHandler() == null
@@ -116,7 +115,11 @@ final class HologramLocalControllerGhost {
             || target.data.getInteger("dimension") != mc.thePlayer.dimension
             || target.data.getInteger("x") != controller.xCoord
             || target.data.getInteger("y") != controller.yCoord
-            || target.data.getInteger("z") != controller.zCoord) return;
+            || target.data.getInteger("z") != controller.zCoord) {
+            clear();
+            return;
+        }
+        if (current != null && !HologramWorldMesh.sameGeometry(current.target, target)) clear();
         HologramState server = HologramClient.state;
         current = new Lease(
             target,
@@ -183,7 +186,9 @@ final class HologramLocalControllerGhost {
     static boolean render(Minecraft mc, boolean enabled, float partialTicks) {
         Lease lease = current;
         if (lease == null || mc.thePlayer == null) return false;
-        if (!lease.show(enabled, mc.currentScreen == null, System.nanoTime())) return false;
+        boolean ownsScene = mc.currentScreen instanceof HologramScreen screen
+            && screen.occludesWorldProjection(lease.target);
+        if (!lease.show(enabled, !ownsScene, System.nanoTime())) return false;
         HologramRenderer.world(lease.target, partialTicks);
         return true;
     }

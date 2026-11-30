@@ -145,7 +145,8 @@ public final class HologramLocalBlueprintDocument {
     private boolean explicitRetention = true;
     private Clipboard clipboard;
     private NativeBlueprintEdits.Clip nativeClipboard;
-    private final Set<NativeBlueprintDefinition> ownedNativeSources = new HashSet<>();
+    // A null lease denotes the original definition owner. A shared source has its own editor lease.
+    private final Map<NativeBlueprintDefinition, NativeBlueprintDefinition.Lease> ownedNativeSources = new HashMap<>();
 
     private void retireUnusedNativeSources() {
         var keep = new HashSet<NativeBlueprintDefinition>();
@@ -162,13 +163,12 @@ public final class HologramLocalBlueprintDocument {
         for (var draft : nativeRedo) keep.add(
             draft.revision()
                 .source());
-        ownedNativeSources.removeIf(d -> {
-            if (keep.contains(d)) return false;
-            try {
-                d.close();
-            } catch (IOException ignored) {}
-            return true;
-        });
+        ownedNativeSources.entrySet()
+            .removeIf(source -> {
+                if (keep.contains(source.getKey())) return false;
+                releaseNativeSource(source.getKey(), source.getValue());
+                return true;
+            });
     }
 
     private volatile long revision;
@@ -214,10 +214,27 @@ public final class HologramLocalBlueprintDocument {
         try {
             var nativeDraft = new HologramNativeBlueprintDraft(new NativeBlueprintEdits(def));
             var doc = nativeDocument(nativeDraft, id, origin, receipt);
-            doc.ownedNativeSources.add(def);
+            doc.ownedNativeSources.put(def, null);
             return doc;
         } catch (IOException | RuntimeException failure) {
             def.close();
+            throw failure;
+        }
+    }
+
+    /** Opens a distinct editor revision while taking ownership of a verified display source's lease. */
+    public static HologramLocalBlueprintDocument openNativeRetained(HologramNativeBlueprintDraft previous,
+        NativeBlueprintDefinition.Lease lease, String id, LocalEditorOrigin origin,
+        com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore.Receipt receipt) throws IOException {
+        var definition = previous.revision()
+            .source();
+        try {
+            var draft = new HologramNativeBlueprintDraft(new NativeBlueprintEdits(definition), previous);
+            var doc = nativeDocument(draft, id, origin, receipt);
+            doc.ownedNativeSources.put(definition, lease);
+            return doc;
+        } catch (IOException | RuntimeException failure) {
+            lease.close();
             throw failure;
         }
     }
@@ -242,10 +259,16 @@ public final class HologramLocalBlueprintDocument {
     }
 
     public void closeNative() {
-        for (var d : ownedNativeSources) try {
-            d.close();
-        } catch (IOException ignored) {}
+        ownedNativeSources.forEach(HologramLocalBlueprintDocument::releaseNativeSource);
         ownedNativeSources.clear();
+    }
+
+    private static void releaseNativeSource(NativeBlueprintDefinition definition,
+        NativeBlueprintDefinition.Lease lease) {
+        try {
+            if (lease == null) definition.close();
+            else lease.close();
+        } catch (IOException | java.io.UncheckedIOException ignored) {}
     }
 
     public NBTTagCompound nativeEditorMetadata() throws IOException {
@@ -421,7 +444,7 @@ public final class HologramLocalBlueprintDocument {
                     .close();
             throw failure;
         }
-        ownedNativeSources.add(edits.source());
+        if (!ownedNativeSources.containsKey(edits.source())) ownedNativeSources.put(edits.source(), null);
         if (pendingClip != null) nativeClipboard = pendingClip;
         if (edits.source() != nativeDraft.revision()
             .source()) setSelection(-1, new int[0]);

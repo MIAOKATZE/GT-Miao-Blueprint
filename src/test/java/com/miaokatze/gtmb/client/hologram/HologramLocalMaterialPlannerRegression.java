@@ -239,6 +239,7 @@ public final class HologramLocalMaterialPlannerRegression {
             while (!preparation.step(2, Long.MAX_VALUE)) {}
             var source = preparation.result();
             SimpleAssert.that(source.localMaterialIndex == null, "private compact source has no eager pricing index");
+            int materialized = source.compactViewport.materializedCells();
             var quote = new HologramLocalMaterialReview(source, configuration());
             SimpleAssert.that(!quote.ready(), "private compact quote starts only on explicit review");
             reviews(quote, null, -1, 20);
@@ -257,11 +258,31 @@ public final class HologramLocalMaterialPlannerRegression {
             SimpleAssert.that(
                 quote.ready() && shell && payload,
                 "explicit compact review prices origin cell and complete private inventory, not sanitized appearance");
+            SimpleAssert.eq(
+                materialized,
+                source.compactViewport.materializedCells(),
+                "compact whole-source pricing consumes the descriptor counts, without materializing a positional cell");
             quote.close();
-            var reused = new HologramLocalMaterialReview(source, configuration(), null, false, quote);
+            var reused = new HologramLocalMaterialReview(source, configuration());
+            reviews(reused, null, -1, 20);
             SimpleAssert.that(
                 reused.ready() && reused.current(source, 0),
-                "unchanged compact source/scope reuses its completed quote without repeating whole-source pricing");
+                "reopening the compact inspector uses the same immutable descriptor counts");
+            var excluded = source.cells.get(0)
+                .tag();
+            excluded.setInteger("index", 0);
+            excluded.setBoolean("excluded", true);
+            var editedRows = new NBTTagList();
+            editedRows.appendTag(excluded);
+            var edit = new NBTTagCompound();
+            edit.setTag("cells", editedRows);
+            var editedQuote = new HologramLocalMaterialReview(source.withMetadata(edit), configuration());
+            reviews(editedQuote, null, -1, 20);
+            SimpleAssert.that(
+                editedQuote.ready() && editedQuote.visible()
+                    .getTagList("rows", 10)
+                    .tagCount() == 0,
+                "the legacy editor subtracts the excluded replacement from the original descriptor totals");
             var changed = new NBTTagCompound();
             changed.setLong("planRevision", source.data.getLong("planRevision") + 1);
             SimpleAssert

@@ -89,6 +89,8 @@ final class HologramNativeConstruction {
         final List<ItemStack> covers;
         final HologramDecorMaterials.Descriptor decoration;
         final boolean saved, nativeTile, retain, cleared, freeShell, fuzzy;
+        final boolean restoreVanillaPose, deferredShell, simpleIdentity;
+        final int side;
         final NBTTagCompound appearance;
         final NBTTagCompound nativeItem;
         final HologramGtNativeItemState.Baseline nativeState;
@@ -120,6 +122,20 @@ final class HologramNativeConstruction {
             this.freeShell = freeShell;
             this.fuzzy = fuzzy;
             this.appearance = appearance;
+            restoreVanillaPose = savedVanillaPose(this);
+            side = placementSide(this);
+            deferredShell = !this.sample.hasTagCompound() && covers.isEmpty()
+                && resources.items.isEmpty()
+                && resources.fluids.isEmpty()
+                && resources.essentia.isEmpty()
+                && resources.energy.signum() == 0
+                && buffers.demand.empty();
+            simpleIdentity = !this.sample.hasTagCompound() && !(this.sample.getItem() instanceof ItemMachines)
+                && alignment == null
+                && appearance == null
+                && !nativeTile
+                && (!saved || buffers.tilePaid == null && buffers.tileEmpty == null
+                    && (!cleared || !HologramNetworkBindings.node(block)));
             if (saved) {
                 for (var item : resources.items)
                     HologramValues.mergeStack(assets, item, (long) item.stackSize, Long::sum);
@@ -139,8 +155,9 @@ final class HologramNativeConstruction {
         private final Map<ProjectionKey, Prepared> variants = new HashMap<>();
 
         Prepared get(HologramNativeTargetPlan.Cell cell) throws IOException {
+            var material = cell.material();
             var appearance = cell.tileData();
-            ExtendedFacing alignment = geometry(cell.material(), cell.facing(), appearance);
+            ExtendedFacing alignment = geometry(material, cell.facing(), appearance);
             int texture = appearance != null && appearance.hasKey("texturePage", 3)
                 && appearance.hasKey("textureIndex", 3)
                     ? (appearance.getInteger("texturePage") << 7) | appearance.getInteger("textureIndex")
@@ -149,18 +166,18 @@ final class HologramNativeConstruction {
                 cell.block(),
                 cell.metadata(),
                 cell.facing(),
-                HologramBlueprintResources.ExactKey.borrowed(cell.material()),
+                HologramBlueprintResources.ExactKey.borrowed(material),
                 texture,
                 alignment);
             var prepared = variants.get(key);
             if (prepared == null) {
-                prepared = projection(cell, alignment);
+                prepared = projection(cell, material, appearance, alignment);
                 variants.put(
                     new ProjectionKey(
                         cell.block(),
                         cell.metadata(),
                         cell.facing(),
-                        new HologramBlueprintResources.ExactKey(cell.material(), null),
+                        new HologramBlueprintResources.ExactKey(material, null),
                         texture,
                         alignment),
                     prepared);
@@ -174,17 +191,19 @@ final class HologramNativeConstruction {
         int texture, ExtendedFacing alignment) {}
 
     static Prepared projection(HologramNativeTargetPlan.Cell target) throws IOException {
-        return projection(target, geometry(target.material(), target.facing(), target.tileData()));
+        var material = target.material();
+        var appearance = target.tileData();
+        return projection(target, material, appearance, geometry(material, target.facing(), appearance));
     }
 
-    private static Prepared projection(HologramNativeTargetPlan.Cell target, ExtendedFacing alignment)
-        throws IOException {
-        if (target.material() == null) throw new IOException("原生目标没有施工材料。");
+    private static Prepared projection(HologramNativeTargetPlan.Cell target, ItemStack material,
+        NBTTagCompound appearance, ExtendedFacing alignment) throws IOException {
+        if (material == null) throw new IOException("原生目标没有施工材料。");
         return new Prepared(
             target.block(),
             target.metadata(),
             target.facing(),
-            target.material(),
+            material,
             HologramEnergyPayload.prepare(null, null),
             new HologramBlueprintResources.Plan(),
             Collections.emptyList(),
@@ -195,7 +214,7 @@ final class HologramNativeConstruction {
             false,
             false,
             false,
-            target.tileData(),
+            appearance,
             alignment,
             null);
     }
@@ -215,6 +234,21 @@ final class HologramNativeConstruction {
 
     static Prepared saved(HologramSession session, Block block, int metadata, ItemStack sample, int facing,
         String tileEncoded, String itemEncoded, ExtendedFacing alignment) throws IOException {
+        boolean itemRetained = !HologramRecovery.hasSeal(sample)
+            && (session.virtualPreset.retainNbt || HologramSessionPolicy.placementRetainCovers(session));
+        return saved(
+            session,
+            block,
+            metadata,
+            sample,
+            facing,
+            HologramBlueprintNbt.decode(tileEncoded),
+            itemRetained ? HologramBlueprintNbt.decode(itemEncoded) : null,
+            alignment);
+    }
+
+    static Prepared saved(HologramSession session, Block block, int metadata, ItemStack sample, int facing,
+        NBTTagCompound tileSource, NBTTagCompound itemSource, ExtendedFacing alignment) throws IOException {
         var preset = session.virtualPreset;
         boolean sealed = HologramRecovery.hasSeal(sample);
         HologramGtNativeItemState.Baseline baseline = sealed ? null : HologramGtNativeItemState.baseline(sample);
@@ -223,7 +257,7 @@ final class HologramNativeConstruction {
             : HologramBlueprintNbt.forPlacement(
                 block,
                 metadata,
-                tileEncoded,
+                tileSource,
                 session.player.getUniqueID(),
                 session.player.getCommandSenderName(),
                 0,
@@ -234,7 +268,7 @@ final class HologramNativeConstruction {
                 HologramSessionPolicy.placementKeys(session));
         NBTTagCompound item = sealed ? null
             : HologramBlueprintNbt.itemForPlacement(
-                itemEncoded,
+                itemSource,
                 session.player.getUniqueID(),
                 session.player.getCommandSenderName(),
                 retain,
@@ -289,9 +323,7 @@ final class HologramNativeConstruction {
                 resources.addNativeItems(HologramNativePlacement.additionalMaterials(block, components, sample));
             }
         }
-        resources.addNativeItems(
-            HologramGtswnPlacementMaterials
-                .extraMaterials(block, sealed ? HologramBlueprintNbt.decode(tileEncoded) : tile));
+        resources.addNativeItems(HologramGtswnPlacementMaterials.extraMaterials(block, sealed ? tileSource : tile));
         List<ItemStack> covers = sealed || !HologramSessionPolicy.placementRetainCovers(session)
             ? Collections.emptyList()
             : HologramBlueprintCovers.materials(tile);
@@ -314,8 +346,8 @@ final class HologramNativeConstruction {
             tile,
             alignment,
             baseline);
-        if (sealed) result.sealTemplate = HologramCellPolicy
-            .sealedPlacementTarget(session, sample, HologramBlueprintNbt.decode(tileEncoded), 0, 0, 0);
+        if (sealed)
+            result.sealTemplate = HologramCellPolicy.sealedPlacementTarget(session, sample, tileSource, 0, 0, 0);
         return result;
     }
 
@@ -386,8 +418,15 @@ final class HologramNativeConstruction {
     private static boolean matches(HologramSession session, Prepared target, int x, int y, int z, Boolean paid)
         throws IOException {
         World world = session.player.worldObj;
-        if (!identity(world, target, x, y, z)) return false;
+        return matches(session, target, x, y, z, paid, world, world.getBlock(x, y, z));
+    }
+
+    private static boolean matches(HologramSession session, Prepared target, int x, int y, int z, Boolean paid,
+        World world, Block observed) throws IOException {
+        if (!blockIdentity(observed, world.getBlockMetadata(x, y, z), target)) return false;
         TileEntity tile = world.getTileEntity(x, y, z);
+        if (!machineIdentity(target, tile)) return false;
+        if (target.simpleIdentity && tile == null) return true;
         if (!alignmentMatches(tile, target.alignment)) return false;
         if (HologramRecovery.hasSeal(target.sample))
             return HologramRecovery.matchesPlaced(world, x, y, z, placedSeal(session, target, x, y, z), target.facing);
@@ -407,13 +446,20 @@ final class HologramNativeConstruction {
     }
 
     static boolean identity(World world, Prepared target, int x, int y, int z) {
-        if (!HologramBlockIdentity
-            .sameForPlacement(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), target.block, target.metadata)
-            && !(world.getBlock(x, y, z) == target.block && HologramEnergyPayload.volatileEnergyMetadata(target.block)))
-            return false;
+        return blockIdentity(world.getBlock(x, y, z), world.getBlockMetadata(x, y, z), target)
+            && (!(target.sample.getItem() instanceof ItemMachines)
+                || machineIdentity(target, world.getTileEntity(x, y, z)));
+    }
+
+    private static boolean blockIdentity(Block observed, int metadata, Prepared target) {
+        return HologramBlockIdentity.sameForPlacement(observed, metadata, target.block, target.metadata)
+            || observed == target.block && HologramEnergyPayload.volatileEnergyMetadata(target.block);
+    }
+
+    private static boolean machineIdentity(Prepared target, TileEntity tile) {
         if (!(target.sample.getItem() instanceof ItemMachines)) return true;
         var prototype = ItemMachines.getMetaTileEntity(target.sample);
-        return prototype != null && world.getTileEntity(x, y, z) instanceof IGregTechTileEntity gt
+        return prototype != null && tile instanceof IGregTechTileEntity gt
             && gt.getMetaTileID() == target.sample.getItemDamage()
             && gt.getMetaTileEntity() != null
             && gt.getMetaTileEntity()
@@ -476,7 +522,7 @@ final class HologramNativeConstruction {
             || world.captureBlockSnapshots
             || world.restoringBlockSnapshots
             || !world.canMineBlock(actor, x, y, z)
-            || !actor.canPlayerEdit(x, y, z, 1, target.sample)
+            || !actor.canPlayerEdit(x, y, z, 1, target.sample.copy())
             || MinecraftForge.EVENT_BUS
                 .post(new BlockEvent.BreakEvent(x, y, z, world, target.block, target.metadata, actor))
             || !authorized(forwardAllowed, bound)
@@ -488,7 +534,6 @@ final class HologramNativeConstruction {
             NBTTagCompound old = HologramNativeCapture.capture(tile);
             if (!authorized(forwardAllowed, bound) || world.getTileEntity(x, y, z) != tile) return false;
             transaction = session.materialContext.begin();
-            transaction.trackLocalInventory();
             transaction.scopedJournal(
                 HologramConstructionJournal
                     .beginAction(actor, x, y, z, target.block, target.metadata, old, session.slot));
@@ -516,6 +561,11 @@ final class HologramNativeConstruction {
     }
 
     static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority) {
+        return place(session, target, x, y, z, authority, false);
+    }
+
+    static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
+        boolean retryOccupied) {
         World world = session.player.worldObj;
         var actor = session.player;
         var ownerInventory = actor.inventory;
@@ -526,31 +576,41 @@ final class HologramNativeConstruction {
             && ownerInventory.mainInventory == ownerMain;
         BooleanSupplier forwardAllowed = () -> mayAdvance(session, authority);
         if (!authorized(forwardAllowed, bound) || !world.blockExists(x, y, z)) return Outcome.FAILED;
+        Block observed = world.getBlock(x, y, z);
         try {
-            if (matches(session, target, x, y, z)) return Outcome.SATISFIED;
+            if (observed != Blocks.air || target.block == Blocks.air) {
+                if (matches(session, target, x, y, z, null, world, observed)) return Outcome.SATISFIED;
+                // A native state matcher can call a provider; discard the before-callback read.
+                observed = world.getBlock(x, y, z);
+            }
         } catch (IOException invalid) {
             session.status = invalid.getMessage();
             return Outcome.FAILED;
         }
-        if (world.getBlock(x, y, z) != Blocks.air || world.getTileEntity(x, y, z) != null
-            || !world.canMineBlock(actor, x, y, z)
-            || !actor.canPlayerEdit(x, y, z, 1, target.sample)
+        if (observed != Blocks.air || world.getTileEntity(x, y, z) != null) {
+            if (!retryOccupied) return Outcome.FAILED;
+            session.status = "建造目标被占用，未修改原方块。";
+            return Outcome.OBSTRUCTED;
+        }
+        // Permission hooks receive only this cell's material, never the reusable descriptor's sample.
+        ItemStack material = target.sample.copy();
+        if (!world.canMineBlock(actor, x, y, z) || !actor.canPlayerEdit(x, y, z, 1, material)
             || world.captureBlockSnapshots
             || world.restoringBlockSnapshots) return Outcome.FAILED;
-        int side = placementSide(target);
+        int side = target.side;
         if (!target.nativeTile && target.sample.getItem() instanceof ItemBlock item
-            && !world.canPlaceEntityOnSide(item.field_150939_a, x, y, z, false, side, actor, target.sample))
+            && !world.canPlaceEntityOnSide(item.field_150939_a, x, y, z, false, side, actor, material))
             return Outcome.OBSTRUCTED;
-        if (!authorized(forwardAllowed, bound)) return Outcome.FAILED;
+        if (!authorized(forwardAllowed, bound) || !ItemStack.areItemStacksEqual(material, target.sample))
+            return Outcome.FAILED;
         var transaction = session.materialContext.begin();
-        transaction.trackLocalInventory();
-        transaction.protectAssets(session.pendingAssetBudget, target.assets);
+        if (!session.pendingAssetBudget.isEmpty()) transaction.protectAssets(session.pendingAssetBudget, target.assets);
         transaction
             .scopedJournal(HologramConstructionJournal.beginAction(actor, x, y, z, Blocks.air, 0, null, session.slot));
         BooleanSupplier owned = () -> bound.getAsBoolean() && HologramConstructionJournal.owner(actor)
             .getTag(HologramConstructionJournal.KEY) == transaction.journalReceipt() && bound.getAsBoolean();
-        var snapshots = new ArrayList<BlockSnapshot>();
-        var candidates = new ArrayList<Candidate>();
+        var snapshots = new ArrayList<BlockSnapshot>(1);
+        var candidates = new ArrayList<Candidate>(1);
         boolean changed = false;
         HologramDecorMaterials.Quote decorationQuote = null;
         try {
@@ -562,13 +622,7 @@ final class HologramNativeConstruction {
             if (voucher && !creative && !session.jobVoucherConsumed && !transaction.reserveVoucherMain())
                 throw new IOException("装饰抵用券不足，本格未施工。");
             boolean shell = !creative && target.decoration == null && !target.freeShell && !voucher;
-            boolean deferredShell = shell && !target.sample.hasTagCompound()
-                && target.covers.isEmpty()
-                && target.resources.items.isEmpty()
-                && target.resources.fluids.isEmpty()
-                && target.resources.essentia.isEmpty()
-                && target.resources.energy.signum() == 0
-                && target.buffers.demand.empty();
+            boolean deferredShell = shell && target.deferredShell;
             if (deferredShell
                 && !(target.fuzzy ? transaction.takeOneFuzzy(HologramEssentia.shellMaterial(target.sample), true)
                     : transaction.takeOne(HologramEssentia.shellMaterial(target.sample), true)))
@@ -600,7 +654,6 @@ final class HologramNativeConstruction {
             } else if (!target.resources.reserveEssentia(transaction)) throw new IOException("设备源质不足，本格未施工。");
             boolean cachePaid = target.buffers.demand.empty()
                 || !creative && transaction.takeCachedEnergy(target.buffers.demand);
-            ItemStack material = target.sample.copy();
             if (target.saved && !HologramRecovery.hasSeal(material)) material.setTagCompound(
                 HologramGtNativeItemState.placementItem(
                     target.sample,
@@ -624,31 +677,43 @@ final class HologramNativeConstruction {
                 HologramConstructionJournal.recordNativeSnapshots(transaction, snapshots, owned);
                 for (var snapshot : snapshots) candidates.add(new Candidate(world, snapshot.x, snapshot.y, snapshot.z));
             }
-            if (!identity(world, target, x, y, z) || !matches(session, target, x, y, z, cachePaid))
-                throw new IOException("原生放置后的身份、朝向或配置与目标不符。");
             if (snapshots.isEmpty()) throw new IOException("原生放置未提供世界变更凭据。");
+            Candidate simple = candidates.size() == 1 && target.simpleIdentity ? candidates.get(0) : null;
+            if (simple != null && (simple.x != x || simple.y != y
+                || simple.z != z
+                || simple.tile != null
+                || simple.block != target.block
+                || simple.metadata != target.metadata)) simple = null;
+            if (simple == null && !matches(session, target, x, y, z, cachePaid))
+                throw new IOException("原生放置后的身份、朝向或配置与目标不符。");
             var event = snapshots.size() == 1
                 ? ForgeEventFactory.onPlayerBlockPlace(actor, snapshots.get(0), ForgeDirection.getOrientation(side))
                 : ForgeEventFactory.onPlayerMultiBlockPlace(actor, snapshots, ForgeDirection.getOrientation(side));
             boolean intact = candidatesIntact(world, candidates);
             if (!intact) throw new IOException("保护事件已改变施工现场，结果待核定。");
             if (event.isCanceled()) throw new IOException("领地或模组保护取消放置，本格已还原。");
-            if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent())
-                throw new IOException("保护事件后施工权限或付款库存已变化。");
-            if (deferredShell
-                && !(target.fuzzy ? transaction.takeOneFuzzy(HologramEssentia.shellMaterial(target.sample), false)
+            if (deferredShell) {
+                if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent())
+                    throw new IOException("保护事件后施工权限或付款库存已变化。");
+                if (!(target.fuzzy ? transaction.takeOneFuzzy(HologramEssentia.shellMaterial(target.sample), false)
                     : transaction.takeOne(HologramEssentia.shellMaterial(target.sample), false)))
-                throw new IOException("所选材料来源已变化，本格未提交。");
+                    throw new IOException("所选材料来源已变化，本格未提交。");
+            }
             if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent()
                 || !candidatesIntact(world, candidates)) throw new IOException("取料后施工条件已变化。");
-            var data = payload(target, world, x, y, z, cachePaid);
-            if (data != null && "join".equals(data.getString(HologramNetworkBindings.ROLE)))
-                HologramNetworkBindings.bindJoin(world.getTileEntity(x, y, z), data, actor, session.networkBindings);
-            candidates.clear();
-            for (var snapshot : snapshots) candidates.add(new Candidate(world, snapshot.x, snapshot.y, snapshot.z));
+            if (simple == null) {
+                var data = payload(target, world, x, y, z, cachePaid);
+                if (data != null && "join".equals(data.getString(HologramNetworkBindings.ROLE))) HologramNetworkBindings
+                    .bindJoin(world.getTileEntity(x, y, z), data, actor, session.networkBindings);
+                candidates.clear();
+                for (var snapshot : snapshots) candidates.add(new Candidate(world, snapshot.x, snapshot.y, snapshot.z));
+            }
             for (var snapshot : snapshots) {
-                Block block = world.getBlock(snapshot.x, snapshot.y, snapshot.z);
-                int metadata = world.getBlockMetadata(snapshot.x, snapshot.y, snapshot.z);
+                // The single plain candidate was just rechecked after extraction. A multi-write callback can
+                // change a later snapshot's position, so it still reads each coordinate at notification time.
+                Block block = simple != null ? simple.block : world.getBlock(snapshot.x, snapshot.y, snapshot.z);
+                int metadata = simple != null ? simple.metadata
+                    : world.getBlockMetadata(snapshot.x, snapshot.y, snapshot.z);
                 if (!block.hasTileEntity(metadata)) block.onBlockAdded(world, snapshot.x, snapshot.y, snapshot.z);
                 world.markAndNotifyBlock(
                     snapshot.x,
@@ -661,7 +726,8 @@ final class HologramNativeConstruction {
             }
             if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent()
                 || !candidatesIntact(world, candidates)
-                || !matches(session, target, x, y, z, cachePaid)) throw new IOException("原生通知后施工条件已变化。");
+                || simple == null && !matches(session, target, x, y, z, cachePaid))
+                throw new IOException("原生通知后施工条件已变化。");
             transaction.commit();
             if (decorationQuote != null) session.decorLedger.commit(decorationQuote);
             if (voucher && !creative) session.jobVoucherConsumed = true;
@@ -737,7 +803,7 @@ final class HologramNativeConstruction {
         boolean cachePaid) throws IOException {
         World world = session.player.worldObj;
         try (HologramConstructionSounds ignored = HologramConstructionSounds.enter(world, x, y, z)) {
-            int side = placementSide(target);
+            int side = target.side;
             if (target.nativeTile) {
                 if (!world.setBlock(x, y, z, target.block, target.metadata, 3)) throw new IOException("原生组合方块拒绝施工。");
             } else if (target.block instanceof ICustomBlockSetting custom) {
@@ -816,7 +882,7 @@ final class HologramNativeConstruction {
     }
 
     private static int placementSide(Prepared target) {
-        if (!savedVanillaPose(target)) return 1;
+        if (!target.restoreVanillaPose) return 1;
         Block block = target.block;
         int meta = target.metadata;
         if (block == Blocks.wall_sign || block == Blocks.ladder) return meta;
@@ -841,8 +907,8 @@ final class HologramNativeConstruction {
     private static void restoreSavedVanillaPose(World world, Prepared target, int x, int y, int z) throws IOException {
         // Ordinary native targets must match their native outcome. Only an explicitly saved, known vanilla pose
         // is restored here; arbitrary mod metadata never acquires a generic post-placement overwrite.
-        if (world.getBlock(x, y, z) != target.block || world.getBlockMetadata(x, y, z) == target.metadata
-            || !savedVanillaPose(target)) return;
+        if (!target.restoreVanillaPose || world.getBlock(x, y, z) != target.block
+            || world.getBlockMetadata(x, y, z) == target.metadata) return;
         if (!world.setBlockMetadataWithNotify(x, y, z, target.metadata, 2)) throw new IOException("原生方块拒绝已保存的方向状态。");
     }
 

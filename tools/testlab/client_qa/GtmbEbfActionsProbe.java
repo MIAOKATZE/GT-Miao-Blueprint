@@ -58,7 +58,8 @@ public final class GtmbEbfActionsProbe {
         // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
         System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
         System.setProperty("gtmb.testlab.nativeSectionMesh",
-            Boolean.toString("preview-performance".equals(profile) || "center-construction-timing".equals(profile)));
+            Boolean.toString(("preview-performance".equals(profile) || "center-construction-timing".equals(profile))
+                && !Boolean.getBoolean("gtmb.testlab.dedupTiming")));
         Class<?> probe = Class.forName("com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe");
         Constructor<?> create = probe.getDeclaredConstructor(Path.class, Path.class, UUID.class, Map.class);
         create.setAccessible(true);

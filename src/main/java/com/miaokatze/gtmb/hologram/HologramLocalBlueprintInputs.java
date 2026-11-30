@@ -31,6 +31,13 @@ public final class HologramLocalBlueprintInputs {
     }
 
     public static HologramLocalBlueprintDocument controller(NBTTagCompound source) throws IOException {
+        NBTTagList rows = source.getTagList("cells", 10);
+        return controller(source, rows.tagCount(), rows::getCompoundTagAt);
+    }
+
+    /** Converts already finalized controller rows one at a time without duplicating the whole snapshot. */
+    public static HologramLocalBlueprintDocument controller(NBTTagCompound source, int cellCount,
+        java.util.function.IntFunction<NBTTagCompound> cells) throws IOException {
         HologramPresets.Preset draft = new HologramPresets.Preset();
         draft.name = source.getString("title");
         draft.controllerType = "area";
@@ -53,11 +60,10 @@ public final class HologramLocalBlueprintInputs {
             String channel = String.valueOf(key);
             structure.channels.put(channel, channels.getInteger(channel));
         }
-        NBTTagList rows = source.getTagList("cells", 10);
-        HologramBlueprintLimits.require(rows.tagCount());
+        HologramBlueprintLimits.require(cellCount);
         Map<String, HologramPresets.Cell> palette = new LinkedHashMap<>();
-        for (int i = 0; i < rows.tagCount(); i++) {
-            NBTTagCompound row = rows.getCompoundTagAt(i);
+        for (int i = 0; i < cellCount; i++) {
+            NBTTagCompound row = cells.apply(i);
             ItemStack material = ItemStack.loadItemStackFromNBT(row.getCompoundTag("targetStack"));
             if (material == null && row.getString("wantId")
                 .isEmpty()) continue;

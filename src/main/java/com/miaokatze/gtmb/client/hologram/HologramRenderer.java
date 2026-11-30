@@ -39,6 +39,7 @@ final class HologramRenderer {
     }
 
     static void release() {
+        HologramScreen.clearRetainedSite();
         EDITOR.close();
         BROWSE.close();
         QUANTUM.close();
@@ -70,14 +71,15 @@ final class HologramRenderer {
     }
 
     static void snapshotChanged(HologramState previous, HologramState next) {
-        if (!next.follows(previous) || MiaoVisonLiteRenderer.renderMetadataChanged(previous, next)) {
-            EDITOR.close();
-            MiaoVisonLiteRenderer.releaseWorld();
-            WORLD.clear();
+        boolean follows = next.follows(previous) && !MiaoVisonLiteRenderer.renderMetadataChanged(previous, next);
+        Set<HologramRegionCache.Key> dirty = follows ? HologramRegionCache.affected(next)
+            : java.util.Collections.emptySet();
+        if (follows) EDITOR.snapshotChanged(previous, next, dirty);
+        else EDITOR.close();
+        if (!follows && !HologramWorldMesh.sameGeometry(previous, next)) {
+            releaseWorldFor(previous);
             return;
         }
-        Set<HologramRegionCache.Key> dirty = HologramRegionCache.affected(next);
-        EDITOR.snapshotChanged(previous, next, dirty);
         try (HologramPreviewAssets.Scope ignored = WORLD.enter()) {
             MiaoVisonLiteRenderer.worldSnapshotChanged(previous, next, dirty, WORLD);
         }
@@ -118,6 +120,10 @@ final class HologramRenderer {
 
     static void cancelBrowseTopology(HologramState state) {
         BROWSE.cancelBrowseTopology(state);
+    }
+
+    static void parkBrowsePreview(HologramState state) {
+        BROWSE.parkBrowsePreview(state);
     }
 
     static void releaseInactiveBrowse(HologramState state) {

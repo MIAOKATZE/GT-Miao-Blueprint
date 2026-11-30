@@ -12,6 +12,7 @@ import java.util.function.BooleanSupplier;
 
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintCli;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintEdits;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintLimits;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 
@@ -98,6 +99,71 @@ public final class HologramNativeBlueprintStorage {
     public static Prepared prepareSave(Path directory, String id, NativeBlueprintDefinition frozen,
         byte[] freshlyCapturedPng, BooleanSupplier current, NativeBlueprintPairStore.Receipt expected,
         boolean requireVacant) throws IOException {
+        var selected = editorSlot(directory, id, expected, requireVacant);
+        java.io.ByteArrayOutputStream source = new ByteArrayOutputStream();
+        frozen.copyTo(source);
+        byte[] bytes = source.toByteArray();
+        if (!frozen.revision()
+            .equals(HologramBlueprintArtifact.hash(bytes))) throw new IOException("Frozen revision changed");
+        NativeBlueprintPairStore.Receipt receipt = NativeBlueprintPairStore.publish(
+            staging(selected.root(), id, frozen.revision(), HologramBlueprintArtifact.hash(freshlyCapturedPng)),
+            id,
+            bytes,
+            freshlyCapturedPng,
+            null,
+            null,
+            current);
+        Prepared p = new Prepared(
+            selected.root(),
+            id,
+            id,
+            selected.source(),
+            selected.sourceHash(),
+            selected.imageHash(),
+            receipt,
+            expected,
+            requireVacant,
+            null);
+        checkSlot(p, current);
+        return p;
+    }
+
+    /** Current save and Save As share the durable catalog transaction for the exact frozen editor revision. */
+    public static NativeBlueprintPairStore.Receipt saveEditor(Path directory, String id, NativeBlueprintEdits frozen,
+        byte[] png, BooleanSupplier current, NativeBlueprintPairStore.Receipt expected, boolean requireVacant)
+        throws IOException {
+        synchronized (HologramBlueprintFiles.class) {
+            var selected = editorSlot(directory, id, expected, requireVacant);
+            checkSlot(selected.root(), id, selected.source(), selected.sourceHash(), selected.imageHash(), current);
+            String[] aliases = HologramBlueprintFiles.nativePublicationAliases(selected.root(), selected.source(), id);
+            return NativeBlueprintPairStore.publishEditor(
+                selected.root(),
+                id,
+                frozen,
+                png,
+                selected.sourceHash() == null ? null : selected.source(),
+                selected.sourceHash(),
+                current,
+                stage -> {
+                    if (stage.equals("before-catalog")) checkSlot(
+                        selected.root(),
+                        id,
+                        selected.source(),
+                        selected.sourceHash(),
+                        selected.imageHash(),
+                        current);
+                },
+                expected,
+                requireVacant,
+                aliases);
+        }
+    }
+
+    @com.github.bsideup.jabel.Desugar
+    private record EditorSlot(Path root, Path source, String sourceHash, String imageHash) {}
+
+    private static EditorSlot editorSlot(Path directory, String id, NativeBlueprintPairStore.Receipt expected,
+        boolean requireVacant) throws IOException {
         if ((expected == null) != requireVacant)
             throw new IOException("Native save requires an exact current receipt or a vacant new slot");
         Path root = directory.toAbsolutePath()
@@ -116,22 +182,7 @@ public final class HologramNativeBlueprintStorage {
             || !expected.png.equals(png)
             || !expected.physicalHash.equals(oldHash)
             || !expected.pngHash.equals(oldImage))) throw new IOException("蓝图或预览已被其他编辑更新；请重新打开");
-        java.io.ByteArrayOutputStream source = new ByteArrayOutputStream();
-        frozen.copyTo(source);
-        byte[] bytes = source.toByteArray();
-        if (!frozen.revision()
-            .equals(HologramBlueprintArtifact.hash(bytes))) throw new IOException("Frozen revision changed");
-        NativeBlueprintPairStore.Receipt receipt = NativeBlueprintPairStore.publish(
-            staging(root, id, frozen.revision(), HologramBlueprintArtifact.hash(freshlyCapturedPng)),
-            id,
-            bytes,
-            freshlyCapturedPng,
-            null,
-            null,
-            current);
-        Prepared p = new Prepared(root, id, id, slot, oldHash, oldImage, receipt, expected, requireVacant, null);
-        checkSlot(p, current);
-        return p;
+        return new EditorSlot(root, slot, oldHash, oldImage);
     }
 
     /** Index a newly authored, exact capture revision without writing or pretending a legacy original exists. */
@@ -193,14 +244,19 @@ public final class HologramNativeBlueprintStorage {
     }
 
     private static void checkSlot(Prepared p, BooleanSupplier current) throws IOException {
-        if (!current.getAsBoolean() || !p.original.equals(HologramBlueprintFiles.resolve(p.root, p.lookup)))
+        checkSlot(p.root, p.lookup, p.original, p.originalHash, p.originalPngHash, current);
+    }
+
+    private static void checkSlot(Path root, String lookup, Path source, String sourceHash, String imageHash,
+        BooleanSupplier current) throws IOException {
+        if (!current.getAsBoolean() || !source.equals(HologramBlueprintFiles.resolve(root, lookup)))
             throw new IOException("Native blueprint owner or save slot changed");
-        Path image = HologramBlueprintArtifact.previewPath(p.original);
-        if (p.originalHash == null) {
-            if (Files.exists(p.original, LinkOption.NOFOLLOW_LINKS) || Files.exists(image, LinkOption.NOFOLLOW_LINKS))
+        Path image = HologramBlueprintArtifact.previewPath(source);
+        if (sourceHash == null) {
+            if (Files.exists(source, LinkOption.NOFOLLOW_LINKS) || Files.exists(image, LinkOption.NOFOLLOW_LINKS))
                 throw new IOException("Native blueprint destination was occupied");
-        } else if (!p.originalHash.equals(hash(p.original, NativeBlueprintLimits.FILE_BYTES))
-            || !p.originalPngHash.equals(hash(image, HologramBlueprintArtifact.MAX_PNG_BYTES)))
+        } else if (!sourceHash.equals(hash(source, NativeBlueprintLimits.FILE_BYTES))
+            || !imageHash.equals(hash(image, HologramBlueprintArtifact.MAX_PNG_BYTES)))
             throw new IOException("Original blueprint or preview changed");
     }
 
