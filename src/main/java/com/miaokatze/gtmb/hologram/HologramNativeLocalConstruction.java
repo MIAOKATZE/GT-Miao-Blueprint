@@ -451,6 +451,7 @@ public final class HologramNativeLocalConstruction {
         }
         PENDING.clear();
         HologramPrivateNativeServer.stopLive();
+        HologramPrepaidMaterials.retryUnsaved();
     }
 
     private static final class Source implements HologramConstructionJobs.Source {

@@ -188,6 +188,11 @@ final class HologramWorkspace {
                 .equals(host) ? endpoint : null;
     }
 
+    static EntityPlayerMP actionPlayer(UUID actor) {
+        var endpoint = ACTION_ENDPOINTS.get(actor);
+        return currentActionEndpoint(endpoint) ? endpoint.player : null;
+    }
+
     static boolean currentActionEndpoint(ActionEndpoint endpoint) {
         return endpoint != null && ACTION_ENDPOINTS.get(endpoint.actor) == endpoint
             && endpoint.player.worldObj == endpoint.world

@@ -1621,6 +1621,7 @@ gtmb.hologram.projector.native.reason.alignment.incomplete=原生設備未完整
 gtmb.hologram.projector.native.reason.alignment.protected_state_changed=原生設定改變了受保護的資產、所有權或網路綁定。
 gtmb.hologram.result.summary=%s%s：完成 %s，已滿足 %s，略過 %s，總計 %s；總用時 %s 秒
 gtmb.hologram.result.prepaid=施工材料結算：實耗 %s 件，已退 AE %s 件、大背包 %s 件、主物品欄 %s 件；待交付 %s 件，待核定 %s 件。
+gtmb.hologram.result.prepaid_unsaved=待退材料儲存失敗，請在伺服器重啟前重新登入領取。
 gtmb.hologram.result.detail=%s；%s
 gtmb.hologram.result.operation.build=建造
 gtmb.hologram.result.operation.replace=替換

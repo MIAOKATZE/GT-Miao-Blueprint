@@ -1938,6 +1938,7 @@ gtmb.hologram.projector.native.reason.alignment.incomplete=The native machine di
 gtmb.hologram.projector.native.reason.alignment.protected_state_changed=The native setting changed protected assets, ownership or network bindings.
 gtmb.hologram.result.summary=%s %s: completed %s, already satisfied %s, skipped %s, total %s; elapsed %s s
 gtmb.hologram.result.prepaid=Construction materials: %s used; returned %s to AE, %s to backpacks, %s to inventory; %s awaiting delivery, %s awaiting verification.
+gtmb.hologram.result.prepaid_unsaved=Could not save your material refund. Reconnect before the server restarts to claim it.
 gtmb.hologram.result.detail=%s — %s
 gtmb.hologram.result.operation.build=Build
 gtmb.hologram.result.operation.replace=Replace

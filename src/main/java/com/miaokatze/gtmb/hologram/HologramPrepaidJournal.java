@@ -17,15 +17,20 @@ import com.miaokatze.miaokatzecore.api.io.AtomicFilePublisher;
 /** Server-thread storage for one player's construction prepayment in one save. */
 final class HologramPrepaidJournal {
 
-    private static final int VERSION = 1;
+    private static final int LEGACY = 1;
+    private static final int DEFERRED = 2;
+    private static final String DEFERRED_PHASE = "deferred";
     private static final String SETTLED = "settled";
 
     private final Path file;
+    private final int version;
     private final String owner;
     private final UUID request;
     private final int originalDimension;
     private final NBTTagCompound receipt;
     private byte[] storedBytes;
+    private byte[] unverifiedBytes;
+    private boolean unverifiedSettlement;
     private long revision;
     private boolean settled;
 
@@ -33,6 +38,7 @@ final class HologramPrepaidJournal {
         this.file = file;
         this.receipt = receipt;
         this.storedBytes = storedBytes;
+        version = receipt.getInteger("version");
         owner = receipt.getString("player");
         request = UUID.fromString(receipt.getString("id"));
         originalDimension = receipt.getInteger("dimension");
@@ -41,28 +47,52 @@ final class HologramPrepaidJournal {
     }
 
     static HologramPrepaidJournal open(EntityPlayerMP player, UUID request) {
+        HologramPrepaidJournal journal = prepare(player, request, LEGACY);
+        journal.ensureDirectory(player);
+        journal.persist();
+        return journal;
+    }
+
+    static HologramPrepaidJournal deferred(EntityPlayerMP player, UUID request) {
+        return prepare(player, request, DEFERRED);
+    }
+
+    private static HologramPrepaidJournal prepare(EntityPlayerMP player, UUID request, int version) {
         HologramPrepaidJournal previous = load(player);
         if (previous != null && (!previous.settled() || previous.request()
             .equals(request))) throw new IllegalStateException("预扣凭据已存在，请先核对原施工与材料结算。");
+        Path file = path(player);
+        if (previous != null && !previous.file.equals(file))
+            throw unavailable(new IOException("Construction save changed"));
+        byte[] expected = previous == null ? null : previous.storedBytes;
+        NBTTagCompound receipt = new NBTTagCompound();
+        receipt.setInteger("version", version);
+        receipt.setString("id", request.toString());
+        receipt.setString(
+            "player",
+            player.getUniqueID()
+                .toString());
+        receipt.setInteger("dimension", player.dimension);
+        receipt.setLong("revision", 0L);
+        receipt.setString("phase", version == LEGACY ? "opened" : DEFERRED_PHASE);
+        receipt.setTag("balance", new NBTTagList());
+        receipt.setLong("spent", 0L);
+        return new HologramPrepaidJournal(file, receipt, expected);
+    }
+
+    static Path path(EntityPlayerMP player) {
         try {
-            Path file = HologramConstructionJournal.prepaidPath(player, true);
-            byte[] expected = previous == null ? null : previous.storedBytes;
-            if (previous != null && !previous.file.equals(file)) throw new IOException("Construction save changed");
-            NBTTagCompound receipt = new NBTTagCompound();
-            receipt.setInteger("version", VERSION);
-            receipt.setString("id", request.toString());
-            receipt.setString(
-                "player",
-                player.getUniqueID()
-                    .toString());
-            receipt.setInteger("dimension", player.dimension);
-            receipt.setLong("revision", 0L);
-            receipt.setString("phase", "opened");
-            receipt.setTag("balance", new NBTTagList());
-            receipt.setLong("spent", 0L);
-            HologramPrepaidJournal journal = new HologramPrepaidJournal(file, receipt, expected);
-            journal.persist();
-            return journal;
+            return HologramConstructionJournal.prepaidPath(player, false);
+        } catch (IOException | RuntimeException failure) {
+            throw unavailable(failure);
+        }
+    }
+
+    void ensureDirectory(EntityPlayerMP player) {
+        try {
+            if (!file.equals(path(player))) throw new IOException("Construction save changed");
+            if (!file.equals(HologramConstructionJournal.prepaidPath(player, true)))
+                throw new IOException("Construction save changed");
         } catch (IOException failure) {
             throw unavailable(failure);
         }
@@ -102,6 +132,29 @@ final class HologramPrepaidJournal {
         return request;
     }
 
+    Path file() {
+        return file;
+    }
+
+    boolean legacy() {
+        return version == LEGACY;
+    }
+
+    boolean published() {
+        reconcilePublication();
+        return revision > 0;
+    }
+
+    void requireCurrent() {
+        reconcilePublication();
+        try {
+            if (!Arrays.equals(storedBytes, HologramConstructionJournal.readBytes(file)))
+                throw new IOException("Prepaid receipt revision changed");
+        } catch (IOException | RuntimeException failure) {
+            throw unavailable(failure);
+        }
+    }
+
     boolean settled() {
         return settled;
     }
@@ -111,15 +164,17 @@ final class HologramPrepaidJournal {
     }
 
     void persist() {
+        reconcilePublication();
         if (settled || SETTLED.equals(receipt.getString("phase"))) throw new IllegalStateException("预扣凭据已结清。");
         publish((NBTTagCompound) receipt.copy());
     }
 
     void settle() {
+        reconcilePublication();
         if (settled) return;
         if (!clearToSettle()) throw new IllegalStateException("预扣凭据尚有余额或待确认操作。");
         NBTTagCompound marker = new NBTTagCompound();
-        marker.setInteger("version", VERSION);
+        marker.setInteger("version", version);
         marker.setString("id", request.toString());
         marker.setString("player", owner);
         marker.setInteger("dimension", originalDimension);
@@ -128,12 +183,13 @@ final class HologramPrepaidJournal {
         marker.setTag("balance", new NBTTagList());
         marker.setLong("spent", receipt.getLong("spent"));
         publish(marker);
-        receipt.setString("phase", SETTLED);
-        settled = true;
     }
 
     private boolean validReceipt() {
-        return receipt.hasKey("version", 3) && receipt.getInteger("version") == VERSION
+        String phase = receipt.getString("phase");
+        return receipt.hasKey("version", 3) && receipt.getInteger("version") == version
+            && (version == LEGACY && !phase.isEmpty()
+                || version == DEFERRED && (DEFERRED_PHASE.equals(phase) || SETTLED.equals(phase)))
             && request.toString()
                 .equals(receipt.getString("id"))
             && owner.equals(receipt.getString("player"))
@@ -141,8 +197,6 @@ final class HologramPrepaidJournal {
             && receipt.getInteger("dimension") == originalDimension
             && receipt.hasKey("revision", 4)
             && receipt.getLong("revision") == revision
-            && !receipt.getString("phase")
-                .isEmpty()
             && receipt.hasKey("spent", 4)
             && receipt.getLong("spent") >= 0L
             && receipt.getTag("balance") instanceof NBTTagList balance
@@ -162,6 +216,33 @@ final class HologramPrepaidJournal {
         return receipt.getTag("balance") instanceof NBTTagList balance && balance.tagCount() == 0;
     }
 
+    /** A failed publication can have reached the file before its acknowledgement failed. */
+    private void reconcilePublication() {
+        if (unverifiedBytes == null) return;
+        try {
+            byte[] actual = HologramConstructionJournal.readBytes(file);
+            if (Arrays.equals(actual, unverifiedBytes)) acknowledgePublication(Math.addExact(revision, 1L));
+            else if (Arrays.equals(actual, storedBytes)) {
+                unverifiedBytes = null;
+                unverifiedSettlement = false;
+            } else throw new IOException("Prepaid receipt path or revision changed");
+        } catch (IOException | RuntimeException failure) {
+            throw unavailable(failure);
+        }
+    }
+
+    private void acknowledgePublication(long updated) {
+        storedBytes = unverifiedBytes;
+        revision = updated;
+        receipt.setLong("revision", revision);
+        if (unverifiedSettlement) {
+            receipt.setString("phase", SETTLED);
+            settled = true;
+        }
+        unverifiedBytes = null;
+        unverifiedSettlement = false;
+    }
+
     private void publish(NBTTagCompound next) {
         if (!validReceipt()) throw new IllegalStateException("预扣凭据标识已变化，原件已保留。");
         try {
@@ -174,6 +255,8 @@ final class HologramPrepaidJournal {
             byte[] bytes = HologramSnapshotCodec.compress(next);
             if (bytes.length > HologramConstructionJournal.FILE_LIMIT)
                 throw new IOException("Prepaid receipt exceeds byte budget");
+            unverifiedBytes = bytes;
+            unverifiedSettlement = SETTLED.equals(next.getString("phase"));
             long started = System.nanoTime();
             try {
                 AtomicFilePublisher.publishAtomic(file, bytes);
@@ -190,9 +273,7 @@ final class HologramPrepaidJournal {
             }
             HologramConstructionJournal.publishNanos += System.nanoTime() - started;
             HologramConstructionJournal.publications++;
-            storedBytes = bytes;
-            revision = updated;
-            receipt.setLong("revision", revision);
+            acknowledgePublication(updated);
         } catch (IOException | RuntimeException failure) {
             throw unavailable(failure);
         }

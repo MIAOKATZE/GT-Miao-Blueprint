@@ -603,7 +603,6 @@ final class HologramNativeConstruction {
             if (!session.pendingAssetBudget.isEmpty())
                 transaction.protectAssets(session.pendingAssetBudget, target.assets);
         } else {
-            prepaid.beginBatch(x, y, z);
             transaction.usePrepaid(prepaid.cell(session.pendingAssetBudget, target.assets, x, y, z));
         }
         transaction

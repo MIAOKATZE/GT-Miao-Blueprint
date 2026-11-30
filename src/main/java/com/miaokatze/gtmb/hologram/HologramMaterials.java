@@ -428,7 +428,7 @@ public final class HologramMaterials {
                 if (settings.main && (!nativeSources || HologramMaterialSources.mainInventoryEnabled(player))) {
                     var inventory = HologramMaterialSources
                         .filtered(HologramMaterialSources.mainInventory(player), stack -> !protectedStack(stack));
-                    prepayInventory("main", inventory, Context.this::savePrepaidMainInventory);
+                    prepayInventory("main", inventory, Context.this::syncPrepaidMainInventory);
                 }
                 return true;
             }
@@ -1632,19 +1632,28 @@ public final class HologramMaterials {
             return recoveryBackpacks();
         }
 
-        int returnPrepaidMain(ItemStack stack, NBTTagCompound receipt) {
+        int returnPrepaidMain(ItemStack stack, NBTTagCompound receipt, boolean legacyDurable) {
             int before = stack.stackSize;
             insertRecovery(
                 player.inventory.mainInventory,
                 protectedSlot,
                 player.inventory.getInventoryStackLimit(),
                 stack);
-            if (before != stack.stackSize) savePrepaidMainInventory();
+            if (before != stack.stackSize) {
+                if (legacyDurable) saveLegacyPrepaidMainInventory();
+                else syncPrepaidMainInventory();
+            }
             receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
             return before - stack.stackSize;
         }
 
-        private void savePrepaidMainInventory() {
+        private void syncPrepaidMainInventory() {
+            player.inventory.markDirty();
+            if (player.inventoryContainer != null) player.inventoryContainer.detectAndSendChanges();
+        }
+
+        /** Existing durable receipts must retain the original player-save confirmation contract. */
+        private void saveLegacyPrepaidMainInventory() {
             player.inventory.markDirty();
             var save = player.worldObj.getSaveHandler();
             // Detached regression worlds redirect the journal and deliberately hold inventory only in memory.

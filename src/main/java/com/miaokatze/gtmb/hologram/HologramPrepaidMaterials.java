@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -22,9 +23,12 @@ import net.minecraft.util.ChatComponentTranslation;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
+import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 
 final class HologramPrepaidMaterials {
 
+    /** One settlement owns the live balance until its remaining items are durably recorded. */
+    private static final Map<Path, HologramPrepaidMaterials> OWNED_SETTLEMENTS = new LinkedHashMap<>();
     private static MinecraftServer runtimeServer;
     private static String runtime = UUID.randomUUID()
         .toString();
@@ -32,6 +36,7 @@ final class HologramPrepaidMaterials {
     private static String runtime() {
         MinecraftServer server = MinecraftServer.getServer();
         if (runtimeServer != server) {
+            OWNED_SETTLEMENTS.clear();
             runtimeServer = server;
             runtime = UUID.randomUUID()
                 .toString();
@@ -120,12 +125,14 @@ final class HologramPrepaidMaterials {
     private final Map<ExactKey, Quantity> balance = new LinkedHashMap<>();
     private final BooleanSupplier allowed;
     private HologramMaterials.Context.Prepayment prepayment;
-    private boolean batchOpen, frozen;
+    private NBTTagCompound lastSaved;
+    private EntityPlayerMP settlementPlayer;
+    private boolean frozen, settling, complete, saveFailed;
     private int debits;
 
     HologramPrepaidMaterials(EntityPlayerMP player, UUID id, BooleanSupplier allowed, HologramMaterials.Context context,
         Demand demand) {
-        this(player, HologramPrepaidJournal.open(player, id), allowed);
+        this(player, HologramPrepaidJournal.deferred(player, id), allowed);
         prepayment = context.beginPrepay(demand.requests(), new ExternalDebits() {
 
             @Override
@@ -141,15 +148,8 @@ final class HologramPrepaidMaterials {
                 for (var entry : actual.entrySet()) change(updated, entry.getKey(), entry.getValue());
                 balance.clear();
                 balance.putAll(updated);
-                if (!actual.isEmpty()) {
-                    debits++;
-                    if (!"main".equals(
-                        receipt.getCompoundTag("debitPending")
-                            .getString("kind")))
-                        receipt.setString("externalDebitRuntime", runtime());
-                }
+                if (!actual.isEmpty()) debits++;
                 receipt.removeTag("debitPending");
-                persist();
             }
         });
     }
@@ -159,6 +159,7 @@ final class HologramPrepaidMaterials {
         this.journal = journal;
         this.allowed = allowed;
         receipt = journal.receipt();
+        if (!journal.legacy() && journal.published()) lastSaved = (NBTTagCompound) receipt.copy();
         var entries = receipt.getTagList("balance", 10);
         for (int index = 0; index < entries.tagCount(); index++) {
             var row = entries.getCompoundTagAt(index);
@@ -191,25 +192,8 @@ final class HologramPrepaidMaterials {
         return total(balance);
     }
 
-    void beginBatch(int x, int y, int z) {
-        if (batchOpen) return;
-        if (frozen) throw new IllegalStateException("施工结果待核定。");
-        var pending = new NBTTagCompound();
-        pending.setString("state", "writing");
-        pending.setIntArray("firstCell", new int[] { x, y, z });
-        receipt.setTag("cellPending", pending);
-        persist();
-        batchOpen = true;
-    }
-
-    void checkpoint() {
-        if (!batchOpen) return;
-        if (!frozen) receipt.removeTag("cellPending");
-        persist();
-        batchOpen = false;
-    }
-
     Cell cell(Map<ExactKey, Long> protectedAssets, Map<ExactKey, Long> currentAssets, int x, int y, int z) {
+        if (frozen) throw new IllegalStateException("施工结果待核定。");
         return new Cell(protectedAssets, currentAssets, x, y, z);
     }
 
@@ -368,7 +352,7 @@ final class HologramPrepaidMaterials {
         operation.setString("source", source);
         operation.setTag("items", rows);
         receipt.setTag(key, operation);
-        persist();
+        persistLegacy();
     }
 
     private void persist() {
@@ -376,16 +360,77 @@ final class HologramPrepaidMaterials {
         journal.persist();
     }
 
+    private void persistLegacy() {
+        if (journal.legacy()) persist();
+    }
+
     void settle(int protectedSlot, boolean deliver) {
-        checkpoint();
+        settle(player, protectedSlot, deliver);
+    }
+
+    private void settle(EntityPlayerMP actor, int protectedSlot, boolean deliver) {
+        runtime();
+        if (settled() || settling) return;
+        var current = OWNED_SETTLEMENTS.putIfAbsent(journal.file(), this);
+        if (current != null && current != this) return;
+        settlementPlayer = actor;
+        prepayment = null;
+        settling = true;
+        try {
+            if (journal.legacy()) {
+                requireSave(actor);
+                settleLegacy(actor, protectedSlot, deliver);
+            } else {
+                try {
+                    requireSave(actor);
+                    if (lastSaved != null || saveFailed) journal.requireCurrent();
+                    if (deliver) deliver(actor, protectedSlot);
+                } catch (RuntimeException | LinkageError failure) {
+                    GTMiaoBlueprint.LOG.warn("Prepaid construction delivery retained", failure);
+                }
+                publishDeferred(actor);
+            }
+        } finally {
+            settling = false;
+            if (!saveFailed) OWNED_SETTLEMENTS.remove(journal.file(), this);
+        }
+    }
+
+    private void settleLegacy(EntityPlayerMP actor, int protectedSlot, boolean deliver) {
         receipt.setString("phase", "settling");
         persist();
-        if (deliver) deliver(protectedSlot);
+        if (deliver) deliver(actor, protectedSlot);
         if (balance.isEmpty() && !unresolved()) journal.settle();
     }
 
+    private void publishDeferred(EntityPlayerMP actor) {
+        try {
+            requireSave(actor);
+            boolean published = journal.published();
+            receipt.setTag("balance", encode(balance));
+            if (balance.isEmpty() && !unresolved()) {
+                if (published) journal.settle();
+                complete = true;
+            } else if (!receipt.equals(lastSaved)) {
+                journal.ensureDirectory(actor);
+                journal.persist();
+                lastSaved = (NBTTagCompound) receipt.copy();
+            }
+            saveFailed = false;
+        } catch (RuntimeException | LinkageError failure) {
+            saveFailed = true;
+            GTMiaoBlueprint.LOG.warn("Cannot save prepaid construction balance for " + journal.request(), failure);
+        }
+    }
+
+    private void requireSave(EntityPlayerMP actor) {
+        if (!journal.file()
+            .equals(HologramPrepaidJournal.path(actor)))
+            throw new IllegalStateException("Construction settlement save changed");
+    }
+
     boolean settled() {
-        return journal.settled();
+        return complete || journal.settled();
     }
 
     private boolean unresolved() {
@@ -399,31 +444,22 @@ final class HologramPrepaidMaterials {
         return !recorded.isEmpty() && !recorded.equals(runtime());
     }
 
-    private void deliver(int protectedSlot) {
+    private void deliver(EntityPlayerMP actor, int protectedSlot) {
         if (receipt.hasKey("refundPending") || externalSaveUnverified()
+            || !journal.legacy() && receipt.hasKey("debitPending")
             || receipt.getCompoundTag("cellPending")
                 .getString("state")
                 .equals("writing"))
             return;
+        if (balance.isEmpty()) return;
         var settings = new HologramMaterials.Settings();
-        var context = new HologramMaterials.Context(player, settings, protectedSlot);
+        var context = new HologramMaterials.Context(actor, settings, protectedSlot);
         String me = context.prepaidMeDestination(receipt.getString("meSource"));
-        if (me != null && !me.isEmpty()) for (var item : available()) {
-            context.returnPrepaidMe(
-                me,
-                item,
-                new NBTTagCompound(),
-                offered -> recordOperation("refundPending", "me", me, Collections.singletonList(copy(item, offered))),
-                accepted -> {
-                    recordReturn("returnedMe", item, accepted);
-                    receipt.removeTag("refundPending");
-                    persist();
-                });
-        }
+        if (me != null && !me.isEmpty()) for (var item : available()) returnMe(context, me, item);
         if (!balance.isEmpty()) for (var bag : context.prepaidBackpackDestinations()) {
             var items = available();
             if (items.isEmpty()) break;
-            var after = HologramBackpackMaterials.insertBatch(bag, player, items, remainders -> {
+            var after = HologramBackpackMaterials.insertBatch(bag, actor, items, remainders -> {
                 var offered = new ArrayList<ItemStack>();
                 for (int index = 0; index < items.size(); index++) {
                     var item = items.get(index);
@@ -437,13 +473,38 @@ final class HologramPrepaidMaterials {
                 recordReturn("returnedBackpack", item, item.stackSize - after.get(index));
             }
             receipt.removeTag("refundPending");
-            persist();
+            persistLegacy();
         }
         for (var item : available()) {
             int amount = item.stackSize;
             recordOperation("refundPending", "main", "", Collections.singletonList(item));
-            context.returnPrepaidMain(item, new NBTTagCompound());
+            context.returnPrepaidMain(item, new NBTTagCompound(), journal.legacy());
             confirmedReturn("returnedMain", amount, item);
+        }
+    }
+
+    private void returnMe(HologramMaterials.Context context, String source, ItemStack item) {
+        boolean[] acknowledged = { false };
+        try {
+            context.returnPrepaidMe(
+                source,
+                item,
+                new NBTTagCompound(),
+                offered -> recordOperation(
+                    "refundPending",
+                    "me",
+                    source,
+                    Collections.singletonList(copy(item, offered))),
+                accepted -> {
+                    recordReturn("returnedMe", item, accepted);
+                    receipt.removeTag("refundPending");
+                    persistLegacy();
+                    acknowledged[0] = true;
+                });
+        } catch (RuntimeException | LinkageError failure) {
+            if (journal.legacy() || !acknowledged[0]) throw failure;
+            // The remaining balance already excludes a successful native injection, even if charging failed.
+            GTMiaoBlueprint.LOG.warn("AE transfer failed after confirming the prepaid return", failure);
         }
     }
 
@@ -456,17 +517,22 @@ final class HologramPrepaidMaterials {
     private void confirmedReturn(String counter, int amount, ItemStack remaining) {
         recordReturn(counter, remaining, amount - remaining.stackSize);
         receipt.removeTag("refundPending");
-        persist();
+        persistLegacy();
     }
 
     private void recordReturn(String counter, ItemStack item, int accepted) {
         if (accepted < 0) throw new IllegalStateException("Invalid prepaid return quantity");
+        if (accepted == 0) return;
         change(balance, item, -accepted);
         receipt.setLong(counter, Math.addExact(receipt.getLong(counter), accepted));
     }
 
     void report() {
-        player.addChatMessage(
+        report(player);
+    }
+
+    private void report(EntityPlayerMP actor) {
+        actor.addChatMessage(
             new ChatComponentTranslation(
                 "gtmb.hologram.result.prepaid",
                 receipt.getLong("spent"),
@@ -475,6 +541,7 @@ final class HologramPrepaidMaterials {
                 receipt.getLong("returnedMain"),
                 knownRemaining(),
                 unknownAmount()));
+        if (saveFailed) actor.addChatMessage(new ChatComponentTranslation("gtmb.hologram.result.prepaid_unsaved"));
     }
 
     private long knownRemaining() {
@@ -503,44 +570,69 @@ final class HologramPrepaidMaterials {
         return count;
     }
 
-    static String status(EntityPlayerMP player) {
+    static boolean pending(EntityPlayerMP player) {
+        runtime();
+        try {
+            return OWNED_SETTLEMENTS.containsKey(HologramPrepaidJournal.path(player))
+                || HologramPrepaidJournal.pending(player);
+        } catch (IllegalStateException unreadable) {
+            return true;
+        }
+    }
+
+    private static HologramPrepaidMaterials recoverable(EntityPlayerMP player) {
+        runtime();
+        var owned = OWNED_SETTLEMENTS.get(HologramPrepaidJournal.path(player));
+        if (owned != null) return owned;
         var journal = HologramPrepaidJournal.load(player);
-        if (journal == null || journal.settled()) return "";
-        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
-        return "整单施工凭据 " + journal.request()
+        return journal == null || journal.settled() ? null : new HologramPrepaidMaterials(player, journal, () -> false);
+    }
+
+    static String status(EntityPlayerMP player) {
+        var pending = recoverable(player);
+        if (pending == null) return "";
+        return "整单施工凭据 " + pending.journal.request()
             + "，已耗 "
             + pending.receipt.getLong("spent")
             + " 件，待交付 "
             + pending.knownRemaining()
             + " 件，待核定 "
             + pending.unknownAmount()
-            + " 件。";
+            + " 件。"
+            + (pending.saveFailed ? "待退材料未能保存。" : "");
     }
 
     static void confirmNativeSave(EntityPlayerMP player, String request) {
         if (HologramConstructionJobs.active(player)) throw new IllegalStateException("施工尚未结束。");
-        var journal = HologramPrepaidJournal.load(player);
-        if (journal == null || journal.settled()
-            || !journal.request()
-                .toString()
-                .equals(request))
-            throw new IllegalStateException("整单施工凭据编号不匹配。");
-        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
-        if (!pending.externalSaveUnverified() || pending.receipt.hasKey("debitPending")
+        var pending = recoverable(player);
+        if (pending == null || !pending.journal.request()
+            .toString()
+            .equals(request)) throw new IllegalStateException("整单施工凭据编号不匹配。");
+        if (!pending.journal.legacy() || pending.settling
+            || !pending.externalSaveUnverified()
+            || pending.receipt.hasKey("debitPending")
             || pending.receipt.hasKey("refundPending")
             || pending.receipt.hasKey("cellPending")) throw new IllegalStateException("该凭据不是只待核对外部存档，或另有未确认操作。");
         pending.receipt.removeTag("externalDebitRuntime");
         pending.persist();
-        pending.settle(player.inventory.currentItem, player.isEntityAlive());
-        pending.report();
+        pending.settle(player, player.inventory.currentItem, player.isEntityAlive());
+        pending.report(player);
     }
 
     static void resume(EntityPlayerMP player) {
         if (HologramConstructionJobs.active(player)) return;
-        var journal = HologramPrepaidJournal.load(player);
-        if (journal == null || journal.settled()) return;
-        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
-        pending.settle(player.inventory.currentItem, player.isEntityAlive());
-        pending.report();
+        var pending = recoverable(player);
+        if (pending == null || pending.settling || !player.isEntityAlive()) return;
+        pending.settle(player, player.inventory.currentItem, true);
+        pending.report(player);
+    }
+
+    /** Called after jobs retire and before orderly shutdown discards the live balances. */
+    static void retryUnsaved() {
+        for (var pending : new ArrayList<>(OWNED_SETTLEMENTS.values())) {
+            if (!pending.saveFailed || pending.settling) continue;
+            pending.publishDeferred(pending.settlementPlayer);
+            if (!pending.saveFailed) OWNED_SETTLEMENTS.remove(pending.journal.file(), pending);
+        }
     }
 }

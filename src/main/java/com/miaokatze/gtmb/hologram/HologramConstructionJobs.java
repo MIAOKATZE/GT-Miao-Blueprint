@@ -136,9 +136,9 @@ final class HologramConstructionJobs {
         if (sequence > 0 && !retire(connection, sequence)) throw new IOException("施工请求已处理，未重复执行。");
         if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
-        if (HologramPrepaidJournal.pending(player)) {
+        if (HologramPrepaidMaterials.pending(player)) {
             HologramPrepaidMaterials.resume(player);
-            if (HologramPrepaidJournal.pending(player)) throw new IOException("存在待核定或待交付施工记录。");
+            if (HologramPrepaidMaterials.pending(player)) throw new IOException("存在待核定或待交付施工记录。");
         }
         if (!prepared && HologramConstructionAuthority.hasKnownRecovery(player))
             throw new IOException("存在待核定或待交付施工记录。");
@@ -422,7 +422,6 @@ final class HologramConstructionJobs {
                         source.committed(cell, outcome == HologramNativeConstruction.Outcome.PLACED);
                     }
                 } finally {
-                    if (prepaid != null) prepaid.checkpoint();
                     if (diagnostics) {
                         executionCpuNanos += System.nanoTime() - executeAt;
                         executionSlices++;
@@ -532,11 +531,10 @@ final class HologramConstructionJobs {
             publishing = true;
             if (prepaid != null) {
                 try {
-                    prepaid.settle(
-                        session.slot,
-                        player.isEntityAlive()
-                            && HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler) != null);
-                    prepaid.report();
+                    var endpoint = HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler);
+                    prepaid
+                        .settle(session.slot, player.isEntityAlive() && endpoint != null && endpoint.player == player);
+                    if (endpoint != null && endpoint.player == player) prepaid.report();
                     if (!prepaid.settled()) {
                         end = End.RECOVERY_PENDING;
                         reason = "存在待核定或待交付施工记录。";
@@ -549,6 +547,10 @@ final class HologramConstructionJobs {
                 }
             }
             JOBS.remove(player.getUniqueID(), this);
+            if (prepaid != null && !prepaid.settled()) {
+                var successor = HologramWorkspace.actionPlayer(player.getUniqueID());
+                if (successor != null && successor != player) HologramLifecycle.recoverPrepaid(successor);
+            }
             long updateAt = diagnostics ? System.nanoTime() : 0;
             try {
                 updates.finish();

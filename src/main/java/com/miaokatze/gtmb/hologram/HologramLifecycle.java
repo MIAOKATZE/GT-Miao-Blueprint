@@ -5,6 +5,8 @@ package com.miaokatze.gtmb.hologram;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 
+import com.miaokatze.gtmb.util.ServerTaskScheduler;
+
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent;
@@ -66,7 +68,7 @@ public final class HologramLifecycle {
             HologramWorkspace.publishActionEndpoint(player, false);
             HologramAeCraftingOrders.recoverOrphans(player);
             HologramDemolition.resumeRecovery(player);
-            recoverPrepaid(player);
+            recoverPrepaidAfterBinding(player);
         }
     }
 
@@ -75,11 +77,17 @@ public final class HologramLifecycle {
         if (event.player instanceof EntityPlayerMP player) {
             HologramWorkspace.publishActionEndpoint(player, true);
             HologramDemolition.resumeRecovery(player);
-            recoverPrepaid(player);
+            recoverPrepaidAfterBinding(player);
         }
     }
 
-    private static void recoverPrepaid(EntityPlayerMP player) {
+    private static void recoverPrepaidAfterBinding(EntityPlayerMP player) {
+        if (HologramWorkspace.actionPlayer(player.getUniqueID()) == player) recoverPrepaid(player);
+        else ServerTaskScheduler.scheduleServerTask(() -> recoverPrepaid(player));
+    }
+
+    static void recoverPrepaid(EntityPlayerMP player) {
+        if (HologramWorkspace.actionPlayer(player.getUniqueID()) != player) return;
         try {
             HologramPrepaidMaterials.resume(player);
         } catch (RuntimeException | LinkageError failure) {
