@@ -99,6 +99,11 @@ public final class HologramNativeRenderRegistry {
 
     private HologramNativeRenderRegistry() {}
 
+    /** Native renderers can use this access in callbacks that normally consult the active world. */
+    public static boolean isDetachedAccess(IBlockAccess access) {
+        return access instanceof HologramBlockAccess || access instanceof HologramRenderWorld;
+    }
+
     public static void register(Adapter adapter) {
         if (adapter == null) throw new IllegalArgumentException("native renderer adapter is required");
         ADAPTERS.add(adapter);

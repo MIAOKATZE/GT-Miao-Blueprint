@@ -19,7 +19,9 @@ dependencies {
     // MUI2's optional client input interfaces must also be present for javac and non-FML regressions.
     compileOnly("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     testImplementation("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
-    // GT's native BlockMachines implements this interface; only the real demolition regression needs it here.
+    // The optional client Mixin uses the mapped Chisel renderer.
+    compileOnly("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
+    // GT's native BlockMachines also links the Chisel interface during the demolition regression.
     testImplementation("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:CookingForBlockheads:${packVersion("CookingForBlockheads")}:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:Botania:${packVersion("Botania")}:dev") { transitive = false }

@@ -3,12 +3,15 @@
 
 package com.miaokatze.gtmb.asm;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
 import com.gtnewhorizon.gtnhmixins.ILateMixinLoader;
 import com.gtnewhorizon.gtnhmixins.LateMixin;
+
+import cpw.mods.fml.relauncher.FMLLaunchHandler;
 
 @LateMixin
 public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
@@ -18,17 +21,21 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
     }
 
     public List<String> getMixins(Set<String> mods) {
-        return Arrays.asList(
-            "hologram.MixinHologramBuildPiece",
-            "hologram.MixinHologramBuildOrHints",
-            "hologram.MixinHologramGregTechDeclarations",
-            "hologram.MixinHologramGtppDeclarations",
-            "hologram.MixinHologramChemicalPlantDeclarations",
-            "hologram.MixinHologramHints",
-            "hologram.MixinHologramChannels",
-            "hologram.MixinHologramRecoveryMachines",
-            "hologram.MixinHologramRecoveryFrames",
-            "hologram.MixinHologramMachineUpdateBatch",
-            "hologram.MixinHologramHatchPolicy");
+        var mixins = new ArrayList<>(
+            Arrays.asList(
+                "hologram.MixinHologramBuildPiece",
+                "hologram.MixinHologramBuildOrHints",
+                "hologram.MixinHologramGregTechDeclarations",
+                "hologram.MixinHologramGtppDeclarations",
+                "hologram.MixinHologramChemicalPlantDeclarations",
+                "hologram.MixinHologramHints",
+                "hologram.MixinHologramChannels",
+                "hologram.MixinHologramRecoveryMachines",
+                "hologram.MixinHologramRecoveryFrames",
+                "hologram.MixinHologramMachineUpdateBatch",
+                "hologram.MixinHologramHatchPolicy"));
+        if (FMLLaunchHandler.side()
+            .isClient() && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");
+        return mixins;
     }
 }
