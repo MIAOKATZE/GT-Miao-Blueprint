@@ -32,6 +32,7 @@ import codechicken.nei.recipe.GuiRecipe;
 final class HologramPreviewMeasurements {
 
     private static final long TARGET_NANOS = 700_000_000L;
+    private final boolean dedupTiming = Boolean.getBoolean("gtmb.testlab.dedupTiming");
     private final Path output;
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final List<Map<String, Object>> samples = new ArrayList<>();
@@ -39,7 +40,8 @@ final class HologramPreviewMeasurements {
     private final Object recording;
     private long opened, firstPost, completePost, lastPost;
     private long firstCorrectPost;
-    private HologramNativeMesh sampleMesh;
+    private HologramNativeMesh openingMesh, sampleMesh;
+    private long openingCompilations;
     private final List<Object> opaqueWitnesses = new ArrayList<>();
     private int appendFrames, cameraPhase, cameraPosts;
     private int previousCompiled;
@@ -54,6 +56,8 @@ final class HologramPreviewMeasurements {
     private volatile NativeBlueprintPairStore.Receipt fixtureReceipt;
     private volatile NBTTagCompound paintedSite;
     private int fileSamples;
+    private final boolean fileFirst = Boolean.getBoolean("gtmb.testlab.previewMeasurement.fileFirst");
+    private boolean leadingFilePending;
     private HologramState coldCompileSource;
 
     HologramPreviewMeasurements(Path output, Map<String, Object> parent) throws Exception {
@@ -70,6 +74,7 @@ final class HologramPreviewMeasurements {
             "scope",
             "Natural GUI events; real same-center native blueprint from the saved library editor and a proved formed-world source; sample includes normal file open; modified samples witness a real GT hatch color change");
         report.put("baselineBudgetsUnchanged", true);
+        report.put("fileFirst", fileFirst);
         report.put("baselineWarmCenterSamples", 2);
         report.put("candidateWarmCenterSamples", 3);
         report.put("candidateWarmCenterSamplesObserved", 0);
@@ -107,6 +112,12 @@ final class HologramPreviewMeasurements {
         samples.add(current);
         opened = System.nanoTime();
         current.put("openedNanos", opened);
+        openingMesh = (HologramNativeMesh) read(HologramRenderer.editor(), "nativeMesh");
+        openingCompilations = openingMesh == null ? 0 : openingMesh.compilations();
+        current.put("nativeMeshPresentAtOpen", openingMesh != null);
+        current.put("nativeMeshCompilationsAtOpen", openingCompilations);
+        if ("center-first".equals(name) && fileFirst) current.put("afterFileRender", true);
+        if ("blueprint-center-first".equals(name)) current.put("afterCenterRender", !fileFirst);
         firstPost = completePost = lastPost = 0;
         firstCorrectPost = 0;
         sampleMesh = null;
@@ -119,8 +130,15 @@ final class HologramPreviewMeasurements {
     void server(HologramCenterNeighborRuntimeProbe center) throws Exception {
         int request = fixtureRequest;
         if (request == 0 || request == fixtureRevision) return;
-        fixtureReceipt = center.measurementBlueprint(fixtureStore.directory(), fixtureReceipt);
-        if (request == 2) paintedSite = center.result();
+        if (request == 3) {
+            center.paintMeasurementSite();
+            paintedSite = center.result();
+        } else if (request == 2 && dedupTiming) {
+            fixtureReceipt = center.measurementBlueprintAfterPaint(fixtureStore.directory(), fixtureReceipt);
+        } else {
+            fixtureReceipt = center.measurementBlueprint(fixtureStore.directory(), fixtureReceipt);
+            if (request == 2) paintedSite = center.result();
+        }
         fixtureRevision = request;
     }
 
@@ -170,6 +188,7 @@ final class HologramPreviewMeasurements {
     }
 
     private boolean verifyCamera() throws Exception {
+        if (dedupTiming) return true;
         if (cameraPhase == 0) {
             if (sampleMesh == null || !sampleMesh.complete()
                 || !sampleMesh.failures()
@@ -231,17 +250,26 @@ final class HologramPreviewMeasurements {
         screen = exact;
     }
 
-    void completed(HologramState state) throws Exception {
+    void completed(HologramState state, NBTTagCompound expected) throws Exception {
+        long observed = System.nanoTime() - opened;
+        verifyRenderedCenter(state, expected);
         if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
             current.put("sampleCompleted", true);
             if (String.valueOf(current.get("name"))
                 .startsWith("center-reopen-")) report.put("candidateWarmCenterSamplesObserved", ++warmCompleted);
         }
-        current.put("observedCompleteNanos", System.nanoTime() - opened);
+        current.put("observedCompleteNanos", observed);
         current.put("firstNaturalPostNanos", firstPost == 0 ? -1 : firstPost - opened);
         current.put("completeNaturalPostNanos", completePost == 0 ? -1 : completePost - opened);
         current.put("firstCorrectMaterialNaturalPostNanos", firstCorrectPost == 0 ? -1 : firstCorrectPost - opened);
         current.put("cellCount", state.cells.size());
+        if (state.data.getBoolean("nativeSiteSnapshot")) {
+            var site = (NBTTagCompound) read(screen, "nativeSiteSettings");
+            current.put("siteDisplayRevision", site.getLong("siteDisplayRevision"));
+            current.put("siteNativeCalls", site.getLong("siteNativeCalls"));
+            current.put("siteCellReads", site.getLong("siteCellReads"));
+            current.put("siteTileNbtCaptures", site.getLong("siteTileNbtCaptures"));
+        }
         if (state.nativeViewport != null)
             current.put("nativeMaterializedCells", state.nativeViewport.materializedCells());
         materializations(state);
@@ -257,6 +285,17 @@ final class HologramPreviewMeasurements {
                 .toString());
         write();
         if ("center-first".equals(current.get("name"))) coldCompileSource = state;
+    }
+
+    /** Drive the unrendered fixture file before the controller UI when a separate process requests file-first. */
+    boolean leadingFile(Minecraft mc, NBTTagCompound expected) throws Exception {
+        if (!fileFirst || fileSamples != 0) return false;
+        if (!leadingFilePending) {
+            leadingFilePending = true;
+            phase = 5;
+        }
+        tick(mc, expected);
+        return true;
     }
 
     boolean tick(Minecraft mc, NBTTagCompound expected) throws Exception {
@@ -283,13 +322,15 @@ final class HologramPreviewMeasurements {
             screen.openFrom(mc.currentScreen);
             phase = 1;
         } else if (phase == 1) {
-            HologramState state = screen.ui.session.state();
-            if (!state.data.getBoolean("nativeSiteSnapshot") || completePost == 0) return false;
-            if (state.cells.size() != expected.getInteger("actualCellCount") + 1)
-                throw new IllegalStateException("Warm center membership changed");
-            if (!verifyCamera()) return false;
-            completed(state);
-            HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+            if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
+                HologramState state = screen.ui.session.state();
+                if (!state.data.getBoolean("nativeSiteSnapshot") || completePost == 0) return false;
+                if (state.cells.size() != expected.getInteger("actualCellCount") + 1)
+                    throw new IllegalStateException("Warm center membership changed");
+                if (!verifyCamera()) return false;
+                completed(state, expected);
+                closeMeasuredScreen(mc);
+            }
             if (mc.currentScreen == screen) return false;
             screen = null;
             if (repeats < 3) phase = 0;
@@ -328,6 +369,10 @@ final class HologramPreviewMeasurements {
             nei = null;
             phase = 8;
         } else if (phase == 5) {
+            if (fixtureStore != null) {
+                phase = dedupTiming && paintedSite == null && !leadingFilePending ? 11 : 6;
+                return false;
+            }
             // Keep pair-store staging outside the screenshot receipt tree and its Win32 path limit.
             Path directory = output.resolveSibling("gtmb-catalog-" + output.getFileName());
             Files.createDirectory(directory);
@@ -341,7 +386,7 @@ final class HologramPreviewMeasurements {
                     .toString());
             fixtureRequest = 1;
             current = null;
-            phase = 6;
+            phase = dedupTiming && !leadingFilePending ? 11 : 6;
         } else if (phase == 6) {
             if (fixtureRevision != fixtureRequest) return false;
             if (screen == null) {
@@ -384,31 +429,30 @@ final class HologramPreviewMeasurements {
                 }
                 return false;
             }
-            if (state.nativeViewport == null || state.cells.size() != expected.getInteger("actualCellCount") + 1
-                || !state.nativeViewport.geometry.definition()
-                    .revision()
-                    .equals(fixtureReceipt.physicalHash))
-                throw new IllegalStateException("Complete frame did not come from the exact saved center file");
-            if (fixtureRevision == 2) verifyPaint(state, false);
-            if (!verifyCamera()) return false;
-            completed(state);
-            HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+            if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
+                if (!verifyCamera()) return false;
+                completed(state, expected);
+                closeMeasuredScreen(mc);
+            }
             if (mc.currentScreen == screen) return false;
             screen = null;
             current = null;
             fileSamples++;
-            if (fixtureRevision == 2) {
-                report.put("coldCompileAB", HologramColdCompileProbe.measure(coldCompileSource));
+            if (leadingFilePending) {
+                leadingFilePending = false;
+                phase = 0;
+            } else if (fixtureRevision == 2) {
+                if (!dedupTiming) report.put("coldCompileAB", HologramColdCompileProbe.measure(coldCompileSource));
                 coldCompileSource = null;
                 write();
                 phase = Boolean.getBoolean("gtmb.testlab.previewMeasurement.nei") ? 2 : 8;
             } else if (fileSamples < 4) phase = 6;
             else {
                 fixtureRequest = 2;
-                phase = 9;
+                phase = dedupTiming ? 6 : 9;
             }
         } else if (phase == 9) {
-            if (fixtureRevision != 2 || paintedSite == null) return false;
+            if (fixtureRevision != (dedupTiming ? 3 : 2) || paintedSite == null) return false;
             int[] p = paintedSite.getIntArray("measurementPaintOffset");
             int ax = expected.getInteger("anchorX"), ay = expected.getInteger("anchorY"),
                 az = expected.getInteger("anchorZ");
@@ -422,30 +466,92 @@ final class HologramPreviewMeasurements {
             screen.openFrom(mc.currentScreen);
             phase = 10;
         } else if (phase == 10) {
-            if (completePost == 0) return false;
-            HologramState state = screen.ui.session.state();
-            if (!state.data.getBoolean("siteKnown") || state.cells.size() != expected.getInteger("actualCellCount") + 1)
-                throw new IllegalStateException("Modified real site lost original membership proof");
-            verifyPaint(state, true);
-            if (!verifyCamera()) return false;
-            completed(state);
-            HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+            if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
+                if (completePost == 0) return false;
+                HologramState state = screen.ui.session.state();
+                if (!state.data.getBoolean("siteKnown")
+                    || state.cells.size() != expected.getInteger("actualCellCount") + 1)
+                    throw new IllegalStateException("Modified real site lost original membership proof");
+                if (!verifyCamera()) return false;
+                completed(state, expected);
+                closeMeasuredScreen(mc);
+            }
             if (mc.currentScreen == screen) return false;
             screen = null;
             current = null;
             phase = 6;
+        } else if (phase == 11) {
+            if (fixtureRevision != 1) return false;
+            fixtureRequest = 3;
+            phase = 9;
         }
         return phase == 8;
     }
 
-    private void verifyPaint(HologramState state, boolean worldPosition) {
-        int[] off = paintedSite.getIntArray("measurementPaintOffset");
-        int x = off[0], y = off[1], z = off[2];
-        if (worldPosition) {
-            x += paintedSite.getInteger("anchorX");
-            y += paintedSite.getInteger("anchorY");
-            z += paintedSite.getInteger("anchorZ");
+    private void closeMeasuredScreen(Minecraft mc) throws Exception {
+        if (dedupTiming) mc.displayGuiScreen(null);
+        else HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+    }
+
+    /** Validate the actual rendered source outside start-to-complete timing. */
+    private void verifyRenderedCenter(HologramState state, NBTTagCompound expected) {
+        HologramState displayed = HologramRenderer.previewDisplayState();
+        int count = expected.getInteger("actualCellCount") + 1;
+        if (completePost == 0 || sampleMesh == null
+            || displayed == null
+            || state.cells.size() != count
+            || displayed.cells.size() != count) throw new IllegalStateException("No complete rendered center frame");
+        boolean file = current.containsKey("fileSha256");
+        if (file) {
+            if (!exactFile(displayed) || !exactFile(state))
+                throw new IllegalStateException("Complete frame did not come from the exact saved center file");
+            current.put(
+                "displayedFileSha256",
+                displayed.nativeViewport.geometry.definition()
+                    .revision());
         }
+        int ax = file ? 0 : expected.getInteger("anchorX"), ay = file ? 0 : expected.getInteger("anchorY"),
+            az = file ? 0 : expected.getInteger("anchorZ");
+        var access = sampleMesh.access();
+        var geometry = new HologramRenderGeometry(displayed);
+        NBTTagList rows = expected.getTagList("expectedRows", 10);
+        if (rows.tagCount() == 0) throw new IllegalStateException("No bounded native fixture witnesses");
+        int nativeFacingWitnesses = 0;
+        for (int i = 0; i < rows.tagCount(); i++) {
+            var row = rows.getCompoundTagAt(i);
+            int x = ax + row.getInteger("x"), y = ay + row.getInteger("y"), z = az + row.getInteger("z");
+            var block = access.getBlock(x, y, z);
+            if (geometry.at(x, y, z) == null || !row.getString("block")
+                .equals(net.minecraft.block.Block.blockRegistry.getNameForObject(block))
+                || row.getInteger("meta") != access.getBlockMetadata(x, y, z))
+                throw new IllegalStateException(
+                    "Rendered center differs from native fixture at " + x + "," + y + "," + z);
+            int facing = row.getInteger("facing");
+            if (facing < 0) continue;
+            if (!(access.getTileEntity(x, y, z) instanceof gregtech.api.interfaces.tileentity.IGregTechTileEntity gt)
+                || gt.getFrontFacing()
+                    .ordinal() != facing
+                || row.hasKey("item", 10) && gt.getMetaTileID() != row.getCompoundTag("item")
+                    .getShort("Damage"))
+                throw new IllegalStateException(
+                    "Rendered native tile identity/face differs at " + x + "," + y + "," + z);
+            nativeFacingWitnesses++;
+        }
+        current.put("fixtureGeometryWitnessRows", rows.tagCount());
+        current.put("fixtureNativeFacingWitnessRows", nativeFacingWitnesses);
+        if (String.valueOf(current.get("name"))
+            .endsWith("modified-reopen")) verifyPaint(displayed, ax, ay, az);
+    }
+
+    private boolean exactFile(HologramState state) {
+        return state.nativeViewport != null && state.nativeViewport.geometry.definition()
+            .revision()
+            .equals(current.get("fileSha256"));
+    }
+
+    private void verifyPaint(HologramState state, int ax, int ay, int az) {
+        int[] off = paintedSite.getIntArray("measurementPaintOffset");
+        int x = ax + off[0], y = ay + off[1], z = az + off[2];
         HologramState.Cell cell = new HologramRenderGeometry(state).at(x, y, z);
         int expected = paintedSite.getInteger("measurementPaintAfter");
         if (cell == null || cell.displayInteger(false, "color", Integer.MIN_VALUE) != expected)
@@ -454,6 +560,10 @@ final class HologramPreviewMeasurements {
                     + (cell == null ? "missing" : cell.display(false))
                     + ", expected "
                     + expected);
+        if (!(sampleMesh.access()
+            .getTileEntity(x, y, z) instanceof gregtech.api.metatileentity.BaseMetaTileEntity tile)
+            || tile.getColorization() != expected)
+            throw new IllegalStateException("Rendered native tile retained stale paint");
         current.put("changedHatchColor", expected);
         current.put("changedHatchOffset", off);
     }
@@ -474,6 +584,7 @@ final class HologramPreviewMeasurements {
             if (String.valueOf(current.get("name"))
                 .startsWith("center-") && !wanted.data.getBoolean("nativeSiteSnapshot")) return;
             if (displayed == null || displayed.cells.size() < 1000) return;
+            if (current.containsKey("fileSha256") && !exactFile(displayed)) return;
             if (displayed.identity != wanted.controllerView(0).identity
                 && displayed.identity != wanted.controllerView(1).identity) return;
             NBTTagCompound inspection = HologramRenderer.editor()
@@ -519,6 +630,10 @@ final class HologramPreviewMeasurements {
                 return;
             current.put("compiledCellsAtComplete", mesh.compiledCells());
             current.put("nativeMeshCompilationsAtComplete", mesh.compilations());
+            current.put("nativeMeshReusedAtComplete", mesh == openingMesh);
+            current.put(
+                "nativeMeshCompilationDelta",
+                mesh.compilations() - (mesh == openingMesh ? openingCompilations : 0));
         } else if (gui == nei) {
             Object view = read(nei.getHandler(), "guiHandler"), renderer = read(view, "renderer");
             if (renderer == null) return;

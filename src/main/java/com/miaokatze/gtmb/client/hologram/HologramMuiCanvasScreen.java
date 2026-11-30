@@ -66,7 +66,7 @@ abstract class HologramMuiCanvasScreen extends HologramMuiScreen {
         return false;
     }
 
-    protected abstract void renderScene(int mouseX, int mouseY, float ticks);
+    protected void renderScene(int mouseX, int mouseY, float ticks) {}
 
     protected abstract void activateNative(int id);
 

@@ -158,19 +158,53 @@ public final class NativeBlueprintPairStore {
     public static synchronized Receipt publishCandidate(Path directory, String id, byte[] nativeBytes, byte[] png,
         Path previousSource, String previousHash, BooleanSupplier current, Fault fault, Receipt expected,
         boolean requireVacant, LegacyMirrorProof mirror, String... aliases) throws IOException {
+        need(nativeBytes.length <= NativeBlueprintLimits.FILE_BYTES, "source bytes");
+        return publishCandidate(
+            directory,
+            id,
+            p -> durable(p, nativeBytes),
+            png,
+            previousSource,
+            previousHash,
+            current,
+            fault,
+            expected,
+            requireVacant,
+            mirror,
+            aliases);
+    }
+
+    public static synchronized Receipt publishEditor(Path directory, String id, NativeBlueprintEdits frozen, byte[] png,
+        Path previousSource, String previousHash, BooleanSupplier current, Fault fault, Receipt expected,
+        boolean requireVacant, String... aliases) throws IOException {
+        return publishCandidate(directory, id, p -> {
+            frozen.write(p);
+            try (FileChannel file = FileChannel.open(p, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                file.force(true);
+            }
+        }, png, previousSource, previousHash, current, fault, expected, requireVacant, null, aliases);
+    }
+
+    private interface SourceWriter {
+
+        void write(Path path) throws IOException;
+    }
+
+    private static Receipt publishCandidate(Path directory, String id, SourceWriter source, byte[] png,
+        Path previousSource, String previousHash, BooleanSupplier current, Fault fault, Receipt expected,
+        boolean requireVacant, LegacyMirrorProof mirror, String... aliases) throws IOException {
         Path root = directory.toAbsolutePath()
             .normalize();
         Files.createDirectories(root);
         need(Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS), "library directory");
         validIdentifier(id);
-        need(nativeBytes.length <= NativeBlueprintLimits.FILE_BYTES, "source bytes");
         try (FileChannel lock = lockFile(root); java.nio.channels.FileLock ignored = lock.lock()) {
             reconcileLocked(root);
             NativeBlueprintPng.validatePreview(png);
             return publishLocked(
                 root,
                 id,
-                nativeBytes,
+                source,
                 png,
                 previousSource,
                 previousHash,
@@ -191,7 +225,7 @@ public final class NativeBlueprintPairStore {
             LinkOption.NOFOLLOW_LINKS);
     }
 
-    private static Receipt publishLocked(Path root, String id, byte[] nativeBytes, byte[] png, Path previousSource,
+    private static Receipt publishLocked(Path root, String id, SourceWriter source, byte[] png, Path previousSource,
         String previousHash, BooleanSupplier current, Fault fault, String[] aliases, Receipt expected,
         boolean requireVacant, LegacyMirrorProof mirror) throws IOException {
         byte[] beforeBytes = catalogBytes(root);
@@ -215,7 +249,8 @@ public final class NativeBlueprintPairStore {
         boolean committed = false;
         try {
             image = Files.createTempFile(root, "gtmb-native-image-", ".tmp");
-            durable(staged, nativeBytes);
+            source.write(staged);
+            need(Files.size(staged) <= NativeBlueprintLimits.FILE_BYTES, "source bytes");
             fault.at("source-written");
             String physical, content, name, card;
             try (NativeBlueprintDefinition d = NativeBlueprintDefinition.open(staged)) {
@@ -295,7 +330,13 @@ public final class NativeBlueprintPairStore {
             writeProperties(journal, pending);
             fault.at("journal-written");
             check(current);
-            if (moveNew(staged, target, nativeBytes)) ownedSource = target;
+            if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                need(hashFile(target, NativeBlueprintLimits.FILE_BYTES).equals(physical), "native filename collision");
+                Files.delete(staged);
+            } else {
+                Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE);
+                ownedSource = target;
+            }
             fault.at("source-moved");
             if (moveNew(image, targetPng, bound)) ownedImage = targetPng;
             fault.at("image-moved");
@@ -608,9 +649,7 @@ public final class NativeBlueprintPairStore {
         java.util.function.Consumer<byte[]> verifiedImage,
         java.util.function.Function<NativeBlueprintDefinition.Frame, NativeBlueprintSpatialView.SpanConsumer> index)
         throws IOException {
-        byte[] png = readRegular(image, 4 * 1024 * 1024);
-        need(hash(png).equals(imageHash), "catalog PNG hash");
-        NativeBlueprintPng.verify(png, revision);
+        byte[] png = readExactImage(image, revision, imageHash);
         NativeBlueprintDefinition d = index == null ? NativeBlueprintDefinition.open(source)
             : NativeBlueprintDefinition.openIndexed(source, index);
         try {
@@ -624,6 +663,13 @@ public final class NativeBlueprintPairStore {
             d.close();
             throw failure;
         }
+    }
+
+    public static byte[] readExactImage(Path image, String revision, String imageHash) throws IOException {
+        byte[] png = readRegular(image, 4 * 1024 * 1024);
+        need(hash(png).equals(imageHash), "catalog PNG hash");
+        NativeBlueprintPng.verify(png, revision);
+        return png;
     }
 
     public static synchronized Map<String, Path> active(Path directory) throws IOException {

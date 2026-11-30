@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.init.Blocks;
@@ -192,6 +194,7 @@ public final class HologramStockNativeClientRegression {
         var connection = (NetHandlerPlayClient) unsafe.allocateInstance(NetHandlerPlayClient.class);
         var other = (NetHandlerPlayClient) unsafe.allocateInstance(NetHandlerPlayClient.class);
         field(EntityClientPlayerMP.class, "sendQueue").set(player, connection);
+        field(Entity.class, "entityUniqueID").set(player, UUID.randomUUID());
         player.inventory = new InventoryPlayer(player);
         player.capabilities = new PlayerCapabilities();
         var projector = new ItemStack(new ItemNekoHologramProjector());
@@ -219,6 +222,8 @@ public final class HologramStockNativeClientRegression {
         client.theWorld = world;
         var screen = (HologramScreen) unsafe.allocateInstance(HologramScreen.class);
         field(GuiScreen.class, "mc").set(screen, client);
+        field(HologramMuiCanvasScreen.class, "fields").set(screen, new ArrayList<>());
+        field(HologramMuiCanvasScreen.class, "fieldGraphs").set(screen, new IdentityHashMap<>());
         client.currentScreen = screen;
         var ui = new HologramUiModules(screen);
         screen.ui = ui;
@@ -310,6 +315,7 @@ public final class HologramStockNativeClientRegression {
             (reply, inbound) -> HologramClientStockNative.OWNER
                 .receive(reply, inbound, HologramClientStockNative.context(client), System.nanoTime()));
         try {
+            verifyPreparedDisplayHandoff(screen, ui, connection, displayed);
             if (notificationsOnly) {
                 nativeState.observe(
                     new HologramStockNativeWire.ServerObservation(
@@ -453,6 +459,54 @@ public final class HologramStockNativeClientRegression {
         }
         directLifecycleFlow();
         acceptedConstructionClosesOnceAndStillCancels();
+    }
+
+    private static void verifyPreparedDisplayHandoff(HologramScreen screen, HologramUiModules ui,
+        NetHandlerPlayClient connection, HologramState displayed) throws ReflectiveOperationException {
+        var nativeState = screen.nativeControllerState();
+        var key = new Key(UUID.randomUUID(), 1);
+        var projector = ui.host.minecraft().thePlayer.getHeldItem();
+        var tool = UUID.fromString(
+            projector.getTagCompound()
+                .getString("gtitHologramToolId"));
+        int facing = displayed.data.getInteger("facing");
+        var operation = HologramStockNativeWire.Operation.BUILD;
+        var projection = new HologramStockNativeWire.Projection(
+            236,
+            operation,
+            java.util.Collections.emptyMap(),
+            java.util.Collections.emptyList(),
+            0,
+            nativeState.targetRevision());
+        var request = Confirmation.projection(key, 0, tool, 0, 64, 0, 2, 0, facing, 1, false, false, 7, projection);
+        var pending = new NBTTagCompound();
+        pending.setBoolean("nativeTargetReady", false);
+        field(HologramScreen.class, "nativePreparationRequest").set(screen, request);
+        field(HologramScreen.class, "localControllerTarget").set(screen, displayed);
+        field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(pending));
+        SimpleAssert.that(
+            !ui.session.state().data.getBoolean("nativeExecutionSupported"),
+            "pending presentation cannot authorize placement");
+        var observation = new HologramStockNativeWire.ServerObservation(
+            236,
+            0,
+            64,
+            0,
+            HologramStockNativeWire.Stage.CONTROLLER_ONLY,
+            nativeState.targetRevision(),
+            "");
+        SimpleAssert.that(
+            screen.receiveNativeObservation(new Reply(key, Phase.CAPABLE, 0, "", observation, null), connection),
+            "exact preparation capability is consumed");
+        var admitted = ui.session.state();
+        SimpleAssert.that(
+            admitted.data.getBoolean("nativeTargetReady") && admitted.data.getBoolean("nativeExecutionSupported")
+                && admitted.cells == displayed.cells
+                && screen.nativeActionBlocker(operation)
+                    .isEmpty(),
+            "capability restores the finalized display's construction eligibility without rebuilding it");
+        field(HologramScreen.class, "localControllerTarget").set(screen, null);
+        field(HologramUiSession.class, "state").set(ui.session, displayed);
     }
 
     private static void verifyNativeRecoveryRouting(HologramUiModules ui, HologramScreen screen,

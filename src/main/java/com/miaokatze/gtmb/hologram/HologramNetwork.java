@@ -192,7 +192,8 @@ public final class HologramNetwork {
     /** A same-process publication contains only captured immutable values. Incoming packets cannot offer rows. */
     @cpw.mods.fml.relauncher.SideOnly(Side.CLIENT)
     public static boolean offerIntegratedStockNative(HologramStockNativeWire.Confirmation request,
-        java.util.List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings) {
+        java.util.List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
+        HologramNativeMaterialDelta demand) {
         var client = net.minecraft.client.Minecraft.getMinecraft();
         if (client == null || client.thePlayer == null
             || !client.isIntegratedServerRunning()
@@ -205,7 +206,7 @@ public final class HologramNetwork {
         return endpoint != null && stockNativeServer.enqueue(
             endpoint,
             new HologramStockNativeWire.Request(HologramStockNativeWire.Command.PREPARE, request.key(), request),
-            new HologramNativeProjectionJob.TargetOffer(cells, settings));
+            new HologramNativeProjectionJob.TargetOffer(cells, settings, demand));
     }
 
     static void releaseStockNative(HologramWorkspace.ActionEndpoint endpoint) {

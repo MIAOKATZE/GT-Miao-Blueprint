@@ -21,6 +21,10 @@ public final class HologramStockNativeWire {
     private static final String VERSION_KEY = "nativeStockVersion", REQUEST = "nativeStockRequest",
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
     public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
+    public static final String SITE_DISPLAY_REVISION = "siteDisplayRevision";
+    public static final String SITE_DISPLAY_RETAINED = "siteDisplayRetained";
+    public static final String SITE_DISPLAY_BASE = "siteDisplayBase";
+    public static final String SITE_DISPLAY_PAINTS = "siteDisplayPaints";
 
     public enum Command {
 
@@ -139,8 +143,13 @@ public final class HologramStockNativeWire {
                     && !"hatchDowngrade".equals(name)
                     && !"hatchProfile".equals(name)
                     && !"readSiteSettings".equals(name)
+                    && !SITE_DISPLAY_REVISION.equals(name)
                     && !USE_DECORATION_VOUCHER.equals(name)) return false;
             if (configuration.hasKey("readSiteSettings") && !exactBoolean(configuration, "readSiteSettings"))
+                return false;
+            if (configuration.hasKey(SITE_DISPLAY_REVISION)
+                && (!configuration.getBoolean("readSiteSettings") || !configuration.hasKey(SITE_DISPLAY_REVISION, 4)
+                    || configuration.getLong(SITE_DISPLAY_REVISION) <= 0))
                 return false;
             if (configuration.hasKey(USE_DECORATION_VOUCHER)
                 && (operation != Operation.BUILD || !exactBoolean(configuration, USE_DECORATION_VOUCHER))) return false;

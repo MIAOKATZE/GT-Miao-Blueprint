@@ -108,7 +108,41 @@ final class HologramSavedPlacementAdapterRegression {
             tag.setString("Text4", "");
             JsonObject sign = cell("minecraft:standing_sign", "minecraft:sign");
             sign.addProperty("metadata", 4);
-            sign.addProperty("tileNbt", HologramBlueprintNbt.encodeCanonical(Blocks.standing_sign, tag));
+            String encoded = HologramBlueprintNbt.encodeCanonical(Blocks.standing_sign, tag);
+            sign.addProperty("tileNbt", encoded);
+            var typed = HologramBlueprintNbt.nativePlacementSource(Blocks.standing_sign, tag);
+            check(
+                typed.equals(HologramBlueprintNbt.decode(encoded)),
+                "typed native sign source equals this payload's canonical encoded round trip");
+            var fromEncoded = HologramBlueprintNbt.forPlacement(
+                Blocks.standing_sign,
+                4,
+                encoded,
+                player.getUniqueID(),
+                player.getCommandSenderName(),
+                X,
+                Y,
+                Z,
+                true,
+                true,
+                null);
+            var fromTyped = HologramBlueprintNbt.forPlacement(
+                Blocks.standing_sign,
+                4,
+                typed,
+                player.getUniqueID(),
+                player.getCommandSenderName(),
+                X,
+                Y,
+                Z,
+                true,
+                true,
+                null);
+            check(
+                fromEncoded.equals(fromTyped) && SIGN_TEXT.equals(fromTyped.getString("Text1"))
+                    && fromTyped.getInteger("y") == Y
+                    && !typed.hasKey("y"),
+                "typed input preserves sign text and yields the same bound placement payload without mutating source");
 
             Field eventBus = MinecraftForge.class.getDeclaredField("EVENT_BUS");
             Object base = unsafe.staticFieldBase(eventBus);

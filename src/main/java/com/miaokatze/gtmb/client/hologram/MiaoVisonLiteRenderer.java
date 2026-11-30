@@ -233,6 +233,11 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     /** Preserve detached geometry across a validated delta; teardown still owns world/session and reload changes. */
     void snapshotChanged(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty) {
+        snapshotChanged(previous, next, dirty, next.changedPreviousCells);
+    }
+
+    private void snapshotChanged(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty,
+        List<HologramState.Cell> retired) {
         lastSnapshotDirtyRegions = dirty.size();
         if (nativeMesh != null && visibleState == previous) {
             nativeGeometry = new HologramRenderGeometry(next);
@@ -249,22 +254,23 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         }
         if (boundsState == previous) boundsState = next.topologyChanged ? null : next;
         if (structureBoundsState == previous) structureBoundsState = null;
-        advanceAssets(previous, next, dirty, assets);
+        advanceAssets(previous, next, assets, retired);
     }
 
     static void worldSnapshotChanged(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty,
         HologramPreviewAssets assets) {
         nativeWorldMesh.snapshotChanged(previous, next, dirty);
-        if (worldState == previous) worldState = next;
-        advanceAssets(previous, next, dirty, assets);
+        if (worldState == previous) {
+            worldState = next;
+            advanceAssets(previous, next, assets, next.changedPreviousCells);
+        }
     }
 
-    private static void advanceAssets(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty,
-        HologramPreviewAssets assets) {
+    private static void advanceAssets(HologramState previous, HologramState next, HologramPreviewAssets assets,
+        List<HologramState.Cell> retired) {
         try (HologramPreviewAssets.Scope ignored = assets.enter()) {
-            HologramBlockRender.advance(previous, next, dirty);
-            HologramTextures.advance(previous, next);
-            HologramLinkNodePreview.advance(previous, next);
+            HologramTextures.advance(previous, next, retired);
+            HologramLinkNodePreview.invalidate(retired);
         }
     }
 
@@ -280,7 +286,21 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         if (displayedState == previous) displayedState = next;
         if (projectedRequest != null) projectedRequest = projectedRequest.forState(next);
         if (presentedRequest != null) presentedRequest = presentedRequest.forState(next);
-        advanceAssets(previous, next, java.util.Collections.emptySet(), assets);
+        advanceAssets(previous, next, assets, next.changedPreviousCells);
+    }
+
+    void reopenSitePatch(HologramState previous, HologramState published, HologramState patch, int view) {
+        if (nativeMesh != null && visibleState != null
+            && visibleView == view
+            && previewRegistryGeneration == HologramNativeRenderRegistry.generation()
+            && !movingPreviewActive
+            && movingMesh == null
+            && visibleState.cells == previous.cells
+            && visibleState.regions == previous.regions
+            && published.cells == patch.cells
+            && published.regions == patch.regions
+            && !localRenderMetadataChanged(visibleState, published))
+            snapshotChanged(visibleState, published, HologramRegionCache.affected(patch), patch.changedPreviousCells);
     }
 
     static boolean renderMetadataChanged(HologramState previous, HologramState next) {
@@ -299,6 +319,25 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             if (!java.util.Objects.equals(previous.data.getTag(key), next.data.getTag(key))) return true;
         }
         return false;
+    }
+
+    private static boolean sameUnchangedGeometry(HologramState before, HologramState after) {
+        if (before.cells == after.cells && before.regions == after.regions
+            && before.nativeViewport == after.nativeViewport) return true;
+        var first = before.nativeViewport;
+        var second = after.nativeViewport;
+        return first != null && second != null
+            && first.geometry == second.geometry
+            && first.index == second.index
+            && first.currentProviders()
+            && second.currentProviders()
+            && first.draft.sameMaterialPolicy(second.draft)
+            && first.draft.revision()
+                .isUnchanged()
+            && second.draft.revision()
+                .isUnchanged()
+            && HologramBlueprintPreview.showMeOutputCapacity(before.data)
+                == HologramBlueprintPreview.showMeOutputCapacity(after.data);
     }
 
     int preview(HologramState state, int x, int y, int width, int height, double yaw, double pitch, double zoom,
@@ -378,6 +417,15 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     void cancelBrowseTopology(HologramState state) {
         if (visibleState == state) releasePreview();
+    }
+
+    void parkBrowsePreview(HologramState state) {
+        if (visibleState != state) return;
+        if (nativeMesh == null || !nativeMesh.complete()
+            || !nativeMesh.failures()
+                .isEmpty())
+            releasePreview();
+        else sceneClosed();
     }
 
     /** Releases a retired oversized library scene and its exact material/native snapshot. */
@@ -495,11 +543,17 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         double rehearsal, boolean allowCapture) {
         if (width <= 0 || height <= 0 || !Double.isFinite(zoom) || zoom <= 0) return -1;
         boolean current = view == 1 || state.data.getInteger("mode") == 2;
-        if (nativeMesh == null || visibleState != state
-            || visibleLayer != layer
-            || visibleView != view
-            || visibleMode != state.data.getInteger("mode")
-            || previewRegistryGeneration != HologramNativeRenderRegistry.generation()) {
+        boolean sameView = nativeMesh != null && visibleLayer == layer
+            && visibleView == view
+            && visibleMode == state.data.getInteger("mode")
+            && previewRegistryGeneration == HologramNativeRenderRegistry.generation();
+        if (sameView && visibleState != state
+            && visibleState != null
+            && !movingPreviewActive
+            && movingMesh == null
+            && sameUnchangedGeometry(visibleState, state)
+            && !localRenderMetadataChanged(visibleState, state)) retainLocalPresentation(visibleState, state);
+        if (!sameView || visibleState != state) {
             if (nativeMesh != null) nativeMesh.close();
             visibleState = previewState = state;
             visibleLayer = layer;
@@ -1642,33 +1696,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return problemOutline(state, cell.index, cell, current);
     }
 
-    private static boolean worldProblemOutline(HologramState state, HologramState.Cell cell, boolean current) {
-        Minecraft client = Minecraft.getMinecraft();
-        net.minecraft.world.World world = client == null ? null : client.theWorld;
-        if (!current && worldTransform != null) {
-            int[] at = worldTransform.apply(cell.x, cell.y, cell.z);
-            HologramProjectionIdentity.Target target = worldTransform.target(cell);
-            if (target != null && target.conflicts(world, at[0], at[1], at[2])) return true;
-        }
-        if (problemOutline(state, cell, current)) {
-            // A later block event can outlive the captured "occupied" status. An emptied position is
-            // once again an ordinary unbuilt target; source/resource failures still remain problems.
-            boolean siteConflict = !current && !cell.sourceMissing
-                && !cell.missingBlock
-                && ("occupied".equals(cell.status) || "blocked".equals(cell.status) || "conflict".equals(cell.status))
-                && cell.status.equals(HologramJobVisuals.status(state, cell));
-            int[] at = worldTransform == null ? new int[] { cell.x, cell.y, cell.z }
-                : worldTransform.apply(cell.x, cell.y, cell.z);
-            if (!siteConflict || world == null
-                || !world.blockExists(at[0], at[1], at[2])
-                || !world.isAirBlock(at[0], at[1], at[2])) return true;
-        }
-        if ((current ? cell.id : cell.wantId).equals("minecraft:air")) return false;
-        boolean renderedCurrent = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
-        return HologramBlockRender.ready(cell, current) ? HologramBlockRender.missingTexture(cell, renderedCurrent)
-            : !completePreviewMaterial(HologramTextures.material(cell, current));
-    }
-
     /** Material fallback is not evidence of failure when its actual submitted icon samples are valid. */
     static boolean previewProblemOutline(HologramState state, HologramState.Cell cell, boolean empty,
         Boolean completeMaterial) {
@@ -1718,11 +1745,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             tess.addVertex(b[0], b[1], 1);
         }
         return 24;
-    }
-
-    static int emitWorldProblemOutline(Tessellator tess, HologramState state, HologramState.Cell cell,
-        boolean current) {
-        return worldProblemOutline(state, cell, current) ? emitWorldOutline(tess, cell) : 0;
     }
 
     static int emitWorldOutline(Tessellator tess, HologramState.Cell cell) {

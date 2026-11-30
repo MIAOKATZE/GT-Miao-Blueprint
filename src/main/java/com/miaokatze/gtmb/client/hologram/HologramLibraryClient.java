@@ -142,10 +142,13 @@ final class HologramLibraryClient {
         var old = nativePreviewCache;
         nativePreviewCache = next;
         if (old != null && old != next && old.state != null && old.state.nativeViewport != null) try {
-            old.state.nativeViewport.draft.revision()
+            if (this == INSTANCE)
+                main(() -> { if (browseState != old.state) HologramRenderer.releaseInactiveBrowse(old.state); });
+            if (old.cacheNativeLease != null) old.cacheNativeLease.close();
+            else old.state.nativeViewport.draft.revision()
                 .source()
                 .close();
-        } catch (IOException e) {
+        } catch (IOException | java.io.UncheckedIOException e) {
             org.apache.logging.log4j.LogManager.getLogger("GTMB")
                 .warn("Closing native preview", e);
         }
@@ -324,6 +327,7 @@ final class HologramLibraryClient {
         final FrozenDraft draft;
         final NativeBlueprintPairStore.Receipt nativeReceipt;
         NativeBlueprintPairStore.AdmissionVersion nativeVersion;
+        NativeBlueprintDefinition.Lease cacheNativeLease;
         private final boolean indexedDisplayPath;
         NBTTagCompound snapshot;
         HologramBlueprintPreview.CompactCells compactCells;
@@ -1874,6 +1878,46 @@ final class HologramLibraryClient {
     record SavedEditorFiles(NativeBlueprintPairStore.Receipt receipt, String stamp,
         NativeBlueprintDefinition definition) {}
 
+    @com.github.bsideup.jabel.Desugar
+    record SavedDisplayBorrow(HologramNativeViewport viewport, NativeBlueprintDefinition.Lease lease,
+        NativeBlueprintPairStore.AdmissionVersion version) {}
+
+    SavedDisplayBorrow borrowSavedDisplay(NativeBlueprintPairStore.Receipt receipt, String stamp) {
+        synchronized (localPreviews) {
+            var cached = nativePreviewCache;
+            if (!sameNativeDisplay(cached, receipt, stamp)) return null;
+            return new SavedDisplayBorrow(cached.state.nativeViewport, cached.pinNative(), cached.nativeVersion);
+        }
+    }
+
+    /** Seeds the same single display cache when the first exact source was opened directly in the editor. */
+    void rememberSavedEditorDisplay(SavedEditorFiles files, NativeBlueprintPairStore.AdmissionVersion version,
+        HologramNativeViewport viewport) throws IOException {
+        if (files == null || version == null
+            || !version.getAsBoolean()
+            || viewport == null
+            || viewport.geometry.definition() != files.definition()
+            || !viewport.draft.revision()
+                .isUnchanged()
+            || !viewport.currentProviders()) return;
+        synchronized (localPreviews) {
+            if (sameNativeDisplay(nativePreviewCache, files.receipt(), files.stamp())) return;
+            var source = savedEditorDisplay(files, viewport);
+            source.nativeVersion = version;
+            source.cacheNativeLease = source.pinNative();
+            replaceNativePreviewCache(source);
+        }
+    }
+
+    private static boolean sameNativeDisplay(DisplaySource cached, NativeBlueprintPairStore.Receipt receipt,
+        String stamp) {
+        return cached != null && NativeBlueprintPairStore.sameReceipt(cached.nativeReceipt, receipt)
+            && stamp.equals(cached.stamp)
+            && cached.nativeVersion != null
+            && cached.nativeVersion.getAsBoolean()
+            && cached.state.nativeViewport.currentProviders();
+    }
+
     static String nativePairStamp(NativeBlueprintPairStore.Receipt receipt) throws IOException {
         return fileStamp(receipt.source) + ":" + fileStamp(receipt.png);
     }
@@ -1902,9 +1946,16 @@ final class HologramLibraryClient {
         var active = NativeBlueprintPairStore.receipt(expected.source.getParent(), id);
         if (!NativeBlueprintPairStore.sameReceipt(expected, active) || !files.stamp()
             .equals(nativePairStamp(active))) return null;
+        return savedEditorDisplay(files, viewport);
+    }
+
+    private static DisplaySource savedEditorDisplay(SavedEditorFiles files, HologramNativeViewport viewport)
+        throws IOException {
+        var active = files.receipt();
+        String id = active.logicalId;
         var metadata = nativeDisplayMetadata(
             HologramLocalBlueprintDocument.nativeSavedDisplayMetadata(viewport.draft, id),
-            expected.physicalHash);
+            active.physicalHash);
         var source = new DisplaySource(
             "local:" + id,
             files.stamp(),
@@ -1912,8 +1963,8 @@ final class HologramLibraryClient {
             null,
             id,
             "",
-            expected.physicalHash,
-            expected.physicalHash,
+            active.physicalHash,
+            active.physicalHash,
             null,
             true,
             active);
@@ -1993,15 +2044,13 @@ final class HologramLibraryClient {
             throw new IOException("蓝图引用已变化，请重新打开");
         var live = (java.util.function.BooleanSupplier) () -> token == generation && epoch == browseEpoch;
         if (!live.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
-        String stamp = fileStamp(receipt.source) + ":" + fileStamp(receipt.png);
+        String stamp = nativePairStamp(receipt);
         synchronized (localPreviews) {
             var cached = nativePreviewCache;
-            if (cached != null && NativeBlueprintPairStore.sameReceipt(cached.nativeReceipt, receipt)
-                && stamp.equals(cached.stamp)
-                && cached.nativeVersion != null
-                && cached.nativeVersion.getAsBoolean()
-                && cached.state.nativeViewport.currentProviders()
-                && (!thumbnail || cached.thumbnail != null)) return cached;
+            if (sameNativeDisplay(cached, receipt, stamp)) {
+                if (thumbnail && cached.thumbnail == null) queueBrowseImage(cached, receipt.source, token, epoch);
+                return cached;
+            }
         }
         byte[][] image = thumbnail ? new byte[1][] : null;
         var index = new HologramNativeViewport.Index();
@@ -2029,6 +2078,7 @@ final class HologramLibraryClient {
                 receipt);
             source.state = state;
             if (image != null) source.thumbnail = decodeDisplayImage(image[0]);
+            if (!stamp.equals(nativePairStamp(receipt))) throw new IOException("蓝图文件已变化，请重新打开");
             synchronized (localPreviews) {
                 if (!live.getAsBoolean()) throw new IOException("蓝图引用已变化，请重新打开");
                 source.nativeVersion = NativeBlueprintPairStore.watchForAdmission(receipt);
@@ -2052,13 +2102,12 @@ final class HologramLibraryClient {
             current);
     }
 
-    private static HologramState nativeDisplayModel(NativeBlueprintDefinition definition, String id,
+    static HologramState nativeDisplayModel(NativeBlueprintDefinition definition, String id,
         NativeBlueprintPairStore.Receipt receipt, HologramNativeViewport.Index index,
         java.util.function.BooleanSupplier current) throws IOException {
         var document = HologramLocalBlueprintDocument
             .openNative(definition, id, HologramLocalBlueprintDocument.LocalEditorOrigin.TRACKED_PRIVATE, receipt);
         var draft = document.nativeDraft();
-        draft.preparePayloads(current);
         var metadata = nativeDisplayMetadata(document.nativeEditorMetadata(), definition.revision());
         return new HologramState(metadata, new HologramNativeViewport(draft, index, metadata, null, current));
     }
@@ -2413,7 +2462,7 @@ final class HologramLibraryClient {
             var copy = publicCopySave;
             if (copy == null || copy.generation != token) return;
             if (!canReadPublic()) throw new IOException("当前权限组不允许复制公共蓝图");
-            var pair = HologramNativePublicArtifact.decode(HologramNativePublicArtifact.read(cached.nativeReceipt()));
+            var pair = HologramNativePublicArtifact.readPair(cached.nativeReceipt());
             persistNativePublicCopy(copy, cached.identity(), pair, serverKey);
         } else if (read.use() == PublicUse.EDIT) {
             main(() -> {
@@ -2503,14 +2552,22 @@ final class HologramLibraryClient {
         thumbnailWorker.execute(() -> {
             if (token != generation || epoch != browseEpoch) return;
             try {
-                java.nio.file.Path png = HologramBlueprintArtifact.previewPath(path);
-                if (!java.nio.file.Files.isRegularFile(png)) return;
-                String stamp = fileStamp(png);
-                BufferedImage image = decodeDisplayImage(
-                    readDisplayBytes(png, HologramBlueprintArtifact.MAX_PNG_BYTES, false));
-                if (!stamp.equals(fileStamp(png)) || !source.stamp.equals(fileStamp(path))) return;
+                BufferedImage image;
+                var pair = source.nativeReceipt;
+                if (pair != null) {
+                    image = decodeDisplayImage(
+                        NativeBlueprintPairStore.readExactImage(pair.png, pair.physicalHash, pair.pngHash));
+                    if (!source.stamp.equals(nativePairStamp(pair))) return;
+                } else {
+                    java.nio.file.Path png = HologramBlueprintArtifact.previewPath(path);
+                    if (!java.nio.file.Files.isRegularFile(png)) return;
+                    String stamp = fileStamp(png);
+                    image = decodeDisplayImage(readDisplayBytes(png, HologramBlueprintArtifact.MAX_PNG_BYTES, false));
+                    if (!stamp.equals(fileStamp(png)) || !source.stamp.equals(fileStamp(path))) return;
+                }
                 main(() -> {
                     if (token != generation || epoch != browseEpoch) return;
+                    if (pair != null && (source.nativeVersion == null || !source.nativeVersion.getAsBoolean())) return;
                     source.thumbnail = image;
                     synchronized (localPreviews) {
                         if (localPreviews.get(source.key) == source) retainDisplaySource(source);
@@ -2623,9 +2680,22 @@ final class HologramLibraryClient {
     }
 
     void clearBrowsePreview() {
-        HologramRenderer.cancelBrowseTopology(browseState);
-        if (browseState != null && browseState.cells.size() * ESTIMATED_CELL_BYTES > LOCAL_PREVIEW_CACHE_BYTES)
-            HologramRenderer.releaseInactiveBrowse(browseState);
+        boolean currentNative;
+        synchronized (localPreviews) {
+            var cached = nativePreviewCache;
+            currentNative = cached != null && browseState != null
+                && browseState.nativeViewport != null
+                && cached.state.nativeViewport == browseState.nativeViewport
+                && cached.nativeVersion != null
+                && cached.nativeVersion.getAsBoolean()
+                && browseState.nativeViewport.currentProviders();
+        }
+        if (currentNative) HologramRenderer.parkBrowsePreview(browseState);
+        else {
+            HologramRenderer.cancelBrowseTopology(browseState);
+            if (browseState != null && browseState.cells.size() * ESTIMATED_CELL_BYTES > LOCAL_PREVIEW_CACHE_BYTES)
+                HologramRenderer.releaseInactiveBrowse(browseState);
+        }
         browseEpoch++;
         browseRendering = false;
         releaseBrowseImage();

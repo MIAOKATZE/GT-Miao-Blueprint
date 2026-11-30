@@ -75,7 +75,6 @@ final class HologramUiBuildReview implements LocalView {
     private HologramMaterialConfirmationDialog materialDialog, localMaterialDialog;
     private String localMaterialNotice = "";
     private HologramLocalMaterialReview localMaterials;
-    private HologramLocalMaterialReview preparedCompactQuote;
     private HologramClientStockNative.DeclarationSite localStockSite;
     private boolean localVoucherRequested;
     private int nativeRecoveryDestination;
@@ -120,8 +119,7 @@ final class HologramUiBuildReview implements LocalView {
                 state,
                 ui.config.configuration(),
                 ui.preview.selection(),
-                false,
-                preparedCompactQuote);
+                false);
             localMaterialSelectionVersion = ui.preview.selection()
                 .version();
             return true;
@@ -170,12 +168,7 @@ final class HologramUiBuildReview implements LocalView {
     }
 
     void closeLocalMaterials() {
-        if (localMaterials != null) {
-            preparedCompactQuote = localMaterials.reusableCompact(ui.session.state(), localMaterials.settings())
-                ? localMaterials
-                : null;
-            localMaterials.close();
-        }
+        if (localMaterials != null) localMaterials.close();
         localMaterials = null;
         localStockSite = null;
         localVoucherRequested = false;
@@ -206,7 +199,6 @@ final class HologramUiBuildReview implements LocalView {
             : !blocker.isEmpty() ? blocker + " " + projectorOr("stock.reopen_back_tip", "返回后请重新打开材料窗口。")
                 : projectorOr("stock.scope_changed", "施工范围或计划已变化，返回后请重新打开材料窗口。");
         // Retire the exact asynchronous ticket before dropping the pane's last reference.
-        preparedCompactQuote = null;
         localMaterials.close();
         localMaterials = null;
         localStockSite = null;
@@ -347,15 +339,12 @@ final class HologramUiBuildReview implements LocalView {
         var client = ui.host.minecraft();
         if (client.thePlayer == null || !client.thePlayer.capabilities.allowEdit)
             return LocalView.super.localVoucherBlocker();
-        if (client.thePlayer.capabilities.isCreativeMode)
-            return projectorOr("native.ui.creative_mode_does_not_consume_vouchers", "创造模式不消耗抵用券");
         var settings = HologramLibraryClient.INSTANCE.config();
-        if (!HologramDecorationVoucher.enabled()
-            || !client.isIntegratedServerRunning() && settings.hasKey("nativeDecorationVoucher", 1)
-                && !settings.getBoolean("nativeDecorationVoucher"))
-            return projectorOr(
-                "native.ui.decorative_vouchers_are_disabled_by_server_configuration",
-                "服务器配置已禁用猫猫装饰抵用券。");
+        boolean enabled = client.isIntegratedServerRunning() ? HologramDecorationVoucher.enabled()
+            : !settings.hasKey("nativeDecorationVoucher", 1) || settings.getBoolean("nativeDecorationVoucher");
+        if (!enabled) return projectorOr(
+            "native.ui.decorative_vouchers_are_disabled_by_server_configuration",
+            "服务器配置已禁用猫猫装饰抵用券。");
         return localMaterials.hasVoucherDemand() ? ""
             : projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
     }
@@ -462,7 +451,10 @@ final class HologramUiBuildReview implements LocalView {
                 if (localMaterials != null || !localMaterialNotice.isEmpty()) localSubmitDenied();
                 return;
             }
-            if (localVoucherRequested && HologramDecorationVoucher.available(ui.host.minecraft().thePlayer) == 0) {
+            var player = ui.host.minecraft().thePlayer;
+            if (localVoucherRequested && !player.capabilities.isCreativeMode
+                && java.util.Arrays.stream(player.inventory.mainInventory)
+                    .noneMatch(HologramDecorationVoucher::isVoucher)) {
                 localMaterialNotice = projectorOr(
                     "native.ui.discount_shown_add_one_decorative_voucher_to",
                     "生存施工前请在主背包补充一张猫猫装饰抵用券，或取消勾选。");
@@ -822,7 +814,6 @@ final class HologramUiBuildReview implements LocalView {
 
     void resetSession(long nonce) {
         closeLocalMaterials();
-        preparedCompactQuote = null;
         seenPlacementReviewNonce = nonce;
         seenOperationReviewSequence = -1;
         requestedOperationReviewSequence = -1;
@@ -847,7 +838,6 @@ final class HologramUiBuildReview implements LocalView {
 
     void pauseForImport() {
         closeLocalMaterials();
-        preparedCompactQuote = null;
         confirmation = false;
     }
 

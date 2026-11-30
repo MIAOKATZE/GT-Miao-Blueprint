@@ -116,10 +116,10 @@ final class HologramTextures {
         }
     }
 
-    static void advance(HologramState previous, HologramState next) {
+    static void advance(HologramState previous, HologramState next, List<HologramState.Cell> retired) {
         Cache cache = cache();
         if (cache.snapshot != previous) return;
-        for (HologramState.Cell cell : next.changedPreviousCells) {
+        for (HologramState.Cell cell : retired) {
             cache.cells.remove(cell);
             cache.descriptors.remove(cell.descriptorIdentity());
         }

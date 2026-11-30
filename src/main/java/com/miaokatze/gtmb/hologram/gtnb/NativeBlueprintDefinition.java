@@ -592,15 +592,14 @@ public final class NativeBlueprintDefinition implements Closeable {
         In in = new In(bytes(sections.get(7)));
         int n = in.count((int) occupied + 4096);
         need(n > 0, "empty extra dictionary");
+        byte[] empty = NativeBlueprintJson.encode(emptyWrap());
         byte[] prev = null;
         for (int i = 0; i < n; i++) {
             byte[] b = in.blob(NativeBlueprintLimits.RECORD_BYTES);
-            validateWrap(objectCanonical(b), 7);
-            need(
-                !Arrays.equals(b, NativeBlueprintJson.encode(emptyWrap())) && (prev == null || compare(prev, b) < 0),
-                "extras canonical dictionary");
-            extraDictionary.add(b);
             JsonObject w = objectCanonical(b);
+            validateWrap(w, 7);
+            need(!Arrays.equals(b, empty) && (prev == null || compare(prev, b) < 0), "extras canonical dictionary");
+            extraDictionary.add(b);
             if (w.has("coordinateSource")) {
                 JsonObject v = w.getAsJsonObject("coordinateSource");
                 sourceSyntax

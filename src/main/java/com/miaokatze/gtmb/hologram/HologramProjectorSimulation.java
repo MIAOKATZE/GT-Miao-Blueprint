@@ -71,6 +71,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
     final ExtendedFacing facing;
     final boolean construction;
     IStructureDefinition<?> definition;
+    IStructureDefinition<?> centerDefinition;
     HologramChannelTrace.Report channels;
     int rounds, nativeResult = Integer.MIN_VALUE;
     int replayNativeResult = Integer.MIN_VALUE;
@@ -119,6 +120,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
         controller = tile;
         context = target;
         constructable = nativeConstructable;
+        centerDefinition = construction && HologramOreCenterSiteAccess.stablePorts(target)
+            && target instanceof IConstructable machine ? machine.getStructureDefinition() : null;
         baseWorld = tile.getWorldObj();
         world = HologramNativePreviewWorld.open(tile);
         world.rangeOnly(option("rangeOnly"));
@@ -207,7 +210,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
             if (!construction && controller instanceof IGregTechTileEntity
                 && context instanceof INEIPreviewModifier modifier) modifier.onPreviewConstruct(trigger.copy());
         }
-        if (!creative && constructable instanceof ISurvivalConstructable survival) {
+        if (!creative && !useDirectCenterConstruct() && constructable instanceof ISurvivalConstructable survival) {
             world.takeChanged();
             nativeResult = survival.survivalConstruct(probeSignal(trigger), 4096, environment());
             boolean changed = world.takeChanged();
@@ -247,6 +250,32 @@ final class HologramProjectorSimulation implements AutoCloseable {
         if (!construction && controller instanceof IGregTechTileEntity
             && context instanceof INEIPreviewModifier modifier) modifier.onPreviewStructureComplete(trigger.copy());
         return true;
+    }
+
+    boolean useDirectCenterConstruct() {
+        // Exact `.92` A/B proved the default native shape and materials equivalent. Configured ports
+        // retain native survival acceptance until the selected-model and facing paths are proved too.
+        return centerDefinition != null && !option("rangeOnly")
+            && !option("footprintOnly")
+            && !option("presetActive")
+            && config.getTagList("nativeHatchChoices", 10)
+                .tagCount() == 0
+            && config.getTagList("siteActualBlocks", 10)
+                .tagCount() == 0
+            && config.getCompoundTag("siteControllerConfiguration")
+                .hasNoTags();
+    }
+
+    HologramCapture centerDeclarations() {
+        boolean previous = world.isRemote;
+        try {
+            // `.92` emits hints only on the client logical side. The existing declaration scope
+            // intercepts those hints before the walker; the synthetic world is restored immediately.
+            world.isRemote = true;
+            return HologramCapture.declarationPieces((IConstructable) context, trigger);
+        } finally {
+            world.isRemote = previous;
+        }
     }
 
     void beginReplay(HologramNativePreviewItems source) {
@@ -373,7 +402,11 @@ final class HologramProjectorSimulation implements AutoCloseable {
             active.limitExceeded = true;
             return;
         }
-        IStructureElement<?> previousElement = active.elements.put(p, event.getElement());
+        IStructureElement<?> previousElement = active.stage == Stage.APPLY && active.centerDefinition != null
+            ? active.elements.putIfAbsent(p, event.getElement())
+            : active.elements.put(p, event.getElement());
+        if (active.stage == Stage.BUILD && active.centerDefinition != null
+            && active.centerDefinition == active.definition) active.probe.recordCenterPort(p, event.getElement());
         // Signals are owned immutable declarations; readers receive copies via signalAt. A large
         // repeated native walk must not allocate one compound/NBT tree per visit and round.
         if (!active.option("rangeOnly")) active.signals.put(p, active.piecePublishedSignal);

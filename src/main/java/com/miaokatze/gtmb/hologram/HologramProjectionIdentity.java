@@ -24,6 +24,14 @@ public final class HologramProjectionIdentity {
 
     private HologramProjectionIdentity() {}
 
+    public enum Site {
+        UNKNOWN,
+        EMPTY,
+        MATCH,
+        CONFLICT,
+        UNCONFIRMED
+    }
+
     public static final class Target {
 
         private final Block block;
@@ -44,34 +52,31 @@ public final class HologramProjectionIdentity {
 
         /** A definite occupied-slot conflict, separately from unavailable full configuration evidence. */
         public boolean conflicts(World world, int x, int y, int z) {
-            if (world == null || block == null || !world.blockExists(x, y, z)) return false;
-            Block actual = world.getBlock(x, y, z);
-            if (actual == net.minecraft.init.Blocks.air) return false;
-            if (stack != null && stack.getItem() instanceof ItemMachines) {
-                if (actual != block) return true;
-                TileEntity tile = world.getTileEntity(x, y, z);
-                return !(tile instanceof IGregTechTileEntity gt) || gt.getMetaTileID() != stack.getItemDamage()
-                    || facing >= 0 && HologramBlockIdentity.front(gt) != facing;
-            }
-            return !HologramBlockIdentity.sameForPlacement(actual, world.getBlockMetadata(x, y, z), block, metadata);
+            return observe(world, x, y, z) == Site.CONFLICT;
         }
 
         public boolean matches(World world, int x, int y, int z) {
-            if (world == null || !world.blockExists(x, y, z) || block == null) return false;
+            return observe(world, x, y, z) == Site.MATCH;
+        }
+
+        /** A single live read feeds both the visibility mask and its conflict outline. */
+        public Site observe(World world, int x, int y, int z) {
+            if (world == null || block == null || !world.blockExists(x, y, z)) return Site.UNKNOWN;
             Block actual = world.getBlock(x, y, z);
-            int actualMeta = world.getBlockMetadata(x, y, z);
+            if (actual == Blocks.air) return inEmptySection();
             if (stack != null && stack.getItem() instanceof ItemMachines) {
-                if (actual != block) return false;
+                if (actual != block) return Site.CONFLICT;
                 TileEntity tile = world.getTileEntity(x, y, z);
                 if (!(tile instanceof IGregTechTileEntity gt) || gt.getMetaTileID() != stack.getItemDamage()
-                    || facing >= 0 && HologramBlockIdentity.front(gt) != facing) return false;
+                    || facing >= 0 && HologramBlockIdentity.front(gt) != facing) return Site.CONFLICT;
                 try {
-                    return sameGtDisplay(gt, tile);
+                    return sameGtDisplay(gt, tile) ? Site.MATCH : Site.UNCONFIRMED;
                 } catch (RuntimeException | LinkageError unavailable) {
-                    return false;
+                    return Site.UNCONFIRMED;
                 }
             }
-            if (!HologramBlockIdentity.sameForPlacement(actual, actualMeta, block, metadata)) return false;
+            if (!HologramBlockIdentity.sameForPlacement(actual, world.getBlockMetadata(x, y, z), block, metadata))
+                return Site.CONFLICT;
             // These vanilla models are fixed by block/meta. Their inventories, names and operational
             // configuration do not add geometry, and remain solely the server's construction concern.
             if (!block.hasTileEntity(metadata) || block == Blocks.chest
@@ -84,14 +89,20 @@ public final class HologramProjectionIdentity {
                 || block == Blocks.dropper
                 || block == Blocks.brewing_stand
                 || block == Blocks.enchanting_table
-                || block == Blocks.beacon) return true;
+                || block == Blocks.beacon) return Site.MATCH;
             if (payload != null && !payload.hasNoTags()) {
                 // The native comparison omits project-owned binding labels and checks the retained
                 // model payload: different multipart/shape models must not disappear by block ID alone.
-                return HologramNativePlacement.supported(block, payload)
-                    && HologramNativePlacement.matchesPlaced(block, metadata, world.getTileEntity(x, y, z), payload);
+                if (HologramNativePlacement.supported(block, payload)
+                    && HologramNativePlacement.matchesPlaced(block, metadata, world.getTileEntity(x, y, z), payload))
+                    return Site.MATCH;
             }
-            return false; // Missing model data for an unknown/custom tile is not visual equality.
+            return Site.UNCONFIRMED;
+        }
+
+        /** Minecraft's native section storage certifies air without querying each coordinate. */
+        public Site inEmptySection() {
+            return block == Blocks.air && metadata == 0 ? Site.MATCH : Site.EMPTY;
         }
 
         private boolean sameGtDisplay(IGregTechTileEntity gt, TileEntity tile) {

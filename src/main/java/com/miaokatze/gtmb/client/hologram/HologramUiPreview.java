@@ -214,10 +214,12 @@ final class HologramUiPreview {
         try {
             if (drawOpeningPreview(viewport, 0, 0, viewportWidth(), previewHeight())) return;
             HologramState snapshot = ui.session.state();
-            if (snapshot.data.getBoolean("localStandardController") && snapshot.cells.isEmpty()) {
+            boolean controller = snapshot.data.getBoolean("localStandardController");
+            boolean workspaceShell = snapshot.data.getBoolean("localWorkspace") && !ui.session.localDocument();
+            if (snapshot.cells.isEmpty() && (controller || workspaceShell)) {
                 hovered = -1;
                 viewport.waitingPreview(snapshot);
-                ui.canvas.sceneText(
+                if (controller) ui.canvas.sceneText(
                     snapshot.data.getString("status"),
                     viewportX() + 8,
                     viewportY() + 24,
@@ -2120,6 +2122,10 @@ final class HologramUiPreview {
 
     boolean sourceTargets() {
         return this.sourceTargets;
+    }
+
+    int view() {
+        return view;
     }
 
     int view(int value) {

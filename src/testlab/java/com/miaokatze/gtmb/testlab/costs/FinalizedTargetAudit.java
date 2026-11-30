@@ -15,7 +15,9 @@ public final class FinalizedTargetAudit {
         STRUCTURE_MATERIAL_SUMMARY,
         LEGACY_STRUCTURE_DIGEST,
         BLUEPRINT_PREPARED,
-        BLUEPRINT_DESCRIPTOR_RESOLVED
+        BLUEPRINT_DESCRIPTOR_RESOLVED,
+        STRUCTURE_FUNDING_CELL,
+        STRUCTURE_FUNDING_BOUND
     }
 
     private static final Call[] CALLS = Call.values();

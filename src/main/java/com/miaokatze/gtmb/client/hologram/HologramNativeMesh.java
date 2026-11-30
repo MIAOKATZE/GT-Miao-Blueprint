@@ -78,6 +78,7 @@ final class HologramNativeMesh implements AutoCloseable {
     private final boolean current;
     private final CellFilter filter;
     private final float nodeOpacity;
+    private final boolean editorOverlays;
     private final Map<HologramRegionCache.Key, Section> sections = new LinkedHashMap<>();
     private final ArrayDeque<Section> pending = new ArrayDeque<>();
     private final Map<String, String> failures = new LinkedHashMap<>();
@@ -90,6 +91,7 @@ final class HologramNativeMesh implements AutoCloseable {
     private int compiledCells;
     private int compiledVisibleCells, compiledNativeCells, compiledGTCells, residentBatches;
     private long compilations;
+    private long sectionOrder;
     private boolean alphaDirty = true, closed;
     private double cameraX = Double.NaN, cameraY, cameraZ;
     private int priorityX = Integer.MIN_VALUE, priorityY, priorityZ;
@@ -103,18 +105,19 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     HologramNativeMesh(HologramRenderGeometry geometry, boolean current, CellFilter filter, boolean keepAllNeighbors) {
-        this(geometry, current, filter, keepAllNeighbors, .96f);
+        this(geometry, current, filter, keepAllNeighbors, .96f, true);
     }
 
     HologramNativeMesh(HologramRenderGeometry geometry, boolean current, CellFilter filter, boolean keepAllNeighbors,
-        float nodeOpacity) {
+        float nodeOpacity, boolean editorOverlays) {
         this.geometry = geometry;
         this.current = current;
         this.filter = filter;
         this.nodeOpacity = nodeOpacity;
+        this.editorOverlays = editorOverlays;
         access = new HologramBlockAccess(geometry, current, keepAllNeighbors ? null : filter);
         for (HologramRegionCache.Key key : geometry.sections()) {
-            Section section = new Section(key);
+            Section section = new Section(key, sectionOrder++);
             sections.put(key, section);
             pending.add(section);
         }
@@ -156,7 +159,10 @@ final class HologramNativeMesh implements AutoCloseable {
                 section.key,
                 section.offset,
                 count,
-                (ordinal, x, y, z, descriptor) -> entries.add(new Entry(ordinal, x, y, z, descriptor)));
+                (ordinal, x, y, z, descriptor) -> {
+                    if (filter.visible(ordinal, x, y, z, descriptor))
+                        entries.add(new Entry(ordinal, x, y, z, descriptor));
+                });
             compile(section, entries);
             section.offset += count;
             compiledCells += count;
@@ -183,13 +189,13 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     private void compile(Section section, List<Entry> entries) {
-        entries.removeIf(entry -> !filter.visible(entry.ordinal, entry.x, entry.y, entry.z, entry.cell));
         List<LinkNodes> nodes = new ArrayList<>();
         int previousVisible = section.visible;
         for (Entry entry : entries) {
             if (strictMaterials && (entry.cell.missingBlock || entry.cell.sourceMissing))
                 fail(entry, new IllegalStateException("Blueprint material unavailable: " + entry.cell.wantId));
-            if (MiaoVisonLiteRenderer.problemOutline(geometry.state, entry.ordinal, entry.cell, current))
+            if (editorOverlays
+                && MiaoVisonLiteRenderer.problemOutline(geometry.state, entry.ordinal, entry.cell, current))
                 section.problemMarkers.add(new Marker(entry));
             boolean useActual = actual(entry.cell);
             Block block = entry.cell.block(useActual);
@@ -211,10 +217,10 @@ final class HologramNativeMesh implements AutoCloseable {
                 compiledGTCells++;
             }
             // These small semantic overlays retain descriptor identity, with independent primitive coordinates.
-            if (entry.cell.anchor || entry.cell.role.equals("controller")
+            if (editorOverlays && (entry.cell.anchor || entry.cell.role.equals("controller")
                 || entry.cell.role.contains("interface")
                 || hatch(entry.cell.actualStack)
-                || hatch(entry.cell.targetStack)) section.markers.add(new Marker(entry));
+                || hatch(entry.cell.targetStack))) section.markers.add(new Marker(entry));
             if (block.hasTileEntity(entry.metadata) || block.getRenderType() >= 42) {
                 section.nativeCells++;
                 compiledNativeCells++;
@@ -225,7 +231,6 @@ final class HologramNativeMesh implements AutoCloseable {
                 record(section, entries, pass, pass == 1 ? nodes : Collections.emptyList());
         }
         compilations++;
-        alphaDirty = true;
         markerCache = null;
         problemCache = null;
     }
@@ -287,7 +292,12 @@ final class HologramNativeMesh implements AutoCloseable {
             if (list != null) {
                 GL11.glPopMatrix();
                 list.finish();
-                section.batches.add(new Batch(section, pass, list));
+                var batch = new Batch(section, pass, list);
+                section.batches.add(batch);
+                if (pass == 1) {
+                    alphaOrder.add(batch);
+                    alphaDirty = true;
+                }
                 residentBatches++;
                 retained = true;
             }
@@ -436,14 +446,13 @@ final class HologramNativeMesh implements AutoCloseable {
 
     int draw(int pass, double x, double y, double z, SectionFilter visible) {
         requireOwner();
+        if (pass == 1 && alphaOrder.isEmpty()) return 0;
         boolean cameraChanged = x != cameraX || y != cameraY || z != cameraZ;
         if (pass == 1 && (alphaDirty || cameraChanged)) {
-            alphaOrder.clear();
-            for (Section section : sections.values())
-                for (Batch batch : section.batches) if (batch.pass == 1) alphaOrder.add(batch);
             alphaOrder.sort(
                 Comparator.comparingDouble((Batch batch) -> batch.distance(x, y, z))
-                    .reversed());
+                    .reversed()
+                    .thenComparingLong(batch -> batch.section.order));
             cameraX = x;
             cameraY = y;
             cameraZ = z;
@@ -522,6 +531,7 @@ final class HologramNativeMesh implements AutoCloseable {
         geometry = replacement;
         access.replaceGeometry(replacement, dirty);
         if (dirty.isEmpty()) return;
+        alphaOrder.removeIf(batch -> dirty.contains(batch.section.key));
         for (HologramRegionCache.Key key : dirty) {
             Section old = sections.remove(key);
             if (old != null) {
@@ -536,7 +546,7 @@ final class HologramNativeMesh implements AutoCloseable {
             }
             if (replacement.sections()
                 .contains(key)) {
-                Section next = new Section(key);
+                Section next = new Section(key, sectionOrder++);
                 sections.put(key, next);
                 pending.add(next);
             }
@@ -692,6 +702,7 @@ final class HologramNativeMesh implements AutoCloseable {
     private static final class Section implements AutoCloseable {
 
         final HologramRegionCache.Key key;
+        final long order;
         final int x, y, z;
         final List<Batch> batches = new ArrayList<>();
         final List<Marker> markers = new ArrayList<>();
@@ -699,8 +710,9 @@ final class HologramNativeMesh implements AutoCloseable {
         final Map<String, TileEntity> dynamic = new LinkedHashMap<>();
         int offset, visible, nativeCells, gtCells;
 
-        Section(HologramRegionCache.Key key) {
+        Section(HologramRegionCache.Key key, long order) {
             this.key = key;
+            this.order = order;
             x = key.x << 4;
             y = key.y << 4;
             z = key.z << 4;

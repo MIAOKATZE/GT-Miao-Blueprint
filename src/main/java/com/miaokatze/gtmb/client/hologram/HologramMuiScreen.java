@@ -63,6 +63,7 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
         Minecraft minecraft = Minecraft.getMinecraft();
         if (minecraft.currentScreen != parent) return;
         try {
+            beforeOpen();
             initGui();
             minecraft.displayGuiScreen(this);
         } catch (RuntimeException failure) {
@@ -72,6 +73,8 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
         }
         if (minecraft.currentScreen != this) onMuiClose();
     }
+
+    protected void beforeOpen() {}
 
     protected abstract void buildPanel();
 

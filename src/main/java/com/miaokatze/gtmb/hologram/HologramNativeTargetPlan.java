@@ -115,6 +115,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final List<Cell> cells = new ArrayList<>();
     private final List<Cell> execution = new ArrayList<>();
     private final List<Cell> executionView = Collections.unmodifiableList(execution);
+    private java.util.function.Consumer<Cell> finalizedRow;
     private HologramChannelTrace.Report channels;
     private IStructureDefinition<?> definition;
     private String failure = "";
@@ -142,8 +143,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final java.util.Map<Offset, Cell> editedHatches = new java.util.HashMap<>();
     private java.util.Iterator<NBTTagCompound> hatchEditCursor;
     private HologramProjectorSimulation retainedSimulation;
-    private HologramNativeTargetPlan declarationPlan;
+    private HologramNativeStructurePreview declarations;
     private final java.util.Set<String> retainedMaterialChannels = new java.util.HashSet<>();
+    private List<Cell> retainedMaterialEdits;
     private java.util.Iterator<Cell> materialEditCursor;
     private boolean requireSameSiteShape;
     private final java.util.Set<Offset> remainingSiteShape = new java.util.HashSet<>();
@@ -165,29 +167,34 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         }
         validation = new HologramNativePreviewItems(configuration, Collections.emptySet(), Collections::emptyMap);
         facing = orientation;
-        NBTTagCompound channelValues = new NBTTagCompound();
-        ChannelDataAccessor.iterateChannelData(signal)
-            .forEach(entry -> channelValues.setInteger(entry.getKey(), entry.getValue()));
-        trigger = canonicalTrigger(signal.stackSize, channelValues);
-        controller = freshController(id, facing, configuration.getCompoundTag("siteControllerConfiguration"));
-        context = controller.getMetaTileEntity();
-        if (context == null || context == GregTechAPI.METATILEENTITIES[id]) throw new IOException("控制器未提供独立的原生投影实例。");
+        trigger = canonicalTrigger(signal);
+        nativeRun = openNativePreview(id, facing, trigger, configuration);
+        controller = (BaseMetaTileEntity) nativeRun.targetController();
+        context = nativeRun.targetContext();
+        world = nativeRun.targetWorld();
+    }
+
+    private static HologramNativeStructurePreview openNativePreview(int id, ExtendedFacing facing, ItemStack signal,
+        NBTTagCompound configuration) throws IOException {
+        NBTTagCompound portable = configuration.getCompoundTag("siteControllerConfiguration");
+        BaseMetaTileEntity controller = freshController(id, facing, portable);
+        Object context = controller.getMetaTileEntity();
         IConstructable constructable = HologramStructureDiscovery.localConstructable(controller, context, facing);
         if (constructable == null) throw new IOException("控制器未提供原生投影流程。");
         if (context instanceof gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase<?>aligned)
             aligned.setExtendedFacing(facing);
         if (context instanceof MTEMultiBlockBase machine) machine.mMachine = false;
-        nativeRun = new HologramNativeStructurePreview(
+        var preview = new HologramNativeStructurePreview(
             controller,
             context,
             constructable,
             false,
-            trigger,
-            () -> freshController(id, facing, configuration.getCompoundTag("siteControllerConfiguration")),
+            signal,
+            () -> freshController(id, facing, portable),
             facing,
             true);
-        nativeRun.configure(config);
-        world = nativeRun.targetWorld();
+        preview.configure(configuration);
+        return preview;
     }
 
     /** Server-owned, already proved actual cells. This path never constructs an empty machine. */
@@ -252,6 +259,13 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 ChannelDataAccessor.setChannelData(result, name, channels.getInteger(name));
         }
         return result;
+    }
+
+    private static ItemStack canonicalTrigger(ItemStack signal) {
+        NBTTagCompound channelValues = new NBTTagCompound();
+        ChannelDataAccessor.iterateChannelData(signal)
+            .forEach(entry -> channelValues.setInteger(entry.getKey(), entry.getValue()));
+        return canonicalTrigger(signal.stackSize, channelValues);
     }
 
     /** Shared client/server merge. Only requested positions/models inherit the trusted site payload. */
@@ -366,8 +380,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     plan.siteChoices
                         .put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
                 }
-                // A client snapshot deliberately contains no executable elements. Resolve declarations only
-                // after the user requests an edit; this ordinary runner never publishes its template cells.
+                // A client snapshot has no executable elements. Keep the native declaration runner
+                // for edits and facing/offers, without collecting a second target from that world.
                 if (cpw.mods.fml.common.FMLCommonHandler.instance()
                     .getEffectiveSide()
                     .isClient()) {
@@ -377,7 +391,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     declarations.removeTag("siteActualBlocks");
                     declarations.setBoolean("presetActive", false);
                     declarations.setBoolean("rangeOnly", true);
-                    plan.declarationPlan = begin(controllerId, facing, trigger, declarations);
+                    if (trigger == null || trigger.getItem() == null) throw new IOException("原生投影参数无效。");
+                    plan.declarations = openNativePreview(
+                        controllerId,
+                        facing,
+                        canonicalTrigger(trigger),
+                        declarations);
                     plan.phase = 10;
                 } else plan.phase = 8;
                 return plan;
@@ -413,6 +432,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return phase == 6;
     }
 
+    void collectFinalizedRows(java.util.function.Consumer<Cell> consumer) {
+        if (phase == 6 || !cells.isEmpty() || finalizedRow != null)
+            throw new IllegalStateException("Native rows already collected");
+        finalizedRow = java.util.Objects.requireNonNull(consumer);
+    }
+
     /** Advances only the current request, on its original logical thread, using the caller's deadline. */
     public boolean advance(long deadline) throws IOException {
         if (ready()) return true;
@@ -421,32 +446,35 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             while (System.nanoTime() < deadline) {
                 switch (phase) {
                     case 10 -> {
-                        if (!declarationPlan.advance(deadline)) return false;
+                        if (!declarations.advance(deadline)) return false;
+                        if (!configuration.getBoolean("footprintOnly")) declarations.checkTargetStructure();
                         phase = 8;
                     }
                     case 8 -> {
                         if (inheritedCursor.hasNext()) seedRetainedCell(inheritedCursor.next());
                         else {
                             inheritedCursor = null;
-                            if (declarationPlan != null) {
-                                declarationPlan.close();
-                                declarationPlan = null;
+                            if (declarations != null) {
+                                declarations.close();
+                                declarations = null;
                             }
                             if (!retainedMaterialChannels.containsAll(editedSiteChannels)) {
                                 beginGuardedTemplate();
                                 continue;
                             }
-                            materialEditCursor = inheritedSite.iterator();
-                            phase = 11;
+                            if (retainedMaterialEdits == null) beginRetainedHatchEdits();
+                            else {
+                                materialEditCursor = retainedMaterialEdits.iterator();
+                                retainedMaterialEdits = null;
+                                phase = 11;
+                            }
                         }
                     }
                     case 11 -> {
                         if (materialEditCursor.hasNext()) editRetainedMaterial(materialEditCursor.next());
                         else {
                             materialEditCursor = null;
-                            hatchEditCursor = siteChoices.values()
-                                .iterator();
-                            phase = 9;
+                            beginRetainedHatchEdits();
                         }
                     }
                     case 9 -> {
@@ -462,7 +490,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                         if (frozenCursor.hasNext()) {
                             Cell cell = frozenCursor.next();
                             if (cell.dx() == 0 && cell.dy() == 0 && cell.dz() == 0) continue;
-                            cell = editedHatches.getOrDefault(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
+                            if (!editedHatches.isEmpty())
+                                cell = editedHatches.getOrDefault(new Offset(cell.dx(), cell.dy(), cell.dz()), cell);
                             appendCell(cell);
                         } else {
                             frozenCursor = null;
@@ -509,6 +538,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                         if (cells.isEmpty()) throw new IOException("原生流程未提供可构建的完整结构足迹。");
                         if (validation != null) validation.requireConfiguredChoices(Collections.emptyList());
                         if (nativeRun != null) nativeRun.close();
+                        finalizedRow = null;
                         phase = 6;
                         return true;
                     }
@@ -531,8 +561,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         if (nativeRun != null) nativeRun.close();
         if (retainedSimulation != null) retainedSimulation.close();
         retainedSimulation = null;
-        if (declarationPlan != null) declarationPlan.close();
-        declarationPlan = null;
+        if (declarations != null) declarations.close();
+        declarations = null;
         nativeRun = null;
         world = null;
         controller = null;
@@ -549,8 +579,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         editedHatches.clear();
         hatchEditCursor = null;
         materialEditCursor = null;
+        retainedMaterialEdits = null;
         retainedMaterialChannels.clear();
         remainingSiteShape.clear();
+        finalizedRow = null;
         if (!ready()) execution.clear();
     }
 
@@ -650,8 +682,15 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         retainedChoiceCells.clear();
         editedHatches.clear();
         retainedMaterialChannels.clear();
+        retainedMaterialEdits = null;
         requireSameSiteShape = true;
         phase = 0;
+    }
+
+    private void beginRetainedHatchEdits() {
+        hatchEditCursor = siteChoices.values()
+            .iterator();
+        phase = 9;
     }
 
     /** The proved footprint is seeded once, within advance's existing per-cell deadline. */
@@ -659,24 +698,34 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         if (cell.dx() == 0 && cell.dy() == 0 && cell.dz() == 0 || cell.block() == Blocks.air) return;
         int x = Math.addExact(controller.xCoord, cell.dx()), y = Math.addExact(controller.yCoord, cell.dy()),
             z = Math.addExact(controller.zCoord, cell.dz());
-        if (cell.material() != null) world.materialSelected(cell.material(), true);
+        ItemStack material = cell.material();
+        if (material != null) world.materialSelected(material, true);
         try {
             world.setBlock(x, y, z, cell.block(), cell.metadata(), 0);
         } finally {
-            if (cell.material() != null) world.materialSelected(cell.material(), false);
+            if (material != null) world.materialSelected(material, false);
         }
         IStructureElement<?> element = cell.element();
-        if (element == null && declarationPlan != null && declarationPlan.nativeRun != null)
-            element = declarationPlan.nativeRun.elementAt(x, y, z);
+        if (element == null && declarations != null) element = declarations.elementAt(x, y, z);
         if (element != null) {
             var p = new HologramProjectorSimulation.Position(x, y, z);
             retainedSimulation.elements.put(p, element);
             retainedSimulation.signals.put(p, trigger);
-            if (element.getChannels() != null) retainedMaterialChannels.addAll(element.getChannels());
+            if (!editedSiteChannels.isEmpty()) {
+                var declaredChannels = element.getChannels();
+                if (declaredChannels != null) retainedMaterialChannels.addAll(declaredChannels);
+                if (!cell.block()
+                    .hasTileEntity(cell.metadata()) && editedSiteDomain(element)) {
+                    if (retainedMaterialEdits == null) retainedMaterialEdits = new ArrayList<>();
+                    retainedMaterialEdits.add(cell);
+                }
+            }
         }
-        Offset at = new Offset(cell.dx(), cell.dy(), cell.dz());
-        if (HologramCellPolicy.hatchTier(cell.material()) == Integer.MAX_VALUE) {
-            if (siteChoices.containsKey(at)) retainedChoiceCells.put(at, cell);
+        if (HologramCellPolicy.hatchTier(material) == Integer.MAX_VALUE) {
+            if (!siteChoices.isEmpty()) {
+                Offset at = new Offset(cell.dx(), cell.dy(), cell.dz());
+                if (siteChoices.containsKey(at)) retainedChoiceCells.put(at, cell);
+            }
             return;
         }
         if (retainedHatches.size() >= 128) throw new IOException("现场仓室超过限制。");
@@ -685,10 +734,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         hatch.xCoord = x;
         hatch.yCoord = y;
         hatch.zCoord = z;
-        hatch.setInitialValuesAsNBT(
-            null,
-            (short) cell.material()
-                .getItemDamage());
+        hatch.setInitialValuesAsNBT(null, (short) material.getItemDamage());
         hatch.setFrontFacing(net.minecraftforge.common.util.ForgeDirection.getOrientation(cell.facing()));
         if (hatch.getMetaTileEntity() == null || hatch.getFrontFacing()
             .ordinal() != cell.facing()) throw new IOException("现场仓室无法建立独立的原生方向实例。");
@@ -701,7 +747,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 cell.dz(),
                 cell.block(),
                 cell.metadata(),
-                cell.material(),
+                material,
                 cell.facing(),
                 cell.display(),
                 cell.tileData(),
@@ -712,16 +758,11 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
     private void editRetainedMaterial(Cell previous) throws IOException {
-        if (previous.dx() == 0 && previous.dy() == 0 && previous.dz() == 0 || previous.block() == Blocks.air
-            || previous.block()
-                .hasTileEntity(previous.metadata()))
-            return;
         var p = new HologramProjectorSimulation.Position(
             controller.xCoord + previous.dx(),
             controller.yCoord + previous.dy(),
             controller.zCoord + previous.dz());
         IStructureElement element = retainedSimulation.elements.get(p);
-        if (element == null || !editedSiteDomain(element)) return;
         var offered = retainedSimulation.probe.query(element, p, trigger);
         if (offered == null || offered.getStacks() == null) throw new IOException("原生材料域没有提供确定的替换材料。");
         ItemStack material = null;
@@ -855,8 +896,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             && site.hasKey("display", 10)
             && tile instanceof IGregTechTileEntity gt
             && gt.getMetaTileID() == site.getInteger("id")) {
+            var generated = display;
             display = (NBTTagCompound) site.getCompoundTag("display")
                 .copy();
+            if (generated != null && HologramOreCenterSiteAccess.stablePorts(context))
+                for (String key : new String[] { "texturePage", "textureIndex" })
+                    if (generated.hasKey(key, 3)) display.setInteger(key, generated.getInteger(key));
             display.setInteger("facing", direction);
             if (data != null) for (String name : new String[] { "texturePage", "textureIndex", "color" })
                 if (display.hasKey(name, 3)) data.setInteger(name, display.getInteger(name));
@@ -884,6 +929,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         if (collectExecution) execution.add(cell.execution());
         if (!cell.requiredAir && (cell.material == null || cell.material.getItem() == null))
             executionMaterialsPresent = false;
+        if (finalizedRow != null) finalizedRow.accept(cell);
     }
 
     boolean executionMaterialsPresent() {
@@ -891,7 +937,11 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     boolean retainsProvedSiteFootprint() {
-        return complete() && (retainedSiteFootprint || requireSameSiteShape);
+        return complete() && retainsSiteWhileCollecting();
+    }
+
+    boolean retainsSiteWhileCollecting() {
+        return retainedSiteFootprint || requireSameSiteShape;
     }
 
     /** Existing mixin seams delegate into the shared native runner. */

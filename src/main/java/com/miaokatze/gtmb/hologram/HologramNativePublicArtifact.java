@@ -58,13 +58,19 @@ public final class HologramNativePublicArtifact {
     }
 
     public static byte[] read(NativeBlueprintPairStore.Receipt receipt) throws IOException {
+        var pair = readPair(receipt);
+        return encode(pair.source, pair.cover);
+    }
+
+    public static Pair readPair(NativeBlueprintPairStore.Receipt receipt) throws IOException {
         byte[] source = NativeBlueprintPairStore.readRegular(receipt.source, HologramBlueprintArtifact.MAX_JSON_BYTES);
         byte[] cover = NativeBlueprintPairStore.readRegular(receipt.png, HologramBlueprintArtifact.MAX_PNG_BYTES);
         need(
             receipt.physicalHash.equals(HologramBlueprintArtifact.hash(source))
                 && receipt.pngHash.equals(HologramBlueprintArtifact.hash(cover)),
             "The selected saved blueprint changed");
-        return encode(source, cover);
+        lengths(source.length, cover.length);
+        return new Pair(source, cover);
     }
 
     public static Pair decode(byte[] bytes) throws IOException {

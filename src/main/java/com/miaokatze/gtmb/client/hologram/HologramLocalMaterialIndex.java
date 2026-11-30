@@ -304,7 +304,7 @@ final class HologramLocalMaterialIndex {
             add(cell, delta, null, false);
         }
 
-        private void add(HologramState.Cell cell, int delta, NBTTagCompound retainedTile, boolean unresolved) {
+        void add(HologramState.Cell cell, int delta, NBTTagCompound retainedTile, boolean unresolved) {
             if (sealed) throw new IllegalStateException("Material index already published");
             if (!included(cell, x, y, z, controllerOrigin)) return;
             Key key = key(cell, retainedTile);

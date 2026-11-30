@@ -47,6 +47,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private int openingSlot;
     private HologramLocalControllerCapture localController;
     private volatile HologramState.Preparation localControllerPreparation;
+    private HologramLocalControllerCapture localViewportCapture;
+    private HologramCompactViewport localControllerViewport;
     private boolean nativeSiteProjectionPending, nativeSiteProjectionAdopted, remoteTargetProjectionPending;
     private boolean nativeSiteDeclarationReady;
     private java.util.List<com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Cell> nativeSiteCells = java.util.Collections
@@ -67,6 +69,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private HologramStockNativeWire.Key preparedNativeKey;
     private boolean nativeObservationNeeded = true;
     private boolean nativeSiteInitialized;
+    private static RetainedSite retainedSite;
+    private RetainedSite reopeningSite;
     private NBTTagCompound pendingNativeTargetSettings;
     private NBTTagCompound controllerOptionsFallback;
     private boolean rememberControllerOptions;
@@ -75,6 +79,26 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private final Object openedWorld, openedConnection, openedPlayer;
     private final int openedDimension;
     private final long openedPresentationResources;
+
+    @com.github.bsideup.jabel.Desugar
+    private record RetainedSite(HologramState state, Object world, Object connection, Object player, TileEntity tile,
+        String tool, int slot, int side, long resources) {
+
+        boolean current(HologramScreen screen) {
+            return world == screen.openedWorld && connection == screen.openedConnection
+                && player == screen.openedPlayer
+                && tile == screen.openingController
+                && !tool.isEmpty()
+                && tool.equals(screen.openingToolId)
+                && slot == screen.openingSlot
+                && side == screen.localControllerSide
+                && resources == HologramTextures.resourceGeneration();
+        }
+    }
+
+    static void clearRetainedSite() {
+        retainedSite = null;
+    }
 
     HologramScreen(HologramState state) {
         this(state, 0);
@@ -242,6 +266,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         var operation = com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.fromUiIndex(action);
         if (operation == null || !nativeActionBlocker(operation).isEmpty()) return false;
         if (!nativeControllerState().select(operation)) return false;
+        if (operation == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE) ui.preview.view(0);
         updateState(
             ui.session.state()
                 .withMetadata(nativeControllerState().metadata()));
@@ -262,7 +287,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             action = HologramStockNativeWire.Operation.REPLACE;
         var hatches = new java.util.ArrayList<com.miaokatze.gtmb.hologram.HologramStockNativeWire.HatchChoice>();
         var configuration = new NBTTagCompound();
-        if (readSiteSettings) configuration.setBoolean("readSiteSettings", true);
+        if (readSiteSettings) {
+            configuration.setBoolean("readSiteSettings", true);
+            if (reopeningSite != null && reopeningSite.current(this)) configuration.setLong(
+                HologramStockNativeWire.SITE_DISPLAY_REVISION,
+                reopeningSite.state.data.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION));
+        }
         if (command == Command.BEGIN && action == HologramStockNativeWire.Operation.BUILD
             && settings.getBoolean(HologramStockNativeWire.USE_DECORATION_VOUCHER))
             configuration.setBoolean(HologramStockNativeWire.USE_DECORATION_VOUCHER, true);
@@ -296,8 +326,16 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 nativeControllerState().targetRevision()).withConfiguration(configuration);
     }
 
+    @Override
+    protected void beforeOpen() {
+        if (localControllerStandard() && controllerContextCurrent()) {
+            if (retainedSite != null && retainedSite.current(this)) reopeningSite = retainedSite;
+            requestNativeObservation();
+        }
+    }
+
     private void requestNativeObservation() {
-        if (!localConfigurationCurrent(ui) || stockNativePending()) return;
+        if (stockNativePending()) return;
         if (!nativeObservationNeeded || nativeObservationRequest != null || nativePreparationRequest != null) return;
         if (!nativeSiteInitialized && !integratedStructureHost()) {
             var site = stockNativeSite();
@@ -372,6 +410,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     .sequence())
             return false;
         if (from != openingConnection || !controllerContextCurrent()) return true;
+        if (pending.projection()
+            .targetRevision() != nativeControllerState().targetRevision()) {
+            nativeObservationRequest = null;
+            return true;
+        }
         var observation = reply.observation();
         if (observation == null) {
             nativeObservationRequest = null;
@@ -395,8 +438,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         nativeControllerState().observe(observation);
         if (!nativeSiteInitialized) {
             NBTTagCompound settings = observation.siteSettings();
+            boolean retained = settings.getBoolean(HologramStockNativeWire.SITE_DISPLAY_RETAINED);
+            if (retained && !retainedSiteAvailable(settings)) return true;
             if (observation.stage() == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.FORMED
-                && (!settings.getBoolean("siteKnown") || reply.siteSnapshot() == null)) {
+                && (!settings.getBoolean("siteKnown") || reply.siteSnapshot() == null && !retained)) {
                 nativeControllerState().observationFailed(settings.getString("siteLastCandidateFailure"));
                 updateState(
                     failedControllerTarget(
@@ -425,7 +470,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
             startInitialNativeTarget(initial);
             nativeSiteInitialized = true;
-            if (reply.siteSnapshot() != null) {
+            if (retained) installRetainedSite(settings);
+            else if (reply.siteSnapshot() != null) {
                 NBTTagCompound snapshot = reply.siteSnapshot();
                 snapshot.setString("session", ui.session.state().session);
                 snapshot.removeTag("nativeSiteReply");
@@ -480,9 +526,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             Math.max(0, nativeSourceKey(settings, true)),
             projection);
         nativePreparationRequest = request;
-        boolean submitted = offerLocalTarget
-            ? HologramNetwork.offerIntegratedStockNative(request, localController.executionCells(), settings)
-            : HologramNetwork.sendStockNativePrepare(request);
+        boolean submitted = offerLocalTarget ? HologramNetwork.offerIntegratedStockNative(
+            request,
+            localController.executionCells(),
+            settings,
+            localController.executionDemand()) : HologramNetwork.sendStockNativePrepare(request);
         if (submitted) {
             preparedNativeKey = key;
             return true;
@@ -519,12 +567,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             .configuration()
             .getBoolean("readSiteSettings")) {
             var settings = observation.siteSettings();
+            boolean retained = settings.getBoolean(HologramStockNativeWire.SITE_DISPLAY_RETAINED);
+            if (retained && !retainedSiteAvailable(settings)) return;
             nativeSiteInitialized = true;
             nativeSiteSettings = settings;
-            if (snapshot != null && snapshot.getBoolean("nativeSiteSnapshot")) {
+            if (retained || snapshot != null && snapshot.getBoolean("nativeSiteSnapshot")) {
                 var actual = initialSiteConfiguration(pendingNativeTargetSettings, settings);
                 startInitialNativeTarget(actual);
             } else startInitialNativeTarget(pendingNativeTargetSettings);
+            if (retained) {
+                installRetainedSite(settings);
+                return;
+            }
         }
         if (snapshot != null
             && (snapshot.getBoolean("nativeTargetSnapshot") || snapshot.getBoolean("nativeSiteSnapshot"))) {
@@ -551,14 +605,93 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             nativeControllerState().targetReady();
             var changes = nativeControllerState().metadata();
             changes.removeTag("mode");
+            changes.setBoolean(
+                "nativeExecutionSupported",
+                localControllerTarget.data.getBoolean("nativeExecutionSupported"));
             updateState(
                 ui.session.state()
                     .withMetadata(changes));
         }
     }
 
+    private boolean retainedSiteAvailable(NBTTagCompound settings) {
+        if (reopeningSite != null && reopeningSite.current(this)
+            && settings.getBoolean("siteKnown")
+            && reopeningSite.state.data.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION)
+                == settings.getLong(HologramStockNativeWire.SITE_DISPLAY_BASE))
+            return true;
+        retrySiteRead();
+        return false;
+    }
+
+    private void retrySiteRead() {
+        reopeningSite = null;
+        nativeObservationNeeded = true;
+        nativeSiteInitialized = false;
+        cancelNativeObservation();
+    }
+
+    private void installRetainedSite(NBTTagCompound settings) {
+        HologramState previous = reopeningSite.state;
+        NBTTagCompound metadata = new NBTTagCompound();
+        metadata.setString("session", ui.session.state().session);
+        metadata.setLong("nativeTargetRevision", nativeControllerState().targetRevision());
+        metadata.setLong(
+            HologramStockNativeWire.SITE_DISPLAY_REVISION,
+            settings.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION));
+        var paints = settings.getTagList(HologramStockNativeWire.SITE_DISPLAY_PAINTS, 10);
+        if (paints.tagCount() > 128) {
+            retrySiteRead();
+            return;
+        }
+        if (paints.tagCount() > 0) {
+            var cells = new NBTTagList();
+            for (int i = 0; i < paints.tagCount(); i++) {
+                var paint = paints.getCompoundTagAt(i);
+                var previousCell = previous.regions
+                    .at(paint.getInteger("x"), paint.getInteger("y"), paint.getInteger("z"));
+                if (previousCell == null || !"hatch".equals(previousCell.role) || !paint.hasKey("color", 3)) {
+                    retrySiteRead();
+                    return;
+                }
+                var cell = previousCell.tag();
+                cell.setInteger("index", previousCell.index);
+                cell.getCompoundTag("actualDisplay")
+                    .setInteger("color", paint.getInteger("color"));
+                cell.getCompoundTag("targetDisplay")
+                    .setInteger("color", paint.getInteger("color"));
+                cells.appendTag(cell);
+            }
+            metadata.setTag("cells", cells);
+        }
+        HologramState site;
+        try {
+            site = previous.reopenControllerSite(metadata);
+        } catch (IllegalArgumentException invalid) {
+            retrySiteRead();
+            return;
+        }
+        reopeningSite = null;
+        nativeSiteSettings = (NBTTagCompound) settings.copy();
+        localControllerCapabilities = site.data.getTagList("capabilities", 10);
+        nativeSiteProjectionPending = true;
+        installPreparedProjection(site);
+        if (paints.tagCount() > 0) {
+            // The installed rows own the delta; the published view owns the resolved construction mode.
+            int view = ui.preview.view();
+            HologramRenderer.editor()
+                .reopenSitePatch(
+                    previous,
+                    ui.session.state()
+                        .controllerView(view),
+                    site,
+                    view);
+        }
+    }
+
     private void startInitialNativeTarget(NBTTagCompound initial) {
         if (localController != null) localController.close();
+        discardLocalControllerViewport();
         localController = new HologramLocalControllerCapture(
             openingController,
             minecraft().thePlayer.dimension,
@@ -742,11 +875,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
             com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument document;
             if (localControllerStandard() && "exportDraft".equals(operation)) {
-                NBTTagCompound source = (NBTTagCompound) current.data.copy();
-                net.minecraft.nbt.NBTTagList rows = new net.minecraft.nbt.NBTTagList();
-                for (HologramState.Cell cell : current.cells) rows.appendTag(cell.tag());
-                source.setTag("cells", rows);
-                document = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.controller(source);
+                document = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.controller(
+                    current.data,
+                    current.cells.size(),
+                    index -> current.cells.get(index)
+                        .tag());
             } else if (!localControllerStandard() && "addPosition".equals(operation)) {
                 document = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.empty();
                 request.removeTag("planRevision");
@@ -1023,7 +1156,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             nativeTargetSettings,
             nativeControllerState().metadata()
                 .getBoolean("nativeTargetReady"));
-        if (request != null && geometryChanged) settings.setBoolean("siteExplicitTarget", true);
+        if (request != null && geometryChanged) {
+            settings.setBoolean("siteExplicitTarget", true);
+            ui.preview.view(0);
+        }
         if (!geometryChanged && nativeControllerState().metadata()
             .getBoolean("nativeTargetReady")) {
             nativeTargetSettings = (NBTTagCompound) settings.copy();
@@ -1037,6 +1173,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             : localControllerPrevious;
         boolean refreshObservation = request == null || nativeObservationNeeded || nativeObservationRequest != null;
         if (request == null) {
+            reopeningSite = null;
             nativeSiteInitialized = false;
             clearInstalledSite();
             nativeControllerState().invalidateObservation();
@@ -1146,7 +1283,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     void advanceLocalController() {
         HologramClientStockNative.OWNER.tick(this, HologramClientStockNative.context(minecraft()), System.nanoTime());
         if (!localControllerStandard()) return;
-        requestNativeObservation();
+        if (localConfigurationCurrent(ui)) requestNativeObservation();
         if (!nativeSiteInitialized) return;
         if (localController == null) return;
         boolean retire = false;
@@ -1309,7 +1446,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         failure.setBoolean("capturePending", false);
         failure.setBoolean("nativeTargetReady", false);
         failure.setBoolean("nativeExecutionSupported", false);
-        failure.setString("status", status);
+        failure.setString("status", HologramNativeUiText.reason(status));
         return previous.withMetadata(failure);
     }
 
@@ -1343,12 +1480,17 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     private void advanceLocalControllerTarget(long deadline) throws java.io.IOException {
         if (localControllerPreparation == null) {
+            if (localViewportCapture != localController) {
+                localControllerViewport = HologramCompactViewport.collect(localController);
+                localViewportCapture = localController;
+            }
             HologramControllerTarget.Projection snapshot = localController
                 .stepTarget(LOCAL_CONTROLLER_FRAME_ROWS, Math.max(1, deadline - System.nanoTime()));
             if (snapshot == null) return;
             snapshot.metadata()
                 .setString("status", localSiteCaption(snapshot.metadata()));
-            localControllerPreparation = new HologramState.Preparation(snapshot);
+            localControllerPreparation = new HologramState.Preparation(snapshot, localControllerViewport);
+            discardLocalControllerViewport();
         }
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) return;
@@ -1491,13 +1633,17 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     void nativeBlockChanged(int x, int y, int z) {
         if (nativeObservationNeeded || !localControllerStandard() || !controllerContextCurrent()) return;
-        if (ui.session.state().regions.at(x, y, z) != null) invalidateNativeObservation();
+        if (ui.session.state().regions.at(x, y, z) != null
+            || nativeInstalledSite != null && nativeInstalledSite.regions.at(x, y, z) != null)
+            invalidateNativeObservation();
     }
 
     boolean nativeChunkChanged(int x, int z, int sections) {
         if (!localControllerStandard() || !controllerContextCurrent()) return false;
         if (nativeObservationNeeded) return true;
-        if (!ui.session.state().regions.intersectsChunk(x, z, sections)) return false;
+        if (!ui.session.state().regions.intersectsChunk(x, z, sections)
+            && (nativeInstalledSite == null || !nativeInstalledSite.regions.intersectsChunk(x, z, sections)))
+            return false;
         invalidateNativeObservation();
         return true;
     }
@@ -1516,6 +1662,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         cancelNativeObservation();
         nativeObservationNeeded = true;
         if (localController != null) localController.close();
+        discardLocalControllerViewport();
         localController = null;
         localControllerPreparation = null;
         nativeSiteProjectionPending = false;
@@ -1530,6 +1677,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         pendingControllerToolSettings = null;
         controllerOptionsFallback = null;
         rememberControllerOptions = false;
+    }
+
+    private void discardLocalControllerViewport() {
+        localViewportCapture = null;
+        localControllerViewport = null;
     }
 
     private void clearInstalledSite() {
@@ -1777,6 +1929,19 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             else org.lwjgl.input.Keyboard.enableRepeatEvents(false);
         } finally {
             if (!detached && controllerRequest == 0 && localControllerStandard() && controllerContextCurrent()) {
+                if (nativeInstalledSite != null
+                    && nativeInstalledSite.data.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION) > 0
+                    && openedPresentationResources == HologramTextures.resourceGeneration())
+                    retainedSite = new RetainedSite(
+                        nativeInstalledSite,
+                        openedWorld,
+                        openedConnection,
+                        openedPlayer,
+                        openingController,
+                        openingToolId,
+                        openingSlot,
+                        localControllerSide,
+                        openedPresentationResources);
                 var stockContext = HologramClientStockNative.context(minecraft());
                 HologramLocalControllerGhost.retain(
                     minecraft(),
@@ -1892,37 +2057,6 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             && panel().isValid()
             && getScreen().getPanelManager()
                 .isOpen();
-    }
-
-    protected void renderScene(int mouseX, int mouseY, float ticks) {
-        if (detached && !ui.tutorial.active()) return;
-        ui.canvas.beginFrame(mouseX, mouseY);
-        canvasTransform(ui.canvas.originX(), ui.canvas.originY(), ui.canvas.scale());
-        try {
-            ui.router.drawScreen(mouseX, mouseY, ticks);
-        } catch (RuntimeException failure) {
-            if (!detached) throw failure;
-            ui.tutorial.closeWithoutProgress();
-            deferAction(this::returnFromDetached);
-            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
-                .warn("Detached tutorial closed after a presentation failure", failure);
-            return;
-        }
-        if (detached && !ui.tutorial.active()) return;
-        for (HologramUiCanvas.Control control : ui.tutorial.renderUi().canvas.controls()) {
-            nativeButton(
-                control.id,
-                control.x,
-                control.y,
-                control.w,
-                control.h,
-                control.label,
-                control.enabled,
-                control.accent,
-                control.selected);
-            nativeVoucherRibbon(control.id, control.voucherRibbon);
-            nativeSceneTooltip(control.id, control.sceneTooltip);
-        }
     }
 
     long saveQuantumGroups(NBTTagList groups, long sourceRevision) {

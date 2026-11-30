@@ -103,12 +103,7 @@ final class HologramRenderGeometry {
             var c = state.regions.at(x, y, z);
             return c == null ? -1 : c.index;
         }
-        try {
-            var p = state.nativeViewport.geometry.atPosition(x, y, z);
-            return p == null ? -1 : p.ordinal;
-        } catch (IOException e) {
-            throw new IllegalStateException("无法读取原生蓝图页", e);
-        }
+        return state.nativeViewport.ordinalAt(x, y, z);
     }
 
     int[] bounds() {

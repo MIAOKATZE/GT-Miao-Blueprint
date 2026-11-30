@@ -91,6 +91,18 @@ public final class NativeBlueprintEdits {
         return changes.containsKey(rank);
     }
 
+    /** Sparse cell revisions that differ only in their prompt share execution and material data. */
+    public boolean sameCellExceptPrompt(NativeBlueprintEdits other, int rank, long descriptor) throws IOException {
+        if (other == null || source != other.source) return false;
+        var after = wrapper(rank, descriptor);
+        var before = other.wrapper(rank, descriptor);
+        after.getAsJsonObject("fields")
+            .remove("prompt");
+        before.getAsJsonObject("fields")
+            .remove("prompt");
+        return after.equals(before);
+    }
+
     public int[] changedSince(NativeBlueprintEdits previous) {
         if (this == previous) return new int[0];
         if (previous != null && prior != null && prior.get() == previous) return touched.clone();

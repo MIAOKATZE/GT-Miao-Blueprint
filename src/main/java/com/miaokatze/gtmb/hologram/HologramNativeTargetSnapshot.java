@@ -17,9 +17,9 @@ final class HologramNativeTargetSnapshot {
     private final HologramSnapshotPalette.CompactBuilder compact;
     private final Map<Descriptor, Integer> palette = new HashMap<>();
 
-    HologramNativeTargetSnapshot(long revision, int capacity) {
+    HologramNativeTargetSnapshot(long revision) {
         this.revision = revision;
-        compact = new HologramSnapshotPalette.CompactBuilder(new NBTTagCompound(), capacity);
+        compact = new HologramSnapshotPalette.CompactBuilder(new NBTTagCompound(), 256, true);
     }
 
     void append(HologramControllerTarget.Cell cell) {
