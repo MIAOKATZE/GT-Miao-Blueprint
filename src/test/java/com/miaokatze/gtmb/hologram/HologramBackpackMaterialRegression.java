@@ -166,7 +166,6 @@ public final class HologramBackpackMaterialRegression {
             } finally {
                 player.openContainer = previousContainer;
             }
-            backpackWriteAhead(player, stock, bag, root);
             providerShortCircuit(player, root);
         } finally {
             config.getField("FORBIDDEN_DIMENSIONS")
@@ -181,59 +180,6 @@ public final class HologramBackpackMaterialRegression {
                 for (var file : files.sorted(java.util.Comparator.reverseOrder())
                     .collect(java.util.stream.Collectors.toList())) Files.delete(file);
             }
-        }
-    }
-
-    private static void backpackWriteAhead(EntityPlayerMP player, HologramMaterials.Context stock, ItemStack bag,
-        Path root) throws Exception {
-        Path previousRoot = HologramConstructionJournal.STORAGE_ROOT.get();
-        HologramConstructionJournal.STORAGE_ROOT.set(Files.createDirectory(root.resolve("backpack-journal")));
-        try {
-            var initial = HologramConstructionJournal.publications;
-            var journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
-            var payment = stock.begin();
-            payment.scopedJournal(journal);
-            SimpleAssert.that(!payment.takeOne(new ItemStack(Items.apple), false), "backpack lacks the requested item");
-            SimpleAssert.eq(initial, HologramConstructionJournal.publications, "an empty bag debit never goes durable");
-            SimpleAssert.that(payment.rollbackAction(), "the empty bag debit leaves no unresolved external operation");
-
-            ItemStack stone = new ItemStack(Blocks.stone);
-            long balance = stock.countLong(stone, Long.MAX_VALUE);
-            int[] nativeSaveAttempts = { 0 };
-            try {
-                ((HologramBackpackMaterials) HologramBackpackMaterials.adapter()).takeFromStack(
-                    candidate -> candidate.isItemEqual(stone) && ItemStack.areItemStackTagsEqual(stone, candidate),
-                    false,
-                    1,
-                    (candidate, amount) -> {
-                        throw new AssertionError("a denied write must not publish a real debit");
-                    },
-                    bag,
-                    player,
-                    () -> {
-                        nativeSaveAttempts[0]++;
-                        SimpleAssert.eq(balance, stock.countLong(stone, Long.MAX_VALUE), "bag save has not run yet");
-                        throw new IllegalStateException("fixture write-ahead failure");
-                    });
-                throw new AssertionError("a denied write-ahead fence allowed the native bag save");
-            } catch (IllegalStateException failure) {
-                SimpleAssert.eq("fixture write-ahead failure", failure.getMessage(), "exact write-ahead failure");
-            }
-            SimpleAssert.eq(1, nativeSaveAttempts[0], "one pre-save callback for a real matching item");
-            SimpleAssert
-                .eq(balance, stock.countLong(stone, Long.MAX_VALUE), "failed publication changes no bag contents");
-
-            journal = HologramConstructionJournal.beginAction(player, 1, 64, 1, Blocks.air, 0, null, 0);
-            payment = stock.begin();
-            payment.scopedJournal(journal);
-            SimpleAssert.that(payment.takeOne(stone, false), "the matching item is actually debited");
-            SimpleAssert
-                .eq(initial + 1, HologramConstructionJournal.publications, "real bag debit has a write-ahead record");
-            SimpleAssert
-                .eq(balance - 1, stock.countLong(stone, Long.MAX_VALUE), "real bag debit updates the native balance");
-            payment.commit();
-        } finally {
-            HologramConstructionJournal.STORAGE_ROOT.set(previousRoot);
         }
     }
 

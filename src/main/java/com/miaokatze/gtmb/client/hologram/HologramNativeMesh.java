@@ -106,7 +106,6 @@ final class HologramNativeMesh implements AutoCloseable {
     private final float nodeOpacity;
     private final boolean editorOverlays;
     private final Map<HologramRegionCache.Key, Section> sections = new LinkedHashMap<>();
-    private final Map<HologramRegionCache.Key, Section> unmaskedSections = new LinkedHashMap<>();
     private final ArrayDeque<Section> pending = new ArrayDeque<>();
     private final Entry[] entryScratch = new Entry[CELLS_PER_BATCH];
     private final List<Entry> batchEntries = new ArrayList<>(CELLS_PER_BATCH);
@@ -254,7 +253,7 @@ final class HologramNativeMesh implements AutoCloseable {
         boolean alpha = false;
         for (Entry entry : entries) {
             if (strictMaterials && (entry.cell.missingBlock || entry.cell.sourceMissing))
-                fail(section, entry, new IllegalStateException("Blueprint material unavailable: " + entry.cell.wantId));
+                fail(entry, new IllegalStateException("Blueprint material unavailable: " + entry.cell.wantId));
             if (editorOverlays
                 && MiaoVisonLiteRenderer.problemOutline(geometry.state, entry.ordinal, entry.cell, current))
                 section.problemMarkers.add(new Marker(entry));
@@ -301,7 +300,7 @@ final class HologramNativeMesh implements AutoCloseable {
         long began = traceStart == 0 ? 0 : System.nanoTime();
         try {
             Tessellator tess = Tessellator.instance;
-            var caller = captureCaller(section, tess, entries);
+            var caller = captureCaller(tess, entries);
             if (caller == null) return;
             record(section, entries, 0, Collections.emptyList(), tess, caller);
             if (alpha) {
@@ -309,7 +308,7 @@ final class HologramNativeMesh implements AutoCloseable {
                 // Tessellator for the next list still needs a snapshot of that instance.
                 if (tess != Tessellator.instance) {
                     tess = Tessellator.instance;
-                    caller = captureCaller(section, tess, entries);
+                    caller = captureCaller(tess, entries);
                     if (caller == null) return;
                 }
                 record(section, entries, 1, nodes, tess, caller);
@@ -323,12 +322,11 @@ final class HologramNativeMesh implements AutoCloseable {
         }
     }
 
-    private MiaoVisonLiteRenderScope.ClientTessState captureCaller(Section section, Tessellator tess,
-        List<Entry> entries) {
+    private MiaoVisonLiteRenderScope.ClientTessState captureCaller(Tessellator tess, List<Entry> entries) {
         try {
             return new MiaoVisonLiteRenderScope.ClientTessState(tess);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            for (Entry entry : entries) fail(section, entry, failure);
+            for (Entry entry : entries) fail(entry, failure);
             return null;
         }
     }
@@ -412,7 +410,7 @@ final class HologramNativeMesh implements AutoCloseable {
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             TessellatorManager.discardTessellator(tess);
-            for (Entry entry : entries) fail(section, entry, failure);
+            for (Entry entry : entries) fail(entry, failure);
         } finally {
             try {
                 if (!retained && list != null) list.close();
@@ -619,8 +617,7 @@ final class HologramNativeMesh implements AutoCloseable {
                 OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
                 renderer.renderTileEntityAt(tile, tile.xCoord, tile.yCoord, tile.zCoord, partialTicks);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                failure(
-                    section,
+                failures.put(
                     key(tile.xCoord, tile.yCoord, tile.zCoord),
                     "TESR " + failure.getClass()
                         .getSimpleName() + ": " + failure.getMessage());
@@ -646,74 +643,40 @@ final class HologramNativeMesh implements AutoCloseable {
         geometry = replacement;
         access.replaceGeometry(replacement, dirty);
         if (dirty.isEmpty()) return;
-        resetSections(dirty);
-        for (HologramRegionCache.Key key : dirty) {
-            Section base = unmaskedSections.remove(key);
-            if (base != null) base.close();
-            Section old = detach(key);
-            if (old != null) old.close();
-            if (replacement.sections()
-                .contains(key)) attach(new Section(key, sectionOrder++));
-        }
-    }
-
-    /** Swap only changed site masks, keeping original command lists available when the mask is removed. */
-    void worldMasksChanged(Set<HologramRegionCache.Key> changed, Set<HologramRegionCache.Key> masked) {
-        requireOwner();
-        if (changed.isEmpty()) return;
-        resetSections(changed);
-        for (HologramRegionCache.Key key : changed) {
-            Section old = detach(key);
-            if (old == null) continue;
-            if (masked.contains(key)) {
-                if (unmaskedSections.putIfAbsent(key, old) != null) old.close();
-                attach(new Section(key, old.order));
-            } else {
-                Section base = unmaskedSections.remove(key);
-                if (base == null) attach(old);
-                else {
-                    old.close();
-                    attach(base);
-                }
-            }
-        }
-    }
-
-    private void resetSections(Set<HologramRegionCache.Key> dirty) {
         traceStart = advanceNanos = recordNanos = 0;
         recordedSlices = recordedPasses = skippedAlphaPasses = 0;
         alphaOrder.removeIf(batch -> dirty.contains(batch.section.key));
+        for (HologramRegionCache.Key key : dirty) {
+            Section old = sections.remove(key);
+            if (old != null) {
+                pending.remove(old);
+                dynamicSections.remove(old);
+                compiledCells -= old.offset;
+                compiledVisibleCells -= old.visible;
+                compiledNativeCells -= old.nativeCells;
+                compiledGTCells -= old.gtCells;
+                residentBatches -= old.batches.size();
+                old.close();
+            }
+            if (replacement.sections()
+                .contains(key)) {
+                Section next = new Section(key, sectionOrder++);
+                sections.put(key, next);
+                pending.add(next);
+            }
+        }
+        failures.keySet()
+            .removeIf(position -> {
+                String[] xyz = position.split(":");
+                return dirty.contains(
+                    new HologramRegionCache.Key(
+                        Integer.parseInt(xyz[0]) >> 4,
+                        Integer.parseInt(xyz[1]) >> 4,
+                        Integer.parseInt(xyz[2]) >> 4));
+            });
         alphaDirty = true;
         markerCache = null;
         problemCache = null;
-    }
-
-    private Section detach(HologramRegionCache.Key key) {
-        Section section = sections.remove(key);
-        if (section == null) return null;
-        pending.remove(section);
-        dynamicSections.remove(section);
-        compiledCells -= section.offset;
-        compiledVisibleCells -= section.visible;
-        compiledNativeCells -= section.nativeCells;
-        compiledGTCells -= section.gtCells;
-        residentBatches -= section.batches.size();
-        if (section.failures != null) section.failures.keySet()
-            .forEach(failures::remove);
-        return section;
-    }
-
-    private void attach(Section section) {
-        sections.put(section.key, section);
-        if (section.offset < geometry.sectionSize(section.key)) pending.add(section);
-        if (!section.dynamic.isEmpty()) dynamicSections.add(section);
-        for (Batch batch : section.batches) if (batch.pass == 1) alphaOrder.add(batch);
-        compiledCells += section.offset;
-        compiledVisibleCells += section.visible;
-        compiledNativeCells += section.nativeCells;
-        compiledGTCells += section.gtCells;
-        residentBatches += section.batches.size();
-        if (section.failures != null) failures.putAll(section.failures);
     }
 
     boolean complete() {
@@ -776,19 +739,12 @@ final class HologramNativeMesh implements AutoCloseable {
         return Collections.unmodifiableMap(failures);
     }
 
-    private void fail(Section section, Entry entry, Throwable failure) {
-        failure(
-            section,
+    private void fail(Entry entry, Throwable failure) {
+        failures.put(
             key(entry.x, entry.y, entry.z),
             failure.getClass()
                 .getSimpleName() + ": "
                 + failure.getMessage());
-    }
-
-    private void failure(Section section, String coordinate, String detail) {
-        if (section.failures == null) section.failures = new LinkedHashMap<>();
-        section.failures.put(coordinate, detail);
-        failures.put(coordinate, detail);
     }
 
     private static String key(int x, int y, int z) {
@@ -832,9 +788,7 @@ final class HologramNativeMesh implements AutoCloseable {
         if (closed) return;
         requireOwner();
         for (Section section : sections.values()) section.close();
-        for (Section section : unmaskedSections.values()) section.close();
         sections.clear();
-        unmaskedSections.clear();
         pending.clear();
         alphaOrder.clear();
         dynamicSections.clear();
@@ -881,7 +835,6 @@ final class HologramNativeMesh implements AutoCloseable {
         final List<Marker> markers = new ArrayList<>();
         final List<Marker> problemMarkers = new ArrayList<>();
         final Map<String, TileEntity> dynamic = new LinkedHashMap<>();
-        Map<String, String> failures;
         int offset, visible, nativeCells, gtCells;
 
         Section(HologramRegionCache.Key key, long order) {
@@ -899,7 +852,6 @@ final class HologramNativeMesh implements AutoCloseable {
             markers.clear();
             problemMarkers.clear();
             dynamic.clear();
-            if (failures != null) failures.clear();
         }
     }
 

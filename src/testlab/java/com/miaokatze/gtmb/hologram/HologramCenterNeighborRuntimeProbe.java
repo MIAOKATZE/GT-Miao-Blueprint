@@ -69,8 +69,6 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private final WorldServer world;
     private final EntityPlayerMP actor;
     private final int x, y, z;
-    private final boolean savedSiteSeed;
-    private final int sectors, buildMain, towerTier;
     private final Path recoveryFile;
     private final ItemStack controllerItem;
     private final double originalX, originalY, originalZ, motionX, motionY, motionZ;
@@ -141,16 +139,11 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     public static HologramCenterNeighborRuntimeProbe begin(WorldServer world, EntityPlayerMP actor, int x, int y, int z,
         Path recoveryFile) throws Exception {
-        return new HologramCenterNeighborRuntimeProbe(world, actor, x, y, z, recoveryFile, false);
-    }
-
-    static HologramCenterNeighborRuntimeProbe beginSavedSiteSeed(WorldServer world, EntityPlayerMP actor, int x, int y,
-        int z, Path recoveryFile) throws Exception {
-        return new HologramCenterNeighborRuntimeProbe(world, actor, x, y, z, recoveryFile, true);
+        return new HologramCenterNeighborRuntimeProbe(world, actor, x, y, z, recoveryFile);
     }
 
     private HologramCenterNeighborRuntimeProbe(WorldServer world, EntityPlayerMP actor, int x, int y, int z,
-        Path recoveryFile, boolean savedSiteSeed) throws Exception {
+        Path recoveryFile) throws Exception {
         require(world != null && actor != null && actor.worldObj == world, "Actual center actor/world required");
         require(
             actor.theItemInWorldManager.getGameType() == GameType.SURVIVAL && !actor.capabilities.isCreativeMode
@@ -168,10 +161,6 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         this.x = x;
         this.y = y;
         this.z = z;
-        this.savedSiteSeed = savedSiteSeed;
-        sectors = savedSiteSeed ? 6 : SECTORS;
-        buildMain = savedSiteSeed ? 6 : 1;
-        towerTier = savedSiteSeed ? 3 : 0;
         this.recoveryFile = recoveryFile;
         originalX = actor.posX;
         originalY = actor.posY;
@@ -237,7 +226,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             require(actor.worldObj == world, "Center actor left the owned world");
             report.setInteger("phase", phase);
             if (phase == 0) {
-                if (geometry == null) geometry = openGeometry(sectors);
+                if (geometry == null) geometry = openGeometry(SECTORS);
                 if (!geometry.advance(deadline)) return;
                 placements = geometry.placements();
                 visited = geometry.visitedPositions();
@@ -250,7 +239,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     if (p.tile() instanceof BaseMetaTileEntity tile && (p.x() != x || p.y() != y || p.z() != z)) {
                         var offset = relative(p.x(), p.y(), p.z());
                         nativePorts.add(offset);
-                        if (CANDIDATE_TIMING || savedSiteSeed) {
+                        if (CANDIDATE_TIMING) {
                             require(tile.getMetaTileEntity() instanceof MTEHatch, "Unexpected native example member");
                             require(
                                 nativePortSeeds.put(offset, new PortSeed(tile.getMetaTileID(), tile.getFrontFacing()))
@@ -291,12 +280,12 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 1, standingZ + dz));
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 2, standingZ + dz));
                 }
-                if (CANDIDATE_TIMING || savedSiteSeed) {
+                if (CANDIDATE_TIMING) {
                     require(nativePortSeeds.size() == 7, "Expected seven .92 native example ports: " + nativePortSeeds);
                     preflight = owned.iterator();
                     phase = 4;
                 } else {
-                    geometry = openGeometry(sectors + 1);
+                    geometry = openGeometry(SECTORS + 1);
                     phase = 2;
                 }
             }
@@ -349,18 +338,10 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 recordFormationTransition(status);
                 if (!((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine || !status.getBoolean("Formed")
                     || status.getBoolean("CheckingFormation")
-                    || status.getInteger("Tier") != towerTier
-                    || status.getInteger("Sectors") != (1 << sectors) - 1) return;
-                if ((PRESET_CONSTRUCTION || savedSiteSeed) && !projectionReady(live.getMetaTileEntity())) return;
+                    || status.getInteger("Tier") != 0
+                    || status.getInteger("Sectors") != (1 << SECTORS) - 1) return;
+                if (PRESET_CONSTRUCTION && !projectionReady(live.getMetaTileEntity())) return;
                 report.setInteger("naturalFormationTicks", formationTicks);
-                if (savedSiteSeed) {
-                    paintMeasurementHatch(true);
-                    report.setInteger("actorStandingZ", standingZ);
-                    report.setBoolean("passed", true);
-                    report.setBoolean("nativeSavedSiteSeed", true);
-                    done = true;
-                    return;
-                }
                 startObservation();
                 phase = 6;
             }
@@ -496,19 +477,6 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     public NBTTagCompound result() {
         return (NBTTagCompound) report.copy();
-    }
-
-    void finishOwnedSaveSeed() {
-        require(savedSiteSeed && done && report.getBoolean("passed") && !closed, "No successful save seed");
-        actor.setPositionAndUpdate(originalX, originalY, originalZ);
-        actor.rotationYaw = originalYaw;
-        actor.rotationPitch = originalPitch;
-        actor.motionX = motionX;
-        actor.motionY = motionY;
-        actor.motionZ = motionZ;
-        actor.fallDistance = fallDistance;
-        releaseNativeChunks();
-        closed = true;
     }
 
     public static final String MEASUREMENT_BLUEPRINT = "local_85443295-3989-4dbe-9607-bb3ac3975f19";
@@ -945,10 +913,10 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return base;
     }
 
-    private ItemStack trigger(int sectors) {
+    private static ItemStack trigger(int sectors) {
         var channels = new NBTTagCompound();
         channels.setInteger("ore_center_sectors", sectors);
-        return HologramNativeTargetPlan.canonicalTrigger(buildMain, channels);
+        return HologramNativeTargetPlan.canonicalTrigger(1, channels);
     }
 
     private void prepareNativeCenter() throws Exception {
@@ -993,21 +961,21 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             actor.fallDistance = 0;
             actorMoved = true;
             live = placeController(x, y, z);
-            ItemStack signal = trigger(sectors);
+            ItemStack signal = trigger(SECTORS);
             require(
-                signal.stackSize == buildMain && ChannelDataAccessor.hasSubChannel(signal, "ore_center_sectors")
-                    && ChannelDataAccessor.getChannelData(signal, "ore_center_sectors") == sectors,
+                signal.stackSize == 1 && ChannelDataAccessor.hasSubChannel(signal, "ore_center_sectors")
+                    && ChannelDataAccessor.getChannelData(signal, "ore_center_sectors") == SECTORS,
                 "Native center fixture trigger lost its explicit main/sector channel");
             report.setTag("nativePreparationTrigger", signal.writeToNBT(new NBTTagCompound()));
             report.setInteger("nativePreparationMain", signal.stackSize);
             report.setInteger(
                 "nativePreparationSectorCount",
                 ChannelDataAccessor.getChannelData(signal, "ore_center_sectors"));
-            report.setInteger("nativePreparationExpectedMask", (1 << sectors) - 1);
+            report.setInteger("nativePreparationExpectedMask", (1 << SECTORS) - 1);
             checkpoint("native-center-construct", x, y, z);
             ((IConstructable) live.getMetaTileEntity()).construct(signal.copy(), false);
             checkpoint("native-nei-completion-and-ports", x, y, z);
-            if (CANDIDATE_TIMING || savedSiteSeed) installDetachedNativePorts();
+            if (CANDIDATE_TIMING) installDetachedNativePorts();
             else live.getMetaTileEntity()
                 .getClass()
                 .getMethod("onPreviewStructureComplete", ItemStack.class)

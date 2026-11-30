@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.hologram;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.lang.reflect.Constructor;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -61,16 +60,9 @@ import appeng.api.storage.data.IAEStack;
 import appeng.api.storage.data.IAEStackType;
 import appeng.core.stats.Stats;
 import appeng.helpers.WirelessTerminalGuiObject;
-import appeng.items.contents.WirelessTerminalViewCells;
-import appeng.items.storage.ItemViewCell;
-import appeng.me.storage.MEInventoryWrapper;
 import appeng.util.Platform;
 import appeng.util.item.AEFluidStack;
 import appeng.util.item.AEItemStack;
-import appeng.util.item.AEItemStackType;
-import appeng.util.prioitylist.IPartitionList;
-import appeng.util.prioitylist.PrecisePriorityList;
-import cpw.mods.fml.common.Loader;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.misc.WirelessNetworkManager;
 
@@ -100,69 +92,6 @@ public final class HologramMaterials {
     private static final Logger LOG = LogManager.getLogger("gtmb");
 
     private HologramMaterials() {}
-
-    /** Read the carried terminal's current view cells, including changes since its GUI object was created. */
-    private static IPartitionList<IAEItemStack> wirelessItemFilter(ItemStack terminalStack) {
-        if (terminalStack == null || !terminalStack.hasTagCompound()) return null;
-        NBTTagCompound data = terminalStack.getTagCompound();
-        IInventory cells;
-        if (data.hasKey("viewCell", 10)) cells = new WirelessTerminalViewCells(terminalStack);
-        else if (data.hasKey("ViewCells", 9) && Loader.isModLoaded("ae2wct")) {
-            cells = WirelessCraftingTerminalCells.read(terminalStack);
-            if (cells == null) return new PrecisePriorityList<>(AEItemStackType.ITEM_STACK_TYPE.createList());
-        } else return null;
-        ItemStack[] configured = new ItemStack[cells.getSizeInventory()];
-        for (int slot = 0; slot < configured.length; slot++) configured[slot] = cells.getStackInSlot(slot);
-        return ItemViewCell.createFilter(configured);
-    }
-
-    /** The optional Wireless Crafting Terminal uses its own native View Cell inventory. */
-    private static final class WirelessCraftingTerminalCells {
-
-        private static final Constructor<? extends IInventory> CONSTRUCTOR = constructor();
-
-        private static Constructor<? extends IInventory> constructor() {
-            try {
-                return Class.forName("net.p455w0rd.wirelesscraftingterminal.common.inventory.WCTInventoryViewCell")
-                    .asSubclass(IInventory.class)
-                    .getConstructor(ItemStack.class);
-            } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
-                LOG.warn("Could not resolve the Wireless Crafting Terminal's View Cell inventory", e);
-                return null;
-            }
-        }
-
-        private static IInventory read(ItemStack terminalStack) {
-            if (CONSTRUCTOR == null) return null;
-            try {
-                return CONSTRUCTOR.newInstance(terminalStack);
-            } catch (ReflectiveOperationException | LinkageError e) {
-                LOG.debug("Could not read the Wireless Crafting Terminal's View Cell inventory", e);
-                return null;
-            }
-        }
-    }
-
-    /** Make the actual extraction known before AE applies its transfer charge and records statistics. */
-    static IMEInventory<IAEItemStack> journaledItemInventory(IMEInventory<IAEItemStack> inventory,
-        Transaction transaction) {
-        return new MEInventoryWrapper<>(inventory, AEItemStackType.ITEM_STACK_TYPE) {
-
-            @Override
-            public IAEItemStack extractItems(IAEItemStack request, Actionable mode, BaseActionSource source) {
-                if (mode != Actionable.MODULATE) return super.extractItems(request, mode, source);
-                IAEItemStack actual = transaction.extract("item", request, () -> {
-                    try {
-                        return super.extractItems(request, mode, source);
-                    } finally {
-                        transaction.rememberTerminal();
-                    }
-                });
-                if (actual != null && actual.getStackSize() > 0) transaction.extractedItem(actual);
-                return actual;
-            }
-        };
-    }
 
     /** AE's additive ceilDiv overflows at Long.MAX_VALUE even for a unit divisor of one. */
     static long transferUnits(long amount, int unit) {
@@ -506,7 +435,6 @@ public final class HologramMaterials {
             if (total >= limit || !settings.me || !terminalAvailable()) return total;
             IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
             if (monitor == null) return total;
-            IPartitionList<IAEItemStack> filter = wirelessItemFilter(terminalStack);
             List<IAEItemStack> requests = new ArrayList<>();
             java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
             boolean exact = raw || !fuzzy && !coordinatePayment(stack) && kind < 0;
@@ -517,7 +445,6 @@ public final class HologramMaterials {
                     && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
             for (IAEItemStack request : requests) {
                 if (request == null || total >= limit || !terminalAvailable()) break;
-                if (filter != null && !filter.isListed(request)) continue;
                 request.setStackSize(limit - total);
                 IAEItemStack simulated = simulatePoweredExtraction(
                     energySource(null),
@@ -875,13 +802,10 @@ public final class HologramMaterials {
                 } else if (type == 2 && settings.me && terminalAvailable()) {
                     IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
                     if (monitor == null) continue;
-                    IPartitionList<IAEItemStack> filter = wirelessItemFilter(terminalStack);
                     for (IAEItemStack entry : monitor.getStorageList()) {
                         if (result.size() >= maximum || System.nanoTime() > deadline) break;
                         ItemStack sample = entry.getItemStack();
-                        if (entry.getStackSize() <= 0 || !placeable(sample)
-                            || contains(result, sample)
-                            || filter != null && !filter.isListed(entry)) continue;
+                        if (entry.getStackSize() <= 0 || !placeable(sample) || contains(result, sample)) continue;
                         IAEItemStack request = entry.copy();
                         request.setStackSize(1);
                         if (terminalAvailable() && Platform.poweredExtraction(
@@ -1078,9 +1002,7 @@ public final class HologramMaterials {
                     boolean current = container.current(player, inventory);
                     if (!simulate && transaction != null) transaction.checkGuard();
                     if (!current) continue;
-                    // The owned Backpack adapter validates the current carrier as it opens the fresh UUID snapshot.
-                    boolean valid = container.adapter instanceof HologramBackpackMaterials
-                        || container.adapter.isValidSource(container.source, player);
+                    boolean valid = container.adapter.isValidSource(container.source, player);
                     if (!simulate && transaction != null) transaction.checkGuard();
                     if (!valid) continue;
                     final int before = amount(result);
@@ -1104,12 +1026,7 @@ public final class HologramMaterials {
                         }
                     };
                     Transaction extraction = simulate ? null : transaction;
-                    boolean[] invoked = { false };
-                    Runnable beforeDebit = simulate ? null : () -> {
-                        if (extraction != null && !invoked[0])
-                            extraction.requestedContainer(exact, requestedCount, source.source);
-                        invoked[0] = true;
-                    };
+                    boolean invoked = false;
                     try {
                         ItemStack supplied = container.source;
                         boolean mainApi = container.adapter.isAPIImplemented(APIType.MAIN);
@@ -1139,28 +1056,36 @@ public final class HologramMaterials {
                                     .allowance(choice[0], count - (amount(result) - before));
                                 if (permitted <= 0) continue;
                                 ItemStack request = copy(choice[0], permitted);
-                                if (extraction != null) extraction.checkGuard();
-                                container.takeMain(
+                                if (extraction != null) {
+                                    extraction.checkGuard();
+                                    if (!invoked) extraction.requestedContainer(exact, count, supplied);
+                                }
+                                invoked = true;
+                                container.adapter.takeFromStack(
                                     candidate -> identity.matches(candidate),
                                     simulate,
                                     permitted,
                                     counter,
+                                    supplied,
                                     request,
-                                    player,
-                                    beforeDebit);
+                                    player);
                                 if (extraction != null) extraction.checkGuard();
                             }
                         } else if (mainApi) {
                             ItemStack request = exact == null ? null : copy(exact, count);
-                            container.takeMain(predicate, simulate, count, counter, request, player, beforeDebit);
+                            if (extraction != null) extraction.requestedContainer(exact, count, supplied);
+                            invoked = true;
+                            container.adapter
+                                .takeFromStack(predicate, simulate, count, counter, supplied, request, player);
                         } else if (exact != null && container.adapter.isAPIImplemented(APIType.EXTRACT_ONE_STACK)) {
                             ItemStack request = copy(exact, count);
-                            if (beforeDebit != null) beforeDebit.run();
+                            if (extraction != null) extraction.requestedContainer(exact, count, supplied);
+                            invoked = true;
                             int taken = container.adapter.getItem(supplied, request, simulate, player);
                             if (taken > 0) counter.add(exact, taken);
                         } else if (extraction != null) extraction.checkGuard();
                     } finally {
-                        if (invoked[0] && extraction != null
+                        if (invoked && extraction != null
                             && !extraction.sparseLocal
                             && source.slot >= 0
                             && (amount(result) > before
@@ -1168,13 +1093,13 @@ public final class HologramMaterials {
                             extraction.containerStates.put(source.slot, source.source.copy());
                             extraction.paymentChanged();
                         }
-                        if (invoked[0] && inventory != null && !inventory.main) {
+                        if (invoked && !simulate && inventory != null && !inventory.main) {
                             if (extraction != null) extraction.checkGuard();
                             inventory.markDirty();
                             if (extraction != null) extraction.checkGuard();
                         }
                     }
-                    if (invoked[0] && extraction != null) extraction.acknowledged();
+                    if (invoked && extraction != null) extraction.acknowledged();
                     count -= amount(result) - before;
                     if (count <= 0) return;
                 }
@@ -1271,31 +1196,53 @@ public final class HologramMaterials {
             if (!terminalAvailable()) return;
             IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
             if (monitor == null) return;
-            List<IAEItemStack> requests;
-            if (exact != null) requests = Collections.singletonList(AEItemStack.create(exact));
-            else {
-                requests = new ArrayList<>();
-                java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
-                for (IAEItemStack entry : hint == null ? monitor.getStorageList()
-                    : monitor.getStorageList()
-                        .findFuzzy(AEItemStack.create(hint), FuzzyMode.IGNORE_ALL))
-                    if (entry.getStackSize() > 0 && predicate.test(entry.getItemStack())
-                        && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
-            }
-            IPartitionList<IAEItemStack> filter = wirelessItemFilter(terminalStack);
-            IMEInventory<IAEItemStack> inventory = simulate || transaction == null ? monitor
-                : journaledItemInventory(monitor, transaction);
-            Actionable mode = simulate ? Actionable.SIMULATE : Actionable.MODULATE;
-            IEnergySource power = energySource(transaction);
+            List<IAEItemStack> requests = new ArrayList<>();
+            java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
+            if (exact != null) requests.add(AEItemStack.create(exact));
+            else for (IAEItemStack entry : hint == null ? monitor.getStorageList()
+                : monitor.getStorageList()
+                    .findFuzzy(AEItemStack.create(hint), FuzzyMode.IGNORE_ALL))
+                if (entry.getStackSize() > 0 && predicate.test(entry.getItemStack())
+                    && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
             PlayerSource action = new PlayerSource(player, terminal);
             for (IAEItemStack request : requests) {
                 if (count <= 0 || !terminalAvailable()) break;
-                if (request == null || filter != null && !filter.isListed(request)) continue;
                 int permitted = allocation == null ? count : (int) allocation.allowance(request.getItemStack(), count);
                 if (permitted <= 0) continue;
                 request.setStackSize(permitted);
-                IAEItemStack extracted = Platform.poweredExtraction(power, inventory, request, action, mode);
-                if (extracted == null || extracted.getStackSize() <= 0) continue;
+                IAEItemStack extracted;
+                try {
+                    if (simulate) extracted = Platform
+                        .poweredExtraction(energySource(transaction), monitor, request, action, Actionable.SIMULATE);
+                    else {
+                        int offered = poweredCount(request);
+                        if (offered <= 0) continue;
+                        request.setStackSize(offered);
+                        extracted = transaction == null ? monitor.extractItems(request, Actionable.MODULATE, action)
+                            : transaction.extract(
+                                "item",
+                                request,
+                                () -> monitor.extractItems(request, Actionable.MODULATE, action));
+                        // Record the actual extraction before energy charging, which may throw in an adapter.
+                        if (extracted != null && extracted.getStackSize() > 0) {
+                            if (transaction != null) {
+                                transaction.extractedItem(extracted);
+                            }
+                            charge(extracted.getStackSize(), extracted.getAmountPerUnit(), transaction);
+                            Stats.ItemsExtracted.addToPlayer(player, (int) extracted.getStackSize());
+                        }
+                    }
+                } finally {
+                    if (!simulate && transaction != null && terminalSlot >= 0) {
+                        transaction.terminalSlot = terminalSlot;
+                        transaction.terminalState = terminalStack.copy();
+                        transaction.paymentChanged();
+                    }
+                }
+                if (extracted == null || extracted.getStackSize() <= 0) {
+                    if (!simulate && transaction != null) transaction.acknowledged();
+                    continue;
+                }
                 int taken = (int) extracted.getStackSize();
                 add(result, extracted.getItemStack(), taken);
                 if (allocation != null) allocation.extracted(extracted.getItemStack(), taken);
@@ -2002,13 +1949,6 @@ public final class HologramMaterials {
             paymentDirty = true;
         }
 
-        private void rememberTerminal() {
-            if (context.terminalSlot < 0) return;
-            terminalSlot = context.terminalSlot;
-            terminalState = context.terminalStack.copy();
-            paymentChanged();
-        }
-
         /** Record the known native result before fees or another source callback can fail. */
         void extractedItem(IAEItemStack actual) {
             meItems.add(actual.copy());
@@ -2553,16 +2493,6 @@ public final class HologramMaterials {
         boolean current(EntityPlayerMP player, NativeInventory inventory) {
             return inventory == null ? slot >= 0 && player.inventory.mainInventory[slot] == source
                 : inventory.contains(player, source);
-        }
-
-        void takeMain(Predicate<ItemStack> predicate, boolean simulate, int count,
-            InventoryUtility.ItemStackCounter counter, ItemStack exact, EntityPlayerMP player, Runnable beforeDebit) {
-            if (adapter instanceof HologramBackpackMaterials backpack) {
-                backpack.takeFromStack(predicate, simulate, count, counter, source, player, beforeDebit);
-                return;
-            }
-            if (beforeDebit != null) beforeDebit.run();
-            adapter.takeFromStack(predicate, simulate, count, counter, source, exact, player);
         }
     }
 

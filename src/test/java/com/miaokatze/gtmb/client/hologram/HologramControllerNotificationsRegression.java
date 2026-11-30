@@ -38,41 +38,11 @@ public final class HologramControllerNotificationsRegression {
 
     public static void run() {
         sparseRegions();
-        nativeFormationReadiness();
         try {
             HologramStockNativeClientRegression.runNotifications();
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }
-    }
-
-    private static void nativeFormationReadiness() {
-        var state = new HologramNativeControllerState();
-        state.readingSite(-1);
-        state.siteUnavailable(true, "");
-        var metadata = state.metadata();
-        SimpleAssert.that(
-            metadata.getBoolean(HologramStockNativeWire.SITE_REVIEW_PENDING)
-                && !metadata.getBoolean("nativeTargetReady"),
-            "A controller with saved formation has a pending observation and no authorized target");
-        SimpleAssert.that(
-            !state.select(HologramStockNativeWire.Operation.BUILD)
-                && !state.select(HologramStockNativeWire.Operation.REPLACE)
-                && !state.select(HologramStockNativeWire.Operation.DEMOLISH),
-            "Native review leaves all construction actions locked");
-        SimpleAssert.that(
-            !state.resumeSiteReview(-1) && !state.resumeSiteReview(0),
-            "Review in progress or a peer without proof does not request again");
-        SimpleAssert
-            .that(state.resumeSiteReview(12), "A ready receipt that arrived before the pending reply can resume");
-        SimpleAssert.that(!state.resumeSiteReview(12), "A repeated ready receipt does not resume a second observation");
-        state.readingSite(12);
-        state.siteUnavailable(true, "");
-        SimpleAssert.that(
-            !state.resumeSiteReview(11) && !state.resumeSiteReview(12),
-            "Proof already visible before a newer observation does not satisfy it");
-        state.invalidateObservation();
-        SimpleAssert.that(!state.resumeSiteReview(13), "Retiring the observation discards the wait");
     }
 
     private static void sparseRegions() {
@@ -103,9 +73,8 @@ public final class HologramControllerNotificationsRegression {
 
     @SuppressWarnings("unchecked")
     static void exercise(sun.misc.Unsafe unsafe, Minecraft client, WorldClient world, HologramScreen screen,
-        NetHandlerPlayClient connection, NetHandlerPlayClient other,
-        HologramStockNativeClientRegression.ReviewFixtureController controller, HologramState original,
-        List<NBTTagCompound> sent) throws ReflectiveOperationException {
+        NetHandlerPlayClient connection, NetHandlerPlayClient other, HologramState original, List<NBTTagCompound> sent)
+        throws ReflectiveOperationException {
         field(World.class, "isRemote").set(world, true);
         field(World.class, "worldAccesses").set(world, new java.util.ArrayList<>());
         field(HologramMuiCanvasScreen.class, "fieldGraphs").set(screen, new java.util.IdentityHashMap<>());
@@ -213,7 +182,6 @@ public final class HologramControllerNotificationsRegression {
             BlockChangeNotifier.onBlockChange(world, chunk, row.x, row.y, row.z, Blocks.stone, Blocks.air, 0, 0);
             SimpleAssert.that(!needed(screen), "old connection also invalidates the ordinary callback context");
             field(EntityClientPlayerMP.class, "sendQueue").set(client.thePlayer, connection);
-            exerciseFormedReceipt(client, world, screen, connection, other, controller);
             var blueprint = new NBTTagCompound();
             blueprint.setBoolean("localStandardController", false);
             field(HologramUiSession.class, "state").set(
@@ -235,35 +203,6 @@ public final class HologramControllerNotificationsRegression {
             if (oldMaterial == null) textures.cells.remove(row);
             else textures.cells.put(row, oldMaterial);
         }
-    }
-
-    private static void exerciseFormedReceipt(Minecraft client, WorldClient world, HologramScreen screen,
-        NetHandlerPlayClient connection, NetHandlerPlayClient other,
-        HologramStockNativeClientRegression.ReviewFixtureController controller) throws ReflectiveOperationException {
-        var state = screen.nativeControllerState();
-        state.readingSite(0);
-        state.siteUnavailable(true, "");
-        var anchor = controller.getBaseMetaTileEntity();
-        int x = anchor.getXCoord(), y = anchor.getYCoord(), z = anchor.getZCoord();
-        controller.projectionState = -1;
-        HologramClient.nativeTileChanged(connection, world, x, y, z);
-        SimpleAssert.that(!needed(screen), "A native tile update while reviewing does not read the site");
-        controller.projectionState = 12;
-        HologramClient.nativeTileChanged(other, world, x, y, z);
-        HologramClient.nativeTileChanged(connection, world, x + 1, y, z);
-        client.thePlayer.inventory.currentItem = 1;
-        try {
-            HologramClient.nativeTileChanged(connection, world, x, y, z);
-        } finally {
-            client.thePlayer.inventory.currentItem = 0;
-        }
-        SimpleAssert.that(!needed(screen), "A mismatching connection, anchor or held tool cannot wake the screen");
-        HologramClient.nativeTileChanged(connection, world, x, y, z);
-        SimpleAssert.that(needed(screen), "The exact native readiness receipt schedules one normal site read");
-        needed(screen, false);
-        HologramClient.nativeTileChanged(connection, world, x, y, z);
-        SimpleAssert.that(!needed(screen), "A duplicate native receipt cannot schedule another site read");
-        state.targetReady();
     }
 
     private static void cancelObservation(Minecraft client, HologramScreen screen, NetHandlerPlayClient connection,

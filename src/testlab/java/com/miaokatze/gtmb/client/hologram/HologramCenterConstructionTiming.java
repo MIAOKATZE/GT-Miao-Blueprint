@@ -6,11 +6,9 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
@@ -22,8 +20,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
-import net.minecraftforge.client.event.RenderWorldLastEvent;
-import net.minecraftforge.common.MinecraftForge;
 
 import org.lwjgl.input.Keyboard;
 
@@ -36,8 +32,6 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.testlab.costs.FinalizedTargetAudit;
 
-import cpw.mods.fml.common.eventhandler.EventPriority;
-import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
@@ -74,7 +68,6 @@ final class HologramCenterConstructionTiming {
     private HologramScreen screen;
     private GuiScreen inventory;
     private HologramState installedView, lockedBlueprint;
-    private FollowingWitness followingWitness;
     private int[] lockedBlueprintAnchor;
     private long lockedAt, previousWorldFrame;
     private HologramFourMachineWireAudit wire;
@@ -373,15 +366,19 @@ final class HologramCenterConstructionTiming {
                 var frame = placement.display().nativeViewport.geometry.definition()
                     .frame();
                 int[] anchor = { x + frame.anchorX, y + frame.anchorY, z + frame.anchorZ };
-                if (PROJECTION_WITNESS) {
-                    if (followingWitness == null) {
-                        followingWitness = new FollowingWitness(mc, placement.display(), anchor);
-                        MinecraftForge.EVENT_BUS.register(followingWitness);
-                    }
-                    if (!followingWitness.advance()) return false;
-                    followingWitness.close();
+                var hit = mc.objectMouseOver;
+                try {
+                    // Inject the owned coordinate into the same click receiver as other native saved placement tests.
+                    mc.objectMouseOver = new MovingObjectPosition(
+                        anchor[0],
+                        anchor[1] - 1,
+                        anchor[2],
+                        1,
+                        Vec3.createVectorHelper(anchor[0] + .5, anchor[1], anchor[2] + .5));
+                    placement.use(false);
+                } finally {
+                    mc.objectMouseOver = hit;
                 }
-                lockBlueprintAt(mc, placement, anchor);
                 require(
                     placement.locked() && Arrays.equals(placement.anchor(), anchor),
                     "Saved center placement did not lock the same footprint");
@@ -651,138 +648,6 @@ final class HologramCenterConstructionTiming {
             && witness.anchorX == lockedBlueprintAnchor[0]
             && witness.anchorY == lockedBlueprintAnchor[1]
             && witness.anchorZ == lockedBlueprintAnchor[2] ? witness : null;
-    }
-
-    private static MovingObjectPosition ownedHit(int x, int y, int z) {
-        return new MovingObjectPosition(x, y - 1, z, 1, Vec3.createVectorHelper(x + .5, y, z + .5));
-    }
-
-    private static void lockBlueprintAt(Minecraft mc, HologramLocalPlacement placement, int[] anchor) {
-        var hit = mc.objectMouseOver;
-        try {
-            // Route the exact owned fixture coordinate through the normal saved-placement receiver.
-            mc.objectMouseOver = ownedHit(anchor[0], anchor[1], anchor[2]);
-            placement.use(false);
-        } finally {
-            mc.objectMouseOver = hit;
-        }
-    }
-
-    public final class FollowingWitness {
-
-        private final Minecraft mc;
-        private final HologramState source;
-        private final int[] origin;
-        private final int[] displacements = { 0, 17, 17, -17, 0 };
-        private final List<Map<String, Object>> frames = new ArrayList<>();
-        private final Map<Object, List<?>> resident = new LinkedHashMap<>();
-        private final HologramWorldMesh worldMesh;
-        private final Field worldNative, sections, batches;
-        private final long[] beforeCalls;
-        private MovingObjectPosition previousHit;
-        private RenderWorldLastEvent replacingAim;
-        private Object mesh;
-        private int step;
-        private long previousGeneration, queries, compilations;
-        private boolean registered = true;
-
-        FollowingWitness(Minecraft mc, HologramState source, int[] origin) throws Exception {
-            this.mc = mc;
-            this.source = source;
-            this.origin = origin;
-            worldMesh = (HologramWorldMesh) field(MiaoVisonLiteRenderer.class, "nativeWorldMesh").get(null);
-            worldNative = field(HologramWorldMesh.class, "mesh");
-            sections = field(HologramNativeMesh.class, "sections");
-            batches = field(Class.forName(HologramNativeMesh.class.getName() + "$Section"), "batches");
-            beforeCalls = FinalizedTargetAudit.snapshot();
-        }
-
-        @SubscribeEvent(priority = EventPriority.HIGHEST)
-        public void beginAim(RenderWorldLastEvent event) {
-            if (step >= displacements.length) return;
-            replacingAim = event;
-            previousHit = mc.objectMouseOver;
-            mc.objectMouseOver = ownedHit(origin[0] + displacements[step], origin[1], origin[2]);
-        }
-
-        @SubscribeEvent(priority = EventPriority.LOWEST)
-        public void endAim(RenderWorldLastEvent event) {
-            if (replacingAim == event) restoreAim();
-        }
-
-        boolean advance() throws Exception {
-            var witness = MiaoVisonLiteRenderer.lastWorldRenderWitness();
-            if (witness == null || witness.state != source
-                || witness.generation <= previousGeneration
-                || witness.anchorX != origin[0] + displacements[step]
-                || witness.anchorY != origin[1]
-                || witness.anchorZ != origin[2]
-                || witness.lists == 0) return false;
-            require(!HologramLocalPlacement.INSTANCE.locked(), "Following witness ran after placement lock");
-            var current = worldNative.get(worldMesh);
-            if (step == 0) {
-                mesh = current;
-                queries = worldMesh.matchQueries();
-                compilations = worldMesh.compilations();
-                require(queries == 0, "Initial free placement matched destination");
-            }
-            require(
-                mesh == current && queries == worldMesh.matchQueries() && worldMesh.pendingSections() == 0,
-                "A saved-blueprint follow frame queried/rebuilt the destination");
-            var currentSections = (Map<?, ?>) sections.get(mesh);
-            for (var entry : resident.entrySet()) {
-                var active = currentSections.get(entry.getKey());
-                require(
-                    active != null && ((List<?>) batches.get(active)).containsAll(entry.getValue()),
-                    "Motion dropped existing blueprinted GPU commands from " + entry.getKey());
-            }
-            for (var entry : currentSections.entrySet()) {
-                var commands = (List<?>) batches.get(entry.getValue());
-                if (!commands.isEmpty()) resident.put(entry.getKey(), new ArrayList<>(commands));
-            }
-            var evidence = new LinkedHashMap<String, Object>();
-            evidence.put("anchor", Arrays.toString(witness.anchor()));
-            evidence.put("naturalGeneration", witness.generation);
-            evidence.put("drawLists", witness.lists);
-            evidence.put("residentSections", resident.size());
-            evidence.put("newlyVisibleCompiles", worldMesh.compilations() - compilations);
-            evidence.put("matchQueries", worldMesh.matchQueries());
-            evidence.put(
-                "rotation",
-                Arrays.toString(
-                    HologramLocalPlacement.INSTANCE.previewPose()
-                        .recipe()));
-            frames.add(evidence);
-            previousGeneration = witness.generation;
-            compilations = worldMesh.compilations();
-            step++;
-            if (step == 2) HologramLocalPlacement.INSTANCE.turn(false);
-            if (step == 4) for (int turn = 0; turn < 3; turn++) HologramLocalPlacement.INSTANCE.turn(false);
-            if (step < displacements.length) return false;
-            var differences = FinalizedTargetAudit.differences(beforeCalls, FinalizedTargetAudit.snapshot());
-            require(
-                differences.values()
-                    .stream()
-                    .noneMatch(count -> count != 0),
-                "Free follow rebuilt file or materials");
-            blueprint.put("freeFollowingFrames", frames);
-            blueprint.put("freeFollowingPreparationCalls", differences);
-            return true;
-        }
-
-        private void restoreAim() {
-            if (replacingAim == null) return;
-            mc.objectMouseOver = previousHit;
-            replacingAim = null;
-            previousHit = null;
-        }
-
-        void close() {
-            if (!registered) return;
-            restoreAim();
-            MinecraftForge.EVENT_BUS.unregister(this);
-            registered = false;
-        }
     }
 
     private boolean rendering(HologramState expected) {
@@ -1165,7 +1030,6 @@ final class HologramCenterConstructionTiming {
     }
 
     boolean close(Minecraft mc) throws Exception {
-        if (followingWitness != null) followingWitness.close();
         if (attempt == null) attempt = activeAttempt();
         if (attempt != null
             && (attempt.result().phase == Phase.PREPARING || attempt.result().phase == Phase.EXECUTING)) {

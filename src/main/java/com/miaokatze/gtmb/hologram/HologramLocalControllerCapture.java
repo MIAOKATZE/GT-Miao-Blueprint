@@ -111,12 +111,6 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return HologramStructureDiscovery.supportsLocal(tile);
     }
 
-    public static long formedStructureState(TileEntity tile) {
-        return HologramStructureDiscovery.context(tile) instanceof MTEEnhancedMultiBlockBase<?>machine
-            ? HologramFormedStructure.state(machine)
-            : 0;
-    }
-
     public HologramLocalControllerCapture(TileEntity tile, int dimension, int side) {
         this(tile, dimension, side, null, toolSettings(null), "");
     }

@@ -4,7 +4,6 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,9 +89,9 @@ public final class HologramWorldProjectionMatchRegression {
         check(world.reads == reads && mesh.matchQueries() == queries, "events queue changes without world scans");
         check(
             mesh.sectionDirty(new HologramRegionCache.Key(0, 4, 0))
-                && !mesh.sectionDirty(new HologramRegionCache.Key(1, 4, 0))
+                && mesh.sectionDirty(new HologramRegionCache.Key(1, 4, 0))
                 && !mesh.sectionDirty(new HologramRegionCache.Key(4, 4, 0)),
-            "only the intersecting section receives destination match work");
+            "only changed section and occupied boundary neighbor become dirty");
         MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
         check(mesh.pendingSections() == dirty, "duplicate native events merge into the same dirty work");
         check(
@@ -109,7 +108,6 @@ public final class HologramWorldProjectionMatchRegression {
             problems.containsKey(new HologramRegionCache.Key(0, 4, 0)),
             "native include records a real conflict for the world overlay");
         world.put(15, 64, 0, Blocks.air, 0);
-        MiaoVisonLiteRenderer.worldBlockChanged(15, 64, 0);
         check(
             visible(state, 0) && mesh.problemCells() == 0,
             "external conflict removal clears its stale semantic outline");
@@ -141,7 +139,7 @@ public final class HologramWorldProjectionMatchRegression {
         var transform = new MiaoVisonLiteRenderer.WorldTransform(100, 70, -30, pose, new int[] { 2, 64, -1 });
         int[] at = transform.apply(15, 64, 0);
         check(
-            Arrays.equals(new int[] { 15, 64, 0 }, transform.inverse(at[0], at[1], at[2])),
+            java.util.Arrays.equals(new int[] { 15, 64, 0 }, transform.inverse(at[0], at[1], at[2])),
             "translated/rotated authored pivot is reversible");
         world.put(15, 64, 0, Blocks.stone, 0);
         install(state, transform);
@@ -152,41 +150,6 @@ public final class HologramWorldProjectionMatchRegression {
         var next = new MiaoVisonLiteRenderer.WorldTransform(101, 70, -30, pose, new int[] { 2, 64, -1 });
         helper().prepare(state, world, Integer.MAX_VALUE, next);
         check(visible(state, 0), "moving anchor invalidates former matching identity");
-        var mesh = helper();
-        mesh.prepare(state, world, Integer.MAX_VALUE, transform, true);
-        long queries = mesh.matchQueries();
-        long compilations = mesh.compilations();
-        int reads = world.reads;
-        for (var follow : Arrays.asList(
-            next,
-            transform,
-            new MiaoVisonLiteRenderer.WorldTransform(100, 70, -30, pose.turn(false), new int[] { 2, 64, -1 }))) {
-            mesh.prepare(state, world, Integer.MAX_VALUE, follow, true);
-            MiaoVisonLiteRenderer.worldBlockChanged(at[0], at[1], at[2]);
-            MiaoVisonLiteRenderer.worldChunkChanged(at[0] >> 4, at[2] >> 4, 1 << (at[1] >> 4));
-            check(visible(state, 0) && mesh.pendingSections() == 0, "free following neither matches nor queues a site");
-        }
-        check(
-            world.reads == reads && mesh.matchQueries() == queries && mesh.compilations() == compilations,
-            "free translation and rotation through occupied terrain preserve the source mesh");
-        Object unmasked = activeSection(mesh, 0);
-        mesh.prepare(state, world, Integer.MAX_VALUE, transform, false);
-        check(!visible(state, 0) && mesh.matchedCells() == 1, "explicit lock uses the occupied rotated destination");
-        Object section = activeSection(mesh, 0);
-        MiaoVisonLiteRenderer.worldChunkChanged(at[0] >> 4, at[2] >> 4, 1 << (at[1] >> 4));
-        check(
-            !visible(state, 0) && activeSection(mesh, 0) == section,
-            "repeated section evidence preserves the existing mask's native mesh");
-        int[] nudged = next.apply(15, 64, 0);
-        world.put(nudged[0], nudged[1], nudged[2], Blocks.stone, 0);
-        mesh.prepare(state, world, Integer.MAX_VALUE, next, false);
-        check(
-            !visible(state, 0) && activeSection(mesh, 0) == section,
-            "locked nudge with the same exact visibility keeps the current native section");
-        mesh.prepare(state, world, Integer.MAX_VALUE, next, true);
-        check(
-            visible(state, 0) && mesh.matchedCells() == 0 && activeSection(mesh, 0) == unmasked,
-            "unlock restores the same source geometry without keeping the precise site mask");
         check(
             state.cells.size() == 1 && state.regions.at(15, 64, 0) != null,
             "world masking leaves full UI/picking index intact");
@@ -330,12 +293,10 @@ public final class HologramWorldProjectionMatchRegression {
                 visible(source, 0) && helper().problemCells() == 0,
                 "unresolved native target is not a proven model/world failure: " + status);
             world.put(31, 64, 0, Blocks.dirt, 0);
-            MiaoVisonLiteRenderer.worldBlockChanged(31, 64, 0);
             check(
                 visible(source, 0) && helper().problemCells() == 1,
                 "actual occupied conflict retains its semantic problem independently of readiness");
             world.put(31, 64, 0, Blocks.air, 0);
-            MiaoVisonLiteRenderer.worldBlockChanged(31, 64, 0);
             check(visible(source, 0) && helper().problemCells() == 0, "cleared live conflict removes its old outline");
         }
         world.blocks.clear();
@@ -369,15 +330,8 @@ public final class HologramWorldProjectionMatchRegression {
     }
 
     private static boolean visible(HologramState state, int index) throws Exception {
-        helper().advanceMatching(Long.MAX_VALUE, Integer.MAX_VALUE);
         var cell = state.cells.get(index);
         return helper().include(index, cell.x, cell.y, cell.z, cell);
-    }
-
-    private static Object activeSection(HologramWorldMesh world, int sectionX) throws Exception {
-        var nativeMesh = field(HologramWorldMesh.class, "mesh").get(world);
-        return ((Map<?, ?>) field(HologramNativeMesh.class, "sections").get(nativeMesh))
-            .get(new HologramRegionCache.Key(sectionX, 4, 0));
     }
 
     private static Field field(Class<?> owner, String name) throws Exception {

@@ -15,15 +15,7 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 
-import appeng.api.config.Actionable;
-import appeng.api.networking.energy.IEnergySource;
-import appeng.api.networking.security.BaseActionSource;
-import appeng.api.storage.IMEInventory;
 import appeng.api.storage.data.IAEItemStack;
-import appeng.api.storage.data.IAEStackType;
-import appeng.util.Platform;
-import appeng.util.item.AEItemStack;
-import appeng.util.item.AEItemStackType;
 
 /** Actual forced/atomic files, native NBT and shared production extraction/restore boundaries. */
 public final class HologramConstructionJournalRegression {
@@ -44,7 +36,6 @@ public final class HologramConstructionJournalRegression {
             nonDurableCleanup(f);
             nativeProviderCoverage();
             containerFenceCoverage(root);
-            poweredItemExtraction(root);
             callbackBindingCoverage();
             sparseLocalCoverage();
             retiredAdmission(root);
@@ -203,86 +194,6 @@ public final class HologramConstructionJournalRegression {
             if (previous == null) HologramConstructionJournal.STORAGE_ROOT.remove();
             else HologramConstructionJournal.STORAGE_ROOT.set(previous);
         }
-    }
-
-    private static void poweredItemExtraction(Path root) throws Exception {
-        var fixture = new HologramRecoveryDeliveryRegression.Fixture();
-        Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
-        identity.setAccessible(true);
-        identity.set(fixture.player, java.util.UUID.randomUUID());
-        Path file = root.resolve("gtmb-construction-recovery")
-            .resolve(fixture.player.getUniqueID() + ".nbt");
-        var journal = HologramConstructionJournal.beginAction(fixture.player, 1, 64, 1, Blocks.air, 0, null, 0);
-        var payment = fixture.context.begin();
-        payment.scopedJournal(journal);
-        ItemStack tagged = new ItemStack(Items.apple);
-        tagged.setTagCompound(new NBTTagCompound());
-        tagged.getTagCompound()
-            .setString("fixture", "exact extracted identity");
-        IAEItemStack request = AEItemStack.create(tagged);
-        int[] calls = { 0, 0 };
-        var inventory = new IMEInventory<IAEItemStack>() {
-
-            @Override
-            public IAEItemStack injectItems(IAEItemStack offered, Actionable mode, BaseActionSource source) {
-                throw new AssertionError("extraction must never inject items");
-            }
-
-            @Override
-            public IAEItemStack extractItems(IAEItemStack requested, Actionable mode, BaseActionSource source) {
-                if (mode == Actionable.SIMULATE) calls[0]++;
-                if (mode == Actionable.MODULATE) {
-                    calls[1]++;
-                    try {
-                        var onDisk = HologramSnapshotCodec.decode(Files.readAllBytes(file));
-                        require(
-                            onDisk.getCompoundTag("operation")
-                                .getLong("requested") == 1,
-                            "write-ahead operation is durable before native AE extracts");
-                    } catch (Exception failure) {
-                        throw new AssertionError(failure);
-                    }
-                }
-                return requested.copy();
-            }
-
-            @Override
-            public IAEStackType<IAEItemStack> getStackType() {
-                return AEItemStackType.ITEM_STACK_TYPE;
-            }
-        };
-        var observed = HologramMaterials.journaledItemInventory(inventory, payment);
-        var action = new BaseActionSource();
-        IEnergySource power = (quantity, mode, multiplier) -> {
-            if (mode == Actionable.MODULATE) {
-                require(!payment.uncertain(), "native AE result is known before real transfer energy is charged");
-                throw new IllegalStateException("fixture power debit failed after extraction");
-            }
-            return quantity;
-        };
-        long before = HologramConstructionJournal.publications;
-        require(
-            Platform.poweredExtraction(power, observed, request, action, Actionable.SIMULATE) != null && calls[0] == 1
-                && calls[1] == 0
-                && HologramConstructionJournal.publications == before,
-            "native simulation has no real debit or persisted operation");
-        require(
-            Platform.poweredExtraction((quantity, mode, multiplier) -> 0, observed, request, action) == null
-                && calls[1] == 0
-                && HologramConstructionJournal.publications == before,
-            "insufficient power never starts a native side effect or journal");
-        failure(() -> Platform.poweredExtraction(power, observed, request, action));
-        NBTTagCompound extracted = new NBTTagCompound();
-        request.writeToNBT(extracted);
-        var recorded = journal.getCompoundTag("payment")
-            .getTagList("items", 10);
-        require(
-            calls[1] == 1 && !payment.uncertain()
-                && recorded.tagCount() == 1
-                && recorded.getCompoundTagAt(0)
-                    .equals(extracted),
-            "failed transfer charge preserves the exact real debit including its NBT for recovery");
-        HologramConstructionJournal.clear(fixture.player);
     }
 
     private static void retiredAdmission(Path root) throws Exception {

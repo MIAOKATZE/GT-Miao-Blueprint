@@ -4,7 +4,6 @@ import static miaotest.host.ClientAccess.call;
 import static miaotest.host.ClientAccess.field;
 
 import java.lang.reflect.InvocationTargetException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -23,9 +22,6 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public final class GtmbEbfActionsController {
     private final HostClientQa host;
     private final boolean firstFrameRecovery;
-    private final String savedCenterCheckpoint;
-    private final String savedCenterSha;
-    private Object savedCenter;
     private boolean begun;
     private boolean recoveryRegistered;
     private volatile boolean recoveryDone;
@@ -39,13 +35,6 @@ public final class GtmbEbfActionsController {
             || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
         firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
-        savedCenterCheckpoint = System.getProperty("gtmb.testlab.savedCenterCheckpoint");
-        savedCenterSha = System.getProperty("gtmb.testlab.savedCenterCheckpointSha256");
-        if ((savedCenterCheckpoint != null || savedCenterSha != null)
-            && (!"center-construction-timing".equals(host.profile) || firstFrameRecovery
-                || Boolean.getBoolean("gtmb.testlab.firstFrameAB") || savedCenterCheckpoint == null
-                || savedCenterSha == null || !savedCenterSha.matches("[0-9a-f]{64}")))
-            throw new IllegalArgumentException("Explicit GTMB saved center requires a checkpoint directory and SHA-256");
         if (firstFrameRecovery && (!"center-construction-timing".equals(host.profile)
             || Boolean.getBoolean("gtmb.testlab.firstFrameAB")
             || System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint") == null
@@ -64,25 +53,6 @@ public final class GtmbEbfActionsController {
                 && call(mc, "getIntegratedServer|func_71401_C") == null, "Never replace an existing client world");
             Path requested = Paths.get(System.getProperty("miaotest.host.worldPath"));
             OwnedClientScope.save(requested, requested, host.run);
-            if (savedCenterCheckpoint != null) {
-                Class<?> fixture = Class.forName("com.miaokatze.gtmb.client.hologram.HologramSavedCenterIntegratedProbe");
-                savedCenter = fixture.getMethod("prepare", Object.class, Path.class, Path.class, String.class,
-                    String.class, String.class).invoke(null, mc, requested, host.out, host.run, savedCenterCheckpoint,
-                        savedCenterSha);
-                FMLCommonHandler.instance().bus().register(this);
-                host.launchedIntegrated = true;
-                try {
-                    call(mc, "launchIntegratedServer|func_71371_a", host.world, "Owned GTMB saved center QA", null);
-                } catch (Exception failure) {
-                    try {
-                        closeSavedCenter();
-                    } catch (Exception restoring) {
-                        failure.addSuppressed(restoring);
-                    }
-                    throw failure;
-                }
-                return;
-            }
             Class<?> settings = Class.forName("net.minecraft.world.WorldSettings");
             Class<?> gameType = Class.forName("net.minecraft.world.WorldSettings$GameType");
             Class<?> worldType = Class.forName("net.minecraft.world.WorldType");
@@ -92,14 +62,6 @@ public final class GtmbEbfActionsController {
             host.launchedIntegrated = true;
             call(mc, "launchIntegratedServer|func_71371_a", host.world, "Owned GTMB three-action QA",
                 firstFrameRecovery ? null : config);
-            return;
-        }
-        if (savedCenter != null) {
-            if (!Boolean.TRUE.equals(call(savedCenter, "tickClient"))) return;
-            Throwable failure = closeSavedCenter();
-            if (failure == null) host.check("center.saved-six-sector-first-open", true,
-                "The first integrated structure screen opened before native proof and showed the same proved site");
-            host.finish(failure);
             return;
         }
         if (!begun) {
@@ -181,7 +143,7 @@ public final class GtmbEbfActionsController {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void recoverOnServer(TickEvent.ServerTickEvent event) {
-        if (!firstFrameRecovery || event.phase != TickEvent.Phase.END || recoveryDone) return;
+        if (event.phase != TickEvent.Phase.END || recoveryDone) return;
         try {
             Object server = host.integratedServer;
             if (server == null || Thread.currentThread() != host.integratedThread
@@ -215,29 +177,6 @@ public final class GtmbEbfActionsController {
         } finally {
             recoveryDone = true;
         }
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void restoreSavedCenterOnStop(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || savedCenter == null
-            || !Files.isRegularFile(host.out.resolve("stop.json"))) return;
-        try {
-            closeSavedCenter();
-        } catch (Exception failure) {
-            host.finish(failure);
-        }
-    }
-
-    private Throwable closeSavedCenter() throws Exception {
-        Object fixture = savedCenter;
-        savedCenter = null;
-        FMLCommonHandler.instance().bus().unregister(this);
-        try {
-            call(fixture, "close");
-        } finally {
-            host.result.add("nativeProfile", (JsonObject) call(fixture, "report"));
-        }
-        return (Throwable) call(fixture, "failure");
     }
 
     public void cleanup() throws Exception {
