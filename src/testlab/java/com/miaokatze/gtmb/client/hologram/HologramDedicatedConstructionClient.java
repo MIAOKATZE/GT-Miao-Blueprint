@@ -6,9 +6,7 @@ import static com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.req
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.UUID;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiDisconnected;
@@ -21,7 +19,6 @@ import org.lwjgl.input.Keyboard;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
-import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
@@ -40,14 +37,12 @@ public final class HologramDedicatedConstructionClient {
     private HologramFourMachineWireAudit wire;
     private HologramScreen screen;
     private Path output;
-    private int arm, phase, begins;
+    private int arm, phase, sourcePhase, begins;
     private boolean connected, terminal;
     private int waitTicks;
     private long openedAt, clickedAt;
     private HologramFourMachineWireAudit.Begin begin;
     private String lastStatus;
-    private String guiBlocker;
-    private HologramStockNativeWire.Confirmation preparation;
 
     public static void install() {
         if (Boolean.getBoolean(HologramDedicatedConstructionProbe.PROFILE)) FMLCommonHandler.instance()
@@ -111,8 +106,7 @@ public final class HologramDedicatedConstructionClient {
             if (phase == 0) open();
             else if (phase == 1) review();
             else if (phase == 2) submit();
-            else if (phase == 3) waitTerminal();
-            else awaitWirePreparation();
+            else waitTerminal();
         } catch (Exception | LinkageError failure) {
             finish(failure);
         }
@@ -172,26 +166,23 @@ public final class HologramDedicatedConstructionClient {
         var blocker = screen.nativeActionBlocker(HologramStockNativeWire.Operation.BUILD);
         if (!blocker.isEmpty()) {
             status("awaiting BUILD: " + blocker);
-            if (System.nanoTime() - openedAt > 15_000_000_000L) {
+            if (System.nanoTime() - openedAt > 40_000_000_000L) {
                 var state = screen.ui.session.state().data;
-                guiBlocker = "Native dedicated BUILD unavailable: " + state.getString("status")
-                    + " blocker="
-                    + blocker
-                    + " ready="
-                    + state.getBoolean("nativeTargetReady")
-                    + " cells="
-                    + screen.ui.session.state().cells.size()
-                    + " native="
-                    + screen.nativeControllerState()
-                        .metadata();
-                status(guiBlocker);
-                preparation = packet(nextKey());
-                mc.displayGuiScreen(null);
-                require(HologramNetwork.sendStockNativePrepare(preparation), "Native TCP PREPARE was not sent");
-                phase = 4;
+                throw new IllegalStateException(
+                    "Native dedicated BUILD unavailable: " + state.getString("status")
+                        + " blocker="
+                        + blocker
+                        + " ready="
+                        + state.getBoolean("nativeTargetReady")
+                        + " cells="
+                        + screen.ui.session.state().cells.size()
+                        + " native="
+                        + screen.nativeControllerState()
+                            .metadata());
             }
             return;
         }
+        if (!selectExclusiveSource()) return;
         if (!present("control.1720")) {
             if (present("launcher.3")) click("launcher.3");
             return;
@@ -199,6 +190,34 @@ public final class HologramDedicatedConstructionClient {
         click("control.1720");
         status("BUILD selected");
         phase = 2;
+    }
+
+    private boolean selectExclusiveSource() throws Exception {
+        if (sourcePhase == 0) {
+            if (!present("control.78")) {
+                if (present("launcher.4")) click("launcher.4");
+                return false;
+            }
+            click("control.78");
+            sourcePhase++;
+            return false;
+        }
+        if (sourcePhase == 1) {
+            if (!present("control.86")) return false;
+            var config = screen.ui.config;
+            boolean main = arm == 0;
+            if (!config.sourceEnabled(main ? "materialMain" : "materialContainers"))
+                click(main ? "control.84" : "control.85");
+            else if (config.sourceEnabled(main ? "materialContainers" : "materialMain"))
+                click(main ? "control.85" : "control.84");
+            else if (config.sourceEnabled("materialMe")) click("control.86");
+            else {
+                click("config.sources.close");
+                sourcePhase++;
+            }
+            return false;
+        }
+        return !screen.ui.shell.hasModalPanel();
     }
 
     private void submit() throws Exception {
@@ -232,8 +251,7 @@ public final class HologramDedicatedConstructionClient {
         result.addProperty("begins", wire.beginCount() - begins);
         result.addProperty("sources", begin.sources & 7);
         result.addProperty("placed", reply.placed());
-        result.addProperty("entry", guiBlocker == null ? "material-control" : "native-packets");
-        if (guiBlocker != null) result.addProperty("guiBlocker", guiBlocker);
+        result.addProperty("entry", "material-control");
         result.addProperty("confirmToTerminalNanos", System.nanoTime() - clickedAt);
         result.addProperty("confirmToSendNanos", begin.time - clickedAt);
         var events = new Gson().toJsonTree(wire.snapshot())
@@ -243,75 +261,8 @@ public final class HologramDedicatedConstructionClient {
         mc.displayGuiScreen(null);
         arm++;
         phase = 0;
+        sourcePhase = 0;
         begin = null;
-        preparation = null;
-        guiBlocker = null;
-    }
-
-    private static HologramStockNativeWire.Key nextKey() {
-        return new HologramStockNativeWire.Key(UUID.randomUUID(), HologramNetwork.nextConstructionIntentSequence());
-    }
-
-    private HologramStockNativeWire.Confirmation packet(HologramStockNativeWire.Key key) {
-        var site = screen.stockNativeSite();
-        require(site != null, "Native controller or held item changed");
-        var controller = site.controller();
-        int side = ForgeDirection.NORTH.ordinal();
-        var tool = HologramClientStockNative.canonicalTool(
-            mc.thePlayer.getHeldItem()
-                .getTagCompound()
-                .getString("gtitHologramToolId"));
-        require(tool != null, "Exact native projector identity required");
-        var target = new HologramStockNativeWire.Projection(
-            site.controllerId(),
-            HologramStockNativeWire.Operation.BUILD,
-            Collections.emptyMap(),
-            Collections.emptyList(),
-            0,
-            screen.nativeControllerState()
-                .targetRevision());
-        return HologramStockNativeWire.Confirmation.projection(
-            key,
-            mc.thePlayer.dimension,
-            tool,
-            controller.xCoord,
-            controller.yCoord,
-            controller.zCoord,
-            side,
-            mc.thePlayer.inventory.currentItem,
-            site.facing(),
-            1,
-            false,
-            false,
-            arm == 0 ? 1 : 2,
-            target);
-    }
-
-    private void awaitWirePreparation() {
-        var reply = wire.latest(
-            preparation.key()
-                .request());
-        if (reply == null) return;
-        require(reply.phase() == HologramStockNativeWire.Phase.CAPABLE, "Native TCP PREPARE " + reply);
-        var request = HologramStockNativeWire.Confirmation.projection(
-            nextKey(),
-            preparation.dimension(),
-            preparation.tool(),
-            preparation.x(),
-            preparation.y(),
-            preparation.z(),
-            preparation.side(),
-            preparation.slot(),
-            preparation.facing(),
-            preparation.main(),
-            preparation.mainExplicit(),
-            preparation.noHatches(),
-            preparation.sources(),
-            preparation.projection());
-        begins = wire.beginCount();
-        clickedAt = System.nanoTime();
-        require(HologramNetwork.sendStockNativeConfirmation(request), "Native TCP BEGIN was not sent");
-        phase = 3;
     }
 
     private boolean present(String key) {
@@ -338,7 +289,6 @@ public final class HologramDedicatedConstructionClient {
             result.addProperty("verifiedSamples", arm);
             result.add("artifact", HologramDedicatedConstructionProbe.artifact());
             if (failure != null) result.addProperty("error", failure.toString());
-            if (guiBlocker != null) result.addProperty("guiBlocker", guiBlocker);
             if (failure != null && wire != null) result.add("events", new Gson().toJsonTree(wire.snapshot()));
             HologramDedicatedConstructionProbe.write(output.resolve("client-result.json"), result);
         } catch (Exception problem) {

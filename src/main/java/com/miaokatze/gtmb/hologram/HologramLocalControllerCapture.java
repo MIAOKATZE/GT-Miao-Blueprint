@@ -314,7 +314,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     public boolean controllerContextMatches(World current, int dimension) {
         return current == world && current != null
-            && current.isRemote
+            && (current.isRemote || compactTargetRevision > 0)
             && this.dimension == dimension
             && !tile.isInvalid()
             && current.blockExists(x, y, z)
@@ -341,7 +341,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return state;
     }
 
-    /** One client tick owns the native declaration walk or the row conversion work. */
+    /** The owning world thread advances the native declaration walk or the row conversion work. */
     public NBTTagCompound step(int maxRows, long maxNanos) throws IOException {
         return stepRows(maxRows, maxNanos, false) ? finish(rows) : null;
     }
@@ -400,7 +400,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     /** Dedicated-server publication writes the existing compact snapshot during normal row collection. */
     public void publishCompactTarget(long revision) {
-        if (revision <= 0 || geometryReady || !nativeWorkflow)
+        if (revision <= 0 || geometryReady || !nativeWorkflow || world == null || world.isRemote)
             throw new IllegalArgumentException("Invalid compact native target publication");
         compactTargetRevision = revision;
     }
