@@ -181,7 +181,7 @@ final class HologramStockNativeEntry {
             submission.creative,
             submission,
             prepared);
-        var job = HologramConstructionJobs.start(
+        var job = HologramConstructionJobs.startPrepared(
             intent.request()
                 .request(),
             0,

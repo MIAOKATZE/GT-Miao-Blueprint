@@ -448,8 +448,8 @@ public final class HologramStockNativeClientRegression {
             HologramClientStockNative.OWNER.tick(screen, HologramClientStockNative.context(client), Long.MAX_VALUE);
             HologramClientStockNative.OWNER.close(screen, HologramClientStockNative.context(client));
             SimpleAssert.that(
-                recorded.sent.size() == 4 && command(recorded.sent.get(3)) == Command.STOP,
-                "uncertain BEGIN issues at most one exact STOP and never retries BEGIN");
+                recorded.sent.size() == 3 && screen.stockNativePending(),
+                "uncertain BEGIN waits for its reply without cancelling or retrying");
         } finally {
             HologramClientStockNative.OWNER.close(screen, HologramClientStockNative.context(client));
             HologramClientStockNative.OWNER.tick(null, null, System.nanoTime());
@@ -676,14 +676,24 @@ public final class HologramStockNativeClientRegression {
         flow.receive(new Reply(confirmation.key(), Phase.COMPLETE, 1, ""), handler, context, 4);
         SimpleAssert
             .that(!flow.pendingHere(context) && terminals.size() == 1, "detached task receives its exact result");
-        SimpleAssert
-            .that(flow.submit(flowIntent(4), context, owner, 5), "new explicit request after terminal is allowed");
+        var quiet = flowIntent(4);
+        SimpleAssert.that(flow.submit(quiet, context, owner, 5), "new explicit request after terminal is allowed");
+        flow.receive(new Reply(quiet.key(), Phase.ACCEPTED, 0, ""), handler, context, 6);
         flow.tick(owner.view(), context, Long.MAX_VALUE);
         flow.tick(owner.view(), context, Long.MAX_VALUE);
         SimpleAssert.eq(
+            java.util.Arrays.asList(Command.BEGIN, Command.BEGIN),
+            commands,
+            "an accepted job can remain quiet without a cancel or retry");
+        SimpleAssert.eq(
+            HologramUiText.projectorOr("stock.hud_waiting", "Waiting for the server result"),
+            flow.worldStatus(context, 7),
+            "the quiet job keeps its request visible");
+        SimpleAssert.that(flow.cancelHere(context, 8) && !flow.cancelHere(context, 9), "explicit STOP is sent once");
+        SimpleAssert.eq(
             java.util.Arrays.asList(Command.BEGIN, Command.BEGIN, Command.STOP),
             commands,
-            "lost terminal sends one STOP without retrying construction");
+            "only explicit cancellation sends STOP");
         var changed = new HologramClientStockNative.Context(new Object(), context.world(), context.player(), 0);
         SimpleAssert.that(!flow.pendingHere(changed), "connection change retires local ownership");
         var unsentCommands = new ArrayList<Command>();

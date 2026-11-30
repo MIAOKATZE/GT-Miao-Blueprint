@@ -315,6 +315,23 @@ public final class HologramClientSavedPlacementRegression {
                             .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
                         "real remote saved-source material submit is enabled");
                     field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
+                    if (round == 0) {
+                        var remote = field(HologramClientRemoteNativePlacement.class, "active").get(null);
+                        SimpleAssert.that(
+                            field(remote.getClass(), "beginSent").getBoolean(remote),
+                            "the ready remote source submits BEGIN before waiting for the server result");
+                        field(remote.getClass(), "last")
+                            .setLong(remote, System.nanoTime() - TimeUnit.MINUTES.toNanos(4));
+                        HologramClientRemoteNativePlacement.tick(client);
+                        HologramClientRemoteNativePlacement.tick(client);
+                        SimpleAssert.that(
+                            !field(remote.getClass(), "cancelled").getBoolean(remote) && HologramBackgroundTasks.busy()
+                                && HologramBackgroundTasks.ownedPlacementStatus()
+                                    .equals(
+                                        HologramUiText
+                                            .projectorOr("stock.hud_waiting", "Waiting for the server result")),
+                            "sent blueprint advances only on exact server results after a quiet period");
+                    }
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
                     while (HologramBackgroundTasks.busy() && System.nanoTime() < deadline) {
                         client.drain();

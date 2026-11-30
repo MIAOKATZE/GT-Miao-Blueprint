@@ -33,6 +33,8 @@ final class HologramConstructionJournal {
     static final String KEY = "gtmbConstructionRecovery";
     private static final String SCOPED_UNCERTAINTY = "scopeUncertainReason";
     private static final String SCOPED_PUBLICATION_FAILED = "scopePublicationFailed";
+    private static final String RETIRED = "retired-unknown-keep-live-state";
+    private static final int FILE_LIMIT = 32 * 1024 * 1024;
     private static final Set<EntityPlayer> LOADED = Collections.newSetFromMap(new WeakHashMap<EntityPlayer, Boolean>());
     private static final Map<EntityPlayer, Publication> LAST_PUBLICATION = new WeakHashMap<>();
     // Package-private storage seam for isolated contract fixtures; production always uses the world's save root.
@@ -78,11 +80,9 @@ final class HologramConstructionJournal {
         if (!LOADED.contains(player)) {
             NBTTagCompound attached = owner(player).getCompoundTag(KEY);
             try {
-                Path file = path(player);
-                if (Files.exists(file)) {
-                    if (Files.isSymbolicLink(file) || Files.size(file) > 32L * 1024 * 1024)
-                        throw new IOException("Invalid construction recovery file");
-                    NBTTagCompound saved = HologramSnapshotCodec.decode(Files.readAllBytes(file));
+                Path file = path(player, player.worldObj, false);
+                NBTTagCompound saved = read(file);
+                if (saved != null) {
                     if (!player.getUniqueID()
                         .toString()
                         .equals(saved.getString("player")))
@@ -90,14 +90,17 @@ final class HologramConstructionJournal {
                     // A different save root cannot erase or replace this player's exact scoped evidence.
                     if (attached.hasKey(SCOPED_UNCERTAINTY, 8)
                         && (attached.getBoolean(SCOPED_PUBLICATION_FAILED) || !saved.hasKey(SCOPED_UNCERTAINTY, 8)
-                            || !attached.getString("id")
-                                .equals(saved.getString("id"))
-                            || saved.getLong("revision") < attached.getLong("revision"))) {
+                            || !sameReceipt(attached, saved)
+                            || saved.getLong("revision") < attached.getLong("revision"))
+                        && (!(isRetirement(saved) || !sameReceipt(attached, saved))
+                            || !retired(player, file, attached))) {
                         LOADED.add(player);
                         return true;
                     }
                     if ("settled".equals(saved.getString("phase"))) owner(player).removeTag(KEY);
                     else owner(player).setTag(KEY, saved);
+                } else if (attached.hasKey(SCOPED_UNCERTAINTY, 8) && retired(player, file, attached)) {
+                    owner(player).removeTag(KEY);
                 }
                 LOADED.add(player);
             } catch (IOException | RuntimeException failure) {
@@ -113,6 +116,136 @@ final class HologramConstructionJournal {
             }
         }
         return owner(player).hasKey(KEY);
+    }
+
+    /** Only a validated new construction may relinquish an earlier, durably identified unknown result. */
+    static boolean closePrevious(EntityPlayerMP player) throws IOException {
+        if (!pending(player)) return false;
+        NBTTagCompound owned = owner(player);
+        NBTTagCompound journal = owned.getCompoundTag(KEY);
+        if ("unreadable".equals(journal.getString("phase")))
+            throw new IOException("无法读取原施工凭据，已保留原件：" + journal.getString("failure"));
+        if (!identified(player, journal)) throw new IOException("原施工凭据身份或持久发布无法核实，已保留原件。");
+        Path file = path(player, player.worldObj, false);
+        NBTTagCompound saved = read(file);
+        if (saved == null || !identified(player, saved) || !sameReceipt(journal, saved))
+            throw new IOException("当前存档中未找到同一份原施工凭据，已保留原件。");
+        if (isRetirement(saved) && retired(player, file, journal)) {
+            // A slot replacement may have succeeded even though its publication returned an error.
+            owned.removeTag(KEY);
+            LAST_PUBLICATION.remove(player);
+            return true;
+        }
+        if (!interrupted(journal) || !interrupted(saved) && !"settled".equals(saved.getString("phase")))
+            throw new IOException("原施工凭据尚未停止或状态无法核实，已保留原件。");
+
+        NBTTagCompound marker = settled(saved);
+        marker.setString("resolution", RETIRED);
+        Path witness = witness(file, journal);
+        NBTTagCompound previous = read(witness);
+        boolean different = !saved.equals(journal);
+        if (different) {
+            // An older failed scoped publication can leave two versions of this same receipt.
+            // Keep both; neither revision implies that the corresponding material/world change happened.
+            preserveVersion(witness.resolveSibling(witness.getFileName() + ".stored"), saved);
+            preserveVersion(witness.resolveSibling(witness.getFileName() + ".player"), journal);
+        }
+        if (previous == null) {
+            NBTTagCompound proof = (NBTTagCompound) marker.copy();
+            proof.setLong("revision", Math.max(saved.getLong("revision"), journal.getLong("revision")));
+            if (!different && journal.hasKey("settlementPayment", 10))
+                proof.setTag("settlementPayment", journal.getCompoundTag("settlementPayment"));
+            write(witness, proof);
+        } else if (!retired(player, journal, previous) || !retired(player, saved, previous)) {
+            throw new IOException("原施工凭据终态标记发生冲突，已保留原件。");
+        }
+        try {
+            // Keep the ordinary slot reusable only after the original retirement witness is durable.
+            persist(player, marker);
+        } catch (RuntimeException failure) {
+            throw new IOException("无法发布原施工凭据的终态，已保留原件。", failure);
+        }
+        owned.removeTag(KEY);
+        LAST_PUBLICATION.remove(player);
+        return true;
+    }
+
+    private static void preserveVersion(Path file, NBTTagCompound journal) throws IOException {
+        NBTTagCompound previous = read(file);
+        if (previous == null) write(file, journal);
+        else if (!previous.equals(journal)) throw new IOException("原施工凭据副本发生冲突，已保留原件。");
+    }
+
+    private static boolean interrupted(NBTTagCompound journal) {
+        return switch (journal.getString("phase")) {
+            case "suspended", "external-pending", "world-pending", "paid" -> true;
+            default -> false;
+        };
+    }
+
+    /** Best-effort compaction of this player's legacy settled slot, preserving its revision. */
+    static void compactSettled(EntityPlayerMP player) {
+        try {
+            Path file = path(player, player.worldObj, false);
+            NBTTagCompound saved = read(file);
+            if (saved == null || !"settled".equals(saved.getString("phase")) || !identified(player, saved)) return;
+            NBTTagCompound compact = settled(saved);
+            if (!compact.equals(saved)) write(file, compact);
+        } catch (IOException | RuntimeException failure) {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Settled construction recovery was left intact", failure);
+        }
+    }
+
+    private static boolean identified(EntityPlayer player, NBTTagCompound journal) {
+        return journal.getInteger("version") == 1 && journal.hasKey("dimension", 3)
+            && journal.getBoolean("durable")
+            && journal.getLong("revision") > 0
+            && player.getUniqueID()
+                .toString()
+                .equals(journal.getString("player"))
+            && journal.getString("id")
+                .matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
+    }
+
+    private static boolean sameReceipt(NBTTagCompound first, NBTTagCompound second) {
+        return first.getString("id")
+            .equals(second.getString("id")) && first.getInteger("version") == second.getInteger("version")
+            && first.getString("player")
+                .equals(second.getString("player"))
+            && first.getInteger("dimension") == second.getInteger("dimension");
+    }
+
+    private static boolean retired(EntityPlayer player, Path file, NBTTagCompound attached) throws IOException {
+        if (!identified(player, attached)) return false;
+        NBTTagCompound marker = read(witness(file, attached));
+        return marker != null && retired(player, attached, marker);
+    }
+
+    private static boolean retired(EntityPlayer player, NBTTagCompound attached, NBTTagCompound marker) {
+        return identified(player, marker) && isRetirement(marker)
+            && sameReceipt(attached, marker)
+            && marker.getLong("revision") >= attached.getLong("revision");
+    }
+
+    private static boolean isRetirement(NBTTagCompound journal) {
+        return "settled".equals(journal.getString("phase")) && RETIRED.equals(journal.getString("resolution"));
+    }
+
+    private static Path witness(Path file, NBTTagCompound journal) {
+        return file.resolveSibling(file.getFileName() + "." + journal.getString("id") + ".retired.nbt");
+    }
+
+    private static NBTTagCompound read(Path file) throws IOException {
+        if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return null;
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > FILE_LIMIT)
+            throw new IOException("Invalid construction recovery file: " + file.getFileName());
+        return HologramSnapshotCodec.decode(Files.readAllBytes(file));
+    }
+
+    private static void write(Path file, NBTTagCompound journal) throws IOException {
+        byte[] bytes = HologramSnapshotCodec.compress(journal);
+        if (bytes.length > FILE_LIMIT) throw new IOException("Construction journal exceeds byte budget");
+        AtomicFilePublisher.publishAtomic(file, bytes);
     }
 
     private static Path path(EntityPlayer player) throws IOException {
@@ -157,7 +290,7 @@ final class HologramConstructionJournal {
             if (rejectLink && Files.isSymbolicLink(file))
                 throw new IOException("Invalid scoped recovery file; no evidence overwritten");
             if (Files.exists(file)) {
-                if (!Files.isRegularFile(file) || Files.isSymbolicLink(file) || Files.size(file) > 32L * 1024 * 1024)
+                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > FILE_LIMIT)
                     throw new IOException("Invalid existing recovery file; no evidence overwritten");
                 byte[] currentBytes = Files.readAllBytes(file);
                 Publication previous = LAST_PUBLICATION.get(player);
@@ -186,7 +319,7 @@ final class HologramConstructionJournal {
                 published.setString("phase", "external-pending");
             }
             byte[] bytes = HologramSnapshotCodec.compress(published);
-            if (bytes.length > 32L * 1024 * 1024) throw new IOException("Construction journal exceeds byte budget");
+            if (bytes.length > FILE_LIMIT) throw new IOException("Construction journal exceeds byte budget");
             long started = System.nanoTime();
             try {
                 AtomicFilePublisher.publishAtomic(file, bytes);
@@ -260,7 +393,7 @@ final class HologramConstructionJournal {
         try {
             Path file = path(player, player.worldObj, false);
             if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return ScopedReceipt.MISSING;
-            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 32L * 1024 * 1024)
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > FILE_LIMIT)
                 return ScopedReceipt.UNSAFE;
             NBTTagCompound saved = HologramSnapshotCodec.decode(Files.readAllBytes(file));
             return saved.equals(journal) ? ScopedReceipt.VERIFIED : ScopedReceipt.MISMATCH;
@@ -432,17 +565,24 @@ final class HologramConstructionJournal {
 
     static void clear(EntityPlayer player) {
         NBTTagCompound journal = owner(player).getCompoundTag(KEY);
-        if (journal.getBoolean("durable")) {
-            journal = (NBTTagCompound) journal.copy();
-            journal.setString("phase", "settled");
-            journal.setString(
-                "player",
-                player.getUniqueID()
-                    .toString());
-            persist(player, journal);
-        }
+        if (journal.getBoolean("durable")) persist(player, settled(journal));
         owner(player).removeTag(KEY);
         LAST_PUBLICATION.remove(player);
+    }
+
+    private static NBTTagCompound settled(NBTTagCompound journal) {
+        NBTTagCompound marker = new NBTTagCompound();
+        marker.setInteger("version", journal.getInteger("version"));
+        marker.setString("id", journal.getString("id"));
+        marker.setString("player", journal.getString("player"));
+        marker.setInteger("dimension", journal.getInteger("dimension"));
+        marker.setLong("revision", journal.getLong("revision"));
+        marker.setBoolean("durable", true);
+        marker.setString("phase", "settled");
+        // Scope protection on older attached copies still needs the presence of this field.
+        if (journal.hasKey(SCOPED_UNCERTAINTY, 8)) marker.setString(SCOPED_UNCERTAINTY, "");
+        if (journal.hasKey("resolution", 8)) marker.setString("resolution", journal.getString("resolution"));
+        return marker;
     }
 
     /** Explicit OP4 adjudication. No replay of unknown external calls; inventory must still match the frozen state. */

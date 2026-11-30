@@ -354,7 +354,7 @@ public final class HologramNativeLocalConstruction {
             || !configured.configuredToolMatches(player.getHeldItem())) throw new IOException("原生施工上下文已变化");
         if (!prepared.currentVersion.getAsBoolean()) throw new IOException("蓝图已更新，请重新打开材料页");
         if (HologramConstructionAuthority.competingWork(player)) throw new IOException("已有施工或编辑任务");
-        var job = HologramConstructionJobs.start(
+        var job = HologramConstructionJobs.startPrepared(
             attempt.id,
             attempt.intent,
             new Source(

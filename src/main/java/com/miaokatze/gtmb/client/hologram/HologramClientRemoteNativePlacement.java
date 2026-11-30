@@ -169,10 +169,18 @@ public final class HologramClientRemoteNativePlacement {
         }
         Reply m;
         while (t == active && (m = t.inbox.poll()) != null) t.accept(m);
-        if (t == active && (t.ticket != null || !t.ready) && System.nanoTime() - t.last > TimeUnit.MINUTES.toNanos(3)) {
-            t.cancel();
-            t.finish(Outcome.FAILED, 0, 0, 0, "等待服务器施工回执超时，不能确认结果");
+        if (t == active && System.nanoTime() - t.last > TimeUnit.MINUTES.toNanos(3)) {
+            if (t.beginSent) t.waitingForServer = true;
+            else if (t.ticket != null || !t.ready) {
+                t.cancel();
+                t.finish(Outcome.FAILED, 0, 0, 0, "等待服务器施工回执超时，不能确认结果");
+            }
         }
+    }
+
+    static boolean waitingForServer(Ticket ticket) {
+        Task t = active;
+        return t != null && t.ticket == ticket && t.waitingForServer;
     }
 
     static void show() {
@@ -194,7 +202,7 @@ public final class HologramClientRemoteNativePlacement {
         Ticket ticket;
         FileChannel file;
         volatile boolean retired;
-        boolean preparedRequestSent, beginSent, cancelled, reading, started, ready;
+        boolean preparedRequestSent, beginSent, cancelled, reading, started, ready, waitingForServer;
         long seen, last = System.nanoTime();
 
         Task(HologramLibraryClient owner, Request prepare, INetHandler connection, Object world,
@@ -217,7 +225,12 @@ public final class HologramClientRemoteNativePlacement {
             beginSent = true;
             last = System.nanoTime();
             HologramPlacementTiming.clientPhase("blueprint", begin.id, "begin");
-            wire.accept(begin);
+            try {
+                wire.accept(begin);
+            } catch (RuntimeException | LinkageError uncertain) {
+                // The packet may already have entered transport. Keep its owner and await an exact reply.
+                waitingForServer = true;
+            }
         }
 
         boolean cancel() {
@@ -236,6 +249,7 @@ public final class HologramClientRemoteNativePlacement {
             if (m.seq <= seen || m.offset > prepare.length) return;
             seen = m.seq;
             last = System.nanoTime();
+            waitingForServer = false;
             if (!started && (m.op == COMPLETE
                 || m.op == PROGRESS && !HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message))) {
                 started = true;

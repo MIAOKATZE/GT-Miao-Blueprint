@@ -60,9 +60,13 @@ final class HologramFourMachineWireAudit {
     }
 
     HologramFourMachineWireAudit(Minecraft mc) throws Exception {
+        this(mc, true);
+    }
+
+    HologramFourMachineWireAudit(Minecraft mc, boolean integrated) throws Exception {
         connection = mc.getNetHandler();
-        if (connection == null || !mc.isIntegratedServerRunning())
-            throw new IllegalStateException("Expected the owned integrated player's actual connection");
+        if (connection == null || mc.isIntegratedServerRunning() != integrated)
+            throw new IllegalStateException("Expected the owned player's actual connection topology");
         Object wrapper = field(HologramNetwork.class, "channel").get(null);
         channel = (Channel) ((Map<?, ?>) field(wrapper.getClass(), "channels").get(wrapper)).get(Side.CLIENT);
         if (channel == null || channel.pipeline()

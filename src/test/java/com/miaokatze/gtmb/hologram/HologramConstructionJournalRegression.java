@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.hologram;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
@@ -37,6 +38,8 @@ public final class HologramConstructionJournalRegression {
             containerFenceCoverage(root);
             callbackBindingCoverage();
             sparseLocalCoverage();
+            retiredAdmission(root);
+            legacySettledCompaction(root);
             Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
             identity.setAccessible(true);
             identity.set(f.player, java.util.UUID.randomUUID());
@@ -191,6 +194,152 @@ public final class HologramConstructionJournalRegression {
             if (previous == null) HologramConstructionJournal.STORAGE_ROOT.remove();
             else HologramConstructionJournal.STORAGE_ROOT.set(previous);
         }
+    }
+
+    private static void retiredAdmission(Path root) throws Exception {
+        var f = new HologramRecoveryDeliveryRegression.Fixture();
+        f.world.provider.dimensionId = 180;
+        var owner = HologramConstructionJournal.owner(f.player);
+        var old = HologramConstructionJournal.beginAction(f.player, 4, 64, 9, Blocks.air, 0, null, 0);
+        var operation = new NBTTagCompound();
+        operation.setString("kind", "container");
+        operation.setLong("requested", 1);
+        HologramConstructionJournal.publishContainerOperation(f.player, old, operation);
+        Path file = root.resolve("gtmb-construction-recovery")
+            .resolve(f.player.getUniqueID() + ".nbt");
+        byte[] original = Files.readAllBytes(file);
+        // Reproduce a failed second scoped publication without changing the original disk evidence.
+        old.setString("phase", "suspended");
+        old.setString("scopeUncertainReason", "container callback returned no result");
+        old.setBoolean("scopePublicationFailed", true);
+        old.setLong("revision", old.getLong("revision") + 3);
+        NBTTagCompound stalePlayer = (NBTTagCompound) old.copy();
+        Path witness = file.resolveSibling(file.getFileName() + "." + old.getString("id") + ".retired.nbt");
+
+        expectPreparedRefusal(f, false, "上下文已变化");
+        require(!Files.exists(witness), "invalid prepared request cannot retire an old journal");
+
+        f.world.provider.dimensionId = 0;
+        Path unrelated = Files.createTempDirectory(root, "other-save-");
+        HologramConstructionJournal.STORAGE_ROOT.set(unrelated);
+        try {
+            HologramConstructionJournal.reload(f.player);
+            expectPreparedRefusal(f, true, "当前存档");
+            require(
+                !Files.exists(unrelated.resolve("gtmb-construction-recovery")),
+                "wrong save cannot create evidence");
+        } finally {
+            HologramConstructionJournal.STORAGE_ROOT.set(root);
+            HologramConstructionJournal.reload(f.player);
+        }
+        f.context.recoverWorldAtPlayer(Collections.singletonList(f.stack(3)), 0);
+        expectPreparedRefusal(f, true, "旧施工凭据已关闭，仍有待交付");
+        require(
+            Files.isRegularFile(witness) && !HologramConstructionJournal.pending(f.player) && f.pending() == 3,
+            "retiring the old journal unblocks independent delivery without consuming it or starting construction");
+        expectPreparedRefusal(f, true, "存在待交付");
+        f.context.flushRecovery();
+        require(f.pending() == 0, "fixture delivery has completed independently");
+
+        int worldWrites = f.world.drops.size();
+        var inventory = HologramMaterialAccess.copyInventory(f.player);
+        var job = HologramConstructionJobs.startPrepared(java.util.UUID.randomUUID(), 0, preparedSource(f, true));
+        require(!HologramConstructionJournal.pending(f.player), "once delivery completes, construction may start");
+        require(HologramConstructionJobs.cancel(f.player, job.request), "fixture releases the accepted job");
+        require(f.world.drops.size() == worldWrites && f.pending() == 0, "retirement emits no drops or refund");
+        for (int slot = 0; slot < inventory.length; slot++) require(
+            ItemStack.areItemStacksEqual(inventory[slot], f.player.inventory.mainInventory[slot]),
+            "retirement leaves the material inventory unchanged");
+
+        var storedHistory = HologramSnapshotCodec
+            .decode(Files.readAllBytes(witness.resolveSibling(witness.getFileName() + ".stored")));
+        var playerHistory = HologramSnapshotCodec
+            .decode(Files.readAllBytes(witness.resolveSibling(witness.getFileName() + ".player")));
+        require(
+            storedHistory.equals(HologramSnapshotCodec.decode(original)) && playerHistory.equals(stalePlayer),
+            "the two verified versions survive retirement with no invented result");
+        var next = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+        HologramConstructionJournal.publishContainerOperation(f.player, next, operation);
+        owner.setTag(HologramConstructionJournal.KEY, stalePlayer.copy());
+        HologramConstructionJournal.reload(f.player);
+        require(
+            HologramConstructionJournal.pending(f.player)
+                && next.equals(owner.getCompoundTag(HologramConstructionJournal.KEY)),
+            "an exact retired marker ignores stale player data without hiding the new active receipt");
+        HologramConstructionJournal.clear(f.player);
+        owner.setTag(HologramConstructionJournal.KEY, stalePlayer.copy());
+        HologramConstructionJournal.reload(f.player);
+        require(!HologramConstructionJournal.pending(f.player), "the retired receipt stays closed after slot reuse");
+    }
+
+    private static void legacySettledCompaction(Path root) throws Exception {
+        var f = new HologramRecoveryDeliveryRegression.Fixture();
+        var old = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.stone, 0, new NBTTagCompound(), 0);
+        old.setString("phase", "settled");
+        old.setString("scopeUncertainReason", "old finished recovery");
+        HologramConstructionJournal.persist(f.player, old);
+        Path file = root.resolve("gtmb-construction-recovery")
+            .resolve(f.player.getUniqueID() + ".nbt");
+        HologramConstructionJournal.compactSettled(f.player);
+        var compact = HologramSnapshotCodec.decode(Files.readAllBytes(file));
+        require(
+            "settled".equals(compact.getString("phase")) && compact.getString("id")
+                .equals(old.getString("id"))
+                && compact.getLong("revision") == old.getLong("revision")
+                && compact.hasKey("scopeUncertainReason", 8)
+                && !compact.hasKey("tile")
+                && !compact.hasKey("localSlots"),
+            "legacy terminal compaction preserves its revision and guard");
+    }
+
+    private static void expectPreparedRefusal(HologramRecoveryDeliveryRegression.Fixture f, boolean valid,
+        String reason) throws Exception {
+        try {
+            HologramConstructionJobs.startPrepared(java.util.UUID.randomUUID(), 0, preparedSource(f, valid));
+            throw new AssertionError("Expected construction admission refusal");
+        } catch (java.io.IOException blocked) {
+            require(
+                blocked.getMessage()
+                    .contains(reason),
+                "unexpected admission refusal: " + blocked.getMessage());
+        }
+    }
+
+    private static HologramConstructionJobs.Source preparedSource(HologramRecoveryDeliveryRegression.Fixture f,
+        boolean valid) throws Exception {
+        var seat = session(f);
+        return new HologramConstructionJobs.Source() {
+
+            public HologramSession session() {
+                return seat;
+            }
+
+            public HologramStockNativeWire.Operation operation() {
+                return HologramStockNativeWire.Operation.BUILD;
+            }
+
+            public boolean current() {
+                return valid;
+            }
+
+            public boolean prepare(long deadline) {
+                throw new AssertionError("test request must not reach world work");
+            }
+
+            public HologramConstructionJobs.Target next(long deadline) {
+                throw new AssertionError("test request must not reach world work");
+            }
+
+            public boolean exhausted() {
+                return true;
+            }
+
+            public long total() {
+                return 0;
+            }
+
+            public void finished(HologramConstructionJobs.Job job) {}
+        };
     }
 
     private static void nonDurableCleanup(HologramRecoveryDeliveryRegression.Fixture f) {

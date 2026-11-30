@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
+
 import net.minecraft.entity.player.EntityPlayerMP;
 
 /** Shared guard for exclusive construction, regardless of source or machine entry. */
@@ -20,6 +22,15 @@ final class HologramConstructionAuthority {
 
     static boolean hasKnownRecovery(EntityPlayerMP player) {
         return HologramConstructionJournal.pending(player) || HologramMaterials.Context.pendingWorldRecovery(player);
+    }
+
+    static boolean closePreviousForPreparedJob(EntityPlayerMP player) throws IOException {
+        boolean retired = HologramConstructionJournal.closePrevious(player);
+        if (HologramMaterials.Context.pendingWorldRecovery(player)) {
+            HologramDemolition.resumeRecovery(player);
+            throw new IOException(retired ? "旧施工凭据已关闭，仍有待交付施工记录。" : "存在待交付施工记录。");
+        }
+        return retired;
     }
 
     private static boolean quiet(EntityPlayerMP player, HologramSession origin, boolean preserveIdleDraft) {

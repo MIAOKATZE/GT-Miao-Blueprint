@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -30,6 +31,8 @@ import com.miaokatze.gtmb.util.ServerTaskScheduler;
  * The world thread only handles bounded controls and actor validation; source I/O + hashing run on the writer.
  */
 final class HologramPrivateNativeServer implements AutoCloseable {
+
+    private static final int PROGRESS_INTERVAL_TICKS = 5;
 
     interface Sink {
 
@@ -155,7 +158,8 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         volatile boolean retired;
         boolean loading, executing;
         int offset;
-        long sequence, resultSequence, last = System.nanoTime();
+        long sequence, progressTick, last = System.nanoTime();
+        HologramNativeLocalConstruction.Result reportedProgress;
 
         Active(HologramWorkspace.ActionEndpoint ep, Request source) {
             this.ep = ep;
@@ -382,19 +386,33 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                 continue;
             }
             var r = a.attempt.result();
-            long now = System.nanoTime();
-            if (r.sequence <= a.resultSequence && now - a.last < TimeUnit.SECONDS.toNanos(5)) continue;
-            a.resultSequence = r.sequence;
-            a.last = now;
             switch (r.phase) {
-                case PREPARING -> emit(a, PROGRESS, 0, 0, r.total, HologramPrivateNativeWire.PREPARING_PROGRESS);
-                case EXECUTING -> emit(a, PROGRESS, r.placed, r.satisfied, r.total, r.detail);
+                case PREPARING, EXECUTING -> progress(a, r);
                 case COMPLETE -> end(a, COMPLETE, r.placed, r.satisfied, r.total, r.detail);
                 case CANCELLED -> end(a, CANCELLED, r.placed, r.satisfied, r.total, r.detail);
                 case FAILED -> end(a, FAILED, r.placed, r.satisfied, r.total, r.detail);
                 default -> {}
             }
         }
+    }
+
+    private void progress(Active a, HologramNativeLocalConstruction.Result current) {
+        var previous = a.reportedProgress;
+        long now = System.nanoTime();
+        long tick = HologramWorkBudget.serverTickSerial();
+        boolean preparing = current.phase == HologramNativeLocalConstruction.Phase.PREPARING;
+        boolean phaseChanged = current.sequence > 0 && (previous == null || previous.phase != current.phase);
+        boolean changed = previous != null && (previous.total != current.total
+            || !preparing && (previous.placed != current.placed || previous.satisfied != current.satisfied
+                || !Objects.equals(previous.detail, current.detail)));
+        // Preserve the existing heartbeat for peers sharing this wire version.
+        if (!phaseChanged && !(changed && tick - a.progressTick >= PROGRESS_INTERVAL_TICKS)
+            && now - a.last < TimeUnit.SECONDS.toNanos(5)) return;
+        a.reportedProgress = current;
+        a.progressTick = tick;
+        a.last = now;
+        if (preparing) emit(a, PROGRESS, 0, 0, current.total, HologramPrivateNativeWire.PREPARING_PROGRESS);
+        else emit(a, PROGRESS, current.placed, current.satisfied, current.total, current.detail);
     }
 
     @Override

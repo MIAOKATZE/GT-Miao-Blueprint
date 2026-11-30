@@ -56,6 +56,7 @@ public final class HologramLifecycle {
             HologramDemolition.cancel(player);
             HologramCutService.disconnected(player);
             HologramAeCraftingOrders.cancel(player, "玩家已离线，AE 缺料订单已取消");
+            if (!HologramConstructionJobs.active(player)) HologramConstructionJournal.compactSettled(player);
         }
     }
 
