@@ -36,7 +36,6 @@ final class HologramStockNativeServer {
         final HologramNativeProjectionJob.TargetOffer offer;
         HologramNativeProjectionJob.Observation observation;
         HologramNativeProjectionJob.Preparation preparation;
-        HologramStockNativeWire.ServerObservation opening;
 
         Waiting(ActionEndpoint endpoint, Request request, HologramRequestGate.Lease slot,
             HologramNativeProjectionJob.TargetOffer offer) {
@@ -281,7 +280,7 @@ final class HologramStockNativeServer {
             publishPrepared(
                 waiting,
                 waiting.preparation.target(),
-                waiting.opening == null ? waiting.preparation.observation() : waiting.opening,
+                waiting.preparation.observation(),
                 waiting.preparation.snapshot());
         } catch (IOException | RuntimeException | LinkageError failure) {
             emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
@@ -326,32 +325,9 @@ final class HologramStockNativeServer {
             if (preparingTarget && preparing.get(waiting.endpoint.actor) != waiting) return true;
             if (!waiting.observation.advance(deadline)) return false;
             if (!waiting.slot.active()) return true;
-            if (preparingTarget) {
-                waiting.opening = waiting.observation.result();
-                if (waiting.opening.stage() == HologramStockNativeWire.Stage.FORMED) {
-                    publishPrepared(
-                        waiting,
-                        waiting.observation.finalizedSite(),
-                        waiting.opening,
-                        waiting.observation.snapshot());
-                    return true;
-                }
-                waiting.preparation = new HologramNativeProjectionJob.Preparation(
-                    waiting.observation.submission(),
-                    waiting.offer);
-                waiting.observation.close();
-                waiting.observation = null;
-                return advancePreparation(waiting, deadline);
-            }
             emit(
                 waiting.endpoint,
-                new Reply(
-                    waiting.request.key(),
-                    Phase.CAPABLE,
-                    0,
-                    "",
-                    waiting.observation.result(),
-                    waiting.observation.snapshot()));
+                new Reply(waiting.request.key(), Phase.CAPABLE, 0, "", waiting.observation.result()));
         } catch (IOException | RuntimeException | LinkageError failure) {
             emit(waiting.endpoint, new Reply(waiting.request.key(), Phase.REFUSED, 0, detail(failure)));
         }
@@ -386,7 +362,6 @@ final class HologramStockNativeServer {
     }
 
     void reset() {
-        HologramNativeProjectionJob.clearBaselines();
         for (var owned : reporting.values()) owned.entry.stop(owned.endpoint, owned.key);
         reporting.clear();
         results.clear();

@@ -328,8 +328,7 @@ final class HologramUiSession {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
             return editOwnerReady() && root != null
                 && root.localConfigurationCurrent(ui)
-                && (state.data.getBoolean("nativeTargetReady") || root.nativeControllerState()
-                    .action() == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH);
+                && state.data.getBoolean("nativeTargetReady");
         }
         if (editable()) return true;
         HologramScreen root = ui.host == null ? null : ui.host.parent();
@@ -471,7 +470,6 @@ final class HologramUiSession {
                 return;
             }
             if ("scan".equals(op)) {
-                localRoot.rescanDisplayedStructure();
                 awaitingScan(false);
                 return;
             }

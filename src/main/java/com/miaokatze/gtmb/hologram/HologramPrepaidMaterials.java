@@ -225,15 +225,15 @@ final class HologramPrepaidMaterials {
             int count = stack.stackSize;
             if (!fuzzy && !HologramMaterialReservations.coordinate(stack)
                 && net.minecraft.init.Items.feather.getDamage(stack) != -1) {
-                var row = balance.get(HologramValues.lookupKey(stack));
-                if (row != null && row.amount >= count) {
+                var key = HologramValues.lookupKey(stack);
+                var row = balance.get(key);
+                if (row != null && row.amount - protectedQuantity(key, protectedAssets, currentAssets) >= count) {
                     if (!simulate) hold(row.sample, count);
                     return true;
                 }
             }
             var predicate = fuzzy ? HologramMaterials.shellPredicate(stack) : HologramMaterials.paymentPredicate(stack);
-            return take(predicate, count, simulate, true, fuzzy || HologramMaterialReservations.coordinate(stack))
-                .values()
+            return take(predicate, count, simulate, true, true).values()
                 .stream()
                 .mapToInt(Integer::intValue)
                 .sum() == count;
@@ -300,10 +300,7 @@ final class HologramPrepaidMaterials {
             var entry = items.next();
             var row = entry.getValue();
             if (!predicate.test(row.sample)) continue;
-            long protectedCount = protectedAssets == null ? 0
-                : Math.max(
-                    0L,
-                    protectedAssets.getOrDefault(entry.getKey(), 0L) - currentAssets.getOrDefault(entry.getKey(), 0L));
+            long protectedCount = protectedQuantity(entry.getKey(), protectedAssets, currentAssets);
             long take = Math.min(remaining, Math.max(0L, row.amount - protectedCount));
             if (take == 0) continue;
             if (selection != null) selection.put(row.sample, (int) Math.min(Integer.MAX_VALUE, take));
@@ -312,6 +309,11 @@ final class HologramPrepaidMaterials {
             remaining -= take;
         }
         return count - remaining;
+    }
+
+    private static long protectedQuantity(ExactKey key, Map<ExactKey, Long> pending, Map<ExactKey, Long> current) {
+        if (pending == null || pending.isEmpty()) return 0L;
+        return Math.max(0L, pending.getOrDefault(key, 0L) - current.getOrDefault(key, 0L));
     }
 
     private static void change(Map<ExactKey, Quantity> target, ItemStack item, long delta) {

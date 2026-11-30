@@ -81,7 +81,7 @@ public final class HologramStockNativeClientRegression {
 
     public static void run() throws ReflectiveOperationException {
         rememberedControllerOptions();
-        run(false);
+        runPanelFixture();
     }
 
     private static void rememberedControllerOptions() {
@@ -130,11 +130,7 @@ public final class HologramStockNativeClientRegression {
         }
     }
 
-    static void runNotifications() throws ReflectiveOperationException {
-        run(true);
-    }
-
-    private static void run(boolean notificationsOnly) throws ReflectiveOperationException {
+    private static void runPanelFixture() throws ReflectiveOperationException {
         var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
         var client = (Minecraft) unsafe.allocateInstance(Minecraft.class);
         Field instance = field(Minecraft.class, "theMinecraft");
@@ -163,7 +159,7 @@ public final class HologramStockNativeClientRegression {
             if (savedCasing == null) GregTechAPI.sBlockCasings12 = (gregtech.common.blocks.BlockCasings12) unsafe
                 .allocateInstance(gregtech.common.blocks.BlockCasings12.class);
             if (savedMachines == null) GregTechAPI.sBlockMachines = Blocks.iron_block;
-            runPanel(unsafe, client, notificationsOnly);
+            runPanel(unsafe, client);
         } finally {
             GregTechAPI.sBlockCasings12 = savedCasing;
             GregTechAPI.sBlockMachines = savedMachines;
@@ -187,8 +183,7 @@ public final class HologramStockNativeClientRegression {
         }
     }
 
-    private static void runPanel(sun.misc.Unsafe unsafe, Minecraft client, boolean notificationsOnly)
-        throws ReflectiveOperationException {
+    private static void runPanel(sun.misc.Unsafe unsafe, Minecraft client) throws ReflectiveOperationException {
         var world = (CokeWorld) unsafe.allocateInstance(CokeWorld.class);
         var player = (FixturePlayer) unsafe.allocateInstance(FixturePlayer.class);
         var connection = (NetHandlerPlayClient) unsafe.allocateInstance(NetHandlerPlayClient.class);
@@ -261,7 +256,7 @@ public final class HologramStockNativeClientRegression {
         var nativeState = screen.nativeControllerState();
         nativeState.targetReady();
         // This fixture starts with an already adopted, rendered target; subsequent PROBEs carry stage only.
-        field(HologramScreen.class, "nativeSiteInitialized").setBoolean(screen, true);
+        field(HologramScreen.class, "nativeTargetInitialized").setBoolean(screen, true);
         nativeState.observe(
             new HologramStockNativeWire.ServerObservation(
                 236,
@@ -316,23 +311,7 @@ public final class HologramStockNativeClientRegression {
                 .receive(reply, inbound, HologramClientStockNative.context(client), System.nanoTime()));
         try {
             verifyPreparedDisplayHandoff(screen, ui, connection, displayed);
-            if (notificationsOnly) {
-                nativeState.observe(
-                    new HologramStockNativeWire.ServerObservation(
-                        236,
-                        0,
-                        64,
-                        0,
-                        HologramStockNativeWire.Stage.FORMED,
-                        nativeState.targetRevision(),
-                        ""));
-                displayed = displayed.withMetadata(nativeState.metadata());
-                field(HologramUiSession.class, "state").set(ui.session, displayed);
-                HologramControllerNotificationsRegression
-                    .exercise(unsafe, client, world, screen, connection, other, displayed, recorded.sent);
-                return;
-            }
-            verifyNativeRecoveryRouting(ui, screen, displayed, recorded, connection);
+            verifyFormedTargetBrowse(ui, screen, displayed, recorded);
             SimpleAssert.that(
                 ui.preview.activateControl(26) && ui.review.localFrame() != null
                     && ui.review.localFrame()
@@ -482,6 +461,7 @@ public final class HologramStockNativeClientRegression {
         var pending = new NBTTagCompound();
         pending.setBoolean("nativeTargetReady", false);
         field(HologramScreen.class, "nativePreparationRequest").set(screen, request);
+        field(HologramScreen.class, "preparedNativeKey").set(screen, key);
         field(HologramScreen.class, "localControllerTarget").set(screen, displayed);
         field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(pending));
         SimpleAssert.that(
@@ -509,50 +489,29 @@ public final class HologramStockNativeClientRegression {
         field(HologramUiSession.class, "state").set(ui.session, displayed);
     }
 
-    private static void verifyNativeRecoveryRouting(HologramUiModules ui, HologramScreen screen,
-        HologramState displayed, RecordingWire recorded, NetHandlerPlayClient connection)
-        throws ReflectiveOperationException {
+    private static void verifyFormedTargetBrowse(HologramUiModules ui, HologramScreen screen, HologramState displayed,
+        RecordingWire recorded) throws ReflectiveOperationException {
         var state = screen.nativeControllerState();
-        for (var action : new HologramStockNativeWire.Operation[] { HologramStockNativeWire.Operation.REPLACE,
-            HologramStockNativeWire.Operation.DEMOLISH }) {
-            var stage = HologramStockNativeWire.Stage.FORMED;
-            state.observe(
-                new HologramStockNativeWire.ServerObservation(236, 0, 64, 0, stage, state.targetRevision(), ""));
-            SimpleAssert.that(state.select(action), "matching observed stage admits recovery test action");
-            field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(state.metadata()));
-            SimpleAssert.that(
-                ui.review.openNativeLocalMaterials() && ui.review.localRecoveryAvailable(),
-                "replacement and demolition expose recovery destination in their own current material pane");
-            clickExistingRecovery(ui);
-            SimpleAssert
-                .eq(1, ui.review.nativeRecoveryDestination(), "real recovery widget chooses AE before confirmation");
-            clickExistingSubmit(ui);
-            SimpleAssert
-                .eq(1, recorded.sent.size(), "one replacement/demolition footer click sends one confirmed BEGIN");
-            var probe = recorded.sent.get(0);
-            SimpleAssert.that(
-                probe.getInteger("projectionOperation") == action.wireId() && probe.getInteger("destination") == 1
-                    && (probe.getInteger("sources") & 32) == 32,
-                "real confirmation freezes AE recovery in projection and source mask bit 5 for " + action);
-            SimpleAssert
-                .that(!ui.review.localRecoveryAvailable(), "pending confirmation locks the recovery destination");
-            Key key = key(probe);
-            deliver(new Reply(key, Phase.CAPABLE, 0, ""), connection);
-            SimpleAssert.that(
-                recorded.sent.size() == 1 && command(recorded.sent.get(0)) == Command.BEGIN,
-                "read-only observations cannot issue another construction command");
-            deliver(new Reply(key, Phase.REFUSED, 0, "Fixture recovery terminal"), connection);
-            SimpleAssert.that(
-                ui.review.localRecoveryAvailable() && !screen.stockNativePending(),
-                "terminal refusal releases the same recovery selector");
-            clickExistingRecovery(ui);
-            SimpleAssert
-                .eq(2, ui.review.nativeRecoveryDestination(), "recovery widget includes native backpack destination");
-            clickExistingRecovery(ui);
-            SimpleAssert.eq(0, ui.review.nativeRecoveryDestination(), "recovery widget restores inventory destination");
-            ui.review.closeLocalMaterials();
-            recorded.sent.clear();
-        }
+        state.observe(
+            new HologramStockNativeWire.ServerObservation(
+                236,
+                0,
+                64,
+                0,
+                HologramStockNativeWire.Stage.FORMED,
+                state.targetRevision(),
+                ""));
+        field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(state.metadata()));
+        SimpleAssert.that(
+            ui.review.openNativeLocalMaterials() && !ui.review.localRecoveryAvailable(),
+            "a formed machine keeps the target material page without recovery controls");
+        for (var action : HologramStockNativeWire.Operation.values()) SimpleAssert.that(
+            !screen.selectNativeAction(action.uiIndex()),
+            "formed target browse cannot switch to construction action " + action);
+        SimpleAssert.that(
+            !ui.review.localSubmitAvailable() && recorded.sent.isEmpty(),
+            "reading target materials sends no native construction command");
+        ui.review.closeLocalMaterials();
         state.observe(
             new HologramStockNativeWire.ServerObservation(
                 236,
@@ -563,23 +522,6 @@ public final class HologramStockNativeClientRegression {
                 state.targetRevision(),
                 ""));
         field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(state.metadata()));
-    }
-
-    private static void clickExistingRecovery(HologramUiModules ui) throws ReflectiveOperationException {
-        var dialog = new HologramMaterialConfirmationDialog(
-            new ModularPanel("gtmb_stock_recovery_fixture"),
-            ui,
-            ui.review);
-        var build = HologramMaterialConfirmationDialog.class.getDeclaredMethod("build");
-        build.setAccessible(true);
-        build.invoke(dialog);
-        var widgets = (Map<?, ?>) field(HologramMaterialConfirmationDialog.class, "controlWidgets").get(dialog);
-        var recovery = (ButtonWidget<?>) widgets.get(252);
-        SimpleAssert.that(recovery != null, "recovery destination is the real control 252");
-        recovery.playClickSound(false);
-        recovery.onUpdate();
-        SimpleAssert
-            .eq(Interactable.Result.SUCCESS, recovery.onMousePressed(0), "real recovery control handles the click");
     }
 
     public static void acceptedConstructionClosesOnceAndStillCancels() {

@@ -395,10 +395,7 @@ final class HologramMaterialConfirmationDialog {
                         return;
                     }
                     if (local && localView.localHatchDelta()) {
-                        t.addLine(
-                            projectorOr(
-                                "native.ui.calculates_changes_across_the_complete_structure_the",
-                                "核算完整结构的改动；服务端复核现场与归属。"));
+                        t.addLine(projectorOr("native.ui.target_material_hint", "清单按整机目标统计。施工会跳过已有的正确方块。"));
                         return;
                     }
                     if (local) {
@@ -513,9 +510,7 @@ final class HologramMaterialConfirmationDialog {
             panel.child(
                 HologramMuiTheme.label(
                     () -> localView.localHatchDelta()
-                        ? projectorOr(
-                            "native.ui.processes_the_complete_structure_the_server_verifies",
-                            "处理完整结构；现场与库存由服务器确认。")
+                        ? projectorOr("native.ui.construction_consumption_summary", "施工结束后，聊天栏会汇报实际用量和退料。")
                         : descriptive() ? projectorOr("native.ui.view_only_no_materials_consumed", "仅供查看，未扣料。")
                             : projectorOr("native.ui.local_estimate_no_materials_consumed", "本地估算，未扣料。"),
                     14,
@@ -842,7 +837,7 @@ final class HologramMaterialConfirmationDialog {
             "native.ui.shows_recorded_items_and_local_inventory_construction",
             "查看原图记录和本机背包；施工用量、容器及 AE 均未核验。");
         if (local && localView.localHatchDelta())
-            return projectorOr("native.ui.demand_includes_replacement_items_only_turning_and", "需求仅计入换入物品；转向、拆除不扣料。");
+            return projectorOr("native.ui.target_material_and_inventory", "整机目标用量与背包数量。");
         if (local) return projectorOr(
             "native.ui.estimated_demand_and_local_inventory_ae_and",
             "理论需求与本机背包；AE / 容器库存未知，不查询服务器。");

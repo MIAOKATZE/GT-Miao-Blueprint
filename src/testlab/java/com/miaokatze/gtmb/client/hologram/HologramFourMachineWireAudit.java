@@ -156,8 +156,15 @@ final class HologramFourMachineWireAudit {
                     summary.put("targetRevision", observation.targetRevision());
                     summary.put("reason", observation.reason());
                     var site = observation.siteSettings();
-                    if (site.hasKey("siteFormationProvider", 1))
-                        summary.put("siteFormationProvider", site.getBoolean("siteFormationProvider"));
+                    String proof = HologramStockNativeWire.CACHED_FORMATION_PARAMETERS;
+                    if (site.getBoolean(proof)) {
+                        summary.put(proof, true);
+                        summary.put("main", site.getInteger("main"));
+                        summary.put(
+                            "sectors",
+                            site.getCompoundTag("channels")
+                                .getInteger("ore_center_sectors"));
+                    }
                     for (String measure : new String[] { "siteNativeCalls", "siteCellReads", "siteTileNbtCaptures" })
                         if (site.hasKey(measure, 99)) summary.put(measure, site.getLong(measure));
                     event.put("serverObservation", summary);

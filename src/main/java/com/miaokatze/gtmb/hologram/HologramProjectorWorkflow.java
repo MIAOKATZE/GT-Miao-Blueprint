@@ -146,7 +146,8 @@ final class HologramProjectorWorkflow {
             return;
         }
         TileEntity tile = player.worldObj.getTileEntity(x, y, z);
-        if (HologramStructureDiscovery.supports(tile)) open(player, x, y, z, side);
+        if (HologramStructureDiscovery.supports(tile)) player
+            .addChatMessage(new net.minecraft.util.ChatComponentText(HologramActionDispatcher.REOPEN_NATIVE_OPERATION));
         else openAir(player);
     }
 

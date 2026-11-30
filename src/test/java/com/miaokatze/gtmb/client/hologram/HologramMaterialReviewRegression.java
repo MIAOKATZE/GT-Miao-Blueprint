@@ -371,6 +371,9 @@ public final class HologramMaterialReviewRegression {
             "material view 26 opens the matching mode 0 local estimate without a session command");
         HologramLocalMaterialReview frozen = ui.review.localMaterials();
         SimpleAssert.that(frozen.ready(), "opening review consumes the existing finalized material summary");
+        SimpleAssert.that(!view.localSubmitAvailable(), "a local preview alone never admits native BUILD");
+        var prepared = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key(java.util.UUID.randomUUID(), 1);
+        field(HologramScreen.class, "preparedNativeKey").set(screen, prepared);
         int[] attempts = { 0 };
         ui.review.submitLocalMaterials(settings -> {
             attempts[0]++;
@@ -426,13 +429,9 @@ public final class HologramMaterialReviewRegression {
             ui.review.localMaterials() == detailed && client.currentScreen == screen,
             "reading the material data does not reopen the pane");
         view.localAction(LocalAction.BACK);
-        for (var action : new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE,
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH }) {
-            var stage = action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD
-                ? com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.UNFORMED
-                : com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.FORMED;
+        for (var stage : new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage[] {
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.UNFORMED,
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.FORMED }) {
             nativeState.observe(
                 new com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation(
                     236,
@@ -442,13 +441,12 @@ public final class HologramMaterialReviewRegression {
                     stage,
                     nativeState.targetRevision(),
                     ""));
-            SimpleAssert.that(nativeState.select(action), "matching server state offers " + action);
             HologramState configured = new HologramState(metadata).withMetadata(nativeState.metadata());
             field(HologramUiSession.class, "state").set(ui.session, configured);
             int sent = wire.sends;
             SimpleAssert.that(
                 ui.preview.activateControl(26) && view.localFrame() != null && wire.sends == sent,
-                "every native action can inspect the full target without sending a construction request");
+                "either formation stage can inspect the full target without sending a construction request");
             view.localAction(LocalAction.BACK);
         }
         nativeState.observe(

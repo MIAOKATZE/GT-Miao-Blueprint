@@ -174,12 +174,12 @@ public final class HologramGeometryDeltaRegression {
                     rows.appendTag(row);
                     patch.setTag("cells", rows);
                     HologramState raw = next.reopenControllerSite(patch);
-                    renderer.reopenSitePatch(next, raw, raw, 1);
+                    renderer.reopenPreviewPatch(next, raw, raw, 1);
                     SimpleAssert.that(visibleField.get(renderer) == presented, "raw differing mode cannot rebase mesh");
                     var published = raw.withMetadata(replacementMode);
                     var changedKey = HologramRegionCache.key(cell.x, cell.y, cell.z);
                     Object priorSection = sections.get(changedKey);
-                    renderer.reopenSitePatch(next, published, raw, 1);
+                    renderer.reopenPreviewPatch(next, published, raw, 1);
                     SimpleAssert.that(
                         priorSection != null && sections.get(changedKey) != priorSection
                             && sections.get(distant) == retained

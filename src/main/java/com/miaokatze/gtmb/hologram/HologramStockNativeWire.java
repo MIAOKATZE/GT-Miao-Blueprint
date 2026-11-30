@@ -22,9 +22,7 @@ public final class HologramStockNativeWire {
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
     public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
     public static final String SITE_DISPLAY_REVISION = "siteDisplayRevision";
-    public static final String SITE_DISPLAY_RETAINED = "siteDisplayRetained";
-    public static final String SITE_DISPLAY_BASE = "siteDisplayBase";
-    public static final String SITE_DISPLAY_PAINTS = "siteDisplayPaints";
+    public static final String CACHED_FORMATION_PARAMETERS = "cachedFormationParameters";
 
     public enum Command {
 

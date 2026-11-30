@@ -13,15 +13,13 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.chunk.Chunk;
 
-import org.apache.commons.lang3.tuple.Pair;
-
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
-/** Exercises the actual right-click local projection capture against loaded chunks, not pre-written display rows. */
+/** Exercises detached local projections with a live host that rejects structure-member reads. */
 public final class HologramLiveControllerSiteRegression {
 
     public static void main(String[] args) {
@@ -32,7 +30,7 @@ public final class HologramLiveControllerSiteRegression {
                 .registerTransformer(HologramNativeSiteEventFixtureTransformer.class.getName());
             verify();
             System.out.println(
-                "LiveControllerSite PASS: actual client-world capture; installed/empty/partial/unknown, channel evidence and preview default");
+                "DetachedControllerProjection PASS: live reads stay at the anchor; native target and selected offers complete");
         } catch (Throwable failure) {
             failure.printStackTrace();
             rc = 1;
@@ -57,7 +55,6 @@ public final class HologramLiveControllerSiteRegression {
     private static final class SiteWorld extends HologramResourceWorld {
 
         private boolean populated;
-        private TileEntity installedHatch;
 
         SiteWorld() {
             super(Blocks.stone, 0);
@@ -80,23 +77,27 @@ public final class HologramLiveControllerSiteRegression {
             return previewChunkExists(x >> 4, z >> 4);
         }
 
+        private void requireAnchor(int x, int y, int z) {
+            if (x != tile.xCoord || y != tile.yCoord || z != tile.zCoord) throw new AssertionError(
+                "detached preview requested a live member at " + x + "," + y + "," + z + " populated=" + populated);
+        }
+
         @Override
         public TileEntity getTileEntity(int x, int y, int z) {
-            return x == 2 && y == 64 && z == 4 ? tile : x == 4 && y == 64 && z == 4 ? installedHatch : null;
+            requireAnchor(x, y, z);
+            return tile;
         }
 
         @Override
         public Block getBlock(int x, int y, int z) {
-            if (!blockExists(x, y, z)) throw new AssertionError("unloaded world read");
-            return y != 64 || z != 4 ? Blocks.air
-                : x == 2 ? Blocks.stone
-                    : x == 4 && installedHatch != null ? Blocks.furnace
-                        : populated && (x == 3 || x == 4) ? Blocks.wool : Blocks.air;
+            requireAnchor(x, y, z);
+            return Blocks.stone;
         }
 
         @Override
         public int getBlockMetadata(int x, int y, int z) {
-            return x == 3 ? 3 : x == 4 ? 4 : 0;
+            requireAnchor(x, y, z);
+            return 0;
         }
     }
 
@@ -173,13 +174,13 @@ public final class HologramLiveControllerSiteRegression {
                 for (int i = 0; i < 100 && target == null; i++) target = capture.stepTarget(128, 1000000000L);
                 SimpleAssert.that(target != null, "formal target phase publishes");
                 NBTTagCompound metadata = target.metadata();
-                SimpleAssert.eq(populated ? 2 : 0, metadata.getInteger("siteOccupied"), "occupied cells");
-                SimpleAssert.eq(populated ? 1 : 0, metadata.getInteger("siteMatching"), "matches");
-                SimpleAssert.eq(populated ? 1 : 0, metadata.getInteger("siteDifferent"), "wrong installed metadata");
-                SimpleAssert.eq(populated ? 1 : 3, metadata.getInteger("siteMissing"), "loaded empty sites");
-                SimpleAssert.eq(1, metadata.getInteger("siteUnknown"), "unloaded site, never marked empty");
-                SimpleAssert.eq(0, view(metadata, false), "unloaded/unknown site keeps the complete planning view");
-                SimpleAssert.eq(2, view(metadata, true), "never clobber an already selected difference view");
+                SimpleAssert.eq(
+                    5,
+                    target.cells()
+                        .size(),
+                    "four declared rows and a protected controller");
+                SimpleAssert.eq(null, target.installedSite(), "detached target carries no installed-site rows");
+                SimpleAssert.that(!metadata.hasKey("siteKnown"), "a preview holds no live-world proof");
                 SimpleAssert.that(
                     metadata.getBoolean("projectionDataComplete") && !metadata.getBoolean("capturePending"),
                     "published native target is already complete without a whole-machine candidate pass");
@@ -215,128 +216,6 @@ public final class HologramLiveControllerSiteRegression {
         verifyFrozenHatchProfile();
         verifyCandidateRowIsolation();
         verifyLarge();
-        verifyInstalledVariant();
-        // Real GT meta tile with a live attached energy hatch. Vanilla furnace is the offline TE-capable host block.
-        var uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        uf.setAccessible(true);
-        var unsafe = (sun.misc.Unsafe) uf.get(null);
-        var installed = (gregtech.api.metatileentity.implementations.MTEHatchEnergy) unsafe
-            .allocateInstance(gregtech.api.metatileentity.implementations.MTEHatchEnergy.class);
-        var tierField = gregtech.api.metatileentity.implementations.MTETieredMachineBlock.class
-            .getDeclaredField("mTier");
-        unsafe.putByte(installed, unsafe.objectFieldOffset(tierField), (byte) 4);
-        var base = new gregtech.api.metatileentity.BaseMetaTileEntity();
-        base.xCoord = 4;
-        base.yCoord = 64;
-        base.zCoord = 4;
-        base.setWorldObj(world);
-        base.setMetaTileID((short) 44);
-        var faceField = gregtech.api.metatileentity.BaseMetaTileEntity.class.getDeclaredField("mFacing");
-        faceField.setAccessible(true);
-        faceField.set(base, net.minecraftforge.common.util.ForgeDirection.WEST);
-        installed.setBaseMetaTileEntity(base);
-        world.installedHatch = base;
-        ItemStack projector = new ItemStack(Items.stick);
-        try (HologramLocalControllerCapture capture = new HologramLocalControllerCapture(
-            tile,
-            0,
-            2,
-            projector,
-            HologramLocalControllerCapture.toolSettings(projector),
-            "")) {
-            HologramControllerTarget.Projection projection = null;
-            for (int i = 0; i < 100 && projection == null; i++) projection = capture.stepTarget(128, 1000000000L);
-            SimpleAssert.that(projection != null, "live hatch capture completed");
-            SimpleAssert.eq(
-                1,
-                projection.metadata()
-                    .getInteger("siteHatches"),
-                "installed MTE hatch counted, not the target");
-            var row = projection.cells()
-                .stream()
-                .filter(c -> c.dx() == 2)
-                .findFirst()
-                .get();
-            SimpleAssert.eq(
-                44,
-                row.actualStack()
-                    .getItemDamage(),
-                "actual MTE ID");
-            SimpleAssert.eq(
-                4,
-                row.actualDisplay()
-                    .getInteger("siteHatchTier"),
-                "actual MTE tier");
-            SimpleAssert.eq(
-                net.minecraftforge.common.util.ForgeDirection.WEST.ordinal(),
-                row.actualFacing(),
-                "actual MTE facing");
-            SimpleAssert.that(row.targetBlock() == Blocks.wool, "the different plan remains independently editable");
-        }
-        var tiers = StructureUtility.<Object, Integer>ofBlocksTiered(
-            (block, meta) -> meta,
-            Arrays.asList(Pair.of(Blocks.wool, 3), Pair.of(Blocks.wool, 4)),
-            0,
-            (obj, value) -> {},
-            obj -> 0);
-        IStructureElement<?> signal = StructureUtility.withChannel("sample_channel", tiers);
-        HologramLocalControllerSite ambiguous = new HologramLocalControllerSite();
-        ambiguous.observe(
-            signal,
-            false,
-            Blocks.wool,
-            4,
-            new ItemStack(Blocks.wool, 1, 4),
-            -1,
-            Blocks.wool,
-            3,
-            new ItemStack(Blocks.wool, 1, 3),
-            -1,
-            false,
-            false);
-        var branched = StructureUtility.withChannel("sample_channel", StructureUtility.ofChain(tiers, tiers));
-        ambiguous.observe(
-            branched,
-            false,
-            Blocks.wool,
-            4,
-            new ItemStack(Blocks.wool, 1, 4),
-            -1,
-            Blocks.wool,
-            3,
-            new ItemStack(Blocks.wool, 1, 3),
-            -1,
-            false,
-            false);
-        NBTTagCompound ambiguity = new NBTTagCompound();
-        ambiguous.publish(ambiguity);
-        SimpleAssert.that(
-            !ambiguity.getCompoundTag("siteChannels")
-                .hasKey("sample_channel"),
-            "a branching declaration never borrows its first tier table or a neighbouring value");
-        HologramLocalControllerSite site = new HologramLocalControllerSite();
-        for (int meta : new int[] { 4, 4, 3 }) {
-            site.observe(
-                signal,
-                false,
-                Blocks.wool,
-                meta,
-                new ItemStack(Blocks.wool, 1, meta),
-                -1,
-                Blocks.wool,
-                3,
-                new ItemStack(Blocks.wool, 1, 3),
-                -1,
-                false,
-                false);
-            NBTTagCompound observed = new NBTTagCompound();
-            site.publish(observed);
-            SimpleAssert.eq(
-                meta == 4 ? 2 : 0,
-                observed.getCompoundTag("siteChannels")
-                    .getInteger("sample_channel"),
-                "real StructureLib channel tier; inconsistent physical observations never report a value");
-        }
     }
 
     private static void verifyFrozenHatchProfile() throws Exception {
@@ -403,96 +282,6 @@ public final class HologramLiveControllerSiteRegression {
         }
     }
 
-    private static void verifyInstalledVariant() throws Exception {
-        SimpleAssert.eq(0, HologramInstalledControllerShape.installedGroups(0, 0), "unknown client state");
-        SimpleAssert.eq(0, HologramInstalledControllerShape.installedGroups(0x43, 64), "unformed client");
-        SimpleAssert.eq(0, HologramInstalledControllerShape.installedGroups(0x53, 0), "invalid extended variant");
-        SimpleAssert.eq(5, HologramInstalledControllerShape.installedGroups(0x43, 0), "synchronized extended variant");
-        SimpleAssert.eq(2, HologramInstalledControllerShape.selectedGroups(2), "target stays at selected variant");
-
-        // Actual native array and its navigation transforms, not a bounding box or an invented prefix.
-        String[][] structure = { { "~XXX A", "XX X  ", "X  XX " } };
-        var definition = com.gtnewhorizon.structurelib.structure.StructureDefinition.<Object>builder()
-            .addShape("installed", structure)
-            .addElement('X', StructureUtility.ofBlock(Blocks.wool, 3))
-            .addElement('A', StructureUtility.isAir())
-            .build();
-        var facing = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT;
-        var nativeShape = new HologramInstalledControllerShape(definition.getStructureFor("installed"), 0, 0, 0, 5);
-        java.util.List<HologramControllerTarget.Cell> installed = new java.util.ArrayList<>();
-        installed.add(variantFixtureCell(0, 0, 0, true, true));
-        while (nativeShape.hasNext()) {
-            var p = nativeShape.next(facing);
-            if (p != null) installed.add(variantFixtureCell(p.x(), p.y(), p.z(), true, false));
-        }
-        SimpleAssert.eq(10, installed.size(), "air/padding excluded; all native solids included once");
-        var first = installed.get(1);
-        var selected = new java.util.ArrayList<HologramControllerTarget.Cell>();
-        selected.add(variantFixtureCell(first.x(), first.y(), first.z(), true, false));
-        selected.add(variantFixtureCell(20, 20, 20, false, false));
-        selected.add(installed.get(0));
-        var header = new NBTTagCompound();
-        header.setBoolean("localStandardController", true);
-        header.setInteger("siteOccupied", 1);
-        header.setInteger("siteNativeOccupied", 9);
-        var counts = new HologramControllerMaterialCounts.Builder();
-        selected.forEach(row -> counts.add(row, 0, 0, 0));
-        var marker = new HologramControllerTarget.Projection(header, selected, counts.seal(), installed);
-        int[] firstView = com.miaokatze.gtmb.client.hologram.HologramLargeControllerViewportChecks.verify(marker);
-        SimpleAssert.eq(3, firstView[0], "selected target with conflicting coordinate intact");
-        SimpleAssert.eq(10, firstView[1], "site draws native cell count, not target overlap");
-        // Change the target footprint/ordering again. No need to recolor or recompute the native current shape.
-        var second = new HologramControllerTarget.Projection(header, selected.subList(1, 3), null, installed);
-        int[] secondView = com.miaokatze.gtmb.client.hologram.HologramLargeControllerViewportChecks.verify(second);
-        SimpleAssert.eq(2, secondView[0], "new target shape");
-        SimpleAssert.eq(firstView[1], secondView[1], "SITE is independent of target shape");
-        SimpleAssert.eq(
-            2,
-            marker.materialCounts()
-                .total(),
-            "SITE-only cells never enter target materials");
-    }
-
-    private static HologramControllerTarget.Cell variantFixtureCell(int x, int y, int z, boolean exists,
-        boolean anchor) {
-        Block shown = anchor ? Blocks.stone : Blocks.wool;
-        Block actual = exists ? shown : Blocks.air;
-        int meta = anchor ? 0 : 3;
-        return new HologramControllerTarget.Cell(
-            x,
-            y,
-            z,
-            x,
-            y,
-            z,
-            Block.blockRegistry.getNameForObject(actual),
-            Block.blockRegistry.getNameForObject(shown),
-            exists ? meta : 0,
-            meta,
-            actual,
-            shown,
-            exists ? new ItemStack(shown, 1, meta) : null,
-            new ItemStack(shown, 1, meta),
-            null,
-            null,
-            anchor,
-            false,
-            false,
-            exists ? "satisfied" : "missing",
-            "",
-            "",
-            "",
-            "",
-            -1,
-            -1,
-            null,
-            null,
-            -1,
-            false,
-            HologramControllerTarget.TargetKind.MATERIAL);
-    }
-
-    /** Two native batches complete a 100 x 10 x 20 target; explicit unsupported/stalled modes stay distinct. */
     public static final class LargeController extends TileEntity
         implements com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable {
 
@@ -561,29 +350,33 @@ public final class HologramLiveControllerSiteRegression {
             return y >= 0 && y < 256;
         }
 
-        private int index(int x, int y, int z) {
-            int ix = x - (tile.xCoord - 50), iy = y - tile.yCoord - 1, iz = z - (tile.zCoord - 10);
-            return ix >= 0 && ix < 100 && iy >= 0 && iy < 10 && iz >= 0 && iz < 20 ? ix + 100 * iz + 2000 * iy : -1;
+        private void requireAnchor(int x, int y, int z) {
+            if (x != tile.xCoord || y != tile.yCoord || z != tile.zCoord) throw new AssertionError(
+                "large detached preview requested a live member at " + x
+                    + ","
+                    + y
+                    + ","
+                    + z
+                    + " installed="
+                    + installed);
         }
 
         @Override
         public Block getBlock(int x, int y, int z) {
-            if (x == tile.xCoord && y == tile.yCoord && z == tile.zCoord) return Blocks.stone;
-            int index = index(x, y, z);
-            return index < 0 ? Blocks.air
-                : installed ? index == 0 ? Blocks.furnace : index < 10000 ? Blocks.wool : Blocks.brick_block
-                    : index < 8 ? Blocks.dirt : Blocks.air;
+            requireAnchor(x, y, z);
+            return Blocks.stone;
         }
 
         @Override
         public int getBlockMetadata(int x, int y, int z) {
-            int index = index(x, y, z);
-            return !installed || index < 0 ? 0 : index == 0 ? 4 : index < 10000 ? 3 : 0;
+            requireAnchor(x, y, z);
+            return 0;
         }
 
         @Override
         public TileEntity getTileEntity(int x, int y, int z) {
-            return x == tile.xCoord && y == tile.yCoord && z == tile.zCoord ? tile : null;
+            requireAnchor(x, y, z);
+            return tile;
         }
 
         @Override
@@ -633,22 +426,10 @@ public final class HologramLiveControllerSiteRegression {
                     model.cells()
                         .size(),
                     "20k + independent protected anchor");
-                SimpleAssert.eq(
-                    world.installed ? 20000 : 8,
-                    model.metadata()
-                        .getInteger("siteOccupied"),
-                    "real non-air sites");
-                SimpleAssert.eq(0, view(model.metadata(), false), "unproven observed cells do not select LIVE");
-                NBTTagCompound trusted = (NBTTagCompound) model.metadata()
-                    .copy();
-                trusted.setBoolean("siteKnown", true);
-                trusted.setInteger("siteUnknown", 0);
-                SimpleAssert
-                    .eq(world.installed ? 1 : 0, view(trusted, false), "only a proven complete site selects LIVE");
+                SimpleAssert.eq(null, model.installedSite(), "no live geometry may be attached to a large target");
                 int[] visibility = com.miaokatze.gtmb.client.hologram.HologramLargeControllerViewportChecks
                     .verify(model);
                 SimpleAssert.eq(20001, visibility[0], "target all regions including far edge");
-                SimpleAssert.eq(world.installed ? 20001 : 9, visibility[1], "current view independent of target");
                 boolean[] occupied = new boolean[20000];
                 int creativeTargets = 0;
                 for (var cell : model.cells()) {
@@ -675,12 +456,9 @@ public final class HologramLiveControllerSiteRegression {
                     creativeTargets,
                     "only explicit unsupported survival selects the complete creative target");
                 System.out.println(
-                    "LargeController actual-capture→candidate: scenario=" + scenario
-                        + " source=20000+anchor"
+                    "LargeController detached target: scenario=" + scenario
                         + " target="
                         + visibility[0]
-                        + " site="
-                        + visibility[1]
                         + " regions="
                         + visibility[2]
                         + " creativeTargets="
@@ -691,21 +469,4 @@ public final class HologramLiveControllerSiteRegression {
         }
     }
 
-    private static int view(NBTTagCompound snapshot, boolean manual) throws Exception {
-        Class<?> type = Class.forName("com.miaokatze.gtmb.client.hologram.HologramUiPreview");
-        var ctor = type.getDeclaredConstructors()[0];
-        ctor.setAccessible(true);
-        Object ui = ctor.newInstance((Object) null);
-        var choose = type.getDeclaredMethod("chooseControllerSiteView", NBTTagCompound.class);
-        choose.setAccessible(true);
-        if (manual) {
-            var set = type.getDeclaredMethod("view", int.class);
-            set.setAccessible(true);
-            set.invoke(ui, 2);
-        }
-        choose.invoke(ui, snapshot);
-        var value = type.getDeclaredField("view");
-        value.setAccessible(true);
-        return value.getInt(ui);
-    }
 }

@@ -132,7 +132,9 @@ final class HologramLocalControllerGhostRegression {
             "a completed native order retires the projection before the captured missing counts refresh");
 
         nbt.setInteger("siteMissing", 0);
-        SimpleAssert.that(!HologramLocalControllerGhost.eligible(new HologramState(nbt)), "no ghost after completion");
+        SimpleAssert.that(
+            HologramLocalControllerGhost.eligible(new HologramState(nbt)),
+            "old observed site counters cannot hide the independent target ghost");
         nbt.setInteger("siteUnknown", 1);
         SimpleAssert.that(
             HologramLocalControllerGhost.eligible(new HologramState(nbt)),

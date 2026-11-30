@@ -94,12 +94,7 @@ final class HologramLocalControllerGhost {
             || target.data.getString("generation")
                 .isEmpty())
             return false;
-        // The completed site already matches; never resurrect its ghost on leaving a refreshed build review.
-        return !target.data.hasKey("siteMissing", 3) || target.data.getInteger("siteMissing") > 0
-            || target.data.getInteger("siteDifferent") > 0
-            || target.data.getInteger("siteUnknown") > 0
-            || target.data.getInteger("mode") != 0
-            || target.data.getLong("planRevision") > 0;
+        return true;
     }
 
     static void retain(Minecraft mc, TileEntity controller, String toolId, HologramState target, UUID request) {

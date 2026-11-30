@@ -18,12 +18,9 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
-import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
 import com.miaokatze.gtmb.util.ServerTaskScheduler;
-
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /** In-process single-player construction. Neither the stored definition nor an execution frame goes on the wire. */
 public final class HologramNativeLocalConstruction {
@@ -344,8 +341,7 @@ public final class HologramNativeLocalConstruction {
         tx.placementDeidentificationChosen = tx.virtualPreset.deidentificationChosen;
         var stock = new HologramMaterials.Context(player, scope, tx.slot);
         tx.materialContext = stock;
-        // Only the transaction knows whether the target is already satisfied. A gross bill is
-        // not a stock admission gate: never reserve/spend for already-present or skipped cells.
+        // The file supplies the prepayment ceiling. Only a completed placement commits its cost.
         if (tx.jobVoucherRequested && !HologramDecorationVoucher.enabled()) throw new IOException("装饰抵用券不可用，未开始施工");
         if (!HologramWorkspace.currentActionEndpoint(endpoint) || attempt.cancelled.get()
             || player.capabilities.isCreativeMode != creative
@@ -467,20 +463,16 @@ public final class HologramNativeLocalConstruction {
         final int[] anchor, recipe, bindingSlots;
         final HologramPreviewPose pose;
         final NativeBlueprintSpatialView.Cursor cursor;
-        NativeBlueprintSpatialView.Cursor assetCursor;
-        HologramNativeConstruction.Prepared assetTarget;
-        LongOpenHashSet assetPositions;
-        final int frameX, frameY, frameZ, frameMinX, frameMaxX;
-        int assetX, assetY, assetZ, remainingAssets;
+        NativeBlueprintSpatialView.Cursor demandCursor;
+        final int frameX, frameY, frameZ;
         final int[] rotated = new int[3];
         final Map<Long, HologramNativeConstruction.Prepared> samples = new HashMap<>();
         final java.util.Set<Long> controllers = new java.util.HashSet<>();
         final Iterator<Map.Entry<Long, HologramNativeBlueprintDraft.Execution>> unresolved;
         final EntityPlayerMP player;
-        final World world;
         final boolean creative;
         final long voucherRulesRevision;
-        boolean hasAssets, assetsPrepared, ready;
+        boolean demandPrepared, ready;
         final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
         Source(Attempt attempt, Prepared prepared, HologramWorkspace.ActionEndpoint endpoint, HologramSession tx,
@@ -500,7 +492,6 @@ public final class HologramNativeLocalConstruction {
             this.creative = creative;
             voucherRulesRevision = tx.jobVoucherRequested ? DecorationVoucherConfig.revision() : 0;
             player = endpoint.player;
-            world = endpoint.world;
             unresolved = prepared.targets.entrySet()
                 .iterator();
             cursor = prepared.source.cursor();
@@ -509,8 +500,6 @@ public final class HologramNativeLocalConstruction {
             frameX = frame.anchorX;
             frameY = frame.anchorY;
             frameZ = frame.anchorZ;
-            frameMinX = frame.minX;
-            frameMaxX = (int) ((long) frame.minX + frame.sizeX - 1);
         }
 
         public HologramSession session() {
@@ -565,44 +554,23 @@ public final class HologramNativeLocalConstruction {
                 var row = unresolved.next();
                 var target = resolve(tx, row.getValue(), recipe, bindingSlots);
                 samples.put(row.getKey(), target);
-                hasAssets |= !target.assets.isEmpty();
                 if (row.getValue()
                     .controller()) controllers.add(row.getKey());
             }
             if (unresolved.hasNext()) return false;
-            if (!assetsPrepared) {
-                if (assetCursor == null && !creative) {
-                    assetCursor = prepared.source.cursor();
-                    if (hasAssets) assetPositions = new LongOpenHashSet();
+            if (!demandPrepared && !creative) {
+                if (demandCursor == null) demandCursor = prepared.source.cursor();
+                while (demandCursor.hasNext() && System.nanoTime() < deadline) {
+                    if (!current()) throw new IOException("施工上下文已变化。");
+                    int count = demandCursor.advanceSpan();
+                    var target = samples.get(demandCursor.descriptor());
+                    prepaidDemand.add(tx, target, count);
+                    if (target != null) for (var cost : target.assets.entrySet()) tx.pendingAssetBudget
+                        .merge(cost.getKey(), Math.multiplyExact(cost.getValue(), count), Math::addExact);
                 }
-                if (assetCursor != null) {
-                    while ((remainingAssets != 0 || assetCursor.hasNext()) && System.nanoTime() < deadline) {
-                        if (!current()) throw new IOException("施工上下文已变化。");
-                        if (remainingAssets == 0) {
-                            int count = assetCursor.advanceSpan();
-                            assetTarget = samples.get(assetCursor.descriptor());
-                            prepaidDemand.add(tx, assetTarget, count);
-                            if (assetTarget == null || assetTarget.assets.isEmpty()) continue;
-                            remainingAssets = count;
-                            assetX = assetCursor.x();
-                            assetY = assetCursor.y();
-                            assetZ = assetCursor.z();
-                        }
-                        position(assetX, assetY, assetZ);
-                        if (!world.blockExists(rotated[0], rotated[1], rotated[2])
-                            || !HologramNativeConstruction.matches(tx, assetTarget, rotated[0], rotated[1], rotated[2]))
-                            addAssetBudget(CoordinatePacker.pack(rotated[0], rotated[1], rotated[2]), assetTarget);
-                        if (--remainingAssets != 0) {
-                            if (assetX == frameMaxX) {
-                                assetX = frameMinX;
-                                assetZ++;
-                            } else assetX++;
-                        }
-                    }
-                    if (remainingAssets != 0 || assetCursor.hasNext()) return false;
-                    assetCursor = null;
-                }
-                assetsPrepared = true;
+                if (demandCursor.hasNext()) return false;
+                demandCursor = null;
+                demandPrepared = true;
             }
             if (!prepared.currentVersion.getAsBoolean()) throw new IOException("蓝图已更新，请重新打开材料页");
             if (!ready) {
@@ -643,33 +611,17 @@ public final class HologramNativeLocalConstruction {
             for (int axis = 0; axis < 3; axis++) rotated[axis] = Math.addExact(anchor[axis], rotated[axis]);
         }
 
-        private void addAssetBudget(long position, HologramNativeConstruction.Prepared target) {
-            if (!assetPositions.add(position)) return;
-            for (var cost : target.assets.entrySet())
-                tx.pendingAssetBudget.merge(cost.getKey(), cost.getValue(), Math::addExact);
-        }
-
         public void before(HologramConstructionJobs.Target cell) throws IOException {
-            if (!HologramWorldFlow.worldPosition(cell.x, cell.y, cell.z, world.getHeight()))
-                throw new IOException("蓝图目标超出世界边界");
+            // Already satisfied cells need no voucher. A requested voucher is mandatory at the first cell that uses it.
             if (!creative && !tx.jobVoucherConsumed
                 && HologramNativeConstruction.usesVoucher(tx, cell.prepared)
                 && HologramDecorationVoucher.available(player) == 0
                 && !HologramNativeConstruction.matches(tx, cell.prepared, cell.x, cell.y, cell.z))
                 throw new IOException("装饰抵用券不足，本格未施工。");
-            if (creative || cell.prepared.assets.isEmpty()) return;
-            long position = CoordinatePacker.pack(cell.x, cell.y, cell.z);
-            if (!assetPositions.contains(position)
-                && !HologramNativeConstruction.matches(tx, cell.prepared, cell.x, cell.y, cell.z)) {
-                addAssetBudget(position, cell.prepared);
-                stock.resetAssetReservations();
-            }
         }
 
-        public void committed(HologramConstructionJobs.Target cell, boolean changed) {
-            if (creative || cell.prepared.assets.isEmpty()
-                || assetPositions == null
-                || !assetPositions.remove(CoordinatePacker.pack(cell.x, cell.y, cell.z))) return;
+        public void retired(HologramConstructionJobs.Target cell) {
+            if (creative || cell.prepared.assets.isEmpty()) return;
             for (var cost : cell.prepared.assets.entrySet()) {
                 long remaining = tx.pendingAssetBudget.getOrDefault(cost.getKey(), 0L) - cost.getValue();
                 if (remaining <= 0) tx.pendingAssetBudget.remove(cost.getKey());

@@ -93,12 +93,9 @@ tasks.register<JavaExec>("runBackpackMaterialTest") {
 tasks.named("check") { dependsOn("runHologramTest", "runBackpackMaterialTest") }
 
 mapOf(
-    "runNativeSiteRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSitePlanRegression",
-    "runNativeSiteCaptureRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteCaptureRegression",
     "runConstructionSoundRegression" to "com.miaokatze.gtmb.hologram.HologramConstructionSoundRegression",
     "runNativeSiteSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteSnapshotRegression",
     "runCompactViewportRegression" to "com.miaokatze.gtmb.client.hologram.HologramCompactViewportRegression",
-    "runNativeSiteWaterRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteWaterRegression",
     "runProjectorLocalizationTest" to "com.miaokatze.gtmb.client.hologram.HologramProjectorLocalizationRegression",
     "runUnsavedPlacementRegression" to "com.miaokatze.gtmb.hologram.HologramUnsavedPlacementRegression",
     "runAttachmentSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramAttachmentSnapshotRegression",
@@ -477,7 +474,6 @@ tasks.register<JavaExec>("runCutPackRegression") {
 
 // Isolated platform graphs inspect the same production output; none enters compilation.
 apply(from = "gradle/gtnh-compatibility.gradle")
-apply(from = "gradle/gtnh-runtime-mixin.gradle")
 
 tasks.named<JavaExec>("runLittleTilesCompatibilityRegression") {
     classpath += configurations.detachedConfiguration(

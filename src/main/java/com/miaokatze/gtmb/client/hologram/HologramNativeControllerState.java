@@ -45,7 +45,6 @@ final class HologramNativeControllerState {
 
     void targetFailed(String failure) {
         targetReady = false;
-        invalidateObservation();
         targetReason = failure;
     }
 
@@ -67,7 +66,6 @@ final class HologramNativeControllerState {
         observed = true;
         stage = observation.stage();
         reason = observation.reason();
-        if (!allowed(stage, action)) action = defaultAction(stage);
         return true;
     }
 
@@ -78,6 +76,7 @@ final class HologramNativeControllerState {
     }
 
     String blocker(Operation next) {
+        if (next != Operation.BUILD) return projectorOr("native.ui.construction_action_paused", "整机替换和拆除已暂停。");
         if (!targetReady)
             return targetReason.isEmpty() ? projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。")
                 : HologramNativeUiText.reason(targetReason);
@@ -86,26 +85,15 @@ final class HologramNativeControllerState {
             : HologramNativeUiText.reason(reason);
         if (!reason.isEmpty()) return HologramNativeUiText.reason(reason);
         if (allowed(stage, next)) return "";
-        return switch (stage) {
-            case CONTROLLER_ONLY -> projectorOr(
-                "native.ui.only_the_controller_is_present_build_the",
-                "当前只有控制器，请先建造结构。");
-            case UNFORMED -> projectorOr("native.ui.the_structure_is_incomplete_use_build", "结构尚未成型，请使用建造。");
-            case FORMED -> projectorOr("native.ui.the_structure_is_formed_use_replace", "结构已成型，请使用替换。");
-            default -> projectorOr("native.ui.server_structure_state_has_not_been_received", "尚未取得服务器结构状态。");
-        };
+        return projectorOr("native.ui.formed_target_preview", "机器已成型，可查看目标。");
     }
 
     static boolean allowed(Stage stage, Operation action) {
-        return switch (stage) {
-            case CONTROLLER_ONLY, UNFORMED -> action == Operation.BUILD;
-            case FORMED -> action == Operation.REPLACE || action == Operation.DEMOLISH;
-            default -> false;
-        };
+        return action == Operation.BUILD && (stage == Stage.CONTROLLER_ONLY || stage == Stage.UNFORMED);
     }
 
-    private static Operation defaultAction(Stage stage) {
-        return stage == Stage.FORMED ? Operation.REPLACE : Operation.BUILD;
+    boolean canPrepareBuild() {
+        return observed && reason.isEmpty() && allowed(stage, Operation.BUILD);
     }
 
     static String label(Operation action) {

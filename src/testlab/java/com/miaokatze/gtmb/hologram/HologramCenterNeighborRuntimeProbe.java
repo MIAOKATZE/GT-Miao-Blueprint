@@ -92,7 +92,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private Iterator<HologramProjectorSimulation.Position> visited;
     private Iterator<HologramNativeTargetPlan.Offset> preflight;
     private BaseMetaTileEntity live;
-    private HologramNativeSitePlan reader;
+    private HologramTestLabSitePlan reader;
     private HologramNativeTargetPlan target;
     private List<HologramNativeTargetPlan.Cell> measurementCells;
     private NBTTagList measurementChoices;
@@ -393,18 +393,31 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                         baselineMetrics.equals(metrics(reader.settings())),
                         "Unrelated neighbor changed source read counts");
                 }
-                target = HologramNativeTargetPlan
-                    .fromSite(live.getMetaTileID(), ExtendedFacing.DEFAULT, reader.siteCells(), reader.settings());
+                var cached = reader.settings();
+                var targetSettings = new NBTTagCompound();
+                targetSettings.setInteger("main", cached.getInteger("main"));
+                var channels = cached.getCompoundTag("channels");
+                targetSettings.setTag("channels", channels);
+                target = HologramNativeTargetPlan.begin(
+                    live.getMetaTileID(),
+                    ExtendedFacing.DEFAULT,
+                    HologramNativeTargetPlan.canonicalTrigger(targetSettings.getInteger("main"), channels),
+                    targetSettings);
                 targetStart = System.nanoTime();
                 phase = 7;
             }
             if (phase == 7) {
                 if (!advanceWithNeighborAudit(false, deadline)) return;
-                require(target.complete(), "Existing site could not finalize as a native target");
+                require(target.complete(), "Detached native target did not finalize");
                 String signature = cellSignature(target.cells());
                 if (observation == 0) {
                     baselineTarget = signature;
                     report.setString("targetCellSignature", signature);
+                    report.setInteger(
+                        "targetCellCount",
+                        target.cells()
+                            .size() + 1);
+                    report.setTag("targetExpectedRows", expectedRows(target.cells()));
                     report.setDouble("targetFreezeMs", (System.nanoTime() - targetStart) / 1_000_000.0);
                 } else {
                     require(baselineTarget.equals(signature), "Unrelated neighbor changed finalized target cells");
@@ -1124,7 +1137,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         var requested = new NBTTagCompound();
         requested.setInteger("main", 1);
         requested.setTag("channels", new NBTTagCompound());
-        reader = HologramNativeSitePlan.begin(live, requested);
+        reader = HologramTestLabSitePlan.begin(live, requested);
         readStart = System.nanoTime();
     }
 
@@ -1341,12 +1354,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return changes;
     }
 
-    private boolean readNeighbor(HologramNativeSitePlan site) throws ReflectiveOperationException {
-        var field = HologramNativeSitePlan.class.getDeclaredField("scene");
-        field.setAccessible(true);
-        Map<?, ?> scene = (Map<?, ?>) field.get(site);
-        return scene.containsKey(
-            CoordinatePacker.pack(x + neighborPosition.x(), y + neighborPosition.y(), z + neighborPosition.z()));
+    private boolean readNeighbor(HologramTestLabSitePlan site) {
+        return site.readCell(x + neighborPosition.x(), y + neighborPosition.y(), z + neighborPosition.z());
     }
 
     private void writeRecoveryReceipt() throws IOException {

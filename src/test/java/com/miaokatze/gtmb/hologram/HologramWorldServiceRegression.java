@@ -85,7 +85,7 @@ public final class HologramWorldServiceRegression {
             completedJobQuickPlacementGuards(session, player);
             cancelLockedPlacementKeepsDraft(session, player);
             cancelledExecutionRetiresItsScreen(player);
-            controllerOpeningPurpose(session, player, world);
+            retiredControllerOpening(session, player, world);
             replacementActorCannotReuseSession(unsafe, player, world, ctor);
             Method action = HologramAuthoringWorkflow.class
                 .getDeclaredMethod("blueprintAction", type, NBTTagCompound.class, String.class);
@@ -332,8 +332,8 @@ public final class HologramWorldServiceRegression {
         }
     }
 
-    /** Exercise the actual block/air server entry points, retaining the intent during pending collection. */
-    private static void controllerOpeningPurpose(Object session, EntityPlayerMP player,
+    /** Exercise the retired controller block entry and the still-available ordinary air entry. */
+    private static void retiredControllerOpening(Object session, EntityPlayerMP player,
         HologramServiceEditRegression.ReadOnlyWorld world) throws ReflectiveOperationException {
         Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
         sessionsField.setAccessible(true);
@@ -355,19 +355,30 @@ public final class HologramWorldServiceRegression {
             set(session, "context", controller);
             set(session, "capturePending", true);
             set(session, "job", 0);
+            set(session, "open", false);
             set(session, "openPurpose", "");
-            HologramService.openWorld(player, 0, 64, 0, 1);
+            Object capture = get(session, "capture");
+            world.readAnchor = new net.minecraft.util.ChunkCoordinates(0, 64, 0);
+            try {
+                HologramService.openWorld(player, 0, 64, 0, 1);
+            } finally {
+                world.readAnchor = null;
+            }
             SimpleAssert.eq(
-                "controllerStructure",
-                get(session, "openPurpose"),
-                "actual controller block entry carries structure-tab intent even before capture completes");
-            SimpleAssert.eq(true, get(session, "open"), "controller entry requests the real workspace");
+                HologramActionDispatcher.REOPEN_NATIVE_OPERATION,
+                ((FeedbackPlayer) player).message,
+                "retired controller opening redirects the player to the current entry");
+            SimpleAssert.eq("", get(session, "openPurpose"), "retired controller opening keeps its prior purpose");
+            SimpleAssert.eq(false, get(session, "open"), "retired controller opening leaves the workspace closed");
+            SimpleAssert.that(
+                get(session, "capture") == capture && (Boolean) get(session, "capturePending"),
+                "retired controller opening leaves the existing capture untouched");
             HologramService.openAir(player);
             SimpleAssert
                 .eq("", get(session, "openPurpose"), "ordinary air entry leaves remembered tab choice to the client");
             SimpleAssert.that(
                 sessions.get(player.getUniqueID()) == session,
-                "cached controller opening and ordinary air reopening retain the valid session");
+                "retired controller opening and ordinary air reopening retain the valid session");
         } finally {
             world.occupant = originalTile;
             world.occupiedX = originalX;
@@ -382,7 +393,7 @@ public final class HologramWorldServiceRegression {
 
         @Override
         public void construct(ItemStack trigger, boolean hintsOnly) {
-            throw new AssertionError("cached controller opening must not construct or rescan the fixture");
+            throw new AssertionError("retired controller opening must not construct or rescan the fixture");
         }
 
         @Override

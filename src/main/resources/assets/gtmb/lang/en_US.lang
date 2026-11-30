@@ -2042,3 +2042,14 @@ gtmb.hologram.projector.native.reason.site.material_unavailable=The native mater
 gtmb.hologram.projector.native.reason.site.hatch_outside_footprint=The selected hatch position is outside the confirmed full site footprint.
 gtmb.hologram.projector.native.reason.site.hatch_model_unproved=The native declaration has not confirmed the new hatch model at this position.
 gtmb.hologram.projector.native.reason.site.hatch_position_unproved=The server lacks native proof for this hatch position.
+
+gtmb.hologram.projector.native.ui.reopen_for_controller_state=Reopen the projector to check the machine status.
+gtmb.hologram.projector.native.ui.formed_target_preview=The machine is formed. You can view the target.
+gtmb.hologram.projector.native.ui.construction_action_paused=Whole-machine replacement and demolition are paused.
+gtmb.hologram.projector.native.ui.target_material_cell_count=Target materials cover %1$s blocks.
+gtmb.hologram.projector.native.ui.target_material_cell_count_incomplete=Materials counted for %1$s blocks. %2$s blocks have no material sample.
+gtmb.hologram.projector.native.ui.target_material_hint=The list covers the whole target. Construction skips correctly placed blocks.
+gtmb.hologram.projector.native.ui.construction_consumption_summary=Chat reports the final material use and refunds when construction ends.
+gtmb.hologram.projector.native.ui.target_material_and_inventory=Whole-target material quantities and inventory counts.
+gtmb.hologram.projector.native.ui.target_not_accepted=The server has not accepted this target. Reopen the projector to retry.
+gtmb.hologram.projector.native.ui.target_or_controller_changed=The target or controller changed. Review the materials again.

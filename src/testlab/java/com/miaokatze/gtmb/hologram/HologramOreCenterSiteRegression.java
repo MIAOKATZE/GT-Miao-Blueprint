@@ -3,13 +3,10 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.lang.reflect.Constructor;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 
 import net.minecraft.block.Block;
-import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -17,7 +14,6 @@ import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.chunk.Chunk;
 
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
-import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -163,7 +159,6 @@ public final class HologramOreCenterSiteRegression {
     }
 
     private static void verify(Constructor<?> ctor, int tier, int mask, boolean prefix) throws Exception {
-        HologramNativeProjectionJob.clearBaselines();
         HologramNativePreviewWorld generated;
         BaseMetaTileEntity live;
         if (prefix) {
@@ -195,214 +190,19 @@ public final class HologramOreCenterSiteRegression {
                 placed.setWorldObj(generated);
             }
         }
-        Scene scene = HologramResourceWorld.create(() -> new Scene(generated));
+        HologramResourceWorld.create(() -> new Scene(generated));
         formNatively(live, tier, mask);
-        boolean provided = HologramFormedStructure.supported((MTEEnhancedMultiBlockBase<?>) live.getMetaTileEntity());
-        var expected = new LinkedHashSet<HologramNativeTargetPlan.Offset>();
-        for (var cursor = scene.currentPlacements(); cursor.hasNext();) {
-            var p = cursor.next();
-            expected.add(new HologramNativeTargetPlan.Offset(p.x(), p.y() - 128, p.z()));
+        var machine = (MTEEnhancedMultiBlockBase<?>) live.getMetaTileEntity();
+        if (!HologramFormedStructure.supported(machine)) {
+            System.out.println("CENTER_LEGACY_NO_CACHED_PARAMETERS mask=" + mask);
+            return;
         }
-        var before = HologramNativeCapture.capture(live);
-        long content = scene.contentSignature();
-        scene.freeze();
-        String firstTarget = null;
-        NBTTagCompound firstMetrics = null;
-        for (int opening = 0; opening < 2; opening++) {
-            long start = System.nanoTime();
-            try (var site = HologramNativeSitePlan.begin(live, HologramOreCenterStallInvestigation.settings(1, 1))) {
-                int slices = 0;
-                while (!site.advance(System.nanoTime() + 2_000_000L))
-                    if (++slices > 200000) throw new AssertionError("Bounded fixed-layout reader did not finish");
-                var found = site.settings();
-                if (!provided) {
-                    if (found.getBoolean("siteKnown") || !site.siteCells()
-                        .isEmpty()
-                        || !site.footprint()
-                            .isEmpty())
-                        throw new AssertionError(
-                            "Legacy controller without a range provider authorized a site: " + found);
-                    System.out.println("PASS_CENTER_LEGACY_NO_PROOF mask=" + mask + " known=false");
-                    continue;
-                }
-                if (!found.getBoolean("siteKnown") || found.getInteger("main") != tier
-                    || found.getBoolean("siteShapeConfigurationExact") != prefix
-                    || prefix && found.getCompoundTag("channels")
-                        .getInteger("ore_center_sectors") != Integer.bitCount(mask)
-                    || !expected.equals(site.footprint())
-                    || site.siteCells()
-                        .size() != expected.size())
-                    throw new AssertionError(
-                        "Public center layout does not cover the actual complete structure: " + found);
-                if (found.getInteger("siteMainCandidates") != 0 || found.getInteger("siteSizeSearchCandidates") != 0
-                    || found.getInteger("siteFixedParameterConfigurations") != 1
-                    || found.hasKey("siteRangeAuditRuns"))
-                    throw new AssertionError("Automatic candidate/range search survived the native-read replacement");
-                try (var target = HologramNativeTargetPlan
-                    .fromSite(32651, ExtendedFacing.DEFAULT, site.siteCells(), found)) {
-                    while (!target.advance(System.nanoTime() + 2_000_000L)) {}
-                    if (!target.complete()) throw new AssertionError("Existing site could not finalize");
-                    String signature = HologramCenterNeighborRuntimeProbe.cellSignature(target.cells());
-                    if (firstTarget != null && !firstTarget.equals(signature))
-                        throw new AssertionError("Reopen finalized cells changed");
-                    firstTarget = signature;
-                }
-                HologramNativeProjectionJob.rememberSite(live, new ArrayList<>(site.footprint()), found);
-                if (firstMetrics == null) firstMetrics = readMetrics(found);
-                else if (!firstMetrics.equals(readMetrics(found)))
-                    throw new AssertionError("Reopen source read counts changed");
-                System.out.println(
-                    "PASS_CENTER_PUBLIC_SITE tier=" + tier
-                        + " sectors="
-                        + Integer.bitCount(mask)
-                        + " opening="
-                        + opening
-                        + " members="
-                        + site.siteCells()
-                            .size()
-                        + " nativeCalls="
-                        + found.getLong("siteNativeCalls")
-                        + " geometryCalls="
-                        + found.getLong("siteGeometryNativeCalls")
-                        + " uniqueCells="
-                        + found.getLong("siteUniqueCells")
-                        + " sourceReads="
-                        + found.getLong("siteCellReads")
-                        + " fullSourceNbt="
-                        + found.getLong("siteTileNbtCaptures")
-                        + " elapsedMs="
-                        + (System.nanoTime() - start) / 1_000_000.0
-                        + " cellsSignature="
-                        + firstTarget);
-            }
-        }
-        if (!provided) return;
-        if (!before.equals(HologramNativeCapture.capture(live)) || content != scene.contentSignature())
-            throw new AssertionError("Fixed public-status reading modified source controller or blocks");
-        if (prefix && Integer.bitCount(mask) < 6)
-            verifyNeighbors(ctor, scene, live, expected, firstTarget, firstMetrics, tier);
-        if (prefix) verifyConflict(scene, live, expected);
-        HologramNativeProjectionJob.clearBaselines();
-    }
-
-    private static void verifyNeighbors(Constructor<?> ctor, Scene scene, BaseMetaTileEntity live,
-        LinkedHashSet<HologramNativeTargetPlan.Offset> expected, String expectedTarget, NBTTagCompound metrics,
-        int tier) throws Exception {
-        var oldHypothetical = geometry(ctor, 4, 6);
-        HologramNativeTargetPlan.Offset outside = null;
-        for (var cursor = oldHypothetical.currentPlacements(); cursor.hasNext();) {
-            var p = cursor.next();
-            var at = new HologramNativeTargetPlan.Offset(p.x(), p.y() - 128, p.z());
-            if (!expected.contains(at) && scene.isAirBlock(p.x(), p.y(), p.z())) {
-                outside = at;
-                break;
-            }
-        }
-        if (outside == null) throw new AssertionError("No non-overlapping old hypothetical position found");
-        for (int kind = 0; kind < 2; kind++) {
-            scene.edit(true);
-            scene.setBlock(
-                outside.x(),
-                128 + outside.y(),
-                outside.z(),
-                kind == 0 ? Blocks.diamond_block : GregTechAPI.sBlockMachines,
-                0,
-                2);
-            TileEntity neighbor = scene.getTileEntity(outside.x(), 128 + outside.y(), outside.z());
-            if (neighbor instanceof BaseMetaTileEntity base) base.setInitialValuesAsNBT(null, (short) 32651);
-            NBTTagCompound neighborBefore = neighbor == null ? null : HologramNativeCapture.capture(neighbor);
-            scene.freeze();
-            var forbid = new HologramNativeCapture.Adapter() {
-
-                public boolean supports(TileEntity tile) {
-                    return tile == neighbor;
-                }
-
-                public NBTTagCompound capture(TileEntity tile) {
-                    throw new AssertionError("Unrelated center neighbor serialized");
-                }
-            };
-            HologramNativeCapture.register(forbid);
-            try (var site = HologramNativeSitePlan.begin(live, HologramOreCenterStallInvestigation.settings(1, 1))) {
-                while (!site.advance(System.nanoTime() + 2_000_000L)) {}
-                if (!site.settings()
-                    .getBoolean("siteKnown") || !expected.equals(site.footprint()))
-                    throw new AssertionError("An unrelated object contaminated the publicly known source extent");
-                if (!metrics.equals(readMetrics(site.settings())))
-                    throw new AssertionError("Neighbor changed source read counts");
-                var field = HologramNativeSitePlan.class.getDeclaredField("scene");
-                field.setAccessible(true);
-                if (((Map<?, ?>) field.get(site)).containsKey(
-                    com.gtnewhorizon.gtnhlib.util.CoordinatePacker.pack(outside.x(), 128 + outside.y(), outside.z())))
-                    throw new AssertionError("An unrelated object entered the source readset");
-                try (var target = HologramNativeTargetPlan
-                    .fromSite(32651, ExtendedFacing.DEFAULT, site.siteCells(), site.settings())) {
-                    while (!target.advance(System.nanoTime() + 2_000_000L)) {}
-                    if (!target.complete()
-                        || !expectedTarget.equals(HologramCenterNeighborRuntimeProbe.cellSignature(target.cells())))
-                        throw new AssertionError("An unrelated object changed the finalized cells");
-                }
-            } finally {
-                HologramNativeCapture.unregister(forbid);
-            }
-            if (neighbor != null && !neighborBefore.equals(HologramNativeCapture.capture(neighbor)))
-                throw new AssertionError("Neighbor controller native data changed");
-            scene.edit(true);
-            scene.setBlock(outside.x(), 128 + outside.y(), outside.z(), Blocks.air, 0, 2);
-            scene.freeze();
-            System.out.println(
-                "PASS_CENTER_PUBLIC_NEIGHBOR kind=" + kind
-                    + " outside="
-                    + outside
-                    + " sourceDigest="
-                    + expectedTarget
-                    + " neighborSerialized=false sourceTier="
-                    + tier);
-        }
-    }
-
-    private static NBTTagCompound readMetrics(NBTTagCompound found) {
-        var result = new NBTTagCompound();
-        for (String name : new String[] { "siteNativeCalls", "siteNativeCaptureCalls", "siteGeometryNativeCalls",
-            "siteUniqueCells", "siteCellReads", "siteTileNbtCaptures" }) result.setLong(name, found.getLong(name));
-        return result;
-    }
-
-    private static void verifyConflict(Scene scene, BaseMetaTileEntity live,
-        LinkedHashSet<HologramNativeTargetPlan.Offset> expected) throws Exception {
-        HologramNativeTargetPlan.Offset selected = null;
-        Block original = null;
-        int meta = 0;
-        for (var at : expected) {
-            int py = 128 + at.y();
-            Block block = scene.getBlock(at.x(), py, at.z());
-            if (block != Blocks.air && block != Blocks.diamond_block
-                && scene.getTileEntity(at.x(), py, at.z()) == null) {
-                selected = at;
-                original = block;
-                meta = scene.getBlockMetadata(at.x(), py, at.z());
-                break;
-            }
-        }
-        if (selected == null) throw new AssertionError("No native solid member available for true conflict fixture");
-        scene.edit(true);
-        scene.setBlock(selected.x(), 128 + selected.y(), selected.z(), Blocks.diamond_block, 0, 2);
-        scene.freeze();
-        try (var site = HologramNativeSitePlan.begin(live, HologramOreCenterStallInvestigation.settings(1, 1))) {
-            while (!site.advance(System.nanoTime() + 2_000_000L)) {}
-            if (site.settings()
-                .getBoolean("siteKnown")
-                || !site.siteCells()
-                    .isEmpty()
-                || !site.footprint()
-                    .isEmpty())
-                throw new AssertionError("A true own-member conflict was accepted or reduced to a smaller source");
-            System.out.println("PASS_CENTER_PUBLIC_OWN_CONFLICT at=" + selected + " known=false cells=0");
-        } finally {
-            scene.edit(true);
-            scene.setBlock(selected.x(), 128 + selected.y(), selected.z(), original, meta, 2);
-            scene.freeze();
-        }
+        var found = HologramFormedStructure.current(machine);
+        if (found.main() != tier || found.configurationExact() != prefix
+            || prefix && found.channels()
+                .getInteger("ore_center_sectors") != Integer.bitCount(mask))
+            throw new AssertionError("Cached formation parameters disagree with native formation: " + found);
+        System.out.println("CENTER_CACHED_PARAMETERS_PASS tier=" + tier + " mask=" + mask + " exact=" + prefix);
     }
 
     /** Native hatch enumeration reads actual chunk TE maps; the old generation world has no chunks. */
@@ -474,20 +274,5 @@ public final class HologramOreCenterSiteRegression {
             return result;
         }
 
-        boolean edit(boolean value) {
-            return generated.edit(value);
-        }
-
-        void freeze() {
-            generated.freeze();
-        }
-
-        long contentSignature() {
-            return generated.contentSignature();
-        }
-
-        java.util.Iterator<HologramNativePreviewWorld.Placement> currentPlacements() {
-            return generated.currentPlacements();
-        }
     }
 }

@@ -3,20 +3,14 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
-import java.util.AbstractList;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.init.Blocks;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import net.minecraft.world.World;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -28,7 +22,6 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
-import it.unimi.dsi.fastutil.longs.Long2IntMap;
 
 /** Native construct output is the sole structure definition. No factory/class/profile recognition is used here. */
 final class HologramNativeProjectionJob implements HologramConstructionJobs.Source {
@@ -40,77 +33,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         RECOVERY_PENDING
     }
 
-    private static final class Baseline {
-
-        final java.lang.ref.WeakReference<World> world;
-        final int x, y, z, facing, id;
-        final List<HologramNativeTargetPlan.Offset> offsets;
-        NBTTagCompound siteSettings = new NBTTagCompound();
-        List<HologramNativeTargetPlan.Cell> siteCells = java.util.Collections.emptyList();
-        HologramLocalControllerCapture.PriorCellLookup priorCells;
-        NBTTagCompound siteRecovery;
-        HologramNativeSitePlan.ReadSet readSet;
-        java.util.UUID displayActor;
-        String displayTool;
-        long displayRevision;
-
-        Baseline(BaseMetaTileEntity controller, List<HologramNativeTargetPlan.Offset> offsets) {
-            world = new java.lang.ref.WeakReference<>(controller.getWorldObj());
-            x = controller.xCoord;
-            y = controller.yCoord;
-            z = controller.zCoord;
-            id = controller.getMetaTileID();
-            facing = ((MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity()).getExtendedFacing()
-                .ordinal();
-            this.offsets = offsets;
-        }
-
-        boolean matches(BaseMetaTileEntity controller) {
-            return world.get() == controller.getWorldObj() && x == controller.xCoord
-                && y == controller.yCoord
-                && z == controller.zCoord
-                && id == controller.getMetaTileID()
-                && controller.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine
-                && machine.getExtendedFacing()
-                    .ordinal() == facing;
-        }
-    }
-
-    private static final Map<BaseMetaTileEntity, Baseline> BASELINES = new java.util.WeakHashMap<>();
-    private static final Map<World, Baseline> WATCHED_SITES = new java.util.WeakHashMap<>();
-    private static volatile boolean watchedSitesPresent;
-    private static long nextDisplayRevision;
-    private static final int BASELINE_CELLS = 1_000_000;
-
-    static synchronized void clearBaselines() {
-        BASELINES.clear();
-        WATCHED_SITES.clear();
-        watchedSitesPresent = false;
-    }
-
-    static synchronized void worldUnloaded(World world) {
-        BASELINES.entrySet()
-            .removeIf(entry -> entry.getValue().world.get() == world);
-        WATCHED_SITES.remove(world);
-        watchedSitesPresent = !WATCHED_SITES.isEmpty();
-    }
-
-    static void worldChanged(World world, int x, int y, int z, boolean column, boolean notification) {
-        if (world.isRemote) return;
-        HologramNativeSitePlan.displayWorldChanged(world, x, y, z, column, notification);
-        if (!watchedSitesPresent) return;
-        synchronized (HologramNativeProjectionJob.class) {
-            var baseline = WATCHED_SITES.get(world);
-            if (baseline == null) return;
-            if (!baseline.readSet.changed(world, x, y, z, column, notification)) return;
-            WATCHED_SITES.remove(world);
-            watchedSitesPresent = !WATCHED_SITES.isEmpty();
-            // Keep the previous range for restoration, while rejecting stale display and action admission.
-            baseline.siteSettings.setBoolean("siteKnown", false);
-            baseline.displayRevision = 0;
-        }
-    }
-
     private final HologramWorkspace.ActionEndpoint endpoint;
     private final HologramSession session;
     private final Projection intent;
@@ -119,34 +41,18 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private final MTEEnhancedMultiBlockBase<?> machine;
     private final ExtendedFacing facing;
     private PreparedTarget target;
-    private NBTTagCompound completedSettings;
     private final long started = System.nanoTime();
-    private boolean initialized;
-    private boolean synchronizesHistory;
-    private Baseline previous;
-    private List<HologramNativeTargetPlan.Offset> targetOffsets = Collections.emptyList();
-    private List<HologramNativeTargetPlan.Offset> oldOnlyOffsets = Collections.emptyList();
     private HologramNativeExecutionRows.View execution;
-    private HologramNativeExecutionRows.Topology oldOnly;
-    private HologramNativeExecutionRows.Cursor targetCursor, oldCursor, fallbackRows;
-    private Iterator<Long2IntMap.Entry> loadingChunks;
-    private HologramNativeExecutionRows.Cursor loadingRows;
-    private int targetOrdinal = -1, oldOrdinal = -1;
-    private int preparePhase, prepareCursor;
-    private long preparedTotal;
-    private HologramMaterials.Context stock, recovery;
-    private final Map<HologramBlueprintResources.ExactKey, ItemStack> funding = new LinkedHashMap<>();
+    private HologramNativeExecutionRows.Cursor targetCursor, templateDemandRows;
+    private int targetOrdinal = -1;
+    private int preparedTotal;
+    private HologramMaterials.Context stock;
+    private final Map<HologramNativeConstruction.Prepared, Long> templateDemand = new LinkedHashMap<>();
+    private Iterator<Map.Entry<HologramNativeConstruction.Prepared, Long>> templateDemandGroups;
     private HologramNativeConstruction.ProjectionCache placements = new HologramNativeConstruction.ProjectionCache();
     private final boolean creative;
-    private int next;
-    private boolean anchorRemoved, startedWriting;
-    private boolean voucherNeeded;
-    private boolean exactFunding;
-    private final boolean tracePreparation = HologramStockActionTrace.detailed();
-    private int fundingChecks, fundingCells;
-    private Iterator<ItemStack> upperBoundRows, fundRows;
-    private List<ItemStack> paymentUpperBound;
-    private HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
+    private boolean startedWriting;
+    private final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
     HologramNativeProjectionJob(HologramWorkspace.ActionEndpoint endpoint, HologramSession session, Projection intent,
         int encodedFacing, boolean creative, HologramStockNativeEntry.Submission submission, PreparedTarget prepared)
@@ -161,199 +67,41 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         if (!prepared.matches(submission, controller)) throw new IOException("当前原生目标已变化，请重新打开或应用配置。");
         machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
         facing = machine.getExtendedFacing();
-        requirePortableConfiguration();
         if (!current()) throw new IOException("原生目标准备期间控制器、访问权限或工具已变化。");
     }
 
-    /** Preparation borrows the published rows and checks their footprint before the first write. */
-    private boolean initialize(long deadline) throws IOException {
-        while (System.nanoTime() < deadline) {
-            if (!current()) throw new IOException("施工上下文已变化。");
-            switch (preparePhase) {
-                case 0 -> {
-                    previous = target.site;
-                    synchronizesHistory = intent.operation() != Operation.BUILD;
-                    if (!allows(intent.operation(), machine.mMachine ? Stage.FORMED : Stage.UNFORMED))
-                        throw new IOException("当前原生成型状态不能执行此操作。");
-                    if (intent.operation() != Operation.DEMOLISH) {
-                        if (!(target.cells instanceof HologramNativeExecutionRows.View rows))
-                            throw new IOException("原生目标缺少已定稿的施工索引。");
-                        execution = rows;
-                        completedSettings = (NBTTagCompound) target.settings.copy();
-                        targetOffsets = rows.topology()
-                            .footprint();
-                        completedSettings.setInteger("siteFootprintCells", rows.size());
-                    }
-                    oldOnly = new HologramNativeExecutionRows.Topology();
-                    oldOnly.anchor(session.x, session.z);
-                    stock = new HologramMaterials.Context(endpoint.player, session.materialSettings, session.slot);
-                    session.materialContext = stock;
-                    recovery = HologramDemolition.recoveryContext(endpoint.player, session.slot, intent.destination());
-                    if (!creative && execution != null) {
-                        var upper = session.jobVoucherRequested || target.demand == null ? null
-                            : target.demand.maximumPayment(execution.size());
-                        if (upper == null) {
-                            exactFunding = true;
-                            fallbackRows = execution.topology()
-                                .cursor();
-                        } else {
-                            paymentUpperBound = upper;
-                            upperBoundRows = upper.iterator();
-                        }
-                    }
-                    preparePhase++;
-                }
-                case 1 -> {
-                    if (synchronizesHistory && previous != null
-                        && (execution == null || execution != previous.siteCells)) {
-                        var old = previous.offsets;
-                        while (prepareCursor < old.size() && System.nanoTime() < deadline) {
-                            var offset = old.get(prepareCursor++);
-                            if (execution == null || !execution.topology()
-                                .contains(offset.x(), offset.y(), offset.z()))
-                                oldOnly.add(offset.x(), offset.y(), offset.z());
-                        }
-                        if (prepareCursor < old.size()) return false;
-                    }
-                    target = null;
-                    oldOnlyOffsets = oldOnly.footprint();
-                    if (execution != null && !exactFunding) checkLoading(execution.topology());
-                    preparePhase++;
-                }
-                case 2 -> {
-                    if (execution != null && !exactFunding && !advanceLoading(execution.topology(), deadline))
-                        return false;
-                    checkLoading(oldOnly);
-                    preparePhase++;
-                }
-                case 3 -> {
-                    if (!advanceLoading(oldOnly, deadline)) return false;
-                    var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
-                    if (!allows(intent.operation(), stage)) throw new IOException("当前结构状态不能执行此操作：" + stage);
-                    if (execution != null) {
-                        targetCursor = execution.topology()
-                            .cursor();
-                        targetOrdinal = targetCursor.next();
-                    }
-                    oldCursor = oldOnly.cursor();
-                    oldOrdinal = oldCursor.next();
-                    preparedTotal = (execution == null ? 1
-                        : execution.topology()
-                            .workSize())
-                        + oldOnly.workSize();
-                    initialized = true;
-                    if (tracePreparation) HologramStockActionTrace.checkpoint(
-                        "build.rows.ready",
-                        intent.targetRevision(),
-                        started,
-                        "operation=" + intent
-                            .operation() + " queued=" + preparedTotal + " exactFunding=" + exactFunding);
-                    return true;
-                }
-                default -> throw new IOException("原生准备阶段无效。");
-            }
+    /** Read the material budget from the frozen target. Destination cells are inspected by placement. */
+    private void initialize() throws IOException {
+        var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
+        if (!allows(intent.operation(), stage)) throw new IOException("当前原生成型状态不能执行此操作。");
+        if (!(target.cells instanceof HologramNativeExecutionRows.View rows)) throw new IOException("原生目标缺少已定稿的施工索引。");
+        if (!rows.topology()
+            .fullHeight(session.y, endpoint.world.getHeight())) throw new IOException("施工目标超出世界高度范围。");
+        execution = rows;
+        stock = new HologramMaterials.Context(endpoint.player, session.materialSettings, session.slot);
+        session.materialContext = stock;
+        if (!creative) {
+            var upper = session.jobVoucherRequested || target.demand == null ? null
+                : target.demand.maximumPayment(rows.size());
+            if (upper == null) templateDemandRows = rows.topology()
+                .cursor();
+            else for (var payment : upper) prepaidDemand.add(payment, payment.stackSize, false);
         }
-        return false;
+        targetCursor = rows.topology()
+            .cursor();
+        targetOrdinal = targetCursor.next();
+        preparedTotal = rows.topology()
+            .workSize();
+        target = null;
     }
 
-    /** World.blockExists checks height and chunk presence; a world overriding it keeps the precise row checks. */
-    private static final ClassValue<Boolean> CHUNK_LEVEL_LOAD_CHECK = new ClassValue<>() {
-
-        @Override
-        protected Boolean computeValue(Class<?> worldType) {
-            for (String name : new String[] { "blockExists", "func_72899_e" }) {
-                try {
-                    return worldType.getMethod(name, int.class, int.class, int.class)
-                        .getDeclaringClass() == World.class;
-                } catch (NoSuchMethodException missing) {
-                    // Try the other runtime namespace.
-                } catch (SecurityException | LinkageError unavailable) {
-                    return false;
-                }
-            }
-            return false;
-        }
-    };
-
-    private void checkLoading(HologramNativeExecutionRows.Topology rows) throws IOException {
-        if (CHUNK_LEVEL_LOAD_CHECK.get(endpoint.world.getClass())) {
-            if (!rows.fullHeight(session.y, 256)) throw new IOException("施工范围包含未加载区块。");
-            loadingChunks = rows.chunks(session.x, session.z);
-        }
-        if (loadingChunks == null) loadingRows = rows.cursor();
-    }
-
-    private boolean advanceLoading(HologramNativeExecutionRows.Topology rows, long deadline) throws IOException {
-        if (loadingChunks != null) {
-            while (loadingChunks.hasNext()) {
-                if (System.nanoTime() >= deadline) return false;
-                var chunk = loadingChunks.next();
-                long position = chunk.getLongKey();
-                requireLoaded((int) (position >> 32) << 4, session.y + chunk.getIntValue(), (int) position << 4);
-            }
-            loadingChunks = null;
-        }
-        if (loadingRows != null) {
-            while (System.nanoTime() < deadline) {
-                int ordinal = loadingRows.next();
-                if (ordinal < 0) {
-                    loadingRows = null;
-                    return true;
-                }
-                requireLoaded(session.x + rows.x(ordinal), session.y + rows.y(ordinal), session.z + rows.z(ordinal));
-            }
-            return false;
-        }
-        return true;
-    }
-
-    private void requireLoaded(int x, int y, int z) throws IOException {
-        if (!endpoint.world.blockExists(x, y, z)) throw new IOException("施工范围包含未加载区块。");
-    }
-
-    private void keepRecoveryFootprint() throws IOException {
-        var targets = targetOffsets;
-        var oldOnly = oldOnlyOffsets;
-        List<HologramNativeTargetPlan.Offset> restoration;
-        if (targets.isEmpty()) restoration = oldOnly;
-        else if (oldOnly.isEmpty()) restoration = targets;
-        else restoration = new AbstractList<>() {
-
-            @Override
-            public int size() {
-                return targets.size() + oldOnly.size();
-            }
-
-            @Override
-            public HologramNativeTargetPlan.Offset get(int index) {
-                return index < targets.size() ? targets.get(index) : oldOnly.get(index - targets.size());
-            }
-        };
-        // Interrupted replacements must keep the union, including newly touched positions, until success.
-        synchronized (HologramNativeProjectionJob.class) {
-            if (previous != null
-                && (cachedBaseline(controller) != previous || !previous.siteSettings.getBoolean("siteKnown")))
-                throw new IOException("现场已变化，请重新读取后确认。");
-            BASELINES.remove(controller);
-            Baseline retained = baseline(controller, restoration, true);
-            if (previous != null) retained.siteSettings = (NBTTagCompound) previous.siteSettings.copy();
-        }
-        oldOnlyOffsets = Collections.emptyList();
-        previous = null;
-    }
-
-    /** A PROBE owns only its footprint run, and releases it at every terminal boundary. */
+    /** A PROBE reads the anchor and native cached metadata. */
     static final class Observation implements AutoCloseable {
 
         private final HologramStockNativeEntry.Submission submission;
         private final BaseMetaTileEntity controller;
-        private HologramNativeSitePlan site;
-        private NBTTagCompound siteSettings = new NBTTagCompound();
-        private boolean siteRead;
         private boolean closed;
         private ServerObservation result;
-        private NBTTagCompound frozenSnapshot;
-        private Baseline proved;
 
         Observation(HologramStockNativeEntry.Submission submission) throws IOException {
             this.submission = submission;
@@ -365,104 +113,31 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 intent.y(),
                 intent.z(),
                 intent.facing());
-            boolean formed = ((MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity()).mMachine;
-            siteRead = formed && intent.projection()
-                .configuration()
-                .getBoolean("readSiteSettings");
-            if (siteRead) {
-                var requested = intent.projection()
-                    .configuration();
-                requested.setInteger("main", intent.main());
-                var channels = new NBTTagCompound();
-                intent.projection()
-                    .channels()
-                    .forEach(channels::setInteger);
-                requested.setTag("channels", channels);
-                long revision = intent.projection()
-                    .targetRevision();
-                long knownDisplay = requested.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION);
-                requested.removeTag(HologramStockNativeWire.SITE_DISPLAY_REVISION);
-                var paints = new NBTTagList();
-                var retained = retainedBaseline(controller, submission, knownDisplay, paints);
-                if (retained != null) {
-                    proved = retained;
-                    siteSettings = (NBTTagCompound) retained.siteSettings.copy();
-                    siteSettings.setBoolean(HologramStockNativeWire.SITE_DISPLAY_RETAINED, true);
-                    siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_REVISION, retained.displayRevision);
-                    siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_BASE, knownDisplay);
-                    if (paints.tagCount() > 0) siteSettings.setTag(HologramStockNativeWire.SITE_DISPLAY_PAINTS, paints);
-                    for (String metric : new String[] { "siteNativeCalls", "siteNativeCaptureCalls", "siteUniqueCells",
-                        "siteCellReads", "siteTileNbtCaptures", "siteNativeCaptureNanos", "siteAcceptanceNanos" })
-                        siteSettings.setLong(metric, 0);
-                    siteSettings.setLong("siteTileNbtCaptures", paints.tagCount());
-                } else site = HologramNativeSitePlan.beginDisplay(controller, requested, revision);
-            }
         }
 
         boolean advance(long deadline) throws IOException {
-            if (closed) throw new IOException("原生观察请求已关闭。");
             requireCurrent();
             if (result != null) return true;
             if (System.nanoTime() >= deadline) return false;
             var intent = submission.intent;
             var machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
-            if (!machine.mMachine || !siteRead) {
-                // Native formation is a cached field, not a request to run another machine check.
-                var planning = new NBTTagCompound();
-                if (!machine.mMachine) {
-                    planning.setInteger("main", intent.main());
-                    var channels = new NBTTagCompound();
-                    intent.projection()
-                        .channels()
-                        .forEach(channels::setInteger);
-                    planning.setTag("channels", channels);
-                    planning.setBoolean("sitePlanning", true);
-                    planning.setBoolean("siteReadSkipped", true);
+            var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
+            var settings = new NBTTagCompound();
+            if (stage == Stage.FORMED && HologramFormedStructure.supported(machine)) {
+                try {
+                    var cached = HologramFormedStructure.current(machine);
+                    if (cached.configurationExact()) {
+                        settings.setBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS, true);
+                        settings.setInteger("main", cached.main());
+                        settings.setTag("channels", cached.channels());
+                    }
+                } catch (IOException | RuntimeException | LinkageError unavailable) {
+                    // A machine without a reliable native revision supplies no inherited parameters.
                 }
-                if (site != null) {
-                    site.close();
-                    site = null;
-                }
-                result = new ServerObservation(
-                    intent.projection()
-                        .controller(),
-                    intent.x(),
-                    intent.y(),
-                    intent.z(),
-                    machine.mMachine ? Stage.FORMED : Stage.UNFORMED,
-                    intent.projection()
-                        .targetRevision(),
-                    "",
-                    planning);
-                return true;
-            }
-            if (site != null) {
-                if (!site.advance(deadline)) return false;
-                siteSettings = retainProvedSettings(controller, site.settings());
-                if (siteSettings.getBoolean("siteKnown")) {
-                    siteSettings.setBoolean("presetActive", false);
-                    siteSettings.setInteger("hatchTier", -1);
-                    siteSettings.removeTag("hatchProfile");
-                    requireCurrent();
-                    frozenSnapshot = site.takeDisplaySnapshot(siteSettings);
-                    proved = rememberProvedSite(
-                        controller,
-                        siteSettings,
-                        site.siteCells(),
-                        frozenSnapshot,
-                        site.takePriorCellLookup(),
-                        submission);
-                }
-                site.close();
-                site = null;
             }
             requireCurrent();
-            var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
-            if (siteRead && proved == null) rememberSite(controller, java.util.Collections.emptyList(), siteSettings);
-            // A state-only observation may read a requested target, but cannot turn it into old removal scope.
             result = new ServerObservation(
-                intent.projection()
-                    .controller(),
+                controller.getMetaTileID(),
                 intent.x(),
                 intent.y(),
                 intent.z(),
@@ -470,11 +145,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 intent.projection()
                     .targetRevision(),
                 "",
-                siteSettings);
-            if (site != null) {
-                site.close();
-                site = null;
-            }
+                settings);
             return true;
         }
 
@@ -494,37 +165,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             return result;
         }
 
-        NBTTagCompound snapshot() {
-            return frozenSnapshot;
-        }
-
-        HologramStockNativeEntry.Submission submission() {
-            return submission;
-        }
-
-        PreparedTarget finalizedSite() throws IOException {
-            var actual = cachedBaseline(controller);
-            if (proved == null || actual != proved || !siteStillProved(controller, actual))
-                throw new IOException("现场范围尚未被原生流程完整证明，不能替换或拆除。");
-            return new PreparedTarget(
-                submission,
-                controller,
-                Operation.REPLACE,
-                actual,
-                actual.siteCells,
-                actual.siteSettings,
-                null);
-        }
-
+        @Override
         public void close() {
-            if (closed) return;
             closed = true;
-            if (site != null) {
-                site.close();
-                site = null;
-            }
-            // The send path takes ownership before the ingress lease retires.
-            frozenSnapshot = null;
         }
     }
 
@@ -540,7 +183,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
 
     @Desugar
     record PreparedTarget(HologramStockNativeEntry.Submission publisher, BaseMetaTileEntity controller,
-        Operation operation, Baseline site, List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
+        Operation operation, List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
         HologramNativeMaterialDelta demand) {
 
         boolean matches(HologramStockNativeEntry.Submission submission, BaseMetaTileEntity actual) {
@@ -564,10 +207,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     .sequence()
                     > p.request()
                         .sequence()
-                && (operation == next.operation()
-                    || operation == Operation.REPLACE && next.operation() == Operation.DEMOLISH)
-                && (next.operation() == Operation.DEMOLISH || !cells.isEmpty())
-                && (site == null || siteStillProved(actual, site))
+                && operation == next.operation()
+                && !cells.isEmpty()
                 && submission.current()
                 && allows(
                     next.operation(),
@@ -585,7 +226,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
 
         private final HologramStockNativeEntry.Submission submission;
         private final BaseMetaTileEntity controller;
-        private final Baseline site;
         private final NBTTagCompound settings;
         private final Operation operation;
         private HologramLocalControllerCapture capture;
@@ -607,29 +247,14 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 request.y(),
                 request.z(),
                 request.facing());
+            HologramStockNativeEntry.requireBuild(operation);
             if (!allows(operation, stage())) throw new IOException("当前原生成型状态不能执行此操作。");
-            site = operation == Operation.BUILD ? null : cachedBaseline(controller);
-            if (operation != Operation.BUILD && (site == null || !site.siteSettings.getBoolean("siteKnown")))
-                throw new IOException("请先完整读取现场配置，再替换或拆除。");
-            boolean unchanged = sameSiteTarget(site, projection, request.main(), request.noHatches());
-            if (operation == Operation.REPLACE && !unchanged
-                && site.siteSettings.getBoolean("siteFormationProvider")
-                && !site.siteSettings.getBoolean("siteShapeConfigurationExact")) {
-                var required = site.siteSettings.getCompoundTag("siteRequiredChannels");
-                if (required.hasNoTags() || !projection.channels()
-                    .keySet()
-                    .containsAll(required.func_150296_c()))
-                    throw new IOException("NATIVE_SITE_FORMATION_REPLACE_CONFIGURATION");
-            }
-            settings = targetSettings(request, site);
-            if (operation == Operation.DEMOLISH) ready(Collections.emptyList(), null);
-            else if (local != null) {
+            settings = targetSettings(request);
+            if (local != null) {
                 if (!matchesOffer(local.settings, request, settings)) throw new IOException("预览与本次提交的原生配置已变化。");
-                if (!local.cells.isEmpty()) ready(local.cells, local.demand);
-                else if (unchanged) ready(site.siteCells, null);
-                else throw new IOException("已定稿预览没有可交接的原生目标。");
-            } else if (unchanged) ready(site.siteCells, null);
-            else {
+                if (local.cells.isEmpty()) throw new IOException("已定稿预览没有可交接的原生目标。");
+                ready(local.cells, local.demand);
+            } else {
                 capture = new HologramLocalControllerCapture(
                     controller,
                     submission.endpoint.player.dimension,
@@ -639,10 +264,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     request.request()
                         .request()
                         .toString());
-                if (site != null) {
-                    capture.adoptSite(site.siteCells, site.siteSettings);
-                    if (site.priorCells != null) capture.adoptSiteRecovery(site.siteRecovery, site.priorCells);
-                }
                 capture.publishCompactTarget(projection.targetRevision());
             }
         }
@@ -657,9 +278,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     request.y(),
                     request.z(),
                     request.facing()) != controller
-                || !allows(operation, stage())
-                || site != null && (site != cachedBaseline(controller) || !site.siteSettings.getBoolean("siteKnown")))
-                throw new IOException("原生目标准备期间现场或访问权限已变化。");
+                || !allows(operation, stage())) throw new IOException("原生目标准备期间控制器或访问权限已变化。");
             if (target != null) return true;
             if (importCursor != null) {
                 while (importCursor.hasNext() && System.nanoTime() < deadline) imported.add(
@@ -692,13 +311,11 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (!cells.isEmpty() && !(cells instanceof HologramNativeExecutionRows.View)) {
                 // The integrated Java entry also accepts a plain row list. Finalize it during PREPARE.
                 imported = new HologramNativeExecutionRows();
-                imported.anchor(controller.xCoord, controller.zCoord);
                 importCursor = cells.iterator();
                 importedDemand = demand;
                 return;
             }
-            settings.setBoolean("siteKnown", true);
-            target = new PreparedTarget(submission, controller, operation, site, cells, settings, demand);
+            target = new PreparedTarget(submission, controller, operation, cells, settings, demand);
         }
 
         PreparedTarget target() {
@@ -712,8 +329,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         ServerObservation observation() {
             var request = submission.intent;
             var metadata = new NBTTagCompound();
-            if (site != null && target != null && target.cells == site.siteCells)
-                metadata.setBoolean("preparedFromSite", true);
             return new ServerObservation(
                 controller.getMetaTileID(),
                 request.x(),
@@ -767,10 +382,11 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         return choices.isEmpty();
     }
 
-    private static NBTTagCompound targetSettings(HologramStockNativeEntry.Intent request, Baseline site) {
+    private static NBTTagCompound targetSettings(HologramStockNativeEntry.Intent request) {
         var intent = request.projection();
         var config = intent.configuration();
         config.removeTag("readSiteSettings");
+        config.removeTag(HologramStockNativeWire.SITE_DISPLAY_REVISION);
         config.setInteger("main", request.main());
         config.setBoolean("mainExplicit", request.mainExplicit());
         config.setBoolean("noHatches", request.noHatches());
@@ -789,7 +405,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             choices.appendTag(row);
         }
         config.setTag("nativeHatchChoices", choices);
-        return HologramNativeTargetPlan.retainSiteChoices(config, site == null ? null : site.siteSettings);
+        return config;
     }
 
     private static BaseMetaTileEntity controller(HologramWorkspace.ActionEndpoint endpoint, Projection intent, int x,
@@ -836,335 +452,12 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         return !tile.isInvalid() && tile.getMetaTileEntity() == machine && machine.getBaseMetaTileEntity() == tile;
     }
 
-    private static synchronized Baseline baseline(BaseMetaTileEntity controller,
-        List<HologramNativeTargetPlan.Offset> offsets) {
-        return baseline(controller, offsets, false);
-    }
-
-    private static Baseline baseline(BaseMetaTileEntity controller, List<HologramNativeTargetPlan.Offset> offsets,
-        boolean frozen) {
-        BASELINES.entrySet()
-            .removeIf(
-                entry -> entry.getKey()
-                    .isInvalid());
-        var old = cachedBaseline(controller);
-        if (old != null) return old;
-        int retained = BASELINES.values()
-            .stream()
-            .mapToInt(saved -> saved.offsets.size())
-            .sum();
-        while (!BASELINES.isEmpty() && (BASELINES.size() >= 128 || retained + offsets.size() > BASELINE_CELLS)) {
-            var entry = BASELINES.entrySet()
-                .iterator()
-                .next();
-            retained -= entry.getValue().offsets.size();
-            BASELINES.remove(entry.getKey());
-        }
-        var saved = new Baseline(
-            controller,
-            frozen ? offsets : java.util.Collections.unmodifiableList(new ArrayList<>(offsets)));
-        if (offsets.size() <= BASELINE_CELLS) BASELINES.put(controller, saved);
-        return saved;
-    }
-
-    private static synchronized Baseline cachedBaseline(BaseMetaTileEntity controller) {
-        var saved = BASELINES.get(controller);
-        if (saved == null) return null;
-        if (controller.isInvalid() || !saved.matches(controller)) {
-            BASELINES.remove(controller);
-            return null;
-        }
-        return saved;
-    }
-
-    static synchronized void rememberSite(BaseMetaTileEntity controller, List<HologramNativeTargetPlan.Offset> offsets,
-        NBTTagCompound settings) {
-        Baseline old = cachedBaseline(controller);
-        java.util.Set<HologramNativeTargetPlan.Offset> history = new java.util.LinkedHashSet<>();
-        if (settings.getBoolean("siteKnown")) history.addAll(offsets);
-        else if (old != null) history.addAll(old.offsets);
-        BASELINES.remove(controller);
-        Baseline saved = baseline(controller, new ArrayList<>(history));
-        saved.siteSettings = (NBTTagCompound) settings.copy();
-    }
-
-    private static synchronized Baseline rememberProvedSite(BaseMetaTileEntity controller, NBTTagCompound settings,
-        List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound snapshot, HologramNativeSitePlan.ReadSet prior,
-        HologramStockNativeEntry.Submission submission) {
-        // A successful observation owns unique, frozen rows. Coordinates are needed as Offset objects only
-        // when a construction operation actually consumes the footprint.
-        List<HologramNativeTargetPlan.Offset> coordinates = new java.util.AbstractList<>() {
-
-            @Override
-            public int size() {
-                return cells.size();
-            }
-
-            @Override
-            public HologramNativeTargetPlan.Offset get(int index) {
-                var cell = cells.get(index);
-                return new HologramNativeTargetPlan.Offset(cell.dx(), cell.dy(), cell.dz());
-            }
-        };
-        BASELINES.remove(controller);
-        Baseline saved = baseline(controller, coordinates, true);
-        saved.siteCells = cells;
-        saved.siteSettings = (NBTTagCompound) settings.copy();
-        saved.priorCells = prior;
-        saved.readSet = prior;
-        if (prior != null && prior.proof != null && cachedBaseline(controller) == saved) {
-            saved.displayActor = submission.endpoint.actor;
-            saved.displayTool = submission.toolId;
-            saved.displayRevision = ++nextDisplayRevision;
-            settings.setLong(HologramStockNativeWire.SITE_DISPLAY_REVISION, saved.displayRevision);
-            snapshot.setLong(HologramStockNativeWire.SITE_DISPLAY_REVISION, saved.displayRevision);
-            watch(controller, saved);
-        }
-        if (snapshot != null && prior != null) {
-            saved.siteRecovery = new NBTTagCompound();
-            for (String key : new String[] { "siteOccupied", "nativeSiteRecoveryRows", "nativeSiteRecoveryUnknown" })
-                if (snapshot.hasKey(key)) saved.siteRecovery.setTag(
-                    key,
-                    snapshot.getTag(key)
-                        .copy());
-        }
-        return saved;
-    }
-
-    private static boolean sameSiteTarget(Baseline site, Projection requested, int main, boolean noHatches) {
-        if (site == null || site.siteCells.isEmpty()
-            || !site.siteSettings.getBoolean("siteKnown")
-            || main != site.siteSettings.getInteger("main")) return false;
-        var channels = new NBTTagCompound();
-        requested.channels()
-            .forEach(channels::setInteger);
-        if (!channels.equals(site.siteSettings.getCompoundTag("channels"))) return false;
-        var config = requested.configuration();
-        if (noHatches != site.siteSettings.getBoolean("noHatches")
-            || config.getBoolean("presetActive") != site.siteSettings.getBoolean("presetActive")
-            || config.getBoolean("hatchDowngrade") != site.siteSettings.getBoolean("hatchDowngrade")
-            || (config.hasKey("hatchTier", 3) ? config.getInteger("hatchTier") : -1)
-                != (site.siteSettings.hasKey("hatchTier", 3) ? site.siteSettings.getInteger("hatchTier") : -1)
-            || !config.getCompoundTag("hatchProfile")
-                .equals(site.siteSettings.getCompoundTag("hatchProfile")))
-            return false;
-        var installed = site.siteSettings.getTagList("nativeHatchChoices", 10);
-        if (installed.tagCount() != requested.hatches()
-            .size()) return false;
-        for (var hatch : requested.hatches()) {
-            boolean found = false;
-            for (int i = 0; i < installed.tagCount(); i++) {
-                var row = installed.getCompoundTagAt(i);
-                if (row.getInteger("x") == hatch.dx() && row.getInteger("y") == hatch.dy()
-                    && row.getInteger("z") == hatch.dz()
-                    && row.getInteger("id") == hatch.id()
-                    && row.getInteger("facing") == hatch.facing()) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) return false;
-        }
-        return true;
-    }
-
-    static synchronized NBTTagCompound retainProvedSettings(BaseMetaTileEntity controller, NBTTagCompound observed)
-        throws IOException {
-        Baseline cached = cachedBaseline(controller);
-        if (observed.getBoolean("siteKnown") || cached == null || !cached.siteSettings.getBoolean("siteKnown"))
-            return observed;
-        if (!HologramNativeConfiguration
-            .matches(controller, null, cached.siteSettings.getCompoundTag("siteControllerConfiguration")))
-            return observed;
-        NBTTagCompound retained = (NBTTagCompound) cached.siteSettings.copy();
-        retained.setBoolean("siteDamaged", true);
-        // History can supply a display/restoration baseline, never override a fresh failed proof.
-        retained.setBoolean("siteKnown", false);
-        retained.setInteger("siteUnknown", observed.getInteger("siteUnknown"));
-        for (String key : new String[] { "siteNativeCalls", "siteUniqueCells", "siteCellReads", "siteTileNbtCaptures",
-            "siteNativeCaptureCalls", "siteNativeCaptureNanos", "siteGeometryNanos", "siteGeometryNativeCalls",
-            "siteAcceptanceNanos", "siteMainCandidates", "siteSizeSearchCandidates", "siteFixedParameterConfigurations",
-            "siteLastCandidateFailure" }) if (observed.hasKey(key))
-                retained.setTag(
-                    key,
-                    observed.getTag(key)
-                        .copy());
-        return retained;
-    }
-
-    static synchronized NBTTagCompound provedSettings(BaseMetaTileEntity controller) throws IOException {
-        Baseline cached = cachedBaseline(controller);
-        if (cached == null || !cached.siteSettings.getBoolean("siteKnown")) return null;
-        NBTTagCompound configuration = cached.siteSettings.getCompoundTag("siteControllerConfiguration");
-        if (!HologramNativeConfiguration.matches(controller, null, configuration)) return null;
-        return (NBTTagCompound) cached.siteSettings.copy();
-    }
-
-    static synchronized List<HologramNativeTargetPlan.Offset> provedHistory(BaseMetaTileEntity controller) {
-        Baseline cached = cachedBaseline(controller);
-        return cached == null ? java.util.Collections.emptyList() : cached.offsets;
-    }
-
-    static synchronized int provedTargetSize(BaseMetaTileEntity controller) {
-        Baseline cached = cachedBaseline(controller);
-        if (cached == null) return 0;
-        if (!cached.siteSettings.getBoolean("siteKnown")) return cached.offsets.size();
-        int cells = cached.siteSettings.getInteger("siteFootprintCells");
-        return cells > 0 ? cells : cached.offsets.size();
-    }
-
-    static synchronized boolean portableConfigurationChanged(BaseMetaTileEntity controller) throws IOException {
-        Baseline cached = cachedBaseline(controller);
-        return cached != null && cached.siteSettings.hasKey("siteControllerConfiguration", 10)
-            && !HologramNativeConfiguration
-                .matches(controller, null, cached.siteSettings.getCompoundTag("siteControllerConfiguration"));
-    }
-
-    static synchronized void rememberConstructedTarget(BaseMetaTileEntity controller,
-        List<HologramNativeTargetPlan.Offset> target, NBTTagCompound settings, boolean synchronizesHistory) {
-        Baseline history = cachedBaseline(controller);
-        var retained = target;
-        if (!synchronizesHistory && history != null && history.offsets != target) {
-            var restored = new java.util.LinkedHashSet<>(target);
-            restored.addAll(history.offsets);
-            retained = Collections.unmodifiableList(new ArrayList<>(restored));
-        }
-        BASELINES.remove(controller);
-        baseline(controller, retained, true).siteSettings = settings == null ? new NBTTagCompound()
-            : (NBTTagCompound) settings.copy();
-    }
-
-    private static void watch(BaseMetaTileEntity controller, Baseline baseline) {
-        var previous = WATCHED_SITES.put(controller.getWorldObj(), baseline);
-        if (previous != null && previous != baseline) {
-            previous.siteSettings.setBoolean("siteKnown", false);
-            previous.displayRevision = 0;
-        }
-        watchedSitesPresent = true;
-    }
-
-    private static synchronized Baseline retainedBaseline(BaseMetaTileEntity controller,
-        HologramStockNativeEntry.Submission submission, long revision, NBTTagList paints) {
-        if (revision <= 0) return null;
-        var site = WATCHED_SITES.get(controller.getWorldObj());
-        if (site == null || site != cachedBaseline(controller)
-            || site.displayRevision != revision
-            || !submission.endpoint.actor.equals(site.displayActor)
-            || !submission.toolId.equals(site.displayTool)) return null;
-        try {
-            if (site.readSet == null) return siteStillProved(controller, site) ? site : null;
-            if (!site.siteSettings.getBoolean("siteKnown") || !HologramNativeConfiguration
-                .matches(controller, null, site.siteSettings.getCompoundTag("siteControllerConfiguration")))
-                return null;
-            var changes = site.readSet.currentPaints(controller);
-            if (changes == null) return null;
-            if (!changes.isEmpty()) return refreshSitePaint(controller, site, changes, paints);
-            return WATCHED_SITES.get(controller.getWorldObj()) == site ? site : null;
-        } catch (IOException | RuntimeException | LinkageError invalid) {
-            return null;
-        }
-    }
-
-    private static Baseline refreshSitePaint(BaseMetaTileEntity controller, Baseline previous,
-        Map<Integer, HologramNativeTargetPlan.Cell> changes, NBTTagList paints) {
-        if (WATCHED_SITES.get(controller.getWorldObj()) != previous || cachedBaseline(controller) != previous)
-            return null;
-        var next = new Baseline(controller, previous.offsets);
-        next.readSet = previous.readSet.painted(changes);
-        next.priorCells = next.readSet;
-        next.siteCells = next.readSet.cells;
-        next.siteSettings = (NBTTagCompound) previous.siteSettings.copy();
-        next.siteRecovery = previous.siteRecovery;
-        next.displayActor = previous.displayActor;
-        next.displayTool = previous.displayTool;
-        next.displayRevision = ++nextDisplayRevision;
-        var hatches = next.siteSettings.getTagList("nativeHatchChoices", 10);
-        for (var changed : changes.values()) {
-            var patch = new NBTTagCompound();
-            patch.setInteger("x", controller.xCoord + changed.dx());
-            patch.setInteger("y", controller.yCoord + changed.dy());
-            patch.setInteger("z", controller.zCoord + changed.dz());
-            patch.setInteger(
-                "color",
-                changed.display()
-                    .getInteger("color"));
-            paints.appendTag(patch);
-            for (int i = 0; i < hatches.tagCount(); i++) {
-                var choice = hatches.getCompoundTagAt(i);
-                if (choice.getInteger("x") == changed.dx() && choice.getInteger("y") == changed.dy()
-                    && choice.getInteger("z") == changed.dz()) {
-                    choice.setTag(
-                        "display",
-                        changed.display()
-                            .copy());
-                    break;
-                }
-            }
-        }
-        BASELINES.put(controller, next);
-        watch(controller, next);
-        return next;
-    }
-
-    private static synchronized boolean siteStillProved(BaseMetaTileEntity controller, Baseline site) {
-        if (site == null || site != cachedBaseline(controller) || !site.siteSettings.getBoolean("siteKnown"))
-            return false;
-        try {
-            if (site.readSet != null && site.readSet.proof != null)
-                return WATCHED_SITES.get(controller.getWorldObj()) == site
-                    && HologramNativeConfiguration
-                        .matches(controller, null, site.siteSettings.getCompoundTag("siteControllerConfiguration"))
-                    && site.readSet.displayCurrent(controller);
-            return true;
-        } catch (IOException | RuntimeException | LinkageError invalid) {
-            return false;
-        }
-    }
-
-    /** Only the native callback is timed; a slow third-party check cannot be preempted safely. */
-    private static void checkNativeStructure(MTEEnhancedMultiBlockBase<?> machine, BaseMetaTileEntity controller) {
-        long started = System.nanoTime();
-        try {
-            machine.checkStructure(true, controller);
-        } finally {
-            long elapsed = System.nanoTime() - started;
-            if (elapsed >= 50_000_000L) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
-                "Native structure check boundary controller={} at={},{},{} elapsedMs={}",
-                controller.getMetaTileID(),
-                controller.xCoord,
-                controller.yCoord,
-                controller.zCoord,
-                elapsed / 1_000_000L);
-        }
-    }
-
     static boolean allows(Operation operation, Stage stage) {
-        return operation == Operation.BUILD ? stage == Stage.CONTROLLER_ONLY || stage == Stage.UNFORMED
-            : stage == Stage.FORMED;
-    }
-
-    private boolean executionCurrent() {
-        return submission.current();
-    }
-
-    private void requirePortableConfiguration() throws IOException {
-        if (intent.operation() == Operation.BUILD) return;
-        if (portableConfigurationChanged(controller)) throw new IOException("现场控制器的原生便携配置已变化，请重新读取后确认。");
-    }
-
-    private boolean portableConfigurationCurrent() {
-        if (intent.operation() == Operation.BUILD) return true;
-        try {
-            return !portableConfigurationChanged(controller);
-        } catch (IOException invalid) {
-            return false;
-        }
+        return operation == Operation.BUILD && (stage == Stage.CONTROLLER_ONLY || stage == Stage.UNFORMED);
     }
 
     public boolean current() {
-        if (anchorRemoved && intent.operation() == Operation.DEMOLISH) return executionCurrent();
-        return executionCurrent() && !controller.isInvalid()
-            && portableConfigurationCurrent()
+        return submission.current() && !controller.isInvalid()
             && endpoint.world.getTileEntity(session.x, session.y, session.z) == controller
             && endpoint.world.getBlock(session.x, session.y, session.z) == GregTechAPI.sBlockMachines
             && controller.getMetaTileID() == intent.controller()
@@ -1180,30 +473,12 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             && submission.contextRefusal() == null;
     }
 
-    /** Used only after the successful native removal of the final whole-structure controller. */
-    private boolean removalCurrent(boolean anchor) {
-        return current() || anchor && intent.operation() == Operation.DEMOLISH
-            && exhausted()
-            && executionCurrent()
-            && endpoint.world.blockExists(session.x, session.y, session.z)
-            && endpoint.world.getBlock(session.x, session.y, session.z) == Blocks.air
-            && endpoint.world.getTileEntity(session.x, session.y, session.z) == null;
-    }
-
     public HologramSession session() {
         return session;
     }
 
     public Operation operation() {
         return intent.operation();
-    }
-
-    public int destination() {
-        return intent.destination();
-    }
-
-    public HologramMaterials.Context recoveryContext() {
-        return recovery;
     }
 
     public long startedAt() {
@@ -1215,16 +490,12 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     }
 
     public boolean exhausted() {
-        return next >= total();
-    }
-
-    public boolean removalCurrent(HologramConstructionJobs.Target cell) {
-        return removalCurrent(cell.x == session.x && cell.y == session.y && cell.z == session.z);
+        return targetOrdinal < 0;
     }
 
     @Override
     public HologramPrepaidMaterials.Demand prepaidDemand() {
-        return !creative && intent.operation() == Operation.BUILD ? prepaidDemand : null;
+        return creative ? null : prepaidDemand;
     }
 
     @Override
@@ -1232,124 +503,50 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         return stock;
     }
 
+    @Override
+    public boolean requiresFullPrepayment() {
+        return false;
+    }
+
     public boolean prepare(long deadline) throws IOException {
-        if (!initialized && !initialize(deadline)) return false;
-        if (upperBoundRows != null && !checkFundingUpperBound(deadline)) return false;
-        if (fallbackRows != null) {
+        if (!current()) throw new IOException("施工上下文已变化。");
+        if (execution == null) initialize();
+        if (templateDemandRows != null) {
             while (System.nanoTime() < deadline) {
-                int ordinal = fallbackRows.next();
+                int ordinal = templateDemandRows.next();
                 if (ordinal < 0) {
-                    fallbackRows = null;
+                    templateDemandRows = null;
+                    templateDemandGroups = templateDemand.entrySet()
+                        .iterator();
                     break;
                 }
-                fund(ordinal);
+                var descriptor = execution.placement(ordinal);
+                if (descriptor != null) templateDemand.merge(placements.get(descriptor), 1L, Long::sum);
             }
-            if (fallbackRows != null) return false;
+            if (templateDemandRows != null) return false;
         }
-        if (fundRows == null) fundRows = funding.values()
-            .iterator();
-        while (fundRows.hasNext() && System.nanoTime() < deadline) {
-            var item = fundRows.next();
-            if (!creative && stock.count(item, item.stackSize) < item.stackSize) {
-                if (tracePreparation) HologramStockActionTrace.checkpoint(
-                    "build.funding.refused",
-                    intent.targetRevision(),
-                    started,
-                    "checks=" + fundingChecks + " actualRows=" + fundingCells);
-                throw new IOException("所选材料来源不足，未开始修改结构。");
+        if (templateDemandGroups != null) {
+            while (templateDemandGroups.hasNext() && System.nanoTime() < deadline) {
+                var group = templateDemandGroups.next();
+                prepaidDemand.add(session, group.getKey(), group.getValue());
             }
-            if (!current()) throw new IOException("施工上下文已变化。");
+            if (templateDemandGroups.hasNext()) return false;
+            templateDemandGroups = null;
+            templateDemand.clear();
         }
-        if (fundRows.hasNext()) return false;
-        if (voucherNeeded && HologramDecorationVoucher.available(endpoint.player) == 0)
-            throw new IOException("装饰抵用券不足，本格未施工。");
-        if (!creative && intent.operation() != Operation.BUILD)
-            recovery.requireDemolitionDestination(intent.destination());
-        if (previous != null && !siteStillProved(controller, previous)) throw new IOException("现场已变化，请重新读取后确认。");
         if (!current()) throw new IOException("施工上下文已变化。");
-        keepRecoveryFootprint();
-        if (tracePreparation) HologramStockActionTrace.checkpoint(
+        if (HologramStockActionTrace.detailed()) HologramStockActionTrace.checkpoint(
             "build.admitted",
             intent.targetRevision(),
             started,
-            "operation=" + intent.operation()
-                + " queued="
-                + preparedTotal
-                + " stockChecks="
-                + fundingChecks
-                + " actualRows="
-                + fundingCells
-                + " fundingKinds="
-                + funding.size());
+            "operation=" + intent.operation() + " queued=" + total());
         return true;
-    }
-
-    private boolean checkFundingUpperBound(long deadline) throws IOException {
-        while (upperBoundRows.hasNext() && System.nanoTime() < deadline) {
-            var item = upperBoundRows.next();
-            if (tracePreparation) fundingChecks++;
-            boolean enough = stock.count(item, item.stackSize) >= item.stackSize;
-            if (!current()) throw new IOException("施工上下文已变化。");
-            if (!enough) {
-                // The site may already supply enough target cells. Only live comparison can reject it.
-                upperBoundRows = null;
-                paymentUpperBound = null;
-                fallbackRows = execution.topology()
-                    .cursor();
-                if (tracePreparation) HologramStockActionTrace.checkpoint(
-                    "build.funding.upper_short",
-                    intent.targetRevision(),
-                    started,
-                    "checks=" + fundingChecks + " queued=" + preparedTotal);
-                return true;
-            }
-        }
-        if (upperBoundRows.hasNext()) return false;
-        upperBoundRows = null;
-        if (prepaidDemand() != null && paymentUpperBound != null) {
-            for (var payment : paymentUpperBound) prepaidDemand.add(payment, payment.stackSize, false);
-        }
-        paymentUpperBound = null;
-        if (tracePreparation) HologramStockActionTrace
-            .checkpoint("build.funding.upper_ready", intent.targetRevision(), started, "checks=" + fundingChecks);
-        return true;
-    }
-
-    private void fund(int ordinal) throws IOException {
-        if (tracePreparation) fundingCells++;
-        var rows = execution.topology();
-        int x = session.x + rows.x(ordinal), y = session.y + rows.y(ordinal), z = session.z + rows.z(ordinal);
-        requireLoaded(x, y, z);
-        var descriptor = execution.placement(ordinal);
-        if (descriptor == null || descriptor.executionMaterial() == null) return;
-        var prepared = placements.get(descriptor);
-        if (HologramNativeConstruction.matches(session, prepared, x, y, z)
-            || canReplace() && HologramNativeConstruction.synchronizable(session, prepared, x, y, z)) return;
-        if (prepaidDemand() != null) prepaidDemand.add(session, prepared, 1);
-        if (HologramNativeConstruction.usesVoucher(session, prepared)) {
-            voucherNeeded = true;
-            return;
-        }
-        ItemStack item = HologramEssentia.shellMaterial(prepared.sample);
-        var tag = item.getTagCompound();
-        if (tag != null && tag.hasNoTags() && !HologramCoordinatePolicies.reviewedCoordinateItem(item)) {
-            // The normal source predicate treats empty and absent tag compounds as the same payment.
-            item = item.copy();
-            item.setTagCompound(null);
-        }
-        var aggregate = funding.get(HologramValues.lookupKey(item));
-        if (aggregate == null) {
-            aggregate = item.copy();
-            aggregate.stackSize = 0;
-            funding.put(HologramValues.stackKey(item), aggregate);
-        }
-        aggregate.stackSize = Math.addExact(aggregate.stackSize, 1);
     }
 
     public void before(HologramConstructionJobs.Target cell) throws IOException {
         if (startedWriting) return;
         if (!allows(intent.operation(), machine.mMachine ? Stage.FORMED : Stage.UNFORMED))
-            throw new IOException("施工开始前原生成型状态已变化，请重新扫描。");
+            throw new IOException("施工开始前原生成型状态已变化，请重新打开投影仪。");
     }
 
     public HologramConstructionJobs.Target next(long deadline) throws IOException {
@@ -1365,15 +562,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     public HologramConstructionJobs.Target next(long deadline,
         java.util.function.BooleanSupplier beforeNativeResolution) throws IOException {
         if (exhausted()) return null;
-        if (targetOrdinal < 0 && oldOrdinal < 0) {
-            next++;
-            return new HologramConstructionJobs.Target(session.x, session.y, session.z, null, true, true);
-        }
-        boolean removed = oldOrdinal >= 0 && (targetOrdinal < 0 || execution.topology()
-            .compare(targetOrdinal, oldOnly, oldOrdinal) > 0);
-        var rows = removed ? oldOnly : execution.topology();
-        int ordinal = removed ? oldOrdinal : targetOrdinal;
-        var descriptor = removed ? null : execution.placement(ordinal);
+        var rows = execution.topology();
+        int ordinal = targetOrdinal;
+        var descriptor = execution.placement(ordinal);
         var prepared = descriptor == null ? null : placements.cached(descriptor);
         if (descriptor != null && prepared == null) {
             if (beforeNativeResolution != null && !beforeNativeResolution.getAsBoolean()) return null;
@@ -1384,13 +575,11 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         if (nativeMachine && beforeNativeResolution != null && !beforeNativeResolution.getAsBoolean()) return null;
         boolean controllerCell = nativeMachine && gregtech.common.blocks.ItemMachines
             .getMetaTileEntity(prepared.sample) instanceof MTEEnhancedMultiBlockBase<?>;
-        next++;
-        if (removed) oldOrdinal = oldCursor.next();
-        else targetOrdinal = targetCursor.next();
+        targetOrdinal = targetCursor.next();
         return new HologramConstructionJobs.Target(
-            session.x + rows.x(ordinal),
-            session.y + rows.y(ordinal),
-            session.z + rows.z(ordinal),
+            Math.addExact(session.x, rows.x(ordinal)),
+            Math.addExact(session.y, rows.y(ordinal)),
+            Math.addExact(session.z, rows.z(ordinal)),
             prepared,
             descriptor == null,
             controllerCell);
@@ -1399,39 +588,15 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     public void committed(HologramConstructionJobs.Target cell, boolean changed) {
         // No-op rows do not consume admission: recheck formation until the first actual write.
         if (changed) startedWriting = true;
-        if (intent.operation() == Operation.DEMOLISH && cell.x == session.x
-            && cell.y == session.y
-            && cell.z == session.z) anchorRemoved = true;
     }
 
     public void finished(HologramConstructionJobs.Job job) {
-        try {
-            if (job.end != HologramConstructionJobs.End.COMPLETE) return;
-            boolean provider = HologramFormedStructure.supported(machine);
-            if (intent.operation() != Operation.DEMOLISH && !controller.isInvalid() && !provider)
-                checkNativeStructure(machine, controller);
-            synchronized (HologramNativeProjectionJob.class) {
-                if (intent.operation() != Operation.DEMOLISH && !controller.isInvalid()) {
-                    if (provider) completedSettings.setBoolean("siteKnown", false);
-                    rememberConstructedTarget(controller, targetOffsets, completedSettings, synchronizesHistory);
-                } else BASELINES.remove(controller);
-            }
-        } finally {
-            target = null;
-            execution = null;
-            oldOnly = null;
-            targetCursor = null;
-            oldCursor = null;
-            loadingChunks = null;
-            loadingRows = null;
-            oldOnlyOffsets = Collections.emptyList();
-            previous = null;
-            targetOffsets = Collections.emptyList();
-            placements = null;
-            funding.clear();
-            upperBoundRows = null;
-            fallbackRows = null;
-            fundRows = null;
-        }
+        target = null;
+        execution = null;
+        targetCursor = null;
+        templateDemandRows = null;
+        templateDemandGroups = null;
+        templateDemand.clear();
+        placements = null;
     }
 }

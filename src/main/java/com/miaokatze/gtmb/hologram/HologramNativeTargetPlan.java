@@ -222,11 +222,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         phase = 7;
     }
 
-    static HologramNativeTargetPlan fromSite(int id, ExtendedFacing facing, List<Cell> cells,
-        NBTTagCompound configuration) {
-        return new HologramNativeTargetPlan(id, facing, cells, configuration);
-    }
-
     static BaseMetaTileEntity freshController(int id, ExtendedFacing facing) throws IOException {
         return freshController(id, facing, null);
     }
@@ -454,10 +449,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     public boolean ready() {
         return phase == 6;
-    }
-
-    void executionAnchor(int x, int z) {
-        execution.anchor(x, z);
     }
 
     void collectFinalizedRows(java.util.function.Consumer<Cell> consumer) {

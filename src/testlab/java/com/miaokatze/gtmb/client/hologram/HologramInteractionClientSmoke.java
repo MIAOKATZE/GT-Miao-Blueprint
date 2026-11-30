@@ -2412,8 +2412,6 @@ public final class HologramInteractionClientSmoke {
                 + MiaoVisonLiteRenderer.lastWorldFallback
                 + " ghost="
                 + MiaoVisonLiteRenderer.lastWorldGhosts
-                + " matched="
-                + MiaoVisonLiteRenderer.lastWorldMatched
                 + " screenshot="
                 + image.getAbsolutePath());
     }

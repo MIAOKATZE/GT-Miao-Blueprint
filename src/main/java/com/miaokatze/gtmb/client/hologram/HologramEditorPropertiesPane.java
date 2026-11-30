@@ -62,40 +62,20 @@ final class HologramEditorPropertiesPane {
         Flow target = section();
         target.child(label(() -> {
             HologramState.Cell cell = ui.session.selectedCell();
-            return cell == null ? ""
-                : (projectorOr("native.ui.position", "位置") + " ") + cell.dx
-                    + ","
-                    + cell.dy
-                    + ","
-                    + cell.dz
-                    + (" " + projectorOr("native.ui.current", "· 当前：") + " ")
-                    + (cell.localObservationMissing() ? projectorOr("native.ui.world_state_not_read", "未读取到现场")
-                        : ui.preview.cellName(cell, true));
+            if (cell == null) return "";
+            String position = projectorOr("native.ui.position", "位置") + " " + cell.dx + "," + cell.dy + "," + cell.dz;
+            if (ui.preview.controllerTargetOnly()) return position;
+            return position + " "
+                + projectorOr("native.ui.current", "· 当前：")
+                + " "
+                + (cell.localObservationMissing() ? projectorOr("native.ui.world_state_not_read", "未读取到现场")
+                    : ui.preview.cellName(cell, true));
         }));
         target.child(label(() -> {
             HologramState.Cell cell = ui.session.selectedCell();
             return cell == null ? projectorOr("native.ui.target_none_selected", "目标：未选中")
                 : (projectorOr("native.ui.target", "目标：") + " ") + ui.preview.cellName(cell, false);
         }));
-        target.child(HologramEditorNativeTheme.label(() -> {
-            HologramState.Cell cell = ui.session.selectedCell();
-            if (cell == null || cell.localObservationMissing()) return "";
-            int tier = cell.displayInteger(true, "siteHatchTier", -1);
-            return (projectorOr("native.ui.installed_hatch", "现场仓室 ·") + " ")
-                + (tier >= 0 && tier < gregtech.api.enums.GTValues.VN.length ? gregtech.api.enums.GTValues.VN[tier]
-                    : projectorOr("native.ui.unknown_tier", "等级未知"))
-                + (" " + projectorOr("native.ui.facing", "· 朝") + " ")
-                + ui.config.directionName(cell.actualFacing);
-        })
-            .widthRel(1f)
-            .height(20)
-            .setEnabledIf(w -> {
-                HologramState.Cell cell = ui.session.selectedCell();
-                return ui.host.parent()
-                    .localControllerStandard() && cell != null
-                    && !cell.localObservationMissing()
-                    && cell.displayInteger(true, "siteHatchTier", -1) >= 0;
-            }));
         target.child(meOutputCapacity(true));
         target.child(meOutputCapacity(false));
         Flow grade = row();
@@ -250,13 +230,8 @@ final class HologramEditorPropertiesPane {
                             : projectorOr("native.ui.complete_current_plan", "当前完整规划"))));
         Flow modes = row();
         boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
-        var actions = nativeController
-            ? new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE,
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH }
-            : new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
+        var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
         for (var action : actions) {
             modes.child(
                 action(
@@ -313,9 +288,7 @@ final class HologramEditorPropertiesPane {
         source.child(
             action(
                 60,
-                () -> ui.host.parent()
-                    .localControllerStandard() ? projectorOr("native.ui.world_planned_channels", "现场 / 规划信道")
-                        : projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道"),
+                () -> projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道"),
                 () -> !ui.session.state().data.getBoolean("virtual")
                     || !ui.session.state().data.getString("activeStructure")
                         .isEmpty(),
@@ -348,7 +321,7 @@ final class HologramEditorPropertiesPane {
     }
 
     private static boolean hasMeOutputCapacity(HologramState view, HologramState.Cell cell, boolean current) {
-        return cell != null
+        return cell != null && (!current || !view.data.getBoolean("controllerTargetOnly"))
             && (cell.hasDisplayTag(current, HologramGtMeOutputDisplay.ITEMS, 4)
                 || cell.hasDisplayTag(current, HologramGtMeOutputDisplay.MILLIBUCKETS, 4))
             && (current || HologramBlueprintPreview.editorAllowsMeOutputCapacity(view.data));

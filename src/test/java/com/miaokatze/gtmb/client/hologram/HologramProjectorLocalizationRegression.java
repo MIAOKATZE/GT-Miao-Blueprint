@@ -139,9 +139,9 @@ public final class HologramProjectorLocalizationRegression {
             HologramUiBuildReview.nativeCompletionCaption("", complete, state.statusCaption()),
             "actual translated native completion text remains the completion summary");
         SimpleAssert.eq(
-            "Only the controller is present. Build the structure first.",
+            "Whole-machine replacement and demolition are paused.",
             state.blocker(operations[1]),
-            "wrong action explains the server stage in English");
+            "paused whole-machine operations explain their current availability in English");
         state.observe(
             new com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation(
                 1,
@@ -163,8 +163,8 @@ public final class HologramProjectorLocalizationRegression {
                 "控制器正在运行，请先停止。"));
         SimpleAssert.eq(
             "The controller is running. Stop it first.",
-            state.blocker(operations[2]),
-            "known native server reason is translated without changing admission");
+            state.blocker(operations[0]),
+            "known native server reason is translated during BUILD admission");
         SimpleAssert.that(
             state.statusCaption()
                 .startsWith("Structure formed · The controller is running."),
@@ -175,24 +175,23 @@ public final class HologramProjectorLocalizationRegression {
             "unknown diagnostics retain their original evidence");
         var config = new net.minecraft.nbt.NBTTagCompound();
         config.setBoolean("localStandardController", true);
+        config.setBoolean("controllerTargetOnly", true);
         config.setBoolean("nativeTargetReady", true);
         var estimate = new HologramNativeTargetReview(
             HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(config)));
         SimpleAssert.eq(
-            "Complete target: update 0 cells, turn 0 cells, leave 0 matching cells unchanged."
-                + " The server verifies payment, recovery and protection.",
+            "Target materials cover 0 blocks.",
             estimate.status(),
-            "material delta summary is actually English");
+            "target-only material summary is actually English");
         config.setInteger(
             "nativeAction",
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH.uiIndex());
         var removal = new HologramNativeTargetReview(
             HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(config)));
         SimpleAssert.eq(
-            "Whole structure demolition preview: 0 world blocks."
-                + " The server verifies payment, recovery and protection.",
+            "Target materials cover 0 blocks.",
             removal.status(),
-            "whole demolition material summary is actually English");
+            "a stale demolition mode still displays target-only material quantities");
         var local = new HologramMaterialConfirmationDialog.LocalView() {
 
             @Override

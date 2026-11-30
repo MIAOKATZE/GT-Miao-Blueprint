@@ -15,21 +15,6 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 /** Drives construction exclusively on the server thread. */
 public final class HologramLifecycle {
 
-    public static void nativeSiteChanged(net.minecraft.world.World world, int x, int y, int z, boolean notification) {
-        HologramNativeProjectionJob.worldChanged(world, x, y, z, false, notification);
-    }
-
-    @SubscribeEvent
-    public void chunkUnloaded(net.minecraftforge.event.world.ChunkEvent.Unload event) {
-        var chunk = event.getChunk();
-        HologramNativeProjectionJob.worldChanged(event.world, chunk.xPosition, 0, chunk.zPosition, true, false);
-    }
-
-    @SubscribeEvent
-    public void worldUnloaded(net.minecraftforge.event.world.WorldEvent.Unload event) {
-        if (!event.world.isRemote) HologramNativeProjectionJob.worldUnloaded(event.world);
-    }
-
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void onServerTickStart(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.START) HologramWorkBudget.startServerTick();

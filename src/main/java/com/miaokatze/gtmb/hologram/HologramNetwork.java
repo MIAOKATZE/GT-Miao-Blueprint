@@ -1769,7 +1769,14 @@ public final class HologramNetwork {
             return;
         }
         if ("confirmVirtualPosition".equals(action)) {
-            HologramService.confirmWorldPosition(player, tag);
+            HologramWorldPlacementWorkflow
+                .rejectPositionLock(player, tag, HologramActionDispatcher.REOPEN_NATIVE_OPERATION);
+            return;
+        }
+        if ("unlockVirtualPosition".equals(action) || "nudgeVirtualPosition".equals(action)) {
+            if (com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
+                player.addChatMessage(
+                    new net.minecraft.util.ChatComponentText(HologramActionDispatcher.REOPEN_NATIVE_OPERATION));
             return;
         }
         if ("cancelVirtualPlacement".equals(action) && tag.hasKey("positionLockSequence", 4)) {
@@ -1782,19 +1789,13 @@ public final class HologramNetwork {
         }
         if ("beginAreaSelection".equals(action) || "finishAreaSelection".equals(action)
             || "areaPoint".equals(action)
-            || "unlockVirtualPosition".equals(action)
-            || "nudgeVirtualPosition".equals(action)
             || "quickPlaceLastBlueprint".equals(action)
             || "cancelVirtualPlacement".equals(action)) {
             if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
                 return;
             if ("beginAreaSelection".equals(action)) HologramService.beginAreaSelection(player);
             else if ("finishAreaSelection".equals(action)) HologramService.finishAreaSelection(player, tag);
-            else if ("unlockVirtualPosition".equals(action)) {
-                HologramService.unlockWorldPosition(player, tag);
-            } else if ("nudgeVirtualPosition".equals(action)) {
-                HologramService.nudgeWorldPosition(player, tag);
-            } else if ("quickPlaceLastBlueprint".equals(action)) {
+            else if ("quickPlaceLastBlueprint".equals(action)) {
                 HologramService.quickPlaceLastBlueprint(player, tag);
             } else if ("cancelVirtualPlacement".equals(action)) HologramService.cancelWorldPlacement(player, tag);
             else HologramService.worldAreaPoint(player, tag);

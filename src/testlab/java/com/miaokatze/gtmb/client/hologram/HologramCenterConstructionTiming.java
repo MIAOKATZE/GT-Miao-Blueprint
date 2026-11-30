@@ -16,7 +16,6 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.inventory.GuiContainerCreative;
 import net.minecraft.client.gui.inventory.GuiInventory;
 import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
@@ -56,7 +55,7 @@ final class HologramCenterConstructionTiming {
     private final HologramClientLibrary originalStore, ownedStore;
     private final Field libraryStore, nativeMesh, blueprintDialog;
     private final HologramCenterNeighborRuntimeProbe center;
-    private final int x, y, z, controller, total;
+    private final int x, y, z, controller, total, formedTargetTotal;
     private final NBTTagCompound options;
     private final Map<String, Object> fixedWindow;
     private final Map<String, Object> observedWindow = new LinkedHashMap<>();
@@ -67,7 +66,7 @@ final class HologramCenterConstructionTiming {
     private volatile long formedAt;
     private HologramScreen screen;
     private GuiScreen inventory;
-    private HologramState installedView, lockedBlueprint;
+    private HologramState lockedBlueprint;
     private int[] lockedBlueprintAnchor;
     private long lockedAt, previousWorldFrame;
     private HologramFourMachineWireAudit wire;
@@ -93,6 +92,7 @@ final class HologramCenterConstructionTiming {
         z = evidence.getInteger("anchorZ");
         controller = evidence.getInteger("controllerId");
         total = evidence.getInteger("actualCellCount") + 1;
+        formedTargetTotal = evidence.getInteger("targetCellCount");
         require(total == 136393, "Expected the complete five-sector fixture");
         if (CANDIDATE_TIMING) {
             String expectedSha = PRESET_CONSTRUCTION ? System.getenv("GTMB_TESTLAB_GTSR_SHA256") : GTSR_2_1_92_SHA256;
@@ -313,7 +313,7 @@ final class HologramCenterConstructionTiming {
                 if (formed == 0 && System.nanoTime() - terminalSeen < FORMATION_WAIT_NANOS) return false;
                 if (!openController(mc, structure)) return false;
                 reopenedFormed = formed != 0;
-                structure.put("reopenMode", reopenedFormed ? "formed-site" : "unformed-target");
+                structure.put("reopenMode", reopenedFormed ? "formed-target" : "unformed-target");
                 structure.put("nativeFormationObserved", reopenedFormed);
                 structure.put("lastNativeFormation", String.valueOf(formation));
                 if (reopenedFormed)
@@ -333,11 +333,8 @@ final class HologramCenterConstructionTiming {
                     return false;
                 }
                 finishReopen(structure);
-                reportReopenSite();
+                reportReopenTarget();
                 if (PROJECTION_WITNESS && reopenedFormed && fullFrame != 0) {
-                    installedView = screen.ui.session.state()
-                        .controllerView(1);
-                    require(installedView.cells.size() == total, "Formed center has no preserved installed view");
                     var settings = screen.ui.config.configuration();
                     settings.getCompoundTag("channels")
                         .setInteger("ore_center_sectors", 4);
@@ -590,30 +587,17 @@ final class HologramCenterConstructionTiming {
                     .targetRevision()
                     || model.data.getCompoundTag("channels")
                         .getInteger("ore_center_sectors") != 4
-                    || target.cells.size() >= total
+                    || target.cells.size() >= formedTargetTotal
                     || !rendering(target)) return false;
                 require(
-                    model.controllerView(1).cells == installedView.cells,
-                    "Editing the formed target replaced its separately witnessed installed model");
+                    target.data.getBoolean("controllerTargetOnly") && screen.ui.preview.view() == 0,
+                    "Editing the formed controller must publish a target-only view");
+                for (var action : HologramStockNativeWire.Operation.values()) require(
+                    !screen.nativeActionBlocker(action)
+                        .isEmpty(),
+                    "A formed target enabled " + action);
                 structure.put("formedChangedPreviewCells", target.cells.size());
-                structure.put("formedInstalledPreviewCells", installedView.cells.size());
-                screen.ui.preview.view(1);
-            }
-            case 26 -> {
-                if (!rendering(
-                    screen.ui.session.state()
-                        .controllerView(1)))
-                    return false;
-                require(
-                    screen.selectNativeAction(HologramStockNativeWire.Operation.REPLACE.uiIndex()),
-                    "Formed center cannot select replacement after target edit");
-            }
-            case 27 -> {
-                if (!rendering(
-                    screen.ui.session.state()
-                        .controllerView(0)))
-                    return false;
-                structure.put("formedReplacementUsesConfiguredView", true);
+                structure.put("formedTargetUsesConfiguredView", true);
                 return advanceToBlueprint(mc);
             }
             case 28 -> {
@@ -826,16 +810,14 @@ final class HologramCenterConstructionTiming {
         if (phase == 20 && (!state.data.getBoolean("presetActive") || screen.nativeControllerState()
             .targetRevision() == presetRevision || !centerTargetReady())) return;
         if (phase == 28 && !fiveSectorsShown()) return;
-        if (phase == 6 && (reopenedFormed ? !state.data.getBoolean("nativeSiteSnapshot") : !fiveSectorsShown())) return;
+        if (phase == 6 && (reopenedFormed ? !formedCenterTarget(state) : !fiveSectorsShown())) return;
         if ((phase == 13 || phase == 16) && (state.nativeViewport == null || !receipt.physicalHash.equals(
             state.nativeViewport.geometry.definition()
                 .revision())))
             return;
         var displayed = HologramRenderer.previewDisplayState();
-        int expectedCells = phase == 1 ? state.cells.size() : total;
-        if (displayed == null || displayed.cells.size() != expectedCells
-            || displayed.identity != state.controllerView(0).identity
-                && displayed.identity != state.controllerView(1).identity)
+        int expectedCells = phase == 1 ? state.cells.size() : phase == 6 && reopenedFormed ? formedTargetTotal : total;
+        if (displayed == null || displayed.cells.size() != expectedCells || displayed.identity != state.identity)
             return;
         var render = HologramRenderer.editor()
             .lessonInspection(displayed);
@@ -904,7 +886,8 @@ final class HologramCenterConstructionTiming {
             var state = screen.ui.session.state();
             row.put("lastClientCells", state.cells.size());
             row.put("lastClientTargetReady", state.data.getBoolean("nativeTargetReady"));
-            row.put("lastClientSiteSnapshot", state.data.getBoolean("nativeSiteSnapshot"));
+            row.put("lastClientNativeStage", state.data.getString("nativeStage"));
+            row.put("lastClientTargetOnly", state.data.getBoolean("controllerTargetOnly"));
             row.put(
                 "lastClientChannels",
                 state.data.getCompoundTag("channels")
@@ -915,10 +898,10 @@ final class HologramCenterConstructionTiming {
         row.put("reopenToFirstVisibleNanos", firstPreviewFrame - reopen);
         long lastWrite = center.constructionWriteTimes()[1];
         if (lastWrite != 0) row.put("lastWriteToCompleteReopenNanos", fullFrame - lastWrite);
-        row.put("completeFrameCells", total);
+        row.put("completeFrameCells", reopenedFormed ? formedTargetTotal : total);
     }
 
-    private void reportReopenSite() {
+    private void reportReopenTarget() {
         if (!CANDIDATE_TIMING || screen == null || wire == null) return;
         var selected = new HashSet<String>();
         var observed = new java.util.ArrayList<Map<?, ?>>();
@@ -939,39 +922,31 @@ final class HologramCenterConstructionTiming {
                 && event.get("serverObservation") instanceof Map<?, ?>observation) observed.add(observation);
         }
         var state = screen.ui.session.state();
-        var adopted = state.controllerView(1).data;
         var reopened = new LinkedHashMap<String, Object>();
-        boolean formationProvider = state.data.getBoolean("siteFormationProvider")
-            || adopted.getBoolean("siteFormationProvider");
-        reopened.put("nativeFormationProvider", formationProvider);
-        for (String measure : new String[] { "siteNativeCalls", "siteCellReads", "siteTileNbtCaptures" }) {
-            if (adopted.hasKey(measure, 99)) reopened.put(measure, adopted.getLong(measure));
-            else if (state.data.hasKey(measure, 99)) reopened.put(measure, state.data.getLong(measure));
-        }
         reopened.put("nativeProbeReplies", observed);
-        structure.put("reopenFormedSiteWitness", reopened);
+        reopened.put("targetCells", state.cells.size());
+        reopened.put("stage", state.data.getString("nativeStage"));
+        structure.put("reopenTargetWitness", reopened);
+        if (!reopenedFormed) return;
+        require(formedCenterTarget(state), "Formed controller did not publish the cached five-sector target");
         require(
-            reopenedFormed && formationProvider
-                && adopted.getBoolean("siteKnown")
-                && adopted.getBoolean("nativeSiteSnapshot"),
-            "The construction was not read as an exact site from its native formation provider");
-        var choices = adopted.getTagList("nativeHatchChoices", 10);
-        long expectedHatches = PRESET_CONSTRUCTION ? selectedPreset.stream()
-            .filter(
-                cell -> cell.material() != null && cell.material()
-                    .getItem() == Item.getItemFromBlock(GregTechAPI.sBlockMachines))
-            .count()
-            : center.constructionChoices()
-                .tagCount();
-        require(choices.tagCount() == expectedHatches, "Formed site did not carry every native hatch choice");
-        for (int i = 0; i < choices.tagCount(); i++) {
-            var row = choices.getCompoundTagAt(i);
-            ItemStack item = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
-            require(
-                item != null && item.getItemDamage() == row.getInteger("id"),
-                "Completed target omitted native portable item identity for a hatch");
-        }
-        reopened.put("nativeHatchItemChoices", choices.tagCount());
+            observed.stream()
+                .anyMatch(
+                    proof -> "FORMED".equals(proof.get("stage"))
+                        && Boolean.TRUE.equals(proof.get(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS))
+                        && Integer.valueOf(5)
+                            .equals(proof.get("sectors"))
+                        && Integer.valueOf(state.data.getInteger("main"))
+                            .equals(proof.get("main"))),
+            "No matching cached native tier/sectors reply for this formed controller");
+    }
+
+    private boolean formedCenterTarget(HologramState state) {
+        return state.cells.size() == formedTargetTotal && state.data.getBoolean("nativeTargetReady")
+            && state.data.getBoolean("controllerTargetOnly")
+            && "FORMED".equals(state.data.getString("nativeStage"))
+            && state.data.getCompoundTag("channels")
+                .getInteger("ore_center_sectors") == 5;
     }
 
     private void reportAudit(Map<String, Object> row) {
@@ -987,7 +962,7 @@ final class HologramCenterConstructionTiming {
         return correct(structure) && correct(blueprint)
             && (!CANDIDATE_TIMING || blueprint.containsKey("coldFileToCompleteFrameNanos"))
             && (!PROJECTION_WITNESS || Boolean.TRUE.equals(blueprint.get("placementWorldDrawWhileInventoryOpen"))
-                && Boolean.TRUE.equals(structure.get("formedReplacementUsesConfiguredView")))
+                && Boolean.TRUE.equals(structure.get("formedTargetUsesConfiguredView")))
             && Boolean.TRUE.equals(blueprint.get("selectedNativeHatchColorRetained"))
             && (HologramStockNativeWire.VERSION < 11 || finalizedFlowPassed());
     }

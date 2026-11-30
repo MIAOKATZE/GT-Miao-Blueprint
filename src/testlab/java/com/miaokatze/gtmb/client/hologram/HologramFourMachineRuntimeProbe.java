@@ -1102,20 +1102,21 @@ final class HologramFourMachineRuntimeProbe {
                 HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
             return;
         }
-        if (!state.data.getBoolean("nativeTargetReady") || !state.data.getBoolean("nativeSiteSnapshot")) return;
+        if (!HologramPreviewMeasurements.formedTargetReady(state)) return;
         require(
-            state.data.getBoolean("siteKnown") && state.data.getInteger("siteUnknown") == 0,
-            "Actual center snapshot lost complete site proof");
+            state.data.getCompoundTag("channels")
+                .getInteger("ore_center_sectors") == expected.getInteger("nativePreparationSectorCount"),
+            "Formed center target did not use the cached sector count");
         require(
-            state.cells.size() == expected.getInteger("actualCellCount") + 1,
-            "Actual center UI was truncated or included neighbor cells");
+            state.cells.size() == expected.getInteger("targetCellCount"),
+            "Center UI target was truncated or included neighbor cells");
         if (!centerUiAssembled) {
             require(
                 HologramStockNativeWire.VERSION < 11 || !state.data.hasKey("nativeTargetDigest"),
                 "First formed geometry leaked obsolete construction digest state");
             centerUiAssembled = true;
             report.put("centerUi", state.data.toString());
-            screenshot = "center-neighbor-complete-native-snapshot";
+            screenshot = "center-neighbor-complete-native-target";
             return;
         }
         if (screenshot != null) return;
@@ -1931,8 +1932,7 @@ final class HologramFourMachineRuntimeProbe {
             }
         }
         if (!nativeSectionVerified && Boolean.getBoolean("gtmb.testlab.nativeSectionMesh")
-            && screen.ui.session.state().data.getBoolean("nativeSiteSnapshot")
-            && screen.ui.session.state().data.getBoolean("nativeTargetReady")
+            && HologramPreviewMeasurements.formedTargetReady(screen.ui.session.state())
             && HologramRenderer.editor()
                 .lessonInspection(
                     screen.ui.session.state()
@@ -1962,11 +1962,7 @@ final class HologramFourMachineRuntimeProbe {
             .getLong("drawnFrames") > 0) capturePanelFrame("materials", "materials.control.55", frame);
         if (screenshot == null) return;
         HologramState displayed = HologramRenderer.previewDisplayState();
-        if (displayed == null || displayed.identity != screen.ui.session.state()
-            .controllerView(0).identity && displayed.identity
-                != screen.ui.session.state()
-                    .controllerView(1).identity)
-            return;
+        if (displayed == null || displayed.identity != screen.ui.session.state().identity) return;
         if (!HologramRenderer.editor()
             .previewMeshReady(displayed)) return;
         NBTTagCompound rendered = HologramRenderer.editor()

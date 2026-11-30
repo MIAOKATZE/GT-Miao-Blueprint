@@ -6,7 +6,6 @@ import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.RandomAccess;
@@ -16,11 +15,8 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Cell;
-import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.Long2IntMap;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
@@ -33,10 +29,6 @@ final class HologramNativeExecutionRows {
     private final View view = new View(this, Collections.emptyMap(), Collections.emptyMap());
     private Cell lastVariant;
     private final Topology topology = new Topology();
-
-    void anchor(int x, int z) {
-        topology.anchor(x, z);
-    }
 
     void add(Cell cell) {
         topology.add(cell.dx(), cell.dy(), cell.dz());
@@ -169,26 +161,16 @@ final class HologramNativeExecutionRows {
         }
     }
 
-    /** Coordinate-only footprint can be kept for recovery without retaining item data or native declarations. */
+    /** Relative coordinates in placement order, with bounds independent of the destination world. */
     static final class Topology {
 
         private static final int HEIGHT_SHIFT = 50;
         private final IntArrayList xs = new IntArrayList(), ys = new IntArrayList(), zs = new IntArrayList();
         private final Long2ObjectRBTreeMap<Row> rows = new Long2ObjectRBTreeMap<>();
-        private final Long2IntOpenHashMap chunks = new Long2IntOpenHashMap();
-        private int anchorX, anchorZ;
         private int anchorOrdinal = -1;
-        private boolean anchored;
         private int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
         private long lastKey = -1;
         private Row lastRow;
-
-        void anchor(int x, int z) {
-            if (size() != 0) throw new IllegalStateException("原生施工坐标已开始收集。");
-            anchorX = x;
-            anchorZ = z;
-            anchored = true;
-        }
 
         void add(int x, int y, int z) {
             int ordinal = size();
@@ -215,10 +197,6 @@ final class HologramNativeExecutionRows {
             }
             minY = Math.min(minY, y);
             maxY = Math.max(maxY, y);
-            if (anchored) {
-                int chunkX = (anchorX + x) >> 4, chunkZ = (anchorZ + z) >> 4;
-                chunks.putIfAbsent((long) chunkX << 32 | chunkZ & 0xffffffffL, y);
-            }
         }
 
         void clear() {
@@ -226,7 +204,6 @@ final class HologramNativeExecutionRows {
             ys.clear();
             zs.clear();
             rows.clear();
-            chunks.clear();
             anchorOrdinal = -1;
             minY = Integer.MAX_VALUE;
             maxY = Integer.MIN_VALUE;
@@ -254,39 +231,8 @@ final class HologramNativeExecutionRows {
             return zs.getInt(ordinal);
         }
 
-        boolean contains(int x, int y, int z) {
-            var row = rows.get(key(x, y, z));
-            return row != null && (row.mask & 1 << (x & 15)) != 0;
-        }
-
         boolean fullHeight(int anchorY, int height) {
             return workSize() == 0 || (long) anchorY + minY >= 0 && (long) anchorY + maxY < height;
-        }
-
-        Iterator<Long2IntMap.Entry> chunks(int x, int z) {
-            return anchored && anchorX == x && anchorZ == z ? chunks.long2IntEntrySet()
-                .fastIterator() : null;
-        }
-
-        int compare(int left, Topology other, int right) {
-            int result = Integer.compare(other.y(right), y(left));
-            if (result == 0) result = Integer.compare(z(left), other.z(right));
-            return result == 0 ? Integer.compare(x(left), other.x(right)) : result;
-        }
-
-        List<Offset> footprint() {
-            return new AbstractList<>() {
-
-                @Override
-                public int size() {
-                    return Topology.this.size();
-                }
-
-                @Override
-                public Offset get(int ordinal) {
-                    return new Offset(x(ordinal), y(ordinal), z(ordinal));
-                }
-            };
         }
 
         Cursor cursor() {

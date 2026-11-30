@@ -16,9 +16,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityClientPlayerMP;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.init.Blocks;
-import net.minecraft.init.Items;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.client.hologram.HologramClient;
@@ -42,7 +39,6 @@ public final class HologramNativeSiteSnapshotRegression {
 
     public static void main(String[] args) throws Exception {
         if (!MinecraftTestBootstrap.enter(HologramNativeSiteSnapshotRegression.class, args)) return;
-        descriptorGolden();
         Thread.currentThread()
             .setName("Server thread");
         var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
@@ -71,82 +67,9 @@ public final class HologramNativeSiteSnapshotRegression {
         }
     }
 
-    /** Compare the direct dictionary writer with the original rich DTO's exact field and NBT semantics. */
-    private static void descriptorGolden() {
-        ItemStack material = new ItemStack(Items.diamond, 3, 7);
-        NBTTagCompound payload = new NBTTagCompound();
-        payload.setString("custom", "retain complete material NBT");
-        payload.setIntArray("nested", new int[] { 1, -2, 3 });
-        material.setTagCompound(payload);
-        NBTTagCompound display = new NBTTagCompound();
-        display.setInteger("texturePage", 2);
-        display.setInteger("textureIndex", 65);
-        display.setInteger("color", 0x83ab25);
-        for (boolean anchor : new boolean[] { false, true }) {
-            for (boolean requiredAir : new boolean[] { false, true }) {
-                var cell = new HologramNativeTargetPlan.Cell(
-                    -5,
-                    3,
-                    7,
-                    Blocks.stone,
-                    4,
-                    material,
-                    5,
-                    display,
-                    null,
-                    null,
-                    null,
-                    requiredAir);
-                NBTTagCompound expected = new HologramControllerTarget.Cell(
-                    0,
-                    0,
-                    0,
-                    -5,
-                    3,
-                    7,
-                    "minecraft:stone",
-                    "minecraft:stone",
-                    4,
-                    4,
-                    Blocks.stone,
-                    Blocks.stone,
-                    material,
-                    material,
-                    display,
-                    display,
-                    anchor,
-                    false,
-                    false,
-                    anchor ? "protected" : "satisfied",
-                    anchor ? "controller" : "block",
-                    "",
-                    "block",
-                    "",
-                    5,
-                    5,
-                    null,
-                    null,
-                    0,
-                    false,
-                    HologramControllerTarget.TargetKind.MATERIAL).tag();
-                for (String key : new String[] { "x", "y", "z", "dx", "dy", "dz" }) expected.removeTag(key);
-                expected.setBoolean("nativeRequiredAir", requiredAir);
-                NBTTagCompound actual = HologramNativeSiteSnapshot.descriptor(cell, anchor);
-                SimpleAssert.eq(expected, actual, "direct descriptor exactly preserves legacy rich DTO semantics");
-                actual.getCompoundTag("targetStack")
-                    .getCompoundTag("tag")
-                    .setString("custom", "mutated");
-                SimpleAssert.eq(
-                    "retain complete material NBT",
-                    payload.getString("custom"),
-                    "dictionary capture freezes the owner material NBT");
-            }
-        }
-    }
-
     private static NBTTagCompound serverQueue(sun.misc.Unsafe unsafe) throws Exception {
         var world = HologramPlacementFixtureWorld.create(unsafe);
-        var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "SiteSnapshotTransport");
+        var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "TargetSnapshotTransport");
         HologramWorkspace.publishActionEndpoint(player, false);
         var endpoint = HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler);
         SimpleAssert.that(endpoint != null, "fixture owns the actual current server endpoint");
@@ -154,10 +77,11 @@ public final class HologramNativeSiteSnapshotRegression {
         advertisement.setInteger("clientSnapshotFlow", 1);
         HologramNetwork.snapshotFlowAction(player, advertisement);
         var key = new Key(UUID.randomUUID(), 1);
-        var observation = new ServerObservation(236, 0, 64, 0, Stage.FORMED, 7, "");
+        var observation = new ServerObservation(236, 0, 64, 0, Stage.UNFORMED, 7, "");
         var metadata = new NBTTagCompound();
         // Native receipts deliberately do not become editor/workspace snapshots.
         metadata.setString("generation", "not-an-editor-generation");
+        metadata.setBoolean("nativeTargetSnapshot", true);
         metadata.setInteger("x", 0);
         metadata.setInteger("y", 64);
         metadata.setInteger("z", 0);
@@ -177,7 +101,7 @@ public final class HologramNativeSiteSnapshotRegression {
         try {
             int smallBefore = SENT.size();
             send.invoke(null, endpoint, new Reply(key, Phase.CAPABLE, 0, "", observation, root));
-            SimpleAssert.eq(smallBefore, SENT.size(), "a full site reply never enters the small State packet codec");
+            SimpleAssert.eq(smallBefore, SENT.size(), "a full target reply never enters the small State packet codec");
             SimpleAssert.that(
                 root.getIntArray(HologramSnapshotPalette.POSITIONS_KEY) == positions && root.getString("session")
                     .equals(
@@ -198,7 +122,7 @@ public final class HologramNativeSiteSnapshotRegression {
                 SENT.size() == smallBefore + 1 && SENT.get(SENT.size() - 1) instanceof HologramNetwork.State,
                 "ordinary small native receipts retain their current State path");
             HologramWorkspace.revokeActionEndpoint(player);
-            SimpleAssert.that(!valid.getAsBoolean(), "endpoint revocation invalidates pending site encoding");
+            SimpleAssert.that(!valid.getAsBoolean(), "endpoint revocation invalidates pending target encoding");
             return root;
         } finally {
             HologramWorkspace.revokeActionEndpoint(player);

@@ -27,8 +27,7 @@ public final class HologramControllerDetailsRegression {
     private HologramControllerDetailsRegression() {}
 
     public static void run() {
-        initialSiteConfiguration();
-        observedPresetPins();
+        initialTargetConfiguration();
         NBTTagCompound target = new NBTTagCompound();
         target.setString("session", "controller");
         target.setString("generation", "read-1");
@@ -223,43 +222,6 @@ public final class HologramControllerDetailsRegression {
             "interface".equals(new HologramState.Cell(early.cells.get(0), options).role)
                 && "block".equals(early.cells.get(0).role),
             "an option may describe a role without changing the world preview");
-    }
-
-    private static void observedPresetPins() {
-        var site = new NBTTagCompound();
-        var source = new NBTTagList();
-        var observed = new NBTTagCompound();
-        observed.setInteger("x", 1);
-        observed.setInteger("id", 12);
-        observed.setInteger("facing", 2);
-        observed.setBoolean("siteNativeAccepted", true);
-        source.appendTag(observed);
-        site.setTag("nativeHatchChoices", source);
-        var target = new NBTTagCompound();
-        var choices = new NBTTagList();
-        choices.appendTag(observed.copy());
-        var rotated = (NBTTagCompound) observed.copy();
-        rotated.setInteger("facing", 3);
-        choices.appendTag(rotated);
-        var explicit = (NBTTagCompound) observed.copy();
-        explicit.setInteger("id", 15);
-        explicit.removeTag("siteNativeAccepted");
-        choices.appendTag(explicit);
-        target.setTag("nativeHatchChoices", choices);
-        HologramScreen.releaseObservedHatchPins(target, site);
-        var kept = target.getTagList("nativeHatchChoices", 10);
-        SimpleAssert.eq(2, kept.tagCount(), "preset releases only unedited automatic site pins");
-        SimpleAssert.eq(
-            3,
-            kept.getCompoundTagAt(0)
-                .getInteger("facing"),
-            "manual rotation survives a preset change");
-        SimpleAssert.eq(
-            15,
-            kept.getCompoundTagAt(1)
-                .getInteger("id"),
-            "explicit hatch choice survives a preset change");
-        SimpleAssert.eq(1, source.tagCount(), "source proof is not mutated by UI preset changes");
     }
 
     private static void wholeNativeConstructionWhileDetailsPending(HologramControllerTarget.Cell cell) {
@@ -774,81 +736,45 @@ public final class HologramControllerDetailsRegression {
         return new HologramState(state);
     }
 
-    private static void initialSiteConfiguration() {
-        NBTTagCompound preferences = new NBTTagCompound();
+    private static void initialTargetConfiguration() {
+        var preferences = new NBTTagCompound();
         preferences.setInteger("main", 1);
         preferences.setBoolean("materialMe", true);
         preferences.setInteger("scope", 2);
-        NBTTagCompound site = new NBTTagCompound();
-        site.setInteger("main", 4);
-        NBTTagCompound channels = new NBTTagCompound();
-        channels.setInteger("ore_center_sectors", 6);
-        site.setTag("channels", channels);
-        NBTTagCompound hatch = new NBTTagCompound();
+        var requestedChannels = new NBTTagCompound();
+        requestedChannels.setInteger("selected", 3);
+        preferences.setTag("channels", requestedChannels);
+        var formation = new NBTTagCompound();
+        formation.setInteger("main", 4);
+        var cachedChannels = new NBTTagCompound();
+        cachedChannels.setInteger("ore_center_sectors", 6);
+        formation.setTag("channels", cachedChannels);
+        var hatch = new NBTTagCompound();
         hatch.setInteger("id", 42);
-        hatch.setInteger("facing", 3);
-        NBTTagCompound retainedItem = new NBTTagCompound();
-        retainedItem.setInteger("retained", 17);
-        hatch.setTag("item", retainedItem);
-        NBTTagCompound visual = new NBTTagCompound();
-        visual.setInteger("textureIndex", 7);
-        hatch.setTag("display", visual);
-        site.setTag("nativeHatchChoices", list(hatch));
-        site.setBoolean("siteKnown", true);
-        NBTTagCompound result = HologramScreen.initialSiteConfiguration(preferences, site);
-        SimpleAssert.eq(4, result.getInteger("main"), "the site initializes the main signal");
+        formation.setTag("nativeHatchChoices", list(hatch));
         SimpleAssert.eq(
-            6,
-            result.getCompoundTag("channels")
-                .getInteger("ore_center_sectors"),
-            "the site initializes geometry channels rather than just a label");
-        SimpleAssert.eq(
-            3,
-            result.getTagList("nativeHatchChoices", 10)
-                .getCompoundTagAt(0)
-                .getInteger("facing"),
-            "the same initial configuration retains the installed hatch orientation");
-        SimpleAssert.that(result.getBoolean("materialMe"), "material preferences survive native site adoption");
-        SimpleAssert.eq(2, result.getInteger("scope"), "the site does not replace editing preferences");
-        result.getCompoundTag("channels")
-            .setInteger("ore_center_sectors", 2);
+            1,
+            HologramScreen.initialTargetConfiguration(preferences, formation)
+                .getInteger("main"),
+            "a value without exact cached formation proof does not override preferences");
+        formation.setBoolean("cachedFormationParameters", true);
+        var result = HologramScreen.initialTargetConfiguration(preferences, formation);
+        SimpleAssert.eq(4, result.getInteger("main"), "a cached native tier initializes the target main value");
+        var targetChannels = result.getCompoundTag("channels");
         SimpleAssert
-            .eq(6, channels.getInteger("ore_center_sectors"), "later player edits do not mutate the site baseline");
-        SimpleAssert.eq(1, preferences.getInteger("main"), "adoption leaves the previous UI publication immutable");
-        NBTTagCompound request = (NBTTagCompound) site.copy();
-        NBTTagCompound edited = request.getTagList("nativeHatchChoices", 10)
-            .getCompoundTagAt(0);
-        edited.removeTag("item");
-        edited.removeTag("display");
-        edited.setInteger("facing", 4);
-        NBTTagCompound normalized = com.miaokatze.gtmb.hologram.HologramNativeTargetPlan
-            .retainSiteChoices(request, site);
-        NBTTagCompound row = normalized.getTagList("nativeHatchChoices", 10)
-            .getCompoundTagAt(0);
-        SimpleAssert.eq(
-            17,
-            row.getCompoundTag("item")
-                .getInteger("retained"),
-            "rotating an installed hatch retains the same native item configuration on both ends");
-        SimpleAssert.eq(4, row.getInteger("facing"), "native site adoption does not undo the requested rotation");
-        request.getCompoundTag("channels")
-            .setInteger("ore_center_sectors", 5);
-        normalized = com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.retainSiteChoices(request, site);
-        row = normalized.getTagList("nativeHatchChoices", 10)
-            .getCompoundTagAt(0);
-        SimpleAssert.that(!row.hasKey("display"), "changed structure parameters regenerate casing appearance");
-        SimpleAssert.eq(
-            17,
-            row.getCompoundTag("item")
-                .getInteger("retained"),
-            "regenerating appearance does not discard retained native item data");
-        request.setTag("nativeHatchChoices", new NBTTagList());
+            .eq(6, targetChannels.getInteger("ore_center_sectors"), "cached sectors initialize the target shape");
+        SimpleAssert
+            .eq(3, targetChannels.getInteger("selected"), "unsupplied cache fields keep user-selected settings");
         SimpleAssert.eq(
             0,
-            com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.retainSiteChoices(request, site)
-                .getTagList("nativeHatchChoices", 10)
+            result.getTagList("nativeHatchChoices", 10)
                 .tagCount(),
-            "restoring casing does not re-add the original hatch");
+            "formation proof carries scalars only");
+        SimpleAssert.that(result.getBoolean("materialMe"), "material preferences survive target initialization");
+        SimpleAssert.eq(2, result.getInteger("scope"), "target defaults leave editing preferences intact");
+        targetChannels.setInteger("ore_center_sectors", 2);
+        SimpleAssert.eq(6, cachedChannels.getInteger("ore_center_sectors"), "player edits cannot change native cache");
+        SimpleAssert.eq(1, preferences.getInteger("main"), "initial target creation keeps preferences immutable");
     }
 
     private static NBTTagList list(NBTTagCompound row) {

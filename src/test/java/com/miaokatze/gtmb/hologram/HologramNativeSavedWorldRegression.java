@@ -8,6 +8,7 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.UUID;
@@ -95,11 +96,11 @@ public final class HologramNativeSavedWorldRegression {
         isolated(unsafe -> {
             for (String mode : new String[] { "complete", "permission", "cancel", "changed", "changedBeforeAdmission",
                 "changedWhilePreparing", "changedAfterAdmission", "cancelPreparing", "sourceChanged", "creative",
-                "creativeRevoked", "creativeWithoutEdit", "distant", "distantCancel", "unloaded",
-                "dimensionChanged" }) {
+                "creativeRevoked", "creativeWithoutEdit", "distant", "distantCancel", "unloaded", "dimensionChanged",
+                "shortage" }) {
                 Path root = Files.createTempDirectory("gtmb-native-local-placement-");
                 String logical = "local_12345678-1234-1234-1234-123456789012";
-                try (Fixture f = new Fixture(unsafe, 5)) {
+                try (Fixture f = new Fixture(unsafe, "shortage".equals(mode) ? 1 : 5)) {
                     var original = nativeLocalSource(root, logical, 2, null);
                     try (var source = com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore.open(root, logical)) {
                         var draft = new HologramNativeBlueprintDraft(
@@ -114,8 +115,38 @@ public final class HologramNativeSavedWorldRegression {
                     }
                 }
             }
+            exactShellCannotTakeAnotherCellsAssets(unsafe);
             nativeVoucher(unsafe);
         });
+    }
+
+    private static void exactShellCannotTakeAnotherCellsAssets(sun.misc.Unsafe unsafe) throws Exception {
+        try (Fixture fixture = new Fixture(unsafe, 1)) {
+            fixture.login();
+            var stone = new ItemStack(Blocks.stone);
+            var demand = new HologramPrepaidMaterials.Demand();
+            demand.add(stone, 2L, false);
+            var player = fixture.player;
+            int slot = player.inventory.currentItem;
+            var stock = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), slot);
+            var prepaid = new HologramPrepaidMaterials(player, UUID.randomUUID(), () -> true, stock, demand);
+            require(
+                prepaid.advance(Long.MAX_VALUE, demand, false) && fixture.stock() == 0 && prepaid.reserved() == 1,
+                "One available native item is withdrawn against the two-item template ceiling");
+
+            var reserved = Collections.singletonMap(HologramValues.stackKey(stone), 1L);
+            var shell = prepaid.cell(reserved, Collections.emptyMap(), 8, 64, 8);
+            require(
+                !shell.take(stone, false, false) && prepaid.reserved() == 1,
+                "An exact shell cannot consume an item protected for a different unfinished cell");
+            var asset = prepaid.cell(reserved, reserved, 9, 64, 8);
+            require(asset.take(stone, false, false), "The device cell can spend its own protected asset");
+            asset.commit();
+            prepaid.settle(slot, true);
+            require(
+                prepaid.settled() && fixture.stock() == 0 && !HologramPrepaidJournal.pending(player),
+                "The exact reserved asset commits once and no receipt survives a clear settlement");
+        }
     }
 
     private static void nativeVoucher(sun.misc.Unsafe unsafe) throws Exception {
@@ -259,6 +290,7 @@ public final class HologramNativeSavedWorldRegression {
     private static void checkNativeMode(String mode, Fixture f, sun.misc.Unsafe unsafe, Path root, String logical,
         com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore.Receipt original, HologramNativeBlueprintDraft draft)
         throws Exception {
+        int initialStock = f.stock();
         if ("changed".equals(mode)) {
             var replacement = nativeLocalSource(root, logical, 4, original);
             require(
@@ -321,7 +353,7 @@ public final class HologramNativeSavedWorldRegression {
             HologramMaterials.write(f.player.getHeldItem(), settings);
         }
         require(
-            f.stock() == 5 && f.world.writes()
+            f.stock() == initialStock && f.world.writes()
                 .isEmpty(),
             "in-process enqueue has no authorization/payment");
         com.miaokatze.gtmb.util.ServerTaskScheduler.INSTANCE.onServerTick(
@@ -345,7 +377,7 @@ public final class HologramNativeSavedWorldRegression {
                 && preparing.placed == 0
                 && preparing.satisfied == 0
                 && !attempt.admitted()
-                && f.stock() == 5
+                && f.stock() == initialStock
                 && f.world.writes()
                     .isEmpty()
                 && !HologramConstructionJournal.pending(f.player)
@@ -358,7 +390,7 @@ public final class HologramNativeSavedWorldRegression {
                 && attempt.result().placed == 0
                 && attempt.result().satisfied == 0
                 && !attempt.admitted()
-                && f.stock() == 5
+                && f.stock() == initialStock
                 && f.world.writes()
                     .isEmpty()
                 && !HologramConstructionJournal.pending(f.player),
@@ -434,18 +466,22 @@ public final class HologramNativeSavedWorldRegression {
         }
         var done = attempt.result();
         boolean aborted = stopWrite;
+        boolean shortage = "shortage".equals(mode);
+        int spent = creative ? 0 : aborted || shortage ? 1 : 2;
         require(!changePinnedSource || republished.get(), "running job actually encountered a changed saved alias");
         require(
             done.phase
                 == (aborted ? HologramNativeLocalConstruction.Phase.CANCELLED
-                    : HologramNativeLocalConstruction.Phase.COMPLETE)
-                && done.placed == (aborted ? 1 : 2)
+                    : shortage ? HologramNativeLocalConstruction.Phase.FAILED
+                        : HologramNativeLocalConstruction.Phase.COMPLETE)
+                && done.placed == (aborted || shortage ? 1 : 2)
                 && done.satisfied == 1
-                && f.stock() == (creative ? 5 : aborted ? 4 : 3)
+                && f.stock() == initialStock - spent
                 && f.world.getBlock(8, 64, 9) == Blocks.stone
                 && f.world.getBlock(8, 64, 7) == Blocks.stone
                 && f.world.getBlock(9, 64, 8) == Blocks.air
-                && f.world.getBlock(8, 65, 10) == (aborted ? Blocks.air : Blocks.stone)
+                && f.world.getBlock(8, 65, 10) == (aborted || shortage ? Blocks.air : Blocks.stone)
+                && (!shortage || done.detail.contains("已提交结果保留"))
                 && !HologramConstructionJournal.pending(f.player)
                 && !HologramPrepaidJournal.pending(f.player),
             "in-process native placement uses exact effects/readback, prefix settlement, rotated coordinates, no projected receipt");
@@ -456,14 +492,14 @@ public final class HologramNativeSavedWorldRegression {
             attempt.result() == done && !attempt.stop()
                 && f.world.writes()
                     .size() == writes
-                && f.stock() == (creative ? 5 : aborted ? 4 : 3),
+                && f.stock() == initialStock - spent,
             "terminal native placement does not write, pay, or cancel again");
         System.out.println(
             "[GTMB-NATIVE-LOCAL] " + mode
                 + " writes="
                 + done.placed
                 + " paid="
-                + (5 - f.stock())
+                + (initialStock - f.stock())
                 + " preexisting="
                 + done.satisfied
                 + " projectedNetworkReplies=0");

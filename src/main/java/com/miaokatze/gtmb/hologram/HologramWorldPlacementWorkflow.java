@@ -183,7 +183,7 @@ final class HologramWorldPlacementWorkflow {
         }
     }
 
-    private static void rejectPositionLock(EntityPlayerMP player, NBTTagCompound request, String message) {
+    static void rejectPositionLock(EntityPlayerMP player, NBTTagCompound request, String message) {
         NBTTagCompound rejected = new NBTTagCompound();
         rejected.setString("scope", "server");
         rejected.setString("session", request.getString("session"));

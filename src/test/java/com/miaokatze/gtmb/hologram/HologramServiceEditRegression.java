@@ -741,32 +741,42 @@ final class HologramServiceEditRegression {
         TileEntity occupant;
         Map<String, TileEntity> occupants;
         boolean unloaded, denyMine;
+        net.minecraft.util.ChunkCoordinates readAnchor;
         long loadReads, blockReads, metaReads, tileReads, permissionReads;
 
         ReadOnlyWorld() {
             super(null, null, "fixture", 0, null, null);
         }
 
+        private void requireAllowedRead(int x, int y, int z) {
+            if (readAnchor != null && (readAnchor.posX != x || readAnchor.posY != y || readAnchor.posZ != z))
+                throw new AssertionError("retired controller route read a member at " + x + "," + y + "," + z);
+        }
+
         @Override
         public boolean blockExists(int x, int y, int z) {
+            requireAllowedRead(x, y, z);
             loadReads++;
             return !unloaded;
         }
 
         @Override
         public Block getBlock(int x, int y, int z) {
+            requireAllowedRead(x, y, z);
             blockReads++;
             return occupied != null && x == occupiedX ? occupied : Blocks.air;
         }
 
         @Override
         public int getBlockMetadata(int x, int y, int z) {
+            requireAllowedRead(x, y, z);
             metaReads++;
             return 0;
         }
 
         @Override
         public TileEntity getTileEntity(int x, int y, int z) {
+            requireAllowedRead(x, y, z);
             tileReads++;
             if (occupants != null) return occupants.get(x + "," + y + "," + z);
             return x == occupiedX ? occupant : null;

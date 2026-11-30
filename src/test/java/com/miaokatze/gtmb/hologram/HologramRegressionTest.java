@@ -431,9 +431,6 @@ public final class HologramRegressionTest {
             }
         });
         cases.put("native_full_target_action_protocol_and_observation", HologramNativeProjectionWireRegression::run);
-        cases.put(
-            "controller_native_packet_notifications_without_rebuilding_geometry",
-            com.miaokatze.gtmb.client.hologram.HologramControllerNotificationsRegression::run);
         cases.put("native_named_channel_capability_publication", HologramNativeChannelCapabilitiesRegression::run);
         cases.put("unified_jobs_preserve_actions_cancellation_and_native_updates", () -> {
             try {

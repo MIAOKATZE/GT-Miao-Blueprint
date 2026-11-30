@@ -4,19 +4,15 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.function.BiConsumer;
 
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.util.ChunkCoordinates;
 
 import com.github.bsideup.jabel.Desugar;
 
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 
-/** Optional machine-owned formation result, using StructureLib's own piece names and A/B/C anchors. */
+/** Optional machine-owned formation result, read without a member visitor. */
 final class HologramFormedStructure {
 
     private static final ClassValue<java.util.Optional<Method>> PROVIDER = new ClassValue<>() {
@@ -32,9 +28,6 @@ final class HologramFormedStructure {
     };
 
     @Desugar
-    record Piece(String name, int a, int b, int c) {}
-
-    @Desugar
     record Proof(int main, NBTTagCompound channels, long revision, int portCount, boolean configurationExact,
         NBTTagCompound requiredChannels, int members) {
 
@@ -47,9 +40,6 @@ final class HologramFormedStructure {
         }
     }
 
-    @Desugar
-    record Layout(Proof proof, List<Piece> pieces) {}
-
     private HologramFormedStructure() {}
 
     static boolean supported(MTEEnhancedMultiBlockBase<?> machine) {
@@ -57,26 +47,7 @@ final class HologramFormedStructure {
             .isPresent();
     }
 
-    static Layout layout(MTEEnhancedMultiBlockBase<?> machine) throws IOException {
-        var pieces = new LinkedHashSet<Piece>();
-        Proof proof = read(machine, (name, origin) -> {
-            if (name == null || name.isEmpty()
-                || name.length() > 256
-                || origin == null
-                || pieces.size() >= HologramBlueprintLimits.MAX_CELLS
-                || !pieces.add(new Piece(name, origin.posX, origin.posY, origin.posZ)))
-                throw new IllegalArgumentException("NATIVE_SITE_FORMATION_INVALID_PIECE");
-        });
-        if (pieces.isEmpty()) throw new IOException("NATIVE_SITE_FORMATION_EMPTY");
-        return new Layout(proof, new ArrayList<>(pieces));
-    }
-
     static Proof current(MTEEnhancedMultiBlockBase<?> machine) throws IOException {
-        return read(machine, null);
-    }
-
-    private static Proof read(MTEEnhancedMultiBlockBase<?> machine, BiConsumer<String, ChunkCoordinates> visitor)
-        throws IOException {
         var method = PROVIDER.get(machine.getClass())
             .orElseThrow(() -> new IOException("NATIVE_SITE_FORMATION_UNAVAILABLE"));
         if (method.getReturnType() != NBTTagCompound.class
@@ -84,7 +55,7 @@ final class HologramFormedStructure {
             throw new IOException("NATIVE_SITE_FORMATION_INVALID_PROVIDER");
         Object received;
         try {
-            received = method.invoke(machine, visitor);
+            received = method.invoke(machine, (Object) null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             throw new IOException("NATIVE_SITE_FORMATION_PROVIDER_FAILED", failure);
         }

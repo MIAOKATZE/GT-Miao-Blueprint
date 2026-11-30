@@ -39,7 +39,6 @@ final class HologramRenderer {
     }
 
     static void release() {
-        HologramScreen.clearRetainedSite();
         EDITOR.close();
         BROWSE.close();
         QUANTUM.close();
@@ -89,14 +88,6 @@ final class HologramRenderer {
         try (HologramPreviewAssets.Scope ignored = WORLD.enter()) {
             MiaoVisonLiteRenderer.world(state, partialTicks, projectionLayer);
         }
-    }
-
-    static void worldBlockChanged(int x, int y, int z) {
-        MiaoVisonLiteRenderer.worldBlockChanged(x, y, z);
-    }
-
-    static void worldChunkChanged(int x, int z, int sections) {
-        MiaoVisonLiteRenderer.worldChunkChanged(x, z, sections);
     }
 
     static void jobVisualChanged(HologramState state, int[] indices) {

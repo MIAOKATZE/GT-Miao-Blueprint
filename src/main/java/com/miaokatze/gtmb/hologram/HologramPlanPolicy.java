@@ -24,19 +24,9 @@ final class HologramPlanPolicy {
     /** Legacy reviewed captures obey the same cached native-state rule as native protocol requests. */
     static String legacyOperationRefusal(HologramSession s) {
         if (s.virtual) return s.mode == 0 ? "" : "蓝图仅支持建造，请重新核对建造目标";
-        HologramStockNativeWire.Operation operation = switch (s.mode) {
-            case 0 -> HologramStockNativeWire.Operation.BUILD;
-            case 1 -> HologramStockNativeWire.Operation.REPLACE;
-            case 2 -> HologramStockNativeWire.Operation.DEMOLISH;
-            default -> null;
-        };
-        if (operation == null) return "施工操作无效，请重新确认";
-        if (s.machine == null)
-            return operation == HologramStockNativeWire.Operation.BUILD ? "" : "无法取得机器原生成型状态，未授权替换或拆除";
-        boolean formed = s.machine.mMachine;
-        boolean allowed = HologramNativeProjectionJob
-            .allows(operation, formed ? HologramStockNativeWire.Stage.FORMED : HologramStockNativeWire.Stage.UNFORMED);
-        return allowed ? "" : formed ? "结构已成型，请使用替换或拆除" : "结构尚未成型，请使用建造";
+        if (s.mode == 1 || s.mode == 2) return "整机替换和整机拆除暂不可用。";
+        if (s.mode != 0) return "施工操作无效，请重新确认";
+        return s.machine != null && s.machine.mMachine ? "结构已成型，可以查看建造目标。" : "";
     }
 
     /** Pure preflight: never posts Forge events or calls element.check/checkMachine. */

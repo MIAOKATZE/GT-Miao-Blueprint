@@ -854,16 +854,11 @@ public final class HologramControllerCaptureRegression {
                         controller -> { throw new AssertionError("air classification ran pass callback"); },
                         StructureUtility.isAir()))
                 .build();
-            var narrowed = com.gtnewhorizon.structurelib.structure.StructureDefinition.<Object>builder()
-                .addShape("preset", new String[][] { { "X" } })
-                .addElement('X', element)
-                .build();
-            var omitSelectedCell = new java.util.concurrent.atomic.AtomicBoolean();
             source = com.miaokatze.gtmb.api.StructureSources.register(
                 "gtmb_test:preset_actions",
                 HologramDynamicDefinitionRegression.DynamicController.class,
                 (controller, signal) -> new com.miaokatze.gtmb.api.StructureSources.Plan(
-                    omitSelectedCell.get() ? narrowed : definition,
+                    definition,
                     java.util.Collections
                         .singletonList(new com.miaokatze.gtmb.api.StructureSources.Piece("preset", -1, 0, 0, signal))));
             s.capture = null;
@@ -954,11 +949,10 @@ public final class HologramControllerCaptureRegression {
                 HologramValues.same(s.pins.get(0), muffler) && HologramValues.same(s.pins.get(2), energy)
                     && s.facingPins.equals(facings),
                 "regeneration preserves manual ownership and facing selections");
-            scanScopes(s, energy, muffler);
-            explicitNativeOperationOptions(s);
-            operationReviews(s, energy, muffler);
+            retiredScanKeepsPlan(s, world);
+            retiredNativeOperationPackets(s, world, energy);
+            internalReviewHelpers(s, energy, muffler);
             boundedNativeItemBill(s, energy, muffler);
-            manualNativeOperationChoices(s, energy, omitSelectedCell);
             readyNativePlacement(s, world, machine, definition, source, unsafe);
         } finally {
             HologramWorkspace.clear();
@@ -972,119 +966,51 @@ public final class HologramControllerCaptureRegression {
         }
     }
 
-    private static void manualNativeOperationChoices(HologramSession s, ItemStack energy,
-        java.util.concurrent.atomic.AtomicBoolean omitSelectedCell)
-        throws java.io.IOException, ReflectiveOperationException {
+    private static void retiredNativeOperationPackets(HologramSession s,
+        HologramServiceEditRegression.ReadOnlyWorld world, ItemStack energy) {
         long oldOpening = s.controllerOpenId;
         s.controllerOpenId = 141;
-        s.job = s.mode = 0;
-        s.materialSettings.me = false;
-        s.materialContext = null;
+        world.readAnchor = new net.minecraft.util.ChunkCoordinates(s.x, s.y, s.z);
         try {
-            HologramCapture before = s.capture;
-            NBTTagCompound ordinary = nativeReview(s, 0, 0);
-            HologramActionDispatcher.handle(s.player, ordinary);
-            SimpleAssert.that(
-                s.capture == before && s.job == 0,
-                "ordinary mode zero does not enter a new advanced review without explicit hatch choices");
-
-            NBTTagCompound removePins = nativeReview(s, 2, 0);
-            removePins
-                .setTag(HologramNativeOperationChoices.KEY, nativeHatchChoice(s.capture.cells.get(0), energy, -1));
-            HologramActionDispatcher.handle(s.player, removePins);
-            SimpleAssert.that(
-                s.capture == before && s.mode == 0 && s.job == 0,
-                "destructive removal never accepts a hatch target field");
-
-            for (int mode = 1; mode <= 2; mode++) {
-                NBTTagCompound selected = nativeReview(s, mode, 0, 2);
-                omitSelectedCell.set(true);
-                HologramActionDispatcher.handle(s.player, selected);
-                awaitNativeReviewRefusal(s);
-                omitSelectedCell.set(false);
-                SimpleAssert.that(
-                    s.capture.incomplete && s.job == 4
-                        && s.work.isEmpty()
-                        && !HologramStructureProjection.operationReviewActive(s)
-                        && s.status.contains("完整范围"),
-                    "the whole mode " + mode + " selection is refused when one selected live cell disappears");
-                s.mode = 0;
-                HologramControllerCapture.collectProjection(s, true);
-                complete(s);
+            for (int mode = 0; mode <= 2; mode++) {
+                var request = nativeReview(s, mode, 0);
+                var selected = s.capture.cells.get(0);
+                int facing = HologramCellPolicy.legalFacings(s, selected, energy)[0];
+                request.setTag(HologramNativeOperationChoices.KEY, nativeHatchChoice(selected, energy, facing));
+                retiredNativeOperationPacket(s, request);
             }
-
-            var wrongCell = s.capture.cells.stream()
-                .filter(cell -> HologramElementCatalog.nativeAir(cell.element))
-                .findFirst()
-                .orElseThrow(() -> new java.util.NoSuchElementException("No value present"));
-            NBTTagCompound wrongHatch = nativeReview(s, 0, 0);
-            wrongHatch.setTag(HologramNativeOperationChoices.KEY, nativeHatchChoice(wrongCell, energy, -1));
-            HologramActionDispatcher.handle(s.player, wrongHatch);
-            awaitNativeReviewRefusal(s);
-            SimpleAssert.that(
-                s.job == 4 && s.work.isEmpty()
-                    && !HologramStructureProjection.operationReviewActive(s)
-                    && s.status.contains("原生结构位置"),
-                "a registered hatch ID is not permission to place it in a different element's coordinate");
-            HologramControllerCapture.collectProjection(s, true);
-            complete(s);
-
-            for (int mode = 0; mode <= 1; mode++) {
-                var cell = s.capture.cells.get(0);
-                String position = HologramValues.position(cell);
-                int facing = HologramCellPolicy.legalFacings(s, cell, energy)[0];
-                NBTTagCompound manual = nativeReview(s, mode, 0);
-                manual.setTag(HologramNativeOperationChoices.KEY, nativeHatchChoice(cell, energy, facing));
-                HologramActionDispatcher.handle(s.player, manual);
-                complete(s);
-                SimpleAssert.that(
-                    s.selected >= 0 && s.mode == mode
-                        && s.scope == 2
-                        && s.job == 0
-                        && HologramStructureProjection.operationReviewActive(s)
-                        && HologramValues.same(energy, s.pins.get(s.selected))
-                        && s.facingPins.getOrDefault(position, -1) == facing
-                        && position.equals(HologramValues.position(s.capture.cells.get(s.selected))),
-                    "mode " + mode
-                        + " carries exact declared hatch type/coordinate/facing to its separate manual review: "
-                        + operationState(s));
-                if (mode == 0) {
-                    checkLockedScopeRefusals(s);
-                    SimpleAssert.eq(
-                        1L,
-                        quotedDemand(nativeDemand(s), energy),
-                        "only the explicitly selected native hatch is payable");
-                    HologramMaterialQuote.recheck(s);
-                    int selected = s.selected, stock = s.player.inventory.mainInventory[1].stackSize;
-                    NBTTagCompound approve = presetAction(s, "build");
-                    approve.setLong("placementReviewNonce", s.placementReviewNonce);
-                    HologramActionDispatcher.handle(s.player, approve);
-                    SimpleAssert.that(
-                        s.job == 1 && s.work.equals(java.util.Collections.singletonList(selected))
-                            && HologramValues
-                                .same(energy, HologramCellPolicy.targetFor(s, s.capture.cells.get(selected), selected))
-                            && s.planFacings.getOrDefault(selected, -1) == facing
-                            && s.player.inventory.mainInventory[1].stackSize == stock
-                            && !s.replacementAuthorized,
-                        "the confirmed ordinary native placement admits only the chosen exact hatch, without prepayment: "
-                            + operationState(s));
-                    // No native world operation runs in the read-only fixture.
-                    s.job = 0;
-                    HologramSession.clearPending(s);
-                    rejectLockedScopeAction(
-                        s,
-                        lockedScopeAction(s, "build"),
-                        "重新打开",
-                        "a finished confirmation cannot be reused even with the newest nonce");
-                }
+            for (String op : new String[] { "build", "start", "native", "confirmBlueprintPlacement", "calibrateCurrent",
+                "orderMissingMaterials", "captureIntent", "configure", "removePosition" }) {
+                var request = presetAction(s, op);
+                request.setLong("placementReviewNonce", s.placementReviewNonce);
+                request.setString("intent", "LIVE_SNAPSHOT");
+                retiredNativeOperationPacket(s, request);
             }
         } finally {
-            omitSelectedCell.set(false);
+            world.readAnchor = null;
             s.controllerOpenId = oldOpening;
-            s.mode = 0;
-            s.scope = 0;
-            s.selectedIndices.clear();
         }
+    }
+
+    private static void retiredNativeOperationPacket(HologramSession s, NBTTagCompound request) {
+        s.actionTick = Long.MIN_VALUE;
+        var capture = s.capture;
+        long revision = s.planRevision, nonce = s.placementReviewNonce;
+        int job = s.job;
+        var stock = s.player.inventory.writeToNBT(new NBTTagList());
+        HologramActionDispatcher.handle(s.player, request);
+        SimpleAssert.eq(
+            HologramActionDispatcher.REOPEN_NATIVE_OPERATION,
+            s.status,
+            "retired packet redirects " + request.getString("op"));
+        SimpleAssert.that(
+            s.capture == capture && !s.capturePending
+                && s.planRevision == revision
+                && s.placementReviewNonce == nonce
+                && s.job == job
+                && !HologramConstructionJobs.active(s.player)
+                && stock.equals(s.player.inventory.writeToNBT(new NBTTagList())),
+            "retired packet preserves the plan and inventory");
     }
 
     private static NBTTagCompound nativeReview(HologramSession s, int mode, int... selected) {
@@ -1112,11 +1038,6 @@ public final class HologramControllerCaptureRegression {
         NBTTagList choices = new NBTTagList();
         choices.appendTag(choice);
         return choices;
-    }
-
-    private static void awaitNativeReviewRefusal(HologramSession s) {
-        for (int step = 0; s.capturePending && step < 500; step++) HologramBuildPreparation.scan(s, false);
-        SimpleAssert.that(!s.capturePending, "manual native review returns a terminal refusal");
     }
 
     private static void boundedNativeItemBill(HologramSession s, ItemStack energy, ItemStack muffler) {
@@ -1305,132 +1226,6 @@ public final class HologramControllerCaptureRegression {
         SimpleAssert.eq(2, verified, "the real native source includes direct and transparently wrapped required air");
     }
 
-    private static void explicitNativeOperationOptions(HologramSession s) throws java.io.IOException {
-        long originalOpenId = s.controllerOpenId;
-        int originalScope = s.scope, originalSelected = s.selected, originalLayer = s.layer;
-        boolean originalNoHatches = s.noHatches;
-        var originalSelection = new java.util.LinkedHashSet<>(s.selectedIndices);
-        s.controllerOpenId = 101;
-        try {
-            for (int mode = 1; mode <= 2; mode++) {
-                HologramCapture before = s.capture;
-                long previousNonce = s.placementReviewNonce;
-                NBTTagCompound action = presetAction(s, "scan");
-                action.setBoolean("operationPreflight", true);
-                action.setLong("nativeOperationOpenId", 100);
-                action.setInteger("main", s.main);
-                action.setTag("channels", s.channels.copy());
-                action.setBoolean("noHatches", originalNoHatches);
-                action.setInteger("facing", s.facing);
-                action.setInteger("mode", mode);
-                action.setInteger("scope", 2);
-                action.setInteger("layer", 0);
-                action.setInteger("selected", 0);
-                action.setIntArray("selectedIndices", new int[] { 0 });
-                s.actionTick = Long.MIN_VALUE;
-                HologramActionDispatcher.handle(s.player, action);
-                SimpleAssert.that(
-                    s.capture == before && s.placementReviewNonce == previousNonce && s.job == 0,
-                    "a stale controller opening cannot alter native operation scope or review");
-                action.setLong("nativeOperationOpenId", 101);
-                action.setLong("uiSequence", s.uiSequence + 1);
-                action.setIntArray("selectedIndices", new int[] { before.cells.size() });
-                HologramActionDispatcher.handle(s.player, action);
-                SimpleAssert.that(
-                    s.capture == before && s.placementReviewNonce == previousNonce && s.job == 0,
-                    "an invalid selected cell cannot widen native operation scope");
-                action.setLong("uiSequence", s.uiSequence + 1);
-                action.setIntArray("selectedIndices", new int[] { 0 });
-                HologramActionDispatcher.handle(s.player, action);
-                complete(s);
-                SimpleAssert.that(
-                    s.capture != before && s.mode == mode
-                        && s.scope == 2
-                        && s.job == 0
-                        && s.placementReviewNonce > previousNonce
-                        && HologramStructureProjection.operationReviewActive(s)
-                        && s.selectedIndices.size() == 1
-                        && s.selectedIndices.contains(s.selected),
-                    "explicit native mode " + mode
-                        + " keeps the selected cell and only requests a new review: "
-                        + operationState(s));
-                checkLockedScopeRefusals(s);
-                NBTTagCompound changed = lockedScopeAction(s, "build");
-                changed.setIntArray("selectedIndices", new int[] { s.capture.cells.size() });
-                long previousReview = s.placementReviewNonce;
-                rejectLockedScopeAction(s, changed, "施工范围已变化", "changed confirmation cannot overwrite exact scope");
-                SimpleAssert.that(
-                    s.operationReviewSequence < 0 && s.placementReviewNonce > previousReview,
-                    "a changed final request retires the old review and nonce instead of broadening it");
-                rejectLockedScopeAction(
-                    s,
-                    lockedScopeAction(s, "build"),
-                    "重新打开",
-                    "a new nonce is not a new review and cannot restart a dismissed native scope");
-            }
-        } finally {
-            s.controllerOpenId = originalOpenId;
-            s.mode = 0;
-            s.scope = originalScope;
-            s.layer = originalLayer;
-            s.selected = originalSelected;
-            s.selectedIndices.clear();
-            s.selectedIndices.addAll(originalSelection);
-            s.actionTick = Long.MIN_VALUE;
-            HologramActionDispatcher.handle(s.player, presetAction(s, "scan"));
-            complete(s);
-            s.actionTick = Long.MIN_VALUE;
-        }
-    }
-
-    private static void checkLockedScopeRefusals(HologramSession s) throws java.io.IOException {
-        SimpleAssert.that(
-            HologramSnapshots.basicState(s)
-                .getBoolean("operationScopeLocked"),
-            "server only advertises owned scope with completed native capture");
-        rejectLockedScopeAction(
-            s,
-            lockedScopeAction(s, "start"),
-            "重新打开",
-            "legacy start cannot run a frozen native operation, even with its current nonce");
-        NBTTagCompound missing = lockedScopeAction(s, "build");
-        missing.removeTag("placementReviewNonce");
-        rejectLockedScopeAction(s, missing, "重新打开", "a reviewed command needs a correctly typed nonce");
-        NBTTagCompound stale = lockedScopeAction(s, "build");
-        stale.setLong("placementReviewNonce", s.placementReviewNonce - 1);
-        rejectLockedScopeAction(s, stale, "重新打开", "an old confirmation cannot run the current native scope");
-    }
-
-    private static NBTTagCompound lockedScopeAction(HologramSession s, String operation) {
-        s.actionTick = Long.MIN_VALUE;
-        NBTTagCompound action = presetAction(s, operation);
-        action.setLong("placementReviewNonce", s.placementReviewNonce);
-        return action;
-    }
-
-    private static void rejectLockedScopeAction(HologramSession s, NBTTagCompound action, String reason,
-        String expectation) {
-        int selected = s.selected;
-        HologramCapture capture = s.capture;
-        var selection = new java.util.LinkedHashSet<>(s.selectedIndices);
-        var inventory = new java.util.ArrayList<ItemStack>();
-        for (ItemStack stack : s.player.inventory.mainInventory) inventory.add(stack == null ? null : stack.copy());
-        HologramActionDispatcher.handle(s.player, action);
-        SimpleAssert.that(
-            s.status.contains(reason) && s.job == 0
-                && !s.replacementAuthorized
-                && s.work.isEmpty()
-                && s.recovered.isEmpty()
-                && s.capture == capture
-                && s.selected == selected
-                && s.selectedIndices.equals(selection),
-            expectation + ": " + operationState(s));
-        for (int slot = 0; slot < inventory.size(); slot++) SimpleAssert.that(
-            ItemStack.areItemStacksEqual(inventory.get(slot), s.player.inventory.mainInventory[slot]),
-            "a refused review neither debits stock nor writes recovery into inventory");
-        // ReadOnlyWorld fails the fixture on any direct block or tile mutation.
-    }
-
     private static void retainedPhysicalAnchor(HologramSession s) {
         HologramCapture.Cell anchor = s.capture.cells.stream()
             .filter(cell -> cell.anchor)
@@ -1474,260 +1269,78 @@ public final class HologramControllerCaptureRegression {
         }
     }
 
-    private static void operationReviews(HologramSession s, ItemStack energy, ItemStack muffler)
-        throws ReflectiveOperationException, java.io.IOException {
+    private static void internalReviewHelpers(HologramSession s, ItemStack energy, ItemStack muffler)
+        throws ReflectiveOperationException {
+        s.scope = 0;
+        s.layer = 2;
+        s.selected = -1;
+        s.selectedIndices.clear();
         s.actionTick = Long.MIN_VALUE;
-        HologramCapture preview = s.capture;
-        long revision = s.planRevision, nonce = s.placementReviewNonce;
-        for (int invalid = 0; invalid < 3; invalid++) {
-            NBTTagCompound rejected = presetAction(s, "scan");
-            rejected.setBoolean("operationPreflight", true);
-            if (invalid == 0) rejected.removeTag("planRevision");
-            if (invalid == 1) rejected.setLong("planRevision", revision - 1);
-            if (invalid == 2) rejected.setString("operationPreflight", "true");
-            HologramActionDispatcher.handle(s.player, rejected);
-            SimpleAssert.that(
-                s.capture == preview && s.planRevision == revision && s.placementReviewNonce == nonce,
-                "invalid or stale operation preflight cannot replace the live native preview " + invalid);
-        }
-        NBTTagCompound raw = presetAction(s, "build");
-        raw.setLong("placementReviewNonce", nonce);
-        HologramActionDispatcher.handle(s.player, raw);
+        HologramStructureProjection.requestOperationReview(s);
         complete(s);
         SimpleAssert.that(
-            !s.capture.projectionOnly && s.planRevision > revision
-                && s.placementReviewNonce > nonce
-                && s.operationReviewSequence == raw.getLong("uiSequence")
-                && s.job == 0
-                && !s.buildAfterCapture,
-            "raw build prepares a new native plan for review without retaining the old placement consent");
-        NBTTagCompound ready = HologramSnapshots.basicState(s);
-        SimpleAssert.that(
-            ready.getBoolean("operationPrepared") && ready.getBoolean("operationReviewRequired"),
-            "the completed native operation publishes its exact command's new-review receipt");
+            HologramStructureProjection.operationPrepared(s) && HologramPlanPolicy.planCurrent(s),
+            "the internal review helper still prepares its owned fixture");
         retainedPhysicalAnchor(s);
-        HologramActionDispatcher.handle(s.player, presetAction(s, "scan"));
-        complete(s);
-        SimpleAssert.that(
-            HologramStructureProjection.showing(s) && s.operationReviewSequence != s.uiSequence,
-            "an ordinary scan remains lightweight and cannot inherit the previous operation review receipt");
-        NBTTagCompound preflight = presetAction(s, "scan");
-        preflight.setBoolean("operationPreflight", true);
-        revision = s.planRevision;
-        HologramActionDispatcher.handle(s.player, preflight);
-        complete(s);
-        SimpleAssert.that(
-            !s.capture.projectionOnly && s.planRevision > revision
-                && s.job == 0
-                && s.operationReviewSequence == preflight.getLong("uiSequence")
-                && HologramPlanPolicy.planCurrent(s),
-            "explicit construction preflight finishes a fresh native world differential before confirmation");
-        HologramCapture firstPrepared = s.capture;
-        long firstRevision = s.planRevision, firstNonce = s.placementReviewNonce;
-        preflight = presetAction(s, "scan");
-        preflight.setBoolean("operationPreflight", true);
-        HologramActionDispatcher.handle(s.player, preflight);
-        complete(s);
-        SimpleAssert.that(
-            s.capture != firstPrepared && !s.capture.projectionOnly
-                && s.planRevision > firstRevision
-                && s.placementReviewNonce > firstNonce
-                && s.job == 0,
-            "repeated preflight on an already prepared native workspace rereads the world and replaces old review consent");
         NBTTagCompound quote = nativeDemand(s);
         SimpleAssert.eq(2L, quotedDemand(quote, energy), "prepared operation retains both real energy demands");
         SimpleAssert.eq(1L, quotedDemand(quote, muffler), "prepared operation retains the real muffler demand");
         projectionOrdering(s, energy);
         cancellationOwnsOneOrder(s);
-        NBTTagCompound stale = presetAction(s, "build");
-        stale.setLong("planRevision", revision);
-        HologramActionDispatcher.handle(s.player, stale);
-        SimpleAssert.that(s.job == 0, "the projection revision cannot authorize the prepared operation");
-        // The fixture clock is fixed; eight preceding validation/read actions filled this tick's protocol budget.
-        // The separate survival-confirmation scenario represents the player's next interaction tick.
-        s.actionTick = Long.MIN_VALUE;
-        long preparedRevision = s.planRevision, preparedNonce = s.placementReviewNonce;
-        for (int invalid = 0; invalid < 3; invalid++) {
-            NBTTagCompound rejected = presetAction(s, "build");
-            if (invalid == 0) rejected.setLong("placementReviewNonce", preparedNonce - 1);
-            if (invalid == 1) rejected.setInteger("placementReviewNonce", (int) preparedNonce);
-            HologramActionDispatcher.handle(s.player, rejected);
+
+        long revision = s.planRevision, nonce = s.placementReviewNonce;
+        for (int kind = 0; kind < 3; kind++) {
+            var request = presetAction(s, "build");
+            if (kind == 0) request.setLong("placementReviewNonce", nonce - 1);
+            if (kind == 1) request.setInteger("placementReviewNonce", (int) nonce);
+            HologramBuildPreparation.reviewedBuild(s, request);
             SimpleAssert.that(
-                s.uiSequence == rejected.getLong("uiSequence") && s.planRevision == preparedRevision
-                    && s.placementReviewNonce == preparedNonce
+                s.planRevision == revision && s.placementReviewNonce == nonce
                     && s.job == 0
                     && "材料确认已更新，请重新核对当前计划后确认".equals(s.status),
-                "same-revision native build rejects stale, wrongly typed and missing review nonces " + invalid
-                    + ": "
-                    + operationState(s));
+                "the internal review helper keeps a stale, wrongly typed or missing nonce from authorizing a job");
         }
-        NBTTagCompound build = presetAction(s, "build");
-        build.setLong("placementReviewNonce", s.placementReviewNonce);
-        HologramActionDispatcher.handle(s.player, build);
-        SimpleAssert.that(
-            s.uiSequence == build.getLong("uiSequence") && s.job == 0 && "施工材料不足，请补齐后重试".equals(s.status),
-            "the actual newly reviewed action reaches the original survival inventory guard: " + operationState(s));
-        // Material refresh and its later confirmation are separate player interactions, after the nonce negatives.
-        s.actionTick = Long.MIN_VALUE;
-        s.player.inventory.mainInventory[1].stackSize = 2;
-        NBTTagCompound refresh = presetAction(s, "refreshMaterialQuote");
-        refresh.setLong("placementReviewNonce", s.placementReviewNonce);
-        HologramActionDispatcher.handle(s.player, refresh);
-        SimpleAssert.that(
-            s.job == 0 && s.planRevision == preparedRevision
-                && s.placementReviewNonce == preparedNonce
-                && !s.capture.projectionOnly
-                && !s.blueprintAwaitingConfirmation
-                && "已按当前材料需求更新已有与缺失数量；库存以确认施工时为准".equals(s.status),
-            "the real full-native refresh action preserves plan/review ownership and never enters a job or blueprint review: "
-                + operationState(s));
-        SimpleAssert
-            .eq(2L, quotedDemand(s.materialQuote, energy), "full-native refresh preserves the reviewed energy demand");
-        long energyAvailable = -1;
-        net.minecraft.nbt.NBTTagList refreshedRows = s.materialQuote.getTagList("rows", 10);
-        for (int index = 0; index < refreshedRows.tagCount(); index++) {
-            NBTTagCompound row = refreshedRows.getCompoundTagAt(index);
-            if (HologramValues.same(energy, HologramMaterialQuote.readItem(row)))
-                energyAvailable = row.getLong("available");
-        }
-        SimpleAssert.eq(2L, energyAvailable, "full-native refresh recounts the actual newly supplied stock");
-        SimpleAssert.eq(0, s.planMissing, "the reviewed native quote records the now sufficient real stock");
-        s.player.inventory.mainInventory[1].stackSize = 1;
-        build = presetAction(s, "build");
-        build.setLong("placementReviewNonce", s.placementReviewNonce);
-        HologramActionDispatcher.handle(s.player, build);
-        SimpleAssert.that(
-            s.job == 0 && s.planRevision == preparedRevision
-                && s.placementReviewNonce == preparedNonce + 1
-                && s.operationReviewSequence == build.getLong("uiSequence")
-                && !s.blueprintAwaitingConfirmation
-                && !s.placementReviewIssued
-                && s.materialQuote.getLong("placementReviewNonce") == s.placementReviewNonce
-                && s.planMissing == 1
-                && s.player.inventory.mainInventory[1].stackSize == 1,
-            "inventory deterioration rotates native review consent and requests the current native material confirmation without entering blueprint placement: "
-                + operationState(s));
-        NBTTagCompound updated = HologramSnapshots.basicState(s);
-        SimpleAssert.that(
-            updated.getBoolean("operationReviewRequired") && updated.getBoolean("operationPrepared")
-                && !updated.getBoolean("blueprintAwaitingConfirmation"),
-            "native inventory recheck publishes a prepared review receipt for the same plan and new nonce");
-        s.player.inventory.mainInventory[1].stackSize = 2;
-        HologramMaterialQuote.recheck(s);
-        build = presetAction(s, "build");
-        build.setLong("placementReviewNonce", s.placementReviewNonce);
-        HologramActionDispatcher.handle(s.player, build);
-        SimpleAssert.that(
-            s.job == 1 && HologramConstructionJobs.active(s.player)
-                && HologramConstructionJobs.find(s.player).session == s
-                && s.work.stream()
-                    .filter(index -> "pending".equals(s.planStatus.get(index)))
-                    .count() == 3
-                && s.player.inventory.mainInventory[1].stackSize == 2,
-            "a current confirmed native plan admits its three pending targets to the common job without prepaying; matching scope may also be counted: "
-                + operationState(s));
-        SimpleAssert.that(
-            s.operationReviewSequence == -1 && s.placementReviewNonce > build.getLong("placementReviewNonce"),
-            "starting construction consumes the native material confirmation");
-        var job = HologramConstructionJobs.find(s.player);
-        SimpleAssert.that(job != null && job.session == s, "reviewed editor source owns the common job");
-        HologramConstructionJobs.cancel(s.player, job.request);
-        SimpleAssert.that(
-            s.job == 4 && !HologramConstructionJobs.active(s.player),
-            "review cancellation retires the accepted common job without a paused continuation");
-
     }
 
-    private static String operationState(HologramSession s) {
-        return "job=" + s.job
-            + " status="
-            + s.status
-            + " missing="
-            + s.planMissing
-            + " planStatus="
-            + s.planStatus
-            + " unknown="
-            + s.capture.cells.stream()
-                .filter(cell -> cell.unknown)
-                .count()
-            + " mode="
-            + s.mode
-            + " pending="
-            + s.capturePending
-            + " actionCount="
-            + s.actionCount
-            + " uiSequence="
-            + s.uiSequence;
-    }
-
-    private static void scanScopes(HologramSession s, ItemStack energy, ItemStack muffler)
-        throws ReflectiveOperationException {
-        // The read-only world's clock is fixed. Admit this separate scan scenario in a fresh tick window.
+    private static void retiredScanKeepsPlan(HologramSession s, HologramServiceEditRegression.ReadOnlyWorld world) {
         s.actionTick = Long.MIN_VALUE;
-        NBTTagCompound action = presetAction(s, "scan");
-        action.setInteger("scope", 2);
-        action.setInteger("layer", 0);
-        action.setInteger("selected", 0);
-        action.setIntArray("selectedIndices", new int[] { 0 });
-        dispatchPresetAction(s, action);
-        SimpleAssert.that(
-            s.scope == 2 && s.selected == 0 && s.selectedIndices.contains(0),
-            "a scoped native scan adopts its explicit current selection");
-        NBTTagCompound selected = nativeDemand(s);
-        SimpleAssert.eq(1L, quotedDemand(selected, muffler), "selected scan quotes the one selected native hatch");
-        SimpleAssert.eq(0L, quotedDemand(selected, energy), "selected scan excludes unselected native materials");
+        HologramCapture capture = s.capture;
         long revision = s.planRevision;
-        for (int invalid = 0; invalid < 4; invalid++) {
-            action = presetAction(s, "scan");
-            action.setInteger("scope", invalid == 0 ? 4 : 0);
-            action.setInteger("layer", invalid == 1 ? 129 : 0);
-            action.setInteger("selected", -1);
-            action.setIntArray("selectedIndices", new int[0]);
-            if (invalid == 2) action.removeTag("planRevision");
-            if (invalid == 3) action.setLong("planRevision", revision - 1);
-            dispatchPresetAction(s, action);
-            SimpleAssert.that(
-                s.planRevision == revision && s.scope == 2
-                    && s.layer == 0
-                    && s.selected == 0
-                    && s.selectedIndices.contains(0),
-                "invalid scope, layer or planning revision cannot clear selection before scan validation " + invalid);
+        int scope = s.scope, layer = s.layer, selected = s.selected, mode = s.mode, main = s.main;
+        var selection = new java.util.LinkedHashSet<>(s.selectedIndices);
+        var channels = s.channels.copy();
+        world.readAnchor = new net.minecraft.util.ChunkCoordinates(s.x, s.y, s.z);
+        try {
+            for (boolean scoped : new boolean[] { false, true }) {
+                var action = presetAction(s, "scan");
+                if (scoped) {
+                    action.setInteger("scope", 2);
+                    action.setInteger("layer", 0);
+                    action.setInteger("selected", 0);
+                    action.setIntArray("selectedIndices", new int[] { 0 });
+                    action.setInteger("mode", 2);
+                    action.setInteger("main", main + 1);
+                    var requestedChannels = (NBTTagCompound) channels.copy();
+                    requestedChannels.setInteger("unapplied_scan_channel", 2);
+                    action.setTag("channels", requestedChannels);
+                }
+                HologramActionDispatcher.handle(s.player, action);
+                SimpleAssert.eq(HologramActionDispatcher.REOPEN_NATIVE_OPERATION, s.status, "legacy scan retires");
+                SimpleAssert.that(
+                    s.capture == capture && !s.capturePending
+                        && s.planRevision == revision
+                        && s.scope == scope
+                        && s.layer == layer
+                        && s.selected == selected
+                        && s.selectedIndices.equals(selection)
+                        && s.mode == mode
+                        && s.main == main
+                        && s.channels.equals(channels),
+                    "legacy scan retains the target, scope, selection and configuration");
+            }
+        } finally {
+            world.readAnchor = null;
         }
-        int mode = s.mode, main = s.main;
-        NBTTagCompound channels = (NBTTagCompound) s.channels.copy();
-        action = presetAction(s, "scan");
-        action.setInteger("scope", 0);
-        action.setInteger("layer", 2);
-        action.setInteger("selected", -1);
-        action.setIntArray("selectedIndices", new int[0]);
-        action.setInteger("mode", 2);
-        action.setInteger("main", main + 1);
-        NBTTagCompound requestChannels = (NBTTagCompound) channels.copy();
-        requestChannels.setInteger("unapplied_scan_channel", 2);
-        action.setTag("channels", requestChannels);
-        dispatchPresetAction(s, action);
-        SimpleAssert.that(
-            s.scope == 0 && s.layer == 2 && s.selected == -1 && s.selectedIndices.isEmpty(),
-            "cleared UI selection plus explicit all-scope scan changes the authoritative material scope");
-        SimpleAssert.that(
-            s.mode == mode && s.main == main && s.channels.equals(channels),
-            "scan scope does not apply mode, main signal or channel configuration");
-        NBTTagCompound all = nativeDemand(s);
-        SimpleAssert.eq(2L, quotedDemand(all, energy), "all-scope native scan quotes both required energy hatches");
-        SimpleAssert.eq(1L, quotedDemand(all, muffler), "all-scope native scan retains the manual muffler demand");
-        action = presetAction(s, "scan");
-        action.removeTag("planRevision");
-        dispatchPresetAction(s, action);
-        SimpleAssert.that(
-            s.scope == 0 && s.layer == 2,
-            "a legacy plain scan without scope or layer preserves the current scope and layer");
-        revision = s.planRevision;
-        action = presetAction(s, "scan");
-        action.setString("scope", "0");
-        dispatchPresetAction(s, action);
-        SimpleAssert.that(
-            s.planRevision == revision && s.scope == 0 && s.layer == 2,
-            "a malformed typed scope cannot be interpreted as an accepted all-scope request");
     }
 
     /** Reuse the real native DTO shell collector and quote preparation; no alternate material calculation. */

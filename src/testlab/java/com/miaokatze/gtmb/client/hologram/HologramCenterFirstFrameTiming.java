@@ -520,7 +520,7 @@ final class HologramCenterFirstFrameTiming {
             "material",
             screen.ui.review.materialDialogProbeState()
                 .toString());
-        for (String name : new String[] { "nativeObservationNeeded", "nativeSiteInitialized",
+        for (String name : new String[] { "nativeObservationNeeded", "nativeTargetInitialized",
             "nativeObservationRequest", "nativePreparationRequest" }) {
             var field = HologramScreen.class.getDeclaredField(name);
             field.setAccessible(true);

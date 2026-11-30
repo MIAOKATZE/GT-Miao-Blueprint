@@ -18,12 +18,14 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 final class HologramNativeTargetReview {
 
     final NBTTagCompound theory;
-    final boolean removal;
+    final boolean removal, targetOnly;
     final String blocker;
     final int exchanges, turns, unchanged, removals, unknown, conflicts;
 
     HologramNativeTargetReview(HologramState source) {
-        Operation operation = Operation.fromUiIndex(source.data.getInteger("nativeAction"));
+        targetOnly = source.data.getBoolean("controllerTargetOnly");
+        Operation operation = targetOnly ? Operation.BUILD
+            : Operation.fromUiIndex(source.data.getInteger("nativeAction"));
         removal = operation == Operation.DEMOLISH;
         HologramState installed = source.controllerView(1);
         if (removal && installed.data.hasKey("nativeSiteRecoveryRows", 9))
@@ -34,7 +36,8 @@ final class HologramNativeTargetReview {
         } else if (source.nativeMaterialDelta != null && operation != null)
             theory = source.nativeMaterialDelta.forOperation(operation)
                 .toTag();
-        else if (source.data.hasKey("nativeSiteRecoveryRows", 9)) theory = installedMaterials(source, removal).toTag();
+        else if (!targetOnly && source.data.hasKey("nativeSiteRecoveryRows", 9))
+            theory = installedMaterials(source, removal).toTag();
         else theory = null;
         if (theory != null) {
             exchanges = theory.getInteger("exchanges");
@@ -47,6 +50,7 @@ final class HologramNativeTargetReview {
             for (int i = 0; i < rows.tagCount(); i++) {
                 var row = rows.getCompoundTagAt(i);
                 long recovered = row.getLong("recovered");
+                if (targetOnly) continue;
                 row.setString(
                     "hatchChange",
                     recovered > 0
@@ -54,7 +58,7 @@ final class HologramNativeTargetReview {
                         : projectorOr("native.ui.calculated_from_the_complete_target", "按当前完整目标核算"));
             }
         } else exchanges = turns = unchanged = removals = unknown = conflicts = 0;
-        blocker = conflicts > 0
+        blocker = !targetOnly && conflicts > 0
             ? projectorOr("native.ui.build_conflicts", "建造目标与现场有 %1$s 格冲突；建造不会拆除或替换已有方块。", conflicts)
             : "";
     }
@@ -94,11 +98,12 @@ final class HologramNativeTargetReview {
                 state.data.getInteger("y"),
                 state.data.getInteger("z")))
             return;
+        boolean targetOnly = state.data.getBoolean("controllerTargetOnly");
         builder.change(
-            cell.localObservationMissing(),
-            cell.block(true),
-            cell.actualStack,
-            cell.actualFacing,
+            !targetOnly && cell.localObservationMissing(),
+            targetOnly ? null : cell.block(true),
+            targetOnly ? null : cell.actualStack,
+            targetOnly ? -1 : cell.actualFacing,
             cell.wantId,
             cell.block(false),
             cell.targetStack,
@@ -109,6 +114,13 @@ final class HologramNativeTargetReview {
     String status() {
         if (!ready())
             return projectorOr("native.ui.this_source_has_not_supplied_material_totals", "当前来源尚未提供材料汇总，请重新读取结构");
+        if (targetOnly)
+            return unknown == 0 ? projectorOr("native.ui.target_material_cell_count", "目标材料覆盖 %1$s 格。", exchanges)
+                : projectorOr(
+                    "native.ui.target_material_cell_count_incomplete",
+                    "已统计 %1$s 格，另有 %2$s 格没有材料样本。",
+                    exchanges,
+                    unknown);
         String summary = removal
             ? (projectorOr("native.ui.whole_structure_demolition_preview", "整机拆除预览：") + " ") + removals
                 + (" " + projectorOr("native.ui.world_blocks", "个现场方块。"))

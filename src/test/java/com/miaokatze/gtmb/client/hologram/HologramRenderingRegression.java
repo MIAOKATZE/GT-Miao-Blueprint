@@ -37,7 +37,6 @@ public final class HologramRenderingRegression {
         problemOutlines();
         outlineSubmissions();
         currentSiteOutlines();
-        trustedSiteView();
         completePreviewMaterial();
         try {
             HologramWorldProjectionMatchRegression.run();
@@ -346,33 +345,6 @@ public final class HologramRenderingRegression {
         SimpleAssert.eq(24, vertices[0], "actual-site resource failure reaches the vertex sink");
     }
 
-    private static void trustedSiteView() {
-        HologramUiPreview preview = new HologramUiPreview(null);
-        NBTTagCompound metadata = new NBTTagCompound();
-        metadata.setBoolean("localStandardController", true);
-        metadata.setInteger("siteOccupied", 20);
-        metadata.setInteger("siteMatchingSolid", 10);
-        metadata.setInteger("siteHatches", 2);
-        try {
-            Field view = field(HologramUiPreview.class, "view");
-            preview.chooseControllerSiteView(metadata);
-            SimpleAssert.eq(0, view.getInt(preview), "partial installed evidence keeps planning view");
-            metadata.setBoolean("siteKnown", true);
-            metadata.setInteger("siteUnknown", 1);
-            preview.chooseControllerSiteView(metadata);
-            SimpleAssert.eq(0, view.getInt(preview), "contradictory known/unknown evidence does not select fragments");
-            metadata.setInteger("siteUnknown", 0);
-            preview.chooseControllerSiteView(metadata);
-            SimpleAssert.eq(1, view.getInt(preview), "later complete proof may select the installed view once");
-            HologramUiPreview manual = new HologramUiPreview(null);
-            manual.view(2);
-            manual.chooseControllerSiteView(metadata);
-            SimpleAssert.eq(2, view.getInt(manual), "a complete site still respects the player's explicit view");
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError("trusted site-view selection", failure);
-        }
-    }
-
     private static final class LineTessellator extends Tessellator {
 
         final java.util.List<double[]> vertices = new java.util.ArrayList<>();
@@ -530,22 +502,22 @@ public final class HologramRenderingRegression {
             owner.snapshotChanged(before, after, Collections.emptySet());
             owner.prepare(after, null, Integer.MAX_VALUE, transform);
             SimpleAssert.that(
-                owner.pendingSections() == 0 && owner.matchQueries() == 0 && owner.compilations() == 0,
-                "metadata publication retains native source owner without model compilation or world matching");
+                owner.pendingSections() == 0 && owner.compilations() == 0,
+                "metadata publication retains native source owner without model compilation");
             SimpleAssert.that(
                 after.cells == before.cells && after.regions == before.regions,
                 "metadata retains original coordinate/index identity");
-            owner.blockChanged(15, 0, 0);
+            owner.jobVisualChanged(after, new int[] { 15 });
             SimpleAssert.that(
                 owner.sectionDirty(new HologramRegionCache.Key(0, 0, 0))
                     && owner.sectionDirty(new HologramRegionCache.Key(1, 0, 0))
                     && !owner.sectionDirty(new HologramRegionCache.Key(62, 0, 0)),
-                "explicit local event schedules only existing source sections and its boundary dependency");
+                "execution receipt invalidates only its source section and boundary dependency");
             int pending = owner.pendingSections();
-            owner.blockChanged(15, 0, 0);
+            owner.jobVisualChanged(after, new int[] { 15 });
             SimpleAssert.eq(pending, owner.pendingSections(), "repeated event merges bounded section work");
-            owner.blockChanged(5000, 0, 0);
-            SimpleAssert.eq(pending, owner.pendingSections(), "nonmember world block cannot dirty native source");
+            owner.jobVisualChanged(before, new int[] { 31 });
+            SimpleAssert.eq(pending, owner.pendingSections(), "another presentation cannot dirty native source");
         }
     }
 
@@ -628,7 +600,7 @@ public final class HologramRenderingRegression {
                         type.cast(unsafe.allocateInstance(type))));
             owner.prepare(state, null, Integer.MAX_VALUE, transform);
             SimpleAssert.that(
-                owner.compilations() == 0 && owner.matchQueries() == 0,
+                owner.compilations() == 0,
                 "stock native bridge registration accepts source without starting optional renderers");
             try (var ignored = ClientRendering.register("gtmb:regression/native-external", block -> false)) {
                 owner.prepare(state, null, Integer.MAX_VALUE, transform);

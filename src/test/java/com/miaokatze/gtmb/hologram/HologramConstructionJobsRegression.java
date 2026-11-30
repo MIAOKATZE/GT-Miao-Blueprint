@@ -107,7 +107,6 @@ public final class HologramConstructionJobsRegression {
 
     private static void finalizedRows() {
         var rows = new HologramNativeExecutionRows();
-        rows.anchor(15, -1);
         rows.add(solid(1, 1, 1, 0));
         rows.add(solid(-17, 1, 1, 0));
         rows.add(solid(1, 0, 0, 0));
@@ -128,15 +127,11 @@ public final class HologramConstructionJobsRegression {
             SimpleAssert.eq(expected, cursor.next(), "finalized dy descending, dz/dx ascending");
         SimpleAssert.eq(-1, cursor.next(), "controller anchor omitted from body cursor");
         SimpleAssert.that(
-            topology.contains(-17, 1, 1) && !topology.contains(-16, 1, 1)
-                && topology.fullHeight(252, 256)
-                && !topology.fullHeight(253, 256),
-            "sparse coordinates and exact pre-write vertical bounds");
-        SimpleAssert.eq(
-            new HologramNativeTargetPlan.Offset(1, 1, 1),
-            topology.footprint()
-                .get(0),
-            "recovery order");
+            topology.x(1) == -17 && topology.y(1) == 1 && topology.z(1) == 1,
+            "sparse coordinates retain the declaration ordinal");
+        SimpleAssert.eq(6, topology.workSize(), "body size excludes the controller");
+        SimpleAssert
+            .that(topology.fullHeight(252, 256) && !topology.fullHeight(253, 256), "exact target vertical bounds");
     }
 
     private static HologramNativeTargetPlan.Cell solid(int x, int y, int z, int meta) {
@@ -508,13 +503,18 @@ public final class HologramConstructionJobsRegression {
                 session.machine.mMachine = formed;
                 for (int mode : new int[] { 0, 1, 2 }) {
                     session.mode = mode;
-                    boolean allowed = mode == 0 ? !formed : formed;
+                    boolean allowed = mode == 0 && !formed;
+                    var refusal = HologramPlanPolicy.legacyOperationRefusal(session);
                     SimpleAssert.eq(
                         allowed,
-                        HologramPlanPolicy.legacyOperationRefusal(session)
-                            .isEmpty(),
-                        "legacy capture follows native cached formation: " + formed + "/" + mode);
+                        refusal.isEmpty(),
+                        "legacy build follows cached formation and destructive modes are paused: " + formed
+                            + "/"
+                            + mode);
                     if (allowed) continue;
+                    SimpleAssert.that(
+                        refusal.contains(mode == 0 ? "已成型" : "暂不可用"),
+                        "legacy refusal explains the current limit: " + refusal);
                     int writes = world.writes()
                         .size();
                     HologramBuildPreparation.directBuild(session, true);
@@ -524,7 +524,7 @@ public final class HologramConstructionJobsRegression {
                     HologramBuildPreparation.reviewedBuild(session, new net.minecraft.nbt.NBTTagCompound());
                     SimpleAssert.that(
                         !HologramPlanPolicy.constructionAllowed(session),
-                        "legacy final admission cannot bypass native formation");
+                        "legacy final admission applies the same refusal");
                     HologramPlacementJobs.begin(session, new net.minecraft.nbt.NBTTagCompound());
                     SimpleAssert.that(
                         HologramConstructionJobs.find(player) == null && session.job == 0
@@ -553,32 +553,24 @@ public final class HologramConstructionJobsRegression {
             var constructor = sourceType.getDeclaredConstructor(HologramSession.class);
             constructor.setAccessible(true);
             var cell = new HologramConstructionJobs.Target(1, 64, 0, null, true, false);
-            for (int mode : new int[] { 0, 1, 2 }) {
-                session.mode = mode;
-                boolean admittedFormation = mode != 0;
-                machine.mMachine = admittedFormation;
-                var source = (HologramConstructionJobs.Source) constructor.newInstance(session);
+            session.mode = 0;
+            machine.mMachine = false;
+            var source = (HologramConstructionJobs.Source) constructor.newInstance(session);
+            source.before(cell);
+            source.committed(cell, false);
+            machine.mMachine = true;
+            try {
                 source.before(cell);
-                source.committed(cell, false);
-                machine.mMachine = !admittedFormation;
-                try {
-                    source.before(cell);
-                    throw new AssertionError("matched rows consumed the formation gate for mode " + mode);
-                } catch (IOException expected) {}
-                machine.mMachine = admittedFormation;
-                source.before(cell);
-                source.committed(cell, true);
-                machine.mMachine = !admittedFormation;
-                source.before(cell);
-                SimpleAssert.that(
-                    source.current(),
-                    "own committed changes may alter formation while identity and permissions remain checked: mode="
-                        + mode
-                        + ", formed="
-                        + machine.mMachine
-                        + ", status="
-                        + session.status);
-            }
+                throw new AssertionError("matched rows consumed the build formation gate");
+            } catch (IOException expected) {}
+            machine.mMachine = false;
+            source.before(cell);
+            source.committed(cell, true);
+            machine.mMachine = true;
+            source.before(cell);
+            SimpleAssert.that(
+                source.current(),
+                "committed build may form the machine while identity and permissions remain checked");
             session.virtual = true;
             session.mode = 0;
             machine.mMachine = true;

@@ -8,7 +8,6 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,7 +27,6 @@ import org.lwjgl.opengl.GL11;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
-import com.miaokatze.gtmb.hologram.HologramProjectionIdentity;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteOutline;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteSession;
@@ -36,7 +34,7 @@ import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteTarget;
 
 import gregtech.common.blocks.ItemMachines;
 
-/** Cached schematic geometry; live world identity is read only when its projection mask is invalidated. */
+/** Cached schematic geometry sourced from detached projection targets and explicit job receipts. */
 final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     private static final int VOXEL_COORDINATES = 8 * 3;
@@ -73,7 +71,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return session.target(width, height);
     }
 
-    static int lastWorldGeometry, lastWorldGTGeometry, lastWorldFallback, lastWorldMatched, lastWorldGhosts;
+    static int lastWorldGeometry, lastWorldGTGeometry, lastWorldFallback, lastWorldGhosts;
     static int lastWorldPlacementOutlineColor;
     private static WorldRenderWitness worldRenderWitness;
     private static long worldRenderGeneration;
@@ -137,7 +135,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     static int lastPreviewBuiltRegions, lastSnapshotDirtyRegions;
     private List<RoleMarker> cachedMarkers = new ArrayList<>();
     private double cachedExtent = 1;
-    private static WorldTransform worldTransform;
     private static final MiaoVisonLiteSession<Object, Object> WORLD_SESSION = new MiaoVisonLiteSession<>();
 
     private HologramState boundsState;
@@ -194,9 +191,8 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         nativeWorldMesh.close();
         WORLD_SESSION.close();
         worldRenderWitness = null;
-        lastWorldGeometry = lastWorldGTGeometry = lastWorldFallback = lastWorldMatched = lastWorldGhosts = 0;
+        lastWorldGeometry = lastWorldGTGeometry = lastWorldFallback = lastWorldGhosts = 0;
         lastWorldPlacementOutlineColor = 0;
-        worldTransform = null;
         worldState = null;
     }
 
@@ -289,7 +285,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         advanceAssets(previous, next, assets, next.changedPreviousCells);
     }
 
-    void reopenSitePatch(HologramState previous, HologramState published, HologramState patch, int view) {
+    void reopenPreviewPatch(HologramState previous, HologramState published, HologramState patch, int view) {
         if (nativeMesh != null && visibleState != null
             && visibleView == view
             && previewRegistryGeneration == HologramNativeRenderRegistry.generation()
@@ -1479,20 +1475,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             && block.getRenderType() >= 0;
     }
 
-    static boolean worldMatched(HologramState.Cell cell) {
-        return worldMatched(
-            cell,
-            worldTransform == null ? new WorldTransform(0, 0, 0, null, new int[3]) : worldTransform);
-    }
-
-    private static boolean worldMatched(HologramState.Cell cell, WorldTransform transform) {
-        Minecraft client = Minecraft.getMinecraft();
-        if (client == null || client.theWorld == null) return false;
-        int[] at = transform.apply(cell.x, cell.y, cell.z);
-        HologramProjectionIdentity.Target target = transform.target(cell);
-        return target != null && target.matches(client.theWorld, at[0], at[1], at[2]);
-    }
-
     static ItemStack renderStack(HologramState.Cell cell, boolean current) {
         if (current || cell.anchor || (cell.status.equals("protected") && cell.actualStack != null))
             return cell.actualStack;
@@ -1506,7 +1488,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         if (WORLD_SESSION.contextChanged()) releaseWorld();
         worldState = state;
         nativeWorldMesh.draw(state, partialTicks, projectionLayer);
-        worldTransform = nativeWorldMesh.transform();
         worldRenderWitness = nativeWorldMesh.witness();
     }
 
@@ -1548,13 +1529,12 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         }
     }
 
-    /** The GL transform and the matching coordinates share this exact integer pose and pivot. */
+    /** Integer pose and pivot shared by the world projection and its region bounds. */
     static final class WorldTransform {
 
         final int x, y, z;
         final HologramPreviewPose pose;
         final int[] pivot;
-        final Map<Object, HologramProjectionIdentity.Target> targets = new IdentityHashMap<>();
 
         WorldTransform(int x, int y, int z, HologramPreviewPose pose, int[] pivot) {
             this.x = x;
@@ -1562,22 +1542,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             this.z = z;
             this.pose = pose;
             this.pivot = pivot.clone();
-        }
-
-        int[] apply(int sx, int sy, int sz) {
-            int[] at = pose == null ? new int[] { sx, sy, sz }
-                : pose.apply(sx - pivot[0], sy - pivot[1], sz - pivot[2]);
-            at[0] += x;
-            at[1] += y;
-            at[2] += z;
-            return at;
-        }
-
-        int[] inverse(int wx, int wy, int wz) {
-            if (pose == null) return new int[] { wx - x, wy - y, wz - z };
-            double[] at = pose.inverse(wx - x, wy - y, wz - z);
-            return new int[] { (int) Math.round(at[0]) + pivot[0], (int) Math.round(at[1]) + pivot[1],
-                (int) Math.round(at[2]) + pivot[2] };
         }
 
         boolean same(WorldTransform other) {
@@ -1588,35 +1552,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 && java.util.Arrays.equals(pivot, other.pivot);
         }
 
-        HologramProjectionIdentity.Target target(HologramState.Cell cell) {
-            boolean shared = worldState != null && worldState.nativeViewport != null;
-            Object key = cell.descriptorIdentity();
-            if (shared && targets.containsKey(key)) return targets.get(key);
-            net.minecraft.nbt.NBTTagCompound payload = cell.hasDisplayTag(false, "nativeTile", 10) ? cell.display(false)
-                .getCompoundTag("nativeTile") : null;
-            boolean gt = cell.targetStack != null && cell.targetStack.getItem() instanceof ItemMachines;
-            HologramProjectionIdentity.Target target = HologramProjectionIdentity.target(
-                cell.block(false),
-                cell.wantMeta,
-                cell.targetFacing,
-                cell.targetStack,
-                cell.sourceClass,
-                payload,
-                pose,
-                gt ? cell.display(false) : null);
-            if (shared) targets.put(key, target);
-            return target;
-        }
-    }
-
-    /** Native block/TE events enqueue a single indexed coordinate, even while the editor is closed. */
-    static void worldBlockChanged(int x, int y, int z) {
-        nativeWorldMesh.blockChanged(x, y, z);
-    }
-
-    /** Received S21/S26 sections merge into region dirty flags; no full structure/preview is regenerated. */
-    static void worldChunkChanged(int x, int z, int sectionMask) {
-        nativeWorldMesh.chunkChanged(x, z, sectionMask);
     }
 
     static int placementOutlineColor(HologramState state) {

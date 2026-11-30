@@ -66,8 +66,8 @@ public final class PlatformLinkageContracts {
             }
         }
         if (!contract.failures.isEmpty()) throw new AssertionError(String.join("\n", contract.failures));
-        // Includes native GT state, StructureLib, World sound and World site-change notifications.
-        if (contract.references < 100 || contract.selectors < 21 || contract.mixins != 15 || contract.targets < 2)
+        // Includes native GT state, StructureLib and world sound hooks.
+        if (contract.references < 100 || contract.selectors < 21 || contract.mixins != 12 || contract.targets < 2)
             throw new AssertionError(
                 "Incomplete platform coverage: references=" + contract.references
                     + ", selectors="

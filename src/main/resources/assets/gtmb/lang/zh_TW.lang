@@ -1725,3 +1725,14 @@ gtmb.hologram.projector.native.reason.site.material_unavailable=原生材料宣�
 gtmb.hologram.projector.native.reason.site.hatch_outside_footprint=所選倉室位置不屬於已確認的完整現場足跡。
 gtmb.hologram.projector.native.reason.site.hatch_model_unproved=原生宣告尚未證明此位置可使用新的倉室型號。
 gtmb.hologram.projector.native.reason.site.hatch_position_unproved=伺服器缺少此倉室位置的原生證明。
+
+gtmb.hologram.projector.native.ui.reopen_for_controller_state=未取得伺服器結構狀態，請重新開啟投影儀。
+gtmb.hologram.projector.native.ui.formed_target_preview=機器已成型，可查看目標。
+gtmb.hologram.projector.native.ui.construction_action_paused=整機替換和拆除已暫停。
+gtmb.hologram.projector.native.ui.target_material_cell_count=目標材料涵蓋 %1$s 格。
+gtmb.hologram.projector.native.ui.target_material_cell_count_incomplete=已統計 %1$s 格，另有 %2$s 格沒有材料樣本。
+gtmb.hologram.projector.native.ui.target_material_hint=清單按整機目標統計。施工會跳過已有的正確方塊。
+gtmb.hologram.projector.native.ui.construction_consumption_summary=施工結束後，聊天欄會回報實際用量和退料。
+gtmb.hologram.projector.native.ui.target_material_and_inventory=整機目標用量與背包數量。
+gtmb.hologram.projector.native.ui.target_not_accepted=伺服器尚未接受此目標，請重新開啟投影儀。
+gtmb.hologram.projector.native.ui.target_or_controller_changed=目標或控制器已變更，請重新核對材料。

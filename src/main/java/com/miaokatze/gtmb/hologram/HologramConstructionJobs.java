@@ -85,6 +85,9 @@ final class HologramConstructionJobs {
 
         default void committed(Target cell, boolean changed) throws IOException {}
 
+        /** Final disposition of a target, after any support retry. */
+        default void retired(Target cell) {}
+
         default void progress(Job job) {}
 
         void finished(Job job);
@@ -400,6 +403,7 @@ final class HologramConstructionJobs {
                             retry.add(cell);
                             continue;
                         }
+                        source.retired(cell);
                         if (outcome == HologramNativeConstruction.Outcome.SATISFIED) satisfied++;
                         else if (outcome == HologramNativeConstruction.Outcome.PLACED) {
                             completed++;
@@ -447,9 +451,14 @@ final class HologramConstructionJobs {
 
         private HologramNativeConstruction.Outcome operate(Target cell) throws IOException {
             var world = player.worldObj;
-            if (!world.blockExists(cell.x, cell.y, cell.z)) throw new IOException("施工区块已卸载。");
-            source.before(cell);
             Operation operation = source.operation();
+            if (!HologramWorldFlow.worldPosition(cell.x, cell.y, cell.z, world.getHeight())
+                || !world.blockExists(cell.x, cell.y, cell.z)) {
+                if (operation != Operation.BUILD) throw new IOException("施工区块已卸载。");
+                session.status = "目标位置未加载或超出世界边界，已跳过。";
+                return HologramNativeConstruction.Outcome.FAILED;
+            }
+            source.before(cell);
             if (!cell.air && operation != Operation.DEMOLISH && !source.canReplace()) return place(cell, world, true);
             boolean empty = world.getBlock(cell.x, cell.y, cell.z) == Blocks.air
                 && world.getTileEntity(cell.x, cell.y, cell.z) == null;

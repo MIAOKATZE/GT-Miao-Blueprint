@@ -2,14 +2,18 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ChunkCoordinates;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
@@ -85,8 +89,9 @@ final class HologramNativeControllerAccessRegression {
             SimpleAssert.that(machine.accessReads >= 7, "every attempt consults the actual native access callback");
             pendingObservationOwnership(unsafe);
             progressCadence();
-            baselineIdentity(tile, machine);
-        } catch (ReflectiveOperationException failure) {
+            cachedFormationOnly(machine);
+            requiresBuild();
+        } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("native controller business access fixture", failure);
         }
     }
@@ -131,8 +136,6 @@ final class HologramNativeControllerAccessRegression {
         create.setAccessible(true);
         var ownedObservation = waitingType.getDeclaredField("observation");
         ownedObservation.setAccessible(true);
-        var snapshot = HologramNativeProjectionJob.Observation.class.getDeclaredField("frozenSnapshot");
-        snapshot.setAccessible(true);
         var endpoint = (HologramWorkspace.ActionEndpoint) unsafe
             .allocateInstance(HologramWorkspace.ActionEndpoint.class);
         var actor = HologramWorkspace.ActionEndpoint.class.getDeclaredField("actor");
@@ -143,7 +146,6 @@ final class HologramNativeControllerAccessRegression {
             var waiting = create.newInstance(endpoint, null, lease, null);
             var pending = (HologramNativeProjectionJob.Observation) unsafe
                 .allocateInstance(HologramNativeProjectionJob.Observation.class);
-            snapshot.set(pending, new net.minecraft.nbt.NBTTagCompound());
             ownedObservation.set(waiting, pending);
             inbox.addLast(waiting);
             SimpleAssert.eq(1, gate.size(), "a sliced observation retains its ingress capacity until it terminates");
@@ -152,7 +154,6 @@ final class HologramNativeControllerAccessRegression {
             SimpleAssert.that(
                 inbox.isEmpty() && gate.size() == 0 && !lease.active(),
                 "disconnect and reset both release pending observation ingress ownership");
-            SimpleAssert.that(pending.snapshot() == null, "unpublished site snapshot is released at termination");
             try {
                 pending.advance(Long.MAX_VALUE);
                 throw new AssertionError("retired observation resumed");
@@ -165,34 +166,36 @@ final class HologramNativeControllerAccessRegression {
         server.reset();
     }
 
-    private static void baselineIdentity(PrivateController tile, AccessMachine machine)
-        throws ReflectiveOperationException {
-        var facing = MTEEnhancedMultiBlockBase.class.getDeclaredField("mExtendedFacing");
-        facing.setAccessible(true);
-        facing.set(machine, com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT);
-        var save = HologramNativeProjectionJob.class
-            .getDeclaredMethod("baseline", BaseMetaTileEntity.class, java.util.List.class);
-        save.setAccessible(true);
-        var read = HologramNativeProjectionJob.class.getDeclaredMethod("cachedBaseline", BaseMetaTileEntity.class);
-        read.setAccessible(true);
-        HologramNativeProjectionJob.clearBaselines();
-        try {
-            var coordinates = java.util.Arrays
-                .asList(new HologramNativeTargetPlan.Offset(1, 0, 0), new HologramNativeTargetPlan.Offset(8, 0, 0));
-            var saved = save.invoke(null, tile, coordinates);
+    private static void cachedFormationOnly(AccessMachine machine) throws IOException {
+        var state = HologramFormedStructure.current(machine);
+        SimpleAssert.eq(2, state.main(), "cached metadata supplies the tier");
+        SimpleAssert.eq(
+            6,
+            state.channels()
+                .getInteger("ore_center_sectors"),
+            "cached metadata supplies the channels");
+        SimpleAssert.eq(1, machine.formationReads, "one null-visitor call is enough to read formation metadata");
+    }
+
+    private static void requiresBuild() throws IOException {
+        var build = HologramStockNativeWire.Operation.BUILD;
+        HologramStockNativeEntry.requireBuild(build);
+        SimpleAssert.that(
+            HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.CONTROLLER_ONLY)
+                && HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.UNFORMED)
+                && !HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.FORMED),
+            "a formed controller is viewable but cannot start a BUILD job");
+        for (var paused : new HologramStockNativeWire.Operation[] { HologramStockNativeWire.Operation.REPLACE,
+            HologramStockNativeWire.Operation.DEMOLISH }) {
             SimpleAssert.that(
-                read.invoke(null, tile) == saved,
-                "a compact footprint remains available for a later replacement or whole-structure demolition");
-            var cells = saved.getClass()
-                .getDeclaredField("offsets");
-            cells.setAccessible(true);
-            SimpleAssert
-                .eq(coordinates, cells.get(saved), "both old and newly authorized positions survive in the footprint");
-            tile.xCoord++;
-            SimpleAssert
-                .eq(null, read.invoke(null, tile), "moving the controller invalidates its historical footprint");
-        } finally {
-            HologramNativeProjectionJob.clearBaselines();
+                !HologramNativeProjectionJob.allows(paused, HologramStockNativeWire.Stage.FORMED),
+                "a formed controller cannot supply authorization for " + paused);
+            try {
+                HologramStockNativeEntry.requireBuild(paused);
+                throw new AssertionError("native stock accepted a paused operation " + paused);
+            } catch (IOException rejected) {
+                SimpleAssert.eq("整机替换和整机拆除暂不可用。", rejected.getMessage(), "shared denial reason");
+            }
         }
     }
 
@@ -208,13 +211,26 @@ final class HologramNativeControllerAccessRegression {
 
     // Access contracts do not require a real machine shape. Loading EBF here would initialize its static
     // definition before the offline casing registry is prepared and poison later EBF fixtures in this JVM.
-    private static final class AccessMachine extends MTEEnhancedMultiBlockBase<AccessMachine> {
+    public static final class AccessMachine extends MTEEnhancedMultiBlockBase<AccessMachine> {
 
         boolean allow;
         int accessReads;
+        int formationReads;
 
         private AccessMachine() {
             super("gtmb_native_access_fixture");
+        }
+
+        public NBTTagCompound visitFormedStructure(BiConsumer<String, ChunkCoordinates> memberVisitor) {
+            if (memberVisitor != null) throw new AssertionError("stock observation must never ask for members");
+            formationReads++;
+            var metadata = new NBTTagCompound();
+            metadata.setInteger("main", 2);
+            metadata.setLong("revision", 1);
+            var channels = new NBTTagCompound();
+            channels.setInteger("ore_center_sectors", 6);
+            metadata.setTag("channels", channels);
+            return metadata;
         }
 
         @Override

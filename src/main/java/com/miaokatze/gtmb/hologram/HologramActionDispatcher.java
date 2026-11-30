@@ -12,6 +12,8 @@ import net.minecraft.nbt.NBTTagCompound;
 /** Authenticated, rate-limited protocol dispatch into explicit domain workflows. */
 final class HologramActionDispatcher {
 
+    static final String REOPEN_NATIVE_OPERATION = "请重新打开投影仪，使用当前的结构或蓝图施工入口。";
+
     private HologramActionDispatcher() {}
 
     static void handle(EntityPlayerMP player, NBTTagCompound action) {
@@ -151,6 +153,12 @@ final class HologramActionDispatcher {
         if (s.actionCount++ >= 8) return;
         if (presentationSequence) s.uiSequence = action.getLong("uiSequence");
         String op = action.getString("op");
+        if (retiredSiteAction(s, op)) {
+            s.forcePlacementReady = false;
+            s.status = REOPEN_NATIVE_OPERATION;
+            HologramSnapshots.sendUi(s);
+            return;
+        }
         if (!s.executionRequestId.isEmpty() && HologramExecutionReview.handle(s, action, op)) return;
         if ("captureIntent".equals(op) && HologramSessionPolicy.valid(s) && !s.virtual && s.job != 1 && s.job != 2) {
             String intent = action.getString("intent");
@@ -826,6 +834,20 @@ final class HologramActionDispatcher {
         return true;
     }
 
+    /** Explicit Area authoring is a source read. The former construction review used it as a destination read. */
+    private static boolean retiredSiteAction(HologramSession s, String op) {
+        if ("openController".equals(op)) return true;
+        if (s.virtual && s.virtualPlacement) return switch (op) {
+            case "build", "start", "native", "confirmBlueprintPlacement", "lockVirtual", "rotateVirtual", "scan", "configure", "settings", "orderMissingMaterials" -> true;
+            default -> false;
+        };
+        if (!HologramEditorWorkspaceRegistry.physicalProjection(s)) return false;
+        return switch (op) {
+            case "build", "start", "native", "confirmBlueprintPlacement", "calibrateCurrent", "orderMissingMaterials", "scan", "captureIntent", "configure", "removePosition", "resetDraft" -> true;
+            default -> false;
+        };
+    }
+
     /** Selection and scope changes refresh the diff without redistributing existing automatic targets. */
     static boolean configure(HologramSession s, NBTTagCompound action) {
         return configure(s, action, false);
@@ -1023,7 +1045,8 @@ final class HologramActionDispatcher {
                     draft);
         }
         s.materialContext = null;
-        if (s.capture != null) HologramResourcePlanner.refreshPlan(s);
+        if (s.capture != null && !HologramEditorWorkspaceRegistry.physicalProjection(s))
+            HologramResourcePlanner.refreshPlan(s);
         s.status = "设置已保存到当前投影仪";
     }
 }

@@ -299,7 +299,7 @@ final class HologramEditorConfigurationDialogs {
                         "native.ui.recaptures_and_recalculates_materials_a_snapshot_keeps",
                         "切换后重新采集与计算材料；现场快照保留机器当前状态，新建模板使用建造结构。")),
                 22,
-                () -> ui.session.state().data.getCompoundTag("structureSemantics")
+                () -> !ui.preview.controllerTargetOnly() && ui.session.state().data.getCompoundTag("structureSemantics")
                     .getBoolean("sourcePolicy")));
         content.child(visibleRow(note(() -> {
             NBTTagCompound semantics = ui.session.state().data.getCompoundTag("structureSemantics");
@@ -386,8 +386,6 @@ final class HologramEditorConfigurationDialogs {
                     .width(100));
         content.child(main);
         Flow toggles = row();
-        toggles.child(
-            action(23, () -> projectorOr("native.ui.recapture", "重新采集"), this::editable, this::reason).expanded());
         toggles.child(
             action(
                 33,

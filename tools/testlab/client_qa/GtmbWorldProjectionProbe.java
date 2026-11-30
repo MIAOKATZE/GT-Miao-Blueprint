@@ -18,7 +18,6 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,22 +26,22 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 
 /**
- * Explicitly selected host-only scene. No production notification is invoked here: native GT setters on
- * the integrated server generate real GT packets, which the existing client processes unchanged.
+ * Native GT and ordinary block updates reach a real client while the same target remains rendered.
  * Reflection accommodates the production SRG game and keeps this helper independent of mod compile jars.
  */
 public final class GtmbWorldProjectionProbe {
     private static GtmbWorldProjectionProbe active;
     private static final String LITE = "com.miaokatze.gtmb.client.hologram.MiaoVisonLiteRenderer";
     private static final String RENDERER = "com.miaokatze.gtmb.client.hologram.HologramRenderer";
-    private static final int X = 8, Y = 64, Z = 10, FAR_Z = 42;
+    private static final String JOB_VISUALS = "com.miaokatze.gtmb.client.hologram.HologramJobVisuals";
+    private static final int X = 8, Y = 64, Z = 10, NEAR_X = 10, FAR_Z = 42;
+    private static final int LAST_WORLD_MUTATION = 7, RECEIPT_STAGE = 8;
     private final Object mc, clientWorld, clientPlayer, server;
     private final String run;
     private final Path out, expectedSave;
@@ -57,10 +56,10 @@ public final class GtmbWorldProjectionProbe {
     private volatile int requestedMutation, appliedMutation;
     private volatile Object serverWorld, serverTile, machineStack;
     private volatile int machineId;
-    private Object state, cells, stateIdentity, regions, targetCell, targetGroup, farGroup;
-    private Object clientTile, targetOriginalBatch, farOriginalBatch, farOriginalMesh;
-    private int baselineIndex, ticks, baselineStable, stageStable, stageTicks, finishTicks;
-    private int commonEvent, colorEvent, renders, stage, capturedStage;
+    private Object state, cells, stateIdentity, regions;
+    private Object clientTile, nearSection, farSection, nearBatch, farBatch, mesh;
+    private int ticks, baselineStable, stageStable, stageTicks, finishTicks;
+    private int commonEvent, colorEvent, renders, stage, capturedStage, stageStartRender;
     private long started = System.nanoTime();
     private Channel observedChannel;
     private String observerName;
@@ -98,7 +97,7 @@ public final class GtmbWorldProjectionProbe {
         require(clientWorld != null && clientPlayer != null && server != null, "A real integrated player/world is required");
         JsonObject marker = new JsonParser().parse(new String(Files.readAllBytes(expectedSave.resolve(".miaotest-host-owner.json")), StandardCharsets.UTF_8)).getAsJsonObject();
         require(run.equals(marker.get("runId").getAsString()) && expectedSave.getFileName().toString().equals("MiaoHost-" + run), "Exact fresh host save marker");
-        result.addProperty("schema", "gtmb-world-projection-events-v1");
+        result.addProperty("schema", "gtmb-world-projection-events-v2");
         result.addProperty("runId", run);
         result.addProperty("profile", "gtmb/world-projection-events");
         result.addProperty("status", "RUNNING");
@@ -106,7 +105,7 @@ public final class GtmbWorldProjectionProbe {
         result.addProperty("passed", false);
         result.addProperty("osInput", false);
         result.addProperty("nativeServerSetters", true);
-        result.addProperty("directNotificationCalls", false);
+        result.addProperty("directWorldChangeNotificationCalls", false);
         result.addProperty("fixtureSnapshot", true);
         result.addProperty("sourceReferenceBoundary", "GT5-Unofficial 5.09.54.264 is adjacent-version reference only; runtime class/code source and decoded native packets are recorded separately");
         result.addProperty("businessConstruction", "NOT_RUN");
@@ -126,10 +125,6 @@ public final class GtmbWorldProjectionProbe {
         require(field(type("com.miaokatze.gtmb.client.hologram.HologramClient"), "state") == null, "Fresh save must not have another active server projection");
         commonEvent = number(field(type("gregtech.api.metatileentity.GregTechTileClientEvents"), "CHANGE_COMMON_DATA"));
         colorEvent = number(field(type("gregtech.api.metatileentity.GregTechTileClientEvents"), "CHANGE_COLOR"));
-        List<String> handlers = new ArrayList<String>();
-        for (Method method : type("gregtech.api.metatileentity.BaseMetaTileEntity").getDeclaredMethods())
-            if (method.getName().contains("gtmb$machineChanged")) handlers.add(method.toString());
-        check("runtime.gtmb-native-handler-merged", handlers.size() == 1, handlers.toString());
         result.addProperty("baseMetaTileEntityCodeSource", String.valueOf(type("gregtech.api.metatileentity.BaseMetaTileEntity").getProtectionDomain().getCodeSource()));
         result.addProperty("gtmbCodeSource", String.valueOf(type(LITE).getProtectionDomain().getCodeSource()));
         Object network = field(type("gregtech.api.enums.GTValues"), "NW");
@@ -147,11 +142,7 @@ public final class GtmbWorldProjectionProbe {
                 } catch (Throwable failure) { fail(failure); }
                 // Pass the exact original message down the original pipeline once. No injected packet/event.
                 super.channelRead(context, message);
-                if (observed != null) for (JsonObject row : observed) {
-                    try { observeAfterNativeReceive(row); }
-                    catch (Throwable failure) { fail(failure); row.addProperty("observerError", failure.toString()); }
-                    packetRows.add(row);
-                }
+                if (observed != null) packetRows.addAll(observed);
             }
         });
         result.addProperty("packetObserver", "Existing GT CLIENT FMLEmbeddedChannel, immediately after GTNetwork decode; original message forwarded once");
@@ -187,27 +178,6 @@ public final class GtmbWorldProjectionProbe {
         return selected;
     }
 
-    private void observeAfterNativeReceive(JsonObject row) throws Exception {
-        Object tile = call(clientWorld, "getTileEntity|func_147438_o", X, Y, Z);
-        row.addProperty("nativeClientTilePresent", tile != null);
-        if (tile != null) {
-            row.addProperty("clientFacingAfterNativeReceive", number(call(call(tile, "getFrontFacing"), "ordinal")));
-            row.addProperty("clientColorAfterNativeReceive", number(call(tile, "getColorization")));
-        }
-        if (targetGroup != null) {
-            Set<?> dirty = (Set<?>) field(targetGroup, "dirtyMatches");
-            row.addProperty("targetCellDirtyAfterNativeReceive", dirty.contains(Integer.valueOf(0)));
-            row.addProperty("dirtyCountAfterNativeReceive", dirty.size());
-            row.addProperty("allMatchesDirtyAfterNativeReceive", (Boolean) field(targetGroup, "allMatchesDirty"));
-            row.addProperty("targetBuiltAfterNativeReceive", number(field(targetGroup, "built")));
-            row.addProperty("targetBatchesAfterNativeReceive", ((List<?>) field(targetGroup, "batches")).size());
-            row.addProperty("farBuiltAfterNativeReceive", number(field(farGroup, "built")));
-            row.addProperty("farDirtyCountAfterNativeReceive", ((Set<?>) field(farGroup, "dirtyMatches")).size());
-            row.addProperty("farAllMatchesDirtyAfterNativeReceive", (Boolean) field(farGroup, "allMatchesDirty"));
-            row.addProperty("farBatchPreservedAfterNativeReceive", firstBatch(farGroup) == farOriginalBatch);
-        }
-    }
-
     @SubscribeEvent public void serverTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || terminal || cleaned) return;
         try {
@@ -218,12 +188,21 @@ public final class GtmbWorldProjectionProbe {
                 require(requestedMutation == appliedMutation + 1, "Ordered one native server mutation at a time");
                 require(call(serverWorld, "getTileEntity|func_147438_o", X, Y, Z) == serverTile, "Server GT tile identity unchanged");
                 int step = requestedMutation;
-                if (step <= 2) call(serverTile, "setFrontFacing", field(type("net.minecraftforge.common.util.ForgeDirection"), step == 1 ? "SOUTH" : "NORTH"));
-                else call(serverTile, "setColorization", Byte.valueOf((byte) (step == 3 ? 4 : -1)));
                 JsonObject row = new JsonObject(); row.addProperty("stage", step); row.addProperty("thread", Thread.currentThread().getName());
-                row.addProperty("nativeSetter", step <= 2 ? "BaseMetaTileEntity.setFrontFacing" : "BaseMetaTileEntity.setColorization");
-                row.addProperty("serverFacing", number(call(call(serverTile, "getFrontFacing"), "ordinal")));
-                row.addProperty("serverColor", number(call(serverTile, "getColorization"))); serverRows.add(row);
+                if (step <= 4) {
+                    if (step <= 2) call(serverTile, "setFrontFacing", field(type("net.minecraftforge.common.util.ForgeDirection"), step == 1 ? "SOUTH" : "NORTH"));
+                    else call(serverTile, "setColorization", Byte.valueOf((byte) (step == 3 ? 4 : -1)));
+                    row.addProperty("nativeSetter", step <= 2 ? "BaseMetaTileEntity.setFrontFacing" : "BaseMetaTileEntity.setColorization");
+                    row.addProperty("serverFacing", facing(serverTile));
+                    row.addProperty("serverColor", color(serverTile));
+                } else {
+                    Object block = mutationBlock(step);
+                    require(Boolean.TRUE.equals(call(serverWorld, "setBlock|func_147465_d", NEAR_X, Y, Z, block, 0, 3)),
+                        "Actual server block mutation");
+                    require(call(serverWorld, "getBlock|func_147439_a", NEAR_X, Y, Z) == block, "Native server block readback");
+                    row.addProperty("nativeSetter", "World.setBlock");
+                }
+                serverRows.add(row);
                 appliedMutation = step;
             }
         } catch (Throwable failure) { fail(failure); }
@@ -254,7 +233,10 @@ public final class GtmbWorldProjectionProbe {
         Object stone = field(type("net.minecraft.init.Blocks"), "stone|field_150348_b");
         for (int x = 6; x <= 10; x++) for (int z = 2; z <= 13; z++) saveAndSet(world, x, Y - 1, z, stone, 0);
         save(world, X, Y, Z);
+        save(world, NEAR_X, Y, Z);
         require(call(world, "getBlock|func_147439_a", X, Y, Z) == field(type("net.minecraft.init.Blocks"), "air|field_150350_a"), "Owned machine fixture starts in air");
+        require(call(world, "getBlock|func_147439_a", NEAR_X, Y, Z) == mutationBlock(LAST_WORLD_MUTATION),
+            "The ordinary target must start in air");
         Object itemList = field(type("gregtech.api.enums.ItemList"), "Hatch_Input_LV");
         Object stack = call(itemList, "get", Long.valueOf(1L), new Object[0]);
         require(stack != null, "Registered legal LV input hatch stack");
@@ -331,48 +313,52 @@ public final class GtmbWorldProjectionProbe {
             if (renders == 0) return;
             assertIdentity();
             require(call(clientWorld, "getTileEntity|func_147438_o", X, Y, Z) == clientTile, "Client native GT tile never replaced during ABA");
-            if (targetGroup == null || farGroup == null || !fullyBuilt(targetGroup) || !fullyBuilt(farGroup)) return;
             if (stage == 0) {
-                if (ghostCount() != 2 || !matchedTarget()) { baselineStable = 0; return; }
+                if (renderedGhosts() != 3) { baselineStable = 0; return; }
                 if (++baselineStable < 20) return;
-                baselineIndex = number(field(type(LITE), "worldIndex"));
-                targetOriginalBatch = firstBatch(targetGroup); farOriginalBatch = firstBatch(farGroup); farOriginalMesh = field(farGroup, "directGeometry");
-                check("world.real-native-projection-baseline", baselineIndex == 3 && targetOriginalBatch != null && farOriginalBatch != null,
-                    "Actual RenderWorldLast production world render: 3 indexed cells, matching machine hidden, 2 ordinary ghosts, both regions compiled");
-                result.addProperty("baselineRenders", renders); result.addProperty("baselineGhosts", ghostCount());
+                mesh = currentMesh();
+                nearSection = findSection(Z); farSection = findSection(FAR_Z);
+                nearBatch = firstBatch(nearSection); farBatch = firstBatch(farSection);
+                check("world.real-native-projection-baseline", nearBatch != null && farBatch != null
+                    && number(field(nearSection, "gtCells")) == 1 && number(field(nearSection, "visible")) == 2
+                    && number(field(farSection, "visible")) == 1 && projectionProblems().isEmpty(),
+                    "Real world render submitted all three target ghosts including the matching GT hatch");
+                result.addProperty("baselineRenders", renders); result.addProperty("baselineGhosts", renderedGhosts());
                 result.addProperty("baselineStateIdentity", System.identityHashCode(stateIdentity));
-                result.addProperty("baselineTargetBatchIdentity", System.identityHashCode(targetOriginalBatch));
-                result.addProperty("baselineFarBatchIdentity", System.identityHashCode(farOriginalBatch));
+                result.addProperty("baselineTargetBatchIdentity", System.identityHashCode(nearBatch));
+                result.addProperty("baselineFarBatchIdentity", System.identityHashCode(farBatch));
                 startStage(1); return;
             }
             stageTicks++;
             require(stageTicks < 500, "Native transition received and rendered within 500 client ticks, stage=" + stage);
-            boolean expectedMatched = stage == 2 || stage == 4;
-            int expectedFacing = stage == 1 ? 3 : 2, expectedColor = stage == 3 ? 4 : -1;
-            if (appliedMutation < stage || capturedStage != stage || facing(clientTile) != expectedFacing || color(clientTile) != expectedColor
-                || matchedTarget() != expectedMatched || ghostCount() != (expectedMatched ? 2 : 3)) { stageStable = 0; return; }
+            if (stage == RECEIPT_STAGE) {
+                verifyCoordinateReceipt();
+                return;
+            }
+            if (!mutationObserved() || !currentTransition.has("serverSetter") || renders <= stageStartRender) {
+                stageStable = 0;
+                return;
+            }
+            require(retainedTarget(), "A native world update changed the detached target or its resident batches");
             if (++stageStable < 5) return;
-            check("world.transition-" + stage + "-ghost-mask", true, "native client GT facing=" + facing(clientTile) + ", color=" + color(clientTile) + ", matched=" + matchedTarget() + ", ghosts=" + ghostCount());
-            check("world.transition-" + stage + "-local-mesh", firstBatch(targetGroup) != targetOriginalBatch && firstBatch(targetGroup) != null,
-                "Changed native group compiled a new actual world batch after the packet retired its old batch");
-            check("world.transition-" + stage + "-far-region", farUnchanged(), "Far region keeps same object, cells, mask, batch and direct mesh; no match dirtiness");
+            check("world.transition-" + stage + "-unchanged-target", true,
+                "Real client world changed while both resident target batches and all three ghosts remained");
             currentTransition.addProperty("clientFacing", facing(clientTile)); currentTransition.addProperty("clientColor", color(clientTile));
-            currentTransition.addProperty("ghostsAfterRender", ghostCount()); currentTransition.addProperty("targetMatchedAfterRender", matchedTarget());
-            currentTransition.addProperty("targetBatchIdentityAfterRender", System.identityHashCode(firstBatch(targetGroup)));
-            currentTransition.addProperty("farBatchIdentityAfterRender", System.identityHashCode(firstBatch(farGroup)));
-            currentTransition.addProperty("worldIndexAfterRender", number(field(type(LITE), "worldIndex")));
+            currentTransition.addProperty("ghostsAfterRender", renderedGhosts());
+            currentTransition.addProperty("targetBatchIdentityAfterRender", System.identityHashCode(firstBatch(nearSection)));
+            currentTransition.addProperty("farBatchIdentityAfterRender", System.identityHashCode(firstBatch(farSection)));
             currentTransition.addProperty("worldStateIdentity", System.identityHashCode(field(type(LITE), "worldState")));
             currentTransition.addProperty("renderCount", renders); currentTransition.addProperty("pass", true);
             transitions.add(currentTransition);
-            targetOriginalBatch = firstBatch(targetGroup);
-            if (stage < 4) startStage(stage + 1);
-            else { restoreRequested = true; result.addProperty("scenarioOutcome", "PASS"); write(); }
+            if (stage < LAST_WORLD_MUTATION) startStage(stage + 1);
+            else startCoordinateReceipt();
         } catch (Throwable failure) { fail(failure); finishWhenRestored(); }
     }
 
     private void installSnapshot() throws Exception {
         Object nbt = compound();
         nbtString(nbt, "session", "owned-world-projection-" + run); nbtInt(nbt, "dimension", 0);
+        nbtLong(nbt, "planRevision", 1L);
         Object rows = type("net.minecraft.nbt.NBTTagList").newInstance();
         Object machine = cell(X, Y, Z, String.valueOf(call(field(type("net.minecraft.block.Block"), "blockRegistry|field_149771_c"), "getNameForObject|func_148750_c", call(clientWorld, "getBlock|func_147439_a", X, Y, Z))));
         nbtInt(machine, "wantMeta", number(call(clientWorld, "getBlockMetadata|func_72805_g", X, Y, Z)));
@@ -381,12 +367,12 @@ public final class GtmbWorldProjectionProbe {
         Object display = compound(); nbtInt(display, "color", -1); nbtTag(machine, "targetDisplay", display);
         nbtString(machine, "sourceClass", call(serverTile, "getMetaTileEntity").getClass().getName());
         call(rows, "appendTag|func_74742_a", machine);
-        call(rows, "appendTag|func_74742_a", cell(10, Y, Z, "minecraft:stone"));
+        call(rows, "appendTag|func_74742_a", cell(NEAR_X, Y, Z, "minecraft:stone"));
         call(rows, "appendTag|func_74742_a", cell(X, Y, FAR_Z, "minecraft:stone"));
         nbtTag(nbt, "cells", rows);
         Constructor<?> ctor = type("com.miaokatze.gtmb.client.hologram.HologramState").getDeclaredConstructor(type("net.minecraft.nbt.NBTTagCompound"));
         ctor.setAccessible(true); state = ctor.newInstance(nbt);
-        cells = field(state, "cells"); regions = field(state, "regions"); stateIdentity = field(state, "identity"); targetCell = ((List<?>) cells).get(0);
+        cells = field(state, "cells"); regions = field(state, "regions"); stateIdentity = field(state, "identity");
         require(((List<?>) cells).size() == 3, "Three-cell projection fixture");
         // Owned in-game camera only. No OS focus or input, and no changes to game preferences.
         set(clientPlayer, "rotationYaw|field_70177_z", Float.valueOf(0f)); set(clientPlayer, "prevRotationYaw|field_70126_B", Float.valueOf(0f));
@@ -401,18 +387,83 @@ public final class GtmbWorldProjectionProbe {
             require(Thread.currentThread() == clientThread, "Natural world GL rendering stays on the client thread");
             call(type(RENDERER), "world", state, partialTicks);
             renders++;
-            if (targetGroup == null) targetGroup = findGroup(X, Y, Z);
-            if (farGroup == null) farGroup = findGroup(X, Y, FAR_Z);
         } catch (Throwable failure) { fail(failure); }
     }
 
     private void startStage(int next) throws Exception {
         stage = next; stageTicks = stageStable = 0; capturedStage = 0;
+        stageStartRender = renders;
         currentTransition = new JsonObject(); currentTransition.addProperty("stage", stage);
-        currentTransition.addProperty("kind", stage <= 2 ? "facing" : "color");
-        currentTransition.addProperty("expected", stage == 1 ? "NORTH -> SOUTH: hidden -> ghost" : stage == 2 ? "SOUTH -> NORTH: ghost -> hidden" : stage == 3 ? "-1 -> 4: hidden -> ghost" : "4 -> -1: ghost -> hidden");
-        currentTransition.addProperty("targetBatchIdentityBefore", System.identityHashCode(targetOriginalBatch));
+        currentTransition.addProperty("kind", stage <= 2 ? "facing" : stage <= 4 ? "color" : "block");
+        currentTransition.addProperty("expected", new String[] { "", "hatch faces SOUTH", "hatch faces NORTH",
+            "hatch is painted", "hatch is unpainted", "target is occupied by cobblestone",
+            "target matches the stone ghost", "target returns to air" }[stage]);
+        currentTransition.addProperty("targetBatchIdentityBefore", System.identityHashCode(nearBatch));
         requestedMutation = stage;
+        write();
+    }
+
+    private boolean mutationObserved() throws Exception {
+        if (appliedMutation < stage) return false;
+        if (stage <= 4) {
+            int expectedFacing = stage == 1 ? 3 : 2, expectedColor = stage == 3 ? 4 : -1;
+            return capturedStage == stage && facing(clientTile) == expectedFacing && color(clientTile) == expectedColor;
+        }
+        return call(clientWorld, "getBlock|func_147439_a", NEAR_X, Y, Z) == mutationBlock(stage);
+    }
+
+    private static Object mutationBlock(int step) throws Exception {
+        String block = step == 5 ? "cobblestone|field_150347_e"
+            : step == 6 ? "stone|field_150348_b" : "air|field_150350_a";
+        return field(type("net.minecraft.init.Blocks"), block);
+    }
+
+    private void startCoordinateReceipt() throws Exception {
+        check("world.stale-coordinate-receipt", applyReceipt(0L, 1L, true).length == 0 && retainedTarget(),
+            "An older plan revision does not invalidate any current location");
+        check("world.count-only-receipt", applyReceipt(1L, 1L, false).length == 0 && retainedTarget(),
+            "A completed count supplies no coordinates and does not remove a ghost");
+        int[] accepted = applyReceipt(1L, 2L, true);
+        check("world.coordinate-receipt-accepted", accepted.length == 1 && accepted[0] == 0,
+            "Current plan accepts exactly the reported coordinate");
+        result.addProperty("receiptStimulus", "In-process input to the normal client visual receipt consumer");
+        stage = RECEIPT_STAGE;
+        stageTicks = 0;
+        stageStartRender = renders;
+    }
+
+    private int[] applyReceipt(long revision, long sequence, boolean coordinate) throws Exception {
+        Object receipt = compound();
+        nbtString(receipt, "session", String.valueOf(field(state, "session")));
+        nbtLong(receipt, "planRevision", revision); nbtLong(receipt, "batchSeq", sequence);
+        nbtLong(receipt, "sequence", sequence);
+        call(receipt, "setBoolean|func_74757_a", "jobDelta", Boolean.TRUE);
+        nbtInt(receipt, "completed", 1);
+        if (coordinate) {
+            call(receipt, "setIntArray|func_74783_a", "ackIndices", new int[] { 0 });
+            call(receipt, "setIntArray|func_74783_a", "ackSuccesses", new int[] { 1 });
+            Object statuses = type("net.minecraft.nbt.NBTTagList").newInstance();
+            Object placed = type("net.minecraft.nbt.NBTTagString").getConstructor(String.class).newInstance("placed");
+            call(statuses, "appendTag|func_74742_a", placed);
+            nbtTag(receipt, "ackStatuses", statuses);
+        }
+        int[] changed = (int[]) call(type(JOB_VISUALS), "accept", state, receipt);
+        call(type(RENDERER), "jobVisualChanged", state, changed);
+        return changed;
+    }
+
+    private void verifyCoordinateReceipt() throws Exception {
+        if (renders <= stageStartRender || renderedGhosts() != 2) return;
+        Object newNear = findSection(Z);
+        require(newNear != null, "The remaining ordinary near ghost still renders");
+        check("world.coordinate-receipt-removes-one-ghost", currentMesh() == mesh && newNear != nearSection
+            && firstBatch(newNear) != null && number(field(newNear, "visible")) == 1
+            && number(field(newNear, "gtCells")) == 0 && findSection(FAR_Z) == farSection
+            && firstBatch(farSection) == farBatch && projectionProblems().isEmpty(),
+            "Exactly the acknowledged GT hatch ghost disappears; the unaffected far batch is reused");
+        result.addProperty("ghostsAfterCoordinateReceipt", renderedGhosts());
+        result.addProperty("scenarioOutcome", "PASS");
+        restoreRequested = true;
         write();
     }
 
@@ -424,51 +475,45 @@ public final class GtmbWorldProjectionProbe {
         }
         while ((row = packetRows.poll()) != null) {
             packets.add(row);
-            if (!row.has("stage") || row.get("stage").getAsInt() != stage || stage == 0 || !row.has("targetCellDirtyAfterNativeReceive")) continue;
+            if (row.get("stage").getAsInt() != stage || stage == 0 || stage > 4) continue;
             int eventId = row.get("eventId").getAsInt(), value = row.get("eventValue").getAsInt();
             boolean relevant = stage <= 2 ? eventId == commonEvent && (value & 7) == (stage == 1 ? 3 : 2)
                 : eventId == colorEvent && value == (stage == 3 ? 5 : 0);
             if (!relevant) continue;
-            boolean exactLocalRetirement = row.get("targetCellDirtyAfterNativeReceive").getAsBoolean()
-                && row.get("dirtyCountAfterNativeReceive").getAsInt() == 1
-                && !row.get("allMatchesDirtyAfterNativeReceive").getAsBoolean()
-                && row.get("targetBuiltAfterNativeReceive").getAsInt() == 0
-                && row.get("targetBatchesAfterNativeReceive").getAsInt() == 0
-                && row.get("farDirtyCountAfterNativeReceive").getAsInt() == 0
-                && !row.get("farAllMatchesDirtyAfterNativeReceive").getAsBoolean()
-                && row.get("farBatchPreservedAfterNativeReceive").getAsBoolean();
-            require(exactLocalRetirement, "Actual decoded GT event must retire exactly the target native group's batches, preserving the far region: " + row);
             currentTransition.add("nativeReceiveEvidence", row); capturedStage = stage;
         }
     }
 
     private void assertIdentity() throws Exception {
         require(field(type(LITE), "worldState") == state && field(state, "cells") == cells && field(state, "regions") == regions
-            && field(state, "identity") == stateIdentity && ((List<?>) cells).get(0) == targetCell, "State/geometry directory/target identity never rebuilt");
-        if (stage > 0) require(number(field(type(LITE), "worldIndex")) == baselineIndex && ((Map<?, ?>) field(type(LITE), "worldGroups")).size() == 2,
-            "Complete three-cell target index and two region objects retained");
-        if (stage > 0) require(findGroup(X, Y, Z) == targetGroup && findGroup(X, Y, FAR_Z) == farGroup,
-            "Native events keep the exact same target and far region objects");
+            && field(state, "identity") == stateIdentity, "Detached state and geometry directory retain identity");
     }
-    private boolean farUnchanged() throws Exception {
-        return findGroup(X, Y, FAR_Z) == farGroup && firstBatch(farGroup) == farOriginalBatch && field(farGroup, "directGeometry") == farOriginalMesh
-            && fullyBuilt(farGroup) && ((Set<?>) field(farGroup, "dirtyMatches")).isEmpty() && !((Boolean) field(farGroup, "allMatchesDirty"))
-            && ((Map<?, ?>) field(farGroup, "cellMasks")).get(Integer.valueOf(2)).equals(Byte.valueOf((byte) 3));
+    private boolean retainedTarget() throws Exception {
+        return renderedGhosts() == 3 && currentMesh() == mesh
+            && findSection(Z) == nearSection && firstBatch(nearSection) == nearBatch
+            && findSection(FAR_Z) == farSection && firstBatch(farSection) == farBatch
+            && projectionProblems().isEmpty();
     }
     private int facing(Object tile) throws Exception { return number(call(call(tile, "getFrontFacing"), "ordinal")); }
     private int color(Object tile) throws Exception { return number(call(tile, "getColorization")); }
-    private int ghostCount() throws Exception { return ((Set<?>) field(type(LITE), "worldGhosts")).size(); }
-    private boolean matchedTarget() throws Exception { return ((Set<?>) field(targetGroup, "matchedIndices")).contains(Integer.valueOf(0)); }
+    private int renderedGhosts() throws Exception {
+        Object witness = call(type(LITE), "lastWorldRenderWitness");
+        if (witness == null || field(witness, "state") != state || number(field(witness, "lists")) == 0) return 0;
+        return number(field(witness, "ghosts"));
+    }
+    private static Object currentMesh() throws Exception {
+        return field(field(type(LITE), "nativeWorldMesh"), "mesh");
+    }
+    private static Map<?, ?> projectionProblems() throws Exception {
+        return (Map<?, ?>) field(field(type(LITE), "nativeWorldMesh"), "problems");
+    }
     private static Object firstBatch(Object group) throws Exception {
         if (group == null) return null; List<?> list = (List<?>) field(group, "batches"); return list.isEmpty() ? null : list.get(0);
     }
-    private boolean fullyBuilt(Object group) throws Exception {
-        return group != null && number(field(group, "built")) == ((List<?>) field(group, "cells")).size()
-            && !((Boolean) field(group, "allMatchesDirty")) && ((Set<?>) field(group, "dirtyMatches")).isEmpty() && firstBatch(group) != null;
-    }
-    private Object findGroup(int x, int y, int z) throws Exception {
-        for (Object group : ((Map<?, ?>) field(type(LITE), "worldGroups")).values())
-            if (number(field(group, "x")) == (x >> 4 << 4) && number(field(group, "y")) == (y >> 4 << 4) && number(field(group, "z")) == (z >> 4 << 4)) return group;
+    private static Object findSection(int z) throws Exception {
+        for (Object section : ((Map<?, ?>) field(currentMesh(), "sections")).values())
+            if (number(field(section, "x")) == (X >> 4 << 4) && number(field(section, "y")) == (Y >> 4 << 4)
+                && number(field(section, "z")) == (z >> 4 << 4)) return section;
         return null;
     }
 
@@ -486,7 +531,8 @@ public final class GtmbWorldProjectionProbe {
             check("recovery.server-fixture-original-blocks", restored, "All " + originals.size() + " retained original block/meta pairs read back on the server thread");
             check("recovery.client-machine-removed", !ready || call(clientWorld, "getTileEntity|func_147438_o", X, Y, Z) == null, "Native restoration packets reached the same real client world");
             if (error == null) {
-                check("world.facing-and-color-ABA", transitions.size() == 4, "NORTH/SOUTH/NORTH plus -1/4/-1 through actual GT packets and natural world GL rendering");
+                check("world.native-updates-and-target", transitions.size() == LAST_WORLD_MUTATION,
+                    "Native facing, paint and ordinary block updates reach the real client while the target remains stable");
                 result.addProperty("passed", true); result.addProperty("status", "PASS"); result.addProperty("outcome", "PASS");
             } else result.addProperty("outcome", "FAIL");
             result.addProperty("completed", true); result.addProperty("fixtureRestored", true); result.addProperty("worldUnload", "HOST_PENDING");
@@ -502,6 +548,7 @@ public final class GtmbWorldProjectionProbe {
         if (registered) { FMLCommonHandler.instance().bus().unregister(this); MinecraftForge.EVENT_BUS.unregister(this); registered = false; }
         if (observedChannel != null && observerName != null && observedChannel.pipeline().get(observerName) != null) observedChannel.pipeline().remove(observerName);
         if (state != null && field(type(LITE), "worldState") == state) call(type(RENDERER), "nativeSnapshotChanged");
+        if (state != null) call(type(JOB_VISUALS), "bind", (Object) null);
         result.addProperty("observerRemoved", observedChannel == null || observedChannel.pipeline().get(observerName) == null);
         result.addProperty("rendererReleased", state == null || field(type(LITE), "worldState") != state);
         result.addProperty("cleanupComplete", true); cleaned = true; write();
@@ -520,6 +567,7 @@ public final class GtmbWorldProjectionProbe {
     private static Object compound() throws Exception { return type("net.minecraft.nbt.NBTTagCompound").newInstance(); }
     private static void nbtString(Object tag, String key, String value) throws Exception { call(tag, "setString|func_74778_a", key, value); }
     private static void nbtInt(Object tag, String key, int value) throws Exception { call(tag, "setInteger|func_74768_a", key, value); }
+    private static void nbtLong(Object tag, String key, long value) throws Exception { call(tag, "setLong|func_74772_a", key, value); }
     private static void nbtTag(Object tag, String key, Object value) throws Exception { call(tag, "setTag|func_74782_a", key, value); }
     private static Object cell(int x, int y, int z, String target) throws Exception {
         Object tag = compound(); nbtInt(tag, "x", x); nbtInt(tag, "y", y); nbtInt(tag, "z", z);

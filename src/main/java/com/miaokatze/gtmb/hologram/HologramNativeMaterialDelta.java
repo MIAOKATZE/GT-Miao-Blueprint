@@ -71,7 +71,7 @@ public final class HologramNativeMaterialDelta {
         executionMaterialsKnown = builder.executionMaterialsKnown;
     }
 
-    /** Whole-target upper limit for ordinary shell payment only. A null result requires live comparison. */
+    /** Whole-target limit for ordinary shell payment. A null result requires resolving the frozen descriptors. */
     List<ItemStack> maximumPayment(int targetRows) {
         if (targetRows == 0 || executionRows != targetRows || !executionMaterialsKnown) return null;
         List<ItemStack> demand = new ArrayList<>(groups.size());
@@ -197,6 +197,12 @@ public final class HologramNativeMaterialDelta {
                 cell.targetStack(),
                 cell.targetFacing(),
                 amount);
+        }
+
+        /** Collects the material budget from target rows with no world observation. */
+        void addTarget(HologramControllerTarget.Cell cell, int amount) {
+            if (cell.anchor() || cell.kind() == HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER) return;
+            change(false, null, null, -1, cell.wantId(), cell.targetBlock(), cell.targetStack(), -1, amount);
         }
 
         void addExecutionMaterial(boolean requiredAir, ItemStack material) {

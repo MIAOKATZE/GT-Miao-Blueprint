@@ -607,7 +607,7 @@ final class HologramEditorNativeTools {
                 .height(19));
         for (String name : new String[] { "viewCycle", "allLayers", "layerDown", "layerUp", "resetView", "frontView",
             "rightView", "topView", "worldPreview" })
-            rows.child(
+            if (!"viewCycle".equals(name) || !ui.preview.controllerTargetOnly()) rows.child(
                 command(4, name, false).widthRel(1f)
                     .height(18));
         rows.child(

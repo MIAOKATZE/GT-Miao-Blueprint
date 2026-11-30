@@ -42,21 +42,6 @@ final class HologramUiPreview {
     private int layer;
 
     private int view;
-    private boolean controllerViewChosen;
-
-    /** Apply the first settled right-click observation once; never overwrite a player's view choice. */
-    void chooseControllerSiteView(NBTTagCompound metadata) {
-        if (controllerViewChosen || !metadata.getBoolean("localStandardController")
-            || !metadata.hasKey("siteOccupied", 3)) return;
-        // A handful of installed/matching cells is not a complete machine. Keep the planning view
-        // until the server has proved the whole site, without consuming the later settled choice.
-        if (!metadata.getBoolean("siteKnown") || metadata.getInteger("siteUnknown") != 0) return;
-        controllerViewChosen = true;
-        // Terrain crossing a declared cell is a conflict, not evidence of an installed machine.
-        view = metadata.getInteger("siteMatchingSolid") > 0 || metadata.getInteger("siteHatches") > 0
-            || metadata.getInteger("siteNativeOccupied") > 0 ? 1 : 0;
-    }
-
     private int hovered = -1;
 
     int hoveredCellIndex() {
@@ -284,13 +269,18 @@ final class HologramUiPreview {
             return id == 11 || id == 12 && browseLayer > browseState.minY || id == 13 && browseLayer < browseState.maxY;
         }
         return switch (id) {
-            case 10, 11, 14, 15 -> true;
+            case 10 -> !controllerTargetOnly();
+            case 11, 14, 15 -> true;
             case 12 -> layer > ui.session.state()
                 .controllerView(view).minY;
             case 13 -> layer < ui.session.state()
                 .controllerView(view).maxY;
             default -> false;
         };
+    }
+
+    boolean controllerTargetOnly() {
+        return ui.session.state().data.getBoolean("localStandardController");
     }
 
     String viewControlLabel(int id) {
@@ -366,7 +356,7 @@ final class HologramUiPreview {
         } finally {
             GL11.glPopAttrib();
         }
-        ui.canvas.button(
+        if (!controllerTargetOnly()) ui.canvas.button(
             10,
             38,
             55,
@@ -1414,8 +1404,7 @@ final class HologramUiPreview {
                 ui.preview.editAction("rotateCell");
                 return true;
             case 10:
-                controllerViewChosen = true;
-                this.view = (this.view + 1) % 3;
+                if (!controllerTargetOnly()) this.view = (this.view + 1) % 3;
                 return true;
             case 11:
                 this.allLayers = !this.allLayers;
@@ -1453,10 +1442,6 @@ final class HologramUiPreview {
                     this.sourceChoice = -1;
                     ui.session.send("refreshMaterialChoices", null, false);
                 }
-                return true;
-            case 23:
-                if (ui.session.editable() && ui.host.parent() != null) ui.host.parent()
-                    .rescanDisplayedStructure();
                 return true;
             case 26:
                 if ((ui.review.nativeMaterialInspectionReady() || ui.session.editable())
@@ -2129,8 +2114,7 @@ final class HologramUiPreview {
     }
 
     int view(int value) {
-        controllerViewChosen = true;
-        this.view = value;
+        this.view = controllerTargetOnly() ? 0 : value;
         return value;
     }
 
@@ -2234,7 +2218,6 @@ final class HologramUiPreview {
                     ui.session.state()
                         .controllerView(view).maxY,
                     state.getInteger("layer")));
-        controllerViewChosen = true;
         view = state.getInteger("view");
         yaw = state.getDouble("yaw");
         pitch = state.getDouble("pitch");

@@ -106,13 +106,8 @@ final class HologramUiConfiguration {
         ui.canvas.skin("panel", HologramUiCanvas.panelX, HologramUiCanvas.panelY, HologramScreenLayout.PANEL_WIDTH, 17);
         ui.canvas.text(projectorOr("native.ui.target_properties", "目标属性"), 286, 65, 220, 0xf5e4b9);
         boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
-        var actions = nativeController
-            ? new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE,
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH }
-            : new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
+        var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
         for (var action : actions) ui.canvas.button(
             nativeController ? 1720 + action.uiIndex() : 70,
             284 + action.uiIndex() * 58,
@@ -610,8 +605,6 @@ final class HologramUiConfiguration {
             ui.session.editable(),
             mx,
             my);
-        ui.canvas
-            .button(23, 165, 234, 74, 16, projectorOr("native.ui.recapture", "重新采集"), ui.session.editable(), mx, my);
         ui.canvas.button(
             33,
             242,

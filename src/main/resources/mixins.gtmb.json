@@ -5,7 +5,7 @@
   "refmap": "mixins.gtmb.refmap.json",
   "target": "@env(DEFAULT)",
   "compatibilityLevel": "JAVA_8",
-  "mixins": ["hologram.MixinHologramConstructionSounds", "hologram.MixinHologramSiteChanges"],
-  "client": ["hologram.MixinHologramChunkNotifications", "hologram.MixinHologramMachineNotifications"],
+  "mixins": ["hologram.MixinHologramConstructionSounds"],
+  "client": [],
   "server": []
 }

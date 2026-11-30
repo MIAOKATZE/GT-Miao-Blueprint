@@ -263,12 +263,13 @@ final class HologramPreviewMeasurements {
         current.put("completeNaturalPostNanos", completePost == 0 ? -1 : completePost - opened);
         current.put("firstCorrectMaterialNaturalPostNanos", firstCorrectPost == 0 ? -1 : firstCorrectPost - opened);
         current.put("cellCount", state.cells.size());
-        if (state.data.getBoolean("nativeSiteSnapshot")) {
-            var site = (NBTTagCompound) read(screen, "nativeSiteSettings");
-            current.put("siteDisplayRevision", site.getLong("siteDisplayRevision"));
-            current.put("siteNativeCalls", site.getLong("siteNativeCalls"));
-            current.put("siteCellReads", site.getLong("siteCellReads"));
-            current.put("siteTileNbtCaptures", site.getLong("siteTileNbtCaptures"));
+        if (state.data.getBoolean("controllerTargetOnly")) {
+            current.put("nativeStage", state.data.getString("nativeStage"));
+            current.put("targetMain", state.data.getInteger("main"));
+            current.put(
+                "targetSectors",
+                state.data.getCompoundTag("channels")
+                    .getInteger("ore_center_sectors"));
         }
         if (state.nativeViewport != null)
             current.put("nativeMaterializedCells", state.nativeViewport.materializedCells());
@@ -324,9 +325,9 @@ final class HologramPreviewMeasurements {
         } else if (phase == 1) {
             if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
                 HologramState state = screen.ui.session.state();
-                if (!state.data.getBoolean("nativeSiteSnapshot") || completePost == 0) return false;
-                if (state.cells.size() != expected.getInteger("actualCellCount") + 1)
-                    throw new IllegalStateException("Warm center membership changed");
+                if (!formedTargetReady(state) || completePost == 0) return false;
+                if (state.cells.size() != expected.getInteger("targetCellCount"))
+                    throw new IllegalStateException("Warm center target size changed");
                 if (!verifyCamera()) return false;
                 completed(state, expected);
                 closeMeasuredScreen(mc);
@@ -469,9 +470,8 @@ final class HologramPreviewMeasurements {
             if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
                 if (completePost == 0) return false;
                 HologramState state = screen.ui.session.state();
-                if (!state.data.getBoolean("siteKnown")
-                    || state.cells.size() != expected.getInteger("actualCellCount") + 1)
-                    throw new IllegalStateException("Modified real site lost original membership proof");
+                if (!formedTargetReady(state) || state.cells.size() != expected.getInteger("targetCellCount"))
+                    throw new IllegalStateException("Painting a world hatch changed the reopened target");
                 if (!verifyCamera()) return false;
                 completed(state, expected);
                 closeMeasuredScreen(mc);
@@ -496,12 +496,12 @@ final class HologramPreviewMeasurements {
     /** Validate the actual rendered source outside start-to-complete timing. */
     private void verifyRenderedCenter(HologramState state, NBTTagCompound expected) {
         HologramState displayed = HologramRenderer.previewDisplayState();
-        int count = expected.getInteger("actualCellCount") + 1;
+        boolean file = current.containsKey("fileSha256");
+        int count = file ? expected.getInteger("actualCellCount") + 1 : expected.getInteger("targetCellCount");
         if (completePost == 0 || sampleMesh == null
             || displayed == null
             || state.cells.size() != count
             || displayed.cells.size() != count) throw new IllegalStateException("No complete rendered center frame");
-        boolean file = current.containsKey("fileSha256");
         if (file) {
             if (!exactFile(displayed) || !exactFile(state))
                 throw new IllegalStateException("Complete frame did not come from the exact saved center file");
@@ -514,7 +514,7 @@ final class HologramPreviewMeasurements {
             az = file ? 0 : expected.getInteger("anchorZ");
         var access = sampleMesh.access();
         var geometry = new HologramRenderGeometry(displayed);
-        NBTTagList rows = expected.getTagList("expectedRows", 10);
+        NBTTagList rows = expected.getTagList(file ? "expectedRows" : "targetExpectedRows", 10);
         if (rows.tagCount() == 0) throw new IllegalStateException("No bounded native fixture witnesses");
         int nativeFacingWitnesses = 0;
         for (int i = 0; i < rows.tagCount(); i++) {
@@ -540,7 +540,7 @@ final class HologramPreviewMeasurements {
         current.put("fixtureGeometryWitnessRows", rows.tagCount());
         current.put("fixtureNativeFacingWitnessRows", nativeFacingWitnesses);
         if (String.valueOf(current.get("name"))
-            .endsWith("modified-reopen")) verifyPaint(displayed, ax, ay, az);
+            .endsWith("modified-reopen")) verifyTargetIgnoresPaint(geometry, ax, ay, az);
     }
 
     private boolean exactFile(HologramState state) {
@@ -549,23 +549,20 @@ final class HologramPreviewMeasurements {
             .equals(current.get("fileSha256"));
     }
 
-    private void verifyPaint(HologramState state, int ax, int ay, int az) {
-        int[] off = paintedSite.getIntArray("measurementPaintOffset");
-        int x = ax + off[0], y = ay + off[1], z = az + off[2];
-        HologramState.Cell cell = new HologramRenderGeometry(state).at(x, y, z);
-        int expected = paintedSite.getInteger("measurementPaintAfter");
-        if (cell == null || cell.displayInteger(false, "color", Integer.MIN_VALUE) != expected)
-            throw new IllegalStateException(
-                "Modified hatch appearance did not reach the complete frame: "
-                    + (cell == null ? "missing" : cell.display(false))
-                    + ", expected "
-                    + expected);
-        if (!(sampleMesh.access()
-            .getTileEntity(x, y, z) instanceof gregtech.api.metatileentity.BaseMetaTileEntity tile)
-            || tile.getColorization() != expected)
-            throw new IllegalStateException("Rendered native tile retained stale paint");
-        current.put("changedHatchColor", expected);
-        current.put("changedHatchOffset", off);
+    private void verifyTargetIgnoresPaint(HologramRenderGeometry geometry, int ax, int ay, int az) {
+        int[] offset = paintedSite.getIntArray("measurementPaintOffset");
+        HologramState.Cell cell = geometry.at(ax + offset[0], ay + offset[1], az + offset[2]);
+        int paint = paintedSite.getInteger("measurementPaintAfter");
+        if (cell != null
+            && (cell.actualStack != null || cell.displayInteger(false, "color", Integer.MIN_VALUE) == paint))
+            throw new IllegalStateException("The target copied the live hatch paint");
+        current.put("worldHatchPaintIgnored", true);
+        current.put("changedHatchOffset", offset);
+    }
+
+    static boolean formedTargetReady(HologramState state) {
+        return state.data.getBoolean("nativeTargetReady") && state.data.getBoolean("controllerTargetOnly")
+            && "FORMED".equals(state.data.getString("nativeStage"));
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
@@ -582,11 +579,10 @@ final class HologramPreviewMeasurements {
             HologramState displayed = HologramRenderer.previewDisplayState();
             HologramState wanted = shown.ui.session.state();
             if (String.valueOf(current.get("name"))
-                .startsWith("center-") && !wanted.data.getBoolean("nativeSiteSnapshot")) return;
+                .startsWith("center-") && !formedTargetReady(wanted)) return;
             if (displayed == null || displayed.cells.size() < 1000) return;
             if (current.containsKey("fileSha256") && !exactFile(displayed)) return;
-            if (displayed.identity != wanted.controllerView(0).identity
-                && displayed.identity != wanted.controllerView(1).identity) return;
+            if (displayed.identity != wanted.identity) return;
             NBTTagCompound inspection = HologramRenderer.editor()
                 .lessonInspection(displayed);
             if (!inspection.getBoolean("snapshotPresented")) return;
