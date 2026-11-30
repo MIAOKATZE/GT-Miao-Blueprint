@@ -27,7 +27,7 @@ public abstract class MixinFirstFrameSimulation {
     @Shadow
     Object context;
 
-    @WrapMethod(method = "useDirectCenterConstruct()Z", remap = false)
+    @WrapMethod(method = "useDirectConstruct()Z", remap = false)
     private boolean gtmbtest$noProductionFastPathInComparison(Operation<Boolean> original) {
         if (FirstFrameAudit.active() && Boolean.getBoolean("gtmb.testlab.nativeConstructAB")) return false;
         return original.call();

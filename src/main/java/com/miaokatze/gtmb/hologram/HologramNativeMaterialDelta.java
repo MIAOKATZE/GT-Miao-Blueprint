@@ -158,7 +158,34 @@ public final class HologramNativeMaterialDelta {
             oldOnlyUnknown = source.oldOnlyUnknown;
         }
 
+        /** Only same-footprint replacements of finalized native rows may carry a revised payment bound. */
+        static Builder revisePrepared(HologramNativeMaterialDelta source, List<HologramNativeTargetPlan.Cell> rows,
+            java.util.Map<Integer, HologramNativeTargetPlan.Cell> changed) {
+            Builder builder = new Builder(source);
+            if (!source.executionMaterialsKnown || source.executionRows != rows.size()) return builder;
+            builder.executionRows = source.executionRows;
+            source.groups.forEach((key, group) -> builder.groups.get(key).potential = group.potential);
+            changed.forEach((index, after) -> {
+                if (index < 0 || index >= rows.size()) {
+                    builder.executionMaterialsKnown = false;
+                    return;
+                }
+                var before = rows.get(index);
+                if (!before.executionDetached() || before.dx() != after.dx()
+                    || before.dy() != after.dy()
+                    || before.dz() != after.dz()
+                    || before.requiredAir() != after.requiredAir()) {
+                    builder.executionMaterialsKnown = false;
+                } else if (!before.requiredAir()) builder.replaceExecutionMaterial(before.material(), after.material());
+            });
+            return builder;
+        }
+
         public void add(HologramControllerTarget.Cell cell) {
+            add(cell, 1);
+        }
+
+        void add(HologramControllerTarget.Cell cell, int amount) {
             if (cell.anchor() || cell.kind() == HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER) return;
             change(
                 cell.localObservationMissing(),
@@ -169,7 +196,7 @@ public final class HologramNativeMaterialDelta {
                 cell.targetBlock(),
                 cell.targetStack(),
                 cell.targetFacing(),
-                1);
+                amount);
         }
 
         void addExecutionMaterial(boolean requiredAir, ItemStack material) {
@@ -183,6 +210,20 @@ public final class HologramNativeMaterialDelta {
             int rawDamage = Items.feather.getDamage(material);
             if (rawDamage < 0 || rawDamage != material.getItemDamage()) executionMaterialsKnown = false;
             else group(material).potential++;
+        }
+
+        private void replaceExecutionMaterial(ItemStack previous, ItemStack replacement) {
+            if (!executionMaterialsKnown) return;
+            var original = previous == null || previous.getItem() == null ? null
+                : groups.get(ExactKey.borrowed(previous));
+            if (original == null || replacement == null || replacement.getItem() == null || original.potential <= 0) {
+                executionMaterialsKnown = false;
+                return;
+            }
+            original.potential--;
+            int rawDamage = Items.feather.getDamage(replacement);
+            if (rawDamage < 0 || rawDamage != replacement.getItemDamage()) executionMaterialsKnown = false;
+            else group(replacement).potential++;
         }
 
         public void change(boolean unobserved, Block actualBlock, ItemStack actual, int actualFacing, String targetId,

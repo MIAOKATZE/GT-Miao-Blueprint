@@ -671,8 +671,10 @@ final class HologramNativeConstruction {
                 writeNative(session, target, material, x, y, z, cachePaid);
             } finally {
                 world.captureBlockSnapshots = false;
-                snapshots.addAll(world.capturedBlockSnapshots.subList(start, world.capturedBlockSnapshots.size()));
-                world.capturedBlockSnapshots.subList(start, world.capturedBlockSnapshots.size())
+                var captured = world.capturedBlockSnapshots;
+                int end = captured.size();
+                for (int i = start; i < end; i++) snapshots.add(captured.get(i));
+                captured.subList(start, end)
                     .clear();
                 HologramConstructionJournal.recordNativeSnapshots(transaction, snapshots, owned);
                 for (var snapshot : snapshots) candidates.add(new Candidate(world, snapshot.x, snapshot.y, snapshot.z));

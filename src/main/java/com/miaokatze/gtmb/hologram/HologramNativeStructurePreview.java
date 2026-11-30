@@ -102,6 +102,40 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         return simulation.checkStructure();
     }
 
+    boolean hasNativePreset() {
+        return simulation.nativePreset != null;
+    }
+
+    String diagnostics() {
+        return "construct=" + simulation.constructCalls
+            + " survival="
+            + simulation.survivalCalls
+            + " replay="
+            + simulation.replayCalls
+            + " result="
+            + simulation.nativeResult;
+    }
+
+    boolean hatchSlotAt(int x, int y, int z) {
+        return simulation.probe.hatchSlot(new HologramProjectorSimulation.Position(x, y, z));
+    }
+
+    void reviseNativePreset(net.minecraft.nbt.NBTTagCompound configuration, HologramProjectorProbe.PresetPatch patch)
+        throws IOException {
+        World previous = simulation.controller.getWorldObj();
+        boolean recording = simulation.world.edit(true);
+        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        try {
+            simulation.controller.setWorldObj(simulation.world);
+            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            simulation.probe.reviseNativePreset(configuration, patch);
+        } finally {
+            simulation.world.edit(recording);
+            simulation.controller.setWorldObj(previous);
+            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);
+        }
+    }
+
     int passes() {
         return simulation.rounds;
     }

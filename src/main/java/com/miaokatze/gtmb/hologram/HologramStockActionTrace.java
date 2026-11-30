@@ -2,7 +2,10 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.File;
 import java.util.concurrent.TimeUnit;
+
+import net.minecraftforge.common.config.Configuration;
 
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 
@@ -13,6 +16,39 @@ public final class HologramStockActionTrace {
 
     private static long windowStart = System.nanoTime();
     private static int count;
+    private static volatile boolean detailed;
+
+    public static void configure(File configDirectory) {
+        try {
+            var config = new Configuration(new File(configDirectory, "gtmb-diagnostics.cfg"));
+            config.load();
+            detailed = config
+                .get(
+                    "diagnostics",
+                    "detailedCheckpoints",
+                    false,
+                    "Log aggregated blueprint identification, preview and construction timings. Default: false.")
+                .getBoolean(false);
+            if (config.hasChanged()) config.save();
+            if (detailed) GTMiaoBlueprint.LOG.info("GTMB detailed checkpoints enabled");
+        } catch (RuntimeException badConfig) {
+            detailed = false;
+            GTMiaoBlueprint.LOG.warn("GTMB diagnostics configuration could not be loaded", badConfig);
+        }
+    }
+
+    public static boolean detailed() {
+        return detailed;
+    }
+
+    public static void checkpoint(String stage, long id, long startedNanos, String detail) {
+        if (detailed) GTMiaoBlueprint.LOG.info(
+            "GTMB checkpoint stage={} id={} elapsedUs={} {}",
+            stage,
+            id,
+            startedNanos == 0 ? -1 : TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - startedNanos),
+            detail);
+    }
 
     public static void event(String phase, HologramStockNativeWire.Key key, String outcome) {
         synchronized (HologramStockActionTrace.class) {

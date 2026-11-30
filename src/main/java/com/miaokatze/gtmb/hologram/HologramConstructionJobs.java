@@ -200,6 +200,11 @@ final class HologramConstructionJobs {
         final HologramMachineUpdateBatch.Updates updates = new HologramMachineUpdateBatch.Updates();
         final HologramOperationResult result;
         final List<Target> controllers = new ArrayList<>(), retry = new ArrayList<>();
+        final boolean diagnostics = HologramStockActionTrace.detailed();
+        final long diagnosticId;
+        final long startedAt;
+        long prepareCpuNanos, executionCpuNanos, firstWriteNanos, lastWriteNanos;
+        int executionSlices;
         long completed, satisfied, blocked;
         int controllerCursor, retryCursor;
         boolean ready, cancelled, executing, terminal;
@@ -212,12 +217,23 @@ final class HologramConstructionJobs {
             this.source = source;
             session = source.session();
             player = session.player;
+            diagnosticId = request.getLeastSignificantBits();
+            startedAt = source.startedAt();
             result = HologramOperationResult.start(
                 source.operation()
                     .name()
                     .toLowerCase(java.util.Locale.ROOT),
                 request,
-                source.startedAt());
+                startedAt);
+            if (diagnostics) HologramStockActionTrace.checkpoint(
+                "construction.accepted",
+                diagnosticId,
+                startedAt,
+                "operation=" + source.operation()
+                    + " targetCount="
+                    + source.total()
+                    + " creative="
+                    + player.capabilities.isCreativeMode);
         }
 
         boolean current() {
@@ -237,9 +253,20 @@ final class HologramConstructionJobs {
                     return;
                 }
                 if (!ready) {
-                    if (!source.prepare(deadline)) return;
+                    long prepareAt = diagnostics ? System.nanoTime() : 0;
+                    try {
+                        if (!source.prepare(deadline)) return;
+                    } finally {
+                        if (diagnostics) prepareCpuNanos += System.nanoTime() - prepareAt;
+                    }
                     ready = true;
+                    if (diagnostics) HologramStockActionTrace.checkpoint(
+                        "construction.prepared",
+                        diagnosticId,
+                        startedAt,
+                        "targetCount=" + source.total() + " prepareActiveUs=" + prepareCpuNanos / 1000);
                 }
+                long executeAt = diagnostics ? System.nanoTime() : 0;
                 try (var scope = updates.open()) {
                     while (System.nanoTime() < deadline) {
                         if (!current()) {
@@ -272,8 +299,20 @@ final class HologramConstructionJobs {
                             continue;
                         }
                         if (outcome == HologramNativeConstruction.Outcome.SATISFIED) satisfied++;
-                        else if (outcome == HologramNativeConstruction.Outcome.PLACED) completed++;
-                        else {
+                        else if (outcome == HologramNativeConstruction.Outcome.PLACED) {
+                            completed++;
+                            if (diagnostics) {
+                                lastWriteNanos = System.nanoTime();
+                                if (firstWriteNanos == 0) {
+                                    firstWriteNanos = lastWriteNanos;
+                                    HologramStockActionTrace.checkpoint(
+                                        "construction.first_commit",
+                                        diagnosticId,
+                                        startedAt,
+                                        "operation=" + source.operation());
+                                }
+                            }
+                        } else {
                             blocked++;
                             if (HologramConstructionJournal.pending(player)) {
                                 finish(End.RECOVERY_PENDING, session.status);
@@ -286,6 +325,11 @@ final class HologramConstructionJobs {
                             continue;
                         }
                         source.committed(cell, outcome == HologramNativeConstruction.Outcome.PLACED);
+                    }
+                } finally {
+                    if (diagnostics) {
+                        executionCpuNanos += System.nanoTime() - executeAt;
+                        executionSlices++;
                     }
                 }
             } catch (IOException | RuntimeException | LinkageError failure) {
@@ -381,9 +425,29 @@ final class HologramConstructionJobs {
 
         private void publishTerminal() {
             if (!JOBS.remove(player.getUniqueID(), this)) return;
+            long updateAt = diagnostics ? System.nanoTime() : 0;
             try {
                 updates.finish();
             } finally {
+                if (diagnostics) HologramStockActionTrace.checkpoint(
+                    "construction.terminal",
+                    diagnosticId,
+                    startedAt,
+                    "result=" + end
+                        + " placed="
+                        + completed
+                        + " matched="
+                        + (satisfied + source.alreadySatisfied())
+                        + " blocked="
+                        + blocked
+                        + " activeWriteUs="
+                        + executionCpuNanos / 1000
+                        + " writeWallUs="
+                        + (lastWriteNanos - firstWriteNanos) / 1000
+                        + " finishUpdateUs="
+                        + (System.nanoTime() - updateAt) / 1000
+                        + " slices="
+                        + executionSlices);
                 if (recovery != null && recovery.pendingWorldRecovery()) HologramDemolition.resumeRecovery(player);
                 try {
                     source.finished(this);

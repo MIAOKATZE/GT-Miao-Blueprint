@@ -5,9 +5,13 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -46,6 +50,49 @@ final class HologramProjectorSimulation implements AutoCloseable {
     @Desugar
     record Position(int x, int y, int z) {}
 
+    /** A native controller may advertise editable optional ports over a construct(false) template. */
+    @Desugar
+    record NativePreset(int slotLimit, int casingTexture, List<ItemStack> requiredModels) {
+
+        private static final ClassValue<Optional<Method>> ACCESSOR = new ClassValue<>() {
+
+            @Override
+            protected Optional<Method> computeValue(Class<?> type) {
+                try {
+                    var method = type.getMethod("getProjectionHatchPreset", ItemStack.class);
+                    return method.getReturnType() == NBTTagCompound.class ? Optional.of(method) : Optional.empty();
+                } catch (NoSuchMethodException | LinkageError absent) {
+                    return Optional.empty();
+                }
+            }
+        };
+
+        static NativePreset read(Object controller, ItemStack trigger) {
+            Method method = ACCESSOR.get(controller.getClass())
+                .orElse(null);
+            if (method == null) return null;
+            try {
+                var nativeRules = (NBTTagCompound) method.invoke(controller, trigger.copy());
+                if (nativeRules == null || !nativeRules.getBoolean("directConstruct")
+                    || !nativeRules.hasKey("slotLimit", 3)
+                    || !nativeRules.hasKey("casingTexture", 3)) return null;
+                int limit = nativeRules.getInteger("slotLimit"), texture = nativeRules.getInteger("casingTexture");
+                if (limit < 1 || limit > HologramBlueprintLimits.MAX_CELLS || texture < 0) return null;
+                var rows = nativeRules.getTagList("requiredHatchModels", 10);
+                if (rows.tagCount() < 1 || rows.tagCount() > limit) return null;
+                List<ItemStack> required = new ArrayList<>(rows.tagCount());
+                for (int i = 0; i < rows.tagCount(); i++) {
+                    ItemStack model = ItemStack.loadItemStackFromNBT(rows.getCompoundTagAt(i));
+                    if (HologramCellPolicy.hatchTier(model) == Integer.MAX_VALUE) return null;
+                    required.add(model);
+                }
+                return new NativePreset(limit, texture, java.util.Collections.unmodifiableList(required));
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                return null;
+            }
+        }
+    }
+
     private enum Stage {
         BUILD,
         REQUIRED,
@@ -71,7 +118,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
     final ExtendedFacing facing;
     final boolean construction;
     IStructureDefinition<?> definition;
-    IStructureDefinition<?> centerDefinition;
+    NativePreset nativePreset;
     HologramChannelTrace.Report channels;
     int rounds, nativeResult = Integer.MIN_VALUE;
     int replayNativeResult = Integer.MIN_VALUE;
@@ -83,6 +130,9 @@ final class HologramProjectorSimulation implements AutoCloseable {
     private Actor actor;
     private ISurvivalBuildEnvironment environment;
     private int replayRounds;
+    int survivalCalls, constructCalls, replayCalls;
+    private final long[] stageNanos = new long[Stage.values().length];
+    private long firstStepNanos;
     private boolean requiredCheckPending = true;
     private HologramNativePreviewItems replaySource, previousItems;
     private boolean creative, started, instrumented, limitExceeded;
@@ -120,8 +170,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
         controller = tile;
         context = target;
         constructable = nativeConstructable;
-        centerDefinition = construction && HologramOreCenterSiteAccess.stablePorts(target)
-            && target instanceof IConstructable machine ? machine.getStructureDefinition() : null;
+        nativePreset = construction ? NativePreset.read(target, trigger) : null;
         baseWorld = tile.getWorldObj();
         world = HologramNativePreviewWorld.open(tile);
         world.rangeOnly(option("rangeOnly"));
@@ -158,6 +207,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
             instrument = !StructureLibAPI.isInstrumentEnabled();
         HologramProjectorSimulation previous = ACTIVE.get();
         HologramChannelTrace.Scope trace = HologramChannelTrace.begin(context);
+        boolean details = HologramStockActionTrace.detailed();
+        if (details && firstStepNanos == 0L) firstStepNanos = System.nanoTime();
         try {
             if (updates) RunnableMachineUpdate.setCurrentThreadEnabled(false);
             if (instrument) StructureLibAPI.enableInstrument(this);
@@ -165,30 +216,57 @@ final class HologramProjectorSimulation implements AutoCloseable {
             ACTIVE.set(this);
             controller.setWorldObj(world);
             do {
-                switch (stage) {
-                    case BUILD -> {
-                        if (buildRound()) stage = option("rangeOnly") ? Stage.COLLECT : Stage.PROBE;
-                    }
-                    case REQUIRED -> {
-                        if (probe.fillRequiredSpots(deadline)) {
-                            requiredCheckPending = probe.requiredFilled();
-                            stage = Stage.BUILD;
+                Stage working = stage;
+                long started = details ? System.nanoTime() : 0L;
+                try {
+                    switch (working) {
+                        case BUILD -> {
+                            if (buildRound()) stage = option("rangeOnly") ? Stage.COLLECT : Stage.PROBE;
                         }
+                        case REQUIRED -> {
+                            if (probe.fillRequiredSpots(deadline)) {
+                                requiredCheckPending = probe.requiredFilled();
+                                stage = Stage.BUILD;
+                            }
+                        }
+                        case PROBE -> {
+                            if (probe.discover(deadline)) stage = Stage.APPLY;
+                        }
+                        case APPLY -> {
+                            if (probe.apply(config, deadline)) stage = Stage.COLLECT;
+                        }
+                        case COLLECT -> {
+                            collect();
+                            stage = Stage.DONE;
+                        }
+                        default -> {}
                     }
-                    case PROBE -> {
-                        if (probe.discover(deadline)) stage = Stage.APPLY;
-                    }
-                    case APPLY -> {
-                        if (probe.apply(config, deadline)) stage = Stage.COLLECT;
-                    }
-                    case COLLECT -> {
-                        collect();
-                        stage = Stage.DONE;
-                    }
-                    default -> {}
+                } finally {
+                    if (details) stageNanos[working.ordinal()] += System.nanoTime() - started;
                 }
                 if (limitExceeded) throw new IOException("LOCAL_NATIVE_PREVIEW_CELL_LIMIT");
             } while (stage != Stage.DONE && System.nanoTime() < deadline);
+            if (details && stage == Stage.DONE) HologramStockActionTrace.checkpoint(
+                "target.simulation",
+                0,
+                firstStepNanos,
+                "construct=" + constructCalls
+                    + " survival="
+                    + survivalCalls
+                    + " replay="
+                    + replayCalls
+                    + " buildNs="
+                    + stageNanos[Stage.BUILD.ordinal()]
+                    + " requiredNs="
+                    + stageNanos[Stage.REQUIRED.ordinal()]
+                    + " probeNs="
+                    + stageNanos[Stage.PROBE.ordinal()]
+                    + " presetNs="
+                    + stageNanos[Stage.APPLY.ordinal()]
+                    + " collectNs="
+                    + stageNanos[Stage.COLLECT.ordinal()]
+                    + " placements="
+                    + world.recordedPlacementCount());
             return stage == Stage.DONE;
         } finally {
             HologramChannelTrace.Report report = HologramChannelTrace.end(trace);
@@ -210,8 +288,9 @@ final class HologramProjectorSimulation implements AutoCloseable {
             if (!construction && controller instanceof IGregTechTileEntity
                 && context instanceof INEIPreviewModifier modifier) modifier.onPreviewConstruct(trigger.copy());
         }
-        if (!creative && !useDirectCenterConstruct() && constructable instanceof ISurvivalConstructable survival) {
+        if (!creative && !useDirectConstruct() && constructable instanceof ISurvivalConstructable survival) {
             world.takeChanged();
+            survivalCalls++;
             nativeResult = survival.survivalConstruct(probeSignal(trigger), 4096, environment());
             boolean changed = world.takeChanged();
             if (changed) requiredCheckPending = true;
@@ -237,6 +316,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 setup(fresh, target, full);
                 controller.setWorldObj(world);
                 creative = true;
+                constructCalls++;
                 constructable.construct(trigger.copy(), false);
                 return true;
             }
@@ -246,36 +326,15 @@ final class HologramProjectorSimulation implements AutoCloseable {
             // Only its return code establishes completion; the existing total budget bounds failure.
             return false;
         }
+        constructCalls++;
         constructable.construct(trigger.copy(), false);
         if (!construction && controller instanceof IGregTechTileEntity
             && context instanceof INEIPreviewModifier modifier) modifier.onPreviewStructureComplete(trigger.copy());
         return true;
     }
 
-    boolean useDirectCenterConstruct() {
-        // Exact `.92` A/B proved the default native shape and materials equivalent. Configured ports
-        // retain native survival acceptance until the selected-model and facing paths are proved too.
-        return centerDefinition != null && !option("rangeOnly")
-            && !option("footprintOnly")
-            && !option("presetActive")
-            && config.getTagList("nativeHatchChoices", 10)
-                .tagCount() == 0
-            && config.getTagList("siteActualBlocks", 10)
-                .tagCount() == 0
-            && config.getCompoundTag("siteControllerConfiguration")
-                .hasNoTags();
-    }
-
-    HologramCapture centerDeclarations() {
-        boolean previous = world.isRemote;
-        try {
-            // `.92` emits hints only on the client logical side. The existing declaration scope
-            // intercepts those hints before the walker; the synthetic world is restored immediately.
-            world.isRemote = true;
-            return HologramCapture.declarationPieces((IConstructable) context, trigger);
-        } finally {
-            world.isRemote = previous;
-        }
+    boolean useDirectConstruct() {
+        return nativePreset != null;
     }
 
     void beginReplay(HologramNativePreviewItems source) {
@@ -299,17 +358,20 @@ final class HologramProjectorSimulation implements AutoCloseable {
             if (++replayRounds > 2000) throw new IOException("LOCAL_NATIVE_PREVIEW_UNSTABLE");
             if (constructable instanceof ISurvivalConstructable survival && !creative) {
                 world.takeChanged();
+                replayCalls++;
                 int result = survival.survivalConstruct(trigger.copy(), 4096, environment());
                 replayNativeResult = result;
                 world.takeChanged();
                 if (result == -1) return done = true;
                 if (result == -2) {
+                    constructCalls++;
                     constructable.construct(trigger.copy(), false);
                     return done = true;
                 }
                 if (result < -2) throw new IOException("LOCAL_NATIVE_PREVIEW_RESULT:" + result);
                 return false;
             }
+            constructCalls++;
             constructable.construct(trigger.copy(), false);
             return done = true;
         } finally {
@@ -402,17 +464,13 @@ final class HologramProjectorSimulation implements AutoCloseable {
             active.limitExceeded = true;
             return;
         }
-        IStructureElement<?> previousElement = active.stage == Stage.APPLY && active.centerDefinition != null
-            ? active.elements.putIfAbsent(p, event.getElement())
-            : active.elements.put(p, event.getElement());
-        if (active.stage == Stage.BUILD && active.centerDefinition != null
-            && active.centerDefinition == active.definition) active.probe.recordCenterPort(p, event.getElement());
+        IStructureElement<?> previousElement = active.elements.put(p, event.getElement());
         // Signals are owned immutable declarations; readers receive copies via signalAt. A large
         // repeated native walk must not allocate one compound/NBT tree per visit and round.
         if (!active.option("rangeOnly")) active.signals.put(p, active.piecePublishedSignal);
         // Compare channel payloads once per native piece above, not once per coordinate and round.
         if (previousElement != event.getElement()) active.requiredCheckPending = true;
-        active.items.position(
+        if (active.nativePreset == null || active.stage != Stage.BUILD) active.items.position(
             HologramNativeTargetPlan.position(
                 p.x() - active.controller.xCoord,
                 p.y() - active.controller.yCoord,

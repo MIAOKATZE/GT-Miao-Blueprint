@@ -65,7 +65,8 @@ final class HologramNativeSectionProbe {
                 mesh.compiledVisibleCells() == 6 && mesh.compilations() == 3,
                 "Every fixture coordinate has resident native geometry");
             verifyHatch(mesh.access());
-            draw(mesh, 0);
+            require(draw(mesh, 0) > 0, "Native glass must retain a translucent render pass");
+            report.setBoolean("translucentListPresent", true);
             ByteBuffer pixels = BufferUtils.createByteBuffer(WIDTH * HEIGHT * 4);
             target.readRgba(scope, pixels);
             for (int cell = 0; cell < 6; cell++) {
@@ -137,7 +138,7 @@ final class HologramNativeSectionProbe {
         hatch.setTag("targetDisplay", display);
         hatch.setInteger("targetFacing", 3);
         rows.appendTag(hatch);
-        rows.appendTag(row(Blocks.glass, 0, new ItemStack(Blocks.glass), 4));
+        rows.appendTag(row(Blocks.stained_glass, 0, new ItemStack(Blocks.stained_glass), 4));
         rows.appendTag(row(Blocks.stone_slab, 0, new ItemStack(Blocks.stone_slab), 6));
         NBTTagCompound ae = (NBTTagCompound) HologramAeNativePreviewSmoke.fixture(false)
             .getTagList("cells", 10)
@@ -193,7 +194,7 @@ final class HologramNativeSectionProbe {
             "Native hatch casing skin differs from descriptor");
     }
 
-    private static void draw(HologramNativeMesh mesh, int camera) {
+    private static int draw(HologramNativeMesh mesh, int camera) {
         GL11.glDisable(GL11.GL_SCISSOR_TEST);
         GL11.glViewport(0, 0, WIDTH, HEIGHT);
         GL11.glClearColor(0, 0, 0, 0);
@@ -224,8 +225,9 @@ final class HologramNativeSectionProbe {
         mesh.draw(0, 5.5 + camera, 64.5, 12);
         mesh.drawDynamic(0, 0);
         GL11.glDepthMask(false);
-        mesh.draw(1, 5.5 + camera, 64.5, 12);
+        int alpha = mesh.draw(1, 5.5 + camera, 64.5, 12);
         mesh.drawDynamic(1, 0);
+        return alpha;
     }
 
     private static int pixels(ByteBuffer pixels, int x, double minY, double maxY) {

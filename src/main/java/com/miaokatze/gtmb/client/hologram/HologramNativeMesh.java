@@ -30,6 +30,7 @@ import net.minecraftforge.client.MinecraftForgeClient;
 import org.lwjgl.opengl.GL11;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.miaokatze.gtmb.hologram.HologramStockActionTrace;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteDisplayList;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
 
@@ -72,6 +73,31 @@ final class HologramNativeMesh implements AutoCloseable {
     private static final Field WORLD_PASS = ReflectionHelper.findField(ForgeHooksClient.class, "worldRenderPass");
     private static final Field DRAWING = ReflectionHelper.findField(Tessellator.class, "isDrawing", "field_78415_z");
     private static final Field VERTICES = ReflectionHelper.findField(Tessellator.class, "vertexCount", "field_78406_i");
+    private static final ClassValue<Boolean> DEFAULT_OPAQUE_PASS = new ClassValue<>() {
+
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                if (type.getMethod("canRenderInPass", int.class)
+                    .getDeclaringClass() != Block.class) return false;
+                // The original Forge predicate delegates to the vanilla pass accessor, whose default is zero.
+                // Keep every override on the live two-pass path, including launchers exposing SRG names.
+                boolean vanillaAccessor = false;
+                for (String name : new String[] { "getRenderBlockPass", "func_149701_w" }) {
+                    try {
+                        if (type.getMethod(name)
+                            .getDeclaringClass() != Block.class) return false;
+                        vanillaAccessor = true;
+                    } catch (NoSuchMethodException ignored) {
+                        // The other runtime namespace can supply this method.
+                    }
+                }
+                return vanillaAccessor;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                return false;
+            }
+        }
+    };
     private boolean strictMaterials;
     private int[] materialWitness;
     private final Thread owner = Thread.currentThread();
@@ -95,6 +121,8 @@ final class HologramNativeMesh implements AutoCloseable {
     private boolean alphaDirty = true, closed;
     private double cameraX = Double.NaN, cameraY, cameraZ;
     private int priorityX = Integer.MIN_VALUE, priorityY, priorityZ;
+    private long traceStart, advanceNanos, recordNanos;
+    private int recordedPasses, skippedAlphaPasses, recordedSlices;
 
     HologramNativeMesh(HologramRenderGeometry geometry, boolean current) {
         this(geometry, current, (ordinal, x, y, z, descriptor) -> true);
@@ -136,6 +164,8 @@ final class HologramNativeMesh implements AutoCloseable {
 
     int advance(long deadlineNanos, int maximumCells, SectionFilter visible) {
         requireOwner();
+        long began = pending.isEmpty() || !HologramStockActionTrace.detailed() ? 0 : System.nanoTime();
+        if (began != 0 && traceStart == 0) traceStart = began;
         int consumed = 0;
         int skipped = 0;
         while (!pending.isEmpty() && consumed < maximumCells && System.nanoTime() < deadlineNanos) {
@@ -169,6 +199,29 @@ final class HologramNativeMesh implements AutoCloseable {
             consumed += count;
             if (section.offset >= geometry.sectionSize(section.key)) pending.remove();
         }
+        if (began != 0) {
+            long finished = System.nanoTime();
+            advanceNanos += finished - began;
+            if (pending.isEmpty()) HologramStockActionTrace.checkpoint(
+                "render.mesh.recorded",
+                Integer.toUnsignedLong(System.identityHashCode(this)),
+                traceStart,
+                "slices=" + recordedSlices
+                    + " passes="
+                    + recordedPasses
+                    + " alphaSkipped="
+                    + skippedAlphaPasses
+                    + " residentLists="
+                    + residentBatches
+                    + " visibleCells="
+                    + compiledVisibleCells
+                    + " recordMs="
+                    + recordNanos / 1_000_000.0
+                    + " advanceMs="
+                    + advanceNanos / 1_000_000.0
+                    + " betweenAdvanceMs="
+                    + (finished - traceStart - advanceNanos) / 1_000_000.0);
+        }
         return consumed;
     }
 
@@ -191,6 +244,7 @@ final class HologramNativeMesh implements AutoCloseable {
     private void compile(Section section, List<Entry> entries) {
         List<LinkNodes> nodes = new ArrayList<>();
         int previousVisible = section.visible;
+        boolean alpha = false;
         for (Entry entry : entries) {
             if (strictMaterials && (entry.cell.missingBlock || entry.cell.sourceMissing))
                 fail(entry, new IllegalStateException("Blueprint material unavailable: " + entry.cell.wantId));
@@ -202,6 +256,8 @@ final class HologramNativeMesh implements AutoCloseable {
             if (block == null || block == Blocks.air || (!current && entry.cell.status.equals("removed"))) continue;
             entry.block = block;
             entry.metadata = useActual ? entry.cell.meta : entry.cell.wantMeta;
+            entry.opaqueOnly = DEFAULT_OPAQUE_PASS.get(block.getClass());
+            alpha |= !entry.opaqueOnly;
             if (entry.cell.hasDisplayTag(useActual, "gt.covers", 9)) {
                 List<HologramLinkNodePreview.Node> visual = HologramLinkNodePreview.prepare(entry.cell, useActual);
                 if (!visual.isEmpty()) {
@@ -227,32 +283,69 @@ final class HologramNativeMesh implements AutoCloseable {
             }
         }
         if (section.visible != previousVisible) {
-            for (int pass = 0; pass < 2; pass++)
-                record(section, entries, pass, pass == 1 ? nodes : Collections.emptyList());
+            recordPasses(section, entries, nodes, alpha || !nodes.isEmpty());
         }
         compilations++;
         markerCache = null;
         problemCache = null;
     }
 
+    private void recordPasses(Section section, List<Entry> entries, List<LinkNodes> nodes, boolean alpha) {
+        long began = traceStart == 0 ? 0 : System.nanoTime();
+        try {
+            Tessellator tess = Tessellator.instance;
+            var caller = captureCaller(tess, entries);
+            if (caller == null) return;
+            record(section, entries, 0, Collections.emptyList(), tess, caller);
+            if (alpha) {
+                // The caller snapshot was restored after the opaque list. A backend that uses a different
+                // Tessellator for the next list still needs a snapshot of that instance.
+                if (tess != Tessellator.instance) {
+                    tess = Tessellator.instance;
+                    caller = captureCaller(tess, entries);
+                    if (caller == null) return;
+                }
+                record(section, entries, 1, nodes, tess, caller);
+            }
+        } finally {
+            if (began != 0) {
+                recordNanos += System.nanoTime() - began;
+                recordedSlices++;
+                if (!alpha) skippedAlphaPasses++;
+            }
+        }
+    }
+
+    private MiaoVisonLiteRenderScope.ClientTessState captureCaller(Tessellator tess, List<Entry> entries) {
+        try {
+            return new MiaoVisonLiteRenderScope.ClientTessState(tess);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            for (Entry entry : entries) fail(entry, failure);
+            return null;
+        }
+    }
+
     /** The original handler emits to the shared native batch, just as it does while compiling terrain. */
-    private void record(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes) {
+    private void record(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes, Tessellator tess,
+        MiaoVisonLiteRenderScope.ClientTessState caller) {
         MiaoVisonLiteDisplayList list = null;
-        MiaoVisonLiteRenderScope.ClientTessState caller = null;
         int oldPass = MinecraftForgeClient.getRenderPass(), oldWorldPass = ForgeHooksClient.getWorldRenderPass();
-        Tessellator tess = Tessellator.instance;
         boolean retained = false;
         MiaoVisonLiteRenderScope scope = MiaoVisonLiteRenderScope.enter();
         try {
-            caller = new MiaoVisonLiteRenderScope.ClientTessState(tess);
+            if (traceStart != 0) recordedPasses++;
             WORLD_PASS.setInt(null, pass);
             ForgeHooksClient.setRenderPass(pass);
             prepareTexture();
             RenderBlocks renderer = renderer(access);
             for (Entry entry : entries) {
                 Block block = entry.block;
-                if (block == null) continue;
-                var adapter = HologramNativeRenderRegistry.adapter(block);
+                if (block == null || pass == 1 && entry.opaqueOnly) continue;
+                if (!entry.adapterResolved) {
+                    entry.adapter = HologramNativeRenderRegistry.adapter(block);
+                    entry.adapterResolved = true;
+                }
+                var adapter = entry.adapter;
                 int meta = entry.metadata;
                 if (adapter != null && adapter.invisible(block, meta)) continue;
                 // Some handlers set shared renderer state in this predicate. Call it in the actual pass,
@@ -302,7 +395,7 @@ final class HologramNativeMesh implements AutoCloseable {
                 retained = true;
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            if (caller != null) TessellatorManager.discardTessellator(tess);
+            TessellatorManager.discardTessellator(tess);
             for (Entry entry : entries) fail(entry, failure);
         } finally {
             try {
@@ -531,6 +624,8 @@ final class HologramNativeMesh implements AutoCloseable {
         geometry = replacement;
         access.replaceGeometry(replacement, dirty);
         if (dirty.isEmpty()) return;
+        traceStart = advanceNanos = recordNanos = 0;
+        recordedSlices = recordedPasses = skippedAlphaPasses = 0;
         alphaOrder.removeIf(batch -> dirty.contains(batch.section.key));
         for (HologramRegionCache.Key key : dirty) {
             Section old = sections.remove(key);
@@ -689,6 +784,8 @@ final class HologramNativeMesh implements AutoCloseable {
         final HologramState.Cell cell;
         Block block;
         int metadata;
+        HologramNativeRenderRegistry.Adapter adapter;
+        boolean opaqueOnly, adapterResolved;
 
         Entry(int ordinal, int x, int y, int z, HologramState.Cell cell) {
             this.ordinal = ordinal;

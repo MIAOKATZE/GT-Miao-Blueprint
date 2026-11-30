@@ -58,6 +58,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final String session, generation;
     private NBTTagList rows;
     private List<HologramControllerTarget.Cell> targetCells;
+    private final Map<Integer, HologramControllerTarget.Cell> editedPresetRows = new HashMap<>();
+    private final java.util.Set<Integer> nativeHatchRows = new java.util.LinkedHashSet<>();
     private List<HologramControllerTarget.Cell> indexedTargetRows;
     private Runnable targetRowIndex;
     private int targetCellCount;
@@ -351,6 +353,17 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (nativePreview != null) metadata.setTag("structureDescription", nativePreview.description());
         publishInstalledSite(metadata);
         if (!alreadyDetached) {
+            if (HologramStockActionTrace.detailed() && nativeTarget != null) HologramStockActionTrace.checkpoint(
+                "target.capture",
+                0,
+                openedAt,
+                "generation=" + generation
+                    + " source="
+                    + metadata.getString("sourceClass")
+                    + " preset="
+                    + settings.getBoolean("presetActive")
+                    + " "
+                    + nativeTarget.diagnostics());
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
                 "Controller preview stage=capture generation={} source={} declaredPieces={} survivalPasses={} lastSurvivalResult={} creativeDisplayOnly={} targetWithAnchor={} observedNonAir={} unknown={} elapsedMs={}",
                 generation,
@@ -407,6 +420,62 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     public HologramNativeMaterialDelta executionDemand() {
         return targetPublished ? executionDemand : null;
+    }
+
+    public boolean canReviseNativePreset() {
+        return targetPublished && executionDemand != null
+            && targetCells != null
+            && nativeTarget != null
+            && nativeTarget.canRevisePreset();
+    }
+
+    /** Changes only finalized optional-hatch rows. Previously offered execution lists stay immutable. */
+    public NBTTagCompound reviseNativePreset(NBTTagCompound candidate) throws IOException {
+        checkStep(1, 1);
+        if (!canReviseNativePreset()) throw new IOException("当前原生仓室预设尚未就绪。");
+        NBTTagList rows = new NBTTagList();
+        nativeTarget.revisePreset(candidate, changed -> {
+            var revised = HologramNativeMaterialDelta.Builder
+                .revisePrepared(executionDemand, nativeTarget.executionCells(), changed);
+            var viewChanges = new LinkedHashMap<Integer, HologramControllerTarget.Cell>();
+            changed.forEach((index, cell) -> {
+                var base = targetCells.get(index);
+                var before = editedPresetRows.getOrDefault(index, base);
+                var after = target(nativeCaptureCell(cell));
+                if (before.wantId()
+                    .equals(after.wantId()) && before.wantMeta() == after.wantMeta()
+                    && before.targetFacing() == after.targetFacing()
+                    && ItemStack.areItemStacksEqual(before.targetStack(), after.targetStack())
+                    && java.util.Objects.equals(before.targetDisplay(), after.targetDisplay())
+                    && before.status()
+                        .equals(after.status()))
+                    return;
+                var row = after.tag();
+                row.setInteger("index", index);
+                rows.appendTag(row);
+                revised.add(before, -1);
+                revised.add(after);
+                viewChanges.put(index, after);
+            });
+            viewChanges.forEach((index, after) -> {
+                observeCollectedCell(editedPresetRows.getOrDefault(index, targetCells.get(index)), -1);
+                observeCollectedCell(after, 1);
+                editedPresetRows.put(index, after);
+                trackNativeHatch(index, after.targetStack());
+            });
+            executionDemand = revised.seal();
+        });
+        var patch = new NBTTagCompound();
+        patch.setTag("cells", rows);
+        patch.setInteger("siteOccupied", sitePresent);
+        patch.setInteger("siteNonAir", sitePresent);
+        patch.setInteger("siteUnknown", siteUnknown);
+        patch.setInteger("siteHatches", siteHatches);
+        patch.setInteger("siteMissing", siteMissing);
+        patch.setInteger("siteDifferent", siteDifferent);
+        patch.setInteger("siteMatching", siteMatching);
+        patch.setInteger("siteMatchingSolid", Math.max(0, sitePresent - siteDifferent));
+        return patch;
     }
 
     /** Lets the local viewport index the same rows as they are finalized by this capture. */
@@ -518,11 +587,11 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         throws IOException {
         checkStep(1, 1);
         if (nativeTarget != null) {
-            List<ItemStack> items = new ArrayList<>(targetCells.size());
-            for (int index = 0; index < targetCells.size(); index++) {
-                ItemStack item = overrides.containsKey(index) ? overrides.get(index)
-                    : targetCells.get(index)
-                        .targetStack();
+            var indices = new java.util.LinkedHashSet<>(nativeHatchRows);
+            indices.addAll(overrides.keySet());
+            List<ItemStack> items = new ArrayList<>(indices.size());
+            for (int index : indices) {
+                ItemStack item = overrides.containsKey(index) ? overrides.get(index) : targetRow(index).targetStack();
                 if (HologramCellPolicy.hatchTier(item) != Integer.MAX_VALUE) items.add(item);
             }
             return captureNativeHatchProfile(items, options);
@@ -565,8 +634,16 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     /** A frozen UI snapshot need not share this lazily generated declaration's anchor placement or row order. */
     public NativeOffers selectedOffersByOffset(int dx, int dy, int dz) throws IOException {
+        return selectedOffersByOffset(-1, dx, dy, dz);
+    }
+
+    public NativeOffers selectedOffersByOffset(int likelyIndex, int dx, int dy, int dz) throws IOException {
         checkStep(1, 1);
         if (!targetPublished || targetCells == null) return null;
+        if (likelyIndex >= 0 && likelyIndex < targetCells.size()) {
+            var row = targetRow(likelyIndex);
+            if (row.dx() == dx && row.dy() == dy && row.dz() == dz) return selectedOffers(likelyIndex);
+        }
         for (int index = 0; index < targetCells.size(); index++) {
             var cell = targetCells.get(index);
             if (cell.dx() == dx && cell.dy() == dy && cell.dz() == dz) return selectedOffers(index);
@@ -578,10 +655,14 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     public NativeOffers selectedOffers(int index) throws IOException {
         checkStep(1, 1);
         if (!targetPublished || index < 0 || index >= targetCells.size()) return null;
-        HologramControllerTarget.Cell target = targetCells.get(index);
+        HologramControllerTarget.Cell target = targetRow(index);
         if (target.anchor()) return null;
         if (nativeTarget != null) {
-            HologramNativeTargetPlan.Cell material = nativeTargetCell(target.dx(), target.dy(), target.dz());
+            var nativeRows = nativeTarget.cells();
+            var likely = index < nativeRows.size() ? nativeRows.get(index) : null;
+            HologramNativeTargetPlan.Cell material = likely != null && likely.dx() == target.dx()
+                && likely.dy() == target.dy()
+                && likely.dz() == target.dz() ? likely : nativeTargetCell(target.dx(), target.dy(), target.dz());
             if (material == null) return null;
             HologramCapture.Cell cell = nativeCaptureCell(material);
             cell.candidates = nativeTarget.offers(material);
@@ -1135,6 +1216,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             int index = targetCellCount++;
             if (compactTarget == null) {
                 targetCells.add(target);
+                if (nativeTarget != null) trackNativeHatch(index, target.targetStack());
                 if (targetRowIndex != null) targetRowIndex.run();
             } else compactTarget.append(target);
             if (materialDelta != null && !target.anchor()) {
@@ -1152,16 +1234,29 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         rows.appendTag(row);
     }
 
+    private HologramControllerTarget.Cell targetRow(int index) {
+        return editedPresetRows.getOrDefault(index, targetCells.get(index));
+    }
+
+    private void trackNativeHatch(int index, ItemStack stack) {
+        if (HologramCellPolicy.hatchTier(stack) != Integer.MAX_VALUE) nativeHatchRows.add(index);
+        else if (!nativeHatchRows.isEmpty()) nativeHatchRows.remove(index);
+    }
+
     private void observeCollectedCell(HologramControllerTarget.Cell cell) {
-        if (cell.localObservationMissing()) siteUnknown++;
+        observeCollectedCell(cell, 1);
+    }
+
+    private void observeCollectedCell(HologramControllerTarget.Cell cell, int amount) {
+        if (cell.localObservationMissing()) siteUnknown += amount;
         else if (cell.actualBlock() != null && cell.actualBlock() != Blocks.air) {
-            sitePresent++;
-            if (HologramCellPolicy.hatchTier(cell.actualStack()) != Integer.MAX_VALUE) siteHatches++;
+            sitePresent += amount;
+            if (HologramCellPolicy.hatchTier(cell.actualStack()) != Integer.MAX_VALUE) siteHatches += amount;
         }
         switch (cell.status()) {
-            case "missing" -> siteMissing++;
-            case "occupied" -> siteDifferent++;
-            case "satisfied" -> siteMatching++;
+            case "missing" -> siteMissing += amount;
+            case "occupied" -> siteDifferent += amount;
+            case "satisfied" -> siteMatching += amount;
             default -> {}
         }
     }

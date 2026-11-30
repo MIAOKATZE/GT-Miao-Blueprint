@@ -80,13 +80,25 @@ public final class HologramRuntimeMetrics {
 
     public static void loadStage(LoadStage stage, String session, long revision, long requestSequence,
         long transportSequence, long count) {
-        if (!enabled) return;
         loadStage(stage, session, revision, requestSequence, transportSequence, count, "", -1);
     }
 
     /** previous identity is the previously installed or actually displayed state, never its content/name. */
     public static void loadStage(LoadStage stage, String session, long revision, long requestSequence,
         long transportSequence, long count, String previousSession, long previousRevision) {
+        if (HologramStockActionTrace.detailed()) HologramStockActionTrace.checkpoint(
+            stage.name(),
+            requestSequence,
+            0,
+            "stampUs=" + System.nanoTime() / 1000
+                + " operation="
+                + (session == null ? 0 : session.hashCode())
+                + " revision="
+                + revision
+                + " transport="
+                + transportSequence
+                + " count="
+                + count);
         if (!enabled) return;
         synchronized (LOAD_TRACE) {
             if (LOAD_TRACE.size() == LOAD_TRACE_LIMIT) {
@@ -107,7 +119,7 @@ public final class HologramRuntimeMetrics {
     }
 
     public static void loadStage(LoadStage stage, NBTTagCompound state, long transportSequence, long count) {
-        if (!enabled) return;
+        if (!enabled && !HologramStockActionTrace.detailed()) return;
         loadStage(
             stage,
             state.getString("session"),
@@ -118,7 +130,7 @@ public final class HologramRuntimeMetrics {
     }
 
     static void loadStage(LoadStage stage, HologramSession session, long transportSequence, long count) {
-        if (!enabled) return;
+        if (!enabled && !HologramStockActionTrace.detailed()) return;
         loadStage(stage, session.id, session.planRevision, session.uiSequence, transportSequence, count);
     }
 

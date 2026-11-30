@@ -21,6 +21,14 @@ public final class HologramLocalMaterialPlannerRegression {
     private HologramLocalMaterialPlannerRegression() {}
 
     public static void run() {
+        NBTTagCompound voucherRow = new NBTTagCompound();
+        voucherRow.setLong("required", 9);
+        SimpleAssert
+            .that(!HologramMaterialConfirmationDialog.voucherEligible(voucherRow), "No unsupported voucher badge");
+        voucherRow.setLong("voucherWaivable", 4);
+        SimpleAssert.that(
+            HologramMaterialConfirmationDialog.voucherEligible(voucherRow) && voucherRow.getLong("required") == 9,
+            "Unselected voucher advertises eligibility without discounting stock");
         capturedNativeMaterials();
         privateCompactPricing();
         HologramState repeated = state(123_369, 0);

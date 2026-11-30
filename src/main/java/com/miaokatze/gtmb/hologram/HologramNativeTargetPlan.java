@@ -115,6 +115,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final List<Cell> cells = new ArrayList<>();
     private final List<Cell> execution = new ArrayList<>();
     private final List<Cell> executionView = Collections.unmodifiableList(execution);
+    private final java.util.Map<Offset, Integer> presetIndices = new java.util.HashMap<>();
+    private java.util.Map<Integer, Cell> revisedPresetCells = Collections.emptyMap();
+    private List<Cell> revisedExecution;
     private java.util.function.Consumer<Cell> finalizedRow;
     private HologramChannelTrace.Report channels;
     private IStructureDefinition<?> definition;
@@ -407,6 +410,18 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         }
         HologramNativeTargetPlan plan = begin(controllerId, facing, trigger, config);
         plan.adoptSite(actual, siteSettings);
+        if (actual != null && !actual.isEmpty()
+            && siteSettings != null
+            && siteSettings.getBoolean("siteKnown")
+            && config.getInteger("main") == siteSettings.getInteger("main")
+            && config.getCompoundTag("channels")
+                .equals(siteSettings.getCompoundTag("channels"))
+            && (config.getBoolean("presetActive") != siteSettings.getBoolean("presetActive")
+                || !config.getCompoundTag("hatchProfile")
+                    .equals(siteSettings.getCompoundTag("hatchProfile"))
+                || !config.getTagList("nativeHatchChoices", 10)
+                    .equals(siteSettings.getTagList("nativeHatchChoices", 10))))
+            plan.requireSameSiteShape = true;
         return plan;
     }
 
@@ -856,19 +871,31 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
     private void snapshot(int x, int y, int z) throws IOException {
-        Offset p = new Offset(x - controller.xCoord, y - controller.yCoord, z - controller.zCoord);
-        if (p.x() == 0 && p.y() == 0 && p.z() == 0) return;
+        Offset offset = new Offset(x - controller.xCoord, y - controller.yCoord, z - controller.zCoord);
+        Cell cell = readTargetCell(x, y, z, offset, siteChoices.get(offset), true);
+        if (cell == null) return;
+        if (nativeRun.hasNativePreset() && nativeRun.hatchSlotAt(x, y, z))
+            presetIndices.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cells.size());
+        if (validation != null) validation.recordConfiguredChoice(cell);
+        appendCell(cell);
+        HologramBlueprintLimits.require(1L + cells.size());
+    }
+
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private Cell readTargetCell(int x, int y, int z, Offset p, NBTTagCompound site, boolean initial)
+        throws IOException {
+        if (p.x() == 0 && p.y() == 0 && p.z() == 0) return null;
         boolean footprintOnly = configuration.getBoolean("footprintOnly");
         Block block = world.getBlock(x, y, z);
         int meta = world.getBlockMetadata(x, y, z);
-        if (nativeRun.optionalWaterAt(x, y, z)) return;
+        if (nativeRun.optionalWaterAt(x, y, z)) return null;
         TileEntity tile = world.getTileEntity(x, y, z);
         IStructureElement element = nativeRun.elementAt(x, y, z);
         boolean air = block == Blocks.air && element != null
             && element.check(context, world, x, y, z)
             && HologramElementCatalog.nativeAir(element);
-        if (block == Blocks.air && !air) return;
-        if (requireSameSiteShape && !remainingSiteShape.remove(p))
+        if (block == Blocks.air && !air) return null;
+        if (initial && requireSameSiteShape && !remainingSiteShape.remove(p))
             throw new IOException("当前主尺寸尚未恢复，新目标会改变现场形状；请先明确主尺寸。");
         ItemStack item = air ? null : world.materialAt(x, y, z);
         int direction = -1;
@@ -891,7 +918,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 && item.getItem() instanceof com.gtnewhorizon.structurelib.structure.ISpecialItemBlock special)
                 item.setItemDamage(special.getItemMetaFromBlockMeta(block, meta));
         }
-        NBTTagCompound site = siteChoices.get(p);
         if (!footprintOnly && site != null
             && site.hasKey("display", 10)
             && tile instanceof IGregTechTileEntity gt
@@ -899,14 +925,14 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             var generated = display;
             display = (NBTTagCompound) site.getCompoundTag("display")
                 .copy();
-            if (generated != null && HologramOreCenterSiteAccess.stablePorts(context))
+            if (generated != null && nativeRun.hasNativePreset())
                 for (String key : new String[] { "texturePage", "textureIndex" })
                     if (generated.hasKey(key, 3)) display.setInteger(key, generated.getInteger(key));
             display.setInteger("facing", direction);
             if (data != null) for (String name : new String[] { "texturePage", "textureIndex", "color" })
                 if (display.hasKey(name, 3)) data.setInteger(name, display.getInteger(name));
         }
-        Cell cell = new Cell(
+        return new Cell(
             p.x(),
             p.y(),
             p.z(),
@@ -919,9 +945,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             element,
             nativeRun.triggerAt(x, y, z),
             air);
-        if (validation != null) validation.recordConfiguredChoice(cell);
-        appendCell(cell);
-        HologramBlueprintLimits.require(1L + cells.size());
     }
 
     private void appendCell(Cell cell) {
@@ -957,22 +980,81 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return HologramNativeStructurePreview.consumesHint(world);
     }
 
-    /** Native placement attempts are evidence for the active read-only site check, never a live-world policy. */
-    public static void sitePlacementAttempt(World world) {
-        HologramNativeSitePlan.placementAttempt(world);
-    }
-
     static String position(int x, int y, int z) {
         return x + "," + y + "," + z;
     }
 
     public List<Cell> cells() {
-        return Collections.unmodifiableList(cells);
+        return revisedPresetCells.isEmpty() ? Collections.unmodifiableList(cells)
+            : replaceCells(cells, revisedPresetCells);
     }
 
     /** The already collected, immutable execution rows survive closing their private simulation. */
     public List<Cell> executionCells() {
-        return complete() ? executionView : Collections.emptyList();
+        return complete() ? revisedExecution == null ? executionView : revisedExecution : Collections.emptyList();
+    }
+
+    boolean canRevisePreset() {
+        return complete() && !closed && nativeRun != null && nativeRun.hasNativePreset() && !presetIndices.isEmpty();
+    }
+
+    void revisePreset(NBTTagCompound settings, java.util.function.Consumer<java.util.Map<Integer, Cell>> install)
+        throws IOException {
+        var requested = new java.util.HashMap<Offset, NBTTagCompound>();
+        var pins = settings.getTagList("nativeHatchChoices", 10);
+        for (int i = 0; i < pins.tagCount(); i++) {
+            var pin = pins.getCompoundTagAt(i);
+            requested.put(new Offset(pin.getInteger("x"), pin.getInteger("y"), pin.getInteger("z")), pin);
+        }
+        nativeRun.reviseNativePreset(settings, positions -> {
+            java.util.Map<Integer, Cell> changed = new java.util.LinkedHashMap<>();
+            java.util.Map<Integer, Cell> next = new java.util.HashMap<>(revisedPresetCells);
+            for (var at : positions) {
+                var offset = new Offset(
+                    at.x() - controller.xCoord,
+                    at.y() - controller.yCoord,
+                    at.z() - controller.zCoord);
+                Integer index = presetIndices.get(offset);
+                if (index == null) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
+                Cell cell = readTargetCell(at.x(), at.y(), at.z(), offset, requested.get(offset), false);
+                if (cell == null || cell.requiredAir()) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
+                changed.put(index, cell);
+                var original = cells.get(index);
+                if (cell.block() == original.block() && cell.metadata() == original.metadata()
+                    && cell.facing() == original.facing()
+                    && ItemStack.areItemStacksEqual(cell.material(), original.material())
+                    && java.util.Objects.equals(cell.tileData(), original.tileData())) next.remove(index);
+                else next.put(index, cell);
+            }
+            install.accept(changed);
+            revisedPresetCells = Collections.unmodifiableMap(next);
+            if (collectExecution) {
+                java.util.Map<Integer, Cell> detached = new java.util.HashMap<>();
+                next.forEach((index, cell) -> detached.put(index, cell.execution()));
+                revisedExecution = detached.isEmpty() ? null : replaceCells(executionView, detached);
+            }
+        });
+    }
+
+    private static List<Cell> replaceCells(List<Cell> base, java.util.Map<Integer, Cell> replacements) {
+        return Collections.unmodifiableList(new java.util.AbstractList<Cell>() {
+
+            @Override
+            public Cell get(int index) {
+                Cell replacement = replacements.get(index);
+                return replacement == null ? base.get(index) : replacement;
+            }
+
+            @Override
+            public int size() {
+                return base.size();
+            }
+        });
+    }
+
+    String diagnostics() {
+        return nativeRun == null ? "retainedSite=true cells=" + cells.size()
+            : nativeRun.diagnostics() + " cells=" + cells.size() + " nativeSlots=" + presetIndices.size();
     }
 
     public java.util.Set<Offset> footprint() {

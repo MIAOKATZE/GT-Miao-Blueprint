@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
@@ -97,6 +98,30 @@ final class HologramMaterialQuoteRegression {
             new HologramNativeMaterialDelta.Builder(finalized).seal()
                 .maximumPayment(4) == null,
             "Edited visual estimates do not inherit a detached execution proof");
+        var prepared = java.util.Arrays.asList(
+            nativeMaterialCell(1, Blocks.stone, stone).execution(),
+            nativeMaterialCell(2, Blocks.stone, stone).execution(),
+            nativeMaterialCell(3, Blocks.wool, wool).execution(),
+            nativeMaterialCell(4, Blocks.air, null).execution());
+        var revised = HologramNativeMaterialDelta.Builder
+            .revisePrepared(
+                finalized,
+                prepared,
+                java.util.Collections.singletonMap(0, nativeMaterialCell(1, Blocks.wool, wool)))
+            .seal()
+            .maximumPayment(4);
+        require(
+            revised != null && revised.size() == 2 && revised.get(0).stackSize == 1 && revised.get(1).stackSize == 2,
+            "A verified sparse execution replacement moves one exact unit of the existing payment bound");
+        require(
+            HologramNativeMaterialDelta.Builder
+                .revisePrepared(
+                    finalized,
+                    prepared,
+                    java.util.Collections.singletonMap(0, nativeMaterialCell(9, Blocks.wool, wool)))
+                .seal()
+                .maximumPayment(4) == null,
+            "A sparse replacement at the wrong coordinate drops the payment proof");
         var incomplete = new HologramNativeMaterialDelta.Builder();
         incomplete.addExecutionMaterial(false, null);
         require(
@@ -125,6 +150,22 @@ final class HologramMaterialQuoteRegression {
             aliasesMetadata.seal()
                 .maximumPayment(1) == null,
             "A mod may expose different metadata than the raw identity used by the native stock predicate");
+    }
+
+    private static HologramNativeTargetPlan.Cell nativeMaterialCell(int x, Block block, ItemStack material) {
+        return new HologramNativeTargetPlan.Cell(
+            x,
+            0,
+            0,
+            block,
+            material == null ? 0 : material.getItemDamage(),
+            material,
+            -1,
+            null,
+            null,
+            null,
+            null,
+            block == Blocks.air);
     }
 
     private static void blueprintVoucherKeepsIdenticalRetainedAssetsPayable() throws Exception {

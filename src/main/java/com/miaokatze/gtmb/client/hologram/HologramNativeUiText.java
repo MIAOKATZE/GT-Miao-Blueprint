@@ -54,33 +54,8 @@ final class HologramNativeUiText {
 
     static String reason(String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        if (raw.startsWith("NATIVE_SITE_")) return switch (raw) {
-            case "NATIVE_SITE_CENTER_UNREVIEWED_VERSION", "NATIVE_SITE_CENTER_SOURCE_MISMATCH", "NATIVE_SITE_CENTER_SOURCE_UNAVAILABLE", "NATIVE_SITE_CENTER_SOURCE_VERSION_UNAVAILABLE", "NATIVE_SITE_CENTER_SOURCE_UNREVIEWED_COMMIT" -> projectorOr(
-                "native.reason.center.source",
-                "当前 GTSR 版本或来源无法核验，暂不能读取矿物处理集成中心现场。");
-            case "NATIVE_SITE_CENTER_FORMATION_CHECKING", "NATIVE_SITE_CENTER_STATUS_CHANGED" -> projectorOr(
-                "native.reason.center.checking",
-                "矿物处理集成中心正在核对成型状态，请待机器检查完成后重新打开。");
-            case "NATIVE_SITE_CENTER_MODULE_MIGRATION" -> projectorOr(
-                "native.reason.center.migration",
-                "请先在矿物处理集成中心完成模块迁移，再读取现场。");
-            case "NATIVE_SITE_CENTER_MODULE_EXTENT_UNSUPPORTED" -> projectorOr(
-                "native.reason.center.modules",
-                "当前中心包含已安装模块，无法确认完整的替换或拆除范围。");
-            case "NATIVE_SITE_CENTER_NON_PREFIX_OR_UNKNOWN_LAYOUT" -> projectorOr(
-                "native.reason.center.nonprefix",
-                "当前中心的等级或已成型扇区无法还原为完整的连续布局。");
-            case "NATIVE_SITE_CENTER_PORT_STATUS_UNAVAILABLE", "NATIVE_SITE_CENTER_PORT_COUNT_INVALID", "NATIVE_SITE_CENTER_PORTS_OUTSIDE_LAYOUT" -> projectorOr(
-                "native.reason.center.ports",
-                "当前中心的原生仓室数与可读取范围不一致，暂不能替换或拆除。");
-            case "NATIVE_SITE_CENTER_FORMATION_UNAVAILABLE", "NATIVE_SITE_CENTER_STATUS_UNAVAILABLE", "NATIVE_SITE_CENTER_STATUS_FAILED" -> projectorOr(
-                "native.reason.center.status",
-                "矿物处理集成中心未提供完整的原生成型状态。");
-            case "NATIVE_SITE_CENTER_LAYOUT_REJECTED", "NATIVE_SITE_CENTER_EMPTY_LAYOUT", "NATIVE_SITE_CENTER_NO_ACCEPTANCE" -> projectorOr(
-                "native.reason.center.layout",
-                "当前中心的方块与原生布局尚未完全匹配，暂不能替换或拆除。");
-            default -> projectorOr("native.reason.site.unconfirmed", "原生流程未能确认完整现场，替换与拆除已停用（%1$s）。", raw);
-        };
+        if (raw.startsWith("NATIVE_SITE_"))
+            return projectorOr("native.reason.site.unconfirmed", "原生流程未能确认完整现场，替换与拆除已停用（%1$s）。", raw);
         if (raw.startsWith("GT native persistence did not retain selected machineMode: ")) return projectorOr(
             "native.reason.item_state.mode_rejected",
             "原生设备未接受所选模式：%1$s",
