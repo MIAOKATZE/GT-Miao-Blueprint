@@ -152,8 +152,8 @@ final class HologramFourMachineWireAudit {
                     summary.put("targetRevision", observation.targetRevision());
                     summary.put("reason", observation.reason());
                     var site = observation.siteSettings();
-                    if (site.hasKey("siteFromCompletedTarget", 1))
-                        summary.put("siteFromCompletedTarget", site.getBoolean("siteFromCompletedTarget"));
+                    if (site.hasKey("siteFormationProvider", 1))
+                        summary.put("siteFormationProvider", site.getBoolean("siteFormationProvider"));
                     for (String measure : new String[] { "siteNativeCalls", "siteCellReads", "siteTileNbtCaptures" })
                         if (site.hasKey(measure, 99)) summary.put(measure, site.getLong(measure));
                     event.put("serverObservation", summary);

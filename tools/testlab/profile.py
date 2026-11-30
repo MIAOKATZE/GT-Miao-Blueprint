@@ -1,4 +1,5 @@
 """GTMB owns tutorial prerequisites, menu selection and canvas observations."""
+import os
 from pathlib import Path
 CONFIG = ('config/gtmb-testlab.cfg', 'testlab', 'enabled', 1048578)
 CLIENT_RUNNER = None
@@ -42,6 +43,10 @@ def extra_changes(root, client, physical):
         'reason': 'Temporary normally skipped tutorial prerequisite before preference singleton loads; original progress bytes restored'},
         {'path': str(path) + '.pending', 'kind': 'gtmb-guide-pending', 'fixture': 'gtmb/client-ui',
         'reason': 'Back up original pending middleware before temporarily removing it; restore its exact original existence and bytes'},
+        {'path': str(Path(root) / 'config/gtmb-diagnostics.cfg'),
+         'kind': 'gtmb-diagnostics-enabled' if os.getenv('GTMB_TESTLAB_DETAILED_DIAGNOSTICS') == '1'
+         else 'gtmb-runtime-protected', 'fixture': 'gtmb/center-construction-timing',
+         'reason': 'Preserve diagnostics preferences and allow explicit per-run timing checkpoints'},
         *[{'path': str(Path(root) / 'config' / name), 'kind': 'gtmb-runtime-protected', 'fixture': 'gtmb/ebf-actions',
            'reason': 'Back up original UI preferences and native presets; restore original bytes and existence after the client exits'}
           for name in ('gtmb-hologram-ui.properties', 'gtmb-hologram-presets.nbt',
@@ -51,6 +56,8 @@ def extra_changes(root, client, physical):
 def prepared_bytes(entry, original):
     if entry['kind'] == 'gtmb-runtime-protected':
         return original
+    if entry['kind'] == 'gtmb-diagnostics-enabled':
+        return b'diagnostics {\n    B:detailedCheckpoints=true\n}\n'
     if entry['kind'] == 'gtmb-guide-pending':
         return None
     # Preserve Java Properties duplicate-key and trailing-continuation semantics.

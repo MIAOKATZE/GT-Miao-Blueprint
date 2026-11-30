@@ -57,6 +57,7 @@ import gregtech.common.blocks.ItemMachines;
 public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     private static final int SECTORS = 5;
+    private static final boolean PRESET_CONSTRUCTION = Boolean.getBoolean("gtmb.testlab.centerPresetConstruction");
     private static final boolean CANDIDATE_TIMING = Boolean.getBoolean("gtmb.testlab.centerCandidateTiming")
         && ("center-construction-timing".equals(System.getProperty("miaotest.host.profile"))
             || "preview-performance".equals(System.getProperty("miaotest.host.profile"))
@@ -339,10 +340,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     || status.getBoolean("CheckingFormation")
                     || status.getInteger("Tier") != 0
                     || status.getInteger("Sectors") != (1 << SECTORS) - 1) return;
-                var formed = HologramOreCenterSiteAccess.read(live);
-                require(
-                    formed.tier() == 0 && formed.mask() == (1 << SECTORS) - 1,
-                    "Natural native center formed an unexpected layout");
+                if (PRESET_CONSTRUCTION && !projectionReady(live.getMetaTileEntity())) return;
                 report.setInteger("naturalFormationTicks", formationTicks);
                 startObservation();
                 phase = 6;
@@ -496,6 +494,19 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return result;
     }
 
+    public void useMeasuredPreset(List<HologramNativeTargetPlan.Cell> cells) {
+        require(done && !closed && cells.size() == measurementCells.size(), "Preset changed the owned center shape");
+        for (var cell : cells) require(
+            expected.contains(new HologramNativeTargetPlan.Offset(cell.dx(), cell.dy(), cell.dz())),
+            "Preset fell outside the independently proved center footprint");
+        measurementCells = java.util.Collections.unmodifiableList(new ArrayList<>(cells));
+        nativePorts.clear();
+        for (var cell : cells) if (cell.material() != null && cell.material()
+            .getItem() instanceof ItemMachines)
+            nativePorts.add(new HologramNativeTargetPlan.Offset(cell.dx(), cell.dy(), cell.dz()));
+        require(!nativePorts.isEmpty(), "Preset did not supply native hatches");
+    }
+
     /** Native fixture transitions are outside the measured window and touch only its already proven air footprint. */
     public boolean prepareConstructionTiming(boolean controllerOnly, long deadline) {
         require(done && !closed && measurementCells != null, "Expected the complete owned five-sector fixture");
@@ -588,13 +599,20 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             .invoke(machine);
         result.setTag("nativeStatus", nativeStatus);
         result.setBoolean("mMachine", machine.mMachine);
-        if (machine.mMachine) try {
-            var site = HologramOreCenterSiteAccess.read(tile);
-            result.setBoolean("exactSite", site.tier() == 0 && site.mask() == (1 << SECTORS) - 1);
-        } catch (IOException reason) {
-            result.setString("siteUnavailable", reason.getMessage());
-        }
+        result.setBoolean(
+            "exactSite",
+            machine.mMachine && nativeStatus.getBoolean("Formed")
+                && !nativeStatus.getBoolean("CheckingFormation")
+                && nativeStatus.getInteger("Tier") == 0
+                && nativeStatus.getInteger("Sectors") == (1 << SECTORS) - 1
+                && (!PRESET_CONSTRUCTION || projectionReady(machine)));
         return result;
+    }
+
+    private static boolean projectionReady(Object machine) throws ReflectiveOperationException {
+        return machine.getClass()
+            .getMethod("visitFormedStructure", java.util.function.BiConsumer.class)
+            .invoke(machine, (Object) null) instanceof NBTTagCompound;
     }
 
     /** Compare the complete physical result with the independent source rows, including the native port orientation. */
@@ -702,9 +720,12 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         require(
             done && !closed && report.getBoolean("passed") && measurementCells != null && actor.worldObj == world,
             "No proven owned center for the measurement file");
-        var status = HologramOreCenterSiteAccess.read(live);
+        var status = (NBTTagCompound) live.getMetaTileEntity()
+            .getClass()
+            .getMethod("operationStatus")
+            .invoke(live.getMetaTileEntity());
         require(
-            status.mask() == 31 && ((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine,
+            status.getInteger("Sectors") == 31 && ((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine,
             "Expected the same formed five-sector center");
         if (paintBeforeCapture) paintMeasurementHatch(selectPortableNbt);
 

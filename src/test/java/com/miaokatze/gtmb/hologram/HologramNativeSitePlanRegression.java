@@ -26,6 +26,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.enums.ItemList;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchEnergy;
 import gregtech.common.blocks.BlockCasings5;
@@ -51,8 +52,6 @@ public final class HologramNativeSitePlanRegression {
                 .registerTransformer("com.miaokatze.gtmb.hologram.HologramNativeSiteEventFixtureTransformer");
             net.minecraft.launchwrapper.Launch.classLoader.registerTransformer(
                 "com.miaokatze.gtmb.hologram.HologramNativeSiteCaptureRegression$PieceFixtureTransformer");
-            net.minecraft.launchwrapper.Launch.classLoader
-                .registerTransformer("com.miaokatze.gtmb.hologram.HologramNativeSiteFixtureTransformer");
             Thread.currentThread()
                 .setName("Server thread");
             Fixture.run();
@@ -82,6 +81,7 @@ public final class HologramNativeSitePlanRegression {
                     verifyMembers(5);
                     prototype(32639, new ModeController());
                     verifyObservationGate();
+                    verifyPublishedLayout();
                 } catch (Exception failure) {
                     throw new AssertionError("native member site fixture", failure);
                 }
@@ -90,6 +90,49 @@ public final class HologramNativeSitePlanRegression {
 
         private static final int CONTROLLER = 32648, ENERGY = 32647, PORT_START = 32640;
         private static int blockId = 3790;
+
+        private static void verifyPublishedLayout() throws Exception {
+            prototype(32638, new PublishedController());
+            var world = HologramResourceWorld.create(Scene::new);
+            var live = HologramNativeTargetPlan.freshController(32638, ExtendedFacing.DEFAULT);
+            live.yCoord = 128;
+            live.setWorldObj(world);
+            world.tile = live;
+            var machine = (PublishedController) live.getMetaTileEntity();
+            machine.mMachine = true; // Synthetic provider only. The real GTSR test requires natural formation.
+            var delta = new int[3];
+            ExtendedFacing.DEFAULT.getWorldOffset(new int[] { 1, 0, 0 }, delta);
+            var member = new HologramNativeTargetPlan.Offset(delta[0], delta[1], delta[2]);
+            var requested = new NBTTagCompound();
+            world.cells.put(member, new Stored(Blocks.stone, 0, null));
+            try (var site = HologramNativeSitePlan.begin(live, requested)) {
+                SimpleAssert.that(site.advance(Long.MAX_VALUE), "completed layout reaches terminal result");
+                var settings = site.settings();
+                SimpleAssert.that(settings.getBoolean("siteKnown"), "published layout accepted: " + settings);
+                SimpleAssert.that(settings.getBoolean("siteFormationProvider"), "public publisher used");
+                SimpleAssert.eq(1L, settings.getLong("siteNativeCalls"), "one native declaration piece");
+                SimpleAssert.eq(1L, settings.getLong("siteUniqueCells"), "no extra scene scan");
+                SimpleAssert.eq(
+                    java.util.Collections.singleton(member),
+                    site.footprint(),
+                    "published declared coordinates only");
+            }
+            world.cells.put(member, new Stored(Blocks.gold_block, 0, null));
+            try (var site = HologramNativeSitePlan.begin(live, requested)) {
+                SimpleAssert.that(site.advance(Long.MAX_VALUE), "mismatched live member reaches terminal result");
+                var settings = site.settings();
+                SimpleAssert
+                    .that(!settings.getBoolean("siteKnown"), "publisher alone cannot authorize a changed block");
+                SimpleAssert.eq(
+                    "NATIVE_SITE_FORMATION_MEMBER_MISMATCH",
+                    settings.getString("siteLastCandidateFailure"),
+                    "native validation rejects changed live geometry");
+                SimpleAssert.that(
+                    site.footprint()
+                        .isEmpty(),
+                    "mismatched site grants no mutable range");
+            }
+        }
 
         private static BaseMetaTileEntity formedEbf(Scene world, int x, int coilTier) throws Exception {
             var channels = new NBTTagCompound();
@@ -769,6 +812,37 @@ public final class HologramNativeSitePlanRegression {
             public void removeTileEntity(int x, int y, int z) {
                 throw new AssertionError("live scene tile removal");
             }
+        }
+    }
+
+    public static final class PublishedController extends Fixture.ModeController {
+
+        public NBTTagCompound visitFormedStructure(
+            java.util.function.BiConsumer<String, net.minecraft.util.ChunkCoordinates> pieces) {
+            if (pieces != null) pieces.accept("body", new net.minecraft.util.ChunkCoordinates(0, 0, 0));
+            var proof = new NBTTagCompound();
+            proof.setInteger("main", 1);
+            proof.setTag("channels", new NBTTagCompound());
+            proof.setLong("revision", 1);
+            return proof;
+        }
+
+        @Override
+        public com.gtnewhorizon.structurelib.structure.IStructureDefinition<Fixture.ModeController> getStructureDefinition() {
+            return com.gtnewhorizon.structurelib.structure.StructureDefinition.<Fixture.ModeController>builder()
+                .addShape("body", new String[][] { { "~s" } })
+                .addElement('s', com.gtnewhorizon.structurelib.structure.StructureUtility.ofBlock(Blocks.stone, 0))
+                .build();
+        }
+
+        @Override
+        public IMetaTileEntity newMetaEntity(IGregTechTileEntity tile) {
+            return new PublishedController();
+        }
+
+        @Override
+        public boolean checkStructure(boolean reset, IGregTechTileEntity tile) {
+            throw new AssertionError("public provider has no forced native checks");
         }
     }
 }

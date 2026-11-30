@@ -22,12 +22,13 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
 
 /**
- * Explicit actual GTSR 2.1.90-dev fixture (source 1e05c63907b7bf70f1dc2a73ef5591a03b8e0021).
- * Real constructor, native ticks/checks and public operationStatus; detached registries, no game started.
+ * Real GTSR constructor and native formation with or without the optional native footprint publisher.
+ * Detached registries, no game started.
  */
 public final class HologramOreCenterSiteRegression {
 
@@ -43,8 +44,6 @@ public final class HologramOreCenterSiteRegression {
                 .setName("Server thread");
             net.minecraft.launchwrapper.Launch.classLoader
                 .registerTransformer("com.miaokatze.gtmb.hologram.HologramNativeSiteEventFixtureTransformer");
-            net.minecraft.launchwrapper.Launch.classLoader
-                .registerTransformer("com.miaokatze.gtmb.hologram.HologramNativeSiteFixtureTransformer");
             Class.forName("com.miaokatze.gtmb.hologram.HologramNativeSavedWorldRegression")
                 .getMethod("withOfflineRegistries", Runnable.class)
                 .invoke(null, (Runnable) () -> {
@@ -70,11 +69,9 @@ public final class HologramOreCenterSiteRegression {
         ctor.setAccessible(true);
         HologramOreCenterStallInvestigation.prototype(ctor);
         System.out.println(
-            "FIXTURE_SCOPE GTSR=2.1.90 source=1e05c63907b7bf70f1dc2a73ef5591a03b8e0021" + " sourceJar="
-                + type.getProtectionDomain()
-                    .getCodeSource()
-                    .getLocation()
-                + " nativeChecks=true forcedFormedFlag=false game=false");
+            "FIXTURE_SCOPE GTSR sourceJar=" + type.getProtectionDomain()
+                .getCodeSource()
+                .getLocation() + " nativeChecks=true forcedFormedFlag=false game=false");
         if (args.length == 1 && args[0].equals("gapped")) {
             verify(ctor, 1, 0b101101, false);
             return;
@@ -140,6 +137,7 @@ public final class HologramOreCenterSiteRegression {
     private static void formNatively(BaseMetaTileEntity base, int tier, int mask) throws Exception {
         base.disableWorking();
         var machine = (MTEMultiBlockBase) base.getMetaTileEntity();
+        var provider = (MTEEnhancedMultiBlockBase<?>) machine;
         var method = machine.getClass()
             .getMethod("operationStatus");
         for (int tick = 1; tick <= 10000; tick++) {
@@ -151,8 +149,11 @@ public final class HologramOreCenterSiteRegression {
             if (status.getInteger("Tier") == tier - 1 && status.getInteger("Sectors") == mask
                 && status.getBoolean("Formed")
                 && !status.getBoolean("CheckingFormation")) {
-                if (!machine.checkStructure(true, base) || !machine.mMachine)
-                    throw new AssertionError("Public status was not accepted by the actual native formation check");
+                if (HologramFormedStructure.supported(provider)) try {
+                    HologramFormedStructure.current(provider);
+                } catch (java.io.IOException nativePending) {
+                    continue;
+                }
                 System.out.println("CENTER_NATIVE_FORMATION tier=" + tier + " mask=" + mask + " nativeTicks=" + tick);
                 return;
             }
@@ -196,6 +197,7 @@ public final class HologramOreCenterSiteRegression {
         }
         Scene scene = HologramResourceWorld.create(() -> new Scene(generated));
         formNatively(live, tier, mask);
+        boolean provided = HologramFormedStructure.supported((MTEEnhancedMultiBlockBase<?>) live.getMetaTileEntity());
         var expected = new LinkedHashSet<HologramNativeTargetPlan.Offset>();
         for (var cursor = scene.currentPlacements(); cursor.hasNext();) {
             var p = cursor.next();
@@ -213,17 +215,19 @@ public final class HologramOreCenterSiteRegression {
                 while (!site.advance(System.nanoTime() + 2_000_000L))
                     if (++slices > 200000) throw new AssertionError("Bounded fixed-layout reader did not finish");
                 var found = site.settings();
-                if (!prefix) {
+                if (!provided) {
                     if (found.getBoolean("siteKnown") || !site.siteCells()
                         .isEmpty()
                         || !site.footprint()
                             .isEmpty())
-                        throw new AssertionError("Gapped public status was reduced to a smaller prefix: " + found);
-                    System.out.println("PASS_CENTER_PUBLIC_GAP mask=" + mask + " known=false defaultSmallerSite=false");
+                        throw new AssertionError(
+                            "Legacy controller without a range provider authorized a site: " + found);
+                    System.out.println("PASS_CENTER_LEGACY_NO_PROOF mask=" + mask + " known=false");
                     continue;
                 }
                 if (!found.getBoolean("siteKnown") || found.getInteger("main") != tier
-                    || found.getCompoundTag("channels")
+                    || found.getBoolean("siteShapeConfigurationExact") != prefix
+                    || prefix && found.getCompoundTag("channels")
                         .getInteger("ore_center_sectors") != Integer.bitCount(mask)
                     || !expected.equals(site.footprint())
                     || site.siteCells()
@@ -272,6 +276,7 @@ public final class HologramOreCenterSiteRegression {
                         + firstTarget);
             }
         }
+        if (!provided) return;
         if (!before.equals(HologramNativeCapture.capture(live)) || content != scene.contentSignature())
             throw new AssertionError("Fixed public-status reading modified source controller or blocks");
         if (prefix && Integer.bitCount(mask) < 6)

@@ -29,11 +29,16 @@ final class HologramNativeSiteSnapshot {
     private boolean executable = true;
 
     HologramNativeSiteSnapshot(BaseMetaTileEntity controller, int members, long revision) {
+        this(controller, members, revision, false);
+    }
+
+    HologramNativeSiteSnapshot(BaseMetaTileEntity controller, int members, long revision, boolean growable) {
         this.controller = controller;
         this.revision = revision;
         compact = new HologramSnapshotPalette.CompactBuilder(
             new NBTTagCompound(),
-            Math.min(HologramBlueprintLimits.MAX_CELLS, Math.addExact(members, 1)));
+            Math.min(HologramBlueprintLimits.MAX_CELLS, Math.addExact(members, 1)),
+            growable);
         // The controller stays at ordinal zero, with its appearance sampled at the final proof boundary.
         compact.add(0, 0, 0, -1);
     }

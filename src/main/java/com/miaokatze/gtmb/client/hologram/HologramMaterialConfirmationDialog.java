@@ -42,6 +42,10 @@ import com.github.bsideup.jabel.Desugar;
 /** Independent MUI2 material review, with framework scrolling/clipping and bounded visible-row rendering. */
 final class HologramMaterialConfirmationDialog {
 
+    static boolean voucherEligible(NBTTagCompound row) {
+        return row.getLong("voucherWaivable") > 0 || row.getBoolean("voucherEligible");
+    }
+
     private static final int WIDTH = 632, HEIGHT = 446, ROW_HEIGHT = 44, LIST_HEIGHT = 198;
     private static final int LIST_WIDTH = 604, ROW_INSET = 7, ROW_WIDTH = LIST_WIDTH - ROW_INSET * 2 - 6;
 
@@ -151,6 +155,8 @@ final class HologramMaterialConfirmationDialog {
     private RowsCanvas canvas;
     private int hoveredRow = -1;
     private long drawnFrames;
+    private long diagnosticOpened;
+    private boolean diagnosticFirstFrame, diagnosticConfirmable;
     private int panelBuilds, listResizes;
     private final RenderItem iconRenderer = new RenderItem();
     private final Map<Integer, BooleanSupplier> enabledControls = new HashMap<>();
@@ -215,8 +221,13 @@ final class HologramMaterialConfirmationDialog {
             scroll.clamp(list.getScrollArea());
             list.scheduleResize();
         }
-        if (show && !handler.isPanelOpen()) handler.openPanel();
-        else if (!show && handler.isPanelOpen()) handler.closePanel();
+        if (show && !handler.isPanelOpen()) {
+            if (com.miaokatze.gtmb.hologram.HologramStockActionTrace.detailed()) {
+                diagnosticOpened = System.nanoTime();
+                diagnosticFirstFrame = diagnosticConfirmable = false;
+            }
+            handler.openPanel();
+        } else if (!show && handler.isPanelOpen()) handler.closePanel();
     }
 
     boolean isOpen() {
@@ -481,10 +492,15 @@ final class HologramMaterialConfirmationDialog {
                 projectorOr("native.ui.list_entry", "清单条目 #") + (row.index + 1)
                     + (row.tagged ? (" " + projectorOr("native.ui.exact_nbt_billed_separately", "· 精确 NBT，独立计费"))
                         : ""));
-            if (row.data.getBoolean("voucherEligible")) t.addLine(
-                projectorOr(
-                    "native.ui.selected_decorative_vouchers_apply_first_existing_stock",
-                    "选用猫猫装饰抵用券后优先抵扣；已有库存不会为此消耗"));
+            if (voucherEligible(row.data)) {
+                long waivable = row.data.getLong("voucherWaivable");
+                if (waivable > 0)
+                    t.addLine(projectorOr("native.ui.voucher_eligible_amount", "可抵扣数量：") + " " + waivable);
+                t.addLine(
+                    projectorOr(
+                        "native.ui.selected_decorative_vouchers_apply_first_existing_stock",
+                        "选用猫猫装饰抵用券后优先抵扣；已有库存不会为此消耗"));
+            }
             if (!row.data.getString("nbtKey")
                 .isEmpty())
                 t.addLine((projectorOr("native.ui.device_resource", "设备资源：") + " ") + row.data.getString("nbtKey"));
@@ -1008,6 +1024,17 @@ final class HologramMaterialConfirmationDialog {
         @Override
         public void draw(ModularGuiContext context, WidgetThemeEntry<?> theme) {
             drawnFrames++;
+            if (local && diagnosticOpened != 0 && !diagnosticConfirmable) {
+                boolean confirmable = localFrame != null && localView.localSubmitAvailable();
+                if (!diagnosticFirstFrame || confirmable)
+                    com.miaokatze.gtmb.hologram.HologramStockActionTrace.checkpoint(
+                        diagnosticFirstFrame ? "materials.confirmable" : "materials.first_frame",
+                        System.identityHashCode(HologramMaterialConfirmationDialog.this),
+                        diagnosticOpened,
+                        "rows=" + rowCount() + " confirmable=" + confirmable);
+                diagnosticFirstFrame = true;
+                diagnosticConfirmable = confirmable;
+            }
             hoveredRow = isHovering() && context.getMouseY() >= 0 ? context.getMouseY() / ROW_HEIGHT : -1;
             int first = Math.max(0, scroll.getScroll() / ROW_HEIGHT);
             int last = Math.min(rowCount(), first + LIST_HEIGHT / ROW_HEIGHT + 2);
@@ -1056,7 +1083,7 @@ final class HologramMaterialConfirmationDialog {
                             + " · "
                             + (row.tagged ? projectorOr("native.ui.exact_nbt", "精确 NBT") : row.unit);
                     font.drawString(font.trimStringToWidth(note, 220), 31, y + 24, HologramMuiTheme.MUTED);
-                    if (row.data.getBoolean("voucherEligible")) {
+                    if (voucherEligible(row.data)) {
                         String badge = projectorOr("native.ui.voucher_eligible", "可用抵用券");
                         int badgeX = 151;
                         GuiDraw.drawRect(badgeX - 3, y + 21, font.getStringWidth(badge) + 6, 15, 0xff51432a);

@@ -28,7 +28,6 @@ import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 
-import gregtech.api.enums.ItemList;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
@@ -37,10 +36,6 @@ import gregtech.common.blocks.ItemMachines;
 
 /** Per-position native query, place/check, default casing restoration and requested-choice application. */
 final class HologramProjectorProbe {
-
-    private static final String CENTER_PORT = "gtsr.ore_center.structure.optional_ports";
-    private static final ItemList[] CENTER_REQUIRED_MODELS = { ItemList.Hatch_Input_LV, ItemList.Hatch_Output_LV,
-        ItemList.Hatch_Input_Bus_LV, ItemList.Hatch_Output_Bus_LV };
 
     private final HologramProjectorSimulation simulation;
     private boolean discovered;
@@ -65,12 +60,14 @@ final class HologramProjectorProbe {
     private final Map<HologramProjectorSimulation.Position, ForgeDirection> rawFacings = new LinkedHashMap<>();
     // Per-run native declaration proposals only; every coordinate is still checked against its actual context.
     private final Map<IStructureElement<?>, Map<String, List<ItemStack>>> proposals = new IdentityHashMap<>();
-    private final Map<IStructureElement<?>, Boolean> centerPortKinds = new IdentityHashMap<>();
-    private HologramStructureCursor centerTower;
-    private IStructureElement<?>[] centerTowerElements;
-    private List<ItemStack> centerOffers, centerPreset;
-    private List<HologramProjectorSimulation.Position> centerPositions;
-    private int centerPresetCursor, centerTexture;
+    private final Map<IStructureElement<?>, Map<ItemStack, Boolean>> nativePortKinds = new IdentityHashMap<>();
+    private List<ItemStack> presetModels;
+    private List<HologramProjectorSimulation.Position> presetPositions;
+    private int presetCursor;
+    private Map<HologramProjectorSimulation.Position, SavedPlacement> presetRollback;
+
+    @com.github.bsideup.jabel.Desugar
+    private record SavedPlacement(Block block, int meta, NBTTagCompound tile, ItemStack material) {}
 
     HologramProjectorProbe(HologramProjectorSimulation simulation) {
         this.simulation = simulation;
@@ -123,7 +120,7 @@ final class HologramProjectorProbe {
     }
 
     boolean discover(long deadline) throws IOException {
-        if (simulation.centerDefinition != null) return discoverCenter(deadline);
+        if (simulation.nativePreset != null) return discoverNativeSlots(deadline);
         if (discovery == null) discovery = new ArrayList<>(simulation.elements.keySet()).iterator();
         while (discovery.hasNext() && System.nanoTime() < deadline) {
             var p = discovery.next();
@@ -185,52 +182,38 @@ final class HologramProjectorProbe {
         return true;
     }
 
-    void recordCenterPort(HologramProjectorSimulation.Position position, IStructureElement<?> element) {
-        if (centerPortKinds.computeIfAbsent(element, this::centerPort))
-            slots.putIfAbsent(position, Collections.emptyList());
-    }
-
-    @SuppressWarnings({ "rawtypes", "unchecked" })
-    private boolean centerPort(IStructureElement element) {
-        List<String> description = element.getDescription(simulation.context);
-        return description != null && description.contains(CENTER_PORT);
-    }
-
-    private boolean discoverCenter(long deadline) throws IOException {
+    private boolean discoverNativeSlots(long deadline) {
         if (simulation.option("footprintOnly")) return true;
-        // The direct native construct already emits stable StructureLib visits. Legacy survival
-        // windows reuse their Slot objects, so use only the producer's stable tower declaration.
-        if (centerTower == null && !slots.isEmpty()) return discovered = true;
-        if (centerTower == null) {
-            HologramCapture declarations = simulation.centerDeclarations();
-            HologramCapture.Piece tower = null;
-            for (var piece : declarations.pieces) if (piece.name.startsWith("tower-")) {
-                if (tower != null) throw new IOException("矿物处理集成中心返回了多个原生塔体。");
-                tower = piece;
+        if (discovery == null) discovery = simulation.elements.keySet()
+            .iterator();
+        while (discovery.hasNext() && System.nanoTime() < deadline) {
+            var p = discovery.next();
+            var element = simulation.elements.get(p);
+            var signal = simulation.signals.getOrDefault(p, simulation.trigger);
+            var bySignal = nativePortKinds.computeIfAbsent(element, unused -> new IdentityHashMap<>());
+            Boolean available = bySignal.get(signal);
+            if (available == null) {
+                available = acceptsNativeSample(element, p);
+                bySignal.put(signal, available);
             }
-            if (tower == null || simulation.facing == null
-                || !HologramStructureCursor.supports(simulation.centerDefinition))
-                throw new IOException("矿物处理集成中心未提供稳定的原生仓位声明。");
-            centerTowerElements = simulation.centerDefinition.getStructureFor(tower.name);
-            centerTower = new HologramStructureCursor(centerTowerElements, tower.a, tower.b, tower.c);
+            if (available) {
+                ItemStack casing = material(p);
+                if (casing != null && !hatch(casing)) {
+                    slots.put(p, Collections.emptyList());
+                    casings.put(p, casing);
+                }
+            }
         }
-        while (centerTower.done() < centerTower.total() && System.nanoTime() < deadline) {
-            IStructureElement<?> element = centerTowerElements[centerTower.done()];
-            var offset = centerTower.declarationOffset(simulation.facing);
-            if (offset == null || !centerPortKinds.computeIfAbsent(element, this::centerPort)) continue;
-            var p = new HologramProjectorSimulation.Position(
-                simulation.controller.xCoord + offset.x(),
-                simulation.controller.yCoord + offset.y(),
-                simulation.controller.zCoord + offset.z());
-            if (!simulation.elements.containsKey(p) || simulation.world.isAirBlock(p.x(), p.y(), p.z())) continue;
-            simulation.elements.put(p, element);
-            slots.put(p, Collections.emptyList());
-        }
-        if (centerTower.done() != centerTower.total()) return false;
-        centerTower = null;
-        centerTowerElements = null;
-        if (slots.isEmpty()) throw new IOException("矿物处理集成中心未找到已验证的原生仓位。");
-        return discovered = true;
+        if (discovery.hasNext()) return false;
+        discovery = null;
+        discovered = true;
+        return true;
+    }
+
+    private boolean acceptsNativeSample(IStructureElement<?> element, HologramProjectorSimulation.Position p) {
+        if (simulation.world.isAirBlock(p.x(), p.y(), p.z())) return false;
+        for (ItemStack sample : simulation.nativePreset.requiredModels()) if (accepts(element, p, sample)) return true;
+        return false;
     }
 
     private String signature(ItemStack signal) {
@@ -286,7 +269,7 @@ final class HologramProjectorProbe {
     }
 
     List<ItemStack> offers(IStructureElement<?> element, HologramProjectorSimulation.Position p, ItemStack signal) {
-        if (simulation.centerDefinition != null) return centerOffers(p);
+        if (simulation.nativePreset != null && slots.containsKey(p)) return nativeOffers(element, p);
         List<ItemStack> known = slots.get(p);
         if (discovered && validated.contains(p)) return known == null ? Collections.emptyList() : copies(known);
         if (element == null) {
@@ -303,17 +286,16 @@ final class HologramProjectorProbe {
         return result;
     }
 
-    private List<ItemStack> centerOffers(HologramProjectorSimulation.Position p) {
-        if (!slots.containsKey(p)) return Collections.emptyList();
-        if (centerOffers == null) {
-            centerOffers = new ArrayList<>();
-            var element = simulation.elements.get(p);
+    private List<ItemStack> nativeOffers(IStructureElement<?> element, HologramProjectorSimulation.Position p) {
+        if (validated.add(p)) {
+            List<ItemStack> candidates = new ArrayList<>();
             for (ItemStack stack : simulation.items.hatches()) {
-                if (accepts(element, p, stack)) centerOffers.add(stack);
-                if (centerOffers.size() >= 128) break;
+                if (accepts(element, p, stack)) candidates.add(stack);
+                if (candidates.size() >= 128) break;
             }
+            slots.put(p, candidates);
         }
-        return copies(centerOffers);
+        return copies(slots.get(p));
     }
 
     private static List<ItemStack> copies(List<ItemStack> stacks) {
@@ -470,7 +452,7 @@ final class HologramProjectorProbe {
     boolean apply(NBTTagCompound config, long deadline) throws IOException {
         if (config.getBoolean("footprintOnly")) return true;
         var pins = config.getTagList("nativeHatchChoices", 10);
-        if (simulation.centerDefinition != null) return applyCenter(config, pins, deadline);
+        if (simulation.nativePreset != null) return applyNativePreset(config, pins, deadline);
         while (System.nanoTime() < deadline) {
             switch (applyStage) {
                 case 0 -> {
@@ -607,28 +589,20 @@ final class HologramProjectorProbe {
         return saved;
     }
 
-    private boolean applyCenter(NBTTagCompound config, NBTTagList pins, long deadline) throws IOException {
+    private boolean applyNativePreset(NBTTagCompound config, NBTTagList pins, long deadline) throws IOException {
         boolean preset = config.getBoolean("presetActive");
         if (!preset && pins.tagCount() == 0) return true;
         while (System.nanoTime() < deadline) {
             switch (applyStage) {
                 case 0 -> {
-                    if (pins.tagCount() > HologramOreCenterSiteAccess.PORT_LIMIT_92)
-                        throw new IOException("矿物处理集成中心超出原生仓室上限。");
-                    centerTexture = HologramOreCenterSiteAccess
-                        .casingTexture(simulation.context, Math.max(1, Math.min(4, simulation.trigger.stackSize)) - 1);
-                    centerPositions = new ArrayList<>(slots.keySet());
-                    centerPositions.sort(
-                        java.util.Comparator.comparingInt(
-                            p -> Math.abs(p.x() - simulation.controller.xCoord)
-                                + Math.abs(p.y() - simulation.controller.yCoord)
-                                + Math.abs(p.z() - simulation.controller.zCoord)));
+                    if (pins.tagCount() > simulation.nativePreset.slotLimit()) throw new IOException("仓室数量超过原生结构限制。");
+                    sortPresetPositions();
                     applyStage++;
                 }
                 case 1 -> {
                     if (pinCursor == pins.tagCount()) {
                         selectedSource = new HologramNativePreviewItems(config, mandatory, this::installed);
-                        centerPreset = preset ? centerPreset(config) : Collections.emptyList();
+                        presetModels = preset ? nativePresetModels(config) : Collections.emptyList();
                         applyStage++;
                         break;
                     }
@@ -636,92 +610,176 @@ final class HologramProjectorProbe {
                     var p = position(row);
                     int direction = row.hasKey("facing", 3) ? row.getInteger("facing") : -1;
                     ItemStack wanted = pinnedStack(row);
-                    if (!slots.containsKey(p) || !pinnedPositions.add(p) || !placeCenterPort(p, wanted, direction))
-                        throw new IOException("所选仓室或方向未被矿物处理集成中心的原生仓位接受。");
+                    if (!slots.containsKey(p) || !pinnedPositions.add(p) || !placeNativeHatch(p, wanted, direction))
+                        throw new IOException("原生仓位 " + relative(p) + " 未接受型号 " + wanted.getItemDamage() + " 或朝向。");
                 }
                 case 2 -> {
-                    if (centerPresetCursor < centerPreset.size()) {
-                        ItemStack wanted = centerPreset.get(centerPresetCursor++);
-                        boolean placed = false;
-                        for (var p : centerPositions) {
-                            if (pinnedPositions.contains(p) || hatch(material(p))) continue;
-                            if (placeCenterPort(p, wanted, -1)) {
-                                pinnedPositions.add(p);
-                                placed = true;
-                                break;
-                            }
-                        }
-                        if (!placed) throw new IOException("矿物处理集成中心没有足够的可用原生仓位。");
-                    } else {
-                        simulation.beginReplay(selectedSource);
-                        applyStage++;
+                    if (presetCursor == presetModels.size()) {
+                        validateNativeProfile(config);
+                        return true;
                     }
+                    ItemStack wanted = presetModels.get(presetCursor++);
+                    if (!placePresetModel(wanted))
+                        throw new IOException("没有可用的原生仓位接受型号 " + wanted.getItemDamage() + "。");
                 }
-                case 3 -> {
-                    if (!simulation.replayStep()) break;
-                    if (simulation.replayNativeResult != -1) throw new IOException("矿物处理集成中心未接受已配置的仓室和结构。");
-                    return true;
-                }
-                default -> throw new IllegalStateException("LOCAL_NATIVE_CENTER_PORT_STAGE");
+                default -> throw new IllegalStateException("LOCAL_NATIVE_PRESET_STAGE");
             }
         }
         return false;
     }
 
-    private List<ItemStack> centerPreset(NBTTagCompound config) throws IOException {
+    @FunctionalInterface
+    interface PresetPatch {
+
+        void accept(Set<HologramProjectorSimulation.Position> positions) throws IOException;
+    }
+
+    void reviseNativePreset(NBTTagCompound config, PresetPatch patch) throws IOException {
+        if (presetRollback != null) throw new IllegalStateException("Native preset already being revised");
+        Set<HologramProjectorSimulation.Position> previous = new LinkedHashSet<>(pinnedPositions);
+        presetRollback = new LinkedHashMap<>();
+        long started = HologramStockActionTrace.detailed() ? System.nanoTime() : 0L;
+        boolean accepted = false;
+        try {
+            for (var at : previous) {
+                presetRollback.put(
+                    at,
+                    new SavedPlacement(
+                        simulation.world.getBlock(at.x(), at.y(), at.z()),
+                        simulation.world.getBlockMetadata(at.x(), at.y(), at.z()),
+                        savedTile(at),
+                        material(at)));
+                if (!place(casings.get(at), at)) throw new IOException("原生仓位无法还原为外壳 " + relative(at) + "。");
+            }
+            pinnedPositions.clear();
+            applyStage = pinCursor = presetCursor = 0;
+            if (!applyNativePreset(config, config.getTagList("nativeHatchChoices", 10), Long.MAX_VALUE))
+                throw new IOException("原生仓室预设未完整应用。");
+            patch.accept(presetRollback.keySet());
+            accepted = true;
+        } finally {
+            if (started != 0L) HologramStockActionTrace.checkpoint(
+                "preset.local",
+                0,
+                started,
+                "accepted=" + accepted + " changed=" + presetRollback.size() + " installed=" + pinnedPositions.size());
+            if (!accepted) {
+                for (var entry : presetRollback.entrySet()) {
+                    var value = entry.getValue();
+                    restore(entry.getKey(), value.block(), value.meta(), value.tile(), value.material());
+                }
+                pinnedPositions.clear();
+                pinnedPositions.addAll(previous);
+            }
+            presetRollback = null;
+        }
+    }
+
+    private void sortPresetPositions() {
+        if (presetPositions != null) return;
+        presetPositions = new ArrayList<>(slots.keySet());
+        presetPositions.sort(
+            java.util.Comparator.comparingInt(
+                p -> Math.abs(p.x() - simulation.controller.xCoord) + Math.abs(p.y() - simulation.controller.yCoord)
+                    + Math.abs(p.z() - simulation.controller.zCoord)));
+    }
+
+    private boolean placePresetModel(ItemStack model) {
+        for (var p : presetPositions) {
+            if (pinnedPositions.contains(p) || !casings.containsKey(p) || hatch(material(p))) continue;
+            if (placeNativeHatch(p, model, -1)) {
+                pinnedPositions.add(p);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private List<ItemStack> nativePresetModels(NBTTagCompound config) throws IOException {
         var result = new ArrayList<ItemStack>();
         var installed = installed();
         var profile = config.getCompoundTag("hatchProfile")
             .getTagList("entries", 10);
         if (config.hasKey("hatchProfile", 10)) {
-            // The existing selected source validates every exact profile model and count first.
             var remaining = new LinkedHashMap<Integer, Integer>(installed);
             for (int i = 0; i < profile.tagCount(); i++) {
                 var entry = profile.getCompoundTagAt(i);
                 ItemStack model = HologramHatchProfiles.stack(entry);
+                if (!hatch(model)) throw new IOException("仓室搭配含无效型号。");
                 int id = model.getItemDamage(), count = entry.getInteger("count");
                 int present = remaining.getOrDefault(id, 0);
                 remaining.put(id, Math.max(0, present - count));
                 for (int n = present; n < count; n++) {
-                    requireCenterPortCapacity(result.size());
+                    requireNativePortCapacity(result.size());
                     result.add(model);
                 }
             }
         } else {
             int tier = config.getInteger("hatchTier");
-            for (ItemList role : CENTER_REQUIRED_MODELS) {
-                var sample = ItemMachines.getMetaTileEntity(role.get(1));
-                if (sample == null) throw new IOException("矿物处理集成中心缺少原生仓室样本。");
-                Class<?> type = sample.getClass();
-                boolean present = installed.keySet()
+            for (ItemStack sample : simulation.nativePreset.requiredModels()) {
+                var prototype = ItemMachines.getMetaTileEntity(sample);
+                if (prototype == null) throw new IOException("原生投影提供了无效的必需仓室型号。");
+                Class<?> type = prototype.getClass();
+                if (installed.keySet()
                     .stream()
-                    .anyMatch(id -> type.isInstance(gregtech.api.GregTechAPI.METATILEENTITIES[id]));
-                if (present) continue;
-                ItemStack choice = null;
-                for (ItemStack candidate : selectedSource.hatches()) {
+                    .anyMatch(id -> type.isInstance(gregtech.api.GregTechAPI.METATILEENTITIES[id]))) continue;
+                var compatible = new ArrayList<ItemStack>();
+                for (ItemStack candidate : simulation.items.hatches()) {
                     int candidateTier = HologramCellPolicy.hatchTier(candidate);
-                    if (type.equals(
-                        ItemMachines.getMetaTileEntity(candidate)
-                            .getClass())
-                        && (candidateTier == tier || config.getBoolean("hatchDowngrade") && candidateTier < tier)) {
+                    var candidateType = ItemMachines.getMetaTileEntity(candidate);
+                    if (candidateType != null && type.isInstance(candidateType)
+                        && (candidateTier == tier || config.getBoolean("hatchDowngrade") && candidateTier < tier))
+                        compatible.add(candidate);
+                }
+                compatible
+                    .sort(java.util.Comparator.comparingInt(candidate -> -HologramCellPolicy.hatchTier(candidate)));
+                ItemStack choice = null;
+                for (ItemStack candidate : compatible) {
+                    if (nativeCandidate(candidate)) {
                         choice = candidate;
                         break;
                     }
                 }
-                if (choice == null) throw new IOException("当前等级无法提供矿物处理集成中心所需的四类原生仓室。");
-                requireCenterPortCapacity(result.size());
+                if (choice == null) throw new IOException("所选等级没有原生结构接受的必需仓室型号 " + sample.getItemDamage() + "。");
+                requireNativePortCapacity(result.size());
                 result.add(choice);
             }
         }
         return result;
     }
 
-    private void requireCenterPortCapacity(int planned) throws IOException {
-        if (pinnedPositions.size() + planned >= HologramOreCenterSiteAccess.PORT_LIMIT_92)
-            throw new IOException("矿物处理集成中心超出原生仓室上限。");
+    private void validateNativeProfile(NBTTagCompound config) throws IOException {
+        if (!config.getBoolean("presetActive") || !config.hasKey("hatchProfile", 10)) return;
+        var entries = config.getCompoundTag("hatchProfile")
+            .getTagList("entries", 10);
+        var declared = new LinkedHashMap<Integer, Integer>();
+        for (int i = 0; i < entries.tagCount(); i++) {
+            var row = entries.getCompoundTagAt(i);
+            var stack = HologramHatchProfiles.stack(row);
+            if (stack == null) throw new IOException("仓室搭配含无效型号。");
+            declared.merge(stack.getItemDamage(), row.getInteger("count"), Integer::sum);
+        }
+        var found = installed();
+        for (var entry : declared.entrySet()) if (!entry.getValue()
+            .equals(found.get(entry.getKey()))) throw new IOException("原生目标未保留所选仓室型号 " + entry.getKey() + " 的数量。");
     }
 
-    private boolean placeCenterPort(HologramProjectorSimulation.Position p, ItemStack stack, int direction) {
+    private boolean nativeCandidate(ItemStack wanted) {
+        Set<IStructureElement<?>> tried = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (var p : presetPositions) {
+            if (pinnedPositions.contains(p) || !casings.containsKey(p)) continue;
+            var element = simulation.elements.get(p);
+            if (tried.add(element) && accepts(element, p, wanted)) return true;
+        }
+        return false;
+    }
+
+    private void requireNativePortCapacity(int planned) throws IOException {
+        if (pinnedPositions.size() + planned >= simulation.nativePreset.slotLimit())
+            throw new IOException("仓室数量超过原生结构限制。");
+    }
+
+    private boolean placeNativeHatch(HologramProjectorSimulation.Position p, ItemStack stack, int direction) {
         if (!hatch(stack) || !slots.containsKey(p) || direction > 5) return false;
         Block original = simulation.world.getBlock(p.x(), p.y(), p.z());
         int meta = simulation.world.getBlockMetadata(p.x(), p.y(), p.z());
@@ -732,8 +790,9 @@ final class HologramProjectorProbe {
             if (!place(stack, p)
                 || !(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)
                 || !(gt.getMetaTileEntity() instanceof MTEHatch hatch)) return false;
-            if (direction < 0 ? !orientCenterOutward(p) : !directionAccepted(p, direction)) return false;
-            hatch.updateTexture(centerTexture);
+            if (direction < 0 ? !orientOutward(p) : !directionAccepted(p, direction)) return false;
+            hatch.updateTexture(simulation.nativePreset.casingTexture());
+            if (presetRollback != null) presetRollback.putIfAbsent(p, new SavedPlacement(original, meta, tile, paid));
             installed = true;
             return true;
         } finally {
@@ -741,9 +800,10 @@ final class HologramProjectorProbe {
         }
     }
 
-    private boolean orientCenterOutward(HologramProjectorSimulation.Position p) {
-        ForgeDirection facing = simulation.facing.getDirection();
-        if (exposed(p, facing) && directionAccepted(p, facing.ordinal())) return true;
+    private boolean orientOutward(HologramProjectorSimulation.Position p) {
+        ForgeDirection facing = simulation.facing == null ? ForgeDirection.UNKNOWN : simulation.facing.getDirection();
+        if (facing != ForgeDirection.UNKNOWN && exposed(p, facing) && directionAccepted(p, facing.ordinal()))
+            return true;
         for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS)
             if (side != facing && exposed(p, side) && directionAccepted(p, side.ordinal())) return true;
         return false;

@@ -402,9 +402,8 @@ public final class HologramCenterFirstFrameRecovery {
         require(
             CONTROLLER_CLASS.equals(
                 machine.getClass()
-                    .getName())
-                && HologramOreCenterSiteAccess.stablePorts(machine),
-            "Unreviewed center source for recovery");
+                    .getName()),
+            "Unexpected controller class for recovery");
         detached.xCoord = x;
         detached.yCoord = y;
         detached.zCoord = z;
