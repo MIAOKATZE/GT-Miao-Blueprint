@@ -149,46 +149,24 @@ final class HologramNativeConstruction {
 
     private HologramNativeConstruction() {}
 
-    /** Only distinct immutable material/state variants are prepared, rather than a third full cell index. */
+    /** The finalized rows share one immutable representative per material and placement variant. */
     static final class ProjectionCache {
 
-        private final Map<ProjectionKey, Prepared> variants = new HashMap<>();
+        private final Map<HologramNativeTargetPlan.Cell, Prepared> variants = new java.util.IdentityHashMap<>();
 
-        Prepared get(HologramNativeTargetPlan.Cell cell) throws IOException {
-            var material = cell.material();
-            var appearance = cell.tileData();
-            ExtendedFacing alignment = geometry(material, cell.facing(), appearance);
-            int texture = appearance != null && appearance.hasKey("texturePage", 3)
-                && appearance.hasKey("textureIndex", 3)
-                    ? (appearance.getInteger("texturePage") << 7) | appearance.getInteger("textureIndex")
-                    : -1;
-            var key = new ProjectionKey(
-                cell.block(),
-                cell.metadata(),
-                cell.facing(),
-                HologramBlueprintResources.ExactKey.borrowed(material),
-                texture,
-                alignment);
-            var prepared = variants.get(key);
+        Prepared cached(HologramNativeTargetPlan.Cell descriptor) {
+            return variants.get(descriptor);
+        }
+
+        Prepared get(HologramNativeTargetPlan.Cell descriptor) throws IOException {
+            var prepared = variants.get(descriptor);
             if (prepared == null) {
-                prepared = projection(cell, material, appearance, alignment);
-                variants.put(
-                    new ProjectionKey(
-                        cell.block(),
-                        cell.metadata(),
-                        cell.facing(),
-                        new HologramBlueprintResources.ExactKey(material, null),
-                        texture,
-                        alignment),
-                    prepared);
+                prepared = projection(descriptor);
+                variants.put(descriptor, prepared);
             }
             return prepared;
         }
     }
-
-    @com.github.bsideup.jabel.Desugar
-    private record ProjectionKey(Block block, int metadata, int facing, HologramBlueprintResources.ExactKey material,
-        int texture, ExtendedFacing alignment) {}
 
     static Prepared projection(HologramNativeTargetPlan.Cell target) throws IOException {
         var material = target.material();
@@ -566,6 +544,18 @@ final class HologramNativeConstruction {
 
     static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
         boolean retryOccupied) {
+        return place(session, target, x, y, z, authority, retryOccupied, new PlacementScratch());
+    }
+
+    /** Only containers are reused; native snapshots and evidence still belong to exactly one placement. */
+    static final class PlacementScratch {
+
+        private final ArrayList<BlockSnapshot> snapshots = new ArrayList<>(1);
+        private final ArrayList<Candidate> candidates = new ArrayList<>(1);
+    }
+
+    static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
+        boolean retryOccupied, PlacementScratch scratch) {
         World world = session.player.worldObj;
         var actor = session.player;
         var ownerInventory = actor.inventory;
@@ -609,8 +599,8 @@ final class HologramNativeConstruction {
             .scopedJournal(HologramConstructionJournal.beginAction(actor, x, y, z, Blocks.air, 0, null, session.slot));
         BooleanSupplier owned = () -> bound.getAsBoolean() && HologramConstructionJournal.owner(actor)
             .getTag(HologramConstructionJournal.KEY) == transaction.journalReceipt() && bound.getAsBoolean();
-        var snapshots = new ArrayList<BlockSnapshot>(1);
-        var candidates = new ArrayList<Candidate>(1);
+        var snapshots = scratch.snapshots;
+        var candidates = scratch.candidates;
         boolean changed = false;
         HologramDecorMaterials.Quote decorationQuote = null;
         try {
@@ -764,6 +754,9 @@ final class HologramNativeConstruction {
             }
             session.status = failure.getMessage() == null ? "原生放置未提交。" : failure.getMessage();
             return Outcome.FAILED;
+        } finally {
+            snapshots.clear();
+            candidates.clear();
         }
     }
 

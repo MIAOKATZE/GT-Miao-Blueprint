@@ -90,6 +90,15 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     true);
         }
 
+        /** Package consumers may compare the owned payload without making a per-cell copy. */
+        ItemStack executionMaterial() {
+            return material;
+        }
+
+        NBTTagCompound executionTileData() {
+            return tileData;
+        }
+
         @Override
         public ItemStack material() {
             return executionDetached && material != null ? material.copy() : material;
@@ -113,8 +122,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final ItemStack trigger;
     private HologramNativeStructurePreview nativeRun;
     private final List<Cell> cells = new ArrayList<>();
-    private final List<Cell> execution = new ArrayList<>();
-    private final List<Cell> executionView = Collections.unmodifiableList(execution);
+    private final HologramNativeExecutionRows execution = new HologramNativeExecutionRows();
+    private final List<Cell> executionView = execution.view();
     private final java.util.Map<Offset, Integer> presetIndices = new java.util.HashMap<>();
     private java.util.Map<Integer, Cell> revisedPresetCells = Collections.emptyMap();
     private List<Cell> revisedExecution;
@@ -447,6 +456,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return phase == 6;
     }
 
+    void executionAnchor(int x, int z) {
+        execution.anchor(x, z);
+    }
+
     void collectFinalizedRows(java.util.function.Consumer<Cell> consumer) {
         if (phase == 6 || !cells.isEmpty() || finalizedRow != null)
             throw new IllegalStateException("Native rows already collected");
@@ -530,8 +543,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     }
                     case 2 -> {
                         if (placementCursor.hasNext()) {
-                            var cell = placementCursor.next();
-                            snapshot(cell.x(), cell.y(), cell.z());
+                            var placed = placementCursor.next();
+                            snapshot(placed.x(), placed.y(), placed.z(), placed);
                         } else {
                             placementCursor = null;
                             visitedCursor = nativeRun.visitedPositions();
@@ -541,7 +554,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     case 3 -> {
                         if (visitedCursor.hasNext()) {
                             var p = visitedCursor.next();
-                            if (!world.hasPlacement(p.x(), p.y(), p.z())) snapshot(p.x(), p.y(), p.z());
+                            if (!world.hasPlacement(p.x(), p.y(), p.z())) snapshot(p.x(), p.y(), p.z(), null);
                         } else {
                             visitedCursor = null;
                             if (requireSameSiteShape && !remainingSiteShape.isEmpty())
@@ -870,9 +883,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
-    private void snapshot(int x, int y, int z) throws IOException {
+    private void snapshot(int x, int y, int z, HologramNativePreviewWorld.Placement placement) throws IOException {
         Offset offset = new Offset(x - controller.xCoord, y - controller.yCoord, z - controller.zCoord);
-        Cell cell = readTargetCell(x, y, z, offset, siteChoices.get(offset), true);
+        Cell cell = readTargetCell(x, y, z, offset, siteChoices.get(offset), placement, true);
         if (cell == null) return;
         if (nativeRun.hasNativePreset() && nativeRun.hatchSlotAt(x, y, z))
             presetIndices.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cells.size());
@@ -882,15 +895,18 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
-    private Cell readTargetCell(int x, int y, int z, Offset p, NBTTagCompound site, boolean initial)
-        throws IOException {
+    private Cell readTargetCell(int x, int y, int z, Offset p, NBTTagCompound site,
+        HologramNativePreviewWorld.Placement placement, boolean initial) throws IOException {
         if (p.x() == 0 && p.y() == 0 && p.z() == 0) return null;
         boolean footprintOnly = configuration.getBoolean("footprintOnly");
-        Block block = world.getBlock(x, y, z);
-        int meta = world.getBlockMetadata(x, y, z);
+        Block block = placement == null ? world.getBlock(x, y, z) : placement.block();
+        int meta = placement == null ? world.getBlockMetadata(x, y, z) : placement.meta();
         if (nativeRun.optionalWaterAt(x, y, z)) return null;
-        TileEntity tile = world.getTileEntity(x, y, z);
-        IStructureElement element = nativeRun.elementAt(x, y, z);
+        TileEntity tile = placement == null ? world.getTileEntity(x, y, z) : placement.tile();
+        // The native session retains declarations for position-specific editing. Ordinary finalized rows can
+        // also be the immutable execution rows because they do not carry native tile or resolver state.
+        boolean shareExecution = initial && finalizedRow != null && collectExecution && tile == null && site == null;
+        IStructureElement element = !shareExecution || block == Blocks.air ? nativeRun.elementAt(x, y, z) : null;
         boolean air = block == Blocks.air && element != null
             && element.check(context, world, x, y, z)
             && HologramElementCatalog.nativeAir(element);
@@ -942,9 +958,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             direction,
             display,
             data,
-            element,
-            nativeRun.triggerAt(x, y, z),
-            air);
+            shareExecution ? null : element,
+            shareExecution ? null : nativeRun.triggerAt(x, y, z),
+            air,
+            shareExecution);
     }
 
     private void appendCell(Cell cell) {
@@ -1016,7 +1033,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     at.z() - controller.zCoord);
                 Integer index = presetIndices.get(offset);
                 if (index == null) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
-                Cell cell = readTargetCell(at.x(), at.y(), at.z(), offset, requested.get(offset), false);
+                Cell cell = readTargetCell(at.x(), at.y(), at.z(), offset, requested.get(offset), null, false);
                 if (cell == null || cell.requiredAir()) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
                 changed.put(index, cell);
                 var original = cells.get(index);
@@ -1031,7 +1048,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             if (collectExecution) {
                 java.util.Map<Integer, Cell> detached = new java.util.HashMap<>();
                 next.forEach((index, cell) -> detached.put(index, cell.execution()));
-                revisedExecution = detached.isEmpty() ? null : replaceCells(executionView, detached);
+                revisedExecution = detached.isEmpty() ? null : execution.revised(detached);
             }
         });
     }
@@ -1131,12 +1148,13 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 installed.material()
                     .copy());
         }
+        int x = controller.xCoord + cell.dx(), y = controller.yCoord + cell.dy(), z = controller.zCoord + cell.dz();
         return nativeRun.nativeOffers(
-            cell.element(),
-            controller.xCoord + cell.dx(),
-            controller.yCoord + cell.dy(),
-            controller.zCoord + cell.dz(),
-            cell.trigger());
+            cell.executionDetached() ? nativeRun.elementAt(x, y, z) : cell.element(),
+            x,
+            y,
+            z,
+            cell.executionDetached() ? nativeRun.triggerAt(x, y, z) : cell.trigger());
     }
 
     /** Compatibility event seam for detached contracts; production has one shared listener. */

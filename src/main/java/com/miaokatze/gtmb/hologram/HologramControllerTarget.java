@@ -58,6 +58,42 @@ public final class HologramControllerTarget {
         int actualFacing, int targetFacing, String[] hintIcons, int[] hintTint, int hintIndex,
         boolean localObservationMissing, TargetKind kind) {
 
+        /** Materialize an independently editable row while retaining the original controller anchor. */
+        public Cell at(int x, int y, int z) {
+            return new Cell(
+                x,
+                y,
+                z,
+                dx + (x - this.x),
+                dy + (y - this.y),
+                dz + (z - this.z),
+                id,
+                wantId,
+                meta,
+                wantMeta,
+                actualBlock,
+                targetBlock,
+                actualStack == null ? null : actualStack.copy(),
+                targetStack == null ? null : targetStack.copy(),
+                actualDisplay == null ? null : (NBTTagCompound) actualDisplay.copy(),
+                targetDisplay == null ? null : (NBTTagCompound) targetDisplay.copy(),
+                anchor,
+                iconOnly,
+                missingBlock,
+                status,
+                role,
+                family,
+                renderKind,
+                prompt,
+                actualFacing,
+                targetFacing,
+                hintIcons == null ? null : hintIcons.clone(),
+                hintTint == null ? null : hintTint.clone(),
+                hintIndex,
+                localObservationMissing,
+                kind);
+        }
+
         /** Only serialization and edit/export operations need a materialized row. */
         public NBTTagCompound tag() {
             NBTTagCompound row = new NBTTagCompound();

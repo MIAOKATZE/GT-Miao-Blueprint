@@ -9,12 +9,14 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPOutputStream;
 
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.miaokatze.gtmb.hologram.HologramControllerTarget;
 import com.miaokatze.gtmb.hologram.HologramSnapshotCodec;
 import com.miaokatze.gtmb.hologram.HologramSnapshotPalette;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
@@ -95,8 +97,79 @@ public final class HologramCompactViewportRegression {
             "neighbor editor cell has independent full material NBT");
         patchDoesNotMaterializeUnchangedGeometry(state);
         detachedSiteIndex(root, state);
+        controllerRows();
         emptyAndSparse();
         legacyV1();
+    }
+
+    private static void controllerRows() throws Exception {
+        var stack = new ItemStack(Blocks.wool, 1, 2);
+        var payload = new NBTTagCompound();
+        payload.setString("name", "original");
+        stack.setTagCompound(payload);
+        var display = new NBTTagCompound();
+        display.setInteger("color", 5);
+        var row = new HologramControllerTarget.Cell(
+            -31,
+            64,
+            17,
+            -1,
+            0,
+            1,
+            "minecraft:air",
+            "minecraft:wool",
+            0,
+            2,
+            Blocks.air,
+            Blocks.wool,
+            null,
+            stack,
+            null,
+            display,
+            false,
+            false,
+            false,
+            "missing",
+            "block",
+            "",
+            "block",
+            "",
+            -1,
+            -1,
+            null,
+            null,
+            -1,
+            false,
+            HologramControllerTarget.TargetKind.MATERIAL);
+        var second = row.at(-17, 65, 17);
+        var target = new HologramControllerTarget.Projection(
+            new NBTTagCompound(),
+            java.util.Arrays.asList(row, second));
+        var preparation = new HologramState.Preparation(target);
+        SimpleAssert.that(preparation.step(2, Long.MAX_VALUE), "controller rows finish from the existing index");
+        var state = preparation.result();
+        var geometry = new HologramRenderGeometry(state);
+        SimpleAssert.eq(1, state.compactViewport.descriptorCount(), "equal controller appearances share a descriptor");
+        SimpleAssert.that(geometry.at(-31, 64, 17) == geometry.at(-17, 65, 17), "both locations expose one descriptor");
+        SimpleAssert.eq(0, cacheSize(state.compactViewport), "controller rendering never allocates editor rows");
+        var edit = geometry.editable(0);
+        edit.targetStack.getTagCompound()
+            .setString("name", "edited");
+        edit.display(false)
+            .setInteger("color", 7);
+        var sibling = geometry.editable(1);
+        SimpleAssert.eq(13, sibling.dx, "shared controller descriptors keep independently anchored coordinates");
+        SimpleAssert.eq(1, sibling.dy, "shared controller descriptors keep local height");
+        SimpleAssert.eq(
+            "original",
+            sibling.targetStack.getTagCompound()
+                .getString("name"),
+            "item NBT is isolated");
+        SimpleAssert.eq(
+            5,
+            sibling.display(false)
+                .getInteger("color"),
+            "display NBT is isolated");
     }
 
     private static void detachedSiteIndex(NBTTagCompound root, HologramState expected) throws Exception {

@@ -31,6 +31,15 @@ final class HologramConstructionJobs {
 
         Target next(long deadline) throws IOException;
 
+        default boolean selectsFinalizedRows() {
+            return false;
+        }
+
+        default Target next(long deadline, java.util.function.BooleanSupplier beforeNativeResolution)
+            throws IOException {
+            return next(deadline);
+        }
+
         boolean exhausted();
 
         long total();
@@ -198,6 +207,9 @@ final class HologramConstructionJobs {
         final HologramSession session;
         final EntityPlayerMP player;
         final HologramMachineUpdateBatch.Updates updates = new HologramMachineUpdateBatch.Updates();
+        final HologramNativeConstruction.PlacementScratch placementScratch = new HologramNativeConstruction.PlacementScratch();
+        final java.util.function.BooleanSupplier placementAuthority = this::current;
+        final java.util.function.BooleanSupplier resolutionAuthority = this::continueWithAuthority;
         final HologramOperationResult result;
         final List<Target> controllers = new ArrayList<>(), retry = new ArrayList<>();
         final boolean diagnostics = HologramStockActionTrace.detailed();
@@ -237,11 +249,19 @@ final class HologramConstructionJobs {
         }
 
         boolean current() {
-            return !cancelled && !terminal && JOBS.get(player.getUniqueID()) == this && source.current()
+            return ownsWork() && source.current()
             // Source.current may call native permission/transport code that reenters cancellation.
-                && !cancelled
-                && !terminal
-                && JOBS.get(player.getUniqueID()) == this;
+                && ownsWork();
+        }
+
+        private boolean ownsWork() {
+            return !cancelled && !terminal && JOBS.get(player.getUniqueID()) == this;
+        }
+
+        private boolean continueWithAuthority() {
+            if (current()) return true;
+            finish(End.CANCELLED, "施工已取消，已提交结果保留。");
+            return false;
         }
 
         void step(long deadline) {
@@ -269,19 +289,23 @@ final class HologramConstructionJobs {
                 long executeAt = diagnostics ? System.nanoTime() : 0;
                 try (var scope = updates.open()) {
                     while (System.nanoTime() < deadline) {
-                        if (!current()) {
+                        // Once the first world write is committed, selecting a cached plain row needs only Job
+                        // ownership. The placement transaction performs full checks from its first native step.
+                        boolean selectionOnly = completed > 0 && source.selectsFinalizedRows();
+                        if (selectionOnly ? !ownsWork() : !current()) {
                             finish(End.CANCELLED, "施工已取消，已提交结果保留。");
                             return;
                         }
                         Target cell;
                         boolean retrying = false;
                         if (!source.exhausted()) {
-                            cell = source.next(deadline);
+                            cell = selectionOnly ? source.next(deadline, resolutionAuthority) : source.next(deadline);
                             if (cell == null) {
                                 if (!source.exhausted()) return;
                                 continue;
                             }
                             if (cell.controller) {
+                                if (selectionOnly && !continueWithAuthority()) return;
                                 controllers.add(cell);
                                 continue;
                             }
@@ -290,9 +314,12 @@ final class HologramConstructionJobs {
                             retrying = true;
                         } else if (controllerCursor < controllers.size()) cell = controllers.get(controllerCursor++);
                         else {
+                            if (selectionOnly && !continueWithAuthority()) return;
                             finish(blocked == 0 ? End.COMPLETE : End.PARTIAL, blocked == 0 ? "施工完成。" : "施工受阻，已提交结果保留。");
                             return;
                         }
+                        if (selectionOnly && (retrying || cell.air || cell.controller || !cell.prepared.simpleIdentity)
+                            && !continueWithAuthority()) return;
                         var outcome = operate(cell);
                         if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !retrying && !cell.controller) {
                             retry.add(cell);
@@ -379,8 +406,15 @@ final class HologramConstructionJobs {
         }
 
         private HologramNativeConstruction.Outcome place(Target cell, World world, boolean retryOccupied) {
-            var outcome = HologramNativeConstruction
-                .place(session, cell.prepared, cell.x, cell.y, cell.z, this::current, retryOccupied);
+            var outcome = HologramNativeConstruction.place(
+                session,
+                cell.prepared,
+                cell.x,
+                cell.y,
+                cell.z,
+                placementAuthority,
+                retryOccupied,
+                placementScratch);
             if (outcome == HologramNativeConstruction.Outcome.PLACED) updates.changed(world, cell.x, cell.y, cell.z);
             return outcome;
         }

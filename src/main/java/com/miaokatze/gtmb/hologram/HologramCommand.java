@@ -43,7 +43,7 @@ public final class HologramCommand extends CommandBase {
         if (!canCommandSenderUseCommand(sender)) throw new CommandException("需要管理员权限（等级 4）");
         if (args.length >= 2 && "recovery".equals(args[0])) {
             net.minecraft.entity.player.EntityPlayerMP player = getPlayer(sender, args[1]);
-            HologramConstructionJournal.pending(player);
+            boolean pending = HologramConstructionJournal.pending(player);
             net.minecraft.nbt.NBTTagCompound journal = HologramConstructionJournal.owner(player)
                 .getCompoundTag(HologramConstructionJournal.KEY);
             try {
@@ -51,7 +51,7 @@ public final class HologramCommand extends CommandBase {
                 if ("status".equals(action)) {
                     sender.addChatMessage(
                         new ChatComponentText(
-                            !HologramConstructionJournal.pending(player) ? "没有待核定施工凭据"
+                            !pending ? "没有待核定施工凭据"
                                 : "施工凭据 " + journal.getString("id")
                                     + " phase="
                                     + journal.getString("phase")
@@ -72,7 +72,8 @@ public final class HologramCommand extends CommandBase {
                                     + " revision="
                                     + journal.getLong("revision")
                                     + " settlementStarted="
-                                    + journal.getBoolean("settlementStarted")));
+                                    + journal.getBoolean("settlementStarted")
+                                    + HologramConstructionJournal.scopedStatus(player, journal)));
                 } else {
                     if (args.length < 4 || !args[3].equals(journal.getString("id"))
                         || journal.getInteger("version") != 1)

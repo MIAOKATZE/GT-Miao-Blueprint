@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
+
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -77,6 +80,12 @@ public final class HologramConstructionJobsRegression {
                     "source invalidation terminates before any native operation");
                 updates(session);
                 HologramNativeSavedWorldRegression.withOfflineRegistries(() -> {
+                    finalizedRows();
+                    try {
+                        finalizedSelection(unsafe);
+                    } catch (ReflectiveOperationException failure) {
+                        throw new AssertionError("finalized selection fixture", failure);
+                    }
                     capturedSource(unsafe);
                     try {
                         legacyFormationBoundary(unsafe);
@@ -93,6 +102,141 @@ public final class HologramConstructionJobsRegression {
             }
         } catch (Exception failure) {
             throw new AssertionError("unified construction jobs", failure);
+        }
+    }
+
+    private static void finalizedRows() {
+        var rows = new HologramNativeExecutionRows();
+        rows.anchor(15, -1);
+        rows.add(solid(1, 1, 1, 0));
+        rows.add(solid(-17, 1, 1, 0));
+        rows.add(solid(1, 0, 0, 0));
+        rows.add(solid(0, 0, 0, 0));
+        rows.add(solid(-1, 3, 0, 0));
+        rows.add(solid(3, 1, -1, 0));
+        rows.add(solid(1, -4, 0, 0));
+        var view = rows.view();
+        var changed = rows.revised(Collections.singletonMap(1, solid(-17, 1, 1, 1)));
+        SimpleAssert.that(
+            changed.placement(0) == view.placement(0) && changed.placement(1) != changed.placement(0)
+                && view.placement(1) == view.placement(0)
+                && changed.topology() == view.topology(),
+            "ordinary variants share delayed native preparation and sparse revisions retain coordinate order");
+        var topology = view.topology();
+        var cursor = topology.cursor();
+        for (int expected : new int[] { 4, 5, 1, 0, 2, 6 })
+            SimpleAssert.eq(expected, cursor.next(), "finalized dy descending, dz/dx ascending");
+        SimpleAssert.eq(-1, cursor.next(), "controller anchor omitted from body cursor");
+        SimpleAssert.that(
+            topology.contains(-17, 1, 1) && !topology.contains(-16, 1, 1)
+                && topology.fullHeight(252, 256)
+                && !topology.fullHeight(253, 256),
+            "sparse coordinates and exact pre-write vertical bounds");
+        SimpleAssert.eq(
+            new HologramNativeTargetPlan.Offset(1, 1, 1),
+            topology.footprint()
+                .get(0),
+            "recovery order");
+    }
+
+    private static HologramNativeTargetPlan.Cell solid(int x, int y, int z, int meta) {
+        return new HologramNativeTargetPlan.Cell(
+            x,
+            y,
+            z,
+            Blocks.stone,
+            meta,
+            new ItemStack(Blocks.stone, 1, meta),
+            -1,
+            null,
+            null,
+            null,
+            null,
+            false).execution();
+    }
+
+    private static void finalizedSelection(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
+        for (int selection = 0; selection < 3; selection++) {
+            var world = HologramPlacementFixtureWorld.create(unsafe);
+            var player = HologramLibraryServiceRegression
+                .placementPlayer(unsafe, world, "FinalizedSelection" + selection);
+            try {
+                player.posY = 64;
+                player.capabilities.allowEdit = player.capabilities.isCreativeMode = true;
+                var session = new HologramSession(player, 0, 64, 0, false, 1);
+                session.materialContext = new HologramMaterials.Context(player, session.materialSettings, session.slot);
+                var target = HologramNativeConstruction.projection(solid(1, 0, 0, 0));
+                final int scenario = selection;
+                var source = new Source(
+                    session,
+                    java.util.Arrays.asList(
+                        new HologramConstructionJobs.Target(1, 64, 0, target, false, false),
+                        new HologramConstructionJobs.Target(2, 64, 0, target, false, false))) {
+
+                    private int currentChecks, committedChecks;
+
+                    @Override
+                    public HologramStockNativeWire.Operation operation() {
+                        return HologramStockNativeWire.Operation.BUILD;
+                    }
+
+                    @Override
+                    public boolean selectsFinalizedRows() {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean current() {
+                        currentChecks++;
+                        return super.current();
+                    }
+
+                    @Override
+                    public HologramConstructionJobs.Target next(long deadline,
+                        java.util.function.BooleanSupplier beforeNativeResolution) {
+                        SimpleAssert.eq(
+                            committedChecks,
+                            currentChecks,
+                            "finalized row is selected without another native check");
+                        if (scenario != 0) valid = false;
+                        if (scenario == 2) {
+                            SimpleAssert.that(
+                                !beforeNativeResolution.getAsBoolean(),
+                                "new descriptor cannot resolve after revocation");
+                            return null;
+                        }
+                        return super.next(deadline);
+                    }
+
+                    @Override
+                    public void committed(HologramConstructionJobs.Target cell, boolean changed) {
+                        super.committed(cell, changed);
+                        committedChecks = currentChecks;
+                    }
+                };
+                world.arm();
+                var job = HologramConstructionJobs.start(UUID.randomUUID(), 0, source);
+                job.step(Long.MAX_VALUE);
+                boolean accepted = scenario == 0;
+                SimpleAssert
+                    .that(
+                        job.end
+                            == (accepted ? HologramConstructionJobs.End.COMPLETE
+                                : HologramConstructionJobs.End.CANCELLED)
+                            && job.completed == (accepted ? 2 : 1)
+                            && world.getBlock(1, 64, 0) == Blocks.stone
+                            && world.getBlock(2, 64, 0) == (accepted ? Blocks.stone : Blocks.air)
+                            && !HologramConstructionJournal.pending(player),
+                        "same job reuses placement containers and a revoked row neither writes nor opens recovery: "
+                            + scenario);
+            } catch (IOException failure) {
+                throw new AssertionError("finalized selection authority", failure);
+            } finally {
+                var job = HologramConstructionJobs.find(player);
+                if (job != null) HologramConstructionJobs.cancel(player, job.request);
+                player.playerNetServerHandler.netManager.channel()
+                    .close();
+            }
         }
     }
 
@@ -697,7 +841,7 @@ public final class HologramConstructionJobsRegression {
         }
     }
 
-    private static final class Source implements HologramConstructionJobs.Source {
+    private static class Source implements HologramConstructionJobs.Source {
 
         final HologramSession session;
         final List<HologramConstructionJobs.Target> cells;
