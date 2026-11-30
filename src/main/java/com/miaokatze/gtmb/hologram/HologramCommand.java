@@ -24,7 +24,7 @@ public final class HologramCommand extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/gtmb restart | /gtmb voucher | /gtmb recovery <player> [status|rollback|accept|extraction] [receipt-id] [actual-amount]";
+        return "/gtmb restart | /gtmb voucher | /gtmb recovery <player> [status|rollback|accept|extraction|prepaid-confirm-saved] [receipt-id] [actual-amount]";
     }
 
     @Override
@@ -49,6 +49,9 @@ public final class HologramCommand extends CommandBase {
             try {
                 String action = args.length >= 3 ? args[2] : "status";
                 if ("status".equals(action)) {
+                    String prepaid = HologramPrepaidMaterials.status(player);
+                    if (!prepaid.isEmpty()) sender.addChatMessage(new ChatComponentText(prepaid));
+                    if (!pending && !prepaid.isEmpty()) return;
                     sender.addChatMessage(
                         new ChatComponentText(
                             !pending ? "没有待核定施工凭据"
@@ -74,6 +77,9 @@ public final class HologramCommand extends CommandBase {
                                     + " settlementStarted="
                                     + journal.getBoolean("settlementStarted")
                                     + HologramConstructionJournal.scopedStatus(player, journal)));
+                } else if ("prepaid-confirm-saved".equals(action) && args.length == 4) {
+                    HologramPrepaidMaterials.confirmNativeSave(player, args[3]);
+                    sender.addChatMessage(new ChatComponentText("已登记整单凭据的外部存档核定，并尝试交付已确认余料。"));
                 } else {
                     if (args.length < 4 || !args[3].equals(journal.getString("id"))
                         || journal.getInteger("version") != 1)

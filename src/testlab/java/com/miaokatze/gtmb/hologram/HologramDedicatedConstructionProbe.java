@@ -16,8 +16,11 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.play.server.S09PacketHeldItemChange;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.world.BlockEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -35,10 +38,15 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 
-/** Two finite non-OP EBF builds. Only fixture seeding/restoration touches the server world directly. */
+/** Finite non-OP EBF builds. Only fixture seeding/restoration touches the server world directly. */
 public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
+    public static final int SAMPLE_COUNT = 4;
+    private static final String CANCELLATION = "gtmb.testlab.dedicatedCancellation";
+    private static final int[] SOURCES = { 1, 2, 4, 6, 6 };
+    private static final String[] SOURCE_NAMES = { "main-only", "backpack-only", "ae-only", "backpack-and-ae",
+        "backpack-and-ae-cancelled-after-first" };
     private static HologramDedicatedConstructionProbe live;
     private final Path output;
     private final String run;
@@ -49,10 +57,10 @@ public final class HologramDedicatedConstructionProbe {
     private EntityPlayerMP actor;
     private List<ItemStack> stock;
     private List<int[]> positions;
-    private HologramMaterials.Settings sources;
     private int arm;
+    private int placementEvents;
     private long publications, publishNanos;
-    private boolean staged, finished;
+    private boolean staged, finished, cancellationIssued;
 
     private HologramDedicatedConstructionProbe() throws Exception {
         output = directory();
@@ -86,6 +94,7 @@ public final class HologramDedicatedConstructionProbe {
         FMLCommonHandler.instance()
             .bus()
             .register(live);
+        if (Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.register(live);
     }
 
     public static void stop() {
@@ -93,8 +102,21 @@ public final class HologramDedicatedConstructionProbe {
         FMLCommonHandler.instance()
             .bus()
             .unregister(live);
+        if (Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.unregister(live);
         if (!live.finished) live.fail(new IllegalStateException("Owned server stopped before the fixture completed"));
         live = null;
+    }
+
+    public static int sampleCount() {
+        return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void cancelSecondPlacement(BlockEvent.PlaceEvent event) {
+        if (finished || !staged || arm != SAMPLE_COUNT || event.world != world || event.player != actor) return;
+        var job = HologramConstructionJobs.find(actor);
+        if (job != null && ++placementEvents == 2)
+            cancellationIssued = HologramConstructionJobs.cancel(actor, job.request);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -114,7 +136,7 @@ public final class HologramDedicatedConstructionProbe {
                 world = server.worldServerForDimension(0);
                 require(actor.worldObj == world, "Actor is outside owned overworld");
             }
-            if (!staged) stage();
+            if (!staged && !stage()) return;
             var result = output.resolve("client-" + arm + ".json");
             if (Files.isRegularFile(result)) observe(read(result));
         } catch (Exception | LinkageError failure) {
@@ -147,10 +169,19 @@ public final class HologramDedicatedConstructionProbe {
         GTMiaoBlueprint.LOG.error("Owned dedicated placement fixture failed", failure);
     }
 
-    private void stage() throws Exception {
-        fixture = new HologramFourMachineWorldFixture(world, actor, actorId, output.resolve("actor-" + arm + ".snbt"));
-        fixture.prepare(false);
-        fixture.stageController(HologramFourMachineSpec.EBF, ExtendedFacing.NORTH_NORMAL_NONE);
+    private boolean stage() throws Exception {
+        int mask = SOURCES[arm];
+        var sources = settings(mask);
+        if (fixture == null) {
+            fixture = new HologramFourMachineWorldFixture(
+                world,
+                actor,
+                actorId,
+                output.resolve("actor-" + arm + ".snbt"));
+            fixture.prepare(sources.me);
+            fixture.stageController(HologramFourMachineSpec.EBF, ExtendedFacing.NORTH_NORMAL_NONE);
+        }
+        if (sources.me && !fixture.bankReady()) return false;
         var anchor = fixture.anchor();
         positions = new ArrayList<>();
         for (int dy = 0; dy < 4; dy++) for (int dz = 0; dz < 3; dz++) for (int dx = -1; dx < 2; dx++) {
@@ -164,34 +195,34 @@ public final class HologramDedicatedConstructionProbe {
             new ItemStack(block("gt.blockcasings"), 16, 11),
             new ItemStack(block("gt.blockcasings5"), 16, 0),
             GregTechAPI.METATILEENTITIES[91].getStackForm(1));
-        sources = new HologramMaterials.Settings();
-        sources.main = arm == 0;
-        sources.containers = arm != 0;
-        sources.me = false;
-        ItemStack tool = actor.getHeldItem();
+        // AE needs natural grid ticks. The previous arm may still have a vanilla slot sync in flight.
+        int slot = fixture.toolSlot();
+        actor.inventory.currentItem = slot;
+        actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(slot));
+        ItemStack tool = actor.inventory.getStackInSlot(slot);
         HologramMaterials.write(tool, sources);
-        HologramService.initializeHeldProjectorIdentity(actor, world, fixture.toolSlot(), tool);
+        HologramService.initializeHeldProjectorIdentity(actor, world, slot, tool);
         require(
             tool.getTagCompound()
                 .hasKey(HologramSessionKeys.TOOL_ID, 8),
             "Native held tool identity unavailable");
-        if (arm == 0) fixture.supply(stock, false);
-        else {
-            Item backpack = GameRegistry.findItem("Backpack", "backpack");
-            require(backpack != null, "Registered native Backpack item unavailable");
-            var bag = new ItemStack(backpack, 1, 200);
-            Class.forName("de.eydamos.backpack.saves.BackpackSave")
-                .getConstructor(ItemStack.class)
-                .newInstance(bag);
-            for (ItemStack item : stock) require(
-                HologramBackpackMaterials.insert(bag, actor, item.copy()) == 0,
-                "Finite stock must fit native Backpack");
-            fixture.supply(java.util.Collections.singletonList(bag), false);
+        if (sources.main) fixture.supply(stock, false);
+        if (sources.containers && sources.me) {
+            supplyBackpack(Arrays.asList(withAmount(stock.get(0), 8), withAmount(stock.get(1), 8)));
+            fixture.supply(Arrays.asList(withAmount(stock.get(0), 8), withAmount(stock.get(1), 8), stock.get(2)), true);
+        } else if (sources.containers) supplyBackpack(stock);
+        else if (sources.me) fixture.supply(stock, true);
+        for (int source : new int[] { 1, 2, 4 }) {
+            if ((mask & source) == 0) continue;
+            var single = context(source);
+            for (ItemStack item : stock) {
+                int expected = mask == 6 ? item.stackSize / 2 + (source == 4 ? item.stackSize % 2 : 0) : item.stackSize;
+                require(
+                    single.countLong(item, Long.MAX_VALUE) == expected,
+                    "Native source did not receive its exact finite stock");
+            }
         }
-        for (ItemStack item : stock) require(
-            context().countLong(item, Long.MAX_VALUE) == item.stackSize,
-            "Actual initial exclusive source differs");
-        fixture.watch(positions.toArray(new int[0][]), sources.main ? "main-only" : "backpack-only");
+        fixture.watch(positions.toArray(new int[0][]), SOURCE_NAMES[arm]);
         publications = HologramConstructionJournal.publications;
         publishNanos = HologramConstructionJournal.publishNanos;
         var ready = new JsonObject();
@@ -199,37 +230,81 @@ public final class HologramDedicatedConstructionProbe {
         ready.addProperty("actor", actorId.toString());
         ready.add("anchor", new Gson().toJsonTree(anchor));
         ready.addProperty("slot", fixture.toolSlot());
-        ready.addProperty("sources", sources.main ? 1 : 2);
+        ready.addProperty("sources", mask);
+        ready.addProperty("cancelAfterOne", arm == SAMPLE_COUNT);
         write(output.resolve("server-" + arm + ".json"), ready);
         staged = true;
+        return true;
     }
 
-    private HologramMaterials.Context context() {
-        return new HologramMaterials.Context(actor, sources, fixture.toolSlot());
+    private void supplyBackpack(List<ItemStack> items) throws Exception {
+        Item backpack = GameRegistry.findItem("Backpack", "backpack");
+        require(backpack != null, "Registered native Backpack item unavailable");
+        var bag = new ItemStack(backpack, 1, 200);
+        Class.forName("de.eydamos.backpack.saves.BackpackSave")
+            .getConstructor(ItemStack.class)
+            .newInstance(bag);
+        for (ItemStack item : items) require(
+            HologramBackpackMaterials.insert(bag, actor, item.copy()) == 0,
+            "Finite stock must fit native Backpack");
+        fixture.supply(java.util.Collections.singletonList(bag), false);
+    }
+
+    private static ItemStack withAmount(ItemStack sample, int amount) {
+        var copy = sample.copy();
+        copy.stackSize = amount;
+        return copy;
+    }
+
+    private static HologramMaterials.Settings settings(int mask) {
+        var settings = new HologramMaterials.Settings();
+        settings.main = (mask & 1) != 0;
+        settings.containers = (mask & 2) != 0;
+        settings.me = (mask & 4) != 0;
+        return settings;
+    }
+
+    private HologramMaterials.Context context(int mask) {
+        return new HologramMaterials.Context(actor, settings(mask), fixture.toolSlot());
     }
 
     private void observe(JsonObject client) throws Exception {
+        boolean cancel = arm == SAMPLE_COUNT;
+        int expectedPlaced = cancel ? 1 : 33;
         require(
             run.equals(
                 client.get("runId")
                     .getAsString())
                 && client.get("placed")
-                    .getAsInt() == 33
+                    .getAsInt() == expectedPlaced
                 && client.get("begins")
-                    .getAsInt() == 1,
+                    .getAsInt() == 1
+                && client.get("sources")
+                    .getAsInt() == SOURCES[arm],
             "Actual TCP terminal result differs");
         var measured = new JsonObject();
-        measured.addProperty("sources", sources.main ? "main-only" : "backpack-only");
+        measured.addProperty("sources", SOURCE_NAMES[arm]);
         measured.addProperty("publications", HologramConstructionJournal.publications - publications);
         measured.addProperty("publishNanos", HologramConstructionJournal.publishNanos - publishNanos);
-        for (ItemStack item : stock)
-            require(context().countLong(item, Long.MAX_VALUE) == 0, "Exclusive source was not actually debited");
+        if (cancel) require(
+            cancellationIssued && placementEvents == 2,
+            "Exact placement-boundary cancellation was not applied");
+        else {
+            for (int source : new int[] { 1, 2, 4 }) {
+                if ((SOURCES[arm] & source) == 0) continue;
+                var single = context(source);
+                for (ItemStack item : stock)
+                    require(single.countLong(item, Long.MAX_VALUE) == 0, "Native source was not actually debited");
+            }
+        }
         var writes = fixture.worldWrites();
         require(
-            writes.getBoolean("complete") && writes.getTagList("writes", 10)
-                .tagCount() == 33,
-            "Expected 33 exact passive world writes, got " + writes);
+            writes.getBoolean("complete") && (cancel || writes.getTagList("writes", 10)
+                .tagCount() == expectedPlaced),
+            "Unexpected passive world writes, got " + writes);
+        int[] used = new int[3];
         for (int[] p : positions) {
+            if (world.isAirBlock(p[0], p[1], p[2]) && cancel) continue;
             int dy = p[1] - fixture.anchor()[1];
             boolean muffler = p[0] == fixture.anchor()[0] && dy == 3 && p[2] == fixture.anchor()[2] + 1;
             boolean casing = dy == 0 || dy == 3;
@@ -240,20 +315,36 @@ public final class HologramDedicatedConstructionProbe {
                 world.getBlock(p[0], p[1], p[2]) == block(casing ? "gt.blockcasings" : "gt.blockcasings5")
                     && world.getBlockMetadata(p[0], p[1], p[2]) == (casing ? 11 : 0),
                 "Incorrect actual stock body");
+            used[muffler ? 2 : casing ? 0 : 1]++;
         }
-        measured.addProperty("writes", 33);
-        measured.addProperty("deducted", 33);
+        int written = Arrays.stream(used)
+            .sum();
+        require(written == expectedPlaced, "Final world does not match the paid placement count");
+        if (cancel) {
+            var allCarried = context(7);
+            for (int i = 0; i < stock.size(); i++) {
+                var sample = stock.get(i);
+                require(
+                    allCarried.countLong(sample, Long.MAX_VALUE) == sample.stackSize - used[i],
+                    "Cancellation did not return the exact unused material kind and count");
+            }
+            measured.addProperty("unusedReturned", 33 - written);
+        }
+        measured.addProperty("writes", written);
+        measured.addProperty("deducted", written);
         measured.add("client", client);
         var restoration = fixture.restore();
         require(
             !restoration.getBoolean("cleanupPending") && restoration.getBoolean("inventoryAndSlotRestored"),
             "Original actor did not restore");
-        for (int[] p : positions) require(world.setBlockToAir(p[0], p[1], p[2]), "Could not retire owned fixture body");
+        for (int[] p : positions) if (!world.isAirBlock(p[0], p[1], p[2]))
+            require(world.setBlockToAir(p[0], p[1], p[2]), "Could not retire owned fixture body");
         var anchor = fixture.anchor();
         require(world.setBlockToAir(anchor[0], anchor[1], anchor[2]), "Could not retire owned controller");
         measured.addProperty("restored", true);
         samples.add(measured);
-        if (++arm == 2) {
+        fixture = null;
+        if (++arm == sampleCount()) {
             var result = new JsonObject();
             result.addProperty("runId", run);
             result.addProperty("actor", actorId.toString());

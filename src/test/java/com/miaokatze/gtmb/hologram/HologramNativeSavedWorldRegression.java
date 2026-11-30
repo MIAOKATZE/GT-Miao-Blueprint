@@ -13,6 +13,8 @@ import java.util.HashMap;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import net.minecraft.entity.DataWatcher;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -346,7 +348,8 @@ public final class HologramNativeSavedWorldRegression {
                 && f.stock() == 5
                 && f.world.writes()
                     .isEmpty()
-                && !HologramConstructionJournal.pending(f.player),
+                && !HologramConstructionJournal.pending(f.player)
+                && !HologramPrepaidJournal.pending(f.player),
             "enqueue acquires the world lease but performs no descriptor admission, writes or debits");
         HologramNativeLocalConstruction.tick(System.nanoTime() - 1);
         require(
@@ -443,7 +446,8 @@ public final class HologramNativeSavedWorldRegression {
                 && f.world.getBlock(8, 64, 7) == Blocks.stone
                 && f.world.getBlock(9, 64, 8) == Blocks.air
                 && f.world.getBlock(8, 65, 10) == (aborted ? Blocks.air : Blocks.stone)
-                && !HologramConstructionJournal.pending(f.player),
+                && !HologramConstructionJournal.pending(f.player)
+                && !HologramPrepaidJournal.pending(f.player),
             "in-process native placement uses exact effects/readback, prefix settlement, rotated coordinates, no projected receipt");
         int writes = f.world.writes()
             .size();
@@ -647,7 +651,8 @@ public final class HologramNativeSavedWorldRegression {
         }
 
         public boolean pendingPayment() {
-            return HologramConstructionJournal.pending(fixture.player);
+            return HologramConstructionJournal.pending(fixture.player)
+                || HologramPrepaidJournal.pending(fixture.player);
         }
 
         public boolean at(int x, int y, int z, net.minecraft.block.Block block) {
@@ -817,6 +822,12 @@ public final class HologramNativeSavedWorldRegression {
     private static EntityPlayerMP createPlayer(sun.misc.Unsafe unsafe, HologramPlacementFixtureWorld world, int stock)
         throws ReflectiveOperationException {
         EntityPlayerMP player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "projected-packet-fix");
+        // Unsafe skips native initialization of the player's health watcher.
+        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
+        watcherField.setAccessible(true);
+        DataWatcher watcher = new DataWatcher(player);
+        watcher.addObject(6, 20.0F);
+        watcherField.set(player, watcher);
         player.posY = 64;
         player.capabilities.allowEdit = true;
         player.inventory.mainInventory[1] = new ItemStack(Blocks.stone, stock);

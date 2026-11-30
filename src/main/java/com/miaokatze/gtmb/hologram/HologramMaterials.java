@@ -5,9 +5,11 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 
 import net.minecraft.entity.item.EntityItem;
@@ -27,7 +30,10 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.storage.SaveHandler;
 import net.minecraftforge.fluids.FluidStack;
 
 import org.apache.logging.log4j.LogManager;
@@ -119,7 +125,7 @@ public final class HologramMaterials {
         return HologramCoordinatePolicies.reviewedCoordinateItem(expected);
     }
 
-    private static Predicate<ItemStack> paymentPredicate(ItemStack expected) {
+    static Predicate<ItemStack> paymentPredicate(ItemStack expected) {
         if (HologramGtswnPlacementMaterials.supplyKind(expected) >= 0) return shellPredicate(expected);
         return coordinatePayment(expected)
             ? candidate -> HologramCoordinatePolicies.paymentEquivalent(expected, candidate)
@@ -303,6 +309,10 @@ public final class HologramMaterials {
         }
 
         private void refreshTerminal() {
+            refreshTerminal(null, SecurityPermissions.EXTRACT);
+        }
+
+        private void refreshTerminal(String requiredKey, SecurityPermissions permission) {
             terminal = null;
             terminalStack = null;
             terminalHandler = null;
@@ -318,7 +328,7 @@ public final class HologramMaterials {
                         .getWirelessTerminalHandler(candidate);
                     if (handler == null) continue;
                     String key = handler.getEncryptionKey(candidate);
-                    if (key == null || key.isEmpty()) continue;
+                    if (key == null || key.isEmpty() || requiredKey != null && !requiredKey.equals(key)) continue;
                     WirelessTerminalGuiObject probe = new WirelessTerminalGuiObject(
                         handler,
                         candidate.copy(),
@@ -333,7 +343,7 @@ public final class HologramMaterials {
                     ISecurityGrid security = node.getGrid()
                         .getCache(ISecurityGrid.class);
                     boolean unlimited = handler.hasInfinityPower(candidate);
-                    if (security == null || !security.hasPermission(player, SecurityPermissions.EXTRACT)
+                    if (security == null || !security.hasPermission(player, permission)
                         || !unlimited && !handler.hasPower(player, 0.5, candidate)) continue;
                     WirelessTerminalGuiObject live = new WirelessTerminalGuiObject(
                         handler,
@@ -361,6 +371,270 @@ public final class HologramMaterials {
 
         public Transaction begin() {
             return new Transaction(this);
+        }
+
+        Prepayment beginPrepay(List<HologramPrepaidMaterials.Request> requests,
+            HologramPrepaidMaterials.ExternalDebits debit) {
+            return new Prepayment(requests, debit);
+        }
+
+        final class Prepayment {
+
+            private final List<PrepaidDemand> demands = new ArrayList<>();
+            private final HologramPrepaidMaterials.ExternalDebits debit;
+            private final int[] order;
+            private final java.util.Set<ItemStack> carriedSeen = Collections
+                .newSetFromMap(new java.util.IdentityHashMap<>());
+            private Iterator<InventoryContainers> groups;
+            private InventoryContainers group;
+            private int provider, container, demandIndex, unfilled;
+            private boolean nextInventory;
+            private Iterator<IAEItemStack> meRequests;
+            private IAEItemStack repeatMeRequest;
+
+            private Prepayment(List<HologramPrepaidMaterials.Request> requests,
+                HologramPrepaidMaterials.ExternalDebits debit) {
+                this.debit = debit;
+                order = settings.priority == 1 ? new int[] { 1, 0, 2 }
+                    : settings.priority == 2 ? new int[] { 2, 0, 1 } : new int[] { 0, 1, 2 };
+                for (var request : requests) demands.add(new PrepaidDemand(request));
+                // Protect precise assets before a wider shell rule can spend the same native identity.
+                demands.sort(java.util.Comparator.comparingInt(PrepaidDemand::specificity));
+                unfilled = demands.size();
+            }
+
+            boolean advance(long deadline) {
+                while (unfilled > 0 && provider < order.length && System.nanoTime() < deadline) {
+                    boolean finished = switch (order[provider]) {
+                        case 0 -> prepayMain();
+                        case 1 -> !settings.containers || prepayContainers();
+                        default -> !settings.me || prepayMe();
+                    };
+                    if (finished) {
+                        provider++;
+                        demandIndex = 0;
+                    }
+                }
+                return unfilled == 0 || provider == order.length;
+            }
+
+            private void record(PrepaidDemand demand, int count) {
+                if (count == 0) return;
+                demand.record(count);
+                if (demand.remaining == 0) unfilled--;
+            }
+
+            private boolean prepayMain() {
+                if (settings.main && (!nativeSources || HologramMaterialSources.mainInventoryEnabled(player))) {
+                    var inventory = HologramMaterialSources
+                        .filtered(HologramMaterialSources.mainInventory(player), stack -> !protectedStack(stack));
+                    prepayInventory("main", inventory, Context.this::savePrepaidMainInventory);
+                }
+                return true;
+            }
+
+            private boolean prepayContainers() {
+                if (groups == null) groups = discoverContainers(null).iterator();
+                if (group == null) {
+                    if (!groups.hasNext()) return true;
+                    group = groups.next();
+                    nextInventory = true;
+                    container = 0;
+                }
+                if (nextInventory) {
+                    nextInventory = false;
+                    if (group.inventory != null && !group.inventory.main) {
+                        var current = new NativeInventory(group.inventory.provider, player);
+                        if (current.inventory != null) {
+                            java.util.Set<ItemStack> allowed = Collections
+                                .newSetFromMap(new java.util.IdentityHashMap<>());
+                            for (ItemStack candidate : current.inventory) {
+                                if (candidate == null || protectedStack(candidate) || !carriedSeen.add(candidate))
+                                    continue;
+                                boolean main = false;
+                                for (ItemStack stack : player.inventory.mainInventory)
+                                    if (stack == candidate) main = true;
+                                if (!main) allowed.add(candidate);
+                            }
+                            prepayInventory(
+                                "inventory-provider",
+                                HologramMaterialSources.filtered(current.inventory, allowed::contains),
+                                current::markDirty);
+                        }
+                    }
+                    return false;
+                }
+                if (container >= group.candidates.size()) {
+                    group = null;
+                    return false;
+                }
+                Container source = group.candidates.get(container);
+                if (!source.current(player, group.inventory) || !source.adapter.isValidSource(source.source, player)) {
+                    demandIndex = 0;
+                    container++;
+                    return false;
+                }
+                if (source.adapter == HologramBackpackMaterials.adapter()) {
+                    prepayBackpack(source);
+                    container++;
+                } else if (demandIndex < demands.size()) {
+                    prepayGeneric(source, demands.get(demandIndex++));
+                } else {
+                    demandIndex = 0;
+                    container++;
+                }
+                return false;
+            }
+
+            /** Inventory simulation uses a detached copy so competing exact and fuzzy demands can be staged once. */
+            private void prepayInventory(String kind, Iterable<ItemStack> inventory, Runnable markDirty) {
+                List<ItemStack> detached = new ArrayList<>();
+                for (ItemStack stack : inventory)
+                    if (stack != null && stack.getItem() != null && stack.stackSize > 0) detached.add(stack.copy());
+                if (detached.isEmpty()) return;
+                Map<PrepaidDemand, Map<ItemStack, Integer>> allocations = new LinkedHashMap<>();
+                List<ItemStack> requested = new ArrayList<>();
+                for (PrepaidDemand demand : demands) {
+                    if (demand.remaining == 0 || detached.isEmpty()) continue;
+                    Map<ItemStack, Integer> selected = InventoryUtility
+                        .takeFromInventory(detached, demand.predicate, false, demand.limit(), false);
+                    if (selected.isEmpty()) continue;
+                    allocations.put(demand, selected);
+                    selected.forEach((stack, count) -> requested.add(copy(stack, count)));
+                }
+                if (requested.isEmpty()) return;
+                debit.before(kind, "", requested);
+                Map<ItemStack, Integer> actual = new LinkedHashMap<>();
+                for (var allocation : allocations.entrySet()) {
+                    for (var entry : allocation.getValue()
+                        .entrySet()) {
+                        var key = HologramValues.stackKey(entry.getKey());
+                        Map<ItemStack, Integer> withdrawn = InventoryUtility
+                            .takeFromInventory(inventory, key::matches, false, entry.getValue(), false);
+                        record(allocation.getKey(), amount(withdrawn));
+                        withdrawn.forEach((stack, count) -> add(actual, stack, count));
+                    }
+                }
+                if (!actual.isEmpty()) markDirty.run();
+                confirmed(actual);
+            }
+
+            private void prepayBackpack(Container source) {
+                List<PrepaidDemand> pending = new ArrayList<>();
+                List<HologramPrepaidMaterials.Request> requests = new ArrayList<>();
+                for (PrepaidDemand demand : demands) {
+                    if (demand.remaining <= 0) continue;
+                    pending.add(demand);
+                    requests.add(demand.request());
+                }
+                if (pending.isEmpty()) return;
+                String id = HologramBackpackMaterials.identity(source.source);
+                var result = HologramBackpackMaterials
+                    .takeBatch(source.source, player, requests, requested -> debit.before("backpack", id, requested));
+                if (result.items()
+                    .isEmpty()) return;
+                for (int index = 0; index < pending.size(); index++) {
+                    record(
+                        pending.get(index),
+                        result.takenByRequest()
+                            .get(index));
+                }
+                confirmed(result.items());
+            }
+
+            private void prepayGeneric(Container source, PrepaidDemand demand) {
+                if (demand.remaining == 0) return;
+                boolean reportsStacks = source.adapter.isAPIImplemented(APIType.MAIN);
+                if (!reportsStacks
+                    && (demand.exact == null || !source.adapter.isAPIImplemented(APIType.EXTRACT_ONE_STACK))) return;
+                int limit = demand.limit();
+                ItemStack exact = demand.exact == null ? null : copy(demand.exact, limit);
+                int possible = reportsStacks ? source.adapter
+                    .takeFromStack(demand.predicate, true, limit, (stack, count) -> {}, source.source, exact, player)
+                    : source.adapter.getItem(source.source, exact, true, player);
+                if (possible <= 0) return;
+                if (possible > limit) throw new IllegalStateException("Invalid native container simulation amount");
+                Map<ItemStack, Integer> actual = new LinkedHashMap<>();
+                int[] remaining = { possible };
+                InventoryUtility.ItemStackCounter counter = (stack, count) -> {
+                    if (count == 0) return;
+                    if (count < 0 || count > remaining[0]
+                        || stack == null
+                        || stack.getItem() == null
+                        || !demand.predicate.test(stack))
+                        throw new IllegalStateException("Invalid native container prepayment evidence");
+                    add(actual, stack, count);
+                    remaining[0] -= count;
+                };
+                debit.before("container", "", Collections.singletonList(copy(demand.sample, possible)));
+                if (reportsStacks) {
+                    source.adapter.takeFromStack(
+                        demand.predicate,
+                        false,
+                        possible,
+                        counter,
+                        source.source,
+                        exact == null ? null : copy(exact, possible),
+                        player);
+                } else {
+                    counter.add(exact, source.adapter.getItem(source.source, copy(exact, possible), false, player));
+                }
+                if (!actual.isEmpty() && group.inventory != null && !group.inventory.main) group.inventory.markDirty();
+                record(demand, possible - remaining[0]);
+                confirmed(actual);
+            }
+
+            private boolean prepayMe() {
+                if (demandIndex >= demands.size() || !terminalAvailable()) return true;
+                IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
+                if (monitor == null) return true;
+                PrepaidDemand demand = demands.get(demandIndex);
+                if (demand.remaining == 0 || meRequests != null && !meRequests.hasNext() && repeatMeRequest == null) {
+                    demandIndex++;
+                    meRequests = null;
+                    repeatMeRequest = null;
+                    return false;
+                }
+                if (meRequests == null) {
+                    meRequests = materialRequests(monitor, demand.predicate, demand.exact, demand.sample).iterator();
+                    if (!meRequests.hasNext()) return false;
+                }
+                IAEItemStack request = repeatMeRequest == null ? meRequests.next() : repeatMeRequest;
+                long prior = demand.remaining;
+                withdrawMe(monitor, request, demand);
+                // Keep a proven exact identity for the next bounded native request only after a full-size debit.
+                repeatMeRequest = prior > Integer.MAX_VALUE && prior - demand.remaining == Integer.MAX_VALUE ? request
+                    : null;
+                return false;
+            }
+
+            private void withdrawMe(IMEMonitor<IAEItemStack> monitor, IAEItemStack request, PrepaidDemand demand) {
+                request.setStackSize(demand.limit());
+                int offered = poweredCount(request);
+                if (offered <= 0) return;
+                request.setStackSize(offered);
+                ItemStack requested = request.getItemStack();
+                debit.before("me", terminalKey, Collections.singletonList(copy(requested, offered)));
+                IAEItemStack extracted = monitor
+                    .extractItems(request, Actionable.MODULATE, new PlayerSource(player, terminal));
+                long returned = extracted == null ? 0 : extracted.getStackSize();
+                if (returned < 0 || returned > offered)
+                    throw new IllegalStateException("Invalid native AE prepayment amount");
+                Map<ItemStack, Integer> actual = new LinkedHashMap<>();
+                if (returned > 0) add(actual, extracted.getItemStack(), (int) returned);
+                confirmed(actual);
+                if (returned == 0) return;
+                if (!HologramValues.stackKey(requested)
+                    .matches(extracted.getItemStack()))
+                    throw new IllegalStateException("Native AE returned a different material identity");
+                record(demand, (int) returned);
+                charge(returned, extracted.getAmountPerUnit(), null);
+                Stats.ItemsExtracted.addToPlayer(player, (int) returned);
+            }
+
+            private void confirmed(Map<ItemStack, Integer> actual) {
+                debit.confirmed(actual);
+            }
         }
 
         void assetsCommitted(Map<HologramBlueprintResources.ExactKey, Long> costs) {
@@ -756,6 +1030,10 @@ public final class HologramMaterials {
 
         /** Bounded, read-only UI samples. Optimized-only container APIs cannot enumerate their inventory. */
         public List<ItemStack> catalog(int limit) {
+            return catalog(limit, true);
+        }
+
+        List<ItemStack> catalog(int limit, boolean browseMe) {
             List<ItemStack> result = new ArrayList<>();
             int maximum = Math.min(96, Math.max(0, limit));
             long deadline = System.nanoTime() + 50_000_000L;
@@ -799,7 +1077,7 @@ public final class HologramMaterials {
                             if (result.size() >= maximum || System.nanoTime() > deadline) break catalogContainers;
                         }
                     }
-                } else if (type == 2 && settings.me && terminalAvailable()) {
+                } else if (browseMe && type == 2 && settings.me && terminalAvailable()) {
                     IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
                     if (monitor == null) continue;
                     for (IAEItemStack entry : monitor.getStorageList()) {
@@ -1190,22 +1468,27 @@ public final class HologramMaterials {
             return craftingGrid() == null ? null : terminal.getActionableNode();
         }
 
+        private static List<IAEItemStack> materialRequests(IMEMonitor<IAEItemStack> monitor,
+            Predicate<ItemStack> predicate, ItemStack exact, ItemStack hint) {
+            if (exact != null) return Collections.singletonList(AEItemStack.create(exact));
+            List<IAEItemStack> requests = new ArrayList<>();
+            java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
+            for (IAEItemStack entry : hint == null ? monitor.getStorageList()
+                : monitor.getStorageList()
+                    .findFuzzy(AEItemStack.create(hint), FuzzyMode.IGNORE_ALL))
+                if (entry.getStackSize() > 0 && predicate.test(entry.getItemStack())
+                    && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
+            return requests;
+        }
+
         private void fromMe(Predicate<ItemStack> predicate, ItemStack exact, boolean simulate, int count,
             Map<ItemStack, Integer> result, Transaction transaction, ItemStack hint,
             HologramMaterialReservations.Selection allocation) {
             if (!terminalAvailable()) return;
             IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
             if (monitor == null) return;
-            List<IAEItemStack> requests = new ArrayList<>();
-            java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
-            if (exact != null) requests.add(AEItemStack.create(exact));
-            else for (IAEItemStack entry : hint == null ? monitor.getStorageList()
-                : monitor.getStorageList()
-                    .findFuzzy(AEItemStack.create(hint), FuzzyMode.IGNORE_ALL))
-                if (entry.getStackSize() > 0 && predicate.test(entry.getItemStack())
-                    && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
             PlayerSource action = new PlayerSource(player, terminal);
-            for (IAEItemStack request : requests) {
+            for (IAEItemStack request : materialRequests(monitor, predicate, exact, hint)) {
                 if (count <= 0 || !terminalAvailable()) break;
                 int permitted = allocation == null ? count : (int) allocation.allowance(request.getItemStack(), count);
                 if (permitted <= 0) continue;
@@ -1304,22 +1587,96 @@ public final class HologramMaterials {
 
         /** Update the known remainder before charging so later failures cannot refund already inserted items. */
         private void returnToMe(ItemStack stack, NBTTagCompound receipt) {
+            returnToMe(stack, receipt, null, null);
+        }
+
+        private int returnToMe(ItemStack stack, NBTTagCompound receipt, IntConsumer beforeInjection,
+            IntConsumer confirmedInjection) {
             if (receipt.hasKey(RECOVERY_UNCERTAIN)) throw new IllegalStateException("AE 注入结果未确认，回收记录已保留，需核查后再交付");
-            if (!settings.me || !terminalAvailable()) return;
+            if (!settings.me || !terminalAvailable()) return 0;
             IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
-            if (monitor == null) return;
+            if (monitor == null) return 0;
             IAEItemStack offered = AEItemStack.create(stack);
             int count = poweredCount(offered);
-            if (count <= 0) return;
+            if (count <= 0) return 0;
             offered.setStackSize(count);
+            if (beforeInjection != null) beforeInjection.accept(count);
             int inserted = refundItem(
                 stack,
                 offered,
                 receipt,
                 request -> monitor.injectItems(request, Actionable.MODULATE, new PlayerSource(player, terminal)));
+            if (confirmedInjection != null) confirmedInjection.accept(inserted);
             if (inserted > 0) {
                 charge(inserted, offered.getAmountPerUnit(), null);
                 Stats.ItemsInserted.addToPlayer(player, inserted);
+            }
+            return inserted;
+        }
+
+        /** Called on the refund context, whose enabled sources are independent of the debit settings. */
+        String prepaidMeDestination(String preferredKey) {
+            refreshTerminal(
+                preferredKey == null || preferredKey.isEmpty() ? null : preferredKey,
+                SecurityPermissions.INJECT);
+            return terminalAvailable() && terminal.getItemInventory() != null ? terminalKey : "";
+        }
+
+        int returnPrepaidMe(String source, ItemStack stack, NBTTagCompound receipt, IntConsumer beforeInjection,
+            IntConsumer confirmedInjection) {
+            if (source == null || source.isEmpty() || !source.equals(terminalKey)) return 0;
+            return returnToMe(stack, receipt, beforeInjection, confirmedInjection);
+        }
+
+        List<ItemStack> prepaidBackpackDestinations() {
+            return recoveryBackpacks();
+        }
+
+        int returnPrepaidMain(ItemStack stack, NBTTagCompound receipt) {
+            int before = stack.stackSize;
+            insertRecovery(
+                player.inventory.mainInventory,
+                protectedSlot,
+                player.inventory.getInventoryStackLimit(),
+                stack);
+            if (before != stack.stackSize) savePrepaidMainInventory();
+            receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
+            return before - stack.stackSize;
+        }
+
+        private void savePrepaidMainInventory() {
+            player.inventory.markDirty();
+            var save = player.worldObj.getSaveHandler();
+            // Detached regression worlds redirect the journal and deliberately hold inventory only in memory.
+            if (save == null && HologramConstructionJournal.STORAGE_ROOT.get() != null) return;
+            if (save == null || !(save.getSaveHandler() instanceof SaveHandler nativeSave))
+                throw new IllegalStateException("Native prepaid player save is unavailable");
+            NBTTagList expected = player.inventory.writeToNBT(new NBTTagList());
+            nativeSave.writePlayerData(player);
+            NBTTagCompound saved = nativeSave.getPlayerNBT(player);
+            if (saved == null || !expected.equals(saved.getTag("Inventory")))
+                throw new IllegalStateException("Native player save did not confirm the prepaid inventory");
+            MinecraftServer server = MinecraftServer.getServer();
+            if (server == null || !player.getCommandSenderName()
+                .equals(server.getServerOwner())) return;
+            // The integrated owner reloads level.dat's Player entry before the separate playerdata file.
+            WorldServer overworld = server.worldServerForDimension(0);
+            if (overworld == null) throw new IllegalStateException("Integrated prepaid player save is unavailable");
+            var worldSave = overworld.getSaveHandler();
+            NBTTagCompound host = new NBTTagCompound();
+            player.writeToNBT(host);
+            worldSave.saveWorldInfoWithPlayer(overworld.getWorldInfo(), host);
+            try (InputStream input = Files.newInputStream(
+                worldSave.getWorldDirectory()
+                    .toPath()
+                    .resolve("level.dat"))) {
+                NBTTagCompound written = CompressedStreamTools.readCompressed(input)
+                    .getCompoundTag("Data")
+                    .getCompoundTag("Player");
+                if (!expected.equals(written.getTag("Inventory")))
+                    throw new IOException("Integrated owner save did not confirm the prepaid inventory");
+            } catch (IOException failure) {
+                throw new IllegalStateException("Cannot confirm integrated prepaid owner save", failure);
             }
         }
 
@@ -1813,6 +2170,7 @@ public final class HologramMaterials {
                 if (containerFenceFailed && !journal.getBoolean("durable"))
                     HologramConstructionJournal.reload(context.player);
             }
+            if (prepaid != null) prepaid.rollback();
             return true;
         }
 
@@ -1833,9 +2191,26 @@ public final class HologramMaterials {
         private BooleanSupplier guard;
         private NBTTagCompound journal;
         private Map<HologramBlueprintResources.ExactKey, Long> protectedAssets, currentAssets;
+        private HologramPrepaidMaterials.Cell prepaid;
 
         private Transaction(Context context) {
             this.context = context;
+        }
+
+        void usePrepaid(HologramPrepaidMaterials.Cell value) {
+            prepaid = value;
+        }
+
+        private boolean hasPrepaid(ItemStack stack) {
+            return prepaid != null && stack != null && HologramGtswnPlacementMaterials.supplyKind(stack) < 0;
+        }
+
+        long prepaidCount(ItemStack sample, long limit) {
+            return prepaid.count(sample, limit);
+        }
+
+        void freezePrepaid() {
+            if (prepaid != null) prepaid.freeze();
         }
 
         Transaction journal(NBTTagCompound value) {
@@ -2255,7 +2630,8 @@ public final class HologramMaterials {
         public Map<ItemStack, Integer> take(Predicate<ItemStack> predicate, boolean simulate, int count) {
             if (!simulate) checkGuard();
             var result = closed ? Collections.<ItemStack, Integer>emptyMap()
-                : context.take(predicate, null, simulate, count, this);
+                : prepaid != null ? prepaid.take(predicate, count, simulate, false, true)
+                    : context.take(predicate, null, simulate, count, this);
             if (!simulate) checkGuard();
             return result;
         }
@@ -2264,7 +2640,8 @@ public final class HologramMaterials {
         public boolean takeOne(ItemStack stack, boolean simulate) {
             requireOne(stack);
             if (!simulate) checkGuard();
-            boolean result = !closed && context.exact(stack, simulate, this);
+            boolean result = !closed
+                && (hasPrepaid(stack) ? prepaid.take(stack, false, simulate) : context.exact(stack, simulate, this));
             if (!simulate) checkGuard();
             return result;
         }
@@ -2272,7 +2649,8 @@ public final class HologramMaterials {
         /** Explicit shell payment; takeAll and retained internal resource payments stay exact. */
         public boolean takeOneFuzzy(ItemStack stack, boolean simulate) {
             if (!simulate) checkGuard();
-            boolean result = !closed && context.fuzzyOne(stack, simulate, this);
+            boolean result = !closed
+                && (hasPrepaid(stack) ? prepaid.take(stack, true, simulate) : context.fuzzyOne(stack, simulate, this));
             if (!simulate) checkGuard();
             return result;
         }
@@ -2280,7 +2658,8 @@ public final class HologramMaterials {
         @Override
         public boolean takeAll(ItemStack stack, boolean simulate) {
             if (!simulate) checkGuard();
-            boolean result = !closed && context.exact(stack, simulate, this);
+            boolean result = !closed
+                && (hasPrepaid(stack) ? prepaid.take(stack, false, simulate) : context.exact(stack, simulate, this));
             if (!simulate) checkGuard();
             return result;
         }
@@ -2359,6 +2738,7 @@ public final class HologramMaterials {
             terminalState = null;
             if (!committedDrops.isEmpty()) context.recoverWorld(committedDrops);
             if (journal != null) HologramConstructionJournal.clear(context.player);
+            if (prepaid != null) prepaid.commit();
         }
 
         /** Main items are restored by the service snapshot; only external deductions are handled here. */
@@ -2475,6 +2855,44 @@ public final class HologramMaterials {
         void add(Container candidate) {
             if (candidates.isEmpty()) candidates = new ArrayList<>();
             candidates.add(candidate);
+        }
+    }
+
+    private static final class PrepaidDemand {
+
+        final ItemStack sample, exact;
+        final Predicate<ItemStack> predicate;
+        final boolean fuzzy;
+        long remaining;
+
+        PrepaidDemand(HologramPrepaidMaterials.Request request) {
+            if (request.sample() == null || request.sample()
+                .getItem() == null || request.quantity() <= 0)
+                throw new IllegalArgumentException("Invalid construction prepayment item");
+            sample = copy(request.sample(), 1);
+            remaining = request.quantity();
+            fuzzy = request.fuzzy() && !HologramRecovery.hasSeal(sample);
+            predicate = fuzzy ? shellPredicate(sample) : paymentPredicate(sample);
+            exact = fuzzy || coordinatePayment(sample) || HologramGtswnPlacementMaterials.supplyKind(sample) >= 0 ? null
+                : sample;
+        }
+
+        int specificity() {
+            return exact != null ? 0 : fuzzy ? 2 : 1;
+        }
+
+        int limit() {
+            return (int) Math.min(remaining, Integer.MAX_VALUE);
+        }
+
+        HologramPrepaidMaterials.Request request() {
+            return new HologramPrepaidMaterials.Request(sample, remaining, fuzzy);
+        }
+
+        void record(int count) {
+            if (count < 0 || count > remaining)
+                throw new IllegalStateException("Native prepayment exceeded the requested amount");
+            remaining -= count;
         }
     }
 

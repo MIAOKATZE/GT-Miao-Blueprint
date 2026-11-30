@@ -12,6 +12,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiDisconnected;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.IChatComponent;
+import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.lwjgl.input.Keyboard;
@@ -31,23 +35,44 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 /** Uses the production projector controls and observes their actual dedicated play connection. */
 public final class HologramDedicatedConstructionClient {
 
+    private static final String[] SOURCE_KEYS = { "materialMain", "materialContainers", "materialMe" };
     private final Minecraft mc = Minecraft.getMinecraft();
     private final String run = System.getProperty("miaotest.host.runId");
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
     private HologramFourMachineWireAudit wire;
     private HologramScreen screen;
     private Path output;
-    private int arm, phase, sourcePhase, begins;
-    private boolean connected, terminal;
+    private int arm, phase, sourcePhase, begins, expectedSources;
+    private boolean connected, terminal, expectCancellation;
+    private ChatComponentTranslation cancellationChat, settlementChat;
     private int waitTicks;
     private long openedAt, clickedAt;
     private HologramFourMachineWireAudit.Begin begin;
     private String lastStatus;
 
     public static void install() {
-        if (Boolean.getBoolean(HologramDedicatedConstructionProbe.PROFILE)) FMLCommonHandler.instance()
+        if (!Boolean.getBoolean(HologramDedicatedConstructionProbe.PROFILE)) return;
+        var fixture = new HologramDedicatedConstructionClient();
+        FMLCommonHandler.instance()
             .bus()
-            .register(new HologramDedicatedConstructionClient());
+            .register(fixture);
+        if (HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT)
+            MinecraftForge.EVENT_BUS.register(fixture);
+    }
+
+    @SubscribeEvent
+    public void chat(ClientChatReceivedEvent event) {
+        if (!expectCancellation || !(event.message instanceof ChatComponentTranslation translation)) return;
+        if (translation.getKey()
+            .equals("gtmb.hologram.result.prepaid")) {
+            settlementChat = translation;
+            return;
+        }
+        if (translation.getKey()
+            .equals("gtmb.hologram.result.detail")
+            && translation.getFormatArgs()[0] instanceof ChatComponentTranslation summary) translation = summary;
+        if (translation.getKey()
+            .equals("gtmb.hologram.result.summary")) cancellationChat = translation;
     }
 
     @SubscribeEvent
@@ -89,12 +114,14 @@ public final class HologramDedicatedConstructionClient {
                             .getAsBoolean()
                         && result.get("restored")
                             .getAsBoolean()
-                        && arm == 2,
+                        && arm == HologramDedicatedConstructionProbe.sampleCount(),
                     "Exact server result or restoration missing " + result);
                 finish(null);
                 return;
             }
-            if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null || arm == 2) return;
+            if (mc.theWorld == null || mc.thePlayer == null
+                || mc.getNetHandler() == null
+                || arm == HologramDedicatedConstructionProbe.sampleCount()) return;
             if (++waitTicks % 3 != 0) return;
             if (wire == null) wire = new HologramFourMachineWireAudit(mc, false);
             if (phase != 0 && mc.currentScreen == screen && screen.ui.tutorial.active()) {
@@ -116,6 +143,10 @@ public final class HologramDedicatedConstructionClient {
         Path file = output.resolve("server-" + arm + ".json");
         if (!Files.isRegularFile(file)) return;
         var ready = HologramDedicatedConstructionProbe.read(file);
+        expectedSources = ready.get("sources")
+            .getAsInt();
+        expectCancellation = ready.get("cancelAfterOne")
+            .getAsBoolean();
         require(
             run.equals(
                 ready.get("runId")
@@ -182,7 +213,7 @@ public final class HologramDedicatedConstructionClient {
             }
             return;
         }
-        if (!selectExclusiveSource()) return;
+        if (!selectSources()) return;
         if (!present("control.1720")) {
             if (present("launcher.3")) click("launcher.3");
             return;
@@ -192,7 +223,7 @@ public final class HologramDedicatedConstructionClient {
         phase = 2;
     }
 
-    private boolean selectExclusiveSource() throws Exception {
+    private boolean selectSources() throws Exception {
         if (sourcePhase == 0) {
             if (!present("control.78")) {
                 if (present("launcher.4")) click("launcher.4");
@@ -205,16 +236,18 @@ public final class HologramDedicatedConstructionClient {
         if (sourcePhase == 1) {
             if (!present("control.86")) return false;
             var config = screen.ui.config;
-            boolean main = arm == 0;
-            if (!config.sourceEnabled(main ? "materialMain" : "materialContainers"))
-                click(main ? "control.84" : "control.85");
-            else if (config.sourceEnabled(main ? "materialContainers" : "materialMain"))
-                click(main ? "control.85" : "control.84");
-            else if (config.sourceEnabled("materialMe")) click("control.86");
-            else {
-                click("config.sources.close");
-                sourcePhase++;
+            for (int i = 0; i < SOURCE_KEYS.length; i++) {
+                if ((expectedSources & (1 << i)) == 0 || config.sourceEnabled(SOURCE_KEYS[i])) continue;
+                click("control." + (84 + i));
+                return false;
             }
+            for (int i = 0; i < SOURCE_KEYS.length; i++) {
+                if ((expectedSources & (1 << i)) != 0 || !config.sourceEnabled(SOURCE_KEYS[i])) continue;
+                click("control." + (84 + i));
+                return false;
+            }
+            click("config.sources.close");
+            sourcePhase++;
             return false;
         }
         return !screen.ui.shell.hasModalPanel();
@@ -240,11 +273,14 @@ public final class HologramDedicatedConstructionClient {
     private void waitTerminal() throws Exception {
         if (begin == null) begin = wire.beginAfter(begins);
         if (begin == null) return;
-        require((begin.sources & 7) == (arm == 0 ? 1 : 2), "Native request sources differ from exclusive test stock");
+        require((begin.sources & 7) == expectedSources, "Native request sources differ from finite test stock");
         var reply = wire.latest(begin.request);
         if (reply == null || reply.phase() == HologramStockNativeWire.Phase.ACTIVE
             || reply.phase() == HologramStockNativeWire.Phase.ACCEPTED) return;
-        require(reply.phase() == HologramStockNativeWire.Phase.COMPLETE, "Native terminal " + reply);
+        var expectedPhase = expectCancellation ? HologramStockNativeWire.Phase.STOPPED
+            : HologramStockNativeWire.Phase.COMPLETE;
+        require(reply.phase() == expectedPhase, "Native terminal " + reply);
+        if (expectCancellation && (cancellationChat == null || settlementChat == null)) return;
         var result = new JsonObject();
         result.addProperty("runId", run);
         result.addProperty("request", begin.request.toString());
@@ -254,6 +290,21 @@ public final class HologramDedicatedConstructionClient {
         result.addProperty("entry", "material-control");
         result.addProperty("confirmToTerminalNanos", System.nanoTime() - clickedAt);
         result.addProperty("confirmToSendNanos", begin.time - clickedAt);
+        if (expectCancellation) {
+            var summary = cancellationChat.getFormatArgs();
+            var settlement = settlementChat.getFormatArgs();
+            require(
+                summary[1] instanceof ChatComponentTranslation outcome && outcome.getKey()
+                    .equals("gtmb.hologram.result.outcome.cancelled")
+                    && chatNumber(summary[2]) == 1
+                    && chatNumber(settlement[0]) == 1
+                    && chatNumber(settlement[1]) + chatNumber(settlement[2]) + chatNumber(settlement[3]) == 32
+                    && chatNumber(settlement[4]) == 0
+                    && chatNumber(settlement[5]) == 0,
+                "Native cancellation or material settlement chat differs");
+            result.addProperty("summaryChat", cancellationChat.getUnformattedText());
+            result.addProperty("settlementChat", settlementChat.getUnformattedText());
+        }
         var events = new Gson().toJsonTree(wire.snapshot())
             .getAsJsonArray();
         result.add("events", events);
@@ -263,6 +314,12 @@ public final class HologramDedicatedConstructionClient {
         phase = 0;
         sourcePhase = 0;
         begin = null;
+    }
+
+    private static long chatNumber(Object argument) {
+        String text = argument instanceof IChatComponent component ? component.getUnformattedText()
+            : argument.toString();
+        return Long.parseLong(text);
     }
 
     private boolean present(String key) {
@@ -281,6 +338,8 @@ public final class HologramDedicatedConstructionClient {
 
     private void finish(Throwable failure) {
         terminal = true;
+        if (HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT)
+            MinecraftForge.EVENT_BUS.unregister(this);
         try {
             if (wire != null) wire.close();
             var result = new JsonObject();

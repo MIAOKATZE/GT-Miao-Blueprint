@@ -32,6 +32,18 @@ final class HologramConstructionJobs {
 
         Target next(long deadline) throws IOException;
 
+        default HologramPrepaidMaterials.Demand prepaidDemand() {
+            return null;
+        }
+
+        default HologramMaterials.Context prepaidStock() {
+            return null;
+        }
+
+        default boolean requiresFullPrepayment() {
+            return true;
+        }
+
         default boolean selectsFinalizedRows() {
             return false;
         }
@@ -124,6 +136,10 @@ final class HologramConstructionJobs {
         if (sequence > 0 && !retire(connection, sequence)) throw new IOException("施工请求已处理，未重复执行。");
         if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
+        if (HologramPrepaidJournal.pending(player)) {
+            HologramPrepaidMaterials.resume(player);
+            if (HologramPrepaidJournal.pending(player)) throw new IOException("存在待核定或待交付施工记录。");
+        }
         if (!prepared && HologramConstructionAuthority.hasKnownRecovery(player))
             throw new IOException("存在待核定或待交付施工记录。");
         if (!source.current()) throw new IOException("施工上下文已变化。");
@@ -239,10 +255,12 @@ final class HologramConstructionJobs {
         final long diagnosticId;
         final long startedAt;
         long prepareCpuNanos, executionCpuNanos, firstWriteNanos, lastWriteNanos;
+        long activePrepayNanos;
         int executionSlices;
         long completed, satisfied, blocked;
         int controllerCursor, retryCursor;
-        boolean ready, cancelled, executing, terminal;
+        boolean prepared, ready, cancelled, executing, terminal, publishing;
+        HologramPrepaidMaterials prepaid;
         HologramMaterials.Context recovery;
         End end;
         String reason = "";
@@ -298,7 +316,34 @@ final class HologramConstructionJobs {
                 if (!ready) {
                     long prepareAt = diagnostics ? System.nanoTime() : 0;
                     try {
-                        if (!source.prepare(deadline)) return;
+                        if (!prepared) {
+                            if (!source.prepare(deadline)) return;
+                            prepared = true;
+                        }
+                        var demand = source.prepaidDemand();
+                        if (demand != null && !demand.empty()) {
+                            long prepayAt = diagnostics ? System.nanoTime() : 0;
+                            try {
+                                if (prepaid == null) prepaid = new HologramPrepaidMaterials(
+                                    player,
+                                    request,
+                                    this::current,
+                                    source.prepaidStock(),
+                                    demand);
+                                if (!prepaid.advance(deadline, demand, source.requiresFullPrepayment())) return;
+                            } finally {
+                                if (diagnostics) activePrepayNanos += System.nanoTime() - prepayAt;
+                            }
+                            if (diagnostics) HologramStockActionTrace.checkpoint(
+                                "construction.prepaid",
+                                diagnosticId,
+                                startedAt,
+                                "debits=" + prepaid.debitCount()
+                                    + " reserved="
+                                    + prepaid.reserved()
+                                    + " activePrepayUs="
+                                    + activePrepayNanos / 1000);
+                        }
                     } finally {
                         if (diagnostics) prepareCpuNanos += System.nanoTime() - prepareAt;
                     }
@@ -377,6 +422,7 @@ final class HologramConstructionJobs {
                         source.committed(cell, outcome == HologramNativeConstruction.Outcome.PLACED);
                     }
                 } finally {
+                    if (prepaid != null) prepaid.checkpoint();
                     if (diagnostics) {
                         executionCpuNanos += System.nanoTime() - executeAt;
                         executionSlices++;
@@ -437,7 +483,8 @@ final class HologramConstructionJobs {
                 cell.z,
                 placementAuthority,
                 retryOccupied,
-                placementScratch);
+                placementScratch,
+                prepaid);
             if (outcome == HologramNativeConstruction.Outcome.PLACED) updates.changed(world, cell.x, cell.y, cell.z);
             return outcome;
         }
@@ -481,7 +528,27 @@ final class HologramConstructionJobs {
         }
 
         private void publishTerminal() {
-            if (!JOBS.remove(player.getUniqueID(), this)) return;
+            if (publishing || JOBS.get(player.getUniqueID()) != this) return;
+            publishing = true;
+            if (prepaid != null) {
+                try {
+                    prepaid.settle(
+                        session.slot,
+                        player.isEntityAlive()
+                            && HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler) != null);
+                    prepaid.report();
+                    if (!prepaid.settled()) {
+                        end = End.RECOVERY_PENDING;
+                        reason = "存在待核定或待交付施工记录。";
+                    }
+                } catch (RuntimeException | LinkageError failed) {
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                        .warn("Prepaid construction settlement retained", failed);
+                    end = End.RECOVERY_PENDING;
+                    reason = "存在待核定或待交付施工记录。";
+                }
+            }
+            JOBS.remove(player.getUniqueID(), this);
             long updateAt = diagnostics ? System.nanoTime() : 0;
             try {
                 updates.finish();

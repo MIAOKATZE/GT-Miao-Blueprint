@@ -21,7 +21,8 @@ final class HologramConstructionAuthority {
     }
 
     static boolean hasKnownRecovery(EntityPlayerMP player) {
-        return HologramConstructionJournal.pending(player) || HologramMaterials.Context.pendingWorldRecovery(player);
+        return HologramConstructionJournal.pending(player) || HologramPrepaidJournal.pending(player)
+            || HologramMaterials.Context.pendingWorldRecovery(player);
     }
 
     static boolean closePreviousForPreparedJob(EntityPlayerMP player) throws IOException {

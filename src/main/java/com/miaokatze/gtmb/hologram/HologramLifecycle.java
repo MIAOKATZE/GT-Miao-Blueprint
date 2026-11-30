@@ -66,6 +66,7 @@ public final class HologramLifecycle {
             HologramWorkspace.publishActionEndpoint(player, false);
             HologramAeCraftingOrders.recoverOrphans(player);
             HologramDemolition.resumeRecovery(player);
+            recoverPrepaid(player);
         }
     }
 
@@ -74,6 +75,15 @@ public final class HologramLifecycle {
         if (event.player instanceof EntityPlayerMP player) {
             HologramWorkspace.publishActionEndpoint(player, true);
             HologramDemolition.resumeRecovery(player);
+            recoverPrepaid(player);
+        }
+    }
+
+    private static void recoverPrepaid(EntityPlayerMP player) {
+        try {
+            HologramPrepaidMaterials.resume(player);
+        } catch (RuntimeException | LinkageError failure) {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Prepaid construction recovery retained", failure);
         }
     }
 

@@ -34,7 +34,7 @@ final class HologramConstructionJournal {
     private static final String SCOPED_UNCERTAINTY = "scopeUncertainReason";
     private static final String SCOPED_PUBLICATION_FAILED = "scopePublicationFailed";
     private static final String RETIRED = "retired-unknown-keep-live-state";
-    private static final int FILE_LIMIT = 32 * 1024 * 1024;
+    static final int FILE_LIMIT = 32 * 1024 * 1024;
     private static final Set<EntityPlayer> LOADED = Collections.newSetFromMap(new WeakHashMap<EntityPlayer, Boolean>());
     private static final Map<EntityPlayer, Publication> LAST_PUBLICATION = new WeakHashMap<>();
     // Package-private storage seam for isolated contract fixtures; production always uses the world's save root.
@@ -236,10 +236,15 @@ final class HologramConstructionJournal {
     }
 
     private static NBTTagCompound read(Path file) throws IOException {
+        byte[] bytes = readBytes(file);
+        return bytes == null ? null : HologramSnapshotCodec.decode(bytes);
+    }
+
+    static byte[] readBytes(Path file) throws IOException {
         if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return null;
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > FILE_LIMIT)
             throw new IOException("Invalid construction recovery file: " + file.getFileName());
-        return HologramSnapshotCodec.decode(Files.readAllBytes(file));
+        return Files.readAllBytes(file);
     }
 
     private static void write(Path file, NBTTagCompound journal) throws IOException {
@@ -254,6 +259,11 @@ final class HologramConstructionJournal {
 
     private static Path path(EntityPlayer player, World world) throws IOException {
         return path(player, world, true);
+    }
+
+    static Path prepaidPath(EntityPlayerMP player, boolean createDirectory) throws IOException {
+        Path cell = path(player, player.worldObj, createDirectory);
+        return cell.resolveSibling(player.getUniqueID() + ".prepaid.nbt");
     }
 
     private static Path path(EntityPlayer player, World world, boolean createDirectory) throws IOException {

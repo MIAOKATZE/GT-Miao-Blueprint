@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.hologram;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.ChatComponentTranslation;
+
+import com.github.bsideup.jabel.Desugar;
+import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
+
+final class HologramPrepaidMaterials {
+
+    private static MinecraftServer runtimeServer;
+    private static String runtime = UUID.randomUUID()
+        .toString();
+
+    private static String runtime() {
+        MinecraftServer server = MinecraftServer.getServer();
+        if (runtimeServer != server) {
+            runtimeServer = server;
+            runtime = UUID.randomUUID()
+                .toString();
+        }
+        return runtime;
+    }
+
+    @Desugar
+    record Request(ItemStack sample, long quantity, boolean fuzzy) {}
+
+    interface ExternalDebits {
+
+        void before(String kind, String source, List<ItemStack> requested);
+
+        void confirmed(Map<ItemStack, Integer> actual);
+    }
+
+    static final class Demand {
+
+        private final Map<ExactKey, Request> exact = new LinkedHashMap<>();
+        private final Map<ExactKey, Request> fuzzy = new LinkedHashMap<>();
+        private final Map<ExactKey, Request> options = new LinkedHashMap<>();
+
+        void add(ItemStack sample, long quantity, boolean broad) {
+            add(broad ? fuzzy : exact, sample, quantity, broad);
+        }
+
+        private static void add(Map<ExactKey, Request> target, ItemStack sample, long quantity, boolean broad) {
+            if (sample == null || quantity <= 0 || HologramGtswnPlacementMaterials.supplyKind(sample) >= 0) return;
+            var key = HologramValues.stackKey(sample);
+            var previous = target.get(key);
+            target.put(
+                key,
+                new Request(
+                    copy(sample, 1),
+                    previous == null ? quantity : Math.addExact(previous.quantity, quantity),
+                    broad));
+        }
+
+        void add(HologramSession session, HologramNativeConstruction.Prepared target, long cells) {
+            if (target == null || cells <= 0 || target.block == net.minecraft.init.Blocks.air) return;
+            boolean voucher = HologramNativeConstruction.usesVoucher(session, target);
+            if (target.decoration != null) {
+                var decoration = voucher ? HologramDecorationVoucher.payable(target.block, target.decoration)
+                    : target.decoration;
+                for (var cost : decoration.costs) {
+                    if (cost.numerator == 0) continue;
+                    for (var alternative : cost.alternatives)
+                        add(options, alternative, Math.multiplyExact(cells, alternative.stackSize), false);
+                    long total = Math.multiplyExact(cells, cost.numerator);
+                    long rounded = total / cost.denominator + (total % cost.denominator == 0 ? 0 : 1);
+                    add(options, cost.raw, rounded, false);
+                }
+            } else if (!target.freeShell && !voucher) {
+                add(HologramEssentia.shellMaterial(target.sample), cells, target.fuzzy);
+            }
+            for (var cover : target.covers) add(cover, cells, false);
+            for (var asset : target.resources.items) add(asset, Math.multiplyExact(cells, asset.stackSize), false);
+        }
+
+        boolean empty() {
+            return exact.isEmpty() && fuzzy.isEmpty() && options.isEmpty();
+        }
+
+        private List<Request> requests() {
+            Map<ExactKey, Request> combined = new LinkedHashMap<>(exact);
+            for (var option : options.values()) add(combined, option.sample, option.quantity, false);
+            var result = new ArrayList<>(combined.values());
+            result.addAll(fuzzy.values());
+            return result;
+        }
+
+        private List<Request> required() {
+            var result = new ArrayList<>(exact.values());
+            result.addAll(fuzzy.values());
+            return result;
+        }
+    }
+
+    @Desugar
+    private record Quantity(ItemStack sample, long amount) {}
+
+    private final EntityPlayerMP player;
+    private final HologramPrepaidJournal journal;
+    private final NBTTagCompound receipt;
+    private final Map<ExactKey, Quantity> balance = new LinkedHashMap<>();
+    private final BooleanSupplier allowed;
+    private HologramMaterials.Context.Prepayment prepayment;
+    private boolean batchOpen, frozen;
+    private int debits;
+
+    HologramPrepaidMaterials(EntityPlayerMP player, UUID id, BooleanSupplier allowed, HologramMaterials.Context context,
+        Demand demand) {
+        this(player, HologramPrepaidJournal.open(player, id), allowed);
+        prepayment = context.beginPrepay(demand.requests(), new ExternalDebits() {
+
+            @Override
+            public void before(String kind, String source, List<ItemStack> requested) {
+                if (!HologramPrepaidMaterials.this.allowed.getAsBoolean()) throw new IllegalStateException("施工上下文已变化。");
+                if ("me".equals(kind) && !source.isEmpty()) receipt.setString("meSource", source);
+                recordOperation("debitPending", kind, source, requested);
+            }
+
+            @Override
+            public void confirmed(Map<ItemStack, Integer> actual) {
+                var updated = new LinkedHashMap<>(balance);
+                for (var entry : actual.entrySet()) change(updated, entry.getKey(), entry.getValue());
+                balance.clear();
+                balance.putAll(updated);
+                if (!actual.isEmpty()) {
+                    debits++;
+                    if (!"main".equals(
+                        receipt.getCompoundTag("debitPending")
+                            .getString("kind")))
+                        receipt.setString("externalDebitRuntime", runtime());
+                }
+                receipt.removeTag("debitPending");
+                persist();
+            }
+        });
+    }
+
+    private HologramPrepaidMaterials(EntityPlayerMP player, HologramPrepaidJournal journal, BooleanSupplier allowed) {
+        this.player = player;
+        this.journal = journal;
+        this.allowed = allowed;
+        receipt = journal.receipt();
+        var entries = receipt.getTagList("balance", 10);
+        for (int index = 0; index < entries.tagCount(); index++) {
+            var row = entries.getCompoundTagAt(index);
+            var sample = ItemStack.loadItemStackFromNBT(row.getCompoundTag("stack"));
+            if (sample == null || row.getLong("amount") <= 0)
+                throw new IllegalStateException("Invalid prepaid balance");
+            change(balance, sample, row.getLong("amount"));
+        }
+    }
+
+    boolean advance(long deadline, Demand demand, boolean requireFull) throws IOException {
+        if (prepayment == null) return true;
+        if (!allowed.getAsBoolean()) throw new IOException("施工上下文已变化。");
+        if (!prepayment.advance(deadline)) return false;
+        if (requireFull) {
+            var check = new LinkedHashMap<>(balance);
+            for (var request : demand.required())
+                if (allocate(check, predicate(request), request.quantity, null, null, null) != request.quantity)
+                    throw new IOException("所选材料来源不足，未开始修改结构。");
+        }
+        prepayment = null;
+        return true;
+    }
+
+    int debitCount() {
+        return debits;
+    }
+
+    long reserved() {
+        return total(balance);
+    }
+
+    void beginBatch(int x, int y, int z) {
+        if (batchOpen) return;
+        if (frozen) throw new IllegalStateException("施工结果待核定。");
+        var pending = new NBTTagCompound();
+        pending.setString("state", "writing");
+        pending.setIntArray("firstCell", new int[] { x, y, z });
+        receipt.setTag("cellPending", pending);
+        persist();
+        batchOpen = true;
+    }
+
+    void checkpoint() {
+        if (!batchOpen) return;
+        if (!frozen) receipt.removeTag("cellPending");
+        persist();
+        batchOpen = false;
+    }
+
+    Cell cell(Map<ExactKey, Long> protectedAssets, Map<ExactKey, Long> currentAssets, int x, int y, int z) {
+        return new Cell(protectedAssets, currentAssets, x, y, z);
+    }
+
+    final class Cell {
+
+        private final Map<ExactKey, Quantity> held = new LinkedHashMap<>();
+        private final Map<ExactKey, Long> protectedAssets;
+        private final Map<ExactKey, Long> currentAssets;
+        private final int x, y, z;
+
+        Cell(Map<ExactKey, Long> protectedAssets, Map<ExactKey, Long> currentAssets, int x, int y, int z) {
+            this.protectedAssets = protectedAssets;
+            this.currentAssets = currentAssets;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        boolean take(ItemStack stack, boolean fuzzy, boolean simulate) {
+            int count = stack.stackSize;
+            if (!fuzzy && !HologramMaterialReservations.coordinate(stack)
+                && net.minecraft.init.Items.feather.getDamage(stack) != -1) {
+                var row = balance.get(HologramValues.lookupKey(stack));
+                if (row != null && row.amount >= count) {
+                    if (!simulate) hold(row.sample, count);
+                    return true;
+                }
+            }
+            var predicate = fuzzy ? HologramMaterials.shellPredicate(stack) : HologramMaterials.paymentPredicate(stack);
+            return take(predicate, count, simulate, true, fuzzy || HologramMaterialReservations.coordinate(stack))
+                .values()
+                .stream()
+                .mapToInt(Integer::intValue)
+                .sum() == count;
+        }
+
+        Map<ItemStack, Integer> take(Predicate<ItemStack> predicate, int count, boolean simulate, boolean whole,
+            boolean protect) {
+            var selected = new LinkedHashMap<ItemStack, Integer>();
+            var pending = protect ? protectedAssets : null;
+            long found = allocate(balance, predicate, count, pending, currentAssets, selected);
+            if (whole && found != count) return Collections.emptyMap();
+            if (!simulate) selected.forEach(this::hold);
+            return selected;
+        }
+
+        private void hold(ItemStack item, int count) {
+            change(balance, item, -count);
+            change(held, item, count);
+        }
+
+        long count(ItemStack sample, long limit) {
+            var predicate = HologramMaterials.paymentPredicate(sample);
+            long remaining = limit;
+            for (var row : balance.values()) {
+                if (predicate.test(row.sample)) remaining -= Math.min(remaining, row.amount);
+                if (remaining == 0) break;
+            }
+            return limit - remaining;
+        }
+
+        void commit() {
+            receipt.setLong("spent", Math.addExact(receipt.getLong("spent"), total(held)));
+            held.clear();
+        }
+
+        void rollback() {
+            for (var row : held.values()) change(balance, row.sample, row.amount);
+            held.clear();
+        }
+
+        void freeze() {
+            frozen = true;
+            var pending = new NBTTagCompound();
+            pending.setString("state", "unverified-placement");
+            pending.setIntArray("cell", new int[] { x, y, z });
+            pending.setTag("items", encode(held));
+            pending.setLong("amount", total(held));
+            receipt.setTag("cellPending", pending);
+        }
+    }
+
+    private static Predicate<ItemStack> predicate(Request request) {
+        return request.fuzzy ? HologramMaterials.shellPredicate(request.sample)
+            : HologramMaterials.paymentPredicate(request.sample);
+    }
+
+    /** If selection is omitted, allocate from the supplied scratch balance directly. */
+    private static long allocate(Map<ExactKey, Quantity> from, Predicate<ItemStack> predicate, long count,
+        Map<ExactKey, Long> protectedAssets, Map<ExactKey, Long> currentAssets, Map<ItemStack, Integer> selection) {
+        long remaining = count;
+        var items = from.entrySet()
+            .iterator();
+        while (remaining > 0 && items.hasNext()) {
+            var entry = items.next();
+            var row = entry.getValue();
+            if (!predicate.test(row.sample)) continue;
+            long protectedCount = protectedAssets == null ? 0
+                : Math.max(
+                    0L,
+                    protectedAssets.getOrDefault(entry.getKey(), 0L) - currentAssets.getOrDefault(entry.getKey(), 0L));
+            long take = Math.min(remaining, Math.max(0L, row.amount - protectedCount));
+            if (take == 0) continue;
+            if (selection != null) selection.put(row.sample, (int) Math.min(Integer.MAX_VALUE, take));
+            else if (take == row.amount) items.remove();
+            else entry.setValue(new Quantity(row.sample, row.amount - take));
+            remaining -= take;
+        }
+        return count - remaining;
+    }
+
+    private static void change(Map<ExactKey, Quantity> target, ItemStack item, long delta) {
+        if (delta == 0) return;
+        var key = HologramValues.stackKey(item);
+        var existing = target.get(key);
+        long amount = Math.addExact(existing == null ? 0 : existing.amount, delta);
+        if (amount < 0) throw new IllegalStateException("Prepaid balance underflow");
+        if (amount == 0) target.remove(key);
+        else target.put(key, new Quantity(existing == null ? copy(item, 1) : existing.sample, amount));
+    }
+
+    private static long total(Map<ExactKey, Quantity> items) {
+        long total = 0;
+        for (var item : items.values()) total = Math.addExact(total, item.amount);
+        return total;
+    }
+
+    private static ItemStack copy(ItemStack sample, int count) {
+        var stack = sample.copy();
+        stack.stackSize = count;
+        return stack;
+    }
+
+    private static NBTTagList encode(Map<ExactKey, Quantity> items) {
+        var result = new NBTTagList();
+        for (var item : items.values()) {
+            var row = new NBTTagCompound();
+            row.setTag("stack", item.sample.writeToNBT(new NBTTagCompound()));
+            row.setLong("amount", item.amount);
+            result.appendTag(row);
+        }
+        return result;
+    }
+
+    private void recordOperation(String key, String kind, String source, List<ItemStack> items) {
+        if (receipt.hasKey(key)) throw new IllegalStateException("施工材料操作待核定。");
+        var operation = new NBTTagCompound();
+        var rows = new NBTTagList();
+        for (var item : items) {
+            var row = new NBTTagCompound();
+            row.setTag("stack", copy(item, 1).writeToNBT(new NBTTagCompound()));
+            row.setLong("amount", item.stackSize);
+            rows.appendTag(row);
+        }
+        operation.setString("kind", kind);
+        operation.setString("source", source);
+        operation.setTag("items", rows);
+        receipt.setTag(key, operation);
+        persist();
+    }
+
+    private void persist() {
+        receipt.setTag("balance", encode(balance));
+        journal.persist();
+    }
+
+    void settle(int protectedSlot, boolean deliver) {
+        checkpoint();
+        receipt.setString("phase", "settling");
+        persist();
+        if (deliver) deliver(protectedSlot);
+        if (balance.isEmpty() && !unresolved()) journal.settle();
+    }
+
+    boolean settled() {
+        return journal.settled();
+    }
+
+    private boolean unresolved() {
+        return receipt.hasKey("debitPending") || receipt.hasKey("refundPending")
+            || receipt.hasKey("cellPending")
+            || externalSaveUnverified();
+    }
+
+    private boolean externalSaveUnverified() {
+        String recorded = receipt.getString("externalDebitRuntime");
+        return !recorded.isEmpty() && !recorded.equals(runtime());
+    }
+
+    private void deliver(int protectedSlot) {
+        if (receipt.hasKey("refundPending") || externalSaveUnverified()
+            || receipt.getCompoundTag("cellPending")
+                .getString("state")
+                .equals("writing"))
+            return;
+        var settings = new HologramMaterials.Settings();
+        var context = new HologramMaterials.Context(player, settings, protectedSlot);
+        String me = context.prepaidMeDestination(receipt.getString("meSource"));
+        if (me != null && !me.isEmpty()) for (var item : available()) {
+            context.returnPrepaidMe(
+                me,
+                item,
+                new NBTTagCompound(),
+                offered -> recordOperation("refundPending", "me", me, Collections.singletonList(copy(item, offered))),
+                accepted -> {
+                    recordReturn("returnedMe", item, accepted);
+                    receipt.removeTag("refundPending");
+                    persist();
+                });
+        }
+        if (!balance.isEmpty()) for (var bag : context.prepaidBackpackDestinations()) {
+            var items = available();
+            if (items.isEmpty()) break;
+            var after = HologramBackpackMaterials.insertBatch(bag, player, items, remainders -> {
+                var offered = new ArrayList<ItemStack>();
+                for (int index = 0; index < items.size(); index++) {
+                    var item = items.get(index);
+                    int accepted = item.stackSize - remainders.get(index);
+                    if (accepted > 0) offered.add(copy(item, accepted));
+                }
+                recordOperation("refundPending", "backpack", HologramBackpackMaterials.identity(bag), offered);
+            });
+            for (int index = 0; index < items.size(); index++) {
+                var item = items.get(index);
+                recordReturn("returnedBackpack", item, item.stackSize - after.get(index));
+            }
+            receipt.removeTag("refundPending");
+            persist();
+        }
+        for (var item : available()) {
+            int amount = item.stackSize;
+            recordOperation("refundPending", "main", "", Collections.singletonList(item));
+            context.returnPrepaidMain(item, new NBTTagCompound());
+            confirmedReturn("returnedMain", amount, item);
+        }
+    }
+
+    private List<ItemStack> available() {
+        var result = new ArrayList<ItemStack>(balance.size());
+        for (var row : balance.values()) result.add(copy(row.sample, (int) Math.min(Integer.MAX_VALUE, row.amount)));
+        return result;
+    }
+
+    private void confirmedReturn(String counter, int amount, ItemStack remaining) {
+        recordReturn(counter, remaining, amount - remaining.stackSize);
+        receipt.removeTag("refundPending");
+        persist();
+    }
+
+    private void recordReturn(String counter, ItemStack item, int accepted) {
+        if (accepted < 0) throw new IllegalStateException("Invalid prepaid return quantity");
+        change(balance, item, -accepted);
+        receipt.setLong(counter, Math.addExact(receipt.getLong(counter), accepted));
+    }
+
+    void report() {
+        player.addChatMessage(
+            new ChatComponentTranslation(
+                "gtmb.hologram.result.prepaid",
+                receipt.getLong("spent"),
+                receipt.getLong("returnedMe"),
+                receipt.getLong("returnedBackpack"),
+                receipt.getLong("returnedMain"),
+                knownRemaining(),
+                unknownAmount()));
+    }
+
+    private long knownRemaining() {
+        long total = total(balance);
+        if (externalSaveUnverified() || receipt.getCompoundTag("cellPending")
+            .getString("state")
+            .equals("writing")) return 0;
+        return total - Math.min(total, operationAmount("refundPending"));
+    }
+
+    private long unknownAmount() {
+        var cell = receipt.getCompoundTag("cellPending");
+        long disputed = externalSaveUnverified() || cell.getString("state")
+            .equals("writing") ? total(balance) : operationAmount("refundPending");
+        return Math.addExact(Math.addExact(disputed, cell.getLong("amount")), operationAmount("debitPending"));
+    }
+
+    private long operationAmount(String key) {
+        var operation = receipt.getCompoundTag(key)
+            .getTagList("items", 10);
+        long count = 0;
+        for (int index = 0; index < operation.tagCount(); index++) count = Math.addExact(
+            count,
+            operation.getCompoundTagAt(index)
+                .getLong("amount"));
+        return count;
+    }
+
+    static String status(EntityPlayerMP player) {
+        var journal = HologramPrepaidJournal.load(player);
+        if (journal == null || journal.settled()) return "";
+        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
+        return "整单施工凭据 " + journal.request()
+            + "，已耗 "
+            + pending.receipt.getLong("spent")
+            + " 件，待交付 "
+            + pending.knownRemaining()
+            + " 件，待核定 "
+            + pending.unknownAmount()
+            + " 件。";
+    }
+
+    static void confirmNativeSave(EntityPlayerMP player, String request) {
+        if (HologramConstructionJobs.active(player)) throw new IllegalStateException("施工尚未结束。");
+        var journal = HologramPrepaidJournal.load(player);
+        if (journal == null || journal.settled()
+            || !journal.request()
+                .toString()
+                .equals(request))
+            throw new IllegalStateException("整单施工凭据编号不匹配。");
+        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
+        if (!pending.externalSaveUnverified() || pending.receipt.hasKey("debitPending")
+            || pending.receipt.hasKey("refundPending")
+            || pending.receipt.hasKey("cellPending")) throw new IllegalStateException("该凭据不是只待核对外部存档，或另有未确认操作。");
+        pending.receipt.removeTag("externalDebitRuntime");
+        pending.persist();
+        pending.settle(player.inventory.currentItem, player.isEntityAlive());
+        pending.report();
+    }
+
+    static void resume(EntityPlayerMP player) {
+        if (HologramConstructionJobs.active(player)) return;
+        var journal = HologramPrepaidJournal.load(player);
+        if (journal == null || journal.settled()) return;
+        var pending = new HologramPrepaidMaterials(player, journal, () -> false);
+        pending.settle(player.inventory.currentItem, player.isEntityAlive());
+        pending.report();
+    }
+}

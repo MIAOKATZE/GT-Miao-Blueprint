@@ -2,17 +2,20 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.Container;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.inventory.InventoryBasic;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -21,13 +24,14 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.world.storage.ThreadedFileIOBase;
 
 import com.gtnewhorizon.structurelib.SortedRegistry;
 import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
-/** Actual 2.6.18 Backpack classes and save cache, isolated actor/world; not an FML/game acceptance claim. */
+/** Actual 2.6.18 Backpack classes and native file IO in an isolated actor/world fixture. */
 public final class HologramBackpackMaterialRegression {
 
     private static final String ROOT = "de.eydamos.backpack.";
@@ -38,7 +42,7 @@ public final class HologramBackpackMaterialRegression {
             if (MinecraftTestBootstrap.enter(HologramBackpackMaterialRegression.class, args)) {
                 HologramNativeSavedWorldRegression.withConnectedWorld(0, world -> check(world));
                 System.out.println(
-                    "PASS real Backpack 2.6.18 save, large inventory, source aliases, debit, refund and no-op provider contracts");
+                    "PASS real Backpack 2.6.18 cache and disk readback, large inventory, source aliases, debit and refund");
             }
         } catch (Throwable failure) {
             failure.printStackTrace();
@@ -131,6 +135,7 @@ public final class HologramBackpackMaterialRegression {
             SimpleAssert.that(
                 stock.countLong(stone, Long.MAX_VALUE) == 5 && refunded == 1,
                 "rollback keeps the real saved deduction and refunds exactly one actual item through existing recovery");
+            batchStock(handler, root, id, bag, player, stock);
             settings.recoveryDestination = 2;
             stock.recoverWorld(java.util.Collections.singletonList(new ItemStack(Blocks.stone, 4)));
             stock.flushRecovery();
@@ -181,6 +186,105 @@ public final class HologramBackpackMaterialRegression {
                     .collect(java.util.stream.Collectors.toList())) Files.delete(file);
             }
         }
+    }
+
+    private static void batchStock(Object saveHandler, Path root, String id, ItemStack bag, EntityPlayerMP player,
+        HologramMaterials.Context stock) throws Exception {
+        ItemStack taggedStone = new ItemStack(Blocks.stone, 3);
+        taggedStone.setTagCompound(new NBTTagCompound());
+        taggedStone.getTagCompound()
+            .setString("fixture", "batch stone");
+        ItemStack taggedDirt = new ItemStack(Blocks.dirt, 2);
+        taggedDirt.setTagCompound(new NBTTagCompound());
+        taggedDirt.getTagCompound()
+            .setString("fixture", "batch dirt");
+        taggedDirt.getTagCompound()
+            .setBoolean("*", true);
+        var saveVersion = field(saveHandler.getClass(), "nextVersion");
+        long beforeInsert = saveVersion.getLong(saveHandler);
+        List<Integer> remainder = HologramBackpackMaterials
+            .insertBatch(bag, player, Arrays.asList(taggedStone, taggedDirt), staged -> {
+                SimpleAssert.that(staged.equals(Arrays.asList(0, 0)), "batch insert reports each staged remainder");
+                SimpleAssert.that(
+                    stock.countLong(taggedStone, Long.MAX_VALUE) == 0
+                        && stock.countLong(taggedDirt, Long.MAX_VALUE) == 0,
+                    "batch insert callback precedes the native write");
+            });
+        SimpleAssert.that(
+            remainder.equals(Arrays.asList(0, 0)) && saveVersion.getLong(saveHandler) == beforeInsert + 1,
+            "multiple returned stacks update the native save once");
+        IInventory afterReturn = savedBag(saveHandler, root, id);
+        SimpleAssert.that(
+            exactCount(afterReturn, taggedStone) == 3 && exactCount(afterReturn, taggedDirt) == 2
+                && exactCount(afterReturn, new ItemStack(Blocks.stone)) == 5,
+            "native save and fresh UID load retain exact batched return counts and NBT");
+
+        long beforeTake = saveVersion.getLong(saveHandler);
+        var batch = HologramBackpackMaterials.takeBatch(
+            bag,
+            player,
+            Arrays.asList(
+                new HologramPrepaidMaterials.Request(taggedStone, 1, false),
+                new HologramPrepaidMaterials.Request(new ItemStack(Blocks.dirt), 4, true),
+                new HologramPrepaidMaterials.Request(taggedStone, 3, false)),
+            staged -> {
+                SimpleAssert.that(staged.size() == 2, "batch take records only the two actual exact variants");
+                SimpleAssert.that(
+                    stock.countLong(taggedStone, Long.MAX_VALUE) == 3,
+                    "batch take callback precedes the native write");
+            });
+        SimpleAssert.that(
+            batch.takenByRequest()
+                .equals(Arrays.asList(1, 2, 2))
+                && batch.items()
+                    .entrySet()
+                    .stream()
+                    .anyMatch(entry -> HologramValues.same(entry.getKey(), taggedDirt) && entry.getValue() == 2),
+            "batched requests share one detached inventory and fuzzy matches retain actual NBT");
+        SimpleAssert.that(
+            saveVersion.getLong(saveHandler) == beforeTake + 1 && stock.countLong(taggedStone, Long.MAX_VALUE) == 0
+                && stock.countLong(taggedDirt, Long.MAX_VALUE) == 0
+                && stock.countLong(new ItemStack(Blocks.stone), Long.MAX_VALUE) == 5,
+            "batched debit writes once and leaves nonmatching plain materials");
+        IInventory afterDebit = savedBag(saveHandler, root, id);
+        SimpleAssert.that(
+            exactCount(afterDebit, taggedStone) == 0 && exactCount(afterDebit, taggedDirt) == 0
+                && exactCount(afterDebit, new ItemStack(Blocks.stone)) == 5,
+            "fresh native UID reload after the next save observes the batched debit");
+    }
+
+    private static IInventory savedBag(Object saveHandler, Path root, String id) throws Exception {
+        // Backpack's WorldEvent.Save handler uses this queue. Read through an empty native cache after it drains.
+        Class<?> handlerType = saveHandler.getClass();
+        handlerType.getMethod("queueDirtyFiles")
+            .invoke(saveHandler);
+        ThreadedFileIOBase.threadedIOInstance.waitForFinish();
+        SimpleAssert
+            .that(Files.isRegularFile(root.resolve(id + ".dat")), "native Backpack writes the primary UID file");
+        NBTTagCompound data = (NBTTagCompound) handlerType.getMethod("load", File.class, String.class)
+            .invoke(
+                handlerType.getConstructor()
+                    .newInstance(),
+                root.toFile(),
+                id);
+        Class<?> saveType = Class.forName(ROOT + "saves.BackpackSave");
+        Object save = saveType.getConstructor(NBTTagCompound.class)
+            .newInstance(data);
+        Class<?> inventoryType = Class.forName(ROOT + "inventory.InventoryBackpack");
+        IInventory inventory = (IInventory) inventoryType.getConstructor(String.class, String.class)
+            .newInstance("", "");
+        inventoryType.getMethod("readFromNBT", saveType)
+            .invoke(inventory, save);
+        return inventory;
+    }
+
+    private static int exactCount(IInventory inventory, ItemStack expected) {
+        int count = 0;
+        for (int slot = 0; slot < inventory.getSizeInventory(); slot++) {
+            ItemStack item = inventory.getStackInSlot(slot);
+            if (HologramValues.same(item, expected)) count += item.stackSize;
+        }
+        return count;
     }
 
     private static void providerShortCircuit(EntityPlayerMP player, Path root) throws Exception {

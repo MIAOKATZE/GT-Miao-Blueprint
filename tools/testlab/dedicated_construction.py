@@ -22,8 +22,13 @@ def arguments():
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument("--remote-linux", action="store_true")
     parser.add_argument("--execute", action="store_true")
-    return parser.parse_args()
+    parser.add_argument("--cancel-after-one", action="store_true", help="Append a Linux joint-source cancellation arm")
+    args = parser.parse_args()
+    if args.cancel_after_one and not args.remote_linux:
+        parser.error("--cancel-after-one requires --remote-linux")
+    return args
 
 
 def verification(args):
@@ -50,6 +55,10 @@ def verification(args):
 
 def main():
     args = arguments()
+    if args.remote_linux:
+        from dedicated_construction_remote import run_client
+
+        return run_client(args)
     server, client, launch, helper, artifacts = verification(args)
     server_root, client_root = server["_path"], client["_path"]
     candidate = next(item for item in artifacts if item["modId"] == "gtmb")

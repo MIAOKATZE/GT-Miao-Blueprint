@@ -7,11 +7,13 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.UUID;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 
@@ -40,6 +42,7 @@ public final class HologramConstructionJournalRegression {
             sparseLocalCoverage();
             retiredAdmission(root);
             legacySettledCompaction(root);
+            prepaidStoreCoverage(root);
             Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
             identity.setAccessible(true);
             identity.set(f.player, java.util.UUID.randomUUID());
@@ -194,6 +197,88 @@ public final class HologramConstructionJournalRegression {
             if (previous == null) HologramConstructionJournal.STORAGE_ROOT.remove();
             else HologramConstructionJournal.STORAGE_ROOT.set(previous);
         }
+    }
+
+    private static void prepaidStoreCoverage(Path root) throws Exception {
+        var fixture = new HologramRecoveryDeliveryRegression.Fixture();
+        var player = fixture.player;
+        UUID request = UUID.randomUUID();
+        var journal = HologramPrepaidJournal.open(player, request);
+        var stale = HologramPrepaidJournal.load(player);
+        require(
+            stale.request()
+                .equals(request) && HologramPrepaidJournal.pending(player),
+            "open writes unpaid receipt");
+        failure(() -> HologramPrepaidJournal.open(player, UUID.randomUUID()));
+
+        var balance = new NBTTagList();
+        var entry = new NBTTagCompound();
+        entry.setTag(
+            "stack",
+            fixture.stack(1)
+                .writeToNBT(new NBTTagCompound()));
+        entry.setLong("amount", (long) Integer.MAX_VALUE + 10L);
+        balance.appendTag(entry);
+        journal.receipt()
+            .setTag("balance", balance);
+        journal.receipt()
+            .setTag("cellPending", new NBTTagCompound());
+        journal.persist();
+        failure(stale::persist);
+        failure(journal::settle);
+
+        int originalDimension = player.dimension;
+        player.dimension = originalDimension + 1;
+        var recovered = HologramPrepaidJournal.load(player);
+        require(
+            recovered.receipt()
+                .getInteger("dimension") == originalDimension,
+            "another dimension in the same save loads the original receipt identity");
+        require(
+            recovered.receipt()
+                .getTagList("balance", 10)
+                .getCompoundTagAt(0)
+                .equals(entry)
+                && recovered.receipt()
+                    .hasKey("cellPending", 10),
+            "reload preserves long quantity, exact NBT and pending evidence");
+
+        Path otherSave = Files.createTempDirectory(root, "prepaid-other-save-");
+        HologramConstructionJournal.STORAGE_ROOT.set(otherSave);
+        try {
+            require(
+                HologramPrepaidJournal.load(player) == null && !HologramPrepaidJournal.pending(player),
+                "a different save cannot load this owner's prepaid receipt");
+        } finally {
+            HologramConstructionJournal.STORAGE_ROOT.set(root);
+            player.dimension = originalDimension;
+        }
+
+        recovered.receipt()
+            .removeTag("cellPending");
+        failure(recovered::settle);
+        recovered.receipt()
+            .setTag("balance", new NBTTagList());
+        recovered.receipt()
+            .setTag("refundPending", new NBTTagCompound());
+        recovered.persist();
+        failure(HologramPrepaidJournal.load(player)::settle);
+        recovered.receipt()
+            .removeTag("refundPending");
+        recovered.receipt()
+            .setLong("spent", (long) Integer.MAX_VALUE + 5L);
+        recovered.settle();
+        recovered.settle();
+        var settled = HologramPrepaidJournal.load(player);
+        require(
+            settled.settled() && !HologramPrepaidJournal.pending(player)
+                && settled.receipt()
+                    .getLong("spent") == (long) Integer.MAX_VALUE + 5L,
+            "settled receipt keeps long spent count");
+        failure(() -> HologramPrepaidJournal.open(player, request));
+        var next = HologramPrepaidJournal.open(player, UUID.randomUUID());
+        failure(journal::persist);
+        next.settle();
     }
 
     private static void retiredAdmission(Path root) throws Exception {

@@ -479,6 +479,7 @@ public final class HologramNativeLocalConstruction {
         final boolean creative;
         final long voucherRulesRevision;
         boolean hasAssets, assetsPrepared, ready;
+        final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
         Source(Attempt attempt, Prepared prepared, HologramWorkspace.ActionEndpoint endpoint, HologramSession tx,
             HologramProjectedMainPolicy.Snapshot configured, HologramMaterials.Context stock, String toolId,
@@ -541,6 +542,21 @@ public final class HologramNativeLocalConstruction {
                 && configured.configuredToolMatches(bound);
         }
 
+        @Override
+        public HologramPrepaidMaterials.Demand prepaidDemand() {
+            return creative ? null : prepaidDemand;
+        }
+
+        @Override
+        public HologramMaterials.Context prepaidStock() {
+            return stock;
+        }
+
+        @Override
+        public boolean requiresFullPrepayment() {
+            return false;
+        }
+
         public boolean prepare(long deadline) throws IOException {
             while (unresolved.hasNext() && System.nanoTime() < deadline) {
                 if (!current()) throw new IOException("施工上下文已变化。");
@@ -553,9 +569,9 @@ public final class HologramNativeLocalConstruction {
             }
             if (unresolved.hasNext()) return false;
             if (!assetsPrepared) {
-                if (assetCursor == null && !creative && hasAssets) {
+                if (assetCursor == null && !creative) {
                     assetCursor = prepared.source.cursor();
-                    assetPositions = new LongOpenHashSet();
+                    if (hasAssets) assetPositions = new LongOpenHashSet();
                 }
                 if (assetCursor != null) {
                     while ((remainingAssets != 0 || assetCursor.hasNext()) && System.nanoTime() < deadline) {
@@ -563,6 +579,7 @@ public final class HologramNativeLocalConstruction {
                         if (remainingAssets == 0) {
                             int count = assetCursor.advanceSpan();
                             assetTarget = samples.get(assetCursor.descriptor());
+                            prepaidDemand.add(tx, assetTarget, count);
                             if (assetTarget == null || assetTarget.assets.isEmpty()) continue;
                             remainingAssets = count;
                             assetX = assetCursor.x();

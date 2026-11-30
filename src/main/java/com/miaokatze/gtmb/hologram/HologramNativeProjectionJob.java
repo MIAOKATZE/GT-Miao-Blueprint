@@ -145,6 +145,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private final boolean tracePreparation = HologramStockActionTrace.detailed();
     private int fundingChecks, fundingCells;
     private Iterator<ItemStack> upperBoundRows, fundRows;
+    private List<ItemStack> paymentUpperBound;
+    private HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
     HologramNativeProjectionJob(HologramWorkspace.ActionEndpoint endpoint, HologramSession session, Projection intent,
         int encodedFacing, boolean creative, HologramStockNativeEntry.Submission submission, PreparedTarget prepared)
@@ -194,7 +196,10 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                             exactFunding = true;
                             fallbackRows = execution.topology()
                                 .cursor();
-                        } else upperBoundRows = upper.iterator();
+                        } else {
+                            paymentUpperBound = upper;
+                            upperBoundRows = upper.iterator();
+                        }
                     }
                     preparePhase++;
                 }
@@ -1217,6 +1222,16 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         return removalCurrent(cell.x == session.x && cell.y == session.y && cell.z == session.z);
     }
 
+    @Override
+    public HologramPrepaidMaterials.Demand prepaidDemand() {
+        return !creative && intent.operation() == Operation.BUILD ? prepaidDemand : null;
+    }
+
+    @Override
+    public HologramMaterials.Context prepaidStock() {
+        return stock;
+    }
+
     public boolean prepare(long deadline) throws IOException {
         if (!initialized && !initialize(deadline)) return false;
         if (upperBoundRows != null && !checkFundingUpperBound(deadline)) return false;
@@ -1278,6 +1293,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (!enough) {
                 // The site may already supply enough target cells. Only live comparison can reject it.
                 upperBoundRows = null;
+                paymentUpperBound = null;
                 fallbackRows = execution.topology()
                     .cursor();
                 if (tracePreparation) HologramStockActionTrace.checkpoint(
@@ -1290,6 +1306,10 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         }
         if (upperBoundRows.hasNext()) return false;
         upperBoundRows = null;
+        if (prepaidDemand() != null && paymentUpperBound != null) {
+            for (var payment : paymentUpperBound) prepaidDemand.add(payment, payment.stackSize, false);
+        }
+        paymentUpperBound = null;
         if (tracePreparation) HologramStockActionTrace
             .checkpoint("build.funding.upper_ready", intent.targetRevision(), started, "checks=" + fundingChecks);
         return true;
@@ -1305,6 +1325,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         var prepared = placements.get(descriptor);
         if (HologramNativeConstruction.matches(session, prepared, x, y, z)
             || canReplace() && HologramNativeConstruction.synchronizable(session, prepared, x, y, z)) return;
+        if (prepaidDemand() != null) prepaidDemand.add(session, prepared, 1);
         if (HologramNativeConstruction.usesVoucher(session, prepared)) {
             voucherNeeded = true;
             return;

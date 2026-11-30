@@ -556,6 +556,11 @@ final class HologramNativeConstruction {
 
     static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
         boolean retryOccupied, PlacementScratch scratch) {
+        return place(session, target, x, y, z, authority, retryOccupied, scratch, null);
+    }
+
+    static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
+        boolean retryOccupied, PlacementScratch scratch, HologramPrepaidMaterials prepaid) {
         World world = session.player.worldObj;
         var actor = session.player;
         var ownerInventory = actor.inventory;
@@ -594,7 +599,13 @@ final class HologramNativeConstruction {
         if (!authorized(forwardAllowed, bound) || !ItemStack.areItemStacksEqual(material, target.sample))
             return Outcome.FAILED;
         var transaction = session.materialContext.begin();
-        if (!session.pendingAssetBudget.isEmpty()) transaction.protectAssets(session.pendingAssetBudget, target.assets);
+        if (prepaid == null) {
+            if (!session.pendingAssetBudget.isEmpty())
+                transaction.protectAssets(session.pendingAssetBudget, target.assets);
+        } else {
+            prepaid.beginBatch(x, y, z);
+            transaction.usePrepaid(prepaid.cell(session.pendingAssetBudget, target.assets, x, y, z));
+        }
         transaction
             .scopedJournal(HologramConstructionJournal.beginAction(actor, x, y, z, Blocks.air, 0, null, session.slot));
         BooleanSupplier owned = () -> bound.getAsBoolean() && HologramConstructionJournal.owner(actor)
@@ -612,7 +623,7 @@ final class HologramNativeConstruction {
             if (voucher && !creative && !session.jobVoucherConsumed && !transaction.reserveVoucherMain())
                 throw new IOException("装饰抵用券不足，本格未施工。");
             boolean shell = !creative && target.decoration == null && !target.freeShell && !voucher;
-            boolean deferredShell = shell && target.deferredShell;
+            boolean deferredShell = prepaid == null && shell && target.deferredShell;
             if (deferredShell
                 && !(target.fuzzy ? transaction.takeOneFuzzy(HologramEssentia.shellMaterial(target.sample), true)
                     : transaction.takeOne(HologramEssentia.shellMaterial(target.sample), true)))
@@ -627,9 +638,9 @@ final class HologramNativeConstruction {
                                 0L,
                                 session.pendingAssetBudget.getOrDefault(HologramValues.lookupKey(stack), 0L)
                                     - target.assets.getOrDefault(HologramValues.lookupKey(stack), 0L));
-                            long available = session.materialContext.countLong(
-                                stack,
-                                Math.min(Long.MAX_VALUE - protectedCount, (long) limit) + protectedCount);
+                            long needed = Math.min(Long.MAX_VALUE - protectedCount, (long) limit) + protectedCount;
+                            long available = prepaid == null ? session.materialContext.countLong(stack, needed)
+                                : transaction.prepaidCount(stack, needed);
                             return (int) Math.min(limit, Math.max(0L, available - protectedCount));
                         });
                     for (var payment : decorationQuote.items)
@@ -779,6 +790,7 @@ final class HologramNativeConstruction {
 
     private static void suspend(HologramSession session, HologramMaterials.Transaction transaction, World world,
         Throwable failure) {
+        transaction.freezePrepaid();
         transaction.snapshotPayment();
         HologramConstructionJournal.retainScopedUncertainty(
             session.player,
