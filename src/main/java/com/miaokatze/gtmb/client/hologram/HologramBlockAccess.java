@@ -27,6 +27,11 @@ final class HologramBlockAccess implements IBlockAccess {
     private boolean preparingTopology;
     private boolean loadingTile;
     private HologramRenderWorld renderWorld;
+    private Block renderingBlock;
+    private int renderingX, renderingY, renderingZ, renderingMetadata;
+    private boolean neighborRead;
+    private int neighborX, neighborY, neighborZ;
+    private HologramState.Cell neighbor;
 
     HologramBlockAccess(HologramState state) {
         this(state, false);
@@ -58,14 +63,47 @@ final class HologramBlockAccess implements IBlockAccess {
         return x + ":" + y + ":" + z;
     }
 
+    /** Native RenderBlocks asks for the same coordinate whose block and metadata were already selected. */
+    void bindBlock(int x, int y, int z, Block block, int metadata) {
+        renderingX = x;
+        renderingY = y;
+        renderingZ = z;
+        renderingBlock = block;
+        renderingMetadata = metadata;
+    }
+
+    void releaseBlock() {
+        renderingBlock = null;
+        neighborRead = false;
+        neighbor = null;
+    }
+
+    private boolean isRendering(int x, int y, int z) {
+        return renderingBlock != null && x == renderingX && y == renderingY && z == renderingZ;
+    }
+
+    private HologramState.Cell neighborAt(int x, int y, int z) {
+        if (renderingBlock == null) return cells.at(x, y, z);
+        // Connected textures can read a neighbor's block and then its metadata at the same position.
+        if (neighborRead && x == neighborX && y == neighborY && z == neighborZ) return neighbor;
+        neighbor = cells.at(x, y, z);
+        neighborX = x;
+        neighborY = y;
+        neighborZ = z;
+        neighborRead = true;
+        return neighbor;
+    }
+
     public Block getBlock(int x, int y, int z) {
-        HologramState.Cell cell = cells.at(x, y, z);
+        if (isRendering(x, y, z)) return renderingBlock;
+        HologramState.Cell cell = neighborAt(x, y, z);
         Block block = cell == null ? null : cell.block(actual(cell));
         return block == null ? Blocks.air : block;
     }
 
     public int getBlockMetadata(int x, int y, int z) {
-        HologramState.Cell cell = cells.at(x, y, z);
+        if (isRendering(x, y, z)) return renderingMetadata;
+        HologramState.Cell cell = neighborAt(x, y, z);
         return cell == null ? 0 : actual(cell) ? cell.meta : cell.wantMeta;
     }
 

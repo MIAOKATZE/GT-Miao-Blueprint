@@ -1019,17 +1019,17 @@ public final class HologramMaterials {
                             transaction.paymentChanged();
                         }
                     };
-                    if (!simulate && transaction != null)
-                        transaction.requestedContainer(exact, count, container.source);
+                    Transaction extraction = simulate ? null : transaction;
+                    boolean invoked = false;
                     try {
                         ItemStack supplied = container.source;
                         boolean mainApi = container.adapter.isAPIImplemented(APIType.MAIN);
-                        if (!simulate && transaction != null) transaction.checkGuard();
+                        if (extraction != null) extraction.checkGuard();
                         if (allocation != null && allocation.guarded && mainApi) {
                             java.util.Set<HologramBlueprintResources.ExactKey> attempted = new java.util.HashSet<>();
                             while (amount(result) - before < count && attempted.size() < 96) {
                                 ItemStack[] choice = { null };
-                                if (!simulate && transaction != null) transaction.checkGuard();
+                                if (extraction != null) extraction.checkGuard();
                                 container.adapter.takeFromStack(
                                     candidate -> predicate.test(candidate)
                                         && !attempted.contains(HologramValues.lookupKey(candidate))
@@ -1042,54 +1042,58 @@ public final class HologramMaterials {
                                     supplied,
                                     null,
                                     player);
-                                if (!simulate && transaction != null) transaction.checkGuard();
+                                if (extraction != null) extraction.checkGuard();
                                 if (choice[0] == null) break;
                                 HologramBlueprintResources.ExactKey identity = HologramValues.stackKey(choice[0]);
                                 attempted.add(identity);
                                 int permitted = (int) allocation
                                     .allowance(choice[0], count - (amount(result) - before));
                                 if (permitted <= 0) continue;
-                                if (!simulate && transaction != null) transaction.checkGuard();
+                                ItemStack request = copy(choice[0], permitted);
+                                if (extraction != null) {
+                                    extraction.checkGuard();
+                                    if (!invoked) extraction.requestedContainer(exact, count, supplied);
+                                }
+                                invoked = true;
                                 container.adapter.takeFromStack(
                                     candidate -> identity.matches(candidate),
                                     simulate,
                                     permitted,
                                     counter,
                                     supplied,
-                                    copy(choice[0], permitted),
+                                    request,
                                     player);
-                                if (!simulate && transaction != null) transaction.checkGuard();
+                                if (extraction != null) extraction.checkGuard();
                             }
-                        } else if (mainApi) container.adapter.takeFromStack(
-                            predicate,
-                            simulate,
-                            count,
-                            counter,
-                            supplied,
-                            exact == null ? null : copy(exact, count),
-                            player);
-                        else if (exact != null && container.adapter.isAPIImplemented(APIType.EXTRACT_ONE_STACK)) {
-                            if (!simulate && transaction != null) transaction.checkGuard();
+                        } else if (mainApi) {
+                            ItemStack request = exact == null ? null : copy(exact, count);
+                            if (extraction != null) extraction.requestedContainer(exact, count, supplied);
+                            invoked = true;
+                            container.adapter
+                                .takeFromStack(predicate, simulate, count, counter, supplied, request, player);
+                        } else if (exact != null && container.adapter.isAPIImplemented(APIType.EXTRACT_ONE_STACK)) {
                             ItemStack request = copy(exact, count);
+                            if (extraction != null) extraction.requestedContainer(exact, count, supplied);
+                            invoked = true;
                             int taken = container.adapter.getItem(supplied, request, simulate, player);
                             if (taken > 0) counter.add(exact, taken);
-                        }
+                        } else if (extraction != null) extraction.checkGuard();
                     } finally {
-                        if (!simulate && transaction != null
-                            && !transaction.sparseLocal
+                        if (invoked && extraction != null
+                            && !extraction.sparseLocal
                             && source.slot >= 0
                             && (amount(result) > before
                                 || !ItemStack.areItemStacksEqual(beforeSource, source.source))) {
-                            transaction.containerStates.put(source.slot, source.source.copy());
-                            transaction.paymentChanged();
+                            extraction.containerStates.put(source.slot, source.source.copy());
+                            extraction.paymentChanged();
                         }
-                        if (!simulate && source.inventory != null && !source.inventory.main) {
-                            if (transaction != null) transaction.checkGuard();
+                        if (invoked && !simulate && source.inventory != null && !source.inventory.main) {
+                            if (extraction != null) extraction.checkGuard();
                             source.inventory.markDirty();
-                            if (transaction != null) transaction.checkGuard();
+                            if (extraction != null) extraction.checkGuard();
                         }
                     }
-                    if (!simulate && transaction != null) transaction.acknowledged();
+                    if (invoked && extraction != null) extraction.acknowledged();
                     count -= amount(result) - before;
                 }
             }
@@ -1702,6 +1706,7 @@ public final class HologramMaterials {
         private ItemStack terminalState;
         private boolean closed;
         private boolean unknownExternal;
+        private boolean containerFenceFailed;
         private boolean sparseLocal;
         private boolean localSlotsDirty;
         private ItemStack[] localInventory;
@@ -1805,6 +1810,10 @@ public final class HologramMaterials {
                     .getTag(HologramConstructionJournal.KEY) != journal)
                     throw new IllegalStateException("Action inventory binding changed");
                 HologramConstructionJournal.clear(context.player);
+                // A failed initial publication can have encountered an older receipt. No native call ran,
+                // and clearing our nondurable receipt must never hide the on-disk blocker from admission.
+                if (containerFenceFailed && !journal.getBoolean("durable"))
+                    HologramConstructionJournal.reload(context.player);
             }
             return true;
         }
@@ -1892,20 +1901,23 @@ public final class HologramMaterials {
         /** Generic SL extractors have no atomic receipt or inverse; a thrown call stays isolated. */
         void requestedContainer(ItemStack request, int count, ItemStack source) {
             if (uncertain()) throw new IllegalStateException("Previous native extraction is unresolved");
+            checkGuard();
+            if (journal != null) {
+                snapshot();
+                NBTTagCompound operation = new NBTTagCompound();
+                operation.setString("kind", "container");
+                operation.setLong("requested", count);
+                if (request != null) operation.setTag("request", itemReceipt(request));
+                operation.setTag("sourceStack", itemReceipt(source));
+                checkGuard();
+                try {
+                    HologramConstructionJournal.publishContainerOperation(context.player, journal, operation);
+                } catch (RuntimeException | LinkageError failure) {
+                    containerFenceFailed = true;
+                    throw failure;
+                }
+            }
             unknownExternal = true;
-            if (journal == null) return;
-            checkGuard();
-            snapshot();
-            checkGuard();
-            NBTTagCompound operation = new NBTTagCompound();
-            operation.setString("kind", "container");
-            operation.setLong("requested", count);
-            if (request != null) operation.setTag("request", itemReceipt(request));
-            operation.setTag("sourceStack", itemReceipt(source));
-            checkGuard();
-            journal.setTag("operation", operation);
-            journal.setString("phase", "external-pending");
-            HologramConstructionJournal.persist(context.player, journal);
         }
 
         void requestedInventory(int count) {

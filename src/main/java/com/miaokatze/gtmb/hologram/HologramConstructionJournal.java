@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
@@ -119,6 +120,10 @@ final class HologramConstructionJournal {
     }
 
     private static Path path(EntityPlayer player, World world) throws IOException {
+        return path(player, world, true);
+    }
+
+    private static Path path(EntityPlayer player, World world, boolean createDirectory) throws IOException {
         Path root = STORAGE_ROOT.get() == null ? world.getSaveHandler()
             .getWorldDirectory()
             .toPath()
@@ -127,7 +132,7 @@ final class HologramConstructionJournal {
                 .toRealPath();
         Path directory = root.resolve("gtmb-construction-recovery");
         if (Files.isSymbolicLink(directory)) throw new IOException("Recovery directory may not be a symbolic link");
-        Files.createDirectories(directory);
+        if (createDirectory) Files.createDirectories(directory);
         return directory.resolve(
             player.getUniqueID()
                 .toString() + ".nbt");
@@ -137,7 +142,16 @@ final class HologramConstructionJournal {
         persist(player, journal, player.worldObj, false);
     }
 
+    static void publishContainerOperation(EntityPlayer player, NBTTagCompound journal, NBTTagCompound operation) {
+        persist(player, journal, player.worldObj, false, operation);
+    }
+
     private static void persist(EntityPlayer player, NBTTagCompound journal, World world, boolean rejectLink) {
+        persist(player, journal, world, rejectLink, null);
+    }
+
+    private static void persist(EntityPlayer player, NBTTagCompound journal, World world, boolean rejectLink,
+        NBTTagCompound containerOperation) {
         try {
             Path file = path(player, world);
             if (rejectLink && Files.isSymbolicLink(file))
@@ -163,14 +177,41 @@ final class HologramConstructionJournal {
                             "Construction recovery identity/revision conflict; no evidence overwritten");
                 }
             }
-            journal.setBoolean("durable", true);
+            if (containerOperation == null) journal.setBoolean("durable", true);
             NBTTagCompound published = (NBTTagCompound) journal.copy();
+            published.setBoolean("durable", true);
             published.setLong("revision", journal.getLong("revision") + 1);
+            if (containerOperation != null) {
+                published.setTag("operation", containerOperation);
+                published.setString("phase", "external-pending");
+            }
             byte[] bytes = HologramSnapshotCodec.compress(published);
             if (bytes.length > 32L * 1024 * 1024) throw new IOException("Construction journal exceeds byte budget");
             long started = System.nanoTime();
-            AtomicFilePublisher.publishAtomic(file, bytes);
+            try {
+                AtomicFilePublisher.publishAtomic(file, bytes);
+            } catch (IOException | RuntimeException failure) {
+                if (containerOperation != null) {
+                    // Cleanup can fail after atomic replacement. Reconcile only the exact bytes we attempted,
+                    // so rollback can close that revision while the provider is still refused.
+                    try {
+                        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.size(file) == bytes.length
+                            && Arrays.equals(bytes, Files.readAllBytes(file))) {
+                            journal.setBoolean("durable", true);
+                            journal.setLong("revision", published.getLong("revision"));
+                        }
+                    } catch (IOException | RuntimeException verification) {
+                        failure.addSuppressed(verification);
+                    }
+                }
+                throw failure;
+            }
+            journal.setBoolean("durable", true);
             journal.setLong("revision", published.getLong("revision"));
+            if (containerOperation != null) {
+                journal.setTag("operation", containerOperation);
+                journal.setString("phase", "external-pending");
+            }
             LAST_PUBLICATION.put(player, new Publication(file, published, bytes));
             publishNanos += System.nanoTime() - started;
             publications++;
@@ -200,19 +241,43 @@ final class HologramConstructionJournal {
         }
     }
 
-    private static boolean atOriginalScopedReceipt(EntityPlayerMP player, NBTTagCompound journal) {
-        if (player.worldObj.provider.dimensionId != journal.getInteger("dimension")
-            || journal.getBoolean(SCOPED_PUBLICATION_FAILED)
-            || !journal.getBoolean("durable")) return false;
+    private enum ScopedReceipt {
+        VERIFIED,
+        WRONG_DIMENSION,
+        PUBLICATION_FAILED,
+        NOT_DURABLE,
+        MISSING,
+        UNSAFE,
+        UNREADABLE,
+        MISMATCH
+    }
+
+    private static ScopedReceipt originalScopedReceipt(EntityPlayerMP player, NBTTagCompound journal) {
+        if (player.worldObj.provider.dimensionId != journal.getInteger("dimension"))
+            return ScopedReceipt.WRONG_DIMENSION;
+        if (journal.getBoolean(SCOPED_PUBLICATION_FAILED)) return ScopedReceipt.PUBLICATION_FAILED;
+        if (!journal.getBoolean("durable")) return ScopedReceipt.NOT_DURABLE;
         try {
-            Path file = path(player);
-            if (Files.isSymbolicLink(file) || !Files.isRegularFile(file) || Files.size(file) > 32L * 1024 * 1024)
-                return false;
+            Path file = path(player, player.worldObj, false);
+            if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) return ScopedReceipt.MISSING;
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 32L * 1024 * 1024)
+                return ScopedReceipt.UNSAFE;
             NBTTagCompound saved = HologramSnapshotCodec.decode(Files.readAllBytes(file));
-            return saved.equals(journal);
+            return saved.equals(journal) ? ScopedReceipt.VERIFIED : ScopedReceipt.MISMATCH;
         } catch (IOException | RuntimeException failure) {
-            return false;
+            return ScopedReceipt.UNREADABLE;
         }
+    }
+
+    static String scopedStatus(EntityPlayerMP player, NBTTagCompound journal) {
+        if (!journal.hasKey(SCOPED_UNCERTAINTY, 8)) return "";
+        String cause = journal.getString(SCOPED_UNCERTAINTY);
+        if (cause.length() > 160) cause = cause.substring(0, 160) + "…";
+        return " currentDim=" + player.worldObj.provider.dimensionId
+            + " originalReceipt="
+            + originalScopedReceipt(player, journal).name()
+            + " cause="
+            + cause.replaceAll("\\p{Cntrl}", " ");
     }
 
     static void reload(EntityPlayer player) {
@@ -396,7 +461,7 @@ final class HologramConstructionJournal {
             throw new IllegalStateException("凭据版本、玩家或编号不匹配");
         if (journal.hasKey(SCOPED_UNCERTAINTY, 8)) {
             if (!"accept".equals(action)) throw new IllegalStateException("施工绑定或候选结果已变化，禁止自动补偿；请在原存档人工核定后 accept");
-            if (!atOriginalScopedReceipt(player, journal))
+            if (originalScopedReceipt(player, journal) != ScopedReceipt.VERIFIED)
                 throw new IllegalStateException("请返回原存档与维度并核对同一份持久施工凭据；未解除冻结");
         }
         if ("accept".equals(action)) {

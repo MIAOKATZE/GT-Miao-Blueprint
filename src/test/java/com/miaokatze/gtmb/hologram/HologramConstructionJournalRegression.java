@@ -34,6 +34,7 @@ public final class HologramConstructionJournalRegression {
             HologramRecoveryDeliveryRegression.Fixture f = new HologramRecoveryDeliveryRegression.Fixture();
             nonDurableCleanup(f);
             nativeProviderCoverage();
+            containerFenceCoverage(root);
             callbackBindingCoverage();
             sparseLocalCoverage();
             Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
@@ -426,6 +427,130 @@ public final class HologramConstructionJournalRegression {
         require(
             context.mainCount(new ItemStack(Items.stick), 20) == 0,
             "a disabled native main provider cannot be bypassed by the explicit main mask");
+    }
+
+    private static void containerFenceCoverage(Path root) throws Exception {
+        var f = new HologramRecoveryDeliveryRegression.Fixture();
+        ItemStack bag = new ItemStack(Items.writable_book);
+        f.player.inventory.mainInventory[1] = bag;
+        var settings = new HologramMaterials.Settings();
+        settings.main = settings.me = false;
+        String[] behavior = { "capability" };
+        int[] reads = { 0 }, writes = { 0 };
+        var adapter = new com.gtnewhorizon.structurelib.util.InventoryUtility.ItemStackExtractor() {
+
+            public boolean isAPIImplemented(APIType type) {
+                if (type == APIType.MAIN && "capability".equals(behavior[0]))
+                    throw new IllegalStateException("provider capability check failed");
+                return type == APIType.IS_VALID_SOURCE || (type == APIType.MAIN && !"unsupported".equals(behavior[0]));
+            }
+
+            public boolean isValidSource(ItemStack source, net.minecraft.entity.player.EntityPlayerMP player) {
+                return source == bag;
+            }
+
+            public int takeFromStack(java.util.function.Predicate<ItemStack> predicate, boolean simulate, int count,
+                com.gtnewhorizon.structurelib.util.InventoryUtility.ItemStackCounter counter, ItemStack source,
+                ItemStack filter, net.minecraft.entity.player.EntityPlayerMP player) {
+                if (simulate) {
+                    reads[0]++;
+                    if ("simulation".equals(behavior[0])) throw new IllegalStateException("provider simulation failed");
+                } else writes[0]++;
+                return 0;
+            }
+        };
+        var context = new HologramMaterials.Context(f.player, settings, java.util.Collections.singletonList(adapter));
+        ItemStack stone = new ItemStack(Blocks.stone);
+        Path file = root.resolve("gtmb-construction-recovery")
+            .resolve(f.player.getUniqueID() + ".nbt");
+        for (String mode : new String[] { "capability", "simulation", "unsupported", "empty-selection" }) {
+            behavior[0] = mode;
+            NBTTagCompound receipt = HologramConstructionJournal
+                .beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+            var payment = context.begin();
+            payment.scopedJournal(receipt);
+            payment.protectAssets(java.util.Collections.emptyMap(), java.util.Collections.emptyMap());
+            if ("capability".equals(mode) || "simulation".equals(mode))
+                failure(() -> payment.takeOneFuzzy(stone, false));
+            else require(
+                !payment.takeOneFuzzy(stone, false),
+                "unsupported provider or empty choice supplies no material");
+            require(
+                !payment.uncertain() && !receipt.hasKey("operation") && !Files.exists(file),
+                "provider reads before extraction never publish a debit receipt: " + mode);
+            require(
+                payment.rollbackAction() && !HologramConstructionJournal.pending(f.player),
+                "nonmutating provider failure leaves no pending debit: " + mode);
+        }
+        require(reads[0] == 2 && writes[0] == 0, "guarded reads ran without calling the extractor mutator");
+
+        behavior[0] = "publication";
+        NBTTagCompound receipt = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+        NBTTagCompound older = (NBTTagCompound) receipt.copy();
+        older.setString(
+            "id",
+            java.util.UUID.randomUUID()
+                .toString());
+        older.setLong("revision", 19);
+        older.setBoolean("durable", true);
+        older.setString("phase", "suspended");
+        byte[] original = HologramSnapshotCodec.compress(older);
+        Files.createDirectories(file.getParent());
+        Files.write(file, original);
+        var payment = context.begin();
+        payment.scopedJournal(receipt);
+        failure(() -> payment.takeOne(stone, false));
+        require(
+            writes[0] == 0 && !payment.uncertain() && !receipt.hasKey("operation") && receipt.getLong("revision") == 0,
+            "failed pre-provider publication leaves live debit evidence untouched");
+        require(
+            payment.rollbackAction() && HologramConstructionJournal.pending(f.player)
+                && HologramConstructionJournal.owner(f.player)
+                    .getCompoundTag(HologramConstructionJournal.KEY)
+                    .equals(older)
+                && java.util.Arrays.equals(original, Files.readAllBytes(file)),
+            "rollback hands admission back to the unchanged older receipt");
+
+        HologramConstructionJournal.resolve(f.player, older.getString("id"), "accept");
+        receipt = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+        String originalCause = "IllegalStateException: container adapter failed\n"
+            + String.join("", java.util.Collections.nCopies(230, "x"));
+        require(
+            HologramConstructionJournal.retainScopedUncertainty(f.player, receipt, f.world, originalCause),
+            "fixture writes a scoped receipt through the production durable publisher");
+        byte[] scopedBytes = Files.readAllBytes(file);
+        String status = HologramConstructionJournal.scopedStatus(f.player, receipt);
+        require(
+            status.contains("originalReceipt=VERIFIED") && status.contains("container adapter failed ")
+                && !status.contains("\n")
+                && status.endsWith("…"),
+            "administrator status explains exact original receipt and bounded cause");
+        f.world.provider.dimensionId++;
+        require(
+            HologramConstructionJournal.scopedStatus(f.player, receipt)
+                .contains("originalReceipt=WRONG_DIMENSION"),
+            "administrator status distinguishes the target actor's current dimension");
+        f.world.provider.dimensionId--;
+        NBTTagCompound mismatch = (NBTTagCompound) receipt.copy();
+        mismatch.setString("scopeUncertainReason", "different data");
+        Files.write(file, HologramSnapshotCodec.compress(mismatch));
+        require(
+            HologramConstructionJournal.scopedStatus(f.player, receipt)
+                .contains("originalReceipt=MISMATCH"),
+            "administrator status distinguishes same-identity content mismatch");
+        Files.delete(file);
+        require(
+            HologramConstructionJournal.scopedStatus(f.player, receipt)
+                .contains("originalReceipt=MISSING"),
+            "administrator status distinguishes absent evidence");
+        Files.write(file, scopedBytes);
+        receipt.setBoolean("scopePublicationFailed", true);
+        require(
+            HologramConstructionJournal.scopedStatus(f.player, receipt)
+                .contains("originalReceipt=PUBLICATION_FAILED"),
+            "administrator status distinguishes failure to publish the original evidence");
+        receipt.removeTag("scopePublicationFailed");
+        HologramConstructionJournal.resolve(f.player, receipt.getString("id"), "accept");
     }
 
     private static void callbackBindingCoverage() throws Exception {

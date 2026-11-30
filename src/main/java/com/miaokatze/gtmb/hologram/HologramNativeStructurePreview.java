@@ -153,7 +153,8 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
     }
 
     boolean optionalWaterAt(int x, int y, int z) {
-        return simulation.optionalWater.contains(new HologramProjectorSimulation.Position(x, y, z));
+        return !simulation.optionalWater.isEmpty()
+            && simulation.optionalWater.contains(new HologramProjectorSimulation.Position(x, y, z));
     }
 
     java.util.Set<HologramNativeTargetPlan.Offset> visitedOffsets() {

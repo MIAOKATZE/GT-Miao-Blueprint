@@ -55,7 +55,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
     private Long2ObjectLinkedOpenHashMap<SceneCell> scene = new Long2ObjectLinkedOpenHashMap<>();
     private final LongOpenHashSet columns = new LongOpenHashSet();
     private final List<HologramNativeTargetPlan.Cell> mutableTiles = new ArrayList<>();
-    private final List<HologramNativeTargetPlan.Cell> cells = new ArrayList<>();
+    private final HologramNativeExecutionRows cells = new HologramNativeExecutionRows();
     private final NBTTagList hatches = new NBTTagList();
     private final HologramLocalControllerSite materialEvidence = new HologramLocalControllerSite();
     private final Map<IStructureElement<?>, Boolean> optionalWater = new IdentityHashMap<>();
@@ -115,7 +115,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
                 if (site.scene == null || !HologramNativePreviewWorld.packable(x, y, z)) continue;
                 var cell = site.scene.get(CoordinatePacker.pack(x, y, z));
                 if (cell == null) continue;
-                site.readsetChanged |= !notification || !cell.matchesNotification(site.cells, world, x, y, z);
+                site.readsetChanged |= !notification || !cell.matchesNotification(site.cells.view(), world, x, y, z);
             }
         }
     }
@@ -129,6 +129,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (live == null || !(live.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>found))
             throw new IOException("控制器不支持原生成员读取。");
         this.live = live;
+        cells.anchor(live.xCoord, live.zCoord);
         this.displayRevision = displayRevision;
         machine = found;
         source = live.getWorldObj();
@@ -286,7 +287,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
         settings.setInteger("siteUnknown", 0);
         settings.setInteger("siteNonAir", nonAir);
         settings.setInteger("siteFootprintCells", cells.size());
-        frozenCells = Collections.unmodifiableList(cells);
+        frozenCells = cells.view();
         complete = accepted = true;
         publishMetrics();
         trace("site.validated");
@@ -597,15 +598,15 @@ final class HologramNativeSitePlan implements AutoCloseable {
         if (!complete || !accepted || scene == null) return null;
         var index = scene;
         scene = null;
-        return new ReadSet(index, columns, frozenCells, mutableTiles, live, proof, !unknownTile);
+        return new ReadSet(index, columns, cells.view(), mutableTiles, live, proof, !unknownTile);
     }
 
     static final class ReadSet implements HologramLocalControllerCapture.PriorCellLookup {
 
         final Long2ObjectLinkedOpenHashMap<SceneCell> index;
         final LongOpenHashSet columns;
-        final List<HologramNativeTargetPlan.Cell> cells, tiles;
-        final List<HologramNativeTargetPlan.Cell> originalCells;
+        final HologramNativeExecutionRows.View cells, originalCells;
+        final List<HologramNativeTargetPlan.Cell> tiles;
         final Map<Integer, HologramNativeTargetPlan.Cell> paints;
         final HologramFormedStructure.Proof proof;
         final boolean knownPortableTiles;
@@ -613,8 +614,8 @@ final class HologramNativeSitePlan implements AutoCloseable {
         final int x, y, z;
 
         ReadSet(Long2ObjectLinkedOpenHashMap<SceneCell> index, LongOpenHashSet columns,
-            List<HologramNativeTargetPlan.Cell> cells, List<HologramNativeTargetPlan.Cell> tiles,
-            BaseMetaTileEntity live, HologramFormedStructure.Proof proof, boolean knownPortableTiles) {
+            HologramNativeExecutionRows.View cells, List<HologramNativeTargetPlan.Cell> tiles, BaseMetaTileEntity live,
+            HologramFormedStructure.Proof proof, boolean knownPortableTiles) {
             this.index = index;
             this.columns = columns;
             this.cells = cells;
@@ -643,19 +644,7 @@ final class HologramNativeSitePlan implements AutoCloseable {
             var updated = new java.util.HashMap<>(prior.paints);
             updated.putAll(changes);
             paints = Collections.unmodifiableMap(updated);
-            cells = new java.util.AbstractList<>() {
-
-                @Override
-                public int size() {
-                    return originalCells.size();
-                }
-
-                @Override
-                public HologramNativeTargetPlan.Cell get(int ordinal) {
-                    var changed = paints.get(ordinal);
-                    return changed != null ? changed : originalCells.get(ordinal);
-                }
-            };
+            cells = originalCells.revised(paints);
             var currentTiles = new ArrayList<>(prior.tiles);
             currentTiles.replaceAll(cell -> {
                 var changed = changes.get(ordinal(cell));

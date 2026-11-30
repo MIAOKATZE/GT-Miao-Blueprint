@@ -20,6 +20,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
@@ -41,6 +42,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.common.blocks.ItemMachines;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /** Read-only declaration and loaded client data for the original workbench. */
 public final class HologramLocalControllerCapture implements AutoCloseable {
@@ -98,6 +100,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private HologramChannelTrace.Report report;
     private NBTTagList publishedCapabilities;
     private boolean geometryReady;
+    private final Long2ObjectOpenHashMap<Chunk> clientChunks = new Long2ObjectOpenHashMap<>();
+    private boolean borrowingClientChunks;
     private final long openedAt = System.nanoTime();
     private StructureSources.ReadSet reuseProof;
     private boolean complete;
@@ -441,7 +445,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             changed.forEach((index, cell) -> {
                 var base = targetCells.get(index);
                 var before = editedPresetRows.getOrDefault(index, base);
-                var after = target(nativeCaptureCell(cell));
+                var after = target(cell);
                 if (before.wantId()
                     .equals(after.wantId()) && before.wantMeta() == after.wantMeta()
                     && before.targetFacing() == after.targetFacing()
@@ -953,13 +957,24 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             if (nativeTarget == null) {
                 nativeTarget = HologramNativeTargetPlan
                     .begin(controllerId, facing, trigger, settings, adoptedSite, adoptedSiteSettings);
+                nativeTarget.executionAnchor(x, z);
                 if (targetOnly) {
                     if (compactTargetRevision > 0)
                         compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision);
                     nativeTarget.collectFinalizedRows(this::appendFinalizedTarget);
                 }
             }
-            if (!nativeTarget.advance(deadline)) return false;
+            borrowingClientChunks = targetOnly && !alreadyDetached
+                && world.isRemote
+                && "net.minecraft.client.multiplayer.WorldClient".equals(
+                    world.getClass()
+                        .getName());
+            try {
+                if (!nativeTarget.advance(deadline)) return false;
+            } finally {
+                borrowingClientChunks = false;
+                clientChunks.clear();
+            }
             detachedTile = nativeTarget.controller();
             detachedContext = nativeTarget.context();
             report = nativeTarget.channels();
@@ -1202,36 +1217,36 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             priorRecovery = null;
             priorSite = null;
         }
-        detachedTile = nativeTarget.controller();
-        var captureCell = nativeCaptureCell(cell);
-        if (materialDelta != null) materialDelta.addExecutionMaterial(cell.requiredAir(), captureCell.previewStack);
-        appendCell(captureCell, true);
+        if (materialDelta != null) materialDelta.addExecutionMaterial(cell.requiredAir(), cell.executionMaterial());
+        appendTarget(target(cell), null);
     }
 
     private void appendCell(HologramCapture.Cell cell, boolean targetOnly) {
-
         HologramControllerTarget.Cell target = target(cell);
-        if (targetOnly) {
-            if (target.anchor()) previewAnchor = target;
-            int index = targetCellCount++;
-            if (compactTarget == null) {
-                targetCells.add(target);
-                if (nativeTarget != null) trackNativeHatch(index, target.targetStack());
-                if (targetRowIndex != null) targetRowIndex.run();
-            } else compactTarget.append(target);
-            if (materialDelta != null && !target.anchor()) {
-                materialDelta.add(target);
-                if (priorRecovery != null) priorSite.subtract(priorRecovery, target.dx(), target.dy(), target.dz());
-                observeCollectedCell(target);
-            }
-            if (presetIndex != null) presetIndex.record(cell.element, target, index);
-            if (installedOverlap != null && HologramNativePreviewWorld.packable(target.x(), target.y(), target.z()))
-                installedOverlap.put(CoordinatePacker.pack(target.x(), target.y(), target.z()), target);
-            return;
+        if (targetOnly) appendTarget(target, cell.element);
+        else {
+            NBTTagCompound row = target.tag();
+            if (!cell.anchor) writeCandidates(row, cell, target.targetStack());
+            rows.appendTag(row);
         }
-        NBTTagCompound row = target.tag();
-        if (!cell.anchor) writeCandidates(row, cell, target.targetStack());
-        rows.appendTag(row);
+    }
+
+    private void appendTarget(HologramControllerTarget.Cell target, IStructureElement<?> element) {
+        if (target.anchor()) previewAnchor = target;
+        int index = targetCellCount++;
+        if (compactTarget == null) {
+            targetCells.add(target);
+            if (nativeTarget != null) trackNativeHatch(index, target.targetStack());
+            if (targetRowIndex != null) targetRowIndex.run();
+        } else compactTarget.append(target);
+        if (materialDelta != null && !target.anchor()) {
+            materialDelta.add(target);
+            if (priorRecovery != null) priorSite.subtract(priorRecovery, target.dx(), target.dy(), target.dz());
+            observeCollectedCell(target);
+        }
+        if (presetIndex != null) presetIndex.record(element, target, index);
+        if (installedOverlap != null && HologramNativePreviewWorld.packable(target.x(), target.y(), target.z()))
+            installedOverlap.put(CoordinatePacker.pack(target.x(), target.y(), target.z()), target);
     }
 
     private HologramControllerTarget.Cell targetRow(int index) {
@@ -1274,33 +1289,52 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     }
 
     private HologramControllerTarget.Cell target(HologramCapture.Cell cell, boolean installedOnly) {
-        int dx = cell.x - detachedTile.xCoord, dy = cell.y - detachedTile.yCoord, dz = cell.z - detachedTile.zCoord;
+        return target(cell, null, installedOnly);
+    }
+
+    private HologramControllerTarget.Cell target(HologramNativeTargetPlan.Cell cell) {
+        return target(null, cell, false);
+    }
+
+    private HologramControllerTarget.Cell target(HologramCapture.Cell cell, HologramNativeTargetPlan.Cell nativeCell,
+        boolean installedOnly) {
+        boolean finalized = nativeCell != null;
+        boolean anchor = !finalized && cell.anchor;
+        int dx = finalized ? nativeCell.dx() : cell.x - detachedTile.xCoord;
+        int dy = finalized ? nativeCell.dy() : cell.y - detachedTile.yCoord;
+        int dz = finalized ? nativeCell.dz() : cell.z - detachedTile.zCoord;
         int bx = Math.addExact(x, dx), by = Math.addExact(y, dy), bz = Math.addExact(z, dz);
-        Block block = cell.block != null || cell.renderHint == null ? cell.block : cell.renderHint.block;
-        int wantMeta = cell.block != null || cell.renderHint == null ? cell.meta : cell.renderHint.metadata;
+        boolean hinted = !finalized && cell.block == null && cell.renderHint != null;
+        Block block = finalized ? nativeCell.block() : hinted ? cell.renderHint.block : cell.block;
+        int wantMeta = finalized ? nativeCell.metadata() : hinted ? cell.renderHint.metadata : cell.meta;
         String registeredTarget = block == null ? null : Block.blockRegistry.getNameForObject(block);
         String wantId = block == null ? "" : String.valueOf(registeredTarget);
         Block hint = StructureLibAPI.getBlockHint();
-        ItemStack target = cell.anchor ? cell.actualStack
-            : cell.previewStack != null ? cell.previewStack
-                : cell.nativeSourceWater || block == null || block == hint || block == Blocks.air ? null
-                    : HologramBlockIdentity.materialStack(block, wantMeta);
-        Block actualBlock = cell.anchor ? block : Blocks.air;
-        String id = cell.anchor ? wantId : "minecraft:air";
-        int meta = cell.anchor ? wantMeta : 0;
-        int actualFacing = cell.anchor ? cell.actualFacing : -1;
-        ItemStack actual = cell.anchor && target != null ? target.copy() : null;
-        NBTTagCompound actualDisplay = cell.anchor ? cell.actualDisplay : null;
-        NBTTagCompound targetDisplay = !cell.anchor ? cell.targetDisplay
-            : actualDisplay == null ? null : (NBTTagCompound) actualDisplay.copy();
+        ItemStack previewStack = finalized ? nativeCell.material() : anchor ? cell.actualStack : cell.previewStack;
+        ItemStack target = previewStack;
+        if (!anchor && target == null
+            && (finalized || !cell.nativeSourceWater)
+            && block != null
+            && block != hint
+            && block != Blocks.air) target = HologramBlockIdentity.materialStack(block, wantMeta);
+        int targetFacing = finalized ? nativeCell.facing() : anchor ? cell.actualFacing : cell.previewFacing;
+        Block actualBlock = anchor ? block : Blocks.air;
+        String id = anchor ? wantId : "minecraft:air";
+        int meta = anchor ? wantMeta : 0;
+        int actualFacing = anchor ? targetFacing : -1;
+        ItemStack actual = anchor && target != null ? target.copy() : null;
+        NBTTagCompound actualDisplay = anchor ? cell.actualDisplay : null;
+        NBTTagCompound targetDisplay = finalized ? nativeCell.display()
+            : !anchor ? cell.targetDisplay : actualDisplay == null ? null : (NBTTagCompound) actualDisplay.copy();
         boolean observationMissing = false;
         boolean hatch = false;
         boolean gtIdentityMissing = false;
         if (!alreadyDetached && world.isRemote) {
             long observation = HologramRuntimeMetrics.start();
             try {
-                observationMissing = !isCellLoaded(bx, by, bz);
-                if (!observationMissing) {
+                Chunk chunk = loadedChunk(bx, by, bz);
+                observationMissing = chunk == null || chunk instanceof EmptyChunk;
+                if (!observationMissing && !(finalized && borrowingClientChunks && emptySection(chunk, bx, by, bz))) {
                     actualBlock = world.getBlock(bx, by, bz);
                     meta = world.getBlockMetadata(bx, by, bz);
                     id = Block.blockRegistry.getNameForObject(actualBlock);
@@ -1328,16 +1362,17 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.LOCAL_CONTROLLER_WORLD, observation);
             }
         }
-        String status = cell.anchor ? "protected" : cell.unknown ? "unsupported" : "missing";
-        if (nativeTarget != null && !cell.anchor) {
+        boolean unknown = !finalized && cell.unknown;
+        String status = anchor ? "protected" : unknown ? "unsupported" : "missing";
+        if (nativeTarget != null && !anchor) {
             boolean same = !observationMissing && !gtIdentityMissing && actualBlock == block && meta == wantMeta;
             if (same && target != null && target.getItem() instanceof ItemMachines)
                 same = actual != null && actual.getItemDamage() == target.getItemDamage()
-                    && actualFacing == cell.previewFacing;
+                    && actualFacing == targetFacing;
             status = same ? "satisfied"
                 : observationMissing || gtIdentityMissing ? "unknown"
                     : actualBlock == Blocks.air ? "missing" : "occupied";
-        } else if (!installedOnly && !alreadyDetached && world.isRemote && !cell.anchor) {
+        } else if (!installedOnly && !alreadyDetached && world.isRemote && !anchor) {
             status = site.observe(
                 cell.element,
                 observationMissing || gtIdentityMissing,
@@ -1348,8 +1383,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 block,
                 wantMeta,
                 target,
-                cell.previewFacing,
-                cell.unknown || block == hint,
+                targetFacing,
+                unknown || block == hint,
                 hatch);
         }
         if (installedOnly) {
@@ -1360,7 +1395,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             status = "siteOnly";
         }
         int[] hintTint = null;
-        if (cell.hintTint != null) {
+        if (!finalized && cell.hintTint != null) {
             hintTint = new int[cell.hintTint.length];
             for (int i = 0; i < hintTint.length; i++) hintTint[i] = cell.hintTint[i];
         }
@@ -1381,21 +1416,21 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             target,
             actualDisplay,
             targetDisplay,
-            cell.anchor,
-            cell.iconOnly,
-            cell.unknown || block == hint,
+            anchor,
+            !finalized && cell.iconOnly,
+            unknown || block == hint,
             status,
-            cell.role,
-            cell.family,
-            target != null && target.getItem() instanceof ItemMachines ? "item" : cell.renderKind,
-            cell.anchor ? "" : cell.prompt,
+            finalized ? HologramCellPolicy.hatchTier(previewStack) == Integer.MAX_VALUE ? "block" : "hatch" : cell.role,
+            finalized ? "" : cell.family,
+            target != null && target.getItem() instanceof ItemMachines ? "item" : finalized ? "block" : cell.renderKind,
+            anchor || finalized ? "" : cell.prompt,
             actualFacing,
-            cell.anchor ? cell.actualFacing : cell.previewFacing,
-            cell.hintIcons == null ? null : cell.hintIcons.clone(),
+            targetFacing,
+            finalized || cell.hintIcons == null ? null : cell.hintIcons.clone(),
             hintTint,
-            cell.hintIndex,
+            finalized ? -1 : cell.hintIndex,
             observationMissing || gtIdentityMissing,
-            cell.nativeSourceWater ? HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER
+            !finalized && cell.nativeSourceWater ? HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER
                 : nativeWorkflow && !installedOnly && block == Blocks.air
                     ? HologramControllerTarget.TargetKind.REQUIRED_AIR
                     : HologramControllerTarget.TargetKind.MATERIAL);
@@ -1465,13 +1500,30 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return mask;
     }
 
-    private boolean isCellLoaded(int bx, int by, int bz) {
+    private Chunk loadedChunk(int bx, int by, int bz) {
+        if (by < 0 || by >= world.getHeight()) return null;
         int cx = bx >> 4, cz = bz >> 4;
-        if (by < 0 || by >= world.getHeight()
-            || !world.getChunkProvider()
-                .chunkExists(cx, cz))
-            return false;
-        Chunk chunk = world.getChunkFromChunkCoords(cx, cz);
-        return chunk != null && !(chunk instanceof EmptyChunk);
+        if (borrowingClientChunks) {
+            long key = ChunkCoordIntPair.chunkXZ2Int(cx, cz);
+            Chunk known = clientChunks.get(key);
+            if (known != null) return known;
+            Chunk chunk = loadChunk(cx, cz);
+            if (chunk != null && !(chunk instanceof EmptyChunk)) clientChunks.put(key, chunk);
+            return chunk;
+        }
+        return loadChunk(cx, cz);
+    }
+
+    private Chunk loadChunk(int cx, int cz) {
+        return world.getChunkProvider()
+            .chunkExists(cx, cz) ? world.getChunkFromChunkCoords(cx, cz) : null;
+    }
+
+    private static boolean emptySection(Chunk chunk, int x, int y, int z) {
+        var sections = chunk.getBlockStorageArray();
+        int index = y >> 4;
+        if (index >= sections.length) return false;
+        var section = sections[index];
+        return section == null || section.isEmpty() && section.getExtBlockMetadata(x & 15, y & 15, z & 15) == 0;
     }
 }

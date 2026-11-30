@@ -4,7 +4,6 @@ package com.miaokatze.gtmb.hologram;
 
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -118,8 +117,7 @@ public final class HologramNativeSiteWaterRegression {
             collect.invoke(plan, 1, 0, 0, element, cell);
             var field = HologramNativeSitePlan.class.getDeclaredField("cells");
             field.setAccessible(true);
-            @SuppressWarnings("unchecked")
-            var cells = (List<HologramNativeTargetPlan.Cell>) field.get(plan);
+            var cells = ((HologramNativeExecutionRows) field.get(plan)).view();
             require(
                 cells.size() == (retained ? 1 : 0),
                 "Source material/removal membership disagrees for " + actual + " / " + element);

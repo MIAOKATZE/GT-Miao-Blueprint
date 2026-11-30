@@ -107,6 +107,8 @@ final class HologramNativeMesh implements AutoCloseable {
     private final boolean editorOverlays;
     private final Map<HologramRegionCache.Key, Section> sections = new LinkedHashMap<>();
     private final ArrayDeque<Section> pending = new ArrayDeque<>();
+    private final Entry[] entryScratch = new Entry[CELLS_PER_BATCH];
+    private final List<Entry> batchEntries = new ArrayList<>(CELLS_PER_BATCH);
     private final Map<String, String> failures = new LinkedHashMap<>();
     private final List<Batch> alphaOrder = new ArrayList<>();
     private final Set<Section> dynamicSections = new java.util.LinkedHashSet<>();
@@ -176,28 +178,23 @@ final class HologramNativeMesh implements AutoCloseable {
                 continue;
             }
             skipped = 0;
-            int count = Math.min(
-                CELLS_PER_BATCH,
-                Math.min(geometry.sectionSize(section.key) - section.offset, maximumCells - consumed));
+            int size = geometry.sectionSize(section.key);
+            int count = Math.min(CELLS_PER_BATCH, Math.min(size - section.offset, maximumCells - consumed));
             if (count <= 0) {
                 pending.remove();
                 continue;
             }
-            // This is a bounded coordinate/descriptor window, never an editable Cell expansion.
-            List<Entry> entries = new ArrayList<>(count);
-            geometry.visit(
-                section.key,
-                section.offset,
-                count,
-                (ordinal, x, y, z, descriptor) -> {
-                    if (filter.visible(ordinal, x, y, z, descriptor))
-                        entries.add(new Entry(ordinal, x, y, z, descriptor));
-                });
-            compile(section, entries);
+            try {
+                geometry.visit(section.key, section.offset, count, this::acceptEntry);
+                compile(section, batchEntries);
+            } finally {
+                for (Entry entry : batchEntries) entry.release();
+                batchEntries.clear();
+            }
             section.offset += count;
             compiledCells += count;
             consumed += count;
-            if (section.offset >= geometry.sectionSize(section.key)) pending.remove();
+            if (section.offset >= size) pending.remove();
         }
         if (began != 0) {
             long finished = System.nanoTime();
@@ -225,6 +222,15 @@ final class HologramNativeMesh implements AutoCloseable {
         return consumed;
     }
 
+    private void acceptEntry(int ordinal, int x, int y, int z, HologramState.Cell descriptor) {
+        if (!filter.visible(ordinal, x, y, z, descriptor)) return;
+        int index = batchEntries.size();
+        Entry entry = entryScratch[index];
+        if (entry == null) entryScratch[index] = entry = new Entry(ordinal, x, y, z, descriptor);
+        else entry.set(ordinal, x, y, z, descriptor);
+        batchEntries.add(entry);
+    }
+
     void prioritize(double x, double y, double z) {
         int sx = (int) Math.floor(x / 16), sy = (int) Math.floor(y / 16), sz = (int) Math.floor(z / 16);
         if (sx == priorityX && sy == priorityY && sz == priorityZ) return;
@@ -242,7 +248,7 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     private void compile(Section section, List<Entry> entries) {
-        List<LinkNodes> nodes = new ArrayList<>();
+        List<LinkNodes> nodes = Collections.emptyList();
         int previousVisible = section.visible;
         boolean alpha = false;
         for (Entry entry : entries) {
@@ -261,8 +267,8 @@ final class HologramNativeMesh implements AutoCloseable {
             if (entry.cell.hasDisplayTag(useActual, "gt.covers", 9)) {
                 List<HologramLinkNodePreview.Node> visual = HologramLinkNodePreview.prepare(entry.cell, useActual);
                 if (!visual.isEmpty()) {
-                    LinkNodes relief = new LinkNodes(entry, visual);
-                    nodes.add(relief);
+                    if (nodes.isEmpty()) nodes = new ArrayList<>();
+                    nodes.add(new LinkNodes(entry, visual));
                 }
             }
             section.visible++;
@@ -337,7 +343,7 @@ final class HologramNativeMesh implements AutoCloseable {
             WORLD_PASS.setInt(null, pass);
             ForgeHooksClient.setRenderPass(pass);
             prepareTexture();
-            RenderBlocks renderer = renderer(access);
+            RenderBlocks renderer = null;
             for (Entry entry : entries) {
                 Block block = entry.block;
                 if (block == null || pass == 1 && entry.opaqueOnly) continue;
@@ -351,7 +357,12 @@ final class HologramNativeMesh implements AutoCloseable {
                 // Some handlers set shared renderer state in this predicate. Call it in the actual pass,
                 // immediately before consumption, instead of sorting entries into a second set of lists.
                 if (!block.canRenderInPass(pass)) continue;
-                if (list == null) list = beginList(section);
+                if (list == null) {
+                    list = beginList(section);
+                    // Angelica's list recorder can supply a different Tessellator from the caller.
+                    tess = Tessellator.instance;
+                    renderer = renderer(access);
+                }
                 if (adapter != null && adapter.doubleSided(block)) {
                     finishQuads(tess);
                     GL11.glPushAttrib(GL11.GL_ENABLE_BIT);
@@ -368,9 +379,12 @@ final class HologramNativeMesh implements AutoCloseable {
                     render(section, entry, block, meta, adapter, renderer);
                 }
             }
-            finishQuads(tess);
+            if (list != null) finishQuads(tess);
             if (!nodes.isEmpty()) {
-                if (list == null) list = beginList(section);
+                if (list == null) {
+                    list = beginList(section);
+                    tess = Tessellator.instance;
+                }
                 for (LinkNodes relief : nodes) {
                     GL11.glPushMatrix();
                     try {
@@ -463,6 +477,7 @@ final class HologramNativeMesh implements AutoCloseable {
             maxY = (float) block.getBlockBoundsMaxY(), maxZ = (float) block.getBlockBoundsMaxZ();
         HologramNativeRenderRegistry.RenderScope scope = null;
         HologramAeNativeRender.CableContext cable = null;
+        access.bindBlock(entry.x, entry.y, entry.z, block, meta);
         try {
             IBlockAccess view = access;
             boolean needsTile = adapter == null ? block.hasTileEntity(meta) : adapter.requiresTile(block, meta);
@@ -501,8 +516,12 @@ final class HologramNativeMesh implements AutoCloseable {
                 try {
                     if (scope != null) scope.close();
                 } finally {
-                    MiaoVisonLiteRenderScope.releaseNativeContext(block);
-                    block.setBlockBounds(minX, minY, minZ, maxX, maxY, maxZ);
+                    try {
+                        MiaoVisonLiteRenderScope.releaseNativeContext(block);
+                        block.setBlockBounds(minX, minY, minZ, maxX, maxY, maxZ);
+                    } finally {
+                        access.releaseBlock();
+                    }
                 }
             }
         }
@@ -780,19 +799,30 @@ final class HologramNativeMesh implements AutoCloseable {
 
     private static final class Entry {
 
-        final int ordinal, x, y, z;
-        final HologramState.Cell cell;
+        int ordinal, x, y, z;
+        HologramState.Cell cell;
         Block block;
         int metadata;
         HologramNativeRenderRegistry.Adapter adapter;
         boolean opaqueOnly, adapterResolved;
 
         Entry(int ordinal, int x, int y, int z, HologramState.Cell cell) {
+            set(ordinal, x, y, z, cell);
+        }
+
+        void set(int ordinal, int x, int y, int z, HologramState.Cell cell) {
             this.ordinal = ordinal;
             this.x = x;
             this.y = y;
             this.z = z;
             this.cell = cell;
+        }
+
+        void release() {
+            cell = null;
+            block = null;
+            adapter = null;
+            adapterResolved = false;
         }
     }
 
