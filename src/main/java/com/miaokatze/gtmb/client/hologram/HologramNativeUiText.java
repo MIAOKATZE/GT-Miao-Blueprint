@@ -7,6 +7,8 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import net.minecraft.nbt.NBTTagCompound;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
+
 /** Presentation-only translations for this native protocol; unknown diagnostics remain intact. */
 final class HologramNativeUiText {
 
@@ -54,6 +56,8 @@ final class HologramNativeUiText {
 
     static String reason(String raw) {
         if (raw == null || raw.isEmpty()) return "";
+        if (HologramStockNativeWire.SITE_REVIEW_REASON.equals(raw))
+            return projectorOr("native.reason.site.formation_reviewing", "正在等待控制器完成原生结构复审。");
         if (raw.startsWith("NATIVE_SITE_"))
             return projectorOr("native.reason.site.unconfirmed", "原生流程未能确认完整现场，替换与拆除已停用（%1$s）。", raw);
         if (raw.startsWith("GT native persistence did not retain selected machineMode: ")) return projectorOr(

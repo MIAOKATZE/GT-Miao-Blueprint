@@ -45,6 +45,7 @@ public abstract class MixinHologramChunkNotifications {
         require = 1)
     private void gtmb$tileReceived(S35PacketUpdateTileEntity packet, CallbackInfo callback) {
         HologramClient.nativeTileChanged(
+            (NetHandlerPlayClient) (Object) this,
             clientWorldController,
             packet.func_148856_c(),
             packet.func_148855_d(),

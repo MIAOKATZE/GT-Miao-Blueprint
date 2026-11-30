@@ -25,6 +25,8 @@ public final class HologramStockNativeWire {
     public static final String SITE_DISPLAY_RETAINED = "siteDisplayRetained";
     public static final String SITE_DISPLAY_BASE = "siteDisplayBase";
     public static final String SITE_DISPLAY_PAINTS = "siteDisplayPaints";
+    public static final String SITE_REVIEW_PENDING = "siteReviewPending";
+    public static final String SITE_REVIEW_REASON = "NATIVE_SITE_FORMATION_REVIEWING";
 
     public enum Command {
 

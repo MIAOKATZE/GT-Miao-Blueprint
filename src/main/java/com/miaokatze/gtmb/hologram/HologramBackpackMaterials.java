@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.function.Predicate;
 
@@ -21,16 +23,23 @@ final class HologramBackpackMaterials implements ItemStackExtractor {
 
     private static final String ROOT = "de.eydamos.backpack.";
     private static final HologramBackpackMaterials INSTANCE = load();
-    private final Class<?> item, saveType, container;
+    private final Class<?> item, container;
+    private final Constructor<?> backpackSave;
+    private final Constructor<? extends IInventory> backpackInventory;
     private final Method ender, read, write, save, manual, opened, containerSave, uuid;
-    private final Class<?> config;
+    private final Field personalOnly, forbiddenDimensions;
 
     private HologramBackpackMaterials() throws ReflectiveOperationException {
         item = Class.forName(ROOT + "item.ItemBackpackBase");
-        saveType = Class.forName(ROOT + "saves.BackpackSave");
-        Class<?> inventory = Class.forName(ROOT + "inventory.InventoryBackpack");
+        Class<?> saveType = Class.forName(ROOT + "saves.BackpackSave");
+        Class<? extends IInventory> inventory = Class.forName(ROOT + "inventory.InventoryBackpack")
+            .asSubclass(IInventory.class);
+        backpackSave = saveType.getConstructor(String.class);
+        backpackInventory = inventory.getConstructor(String.class, String.class);
         container = Class.forName(ROOT + "inventory.container.ContainerAdvanced");
-        config = Class.forName(ROOT + "misc.ConfigurationBackpack");
+        Class<?> config = Class.forName(ROOT + "misc.ConfigurationBackpack");
+        personalOnly = config.getField("OPEN_ONLY_PERSONAL_BACKPACK");
+        forbiddenDimensions = config.getField("FORBIDDEN_DIMENSIONS");
         ender = Class.forName(ROOT + "util.BackpackUtil")
             .getMethod("isEnderBackpack", ItemStack.class);
         read = inventory.getMethod("readFromNBT", saveType);
@@ -48,7 +57,7 @@ final class HologramBackpackMaterials implements ItemStackExtractor {
             return new HologramBackpackMaterials();
         } catch (ClassNotFoundException absent) {
             return null;
-        } catch (ReflectiveOperationException | LinkageError incompatible) {
+        } catch (ReflectiveOperationException | LinkageError | ClassCastException incompatible) {
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Backpack material integration unavailable", incompatible);
             return null;
         }
@@ -74,13 +83,16 @@ final class HologramBackpackMaterials implements ItemStackExtractor {
 
     @Override
     public boolean isValidSource(ItemStack source, EntityPlayerMP player) {
-        String id = identity(source);
+        return isValidSource(source, player, identity(source));
+    }
+
+    private boolean isValidSource(ItemStack source, EntityPlayerMP player, String id) {
         if (player == null || id.isEmpty()) return false;
         try {
-            if ((boolean) ender.invoke(null, source) || config.getField("OPEN_ONLY_PERSONAL_BACKPACK")
-                .getBoolean(null)) return false;
-            for (String dimension : (String[]) config.getField("FORBIDDEN_DIMENSIONS")
-                .get(null)) if (dimension.equals(Integer.toString(player.dimension))) return false;
+            if ((boolean) ender.invoke(null, source) || personalOnly.getBoolean(null)) return false;
+            String currentDimension = Integer.toString(player.dimension);
+            for (String dimension : (String[]) forbiddenDimensions.get(null))
+                if (dimension.equals(currentDimension)) return false;
             if ((boolean) opened.invoke(null, id, player)) return false;
             if (container.isInstance(player.openContainer)) {
                 Object current = containerSave.invoke(player.openContainer);
@@ -95,24 +107,31 @@ final class HologramBackpackMaterials implements ItemStackExtractor {
     @Override
     public int takeFromStack(Predicate<ItemStack> predicate, boolean simulate, int count,
         InventoryUtility.ItemStackCounter counter, ItemStack source, ItemStack filter, EntityPlayerMP player) {
-        if (count <= 0 || !isValidSource(source, player)) return 0;
+        return takeFromStack(predicate, simulate, count, counter, source, player, null);
+    }
+
+    int takeFromStack(Predicate<ItemStack> predicate, boolean simulate, int count,
+        InventoryUtility.ItemStackCounter counter, ItemStack source, EntityPlayerMP player, Runnable beforeSave) {
+        if (count <= 0) return 0;
+        String id = identity(source);
+        if (!isValidSource(source, player, id)) return 0;
         try {
             // Reload before every operation: another actor may have modified an alias since the previous tick.
-            Object data = saveType.getConstructor(String.class)
-                .newInstance(identity(source));
-            IInventory inventory = (IInventory) Class.forName(ROOT + "inventory.InventoryBackpack")
-                .getConstructor(String.class, String.class)
-                .newInstance("", "");
+            Object data = backpackSave.newInstance(id);
+            IInventory inventory = backpackInventory.newInstance("", "");
             read.invoke(inventory, data);
             java.util.Map<ItemStack, Integer> extracted = InventoryUtility
                 .takeFromInventory(new InventoryIterable<>(inventory), predicate, simulate, count, false);
-            int taken = extracted.values()
-                .stream()
-                .mapToInt(Integer::intValue)
-                .sum();
-            if (!simulate && taken > 0) flush(inventory, data);
-            for (java.util.Map.Entry<ItemStack, Integer> entry : extracted.entrySet())
+            if (!simulate && !extracted.isEmpty()) {
+                // The detached inventory can prove an empty debit without publishing an external mutation.
+                if (beforeSave != null) beforeSave.run();
+                flush(inventory, data);
+            }
+            int taken = 0;
+            for (java.util.Map.Entry<ItemStack, Integer> entry : extracted.entrySet()) {
                 counter.add(entry.getKey(), entry.getValue());
+                taken += entry.getValue();
+            }
             return taken;
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Cannot access Backpack material save", failure);
@@ -128,14 +147,12 @@ final class HologramBackpackMaterials implements ItemStackExtractor {
 
     /** The native sink handles slot validity, exact NBT merging and stack limits on a detached bag inventory. */
     static int insert(ItemStack source, EntityPlayerMP player, ItemStack offered) {
-        if (INSTANCE == null || !INSTANCE.isValidSource(source, player))
+        String id = identity(source);
+        if (INSTANCE == null || !INSTANCE.isValidSource(source, player, id))
             throw new IllegalStateException("Selected Backpack recovery destination is unavailable");
         try {
-            Object data = INSTANCE.saveType.getConstructor(String.class)
-                .newInstance(identity(source));
-            IInventory inventory = (IInventory) Class.forName(ROOT + "inventory.InventoryBackpack")
-                .getConstructor(String.class, String.class)
-                .newInstance("", "");
+            Object data = INSTANCE.backpackSave.newInstance(id);
+            IInventory inventory = INSTANCE.backpackInventory.newInstance("", "");
             INSTANCE.read.invoke(inventory, data);
             int remaining = new InventoryItemSink(inventory, ForgeDirection.UNKNOWN)
                 .store(new FastImmutableItemStack(offered.copy()));

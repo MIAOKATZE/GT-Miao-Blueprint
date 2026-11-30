@@ -328,7 +328,32 @@ final class HologramStockNativeServer {
             if (!waiting.slot.active()) return true;
             if (preparingTarget) {
                 waiting.opening = waiting.observation.result();
+                var site = waiting.opening.siteSettings();
+                if (site.getBoolean(HologramStockNativeWire.SITE_REVIEW_PENDING)) {
+                    emit(
+                        waiting.endpoint,
+                        new Reply(
+                            waiting.request.key(),
+                            Phase.CAPABLE,
+                            0,
+                            waiting.opening.reason(),
+                            waiting.opening,
+                            null));
+                    return true;
+                }
                 if (waiting.opening.stage() == HologramStockNativeWire.Stage.FORMED) {
+                    if (!site.getBoolean("siteKnown")) {
+                        emit(
+                            waiting.endpoint,
+                            new Reply(
+                                waiting.request.key(),
+                                Phase.REFUSED,
+                                0,
+                                site.getString("siteLastCandidateFailure"),
+                                waiting.opening,
+                                null));
+                        return true;
+                    }
                     publishPrepared(
                         waiting,
                         waiting.observation.finalizedSite(),

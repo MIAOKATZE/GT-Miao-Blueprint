@@ -342,6 +342,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
 
         private final HologramStockNativeEntry.Submission submission;
         private final BaseMetaTileEntity controller;
+        private final boolean readSiteSettings;
         private HologramNativeSitePlan site;
         private NBTTagCompound siteSettings = new NBTTagCompound();
         private boolean siteRead;
@@ -360,38 +361,40 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 intent.y(),
                 intent.z(),
                 intent.facing());
-            boolean formed = ((MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity()).mMachine;
-            siteRead = formed && intent.projection()
+            readSiteSettings = intent.projection()
                 .configuration()
                 .getBoolean("readSiteSettings");
-            if (siteRead) {
-                var requested = intent.projection()
-                    .configuration();
-                requested.setInteger("main", intent.main());
-                var channels = new NBTTagCompound();
-                intent.projection()
-                    .channels()
-                    .forEach(channels::setInteger);
-                requested.setTag("channels", channels);
-                long revision = intent.projection()
-                    .targetRevision();
-                long knownDisplay = requested.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION);
-                requested.removeTag(HologramStockNativeWire.SITE_DISPLAY_REVISION);
-                var paints = new NBTTagList();
-                var retained = retainedBaseline(controller, submission, knownDisplay, paints);
-                if (retained != null) {
-                    proved = retained;
-                    siteSettings = (NBTTagCompound) retained.siteSettings.copy();
-                    siteSettings.setBoolean(HologramStockNativeWire.SITE_DISPLAY_RETAINED, true);
-                    siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_REVISION, retained.displayRevision);
-                    siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_BASE, knownDisplay);
-                    if (paints.tagCount() > 0) siteSettings.setTag(HologramStockNativeWire.SITE_DISPLAY_PAINTS, paints);
-                    for (String metric : new String[] { "siteNativeCalls", "siteNativeCaptureCalls", "siteUniqueCells",
-                        "siteCellReads", "siteTileNbtCaptures", "siteNativeCaptureNanos", "siteAcceptanceNanos" })
-                        siteSettings.setLong(metric, 0);
-                    siteSettings.setLong("siteTileNbtCaptures", paints.tagCount());
-                } else site = HologramNativeSitePlan.beginDisplay(controller, requested, revision);
-            }
+        }
+
+        private void beginSiteRead() throws IOException {
+            siteRead = true;
+            var intent = submission.intent;
+            var requested = intent.projection()
+                .configuration();
+            requested.setInteger("main", intent.main());
+            var channels = new NBTTagCompound();
+            intent.projection()
+                .channels()
+                .forEach(channels::setInteger);
+            requested.setTag("channels", channels);
+            long revision = intent.projection()
+                .targetRevision();
+            long knownDisplay = requested.getLong(HologramStockNativeWire.SITE_DISPLAY_REVISION);
+            requested.removeTag(HologramStockNativeWire.SITE_DISPLAY_REVISION);
+            var paints = new NBTTagList();
+            var retained = retainedBaseline(controller, submission, knownDisplay, paints);
+            if (retained != null) {
+                proved = retained;
+                siteSettings = (NBTTagCompound) retained.siteSettings.copy();
+                siteSettings.setBoolean(HologramStockNativeWire.SITE_DISPLAY_RETAINED, true);
+                siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_REVISION, retained.displayRevision);
+                siteSettings.setLong(HologramStockNativeWire.SITE_DISPLAY_BASE, knownDisplay);
+                if (paints.tagCount() > 0) siteSettings.setTag(HologramStockNativeWire.SITE_DISPLAY_PAINTS, paints);
+                for (String metric : new String[] { "siteNativeCalls", "siteNativeCaptureCalls", "siteUniqueCells",
+                    "siteCellReads", "siteTileNbtCaptures", "siteNativeCaptureNanos", "siteAcceptanceNanos" })
+                    siteSettings.setLong(metric, 0);
+                siteSettings.setLong("siteTileNbtCaptures", paints.tagCount());
+            } else site = HologramNativeSitePlan.beginDisplay(controller, requested, revision);
         }
 
         boolean advance(long deadline) throws IOException {
@@ -401,6 +404,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (System.nanoTime() >= deadline) return false;
             var intent = submission.intent;
             var machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
+            if (readSiteSettings && (!siteRead || !machine.mMachine) && HologramFormedStructure.state(machine) < 0)
+                return awaitReview(machine);
+            if (readSiteSettings && !siteRead && machine.mMachine) beginSiteRead();
             if (!machine.mMachine || !siteRead) {
                 // Native formation is a cached field, not a request to run another machine check.
                 var planning = new NBTTagCompound();
@@ -453,6 +459,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             }
             requireCurrent();
             var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
+            if (proved == null && HologramFormedStructure.state(machine) < 0) return awaitReview(machine);
             if (siteRead && proved == null) rememberSite(controller, java.util.Collections.emptyList(), siteSettings);
             // A state-only observation may read a requested target, but cannot turn it into old removal scope.
             result = new ServerObservation(
@@ -470,6 +477,29 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 site.close();
                 site = null;
             }
+            return true;
+        }
+
+        private boolean awaitReview(MTEEnhancedMultiBlockBase<?> machine) {
+            if (site != null) {
+                site.close();
+                site = null;
+            }
+            var intent = submission.intent;
+            var pending = new NBTTagCompound();
+            pending.setBoolean(HologramStockNativeWire.SITE_REVIEW_PENDING, true);
+            pending.setBoolean("siteKnown", false);
+            result = new ServerObservation(
+                intent.projection()
+                    .controller(),
+                intent.x(),
+                intent.y(),
+                intent.z(),
+                machine.mMachine ? Stage.FORMED : Stage.UNKNOWN,
+                intent.projection()
+                    .targetRevision(),
+                HologramStockNativeWire.SITE_REVIEW_REASON,
+                pending);
             return true;
         }
 

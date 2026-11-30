@@ -2030,6 +2030,7 @@ gtmb.hologram.projector.native.ui.blueprints_build_only=Blueprints support Build
 gtmb.hologram.projector.native.ui.build_restrictions=Build ·
 gtmb.hologram.projector.native.ui.build_conflicts=The build target conflicts with %1$s site cells. Build cannot remove or replace existing blocks.
 gtmb.hologram.projector.native.reason.site.unconfirmed=The native workflow could not confirm the complete structure. Replace and Demolish are disabled (%1$s).
+gtmb.hologram.projector.native.reason.site.formation_reviewing=Waiting for the controller to finish its native structure review.
 gtmb.hologram.projector.native.reason.site.too_many_choices=The selected site hatch positions exceed the native request limit.
 gtmb.hologram.projector.native.reason.site.plain_position_unproved=This adopted site block is not at a confirmed native plain-block position.
 gtmb.hologram.projector.native.reason.site.material_position_unproved=The native declaration could not confirm the position of unchanged site material. The previous target was retained.

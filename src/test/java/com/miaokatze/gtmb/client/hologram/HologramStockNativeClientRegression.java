@@ -187,6 +187,24 @@ public final class HologramStockNativeClientRegression {
         }
     }
 
+    public static final class ReviewFixtureController extends MTECokeOven {
+
+        long projectionState;
+
+        ReviewFixtureController() {
+            super("gtmb_stock_client_fixture");
+        }
+
+        public long getFormedStructureState() {
+            return projectionState;
+        }
+
+        public NBTTagCompound visitFormedStructure(
+            java.util.function.BiConsumer<String, net.minecraft.util.ChunkCoordinates> visitor) {
+            throw new AssertionError("The client receipt must never read the native site");
+        }
+    }
+
     private static void runPanel(sun.misc.Unsafe unsafe, Minecraft client, boolean notificationsOnly)
         throws ReflectiveOperationException {
         var world = (CokeWorld) unsafe.allocateInstance(CokeWorld.class);
@@ -206,7 +224,8 @@ public final class HologramStockNativeClientRegression {
         projector.setTagCompound(tag);
         player.inventory.mainInventory[0] = projector;
 
-        var controller = new MTECokeOven("gtmb_stock_client_fixture");
+        MTECokeOven controller = notificationsOnly ? new ReviewFixtureController()
+            : new MTECokeOven("gtmb_stock_client_fixture");
         var controllerTile = (BaseMetaTileEntity) unsafe.allocateInstance(BaseMetaTileEntity.class);
         controllerTile.setWorldObj(world);
         controllerTile.yCoord = 64;
@@ -328,8 +347,16 @@ public final class HologramStockNativeClientRegression {
                         ""));
                 displayed = displayed.withMetadata(nativeState.metadata());
                 field(HologramUiSession.class, "state").set(ui.session, displayed);
-                HologramControllerNotificationsRegression
-                    .exercise(unsafe, client, world, screen, connection, other, displayed, recorded.sent);
+                HologramControllerNotificationsRegression.exercise(
+                    unsafe,
+                    client,
+                    world,
+                    screen,
+                    connection,
+                    other,
+                    (ReviewFixtureController) controller,
+                    displayed,
+                    recorded.sent);
                 return;
             }
             verifyNativeRecoveryRouting(ui, screen, displayed, recorded, connection);

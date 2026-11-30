@@ -2,10 +2,12 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -45,10 +47,14 @@ final class HologramWorldMesh implements AutoCloseable {
     private final Map<Object, HologramProjectionIdentity.Target> targets = new IdentityHashMap<>();
     private final Map<HologramRegionCache.Key, Set<Integer>> matched = new HashMap<>();
     private final Map<HologramRegionCache.Key, Map<Integer, Problem>> problems = new HashMap<>();
+    private final Map<HologramRegionCache.Key, Map<Integer, Problem>> sourceProblems = new HashMap<>();
     private final Map<HologramRegionCache.Key, double[]> sectionBounds = new HashMap<>();
-    private final Set<HologramRegionCache.Key> dirty = new HashSet<>();
-    private final Set<HologramRegionCache.Key> classified = new HashSet<>();
+    private final Set<HologramRegionCache.Key> dirty = new LinkedHashSet<>();
+    private final Set<HologramRegionCache.Key> unverified = new HashSet<>();
+    private final Set<HologramRegionCache.Key> sourceDirty = new HashSet<>();
     private final Map<HologramRegionCache.Key, DestinationSection> destinations = new HashMap<>();
+    private boolean following, reviewSite;
+    private Comparison comparison;
     private int matchedCells;
     private int[] anchor;
     private int drawnLists;
@@ -78,18 +84,7 @@ final class HologramWorldMesh implements AutoCloseable {
             oz,
             pose,
             local == null ? new int[3] : local.pivot());
-        destinations.clear();
-        prepare(next, client.theWorld, nextLayer, position);
-        if (!dirty.isEmpty()) {
-            for (HologramRegionCache.Key key : dirty) {
-                Set<Integer> old = matched.remove(key);
-                if (old != null) matchedCells -= old.size();
-                problems.remove(key);
-                classified.remove(key);
-            }
-            mesh.invalidate(dirty, geometry);
-            dirty.clear();
-        }
+        prepare(next, client.theWorld, nextLayer, position, local != null && !local.locked());
         double px = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * partialTicks;
         double py = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partialTicks;
         double pz = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTicks;
@@ -104,7 +99,7 @@ final class HologramWorldMesh implements AutoCloseable {
         frustum.setPosition(px, py, pz);
         double range = Math.max(16, client.gameSettings.renderDistanceChunks * 16);
         Map<HologramRegionCache.Key, Boolean> visibility = new HashMap<>();
-        HologramNativeMesh.SectionFilter sectionVisible = key -> visibility.computeIfAbsent(key, section -> {
+        HologramNativeMesh.SectionFilter inView = key -> visibility.computeIfAbsent(key, section -> {
             double[] b = sectionBounds.computeIfAbsent(section, this::bounds);
             double dx = Math.max(b[0] - px, Math.max(0, px - b[3]));
             double dy = Math.max(b[1] - py, Math.max(0, py - b[4]));
@@ -112,9 +107,12 @@ final class HologramWorldMesh implements AutoCloseable {
             return dx * dx + dy * dy + dz * dz <= range * range
                 && frustum.isBoundingBoxInFrustum(AxisAlignedBB.getBoundingBox(b[0], b[1], b[2], b[3], b[4], b[5]));
         });
+        HologramNativeMesh.SectionFilter sectionVisible = key -> !unverified.contains(key) && inView.visible(key);
+        long deadline = System.nanoTime() + BUILD_NANOS;
+        advanceMatching(deadline, BUILD_CELLS, inView);
         if (!mesh.complete()) {
             mesh.prioritize(sx, sy, sz);
-            mesh.advance(System.nanoTime() + BUILD_NANOS, BUILD_CELLS, sectionVisible);
+            mesh.advance(deadline, BUILD_CELLS, key -> sectionVisible.visible(key) && !dirty.contains(key));
         }
         drawnLists = 0;
         try (MiaoVisonLiteRenderScope ignored = MiaoVisonLiteRenderScope.enter()) {
@@ -150,6 +148,11 @@ final class HologramWorldMesh implements AutoCloseable {
 
     /** Source/pose acceptance is CPU-only. Static compilation remains in the render owner's bounded advance. */
     void prepare(HologramState next, World nextWorld, int nextLayer, MiaoVisonLiteRenderer.WorldTransform position) {
+        prepare(next, nextWorld, nextLayer, position, false);
+    }
+
+    void prepare(HologramState next, World nextWorld, int nextLayer, MiaoVisonLiteRenderer.WorldTransform position,
+        boolean follow) {
         long adapters = HologramNativeRenderRegistry.generation();
         if (mesh == null || world != nextWorld
             || !sameGeometry(state, next)
@@ -163,6 +166,8 @@ final class HologramWorldMesh implements AutoCloseable {
             layer = nextLayer;
             registry = adapters;
             transform = position;
+            following = follow;
+            reviewSite = !follow;
             mesh = new HologramNativeMesh(
                 geometry,
                 state.data.getInteger("mode") == 2,
@@ -172,16 +177,28 @@ final class HologramWorldMesh implements AutoCloseable {
                 false);
             return;
         }
-        if (state != next) snapshotChanged(state, next, java.util.Collections.emptySet());
-        if (position.same(transform)) return;
-        if (position.pose != transform.pose) targets.clear();
-        transform = position;
-        sectionBounds.clear();
-        // An untouched source section has no GPU lists or destination checks to discard. For a compiled
-        // section without visible differences, native air/unloaded sections preserve its existing mask.
-        if (state.data.getInteger("mode") != 2) for (HologramRegionCache.Key key : classified) {
-            if (matched.containsKey(key) || problems.containsKey(key) || !unchangedInEmptyDestination(key))
-                dirty.add(key);
+        if (state != next) snapshotChanged(state, next, Collections.emptySet());
+        boolean moved = !position.same(transform);
+        if (moved) {
+            if (position.pose != transform.pose) targets.clear();
+            transform = position;
+            sectionBounds.clear();
+        }
+        if (following == follow && (!moved || follow)) return;
+        following = follow;
+        comparison = null;
+        dirty.clear();
+        destinations.clear();
+        unverified.clear();
+        problems.clear();
+        if (follow) {
+            mesh.worldMasksChanged(matched.keySet(), Collections.emptySet());
+            matched.clear();
+            matchedCells = 0;
+            reviewSite = false;
+        } else {
+            unverified.addAll(matched.keySet());
+            reviewSite = true;
         }
     }
 
@@ -191,16 +208,6 @@ final class HologramWorldMesh implements AutoCloseable {
             && first.regions == second.regions
             && first.data.getBoolean("virtual") == second.data.getBoolean("virtual")
             && (first.data.getInteger("mode") == 2) == (second.data.getInteger("mode") == 2);
-    }
-
-    private boolean unchangedInEmptyDestination(HologramRegionCache.Key key) {
-        int x = key.x << 4, y = key.y << 4, z = key.z << 4;
-        int[] start = transform.apply(x, y, z), end = transform.apply(x + 15, y + 15, z + 15);
-        for (int sx = Math.min(start[0], end[0]) >> 4; sx <= Math.max(start[0], end[0]) >> 4; sx++)
-            for (int sy = Math.min(start[1], end[1]) >> 4; sy <= Math.max(start[1], end[1]) >> 4; sy++)
-                for (int sz = Math.min(start[2], end[2]) >> 4; sz <= Math.max(start[2], end[2]) >> 4; sz++)
-                    if (destination(new HologramRegionCache.Key(sx, sy, sz)) == DestinationSection.BLOCKS) return false;
-        return true;
     }
 
     private DestinationSection destination(HologramRegionCache.Key key) {
@@ -216,23 +223,83 @@ final class HologramWorldMesh implements AutoCloseable {
     }
 
     boolean include(int ordinal, int x, int y, int z, HologramState.Cell cell) {
-        HologramRegionCache.Key section = section(x, y, z);
-        classified.add(section);
-        Set<Integer> previousMatches = matched.get(section);
-        if (previousMatches != null && previousMatches.remove(ordinal)) {
-            matchedCells--;
-            if (previousMatches.isEmpty()) matched.remove(section);
-        }
-        Map<Integer, Problem> previousProblems = problems.get(section);
-        if (previousProblems != null && previousProblems.remove(ordinal) != null && previousProblems.isEmpty())
-            problems.remove(section);
+        if (!visibleSource(ordinal, y, cell)) return false;
+        if (cell.sourceMissing || cell.missingBlock)
+            sourceProblems.computeIfAbsent(section(x, y, z), unused -> new LinkedHashMap<>())
+                .put(ordinal, new Problem(x, y, z, cell.color()));
+        Set<Integer> mask = matched.get(section(x, y, z));
+        return mask == null || !mask.contains(ordinal);
+    }
+
+    private boolean visibleSource(int ordinal, int y, HologramState.Cell cell) {
         if (!cell.anchor && layer != Integer.MAX_VALUE && y - state.data.getInteger("y") != layer) return false;
         if (cell.anchor && !state.data.getBoolean("virtual")) return false;
-        if (HologramJobVisuals.completed(state, ordinal, cell)) return false;
+        return !HologramJobVisuals.completed(state, ordinal, cell)
+            && !"removed".equals(HologramJobVisuals.status(state, ordinal, cell));
+    }
+
+    /** Consume only explicitly queued work. Moving the source mesh never reads the destination. */
+    void advanceMatching(long deadline, int maximumCells) {
+        advanceMatching(deadline, maximumCells, key -> true);
+    }
+
+    private void advanceMatching(long deadline, int maximumCells, HologramNativeMesh.SectionFilter priority) {
+        if (!sourceDirty.isEmpty()) {
+            for (HologramRegionCache.Key key : sourceDirty) {
+                // An edited region may reuse old ranks for different source blocks.
+                Set<Integer> old = matched.remove(key);
+                if (old != null) matchedCells -= old.size();
+                sourceProblems.remove(key);
+                problems.remove(key);
+                queueMatch(key);
+            }
+            mesh.invalidate(sourceDirty, geometry);
+            sourceDirty.clear();
+        }
+        if (following) return;
+        if (reviewSite) {
+            reviewSite = false;
+            for (HologramRegionCache.Key key : geometry.sections()) if (priority.visible(key)) dirty.add(key);
+            dirty.addAll(geometry.sections());
+        }
+        if (dirty.isEmpty()) return;
+        Set<HologramRegionCache.Key> changed = new HashSet<>();
+        destinations.clear();
+        int consumed = 0;
+        while (!dirty.isEmpty() && consumed < maximumCells && System.nanoTime() < deadline) {
+            if (comparison == null) comparison = new Comparison(
+                dirty.iterator()
+                    .next());
+            Comparison current = comparison;
+            int end = geometry.sectionSize(current.key);
+            // Bound each visit so very large compact sections yield under the same render deadline.
+            int count = Math.min(64, Math.min(end - current.offset, maximumCells - consumed));
+            geometry.visit(current.key, current.offset, count, current::observe);
+            current.offset += count;
+            consumed += count;
+            if (current.offset < end) continue;
+            Set<Integer> old = matched.getOrDefault(current.key, Collections.emptySet());
+            if (!old.equals(current.matches)) {
+                changed.add(current.key);
+                matchedCells += current.matches.size() - old.size();
+                if (current.matches.isEmpty()) matched.remove(current.key);
+                else matched.put(current.key, current.matches);
+            }
+            if (current.problems.isEmpty()) problems.remove(current.key);
+            else problems.put(current.key, current.problems);
+            unverified.remove(current.key);
+            dirty.remove(current.key);
+            comparison = null;
+        }
+        mesh.worldMasksChanged(changed, matched.keySet());
+    }
+
+    private void observe(Comparison current, int ordinal, int x, int y, int z, HologramState.Cell cell) {
+        if (!visibleSource(ordinal, y, cell)) return;
         boolean removal = state.data.getInteger("mode") == 2;
         HologramProjectionIdentity.Target target = removal ? null : target(cell);
-        int[] at = transform.apply(x, y, z);
         Site observation = Site.UNKNOWN;
+        int[] at = target == null && removal ? null : transform.apply(x, y, z);
         if (target != null) {
             matchQueries++;
             observation = switch (destination(section(at[0], at[1], at[2]))) {
@@ -242,9 +309,8 @@ final class HologramWorldMesh implements AutoCloseable {
             };
         }
         if (observation == Site.MATCH) {
-            if (matched.computeIfAbsent(section, unused -> new HashSet<>())
-                .add(ordinal)) matchedCells++;
-            return false;
+            current.matches.add(ordinal);
+            return;
         }
         boolean conflict = observation == Site.CONFLICT;
         String status = HologramJobVisuals.status(state, ordinal, cell);
@@ -258,11 +324,8 @@ final class HologramWorldMesh implements AutoCloseable {
                 && world.blockExists(at[0], at[1], at[2])
                 && world.getBlock(at[0], at[1], at[2]) == Blocks.air))
             problem = false;
-        if (conflict || problem) {
-            problems.computeIfAbsent(section, unused -> new LinkedHashMap<>())
-                .put(ordinal, new Problem(x, y, z, conflict ? 0xe6747a : cell.color()));
-        }
-        return !"removed".equals(status);
+        if (conflict || problem)
+            current.problems.put(ordinal, new Problem(x, y, z, conflict ? 0xe6747a : cell.color()));
     }
 
     private HologramProjectionIdentity.Target target(HologramState.Cell cell) {
@@ -308,14 +371,15 @@ final class HologramWorldMesh implements AutoCloseable {
     }
 
     private void drawProblems(HologramNativeMesh.SectionFilter visible) {
-        if (problems.isEmpty() && mesh.failures()
+        Map<HologramRegionCache.Key, Map<Integer, Problem>> outlines = following ? sourceProblems : problems;
+        if (outlines.isEmpty() && mesh.failures()
             .isEmpty()) return;
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glLineWidth(1.25f);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         Tessellator tess = Tessellator.instance;
         tess.startDrawing(GL11.GL_LINES);
-        for (Map.Entry<HologramRegionCache.Key, Map<Integer, Problem>> entry : problems.entrySet())
+        for (Map.Entry<HologramRegionCache.Key, Map<Integer, Problem>> entry : outlines.entrySet())
             if (visible.visible(entry.getKey())) for (Problem problem : entry.getValue()
                 .values()) problem.draw(tess);
         for (String coordinate : mesh.failures()
@@ -335,20 +399,20 @@ final class HologramWorldMesh implements AutoCloseable {
         state = next;
         geometry = new HologramRenderGeometry(next);
         if (previous.cells != next.cells) targets.clear();
-        dirty.addAll(changed);
+        sourceDirty.addAll(changed);
         // Metadata-only publications still replace descriptor lookup without discarding resident batches.
-        mesh.invalidate(java.util.Collections.emptySet(), geometry);
+        mesh.invalidate(Collections.emptySet(), geometry);
     }
 
     void blockChanged(int x, int y, int z) {
-        if (geometry == null || transform == null) return;
+        if (geometry == null || transform == null || following) return;
         destinations.remove(section(x, y, z));
         int[] at = transform.inverse(x, y, z);
-        if (geometry.ordinalAt(at[0], at[1], at[2]) >= 0) boundary(at[0], at[1], at[2]);
+        if (geometry.ordinalAt(at[0], at[1], at[2]) >= 0) queueMatch(section(at[0], at[1], at[2]));
     }
 
     void chunkChanged(int x, int z, int sectionMask) {
-        if (geometry == null || transform == null) return;
+        if (geometry == null || transform == null || following) return;
         for (int sy = 0; sy < 16; sy++) {
             if ((sectionMask & 1 << sy) == 0) continue;
             destinations.remove(new HologramRegionCache.Key(x, sy, z));
@@ -363,15 +427,7 @@ final class HologramWorldMesh implements AutoCloseable {
                     }
                 }
             for (int gx = min[0] >> 4; gx <= max[0] >> 4; gx++) for (int gy = min[1] >> 4; gy <= max[1] >> 4; gy++)
-                for (int gz = min[2] >> 4; gz <= max[2] >> 4; gz++) {
-                    dirty(gx, gy, gz);
-                    dirty(gx - 1, gy, gz);
-                    dirty(gx + 1, gy, gz);
-                    dirty(gx, gy - 1, gz);
-                    dirty(gx, gy + 1, gz);
-                    dirty(gx, gy, gz - 1);
-                    dirty(gx, gy, gz + 1);
-                }
+                for (int gz = min[2] >> 4; gz <= max[2] >> 4; gz++) queueMatch(new HologramRegionCache.Key(gx, gy, gz));
         }
     }
 
@@ -379,24 +435,15 @@ final class HologramWorldMesh implements AutoCloseable {
         if (state != owner || geometry == null) return;
         for (int ordinal : indices) {
             int[] position = geometry.position(ordinal);
-            boundary(position[0], position[1], position[2]);
+            sourceDirty.add(section(position[0], position[1], position[2]));
         }
     }
 
-    private void boundary(int x, int y, int z) {
-        dirty(x >> 4, y >> 4, z >> 4);
-        if ((x & 15) == 0) dirty((x >> 4) - 1, y >> 4, z >> 4);
-        if ((x & 15) == 15) dirty((x >> 4) + 1, y >> 4, z >> 4);
-        if ((y & 15) == 0) dirty(x >> 4, (y >> 4) - 1, z >> 4);
-        if ((y & 15) == 15) dirty(x >> 4, (y >> 4) + 1, z >> 4);
-        if ((z & 15) == 0) dirty(x >> 4, y >> 4, (z >> 4) - 1);
-        if ((z & 15) == 15) dirty(x >> 4, y >> 4, (z >> 4) + 1);
-    }
-
-    private void dirty(int x, int y, int z) {
-        HologramRegionCache.Key key = new HologramRegionCache.Key(x, y, z);
-        if (geometry.sections()
-            .contains(key)) dirty.add(key);
+    private void queueMatch(HologramRegionCache.Key key) {
+        if (following || !geometry.sections()
+            .contains(key)) return;
+        if (comparison != null && comparison.key.equals(key)) comparison = null;
+        dirty.add(key);
     }
 
     private static HologramRegionCache.Key section(int x, int y, int z) {
@@ -416,11 +463,11 @@ final class HologramWorldMesh implements AutoCloseable {
     }
 
     int pendingSections() {
-        return dirty.size();
+        return dirty.size() + sourceDirty.size();
     }
 
     boolean sectionDirty(HologramRegionCache.Key key) {
-        return dirty.contains(key);
+        return dirty.contains(key) || sourceDirty.contains(key);
     }
 
     int matchedCells() {
@@ -429,7 +476,7 @@ final class HologramWorldMesh implements AutoCloseable {
 
     int problemCells() {
         int count = 0;
-        for (Map<Integer, Problem> section : problems.values()) count += section.size();
+        for (Map<Integer, Problem> section : (following ? sourceProblems : problems).values()) count += section.size();
         return count;
     }
 
@@ -460,12 +507,32 @@ final class HologramWorldMesh implements AutoCloseable {
         targets.clear();
         matched.clear();
         problems.clear();
+        sourceProblems.clear();
         sectionBounds.clear();
         dirty.clear();
-        classified.clear();
+        unverified.clear();
+        sourceDirty.clear();
         destinations.clear();
+        comparison = null;
+        following = reviewSite = false;
         matchedCells = drawnLists = 0;
         matchQueries = 0;
+    }
+
+    private final class Comparison {
+
+        final HologramRegionCache.Key key;
+        final Set<Integer> matches = new HashSet<>();
+        final Map<Integer, Problem> problems = new LinkedHashMap<>();
+        int offset;
+
+        Comparison(HologramRegionCache.Key key) {
+            this.key = key;
+        }
+
+        void observe(int ordinal, int x, int y, int z, HologramState.Cell cell) {
+            HologramWorldMesh.this.observe(this, ordinal, x, y, z, cell);
+        }
     }
 
     private enum DestinationSection {

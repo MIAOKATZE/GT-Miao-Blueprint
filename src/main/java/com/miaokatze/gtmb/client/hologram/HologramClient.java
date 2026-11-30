@@ -191,10 +191,21 @@ public final class HologramClient {
             nativeTileChanged(tile.getWorldObj(), tile.xCoord, tile.yCoord, tile.zCoord);
     }
 
-    /** Vanilla tile data packets can update a model without replacing its block. */
     public static void nativeTileChanged(net.minecraft.world.World world, int x, int y, int z) {
         Minecraft client = Minecraft.getMinecraft();
         if (client != null && world != null && client.theWorld == world) HologramRenderer.worldBlockChanged(x, y, z);
+    }
+
+    /** The controller's native stream has been applied before this notification. */
+    public static void nativeTileChanged(NetHandlerPlayClient connection, WorldClient world, int x, int y, int z) {
+        Minecraft client = Minecraft.getMinecraft();
+        if (client == null || world == null
+            || connection == null
+            || client.theWorld != world
+            || client.getNetHandler() != connection) return;
+        HologramRenderer.worldBlockChanged(x, y, z);
+        HologramScreen screen = nativeUpdateScreen(world, connection);
+        if (screen != null) screen.nativeFormedSiteChanged(x, y, z);
     }
 
     /** Called only after vanilla has applied the S21 data, including its early-return unload form. */

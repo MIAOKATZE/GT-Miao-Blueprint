@@ -2031,6 +2031,7 @@ gtmb.hologram.projector.native.ui.blueprints_build_only=蓝图仅支持建造；
 gtmb.hologram.projector.native.ui.build_restrictions=建造 ·
 gtmb.hologram.projector.native.ui.build_conflicts=建造目标与现场有 %1$s 格冲突；建造不会拆除或替换已有方块。
 gtmb.hologram.projector.native.reason.site.unconfirmed=原生流程未能确认完整现场，替换与拆除已停用（%1$s）。
+gtmb.hologram.projector.native.reason.site.formation_reviewing=正在等待控制器完成原生结构复审。
 gtmb.hologram.projector.native.reason.site.too_many_choices=现场仓室采用项超过原生请求上限。
 gtmb.hologram.projector.native.reason.site.plain_position_unproved=现场方块采用项不属于已证明的普通原生位置。
 gtmb.hologram.projector.native.reason.site.material_position_unproved=原生声明无法证明未编辑现场材料的位置，已保留原目标。

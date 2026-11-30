@@ -21,6 +21,10 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
+    parser.add_argument("--scenario", choices=("stock", "center-seed", "center-baseline", "center-candidate"), default="stock")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--view-cell-audit", action="store_true")
+    parser.add_argument("--stock-after-center", action="store_true")
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--execute", action="store_true")
     return parser.parse_args()
@@ -48,16 +52,60 @@ def verification(args):
     return server, client, launch, helper, artifacts
 
 
+def save_center(world, output, checkpoint, run):
+    checkpoint.mkdir(parents=True, exist_ok=False)
+    files = [world / "level.dat", *sorted((world / "region").glob("r.*.mca"))]
+    if (world / "uid.dat").is_file():
+        files.append(world / "uid.dat")
+    if len(files) < 2 or files[0].stat().st_size == 0:
+        raise RuntimeError("No complete native world save after graceful shutdown")
+    hashes = {}
+    for source in files:
+        relative = source.relative_to(world)
+        path = checkpoint / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(host.unredirected(source), path)
+        hashes[relative.as_posix()] = host.sha(path)
+    host.write(checkpoint / "receipt.json", {"seedRun": run, "sourceEvidence": str(output), "files": hashes,
+        "center": host.read(output / "server-result.json")["center"]})
+
+
+def replay_center(checkpoint, world, output):
+    receipt = host.read(checkpoint / "receipt.json")
+    for relative, digest in receipt["files"].items():
+        name = Path(relative)
+        if not (name in (Path("level.dat"), Path("uid.dat")) or
+                (name.parent == Path("region") and name.match("r.*.mca"))):
+            raise RuntimeError("Unrecognized file in owned center checkpoint")
+        source = host.unredirected(checkpoint / name)
+        if host.sha(source) != digest:
+            raise RuntimeError("Owned center checkpoint contents changed")
+        target = world / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+    host.write(output / "center-input.json", receipt["center"])
+    host.write(output / "center-checkpoint.json", receipt)
+
+
 def main():
     args = arguments()
     server, client, launch, helper, artifacts = verification(args)
     server_root, client_root = server["_path"], client["_path"]
     candidate = next(item for item in artifacts if item["modId"] == "gtmb")
     run = str(uuid.uuid4())
+    if (args.scenario != "stock") != (args.checkpoint is not None):
+        raise RuntimeError("Pass an owned --checkpoint exactly for the center scenarios")
+    if args.stock_after_center and args.scenario not in ("center-baseline", "center-candidate"):
+        raise RuntimeError("Stock may be sequenced after a center reload")
+    checkpoint = host.unredirected(args.checkpoint) if args.checkpoint else None
+    if checkpoint and checkpoint.exists() == (args.scenario == "center-seed"):
+        raise RuntimeError("Seed requires a new checkpoint. Reload requires an existing native checkpoint.")
     report = {
         "runId": run, "status": "PLANNED", "transport": "registered dedicated localhost TCP",
         "server": str(server_root), "client": str(client_root), "heapMiB": 4096,
         "artifacts": artifacts, "actor": client_qa.ACTOR_UUID, "control": "server-owned exact world and console",
+        "scenario": args.scenario, "checkpoint": str(checkpoint) if checkpoint else None,
+        "stockAfterCenter": args.stock_after_center, "nativeViewCellAudit": args.view_cell_audit,
     }
     if not args.execute:
         print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -102,12 +150,15 @@ def main():
             facts = host.read(native)
             verified_restore = (facts.get("runId") == run and facts.get("actor") == client_qa.ACTOR_UUID
                                 and facts.get("restored") is True)
-        if running() or (not verified_restore and list(output.glob("actor-*.snbt"))):
+        if running() or (not verified_restore and list(output.glob("actor-*"))):
             for root in (server_root, client_root):
                 host.write(root / ".testlab-host/business-recovery-pending.json",
                            {"runId": run, "world": str(world), "evidence": str(output)})
             cleanup["worldRetained"] = str(world)
             return
+        if args.scenario == "center-seed" and business_ok and not cleanup.get("serverForced"):
+            save_center(world, output, checkpoint, run)
+            cleanup["centerCheckpointSaved"] = True
         client_qa.delete_world(world, server_root, run)
         cleanup["worldDeleted"] = True
 
@@ -127,10 +178,14 @@ def main():
                 stack.enter_context(host.installed(root, artifacts, output / (side + "-jars"), extra_alive=running))
             world = client_qa.create_world(server_root, run)
             stack.callback(retire_world)
+            if args.scenario in ("center-baseline", "center-candidate"):
+                replay_center(checkpoint, world, output)
             values = host.properties(server_root / "server.properties")
             values.update({"level-name": world.name, "level-type": "FLAT", "level-seed": "61312138", "online-mode": "false",
                            "server-ip": "127.0.0.1", "enable-query": "false", "enable-rcon": "false",
                            "op-permission-level": "2", "white-list": "true", "spawn-protection": "0"})
+            if checkpoint:
+                values["view-distance"] = "16" if args.scenario == "center-seed" else "3"
             server_settings = {
                 "server.properties": ("\n".join(k + "=" + v for k, v in values.items()) + "\n").encode(),
                 "ops.json": b"[]",
@@ -150,8 +205,13 @@ def main():
             stack.callback(remove_helper, host_helper)
 
             native_flags = ["-Dgtmb.testlab.dedicatedConstruction=true",
+                            "-Dgtmb.testlab.dedicatedScenario=" + args.scenario,
                             "-Dmiaotest.host.actorUuid=" + client_qa.ACTOR_UUID,
                             "-Dmiaotest.host.runId=" + run, "-Dmiaotest.host.receiptDir=" + str(output)]
+            if args.view_cell_audit:
+                native_flags.append("-Dgtmb.testlab.dedicatedViewCell=true")
+            if args.stock_after_center:
+                native_flags.append("-Dgtmb.testlab.stockAfterCenter=true")
             console = stack.enter_context(server_log.open("wb"))
             server_process = subprocess.Popen(
                 [str(server["server_java"]), "-Xms1G", "-Xmx4G", "-Djava.awt.headless=true",

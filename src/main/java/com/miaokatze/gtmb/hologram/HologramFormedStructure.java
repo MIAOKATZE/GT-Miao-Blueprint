@@ -31,6 +31,21 @@ final class HologramFormedStructure {
         }
     };
 
+    private static final ClassValue<java.util.Optional<Method>> STATE = new ClassValue<>() {
+
+        @Override
+        protected java.util.Optional<Method> computeValue(Class<?> type) {
+            try {
+                Method method = type.getMethod("getFormedStructureState");
+                return method.getReturnType() == long.class
+                    && !java.lang.reflect.Modifier.isStatic(method.getModifiers()) ? java.util.Optional.of(method)
+                        : java.util.Optional.empty();
+            } catch (NoSuchMethodException absent) {
+                return java.util.Optional.empty();
+            }
+        }
+    };
+
     @Desugar
     record Piece(String name, int a, int b, int c) {}
 
@@ -55,6 +70,17 @@ final class HologramFormedStructure {
     static boolean supported(MTEEnhancedMultiBlockBase<?> machine) {
         return PROVIDER.get(machine.getClass())
             .isPresent();
+    }
+
+    /** A native readiness hint can schedule an observation but supplies no structure or authorization. */
+    static long state(MTEEnhancedMultiBlockBase<?> machine) {
+        try {
+            var method = STATE.get(machine.getClass());
+            return method.isPresent() && supported(machine) ? (long) method.get()
+                .invoke(machine) : 0;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError invalid) {
+            return 0;
+        }
     }
 
     static Layout layout(MTEEnhancedMultiBlockBase<?> machine) throws IOException {

@@ -538,9 +538,9 @@ public final class HologramRenderingRegression {
             owner.blockChanged(15, 0, 0);
             SimpleAssert.that(
                 owner.sectionDirty(new HologramRegionCache.Key(0, 0, 0))
-                    && owner.sectionDirty(new HologramRegionCache.Key(1, 0, 0))
+                    && !owner.sectionDirty(new HologramRegionCache.Key(1, 0, 0))
                     && !owner.sectionDirty(new HologramRegionCache.Key(62, 0, 0)),
-                "explicit local event schedules only existing source sections and its boundary dependency");
+                "explicit destination event only schedules the intersecting source section");
             int pending = owner.pendingSections();
             owner.blockChanged(15, 0, 0);
             SimpleAssert.eq(pending, owner.pendingSections(), "repeated event merges bounded section work");

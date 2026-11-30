@@ -7,6 +7,7 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import net.minecraft.nbt.NBTTagCompound;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
@@ -18,6 +19,8 @@ final class HologramNativeControllerState {
     private long targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
     private boolean observed;
     private boolean targetReady;
+    private boolean siteReviewPending;
+    private long siteReadyAtRead;
     private Stage stage = Stage.UNKNOWN;
     private Operation action = Operation.BUILD;
     private String reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
@@ -52,6 +55,7 @@ final class HologramNativeControllerState {
     void invalidateObservation() {
         observed = false;
         stage = Stage.UNKNOWN;
+        siteReviewPending = false;
         reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
     }
 
@@ -66,8 +70,30 @@ final class HologramNativeControllerState {
         if (observation == null || observation.targetRevision() != targetRevision) return false;
         observed = true;
         stage = observation.stage();
+        siteReviewPending = false;
         reason = observation.reason();
         if (!allowed(stage, action)) action = defaultAction(stage);
+        return true;
+    }
+
+    void readingSite(long nativeState) {
+        siteReadyAtRead = nativeState;
+    }
+
+    void siteUnavailable(boolean reviewing, String detail) {
+        siteReviewPending = reviewing;
+        targetReady = false;
+        targetReason = "";
+        reason = reviewing ? HologramStockNativeWire.SITE_REVIEW_REASON : detail;
+    }
+
+    boolean siteReviewPending() {
+        return siteReviewPending;
+    }
+
+    boolean resumeSiteReview(long nativeState) {
+        if (!siteReviewPending || nativeState <= 0 || nativeState <= siteReadyAtRead) return false;
+        siteReviewPending = false;
         return true;
     }
 
@@ -78,6 +104,7 @@ final class HologramNativeControllerState {
     }
 
     String blocker(Operation next) {
+        if (siteReviewPending) return HologramNativeUiText.reason(HologramStockNativeWire.SITE_REVIEW_REASON);
         if (!targetReady)
             return targetReason.isEmpty() ? projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。")
                 : HologramNativeUiText.reason(targetReason);
@@ -149,6 +176,7 @@ final class HologramNativeControllerState {
         result.setString("nativeStage", stage.name());
         result.setLong("nativeTargetRevision", targetRevision);
         result.setBoolean("nativeTargetReady", targetReady);
+        result.setBoolean(HologramStockNativeWire.SITE_REVIEW_PENDING, siteReviewPending);
         result.setString("nativeObservationReason", reason);
         result.setString("nativeTargetReason", targetReason);
         return result;
