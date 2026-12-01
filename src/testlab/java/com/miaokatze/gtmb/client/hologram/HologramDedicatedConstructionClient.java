@@ -26,6 +26,7 @@ import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
 import com.miaokatze.gtmb.hologram.HologramDedicatedPreviewSpec;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
+import com.miaokatze.miaokatzecore.api.recipe.RecipeRegistration;
 
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -84,6 +85,8 @@ public final class HologramDedicatedConstructionClient {
             if (output == null) output = HologramDedicatedConstructionProbe.directory();
             if (Files.exists(output.resolve("stop.json"))) throw new IllegalStateException("Owned host requested stop");
             if (!connected) {
+                if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) && !RecipeRegistration.isComplete())
+                    return;
                 if (mc.currentScreen == null || !(mc.currentScreen instanceof GuiMainMenu || mc.currentScreen.getClass()
                     .getName()
                     .equals("lumien.custommainmenu.gui.GuiCustom"))) return;
