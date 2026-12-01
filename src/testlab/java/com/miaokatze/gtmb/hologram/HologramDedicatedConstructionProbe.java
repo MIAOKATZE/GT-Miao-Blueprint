@@ -37,8 +37,9 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.registry.GameRegistry;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
-/** Finite non-OP EBF builds. Only fixture seeding/restoration touches the server world directly. */
+/** Dedicated native previews and finite non-OP EBF builds in an owned world. */
 public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
@@ -51,6 +52,7 @@ public final class HologramDedicatedConstructionProbe {
     private final Path output;
     private final String run;
     private final UUID actorId;
+    private final HologramDedicatedPreviewSpec preview;
     private final JsonArray samples = new JsonArray();
     private HologramFourMachineWorldFixture fixture;
     private WorldServer world;
@@ -61,12 +63,17 @@ public final class HologramDedicatedConstructionProbe {
     private int placementEvents;
     private long publications, publishNanos;
     private boolean staged, finished, cancellationIssued;
+    private int previewControllerId = -1;
+    private boolean previewAnchorOwned;
 
     private HologramDedicatedConstructionProbe() throws Exception {
         output = directory();
         run = UUID.fromString(System.getProperty("miaotest.host.runId"))
             .toString();
         actorId = UUID.fromString(System.getProperty("miaotest.host.actorUuid"));
+        preview = Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) ? HologramDedicatedPreviewSpec.selected()
+            : null;
+        require(preview == null || !Boolean.getBoolean(CANCELLATION), "Cold preview requires a preview-only job");
         require(
             run.equals(
                 read(output.resolve("owner.json")).get("runId")
@@ -108,6 +115,7 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     public static int sampleCount() {
+        if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) return 1;
         return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
     }
 
@@ -136,9 +144,13 @@ public final class HologramDedicatedConstructionProbe {
                 world = server.worldServerForDimension(0);
                 require(actor.worldObj == world, "Actor is outside owned overworld");
             }
-            if (!staged && !stage()) return;
+            if (!staged && !(preview == null ? stage() : stagePreview())) return;
             var result = output.resolve("client-" + arm + ".json");
-            if (Files.isRegularFile(result)) observe(read(result));
+            if (Files.isRegularFile(result)) {
+                var client = read(result);
+                if (preview == null) observe(client);
+                else observePreview(client);
+            }
         } catch (Exception | LinkageError failure) {
             fail(failure);
         }
@@ -152,11 +164,16 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("passed", false);
         report.add("samples", samples);
         boolean restored = fixture == null || fixture.isClosed();
-        if (!restored) try {
-            var restoration = fixture.restore();
-            restored = !restoration.getBoolean("cleanupPending") && (restoration.getBoolean("inventoryAndSlotRestored")
-                || restoration.getBoolean("originalStateUnchanged"));
+        if (!restored || previewAnchorOwned) try {
+            if (preview != null) restored = restorePreview();
+            else {
+                var restoration = fixture.restore();
+                restored = !restoration.getBoolean("cleanupPending")
+                    && (restoration.getBoolean("inventoryAndSlotRestored")
+                        || restoration.getBoolean("originalStateUnchanged"));
+            }
         } catch (Exception restoring) {
+            restored = false;
             failure.addSuppressed(restoring);
         }
         report.addProperty("restored", restored);
@@ -167,6 +184,110 @@ public final class HologramDedicatedConstructionProbe {
             failure.addSuppressed(publishing);
         }
         GTMiaoBlueprint.LOG.error("Owned dedicated placement fixture failed", failure);
+    }
+
+    private boolean stagePreview() throws Exception {
+        require(!actor.playerNetServerHandler.netManager.isLocalChannel(), "Cold preview requires a remote TCP actor");
+        previewControllerId = preview.controllerId();
+        fixture = new HologramFourMachineWorldFixture(world, actor, actorId, output.resolve("actor-0.snbt"));
+        fixture.preparePreview();
+        var anchor = fixture.anchor();
+        require(world.isAirBlock(anchor[0], anchor[1], anchor[2]), "Cold preview fixture anchor is occupied");
+        previewAnchorOwned = true;
+        fixture.stageController(
+            GregTechAPI.METATILEENTITIES[previewControllerId].getStackForm(1),
+            preview.controllerClass,
+            ExtendedFacing.NORTH_NORMAL_NONE);
+        int slot = fixture.toolSlot();
+        HologramService.initializeHeldProjectorIdentity(actor, world, slot, actor.inventory.getStackInSlot(slot));
+        actor.inventoryContainer.detectAndSendChanges();
+        publications = HologramConstructionJournal.publications;
+        var ready = new JsonObject();
+        ready.addProperty("runId", run);
+        ready.addProperty("actor", actorId.toString());
+        ready.add("anchor", new Gson().toJsonTree(anchor));
+        ready.addProperty("slot", slot);
+        ready.addProperty("metaId", previewControllerId);
+        ready.addProperty("scenario", preview.scenario);
+        ready.addProperty("expectedPreviewCells", preview.expectedCells);
+        ready.addProperty("previewOnly", true);
+        write(output.resolve("server-0.json"), ready);
+        staged = true;
+        return true;
+    }
+
+    private void observePreview(JsonObject client) throws Exception {
+        long window = client.get("windowNanos")
+            .getAsLong();
+        long first = client.get("firstModelNanos")
+            .getAsLong();
+        long complete = client.get("completeNanos")
+            .getAsLong();
+        require(
+            run.equals(
+                client.get("runId")
+                    .getAsString())
+                && actorId.toString()
+                    .equals(
+                        client.get("actor")
+                            .getAsString())
+                && preview.scenario.equals(
+                    client.get("scenario")
+                        .getAsString())
+                && client.get("previewCells")
+                    .getAsInt() == preview.expectedCells
+                && 0 < window
+                && window <= first
+                && first <= complete,
+            "Cold preview receipt does not identify the complete target and all three frames");
+        require(
+            preview != HologramDedicatedPreviewSpec.CENTER || (client.get("main")
+                .getAsInt() == HologramDedicatedPreviewSpec.CENTER_MAIN
+                && client.get("sectorCount")
+                    .getAsInt() == HologramDedicatedPreviewSpec.CENTER_SECTORS),
+            "Cold preview center configuration differs");
+        require(
+            HologramConstructionJobs.find(actor) == null && HologramConstructionJournal.publications == publications
+                && fixture.recoveryState()
+                    .getBoolean("clear"),
+            "Cold preview produced native construction or recovery work");
+        var anchor = fixture.anchor();
+        require(
+            world.getTileEntity(anchor[0], anchor[1], anchor[2]) instanceof BaseMetaTileEntity base
+                && base.getMetaTileID() == previewControllerId
+                && base.getMetaTileEntity() instanceof MTEMultiBlockBase machine
+                && !machine.mMachine,
+            "Cold preview changed its native unformed controller");
+        require(restorePreview(), "Cold preview fixture did not restore");
+        var measured = new JsonObject();
+        measured.addProperty("scenario", preview.scenario);
+        measured.addProperty("previewOnly", true);
+        measured.addProperty("restored", true);
+        measured.addProperty("nativeTcp", true);
+        measured.addProperty("constructionJobs", 0);
+        measured.addProperty("constructionPublications", 0);
+        measured.add("client", client);
+        samples.add(measured);
+        fixture = null;
+        finishReport();
+    }
+
+    private boolean restorePreview() throws Exception {
+        if (!fixture.isClosed()) {
+            var restoration = fixture.restore();
+            if (restoration.getBoolean("cleanupPending") || (!restoration.getBoolean("inventoryAndSlotRestored")
+                && !restoration.getBoolean("originalStateUnchanged"))) return false;
+        }
+        if (previewAnchorOwned) {
+            var anchor = fixture.anchor();
+            if (!world.isAirBlock(anchor[0], anchor[1], anchor[2])) {
+                if (!(world.getTileEntity(anchor[0], anchor[1], anchor[2]) instanceof BaseMetaTileEntity base)
+                    || base.getMetaTileID() != previewControllerId
+                    || !world.setBlockToAir(anchor[0], anchor[1], anchor[2])) return false;
+            }
+            previewAnchorOwned = false;
+        }
+        return true;
     }
 
     private boolean stage() throws Exception {
@@ -344,17 +465,20 @@ public final class HologramDedicatedConstructionProbe {
         measured.addProperty("restored", true);
         samples.add(measured);
         fixture = null;
-        if (++arm == sampleCount()) {
-            var result = new JsonObject();
-            result.addProperty("runId", run);
-            result.addProperty("actor", actorId.toString());
-            result.addProperty("passed", true);
-            result.addProperty("restored", true);
-            result.add("samples", samples);
-            result.add("artifact", artifact());
-            write(output.resolve("server-result.json"), result);
-            finished = true;
-        } else staged = false;
+        if (++arm == sampleCount()) finishReport();
+        else staged = false;
+    }
+
+    private void finishReport() throws Exception {
+        var result = new JsonObject();
+        result.addProperty("runId", run);
+        result.addProperty("actor", actorId.toString());
+        result.addProperty("passed", true);
+        result.addProperty("restored", true);
+        result.add("samples", samples);
+        result.add("artifact", artifact());
+        write(output.resolve("server-result.json"), result);
+        finished = true;
     }
 
     private static Block block(String name) {

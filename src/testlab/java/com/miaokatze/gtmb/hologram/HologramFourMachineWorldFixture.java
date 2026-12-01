@@ -126,6 +126,14 @@ public final class HologramFourMachineWorldFixture {
 
     /** Snapshot object and on-disk ledger exist before the first mutation, including partial prepare failures. */
     public void prepare(boolean withAe) throws Exception {
+        prepare(withAe, true);
+    }
+
+    void preparePreview() throws Exception {
+        prepare(false, false);
+    }
+
+    private void prepare(boolean withAe, boolean seedSentinels) throws Exception {
         require(!prepared && !closed, "Fixture already prepared");
         NBTTagCompound admission = recoveryState();
         if (!admission.getBoolean("clear")) {
@@ -140,12 +148,13 @@ public final class HologramFourMachineWorldFixture {
                 "PREPARE_BLOCKED: preexisting native recovery/work; actor inventory and AE have not been borrowed: "
                     + admission);
         }
-        for (int[] p : sentinelPositions(anchor())) {
+        if (seedSentinels) for (int[] p : sentinelPositions(anchor())) {
             require(world.isAirBlock(p[0], p[1], p[2]), "Owned sentinel position was not empty");
             sentinels.add(p);
             mutationStarted = true;
             world.setBlock(p[0], p[1], p[2], Blocks.gold_block, 0, 3);
         }
+        mutationStarted = true;
         actor.inventory.setInventorySlotContents(toolSlot, new ItemStack(ProjectorRegistry.projector));
         actor.inventory.currentItem = toolSlot;
         actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(toolSlot));
@@ -250,6 +259,10 @@ public final class HologramFourMachineWorldFixture {
     }
 
     public NBTTagCompound stageController(HologramFourMachineSpec spec, ExtendedFacing facing) {
+        return stageController(spec.registeredController(), spec.className, facing);
+    }
+
+    NBTTagCompound stageController(ItemStack item, String expectedClass, ExtendedFacing facing) {
         require(world.isAirBlock(x, y, z), "Previous controller has not been physically removed");
         for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
         actorFloor.clear();
@@ -267,7 +280,6 @@ public final class HologramFourMachineWorldFixture {
             actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(toolSlot));
             actor.inventoryContainer.detectAndSendChanges();
         }
-        ItemStack item = spec.registeredController();
         require(
             ((ItemMachines) item.getItem()).placeBlockAt(
                 item,
@@ -286,7 +298,7 @@ public final class HologramFourMachineWorldFixture {
         require(world.getTileEntity(x, y, z) instanceof BaseMetaTileEntity, "Native controller tile missing");
         BaseMetaTileEntity base = (BaseMetaTileEntity) world.getTileEntity(x, y, z);
         require(
-            base.getMetaTileID() == spec.controllerId && spec.className.equals(
+            base.getMetaTileID() == item.getItemDamage() && expectedClass.equals(
                 base.getMetaTileEntity()
                     .getClass()
                     .getName()),

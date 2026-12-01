@@ -23,6 +23,7 @@ import org.lwjgl.input.Keyboard;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
+import com.miaokatze.gtmb.hologram.HologramDedicatedPreviewSpec;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
@@ -40,6 +41,7 @@ public final class HologramDedicatedConstructionClient {
     private final String run = System.getProperty("miaotest.host.runId");
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
     private HologramFourMachineWireAudit wire;
+    private HologramColdOpenTiming coldOpen;
     private HologramScreen screen;
     private Path output;
     private int arm, phase, sourcePhase, begins, expectedSources;
@@ -122,6 +124,11 @@ public final class HologramDedicatedConstructionClient {
             if (mc.theWorld == null || mc.thePlayer == null
                 || mc.getNetHandler() == null
                 || arm == HologramDedicatedConstructionProbe.sampleCount()) return;
+            if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) {
+                if (coldOpen == null) coldOpen = new HologramColdOpenTiming(mc, output, run);
+                if (coldOpen.advance()) arm++;
+                return;
+            }
             if (++waitTicks % 3 != 0) return;
             if (wire == null) wire = new HologramFourMachineWireAudit(mc, false);
             if (phase != 0 && mc.currentScreen == screen && screen.ui.tutorial.active()) {
@@ -340,6 +347,12 @@ public final class HologramDedicatedConstructionClient {
         terminal = true;
         if (HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT)
             MinecraftForge.EVENT_BUS.unregister(this);
+        if (coldOpen != null) try {
+            coldOpen.close();
+        } catch (Exception closing) {
+            if (failure == null) failure = closing;
+            else failure.addSuppressed(closing);
+        }
         try {
             if (wire != null) wire.close();
             var result = new JsonObject();
@@ -355,7 +368,8 @@ public final class HologramDedicatedConstructionClient {
             else failure = problem;
         }
         if (failure != null) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.error("Owned GTMB TCP client failed", failure);
-        if (mc.theWorld != null) {
+        // Preview completion runs inside ClientTickEvent. Let the main loop disconnect after its final frame.
+        if (coldOpen == null && mc.theWorld != null) {
             mc.theWorld.sendQuittingDisconnectingPacket();
             mc.loadWorld(null);
         }

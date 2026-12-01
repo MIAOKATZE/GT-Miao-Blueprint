@@ -27,14 +27,17 @@ MODULE = 'gtmb'
 HELPER = 'miaotest-host-client-qa.jar'
 SERVER_FILE = re.compile(r'server-(?:[0-9]+|result)\.json')
 CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
+PREVIEW_CELLS = {'forge-full': 7561, 'center-full': 160544}
 
 
-def fixture_flags(run, output, cancel_after_one):
+def fixture_flags(run, output, job):
     flags = ['-Dgtmb.testlab.dedicatedConstruction=true',
             '-Dmiaotest.host.actorUuid=' + client_qa.ACTOR_UUID,
             '-Dmiaotest.host.runId=' + run, '-Dmiaotest.host.receiptDir=' + str(output)]
-    if cancel_after_one:
+    if job['cancelAfterOne']:
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
+    if job.get('previewOnly'):
+        flags += ['-Dgtmb.testlab.previewOnly=true', '-Dgtmb.testlab.dedicatedScenario=' + job['scenario']]
     return flags
 
 
@@ -42,13 +45,44 @@ def valid_run(value, run):
     return value.get('runId') == run
 
 
-def server_configs(root):
+def server_configs(root, detailed=True):
     for filename, category, setting in (('gtmb-testlab.cfg', 'testlab', 'enabled'),
                                         ('gtmb-diagnostics.cfg', 'diagnostics', 'detailedCheckpoints')):
         path = host.unredirected(root / 'config' / filename)
         yield {'path': str(path), 'module': MODULE, 'category': category,
-               'properties': {setting: ('B', 'true')},
+               'properties': {setting: ('B', 'true' if setting == 'enabled' or detailed else 'false')},
                'originalSHA256': host.sha(path) if path.is_file() else None}
+
+
+def verify_preview(receipt, run, scenario, diagnostics):
+    samples = receipt['samples']
+    if (len(samples) != 1 or samples[0].get('previewOnly') is not True or samples[0].get('restored') is not True
+            or samples[0].get('constructionJobs') != 0 or samples[0].get('constructionPublications') != 0):
+        raise ValueError('Expected one owned cold preview sample')
+    sample = samples[0]['client']
+    cells = PREVIEW_CELLS[scenario]
+    frames = sample['materialFrames']
+    if (not valid_run(sample, run) or sample['actor'] != client_qa.ACTOR_UUID or sample['scenario'] != scenario
+            or sample['nativeTcp'] is not True or sample['allLayers'] is not True or sample['view'] != 0
+            or (sample['displayWidth'], sample['displayHeight']) != (1280, 720)
+            or sample['previewCells'] != cells or (scenario == 'center-full'
+            and (sample['main'], sample['sectorCount']) != (6, 6))
+            or not 0 < sample['windowNanos'] <= sample['firstModelNanos'] <= sample['completeNanos']
+            or not 0 < sample['targetInstallNanos'] <= sample['firstModelNanos']
+            or not 0 < frames['first']['submittedCells'] <= cells or frames['complete']['submittedCells'] != cells
+            or frames['complete']['full'] is not True):
+        raise ValueError('Cold preview frame times, target or submitted material differ')
+    if diagnostics:
+        first, last = sample['meshFirst'], sample['meshComplete']
+        if (first['meshId'] != last['meshId'] or first['compiledCells'] != frames['first']['submittedCells']
+                or last['compiledCells'] != cells or not 0 < first['recordNanos'] < last['recordNanos']
+                or last['advanceNanos'] < last['recordNanos'] or last['opaqueDrawNanos'] <= first['opaqueDrawNanos']
+                or not 0 <= last['emptyOpaqueSections'] <= last['visitedSections']):
+            raise ValueError('Client mesh diagnostics do not cover the exact material frames')
+    for phase in ('BeforeModel', 'AfterModel'):
+        if not 0 < sample['p95GuiFrameGap' + phase + 'Nanos'] <= sample['maxGuiFrameGap' + phase + 'Nanos']:
+            raise ValueError('Missing or inconsistent GUI frame interval for ' + phase)
+    return sample
 
 
 def server_settings(root, world):
@@ -98,6 +132,9 @@ def run_server(work, run):
         job = host.read(work / 'job.json')
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
+                or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
+                or job['previewOnly'] != (job['scenario'] in PREVIEW_CELLS)
+                or job['previewOnly'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or host.sha(work / HELPER) != job['helperSHA256']):
             raise ValueError('Remote run, deadline or helper hash mismatch')
         instance = host.registered(host.REGISTRY, MODULE)
@@ -118,7 +155,8 @@ def run_server(work, run):
                     raise RuntimeError('Owned server cancelled before startup')
                 world = client_qa.create_world(root, run)
                 with ExitStack() as stack:
-                    stack.enter_context(preparation.prepared(root, list(server_configs(root)), run, output, active))
+                    detailed = not job['previewOnly'] or job['meshDiagnostics']
+                    stack.enter_context(preparation.prepared(root, list(server_configs(root, detailed)), run, output, active))
                     stack.enter_context(settings(root, server_settings(root, world), output, active))
                     stack.enter_context(host.installed(root, artifacts, output / 'server-jars', extra_alive=active))
                     helper = host.unredirected(root / 'mods' / HELPER)
@@ -129,7 +167,7 @@ def run_server(work, run):
                     console = stack.enter_context((output / 'server-console.log').open('wb'))
                     process = subprocess.Popen(
                         [str(java), '-Xms1G', '-Xmx4G', '-Djava.awt.headless=true',
-                         *fixture_flags(run, output, job['cancelAfterOne']),
+                         *fixture_flags(run, output, job),
                          '-Dmiaotest.host.environment=true', '-Dmiaotest.host.worldPath=' + str(world),
                          '@java9args.txt', '-jar', 'lwjgl3ify-forgePatches.jar', 'nogui'],
                         cwd=root, stdin=subprocess.PIPE, stdout=console, stderr=subprocess.STDOUT)
@@ -168,6 +206,8 @@ def run_server(work, run):
                 if (receipt.get('passed') is not True
                         or receipt.get('artifact', {}).get('jarSha256') != candidate['sha256']):
                     raise RuntimeError('Linux GTMB business or artifact assertions failed')
+                if job['previewOnly']:
+                    verify_preview(receipt, run, job['scenario'], job['meshDiagnostics'])
                 result['status'] = 'PASS'
             finally:
                 if world is not None and world.exists():
@@ -270,18 +310,25 @@ def run_client(args):
         raise RuntimeError('Prepared client helper or instance path mismatch')
     artifacts = host.bundle_artifacts(args.bundle, MODULE)
     candidate = next(row for row in artifacts if row['modId'] == MODULE)
+    if args.preview_only and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
+        raise ValueError('Include the matching normal GTSR runtime in the full preview bundle')
     run = str(uuid.uuid4())
+    job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
+           'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
+           'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
-              'cancelAfterOne': args.cancel_after_one}
+              'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
+              'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics}
+    if args.preview_only:
+        report['coldOpenDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
     if not args.execute:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
     output = args.evidence.resolve() / run
     output.mkdir(parents=True, exist_ok=False)
     host.write(output / 'owner.json', {'runId': run, 'module': MODULE})
-    host.write(output / 'job.json', {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
-                                     'cancelAfterOne': args.cancel_after_one})
+    host.write(output / 'job.json', job)
     host.write(output / 'plan.json', report)
     work = remote.root / 'runs' / run
     fixture = RemoteFixture(remote, work, output, run)
@@ -316,8 +363,15 @@ def run_client(args):
             owner, lock = stack.enter_context(host.lease(root, run, output, active))
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
-            stack.enter_context(preparation.prepared(root, preparation.changes(root, MODULE, client=True),
-                                                     run, output / 'client-config', active))
+            configs = preparation.changes(root, MODULE, client=True)
+            if args.preview_only:
+                original = b'\n'.join(line for line in original.splitlines() if line.partition(b':')[0] != b'maxFps')
+                original += b'\nmaxFps:30\n'
+                diagnostics = next(entry for entry in configs if Path(entry['path']).name == 'gtmb-diagnostics.cfg')
+                diagnostics.pop('kind', None)
+                diagnostics.update(category='diagnostics', properties={'detailedCheckpoints': (
+                    'B', 'true' if args.mesh_diagnostics else 'false')})
+            stack.enter_context(preparation.prepared(root, configs, run, output / 'client-config', active))
             stack.enter_context(host.installed(root, artifacts, output / 'client-jars', extra_alive=active))
             stack.enter_context(settings(root, {'options.txt': original + b'\nfullscreen:false\npauseOnLostFocus:false\n'
                                                                           b'soundCategory_master:0.0\nrenderDistance:3\n'},
@@ -329,8 +383,10 @@ def run_client(args):
             command = client_qa.command_with(launch, {'--username': client_qa.ACTOR, '--uuid': client_qa.ACTOR_UUID,
                                                        '--width': '1280', '--height': '720'})
             command = [value for value in command if not value.startswith('-Xmx')]
-            command[1:1] = ['-Xmx4G', *fixture_flags(run, output, args.cancel_after_one),
+            command[1:1] = ['-Xmx4G', *fixture_flags(run, output, job),
                             '-Dmiaotest.host.port=' + str(port)]
+            if args.mesh_diagnostics:
+                command.insert(1, '-Dgtmb.testlab.coldOpenMeshDiagnostics=true')
             console = stack.enter_context((output / 'client-console.log').open('wb'))
             host.require_memory()
             process = subprocess.Popen(command, cwd=root, stdout=console, stderr=subprocess.STDOUT,
@@ -345,6 +401,7 @@ def run_client(args):
                 time.sleep(.4)
             if active():
                 raise TimeoutError('GTMB Linux fixture client deadline expired')
+            fixture.synchronize(sent)
             client_result = host.read(output / 'client-result.json')
             server_result = host.read(output / 'server-result.json')
             report.update(clientResult=client_result, serverResult=server_result)
@@ -353,16 +410,26 @@ def run_client(args):
                                and result.get('artifact', {}).get('jarSha256') == candidate['sha256']
                                for result in (client_result, server_result))):
                 raise RuntimeError('GTMB Linux fixture business or artifact assertions failed')
-        cleanup['clientManagedFilesRestored'] = managed_files_restored(
-            output / 'client-settings', output / 'client-config', output / 'client-jars') and not host.recovery_pending(client)
-        if not cleanup['clientManagedFilesRestored']:
-            raise RuntimeError('GTMB client managed files did not restore')
+            if args.preview_only:
+                sample = verify_preview(server_result, run, args.scenario, args.mesh_diagnostics)
+                screenshot = output / 'screenshots/gtmb-cold-open-complete.png'
+                if (sample != host.read(output / 'client-0.json') or sample['screenshot'] != screenshot.relative_to(output).as_posix()
+                        or not screenshot.is_file()):
+                    raise ValueError('Cold preview did not preserve the matching client receipt and complete frame')
         report['status'] = 'PASS'
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
     finally:
         if lock is not None:
             cleanup['clientLeaseReleased'] = not lock.exists()
+            try:
+                cleanup['clientManagedFilesRestored'] = managed_files_restored(
+                    output / 'client-settings', output / 'client-config', output / 'client-jars'
+                ) and not host.recovery_pending(client)
+            except (OSError, ValueError, KeyError):
+                cleanup['clientManagedFilesRestored'] = False
+            if not cleanup['clientManagedFilesRestored']:
+                report.update(status='FAIL', error=report.get('error', 'GTMB client managed files did not restore'))
         if started:
             try:
                 stop = output / 'stop.json'
