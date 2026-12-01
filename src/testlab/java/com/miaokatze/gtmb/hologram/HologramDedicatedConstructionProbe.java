@@ -285,6 +285,7 @@ public final class HologramDedicatedConstructionProbe {
         ready.addProperty("sources", AE_SOURCE);
         ready.addProperty("cancelAfterOne", false);
         ready.addProperty("paidConstruction", true);
+        ready.add("visibleSections", new Gson().toJsonTree(paidTarget.visibleSections()));
         ready.addProperty("scenario", paid.scenario);
         ready.addProperty("metaId", paidTarget.metaId());
         ready.addProperty("expectedPlaced", paid.expectedCells - 1);

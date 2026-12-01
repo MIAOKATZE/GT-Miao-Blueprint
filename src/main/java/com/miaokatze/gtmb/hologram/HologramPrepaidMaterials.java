@@ -197,6 +197,11 @@ final class HologramPrepaidMaterials {
         return debits;
     }
 
+    long exactBalance(ExactKey key) {
+        var row = balance.get(key);
+        return row == null ? 0 : row.amount;
+    }
+
     long reserved() {
         return total(balance);
     }

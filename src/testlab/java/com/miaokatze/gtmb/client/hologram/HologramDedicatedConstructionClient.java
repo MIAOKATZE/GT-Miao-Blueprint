@@ -48,6 +48,7 @@ public final class HologramDedicatedConstructionClient {
         : null;
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long previousFrameAt, firstFrameAfterComplete;
+    private int[][] visibleSections;
     private final Minecraft mc = Minecraft.getMinecraft();
     private final String run = System.getProperty("miaotest.host.runId");
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
@@ -216,6 +217,8 @@ public final class HologramDedicatedConstructionClient {
                     && expectedSources == 4
                     && !expectCancellation,
                 "Full construction fixture mismatch");
+            visibleSections = new Gson().fromJson(ready.get("visibleSections"), int[][].class);
+            require(visibleSections != null && visibleSections.length > 0, "No nearby paid section witnesses");
             controller = ready.get("metaId")
                 .getAsInt();
         }
@@ -354,6 +357,14 @@ public final class HologramDedicatedConstructionClient {
         if (paidTarget != null) {
             require(reply.placed() == paidTarget.expectedCells - 1, "Incomplete paid construction");
             if (firstFrameAfterComplete == 0 || !begin.request.equals(completedRequest)) return;
+            for (var cell : visibleSections) {
+                if (mc.theWorld.blockExists(cell[0], cell[1], cell[2])
+                    && net.minecraft.block.Block.getIdFromBlock(mc.theWorld.getBlock(cell[0], cell[1], cell[2]))
+                        == cell[3]
+                    && mc.theWorld.getBlockMetadata(cell[0], cell[1], cell[2]) == cell[4]) continue;
+                require(System.nanoTime() - nativeCompleteAt < 30_000_000_000L, "Visible paid section did not arrive");
+                return;
+            }
         }
         var result = new JsonObject();
         result.addProperty("runId", run);
@@ -371,6 +382,16 @@ public final class HologramDedicatedConstructionClient {
                 mc.thePlayer.getUniqueID()
                     .toString());
             result.addProperty("scenario", paidTarget.scenario);
+            result.addProperty("visibleSections", visibleSections.length);
+            result.addProperty("confirmToVisibleSectionsNanos", System.nanoTime() - clickedAt);
+            String name = "gtmb-paid-complete.png";
+            net.minecraft.util.ScreenShotHelper
+                .saveScreenshot(output.toFile(), name, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+            String image = "screenshots/" + name;
+            require(
+                Files.isRegularFile(output.resolve(image)) && Files.size(output.resolve(image)) > 0,
+                "Missing paid world frame");
+            result.addProperty("screenshot", image);
             result.addProperty("confirmToFirstFrameAfterCompleteNanos", firstFrameAfterComplete - clickedAt);
             result.addProperty("frameIntervals", frameGaps.size());
             Collections.sort(frameGaps);

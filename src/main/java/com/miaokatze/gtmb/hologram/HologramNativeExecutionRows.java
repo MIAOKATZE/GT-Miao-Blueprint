@@ -131,6 +131,10 @@ final class HologramNativeExecutionRows {
                 : source.placements.get(ordinal);
         }
 
+        boolean revised() {
+            return !replacements.isEmpty();
+        }
+
         Topology topology() {
             return source.topology;
         }

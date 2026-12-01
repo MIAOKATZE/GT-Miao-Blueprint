@@ -44,6 +44,11 @@ final class HologramConstructionJobs {
             return true;
         }
 
+        default boolean preparePaidOrder(HologramPrepaidMaterials prepaid, long deadline,
+            java.util.function.BooleanSupplier beforeNativeResolution) {
+            return true;
+        }
+
         default boolean selectsFinalizedRows() {
             return false;
         }
@@ -265,6 +270,7 @@ final class HologramConstructionJobs {
         int executionSlices;
         long completed, satisfied, blocked;
         int controllerCursor, retryCursor;
+        private boolean prepaidReady;
         boolean prepared, ready, cancelled, executing, terminal, publishing, closing;
         HologramPrepaidMaterials prepaid;
         HologramMaterials.Context recovery;
@@ -332,27 +338,31 @@ final class HologramConstructionJobs {
                         }
                         var demand = source.prepaidDemand();
                         if (demand != null && !demand.empty()) {
-                            long prepayAt = diagnostics ? System.nanoTime() : 0;
-                            try {
-                                if (prepaid == null) prepaid = new HologramPrepaidMaterials(
-                                    player,
-                                    request,
-                                    this::current,
-                                    source.prepaidStock(),
-                                    demand);
-                                if (!prepaid.advance(deadline, demand, source.requiresFullPrepayment())) return;
-                            } finally {
-                                if (diagnostics) activePrepayNanos += System.nanoTime() - prepayAt;
+                            if (!prepaidReady) {
+                                long prepayAt = diagnostics ? System.nanoTime() : 0;
+                                try {
+                                    if (prepaid == null) prepaid = new HologramPrepaidMaterials(
+                                        player,
+                                        request,
+                                        this::current,
+                                        source.prepaidStock(),
+                                        demand);
+                                    if (!prepaid.advance(deadline, demand, source.requiresFullPrepayment())) return;
+                                    prepaidReady = true;
+                                } finally {
+                                    if (diagnostics) activePrepayNanos += System.nanoTime() - prepayAt;
+                                }
+                                if (diagnostics) HologramStockActionTrace.checkpoint(
+                                    "construction.prepaid",
+                                    diagnosticId,
+                                    startedAt,
+                                    "debits=" + prepaid.debitCount()
+                                        + " reserved="
+                                        + prepaid.reserved()
+                                        + " activePrepayUs="
+                                        + activePrepayNanos / 1000);
                             }
-                            if (diagnostics) HologramStockActionTrace.checkpoint(
-                                "construction.prepaid",
-                                diagnosticId,
-                                startedAt,
-                                "debits=" + prepaid.debitCount()
-                                    + " reserved="
-                                    + prepaid.reserved()
-                                    + " activePrepayUs="
-                                    + activePrepayNanos / 1000);
+                            if (!source.preparePaidOrder(prepaid, deadline, resolutionAuthority)) return;
                         }
                     } finally {
                         if (diagnostics) prepareCpuNanos += System.nanoTime() - prepareAt;

@@ -49,6 +49,7 @@ final class HologramDedicatedPaidTarget {
     private final List<ForgeChunkManager.Ticket> tickets = new ArrayList<>();
     private final List<Port> ports = new ArrayList<>();
     private final List<Cell> cells = new ArrayList<>();
+    private final LinkedHashMap<Long, int[]> visibleSections = new LinkedHashMap<>();
     private final LongOpenHashSet pendingEvents;
     private boolean bodyOwned, controllerOwned;
 
@@ -98,6 +99,13 @@ final class HologramDedicatedPaidTarget {
                         return total;
                     });
                     require(pendingEvents.add(CoordinatePacker.pack(x, y, z)), "Duplicate native payable coordinate");
+                    if (Math.abs((x >> 4) - (anchor[0] >> 4)) <= 1 && Math.abs((z >> 4) - (anchor[2] >> 4)) <= 1) {
+                        long section = CoordinatePacker.pack(x >> 4, y >> 4, z >> 4);
+                        visibleSections.computeIfAbsent(
+                            section,
+                            ignored -> new int[] { x, y, z, net.minecraft.block.Block.getIdFromBlock(row.block()),
+                                row.metadata() });
+                    }
                 }
                 cells.add(new Cell(x, y, z, row));
             }
@@ -138,6 +146,12 @@ final class HologramDedicatedPaidTarget {
                     .containsEntry(coordinate, ticket) && world.getChunkFromChunkCoords(x, z) == chunk,
                 "Could not retain the exact paid target chunk");
         }
+    }
+
+    int[][] visibleSections() {
+        require(!visibleSections.isEmpty(), "No paid cells near the fixture actor");
+        return visibleSections.values()
+            .toArray(new int[0][]);
     }
 
     boolean recordEvent(int x, int y, int z) {

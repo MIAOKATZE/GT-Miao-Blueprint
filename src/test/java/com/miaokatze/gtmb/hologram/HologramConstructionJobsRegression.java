@@ -9,7 +9,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 
@@ -81,9 +84,11 @@ public final class HologramConstructionJobsRegression {
                 updates(session);
                 HologramNativeSavedWorldRegression.withOfflineRegistries(() -> {
                     finalizedRows();
+                    paidGetterFallback();
                     try {
                         finalizedSelection(unsafe);
-                    } catch (ReflectiveOperationException failure) {
+                        paidCancellation(unsafe);
+                    } catch (IOException | ReflectiveOperationException failure) {
                         throw new AssertionError("finalized selection fixture", failure);
                     }
                     capturedSource(unsafe);
@@ -132,16 +137,172 @@ public final class HologramConstructionJobsRegression {
         SimpleAssert.eq(6, topology.workSize(), "body size excludes the controller");
         SimpleAssert
             .that(topology.fullHeight(252, 256) && !topology.fullHeight(253, 256), "exact target vertical bounds");
+        paidChunkRows(rows);
+    }
+
+    private static void paidChunkRows(HologramNativeExecutionRows originalRows) {
+        var rows = new HologramNativeExecutionRows();
+        for (var row : originalRows.view()) rows.add(paidSolid(row.dx(), row.dy(), row.dz()));
+        var paid = new HologramNativeProjectionJob.PaidChunkOrder(rows.view(), -8, -16, key -> 6);
+        SimpleAssert
+            .that(!paid.advance(Long.MIN_VALUE, () -> true) && paid.cursor() == null, "expired preparation slice");
+        int[] slice = { 2 };
+        SimpleAssert.that(
+            !paid.advance(() -> slice[0]-- > 0, () -> true) && paid.cursor() == null,
+            "a slice can stop after staging a nonempty prefix");
+        SimpleAssert.that(paid.advance(Long.MAX_VALUE, () -> true), "resumed funded frozen rows complete preparation");
+        var cursor = paid.cursor();
+        for (int expected : new int[] { 5, 1, 4, 0, 2, 6 })
+            SimpleAssert.eq(expected, cursor.getAsInt(), "absolute negative chunk order with native row ties");
+        SimpleAssert.eq(-1, cursor.getAsInt(), "chunk order omits the anchor");
+        var shortfall = new HologramNativeProjectionJob.PaidChunkOrder(rows.view(), -8, -16, key -> 5);
+        SimpleAssert.that(
+            shortfall.advance(Long.MAX_VALUE, () -> true) && shortfall.cursor() == null,
+            "one short uses original order");
+
+        var tagged = new ItemStack(Blocks.stonebrick);
+        tagged.setTagCompound(new net.minecraft.nbt.NBTTagCompound());
+        tagged.getTagCompound()
+            .setString("fixture", "native tag");
+        var variants = java.util.Arrays.asList(
+            new HologramNativeTargetPlan.Cell(8, 1, 0, Blocks.stonebrick, 0, tagged, -1, null, null, null, null, false),
+            new HologramNativeTargetPlan.Cell(8, 1, 0, Blocks.air, 0, null, -1, null, null, null, null, true),
+            new HologramNativeTargetPlan.Cell(
+                8,
+                1,
+                0,
+                Blocks.chest,
+                0,
+                new ItemStack(Blocks.chest),
+                -1,
+                null,
+                null,
+                null,
+                null,
+                false),
+            new HologramNativeTargetPlan.Cell(
+                8,
+                1,
+                0,
+                Blocks.stonebrick,
+                1,
+                new ItemStack(Blocks.stonebrick),
+                -1,
+                null,
+                null,
+                null,
+                null,
+                false),
+            new HologramNativeTargetPlan.Cell(
+                8,
+                1,
+                0,
+                Blocks.stonebrick,
+                0,
+                new ItemStack(Blocks.stonebrick),
+                2,
+                null,
+                null,
+                null,
+                null,
+                false),
+            new HologramNativeTargetPlan.Cell(
+                8,
+                1,
+                0,
+                Blocks.pumpkin,
+                0,
+                new ItemStack(Blocks.pumpkin),
+                -1,
+                null,
+                null,
+                null,
+                null,
+                false),
+            paidGetter(1, () -> { throw new AssertionError("unknown block getter must not run"); }));
+        for (var variant : variants) {
+            var mixed = new HologramNativeExecutionRows();
+            mixed.add(paidSolid(-16, 5, 0));
+            mixed.add(variant);
+            var rejected = new HologramNativeProjectionJob.PaidChunkOrder(mixed.view(), -8, -16, key -> 8);
+            SimpleAssert.that(
+                rejected.advance(Long.MAX_VALUE, () -> true) && rejected.cursor() == null,
+                "one unsupported variant rejects the entire candidate before any unknown getter");
+            var original = mixed.view()
+                .topology()
+                .cursor();
+            SimpleAssert.eq(0, original.next(), "fallback retains every original row including candidate prefix");
+            SimpleAssert.eq(1, original.next(), "fallback retains the special cell");
+        }
+    }
+
+    private static void paidGetterFallback() {
+        for (Runnable failingGetter : java.util.Arrays.<Runnable>asList(
+            () -> { throw new IllegalStateException("unknown native getter"); },
+            () -> { throw new NoClassDefFoundError("optional native implementation"); })) {
+            var mixed = new HologramNativeExecutionRows();
+            mixed.add(paidSolid(-16, 5, 0));
+            mixed.add(paidGetter(3, failingGetter));
+            mixed.add(paidSolid(8, 1, 0));
+            var order = new HologramNativeProjectionJob.PaidChunkOrder(mixed.view(), -8, -16, key -> 3);
+            SimpleAssert.that(
+                order.advance(() -> true, () -> true, HologramConstructionJobsRegression::exercisePaidGetter)
+                    && order.cursor() == null,
+                "a native eligibility exception abandons the candidate");
+            var original = mixed.view()
+                .topology()
+                .cursor();
+            for (int ordinal : new int[] { 0, 1, 2, -1 })
+                SimpleAssert.eq(ordinal, original.next(), "native exception leaves the original cursor intact");
+        }
+    }
+
+    private static HologramNativeTargetPlan.Cell paidGetter(int y, Runnable body) {
+        var block = new Block(Material.rock) {
+
+            @Override
+            public Material getMaterial() {
+                body.run();
+                return super.getMaterial();
+            }
+        };
+        return new HologramNativeTargetPlan.Cell(
+            8,
+            y,
+            0,
+            block,
+            0,
+            new ItemStack(Blocks.stonebrick),
+            -1,
+            null,
+            null,
+            null,
+            null,
+            false);
+    }
+
+    private static HologramBlueprintResources.ExactKey exercisePaidGetter(HologramNativeTargetPlan.Cell cell) {
+        cell.block()
+            .getMaterial();
+        return HologramNativeProjectionJob.ordinaryPaidShell(cell);
     }
 
     private static HologramNativeTargetPlan.Cell solid(int x, int y, int z, int meta) {
+        return solid(x, y, z, Blocks.stone, meta);
+    }
+
+    private static HologramNativeTargetPlan.Cell paidSolid(int x, int y, int z) {
+        return solid(x, y, z, Blocks.stonebrick, 0);
+    }
+
+    private static HologramNativeTargetPlan.Cell solid(int x, int y, int z, Block block, int meta) {
         return new HologramNativeTargetPlan.Cell(
             x,
             y,
             z,
-            Blocks.stone,
+            block,
             meta,
-            new ItemStack(Blocks.stone, 1, meta),
+            new ItemStack(block, 1, meta),
             -1,
             null,
             null,
@@ -229,6 +390,173 @@ public final class HologramConstructionJobsRegression {
             } finally {
                 var job = HologramConstructionJobs.find(player);
                 if (job != null) HologramConstructionJobs.cancel(player, job.request);
+                player.playerNetServerHandler.netManager.channel()
+                    .close();
+            }
+        }
+    }
+
+    private static void paidCancellation(sun.misc.Unsafe unsafe) throws ReflectiveOperationException, IOException {
+        for (int mode = 0; mode < 3; mode++) {
+            boolean probingCancellation = mode == 2;
+            int inventory = mode == 1 ? 2 : 3;
+            int anchorX = -8, anchorY = 64, anchorZ = -16;
+            var world = HologramPlacementFixtureWorld.create(unsafe);
+            var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "PaidOrder-" + inventory);
+            var watcher = new net.minecraft.entity.DataWatcher(player);
+            watcher.addObject(6, 20.0F);
+            Field watched = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
+            watched.setAccessible(true);
+            watched.set(player, watcher);
+            player.posX = anchorX;
+            player.posY = anchorY;
+            player.posZ = anchorZ;
+            player.capabilities.allowEdit = true;
+            player.inventory.mainInventory[1] = new ItemStack(Blocks.stonebrick, inventory);
+            var settings = new HologramMaterials.Settings();
+            settings.containers = settings.me = false;
+            HologramMaterials.write(player.getHeldItem(), settings);
+            HologramWorkspace.publishActionEndpoint(player, false);
+            var request = UUID.randomUUID();
+            try {
+                var session = new HologramSession(player, anchorX, anchorY, anchorZ, false, 1);
+                session.materialContext = new HologramMaterials.Context(player, session.materialSettings, session.slot);
+                var execution = new HologramNativeExecutionRows();
+                execution.add(paidSolid(8, 4, 0));
+                execution.add(paidSolid(7, 2, 0));
+                execution.add(paidSolid(7, 1, 0));
+                execution.add(paidSolid(0, 0, 0));
+                if (probingCancellation) {
+                    execution.add(paidGetter(3, () -> {
+                        HologramConstructionJobs.find(player)
+                            .step(Long.MAX_VALUE);
+                        SimpleAssert
+                            .that(HologramConstructionJobs.cancel(player, request), "the getter cancels the live job");
+                    }));
+                    execution.add(
+                        paidGetter(
+                            0,
+                            () -> {
+                                throw new AssertionError("a later native getter ran after reentrant cancellation");
+                            }));
+                }
+                var targets = new ArrayList<HologramConstructionJobs.Target>();
+                var demand = new HologramPrepaidMaterials.Demand();
+                demand.add(new ItemStack(Blocks.stonebrick), 3, false);
+                var prepared = HologramNativeConstruction.projection(paidSolid(8, 4, 0));
+                var source = new Source(session, targets) {
+
+                    @Override
+                    public HologramStockNativeWire.Operation operation() {
+                        return HologramStockNativeWire.Operation.BUILD;
+                    }
+
+                    @Override
+                    public HologramPrepaidMaterials.Demand prepaidDemand() {
+                        return demand;
+                    }
+
+                    @Override
+                    public HologramMaterials.Context prepaidStock() {
+                        return session.materialContext;
+                    }
+
+                    @Override
+                    public boolean requiresFullPrepayment() {
+                        return false;
+                    }
+
+                    private HologramNativeProjectionJob.PaidChunkOrder candidate;
+
+                    @Override
+                    public boolean preparePaidOrder(HologramPrepaidMaterials prepaid, long deadline,
+                        BooleanSupplier authority) {
+                        var rows = execution.view()
+                            .topology();
+                        SimpleAssert.eq((long) inventory, prepaid.reserved(), "the finite balance is reserved once");
+                        SimpleAssert.eq(1, prepaid.debitCount(), "one native debit across all preparation slices");
+                        if (candidate == null) {
+                            candidate = new HologramNativeProjectionJob.PaidChunkOrder(
+                                execution.view(),
+                                anchorX,
+                                anchorZ,
+                                prepaid::exactBalance);
+                            int[] slice = { 1 };
+                            return candidate.advance(() -> slice[0]-- > 0, authority);
+                        }
+                        boolean ready = probingCancellation
+                            ? candidate.advance(
+                                () -> System.nanoTime() < deadline,
+                                authority,
+                                HologramConstructionJobsRegression::exercisePaidGetter)
+                            : candidate.advance(deadline, authority);
+                        if (!ready) return false;
+                        var cursor = candidate.cursor();
+                        SimpleAssert.that((cursor != null) == (inventory == 3), "live funded balance selects order");
+                        if (cursor == null) cursor = rows.cursor()::next;
+                        for (int cell; (cell = cursor.getAsInt()) >= 0;) targets.add(
+                            new HologramConstructionJobs.Target(
+                                anchorX + rows.x(cell),
+                                anchorY + rows.y(cell),
+                                anchorZ + rows.z(cell),
+                                prepared,
+                                false,
+                                false));
+                        return true;
+                    }
+
+                    @Override
+                    public void committed(HologramConstructionJobs.Target cell, boolean changed) {
+                        SimpleAssert.that(changed, "first selected row is placed natively");
+                        SimpleAssert.that(HologramConstructionJobs.cancel(player, request), "cancel exact paid job");
+                    }
+                };
+                world.seed(-1, 65, -16, Blocks.dirt, 0);
+                world.arm();
+                var job = HologramConstructionJobs.start(request, 0, source);
+                job.step(Long.MAX_VALUE);
+                SimpleAssert.that(
+                    job.end == null && world.writes()
+                        .isEmpty() && session.materialContext.count(new ItemStack(Blocks.stonebrick), 64) == 0,
+                    "the first paid slice holds the finite stock without changing the world");
+                job.step(Long.MAX_VALUE);
+                job.step(Long.MAX_VALUE);
+                if (probingCancellation) {
+                    SimpleAssert.that(
+                        job.end == HologramConstructionJobs.End.CANCELLED && job.completed == 0
+                            && world.writes()
+                                .isEmpty()
+                            && !HologramPrepaidJournal.pending(player),
+                        "native getter reentry cancels before a world write or an open receipt");
+                    SimpleAssert.eq(
+                        inventory,
+                        session.materialContext.count(new ItemStack(Blocks.stonebrick), 64),
+                        "cancelling pending work returns the full reservation");
+                    continue;
+                }
+                boolean reordered = inventory == 3;
+                SimpleAssert.that(
+                    job.end == HologramConstructionJobs.End.CANCELLED && job.completed == 1,
+                    "cancellation preserves exactly one real placement");
+                SimpleAssert.eq(
+                    reordered ? Blocks.stonebrick : Blocks.air,
+                    world.getBlock(-1, 66, -16),
+                    "a fully paid job commits its first chunk row");
+                SimpleAssert.eq(
+                    reordered ? Blocks.air : Blocks.stonebrick,
+                    world.getBlock(0, 68, -16),
+                    "a short job keeps the old prefix and the other row stays untouched");
+                SimpleAssert.eq(Blocks.dirt, world.getBlock(-1, 65, -16), "an unvisited occupied row is untouched");
+                SimpleAssert.eq(
+                    inventory - 1,
+                    session.materialContext.count(new ItemStack(Blocks.stonebrick), 64),
+                    "settlement refunds every unused prepaid shell exactly once");
+                SimpleAssert
+                    .that(!HologramPrepaidJournal.pending(player), "material settlement leaves no open receipt");
+            } finally {
+                var live = HologramConstructionJobs.find(player);
+                if (live != null) HologramConstructionJobs.cancel(player, live.request);
+                HologramWorkspace.revokeActionEndpoint(player);
                 player.playerNetServerHandler.netManager.channel()
                     .close();
             }

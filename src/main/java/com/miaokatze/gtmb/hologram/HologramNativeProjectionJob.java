@@ -3,17 +3,30 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import java.util.function.IntSupplier;
+import java.util.function.ToLongFunction;
 
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Items;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.structure.ICustomBlockSetting;
+import com.gtnewhorizon.structurelib.structure.ISpecialItemBlock;
+import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
+import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Cell;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Projection;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation;
@@ -22,6 +35,8 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2ObjectRBTreeMap;
 
 /** Native construct output is the sole structure definition. No factory/class/profile recognition is used here. */
 final class HologramNativeProjectionJob implements HologramConstructionJobs.Source {
@@ -43,7 +58,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private PreparedTarget target;
     private final long started = System.nanoTime();
     private HologramNativeExecutionRows.View execution;
-    private HologramNativeExecutionRows.Cursor targetCursor, templateDemandRows;
+    private IntSupplier targetCursor;
+    private HologramNativeExecutionRows.Cursor templateDemandRows;
+    private PaidChunkOrder paidOrder;
     private int targetOrdinal = -1;
     private int preparedTotal;
     private HologramMaterials.Context stock;
@@ -88,8 +105,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             else for (var payment : upper) prepaidDemand.add(payment, payment.stackSize, false);
         }
         targetCursor = rows.topology()
-            .cursor();
-        targetOrdinal = targetCursor.next();
+            .cursor()::next;
+        targetOrdinal = targetCursor.getAsInt();
         preparedTotal = rows.topology()
             .workSize();
         target = null;
@@ -543,6 +560,156 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         return true;
     }
 
+    @Override
+    public boolean preparePaidOrder(HologramPrepaidMaterials prepaid, long deadline, BooleanSupplier authority) {
+        if (intent.operation() != Operation.BUILD || session.jobVoucherRequested
+            || execution.revised()
+            || !session.pendingAssetBudget.isEmpty()) {
+            traceOrder("rows");
+            return true;
+        }
+        if (paidOrder == null) paidOrder = new PaidChunkOrder(execution, session.x, session.z, prepaid::exactBalance);
+        if (!paidOrder.advance(deadline, authority)) return false;
+        var ordered = paidOrder.cursor();
+        if (ordered != null) {
+            targetCursor = ordered;
+            targetOrdinal = targetCursor.getAsInt();
+        }
+        paidOrder = null;
+        traceOrder(ordered == null ? "rows" : "chunks");
+        return true;
+    }
+
+    private void traceOrder(String mode) {
+        HologramStockActionTrace.event("construction.order", submission.intent.request(), mode);
+    }
+
+    /** Uses the frozen body rows only. Each bucket keeps the original top-down order. */
+    static final class PaidChunkOrder {
+
+        private final HologramNativeExecutionRows.View execution;
+        private final HologramNativeExecutionRows.Topology topology;
+        private final HologramNativeExecutionRows.Cursor rows;
+        private final int anchorX, anchorZ;
+        private final ToLongFunction<ExactKey> balance;
+        private final Map<Cell, Remaining> variants = new IdentityHashMap<>();
+        private final Map<ExactKey, Remaining> stock = new HashMap<>();
+        private final Long2ObjectRBTreeMap<IntArrayList> chunks = new Long2ObjectRBTreeMap<>();
+        private boolean complete, rejected;
+
+        PaidChunkOrder(HologramNativeExecutionRows.View execution, int anchorX, int anchorZ,
+            ToLongFunction<ExactKey> balance) {
+            this.execution = execution;
+            topology = execution.topology();
+            rows = topology.cursor();
+            this.anchorX = anchorX;
+            this.anchorZ = anchorZ;
+            this.balance = balance;
+        }
+
+        boolean advance(long deadline, BooleanSupplier authority) {
+            return advance(() -> System.nanoTime() < deadline, authority);
+        }
+
+        boolean advance(BooleanSupplier withinBudget, BooleanSupplier authority) {
+            return advance(withinBudget, authority, HologramNativeProjectionJob::ordinaryPaidShell);
+        }
+
+        boolean advance(BooleanSupplier withinBudget, BooleanSupplier authority, Function<Cell, ExactKey> qualify) {
+            while (!complete && withinBudget.getAsBoolean()) {
+                int ordinal = rows.next();
+                if (ordinal < 0) {
+                    complete = true;
+                    break;
+                }
+                var descriptor = execution.placement(ordinal);
+                var remaining = variants.get(descriptor);
+                if (remaining == null) {
+                    if (!authority.getAsBoolean()) return false;
+                    try {
+                        var key = qualify.apply(descriptor);
+                        if (key != null)
+                            remaining = stock.computeIfAbsent(key, exact -> new Remaining(balance.applyAsLong(exact)));
+                    } catch (RuntimeException | LinkageError unknown) {
+                        // Eligibility may call native getters that the original placement order never needs.
+                    }
+                    if (!authority.getAsBoolean()) return false;
+                    if (remaining != null) variants.put(descriptor, remaining);
+                }
+                if (remaining == null || remaining.count == 0) {
+                    rejected = true;
+                    complete = true;
+                    break;
+                }
+                remaining.count--;
+                int x = Math.addExact(anchorX, topology.x(ordinal)) >> 4;
+                int z = Math.addExact(anchorZ, topology.z(ordinal)) >> 4;
+                long key = (long) z << 32 | Integer.toUnsignedLong(x ^ Integer.MIN_VALUE);
+                chunks.computeIfAbsent(key, ignored -> new IntArrayList())
+                    .add(ordinal);
+            }
+            return complete;
+        }
+
+        IntSupplier cursor() {
+            if (!complete || rejected) return null;
+            var entries = chunks.values()
+                .iterator();
+            return new IntSupplier() {
+
+                private IntArrayList cells;
+                private int next;
+
+                @Override
+                public int getAsInt() {
+                    if (cells == null || next == cells.size()) {
+                        if (!entries.hasNext()) return -1;
+                        cells = entries.next();
+                        next = 0;
+                    }
+                    return cells.getInt(next++);
+                }
+            };
+        }
+
+        private static final class Remaining {
+
+            long count;
+
+            Remaining(long count) {
+                this.count = count;
+            }
+        }
+    }
+
+    /** Only reviewed structure shells qualify; an unknown block may react to the new order through native callbacks. */
+    static ExactKey ordinaryPaidShell(Cell cell) {
+        if (cell == null || cell.executionTileData() != null
+            || cell.facing() != -1
+            || !reviewedPaidShell(HologramBlockIdentity.key(cell.block(), cell.metadata()))) return null;
+        var block = cell.block();
+        var sample = cell.executionMaterial();
+        if (sample == null || sample.hasTagCompound()
+            || !(sample.getItem() instanceof ItemBlock item)
+            || item != Item.getItemFromBlock(block)
+            || item instanceof ISpecialItemBlock
+            || block instanceof ICustomBlockSetting
+            || !HologramNativeConstruction.inheritsVanillaItemUse(item.getClass())
+            || Items.feather.getDamage(sample) != cell.metadata()
+            || item.getMetadata(sample.getItemDamage()) != cell.metadata()
+            || block.hasTileEntity(cell.metadata())) return null;
+        return HologramValues.stackKey(sample);
+    }
+
+    private static boolean reviewedPaidShell(String key) {
+        return switch (key) {
+            case "chisel:factoryblock@0", "chisel:factoryblock@3", "chisel:factoryblock@4", "chisel:factoryblock@6", "chisel:factoryblock@9", "chisel:factoryblock@13", "chisel:factoryblock2@1", "chisel:laboratoryblock@0", "chisel:laboratoryblock@7", "chisel:laboratoryblock@11", "chisel:stonebricksmooth@5", "chisel:stonebricksmooth@12", "chisel:brickCustom@2", "chisel:tyrian@7", "chisel:tyrian@14", "chisel:technical@7", "chisel:sandstone@13", "chisel:concrete@1", "chisel:concrete@7" -> true;
+            case "gregtech:gt.blockcasings2@15", "gregtech:gt.blockcasings3@10", "gregtech:gt.blockcasings3@15", "gregtech:gt.blockcasings4@0", "gtsr:TungstenSteelGearbox@0", "bartworks:BW_TieredGlass@2", "appliedenergistics2:tile.BlockQuartzChiseled@0", "minecraft:glowstone@0", "minecraft:stonebrick@0", "minecraft:stained_glass@9" -> true;
+            case "tectech:gt.godforgecasing@0", "tectech:gt.godforgecasing@1", "tectech:gt.godforgecasing@2", "tectech:gt.godforgecasing@3", "tectech:gt.godforgecasing@4", "tectech:gt.godforgecasing@5", "tectech:tile.spatiallyTranscendentGravitationalLens@0" -> true;
+            default -> false;
+        };
+    }
+
     public void before(HologramConstructionJobs.Target cell) throws IOException {
         if (startedWriting) return;
         if (!allows(intent.operation(), machine.mMachine ? Stage.FORMED : Stage.UNFORMED))
@@ -559,8 +726,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     }
 
     @Override
-    public HologramConstructionJobs.Target next(long deadline,
-        java.util.function.BooleanSupplier beforeNativeResolution) throws IOException {
+    public HologramConstructionJobs.Target next(long deadline, BooleanSupplier beforeNativeResolution)
+        throws IOException {
         if (exhausted()) return null;
         var rows = execution.topology();
         int ordinal = targetOrdinal;
@@ -575,7 +742,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         if (nativeMachine && beforeNativeResolution != null && !beforeNativeResolution.getAsBoolean()) return null;
         boolean controllerCell = nativeMachine && gregtech.common.blocks.ItemMachines
             .getMetaTileEntity(prepared.sample) instanceof MTEEnhancedMultiBlockBase<?>;
-        targetOrdinal = targetCursor.next();
+        targetOrdinal = targetCursor.getAsInt();
         return new HologramConstructionJobs.Target(
             Math.addExact(session.x, rows.x(ordinal)),
             Math.addExact(session.y, rows.y(ordinal)),
@@ -594,6 +761,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         target = null;
         execution = null;
         targetCursor = null;
+        paidOrder = null;
         templateDemandRows = null;
         templateDemandGroups = null;
         templateDemand.clear();
