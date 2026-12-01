@@ -39,6 +39,7 @@ import appeng.util.item.AEItemStack;
 final class HologramFourMachineAeBank {
 
     private static final long PLANNED_MATRIX_TICKS = 500L * 6 * 2;
+    private static final int PAID_MAX_ITEMS = 180_000;
 
     private final WorldServer world;
     private final EntityPlayerMP actor;
@@ -48,7 +49,7 @@ final class HologramFourMachineAeBank {
     private final TileWireless wap;
     private final TileDrive drive;
     private final ItemStack terminal;
-    private final int slot;
+    private final int slot, sourceLimit;
     private final double finiteCapacity, initialAE;
     private final NBTTagCompound powerBudget = new NBTTagCompound();
     private final NBTTagList powerTimeline = new NBTTagList();
@@ -57,9 +58,15 @@ final class HologramFourMachineAeBank {
     private int totalSupplied;
 
     HologramFourMachineAeBank(WorldServer world, EntityPlayerMP actor, int x, int y, int z, int slot) throws Exception {
+        this(world, actor, x, y, z, slot, false);
+    }
+
+    HologramFourMachineAeBank(WorldServer world, EntityPlayerMP actor, int x, int y, int z, int slot,
+        boolean paidConstruction) throws Exception {
         this.world = world;
         this.actor = actor;
         this.slot = slot;
+        sourceLimit = paidConstruction ? PAID_MAX_ITEMS : HologramFourMachineSpec.MAX_SEEDED_ITEMS;
         controller = place(
             AEApi.instance()
                 .definitions()
@@ -193,7 +200,8 @@ final class HologramFourMachineAeBank {
             require(
                 Double.isFinite(idle) && idle > 0 && Double.isFinite(multiplier) && multiplier > 0,
                 "Native finite AE idle budget is invalid");
-            double availableTicks = initialAE / (idle * multiplier);
+            double transferReserve = sourceLimit == PAID_MAX_ITEMS ? PowerMultiplier.CONFIG.multiply(sourceLimit) : 0;
+            double availableTicks = (initialAE - transferReserve) / (idle * multiplier);
             require(
                 availableTicks > PLANNED_MATRIX_TICKS,
                 "Native finite AE capacity cannot cover reviewed matrix budget");
@@ -221,12 +229,13 @@ final class HologramFourMachineAeBank {
             require(stack != null && stack.stackSize > 0, "Invalid fixture supply");
             amount = Math.addExact(amount, stack.stackSize);
         }
-        require(
-            totalSupplied + amount <= HologramFourMachineSpec.MAX_SEEDED_ITEMS,
-            "Finite AE fixture supply exhausted");
+        require(totalSupplied + amount <= sourceLimit, "Finite AE fixture supply exhausted");
+        var inventory = items();
+        var source = new PlayerSource(actor, drive);
         for (ItemStack stack : stacks) {
-            IAEItemStack remainder = items()
-                .injectItems(AEItemStack.create(stack), Actionable.MODULATE, new PlayerSource(actor, drive));
+            IAEItemStack value = AEItemStack.create(stack);
+            require(value != null && value.getStackSize() == stack.stackSize, "Native AE seed quantity differs");
+            IAEItemStack remainder = inventory.injectItems(value, Actionable.MODULATE, source);
             require(remainder == null || remainder.getStackSize() == 0, "Real AE fixture supply did not fit");
         }
         totalSupplied += amount;

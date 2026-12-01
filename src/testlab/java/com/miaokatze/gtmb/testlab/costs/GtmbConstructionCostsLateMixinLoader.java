@@ -29,6 +29,12 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             mixins.add("MixinColdOpenFocus");
             if (Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics")) mixins.add("MixinColdOpenMeshDiagnostics");
         }
+        if (Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && Boolean.getBoolean("gtmb.testlab.paidConstruction")
+            && System.getProperty("miaotest.host.runId") != null)
+            mixins.add(
+                FMLLaunchHandler.side()
+                    .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
         if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
             mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));

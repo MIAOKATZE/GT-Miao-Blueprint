@@ -6,7 +6,10 @@ import static com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.req
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.UUID;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiDisconnected;
@@ -38,6 +41,13 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 public final class HologramDedicatedConstructionClient {
 
     private static final String[] SOURCE_KEYS = { "materialMain", "materialContainers", "materialMe" };
+    private static UUID completedRequest;
+    private static long nativeCompleteAt;
+    private final HologramDedicatedPreviewSpec paidTarget = Boolean.getBoolean("gtmb.testlab.paidConstruction")
+        ? HologramDedicatedPreviewSpec.selected()
+        : null;
+    private final ArrayList<Long> frameGaps = new ArrayList<>();
+    private long previousFrameAt, firstFrameAfterComplete;
     private final Minecraft mc = Minecraft.getMinecraft();
     private final String run = System.getProperty("miaotest.host.runId");
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
@@ -63,6 +73,23 @@ public final class HologramDedicatedConstructionClient {
             MinecraftForge.EVENT_BUS.register(fixture);
     }
 
+    public static void observedClientPhase(String kind, UUID request, String phase) {
+        if ("structure".equals(kind) && "complete_seen".equals(phase)) {
+            completedRequest = request;
+            nativeCompleteAt = System.nanoTime();
+        }
+    }
+
+    @SubscribeEvent
+    public void frame(TickEvent.RenderTickEvent event) {
+        if (paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0 || firstFrameAfterComplete != 0)
+            return;
+        long now = System.nanoTime();
+        if (previousFrameAt != 0) frameGaps.add(now - previousFrameAt);
+        previousFrameAt = now;
+        if (nativeCompleteAt >= clickedAt) firstFrameAfterComplete = now;
+    }
+
     @SubscribeEvent
     public void chat(ClientChatReceivedEvent event) {
         if (!expectCancellation || !(event.message instanceof ChatComponentTranslation translation)) return;
@@ -85,8 +112,8 @@ public final class HologramDedicatedConstructionClient {
             if (output == null) output = HologramDedicatedConstructionProbe.directory();
             if (Files.exists(output.resolve("stop.json"))) throw new IllegalStateException("Owned host requested stop");
             if (!connected) {
-                if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) && !RecipeRegistration.isComplete())
-                    return;
+                if ((paidTarget != null || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED))
+                    && !RecipeRegistration.isComplete()) return;
                 if (mc.currentScreen == null || !(mc.currentScreen instanceof GuiMainMenu || mc.currentScreen.getClass()
                     .getName()
                     .equals("lumien.custommainmenu.gui.GuiCustom"))) return;
@@ -132,7 +159,7 @@ public final class HologramDedicatedConstructionClient {
                 if (coldOpen.advance()) arm++;
                 return;
             }
-            if (++waitTicks % 3 != 0) return;
+            if ((phase != 3 || paidTarget == null) && ++waitTicks % 3 != 0) return;
             if (wire == null) wire = new HologramFourMachineWireAudit(mc, false);
             if (phase != 0 && mc.currentScreen == screen && screen.ui.tutorial.active()) {
                 status("structure tutorial");
@@ -176,7 +203,23 @@ public final class HologramDedicatedConstructionClient {
             p.get(2)
                 .getAsInt());
         var tool = mc.thePlayer.getHeldItem();
-        if (!(tile instanceof BaseMetaTileEntity machine) || machine.getMetaTileID() != 1000
+        int controller = 1000;
+        if (paidTarget != null) {
+            require(
+                ready.get("paidConstruction")
+                    .getAsBoolean()
+                    && paidTarget.scenario.equals(
+                        ready.get("scenario")
+                            .getAsString())
+                    && ready.get("expectedPlaced")
+                        .getAsInt() == paidTarget.expectedCells - 1
+                    && expectedSources == 4
+                    && !expectCancellation,
+                "Full construction fixture mismatch");
+            controller = ready.get("metaId")
+                .getAsInt();
+        }
+        if (!(tile instanceof BaseMetaTileEntity machine) || machine.getMetaTileID() != controller
             || machine.getMetaTileEntity() == null) {
             status("awaiting controller tile");
             return;
@@ -194,6 +237,11 @@ public final class HologramDedicatedConstructionClient {
             mc.thePlayer.inventory.currentItem == ready.get("slot")
                 .getAsInt(),
             "Fixture tool slot differs");
+        if (paidTarget == HologramDedicatedPreviewSpec.CENTER) {
+            var declaration = HologramClientStockNative.DeclarationSite.read(mc.theWorld, tile);
+            require(declaration != null, "Missing native controller declaration for six-sector construction");
+            HologramControllerPreferences.remember(declaration, HologramDedicatedPreviewSpec.centerSettings(), null);
+        }
         screen = HologramScreen.localController(tile, 0, ForgeDirection.NORTH.ordinal());
         var previous = mc.currentScreen;
         visit.open(screen, () -> screen.openFrom(previous));
@@ -207,7 +255,7 @@ public final class HologramDedicatedConstructionClient {
         var blocker = screen.nativeActionBlocker(HologramStockNativeWire.Operation.BUILD);
         if (!blocker.isEmpty()) {
             status("awaiting BUILD: " + blocker);
-            if (System.nanoTime() - openedAt > 40_000_000_000L) {
+            if (System.nanoTime() - openedAt > (paidTarget == null ? 40_000_000_000L : 240_000_000_000L)) {
                 var state = screen.ui.session.state().data;
                 throw new IllegalStateException(
                     "Native dedicated BUILD unavailable: " + state.getString("status")
@@ -222,6 +270,18 @@ public final class HologramDedicatedConstructionClient {
                             .metadata());
             }
             return;
+        }
+        if (paidTarget != null) {
+            var state = screen.ui.session.state();
+            require(
+                state.cells.size() == paidTarget.expectedCells,
+                "Unexpected paid construction target size: " + state.cells.size());
+            if (paidTarget == HologramDedicatedPreviewSpec.CENTER) require(
+                state.data.getInteger("main") == HologramDedicatedPreviewSpec.CENTER_MAIN
+                    && state.data.getCompoundTag("channels")
+                        .getInteger(HologramDedicatedPreviewSpec.SECTOR_CHANNEL)
+                        == HologramDedicatedPreviewSpec.CENTER_SECTORS,
+                "Six-sector construction configuration differs");
         }
         if (!selectSources()) return;
         if (!present("control.1720")) {
@@ -291,6 +351,10 @@ public final class HologramDedicatedConstructionClient {
             : HologramStockNativeWire.Phase.COMPLETE;
         require(reply.phase() == expectedPhase, "Native terminal " + reply);
         if (expectCancellation && (cancellationChat == null || settlementChat == null)) return;
+        if (paidTarget != null) {
+            require(reply.placed() == paidTarget.expectedCells - 1, "Incomplete paid construction");
+            if (firstFrameAfterComplete == 0 || !begin.request.equals(completedRequest)) return;
+        }
         var result = new JsonObject();
         result.addProperty("runId", run);
         result.addProperty("request", begin.request.toString());
@@ -298,7 +362,22 @@ public final class HologramDedicatedConstructionClient {
         result.addProperty("sources", begin.sources & 7);
         result.addProperty("placed", reply.placed());
         result.addProperty("entry", "material-control");
-        result.addProperty("confirmToTerminalNanos", System.nanoTime() - clickedAt);
+        result.addProperty(
+            "confirmToTerminalNanos",
+            (paidTarget == null ? System.nanoTime() : nativeCompleteAt) - clickedAt);
+        if (paidTarget != null) {
+            result.addProperty(
+                "actor",
+                mc.thePlayer.getUniqueID()
+                    .toString());
+            result.addProperty("scenario", paidTarget.scenario);
+            result.addProperty("confirmToFirstFrameAfterCompleteNanos", firstFrameAfterComplete - clickedAt);
+            result.addProperty("frameIntervals", frameGaps.size());
+            Collections.sort(frameGaps);
+            int count = frameGaps.size();
+            result.addProperty("p95FrameGapNanos", count == 0 ? 0 : frameGaps.get((int) Math.ceil(count * .95) - 1));
+            result.addProperty("maxFrameGapNanos", count == 0 ? 0 : frameGaps.get(count - 1));
+        }
         result.addProperty("confirmToSendNanos", begin.time - clickedAt);
         if (expectCancellation) {
             var summary = cancellationChat.getFormatArgs();
@@ -372,7 +451,7 @@ public final class HologramDedicatedConstructionClient {
         }
         if (failure != null) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.error("Owned GTMB TCP client failed", failure);
         // Preview completion runs inside ClientTickEvent. Let the main loop disconnect after its final frame.
-        if (coldOpen == null && mc.theWorld != null) {
+        if (coldOpen == null && paidTarget == null && mc.theWorld != null) {
             mc.theWorld.sendQuittingDisconnectingPacket();
             mc.loadWorld(null);
         }

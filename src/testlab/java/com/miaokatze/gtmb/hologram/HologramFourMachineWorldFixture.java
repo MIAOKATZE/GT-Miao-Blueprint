@@ -54,6 +54,7 @@ public final class HologramFourMachineWorldFixture {
     private final Path recoveryFile;
     private boolean prepared;
     private boolean bankAttempted;
+    private boolean paidConstruction;
     private HologramFourMachineWorldWrites writes;
     private int controllerStages;
     private boolean mutationStarted, prepareBlocked;
@@ -133,6 +134,11 @@ public final class HologramFourMachineWorldFixture {
         prepare(false, false);
     }
 
+    void preparePaidConstruction() throws Exception {
+        paidConstruction = true;
+        prepare(true, false);
+    }
+
     private void prepare(boolean withAe, boolean seedSentinels) throws Exception {
         require(!prepared && !closed, "Fixture already prepared");
         NBTTagCompound admission = recoveryState();
@@ -163,9 +169,9 @@ public final class HologramFourMachineWorldFixture {
             for (int[] p : bankPositions())
                 require(world.isAirBlock(p[0], p[1], p[2]), "Owned AE footprint was not empty");
             bankAttempted = true;
-            bank = new HologramFourMachineAeBank(world, actor, x + 14, y, z - 10, 34);
+            bank = new HologramFourMachineAeBank(world, actor, x + 14, bankY(), bankZ(), 34, paidConstruction);
         }
-        writes = new HologramFourMachineWorldWrites(world, anchor());
+        if (!paidConstruction) writes = new HologramFourMachineWorldWrites(world, anchor());
         prepared = true;
     }
 
@@ -612,7 +618,16 @@ public final class HologramFourMachineWorldFixture {
     }
 
     private int[][] bankPositions() {
-        return new int[][] { { x + 14, y, z - 10 }, { x + 13, y, z - 10 }, { x + 13, y + 1, z - 10 },
-            { x + 13, y - 1, z - 10 } };
+        int bankY = bankY(), bankZ = bankZ();
+        return new int[][] { { x + 14, bankY, bankZ }, { x + 13, bankY, bankZ }, { x + 13, bankY + 1, bankZ },
+            { x + 13, bankY - 1, bankZ } };
+    }
+
+    private int bankY() {
+        return paidConstruction ? y + 80 : y;
+    }
+
+    private int bankZ() {
+        return z - (paidConstruction ? 20 : 10);
     }
 }

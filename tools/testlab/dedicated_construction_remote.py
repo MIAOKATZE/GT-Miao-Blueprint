@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
 
 
 if __name__ == '__main__':
@@ -27,7 +28,7 @@ MODULE = 'gtmb'
 HELPER = 'miaotest-host-client-qa.jar'
 SERVER_FILE = re.compile(r'server-(?:[0-9]+|result)\.json')
 CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
-PREVIEW_CELLS = {'forge-full': 7561, 'center-full': 160544}
+FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
 
 
 def fixture_flags(run, output, job):
@@ -36,8 +37,9 @@ def fixture_flags(run, output, job):
             '-Dmiaotest.host.runId=' + run, '-Dmiaotest.host.receiptDir=' + str(output)]
     if job['cancelAfterOne']:
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
-    if job.get('previewOnly'):
-        flags += ['-Dgtmb.testlab.previewOnly=true', '-Dgtmb.testlab.dedicatedScenario=' + job['scenario']]
+    if job.get('scenario'):
+        flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
+        flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     return flags
 
 
@@ -60,7 +62,7 @@ def verify_preview(receipt, run, scenario, diagnostics):
             or samples[0].get('constructionJobs') != 0 or samples[0].get('constructionPublications') != 0):
         raise ValueError('Expected one owned cold preview sample')
     sample = samples[0]['client']
-    cells = PREVIEW_CELLS[scenario]
+    cells = FULL_CELLS[scenario]
     frames = sample['materialFrames']
     if (not valid_run(sample, run) or sample['actor'] != client_qa.ACTOR_UUID or sample['scenario'] != scenario
             or sample['nativeTcp'] is not True or sample['allLayers'] is not True or sample['view'] != 0
@@ -83,6 +85,36 @@ def verify_preview(receipt, run, scenario, diagnostics):
         if not 0 < sample['p95GuiFrameGap' + phase + 'Nanos'] <= sample['maxGuiFrameGap' + phase + 'Nanos']:
             raise ValueError('Missing or inconsistent GUI frame interval for ' + phase)
     return sample
+
+
+def verify_paid(receipt, run, scenario):
+    samples = receipt['samples']
+    if len(samples) != 1:
+        raise ValueError('Expected one full paid construction')
+    sample = samples[0]
+    client = sample['client']
+    cells = FULL_CELLS[scenario] - 1
+    if (sample['scenario'] != scenario or sample['sources'] != 'ae-only' or sample['restored'] is not True
+            or sample['nativeFormed'] is not True or sample['nativeSectors'] != (6 if scenario == 'center-full' else 0)
+            or any(sample[k] != cells for k in ('targetCells', 'writes', 'deducted', 'forgePlaceEvents'))
+            or not valid_run(client, run) or client['scenario'] != scenario or client['request'] != sample['request']
+            or client['actor'] != client_qa.ACTOR_UUID or client['sources'] != 4 or client['begins'] != 1
+            or client['placed'] != cells or client['entry'] != 'material-control'):
+        raise ValueError('Paid full structure, settlement, formation, actor or request mismatch')
+    if not (0 < client['confirmToSendNanos'] <= client['confirmToTerminalNanos']
+            <= client['confirmToFirstFrameAfterCompleteNanos']):
+        raise ValueError('Paid construction click, native completion or presentation time mismatch')
+    if not (0 <= client['p95FrameGapNanos'] <= client['maxFrameGapNanos'] and client['frameIntervals'] >= 0):
+        raise ValueError('Invalid paid construction client frame intervals')
+    ticks = sample['mspt']
+    if not (0 < ticks['p50Nanos'] <= ticks['p95Nanos'] <= ticks['maxNanos']
+            and 0 <= ticks['over50ms'] <= ticks['samples'] and ticks['samples'] > 0):
+        raise ValueError('Invalid full construction server tick intervals')
+    if not (0 < sample['serverBeginToFirstPlaceNanos'] <= sample['serverBeginToCompleteSubmitNanos']
+            and 0 < sample['firstToLastNanos'] <= sample['serverBeginToCompleteSubmitNanos']
+            and sample['serverLastPlaceToCompleteSubmitNanos'] >= 0):
+        raise ValueError('Full construction server placement and submission boundaries differ')
+    return client
 
 
 def server_settings(root, world):
@@ -133,8 +165,9 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['previewOnly'] != (job['scenario'] in PREVIEW_CELLS)
-                or job['previewOnly'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
+                or job['scenario'] is not None and job['scenario'] not in FULL_CELLS
+                or job['previewOnly'] and not job['scenario']
+                or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or host.sha(work / HELPER) != job['helperSHA256']):
             raise ValueError('Remote run, deadline or helper hash mismatch')
         instance = host.registered(host.REGISTRY, MODULE)
@@ -155,7 +188,7 @@ def run_server(work, run):
                     raise RuntimeError('Owned server cancelled before startup')
                 world = client_qa.create_world(root, run)
                 with ExitStack() as stack:
-                    detailed = not job['previewOnly'] or job['meshDiagnostics']
+                    detailed = job['scenario'] is None or job['meshDiagnostics']
                     stack.enter_context(preparation.prepared(root, list(server_configs(root, detailed)), run, output, active))
                     stack.enter_context(settings(root, server_settings(root, world), output, active))
                     stack.enter_context(host.installed(root, artifacts, output / 'server-jars', extra_alive=active))
@@ -208,6 +241,8 @@ def run_server(work, run):
                     raise RuntimeError('Linux GTMB business or artifact assertions failed')
                 if job['previewOnly']:
                     verify_preview(receipt, run, job['scenario'], job['meshDiagnostics'])
+                elif job['scenario']:
+                    verify_paid(receipt, run, job['scenario'])
                 result['status'] = 'PASS'
             finally:
                 if world is not None and world.exists():
@@ -248,8 +283,21 @@ class RemoteFixture:
         self.remote, self.work, self.output, self.run = remote, work, output, run
         self.server = work / 'server'
 
+    def query(self, command):
+        # Receipt queries are idempotent and stay within this run's directory.
+        for attempt in range(3):
+            try:
+                result = self.remote.ssh(command, check=False)
+                if result.returncode != 255 or attempt == 2:
+                    return result
+            except RuntimeError as error:
+                if 'SSH command timed out' not in str(error) or attempt == 2:
+                    raise
+            time.sleep(2)
+        raise AssertionError('Unreachable receipt retry')
+
     def read(self, name):
-        result = self.remote.ssh(['cat', '--', self.server / name], timeout=12, check=False)
+        result = self.query(['cat', '--', self.server / name])
         if result.returncode == 1 and 'No such file or directory' in result.stderr:
             return None
         if result.returncode:
@@ -276,8 +324,10 @@ class RemoteFixture:
         self.remote.ssh(['mv', '--', temporary, target])
 
     def synchronize(self, sent):
-        names = self.remote.ssh(['ls', '-1', '--', self.server], timeout=12).stdout.splitlines()
-        for name in names:
+        listing = self.query(['ls', '-1', '--', self.server])
+        if listing.returncode:
+            raise RuntimeError('GTMB Linux receipt directory query failed: ' + self.remote.redact(listing.stderr))
+        for name in listing.stdout.splitlines():
             if SERVER_FILE.fullmatch(name) and not (self.output / name).exists():
                 value = self.read(name)
                 if value is not None:
@@ -310,8 +360,12 @@ def run_client(args):
         raise RuntimeError('Prepared client helper or instance path mismatch')
     artifacts = host.bundle_artifacts(args.bundle, MODULE)
     candidate = next(row for row in artifacts if row['modId'] == MODULE)
-    if args.preview_only and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
-        raise ValueError('Include the matching normal GTSR runtime in the full preview bundle')
+    if args.scenario and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
+        raise ValueError('Include the matching GTSR runtime for the full scenario')
+    if args.scenario and not args.preview_only:
+        with zipfile.ZipFile(candidate['path']) as archive:
+            if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in archive.namelist():
+                raise ValueError('Selected Testlab JAR does not include the full paid construction fixture')
     run = str(uuid.uuid4())
     job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
@@ -320,8 +374,8 @@ def run_client(args):
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
               'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
               'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics}
-    if args.preview_only:
-        report['coldOpenDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
+    if args.scenario:
+        report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
     if not args.execute:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
@@ -364,7 +418,7 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
-            if args.preview_only:
+            if args.scenario:
                 original = b'\n'.join(line for line in original.splitlines() if line.partition(b':')[0] != b'maxFps')
                 original += b'\nmaxFps:30\n'
                 diagnostics = next(entry for entry in configs if Path(entry['path']).name == 'gtmb-diagnostics.cfg')
@@ -398,7 +452,7 @@ def run_client(args):
             until = time.monotonic() + args.timeout
             while active() and time.monotonic() < until:
                 fixture.synchronize(sent)
-                time.sleep(.4)
+                time.sleep(.4 if (output / 'server-0.json').exists() else 2)
             if active():
                 raise TimeoutError('GTMB Linux fixture client deadline expired')
             fixture.synchronize(sent)
@@ -416,6 +470,9 @@ def run_client(args):
                 if (sample != host.read(output / 'client-0.json') or sample['screenshot'] != screenshot.relative_to(output).as_posix()
                         or not screenshot.is_file()):
                     raise ValueError('Cold preview did not preserve the matching client receipt and complete frame')
+            elif args.scenario:
+                if verify_paid(server_result, run, args.scenario) != host.read(output / 'client-0.json'):
+                    raise ValueError('Full construction did not preserve its original client receipt')
         report['status'] = 'PASS'
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))

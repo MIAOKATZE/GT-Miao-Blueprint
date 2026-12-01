@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,11 +40,13 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 
-/** Dedicated native previews and finite non-OP EBF builds in an owned world. */
+/** Dedicated native previews and finite non-OP builds in an owned world. */
 public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
+    public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
     public static final int SAMPLE_COUNT = 4;
+    private static final int AE_SOURCE = 4;
     private static final String CANCELLATION = "gtmb.testlab.dedicatedCancellation";
     private static final int[] SOURCES = { 1, 2, 4, 6, 6 };
     private static final String[] SOURCE_NAMES = { "main-only", "backpack-only", "ae-only", "backpack-and-ae",
@@ -53,6 +56,8 @@ public final class HologramDedicatedConstructionProbe {
     private final String run;
     private final UUID actorId;
     private final HologramDedicatedPreviewSpec preview;
+    private final HologramDedicatedPreviewSpec paid;
+    private final long[] paidTickSpans;
     private final JsonArray samples = new JsonArray();
     private HologramFourMachineWorldFixture fixture;
     private WorldServer world;
@@ -65,6 +70,14 @@ public final class HologramDedicatedConstructionProbe {
     private boolean staged, finished, cancellationIssued;
     private int previewControllerId = -1;
     private boolean previewAnchorOwned;
+    private HologramDedicatedPaidTarget paidTarget;
+    private HologramConstructionJobs.Job paidJob;
+    private UUID paidRequest;
+    private JsonObject paidSample;
+    private String paidEventFailure;
+    private long paidAccepted, paidComplete, paidFirstPlace, paidLastPlace, paidFirstPlaceTick, paidLastPlaceTick;
+    private long paidTickStart, paidFormationStart;
+    private int paidTickSamples;
 
     private HologramDedicatedConstructionProbe() throws Exception {
         output = directory();
@@ -73,7 +86,12 @@ public final class HologramDedicatedConstructionProbe {
         actorId = UUID.fromString(System.getProperty("miaotest.host.actorUuid"));
         preview = Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) ? HologramDedicatedPreviewSpec.selected()
             : null;
-        require(preview == null || !Boolean.getBoolean(CANCELLATION), "Cold preview requires a preview-only job");
+        paid = Boolean.getBoolean(PAID_CONSTRUCTION) ? HologramDedicatedPreviewSpec.selected() : null;
+        require(preview == null || paid == null, "Paid construction and cold preview cannot share a run");
+        require(
+            preview == null && paid == null || !Boolean.getBoolean(CANCELLATION),
+            "Complete target fixtures cannot use the EBF cancellation arm");
+        paidTickSpans = paid == null ? null : new long[8192];
         require(
             run.equals(
                 read(output.resolve("owner.json")).get("runId")
@@ -101,7 +119,7 @@ public final class HologramDedicatedConstructionProbe {
         FMLCommonHandler.instance()
             .bus()
             .register(live);
-        if (Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.register(live);
+        if (live.paid != null || Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.register(live);
     }
 
     public static void stop() {
@@ -109,28 +127,69 @@ public final class HologramDedicatedConstructionProbe {
         FMLCommonHandler.instance()
             .bus()
             .unregister(live);
-        if (Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.unregister(live);
+        if (live.paid != null || Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.unregister(live);
         if (!live.finished) live.fail(new IllegalStateException("Owned server stopped before the fixture completed"));
         live = null;
     }
 
     public static int sampleCount() {
-        if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) return 1;
+        if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) || Boolean.getBoolean(PAID_CONSTRUCTION)) return 1;
         return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void cancelSecondPlacement(BlockEvent.PlaceEvent event) {
-        if (finished || !staged || arm != SAMPLE_COUNT || event.world != world || event.player != actor) return;
+        if (finished || !staged || event.world != world || event.player != actor) return;
         var job = HologramConstructionJobs.find(actor);
+        if (paid != null) {
+            if (job == null || !job.request.equals(paidRequest)) {
+                paidEventFailure = "Forge placement outside the accepted paid request";
+                return;
+            }
+            if (event.isCanceled() || !paidTarget.recordEvent(event.x, event.y, event.z)) {
+                paidEventFailure = "Cancelled, duplicate or out-of-target native Forge placement";
+                return;
+            }
+            paidLastPlace = System.nanoTime();
+            paidLastPlaceTick = world.getTotalWorldTime();
+            if (++placementEvents == 1) {
+                paidJob = job;
+                paidFirstPlace = paidLastPlace;
+                paidFirstPlaceTick = paidLastPlaceTick;
+            }
+            return;
+        }
+        if (arm != SAMPLE_COUNT) return;
         if (job != null && ++placementEvents == 2)
             cancellationIssued = HologramConstructionJobs.cancel(actor, job.request);
+    }
+
+    /** Called after the real native server reply is submitted to FML. */
+    public static void paidReplySubmitted(HologramStockNativeWire.Reply reply) {
+        var probe = live;
+        if (probe == null || probe.paid == null || !probe.staged || probe.finished) return;
+        var request = reply.key()
+            .request();
+        if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
+            probe.paidRequest = request;
+            probe.paidAccepted = System.nanoTime();
+        } else if (request.equals(probe.paidRequest) && reply.phase() == HologramStockNativeWire.Phase.COMPLETE
+            && probe.paidComplete == 0) {
+                probe.paidComplete = System.nanoTime();
+            }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void paidTickStart(TickEvent.ServerTickEvent event) {
+        if (paid != null && staged && !finished && paidComplete == 0 && event.phase == TickEvent.Phase.START)
+            paidTickStart = System.nanoTime();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void tick(TickEvent.ServerTickEvent event) {
         if (finished || event.phase != TickEvent.Phase.END) return;
         try {
+            collectPaidTick();
             var server = MinecraftServer.getServer();
             var connected = server.getConfigurationManager().playerEntityList;
             if (connected.isEmpty() && actor == null) return;
@@ -144,11 +203,16 @@ public final class HologramDedicatedConstructionProbe {
                 world = server.worldServerForDimension(0);
                 require(actor.worldObj == world, "Actor is outside owned overworld");
             }
-            if (!staged && !(preview == null ? stage() : stagePreview())) return;
+            if (!staged && !(paid != null ? stagePaid() : preview == null ? stage() : stagePreview())) return;
+            if (paidSample != null) {
+                confirmPaidFormation();
+                return;
+            }
             var result = output.resolve("client-" + arm + ".json");
             if (Files.isRegularFile(result)) {
                 var client = read(result);
-                if (preview == null) observe(client);
+                if (paid != null) observePaid(client);
+                else if (preview == null) observe(client);
                 else observePreview(client);
             }
         } catch (Exception | LinkageError failure) {
@@ -164,14 +228,15 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("passed", false);
         report.add("samples", samples);
         boolean restored = fixture == null || fixture.isClosed();
-        if (!restored || previewAnchorOwned) try {
+        if (!restored || previewAnchorOwned || paidTarget != null) try {
             if (preview != null) restored = restorePreview();
-            else {
+            else if (!restored) {
                 var restoration = fixture.restore();
                 restored = !restoration.getBoolean("cleanupPending")
                     && (restoration.getBoolean("inventoryAndSlotRestored")
                         || restoration.getBoolean("originalStateUnchanged"));
             }
+            if (restored && paidTarget != null) paidTarget.clear();
         } catch (Exception restoring) {
             restored = false;
             failure.addSuppressed(restoring);
@@ -184,6 +249,192 @@ public final class HologramDedicatedConstructionProbe {
             failure.addSuppressed(publishing);
         }
         GTMiaoBlueprint.LOG.error("Owned dedicated placement fixture failed", failure);
+    }
+
+    private boolean stagePaid() throws Exception {
+        if (fixture == null) {
+            require(!actor.playerNetServerHandler.netManager.isLocalChannel(), "Paid fixture requires real TCP");
+            fixture = new HologramFourMachineWorldFixture(world, actor, actorId, output.resolve("actor-0.snbt"));
+            fixture.preparePaidConstruction();
+            paidTarget = new HologramDedicatedPaidTarget(world, paid, fixture.anchor());
+            paidTarget.stageController(fixture);
+        }
+        if (!fixture.bankReady()) return false;
+        stock = paidTarget.stageBody();
+        int slot = fixture.toolSlot();
+        actor.inventory.currentItem = slot;
+        actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(slot));
+        ItemStack tool = actor.inventory.getStackInSlot(slot);
+        HologramMaterials.write(tool, settings(AE_SOURCE));
+        HologramService.initializeHeldProjectorIdentity(actor, world, slot, tool);
+        require(
+            tool.getTagCompound()
+                .hasKey(HologramSessionKeys.TOOL_ID, 8),
+            "Paid fixture held tool has no identity");
+        fixture.supply(stock, true);
+        var nativeStock = context(AE_SOURCE);
+        for (var item : stock)
+            require(nativeStock.countLong(item, Long.MAX_VALUE) == item.stackSize, "Exact finite AE supply differs");
+        publications = HologramConstructionJournal.publications;
+        publishNanos = HologramConstructionJournal.publishNanos;
+        var ready = new JsonObject();
+        ready.addProperty("runId", run);
+        ready.addProperty("actor", actorId.toString());
+        ready.add("anchor", new Gson().toJsonTree(fixture.anchor()));
+        ready.addProperty("slot", slot);
+        ready.addProperty("sources", AE_SOURCE);
+        ready.addProperty("cancelAfterOne", false);
+        ready.addProperty("paidConstruction", true);
+        ready.addProperty("scenario", paid.scenario);
+        ready.addProperty("metaId", paidTarget.metaId());
+        ready.addProperty("expectedPlaced", paid.expectedCells - 1);
+        ready.addProperty(
+            "main",
+            paid == HologramDedicatedPreviewSpec.CENTER ? HologramDedicatedPreviewSpec.CENTER_MAIN : 1);
+        ready.addProperty(
+            "sectorCount",
+            paid == HologramDedicatedPreviewSpec.CENTER ? HologramDedicatedPreviewSpec.CENTER_SECTORS : 0);
+        write(output.resolve("server-0.json"), ready);
+        staged = true;
+        return true;
+    }
+
+    private void collectPaidTick() {
+        long start = paidTickStart;
+        paidTickStart = 0;
+        if (start == 0 || paidAccepted == 0) return;
+        require(paidTickSamples < paidTickSpans.length, "Paid server tick sample bound exceeded");
+        paidTickSpans[paidTickSamples++] = System.nanoTime() - start;
+    }
+
+    private JsonObject paidMspt() {
+        require(paidTickSamples > 0, "Paid server tick span has no samples");
+        long[] sorted = Arrays.copyOf(paidTickSpans, paidTickSamples);
+        Arrays.sort(sorted);
+        int slow = 0;
+        for (long span : sorted) if (span > 50_000_000L) slow++;
+        var metrics = new JsonObject();
+        metrics.addProperty("scope", "FML ServerTick HIGHEST START to LOWEST END, accepted through COMPLETE submitted");
+        metrics.addProperty("samples", sorted.length);
+        metrics.addProperty("p50Nanos", sorted[(sorted.length - 1) / 2]);
+        metrics.addProperty("p95Nanos", sorted[(sorted.length * 95 + 99) / 100 - 1]);
+        metrics.addProperty("maxNanos", sorted[sorted.length - 1]);
+        metrics.addProperty("over50ms", slow);
+        return metrics;
+    }
+
+    private void observePaid(JsonObject client) throws Exception {
+        int expected = paid.expectedCells - 1;
+        require(
+            run.equals(
+                client.get("runId")
+                    .getAsString())
+                && paidRequest != null
+                && paidRequest.toString()
+                    .equals(
+                        client.get("request")
+                            .getAsString())
+                && client.get("begins")
+                    .getAsInt() == 1
+                && client.get("sources")
+                    .getAsInt() == AE_SOURCE
+                && client.get("placed")
+                    .getAsInt() == expected
+                && "material-control".equals(
+                    client.get("entry")
+                        .getAsString()),
+            "Native paid material confirmation differs");
+        require(paidEventFailure == null, paidEventFailure);
+        require(
+            paidJob != null && paidJob.end == HologramConstructionJobs.End.COMPLETE
+                && paidJob.completed == expected
+                && paidJob.blocked == 0
+                && paidJob.satisfied == 0
+                && placementEvents == expected
+                && paidJob.startedAt <= paidAccepted
+                && paidAccepted <= paidFirstPlace
+                && paidFirstPlace <= paidLastPlace
+                && paidLastPlace < paidComplete,
+            "Native paid job, placement events or server reply interval differs");
+        int writes = paidTarget.verifyWrites();
+        long deducted = 0;
+        var nativeStock = context(AE_SOURCE);
+        for (var item : stock) {
+            require(nativeStock.countLong(item, Long.MAX_VALUE) == 0, "Exact finite AE material was not debited");
+            deducted += item.stackSize;
+        }
+        require(writes == expected && deducted == expected, "Paid world writes and finite AE debit differ");
+        require(
+            HologramFourMachineWorldFixture.recoveryState(world, actor)
+                .getBoolean("clear"),
+            "Paid construction left an active job or recovery obligation");
+        var measured = new JsonObject();
+        measured.addProperty("request", paidRequest.toString());
+        measured.addProperty("scenario", paid.scenario);
+        measured.addProperty("sources", "ae-only");
+        measured.addProperty("targetCells", expected);
+        measured.addProperty("writes", writes);
+        measured.addProperty("deducted", deducted);
+        measured.addProperty("forgePlaceEvents", placementEvents);
+        measured.addProperty("serverBeginToAcceptedNanos", paidAccepted - paidJob.startedAt);
+        measured.addProperty("serverBeginToFirstPlaceNanos", paidFirstPlace - paidJob.startedAt);
+        measured.addProperty("firstToLastNanos", paidLastPlace - paidFirstPlace);
+        measured.addProperty("firstToLastTicks", paidLastPlaceTick - paidFirstPlaceTick);
+        measured.addProperty("serverLastPlaceToCompleteSubmitNanos", paidComplete - paidLastPlace);
+        measured.addProperty("serverBeginToCompleteSubmitNanos", paidComplete - paidJob.startedAt);
+        if (paidJob.firstWriteNanos > 0) {
+            measured.addProperty("serverBeginToFirstCommitNanos", paidJob.firstWriteNanos - paidJob.startedAt);
+            measured.addProperty("firstToLastCommitNanos", paidJob.lastWriteNanos - paidJob.firstWriteNanos);
+            measured.addProperty("serverLastCommitToCompleteSubmitNanos", paidComplete - paidJob.lastWriteNanos);
+        }
+        measured.add("mspt", paidMspt());
+        measured.addProperty("publications", HologramConstructionJournal.publications - publications);
+        measured.addProperty("publishNanos", HologramConstructionJournal.publishNanos - publishNanos);
+        measured.add("client", client);
+        require(!paidTarget.machine().mMachine, "Unfitted paid body unexpectedly formed before native ports");
+        paidTarget.installFormationPorts(actor);
+        measured.addProperty("formationPorts", paidTarget.formationPorts());
+        paidFormationStart = System.nanoTime();
+        paidSample = measured;
+    }
+
+    private void confirmPaidFormation() throws Exception {
+        long elapsed = System.nanoTime() - paidFormationStart;
+        require(elapsed < 240_000_000_000L, "Paid body did not naturally form with the native ports");
+        var machine = paidTarget.machine();
+        if (!machine.mMachine) return;
+        int sectors = 0;
+        if (paid == HologramDedicatedPreviewSpec.CENTER) {
+            HologramFormedStructure.Proof proof;
+            try {
+                proof = HologramFormedStructure.current(machine);
+            } catch (IOException unavailable) {
+                if ("NATIVE_SITE_FORMATION_UNAVAILABLE".equals(unavailable.getMessage())) return;
+                throw unavailable;
+            }
+            if (!proof.configurationExact()) return;
+            sectors = proof.channels()
+                .getInteger(HologramDedicatedPreviewSpec.SECTOR_CHANNEL);
+            require(
+                proof.main() == HologramDedicatedPreviewSpec.CENTER_MAIN
+                    && sectors == HologramDedicatedPreviewSpec.CENTER_SECTORS,
+                "Native formed center is not 6/6");
+            paidSample.addProperty("nativeCachedMain", proof.main());
+            paidSample.addProperty("nativeCacheRevision", proof.revision());
+        }
+        paidSample.addProperty("nativeFormed", true);
+        paidSample.addProperty("nativeSectors", sectors);
+        paidSample.addProperty("formationAfterPortsNanos", elapsed);
+        var restored = fixture.restore();
+        require(
+            !restored.getBoolean("cleanupPending") && restored.getBoolean("inventoryAndSlotRestored")
+                && restored.getBoolean("positionAndRotationRestored")
+                && restored.getBoolean("temporaryAeNetworkRemoved"),
+            "Paid fixture did not restore actor and AE bank");
+        paidTarget.clear();
+        paidSample.addProperty("restored", true);
+        samples.add(paidSample);
+        finishReport();
     }
 
     private boolean stagePreview() throws Exception {

@@ -91,6 +91,7 @@ final class HologramFourMachineWireAudit {
                         if ("serverRules".equals(tag.getString("action")) && tag.hasKey("nativeStockCommand", 1)) {
                             int command = tag.getByte("nativeStockCommand");
                             event.put("nativeCommand", command);
+                            event.put("request", tag.getString("nativeStockRequest"));
                             if (command == HologramStockNativeWire.Command.PROBE.ordinal()) {
                                 event.put("request", tag.getString("nativeStockRequest"));
                                 event.put("controller", tag.getInteger("projectionController"));

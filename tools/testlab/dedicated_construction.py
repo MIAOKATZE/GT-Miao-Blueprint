@@ -29,8 +29,10 @@ def arguments():
     parser.add_argument("--scenario", choices=("forge-full", "center-full"))
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
     args = parser.parse_args()
-    if args.preview_only != bool(args.scenario) or args.preview_only and (not args.remote_linux or args.cancel_after_one):
-        parser.error("--preview-only requires --remote-linux and a full --scenario without cancellation")
+    if args.preview_only and not args.scenario:
+        parser.error("--preview-only requires a full --scenario")
+    if args.scenario and (not args.remote_linux or args.cancel_after_one):
+        parser.error("Full preview and paid construction scenarios require --remote-linux without cancellation")
     if args.mesh_diagnostics and not args.preview_only:
         parser.error("--mesh-diagnostics requires --preview-only")
     if args.cancel_after_one and not args.remote_linux:
