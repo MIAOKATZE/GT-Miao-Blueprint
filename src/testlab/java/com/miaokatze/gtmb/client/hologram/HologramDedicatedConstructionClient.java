@@ -17,6 +17,7 @@ import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
+import net.minecraft.util.ScreenShotHelper;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -40,6 +41,9 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 /** Uses the production projector controls and observes their actual dedicated play connection. */
 public final class HologramDedicatedConstructionClient {
 
+    private static final long PAID_SETTLE_NANOS = 2_000_000_000L;
+    private static final long PAID_SETTLE_TIMEOUT_NANOS = 10_000_000_000L;
+    private static final int PAID_SETTLE_FRAMES = 3;
     private static final String[] SOURCE_KEYS = { "materialMain", "materialContainers", "materialMe" };
     private static UUID completedRequest;
     private static long nativeCompleteAt;
@@ -48,6 +52,9 @@ public final class HologramDedicatedConstructionClient {
         : null;
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long previousFrameAt, firstFrameAfterComplete;
+    private JsonObject pendingPaidReceipt;
+    private long firstCaptureAt, lastSettledFrameAt;
+    private int settledRenderFrames;
     private int[][] visibleSections;
     private final Minecraft mc = Minecraft.getMinecraft();
     private final String run = System.getProperty("miaotest.host.runId");
@@ -83,8 +90,15 @@ public final class HologramDedicatedConstructionClient {
 
     @SubscribeEvent
     public void frame(TickEvent.RenderTickEvent event) {
-        if (paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0 || firstFrameAfterComplete != 0)
+        if (terminal || paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0) return;
+        if (pendingPaidReceipt != null) {
+            if (mc.theWorld != null && mc.currentScreen == null) {
+                settledRenderFrames++;
+                lastSettledFrameAt = System.nanoTime();
+            }
             return;
+        }
+        if (firstFrameAfterComplete != 0) return;
         long now = System.nanoTime();
         if (previousFrameAt != 0) frameGaps.add(now - previousFrameAt);
         previousFrameAt = now;
@@ -344,6 +358,10 @@ public final class HologramDedicatedConstructionClient {
     }
 
     private void waitTerminal() throws Exception {
+        if (pendingPaidReceipt != null) {
+            finishPaidPictures();
+            return;
+        }
         if (begin == null) begin = wire.beginAfter(begins);
         if (begin == null) return;
         require((begin.sources & 7) == expectedSources, "Native request sources differ from finite test stock");
@@ -383,15 +401,10 @@ public final class HologramDedicatedConstructionClient {
                     .toString());
             result.addProperty("scenario", paidTarget.scenario);
             result.addProperty("visibleSections", visibleSections.length);
-            result.addProperty("confirmToVisibleSectionsNanos", System.nanoTime() - clickedAt);
-            String name = "gtmb-paid-complete.png";
-            net.minecraft.util.ScreenShotHelper
-                .saveScreenshot(output.toFile(), name, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
-            String image = "screenshots/" + name;
-            require(
-                Files.isRegularFile(output.resolve(image)) && Files.size(output.resolve(image)) > 0,
-                "Missing paid world frame");
-            result.addProperty("screenshot", image);
+            firstCaptureAt = System.nanoTime();
+            result.addProperty("confirmToVisibleSectionsNanos", firstCaptureAt - clickedAt);
+            result.addProperty("screenshot", savePaidPicture("gtmb-paid-complete.png"));
+            if (paidTarget == HologramDedicatedPreviewSpec.FORGE) result.add("firstCaptureCamera", paidCamera());
             result.addProperty("confirmToFirstFrameAfterCompleteNanos", firstFrameAfterComplete - clickedAt);
             result.addProperty("frameIntervals", frameGaps.size());
             Collections.sort(frameGaps);
@@ -418,6 +431,56 @@ public final class HologramDedicatedConstructionClient {
         var events = new Gson().toJsonTree(wire.snapshot())
             .getAsJsonArray();
         result.add("events", events);
+        if (paidTarget == HologramDedicatedPreviewSpec.FORGE) {
+            // Keep the receipt frozen and the native site alive until the supplementary frame is saved.
+            pendingPaidReceipt = result;
+            return;
+        }
+        publishSample(result);
+    }
+
+    private void finishPaidPictures() throws Exception {
+        var result = pendingPaidReceipt;
+        long settledDelay = lastSettledFrameAt - firstCaptureAt;
+        if (settledDelay >= PAID_SETTLE_NANOS && settledRenderFrames >= PAID_SETTLE_FRAMES
+            && mc.currentScreen == null) {
+            try {
+                result.addProperty("settledScreenshot", savePaidPicture("gtmb-paid-settled.png"));
+                result.addProperty("firstCaptureToSettledFrameNanos", settledDelay);
+                result.addProperty("settledRenderFrames", settledRenderFrames);
+                result.add("settledCamera", paidCamera());
+            } catch (Exception | LinkageError failure) {
+                result.addProperty("settledScreenshotError", failure.toString());
+            }
+        } else {
+            if (System.nanoTime() - firstCaptureAt < PAID_SETTLE_TIMEOUT_NANOS) return;
+            result.addProperty("settledScreenshotError", "No stable native world frame within ten seconds");
+        }
+        pendingPaidReceipt = null;
+        publishSample(result);
+    }
+
+    private String savePaidPicture(String name) throws Exception {
+        ScreenShotHelper.saveScreenshot(output.toFile(), name, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
+        String image = "screenshots/" + name;
+        Path file = output.resolve(image);
+        require(Files.isRegularFile(file) && Files.size(file) > 0, "Missing paid world frame " + image);
+        return image;
+    }
+
+    private JsonObject paidCamera() {
+        var camera = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
+        var pose = new JsonObject();
+        pose.addProperty("x", camera.posX);
+        pose.addProperty("y", camera.posY);
+        pose.addProperty("z", camera.posZ);
+        pose.addProperty("yaw", camera.rotationYaw);
+        pose.addProperty("pitch", camera.rotationPitch);
+        pose.addProperty("thirdPersonView", mc.gameSettings.thirdPersonView);
+        return pose;
+    }
+
+    private void publishSample(JsonObject result) throws Exception {
         HologramDedicatedConstructionProbe.write(output.resolve("client-" + arm + ".json"), result);
         mc.displayGuiScreen(null);
         arm++;
