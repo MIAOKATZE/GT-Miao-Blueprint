@@ -59,8 +59,11 @@ final class HologramFourMachineRuntimeProbe {
     private final Path save, output;
     private final UUID actorId;
     private final boolean fullMatrix, ebfRepairSlice, ebfActionsSlice, coilSlice, coilBaseline;
+    private final boolean coldEbfSlice;
+    private com.miaokatze.gtmb.hologram.HologramColdEbfFixture coldEbf;
     private final boolean formedReopenSlice;
     private final boolean sharedCoilSlice;
+    private final boolean demolitionPreviewSlice;
     private final boolean survivalPreflight = Boolean.getBoolean("gtmb.testlab.survivalPreflight")
         && ("ebf-actions".equals(System.getProperty("miaotest.host.profile"))
             || "preview-performance".equals(System.getProperty("miaotest.host.profile")));
@@ -132,6 +135,9 @@ final class HologramFourMachineRuntimeProbe {
     private boolean openingFormedEbf, openedFormedEbf;
     private volatile HologramEbfSharedCoilFixture sharedCoilFixture;
     private HologramEbfSharedCoilProbe sharedCoilProbe;
+    private HologramEbfDemolitionPreviewProbe demolitionPreviewProbe;
+    private String demolitionProgressPhase = "";
+    private boolean unformedDemolitionPreviewVerified;
     private int formedRefreshPhase = -1;
     private NBTTagCompound unchangedWorld, expectedDrops, conflictBefore;
     private Map<NBTTagCompound, Long> plannedDelta;
@@ -149,11 +155,15 @@ final class HologramFourMachineRuntimeProbe {
         String slice = System.getProperty("gtmb.testlab.fourMachineSlice", "ebf");
         coilBaseline = "ebf-coil-replace-baseline".equals(slice);
         coilSlice = coilBaseline || "ebf-coil-replace".equals(slice);
+        coldEbfSlice = "ebf-formed-cold-timing".equals(slice);
         formedReopenSlice = "ebf-formed-reopen-timing".equals(slice);
         sharedCoilSlice = "ebf-shared-coils".equals(slice);
+        demolitionPreviewSlice = HologramEbfDemolitionPreviewProbe.PROFILE.equals(slice);
         require(
-            formedReopenSlice || coilSlice
+            coldEbfSlice || formedReopenSlice
+                || coilSlice
                 || sharedCoilSlice
+                || demolitionPreviewSlice
                 || "ebf".equals(slice)
                 || "ebf-repair".equals(slice)
                 || "ebf-actions".equals(slice)
@@ -214,6 +224,8 @@ final class HologramFourMachineRuntimeProbe {
         report.put("cleanupPending", true);
         report.put("input", "Real MUI widget events, normal stock PROBE/BEGIN wire, real non-OP survival actor");
         if (sharedCoilSlice) report.put("scope", "Two naturally formed, idle EBFs with shared native coils");
+        if (demolitionPreviewSlice)
+            report.put("scope", "Read-only formed EBF demolition preview, opposite facings, shared native coils");
         if (survivalPreflight) report.put("survivalPreflight", survivalEvidence);
         report.put("retainedBlueprintOutcome", "NOT_RUN");
         parent.put("fourMachineRuntime", report);
@@ -251,10 +263,20 @@ final class HologramFourMachineRuntimeProbe {
                 actorId,
                 output.resolve("four-machine-actor-recovery.snbt"));
             fixture.prepare(fullMatrix);
-            if (sharedCoilSlice) sharedCoilFixture = new HologramEbfSharedCoilFixture(world, actor, fixture);
+            if (sharedCoilSlice || demolitionPreviewSlice)
+                sharedCoilFixture = new HologramEbfSharedCoilFixture(world, actor, fixture);
         }
         fixture.tick(world);
         if (fixture.isClosed() || fixture.preparationBlocked()) return;
+        if (coldEbfSlice) {
+            if (coldEbf == null) {
+                coldEbf = new com.miaokatze.gtmb.hologram.HologramColdEbfFixture(world);
+                coldEbf.stage(fixture, (EntityPlayerMP) world.playerEntities.get(0));
+            }
+            if (!ready) ready = fixture.controller()
+                .getBoolean("naturalFormed") && fixture.electricBlastFurnaceRegisteredCoils() == 16;
+            return;
+        }
         if (firstFrameTiming != null) {
             firstFrameTiming.stage(world, (EntityPlayerMP) world.playerEntities.get(0), fixture.anchor());
             return;
@@ -336,7 +358,9 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         if (!ready || mc.thePlayer == null || mc.theWorld == null) return false;
-        require(System.nanoTime() - since < 100_000_000_000L, "Four-machine EBF phase timed out: " + phase);
+        require(
+            System.nanoTime() - since < 100_000_000_000L,
+            "Four-machine EBF phase timed out: " + phase + " " + demolitionProgressPhase);
         report.put("phase", phase);
         report.put("machine", current().spec.key);
         report.put("orientation", current().facing.toString());
@@ -346,7 +370,36 @@ final class HologramFourMachineRuntimeProbe {
             pending.join();
             pending = null;
         }
+        if (coldEbfSlice && formedReopen != null) {
+            if (!formedReopen.advance()) return false;
+            report.put("coldOpen", formedReopen.receipt());
+            report.put("ebfFormedColdTimingPassed", true);
+            return true;
+        }
         if (formedReopen != null) return measureFormedReopen();
+        if (demolitionPreviewSlice && phase == 1 && !unformedDemolitionPreviewVerified) {
+            if (demolitionPreviewProbe == null) {
+                if (!targetReady("UNFORMED")) return false;
+                demolitionPreviewProbe = new HologramEbfDemolitionPreviewProbe(
+                    fixture,
+                    sharedCoilFixture,
+                    wire,
+                    output,
+                    report);
+            }
+            boolean unformedVerified = demolitionPreviewProbe.verifyInitialUnformed(mc, screen);
+            recordDemolitionPreviewProgress(true);
+            if (!unformedVerified) return false;
+            unformedDemolitionPreviewVerified = true;
+            return false;
+        }
+        if (demolitionPreviewSlice && phase == 70) {
+            boolean previewVerified = demolitionPreviewProbe.advance(mc);
+            recordDemolitionPreviewProgress(false);
+            if (!previewVerified) return false;
+            screen = demolitionPreviewProbe.screen();
+            return finishCoils(HologramEbfDemolitionPreviewProbe.PASSED);
+        }
         if (openingFormedEbf) {
             reopenFormedEbf(mc);
             return false;
@@ -371,6 +424,11 @@ final class HologramFourMachineRuntimeProbe {
                         .getString("gtitHologramToolId"))
                     == null)
                 return false;
+            if (coldEbfSlice) {
+                require(screen == null && mc.currentScreen == null, "Cold EBF had a previous workbench");
+                formedReopen = startFormedReopen(mc);
+                return false;
+            }
             if (wire == null) wire = new HologramFourMachineWireAudit(mc);
             screen = HologramScreen.localController(
                 mc.theWorld.getTileEntity(p[0], p[1], p[2]),
@@ -446,8 +504,11 @@ final class HologramFourMachineRuntimeProbe {
                         !screen.nativeActionBlocker(action)
                             .isEmpty(),
                         "Controller-only non-build action enabled: " + action);
-                if (!survivalPreflight && !coilSlice && !formedReopenSlice && !sharedCoilSlice && !disabledActions())
-                    return false;
+                if (!survivalPreflight && !coilSlice
+                    && !formedReopenSlice
+                    && !sharedCoilSlice
+                    && !demolitionPreviewSlice
+                    && !disabledActions()) return false;
                 target = freeze();
                 int hatchCount = 0, materials = 0;
                 for (Target cell : target) if (cell.item != null) materials++;
@@ -490,7 +551,7 @@ final class HologramFourMachineRuntimeProbe {
                     phase = 56;
                     return false;
                 }
-                if (ebfActionsSlice || coilSlice || formedReopenSlice || sharedCoilSlice) {
+                if (ebfActionsSlice || coilSlice || formedReopenSlice || sharedCoilSlice || demolitionPreviewSlice) {
                     if (!present("control.94")) {
                         click("launcher.4");
                         return false;
@@ -625,6 +686,13 @@ final class HologramFourMachineRuntimeProbe {
                         return audit();
                     });
                     formedReopen = startFormedReopen(mc);
+                    since = System.nanoTime();
+                    return false;
+                }
+                if (demolitionPreviewSlice) {
+                    record("preset-build-naturally-formed-world", lastAudit);
+                    demolitionPreviewProbe.stage(points(target, true), screen);
+                    phase = 70;
                     since = System.nanoTime();
                     return false;
                 }
@@ -1282,6 +1350,15 @@ final class HologramFourMachineRuntimeProbe {
         report.put("formedReopenBusinessBegins", 0);
         report.put("formedReopenWorldWrites", 0);
         return finishCoils("ebfFormedReopenTimingPassed");
+    }
+
+    private void recordDemolitionPreviewProgress(boolean initial) throws Exception {
+        String nextStep = demolitionPreviewProbe.progressPhase(initial);
+        if (nextStep.equals(demolitionProgressPhase)) return;
+        demolitionProgressPhase = nextStep;
+        since = System.nanoTime();
+        report.put("demolitionPreviewStep", nextStep);
+        write();
     }
 
     private void verifyCenterUi(Minecraft mc) throws Exception {
@@ -2615,6 +2692,7 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
+        if (demolitionPreviewProbe != null) demolitionPreviewProbe.guiPost(gui, frame);
         if (formedReopen != null) {
             formedReopen.guiPost(gui, frame);
             return;
@@ -2747,6 +2825,10 @@ final class HologramFourMachineRuntimeProbe {
 
     boolean finish(Minecraft mc) throws Exception {
         if (restored) return true;
+        if (demolitionPreviewProbe != null) {
+            demolitionPreviewProbe.close();
+            demolitionPreviewProbe = null;
+        }
         if (formedReopen != null) formedReopen.close();
         if (retainedBlueprint != null) return finishRetainedBlueprint(mc);
         if (firstFrameTiming != null) firstFrameTiming.close(mc);
@@ -2769,6 +2851,7 @@ final class HologramFourMachineRuntimeProbe {
         if (fixture != null) {
             if (System.nanoTime() < cleanupAuditAt) return false;
             if (cleanup == null) cleanup = fixture.request(() -> {
+                if (coldEbf != null) coldEbf.close();
                 if (firstFrameTiming != null) firstFrameTiming.closeServer();
                 if (centerNeighbor != null) {
                     if (Boolean.getBoolean("gtmb.testlab.centerCandidateTiming")) report.put(
@@ -2904,8 +2987,10 @@ final class HologramFourMachineRuntimeProbe {
                 || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
                 || coilSlice && Boolean.TRUE
                     .equals(report.get(coilBaseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed"))
+                || coldEbfSlice && Boolean.TRUE.equals(report.get("ebfFormedColdTimingPassed"))
                 || formedReopenSlice && Boolean.TRUE.equals(report.get("ebfFormedReopenTimingPassed"))
                 || sharedCoilSlice && Boolean.TRUE.equals(report.get("ebfSharedCoilRefusalPassed"))
+                || demolitionPreviewSlice && Boolean.TRUE.equals(report.get(HologramEbfDemolitionPreviewProbe.PASSED))
                 || survivalPreflight && Boolean.TRUE.equals(report.get("survivalPreflightPassed"))
                 || Boolean.TRUE.equals(report.get("centerConstructionTimingPassed"))
                 || Boolean.TRUE.equals(report.get("firstFrameABPassed")))

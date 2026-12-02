@@ -92,6 +92,11 @@ final class HologramFourMachineWireAudit {
                         if ("serverRules".equals(tag.getString("action")) && tag.hasKey("nativeStockCommand", 1)) {
                             int command = tag.getByte("nativeStockCommand");
                             event.put("nativeCommand", command);
+                            event.put("nativeOperation", tag.getInteger("projectionOperation"));
+                            if (command == HologramStockNativeWire.Command.PREPARE.ordinal()) {
+                                event.put("sources", tag.getInteger("sources"));
+                                event.put("side", tag.getInteger("side"));
+                            }
                             event.put("request", tag.getString("nativeStockRequest"));
                             if (command == HologramStockNativeWire.Command.PROBE.ordinal()) {
                                 event.put("request", tag.getString("nativeStockRequest"));
@@ -158,6 +163,9 @@ final class HologramFourMachineWireAudit {
                     summary.put("targetRevision", observation.targetRevision());
                     summary.put("reason", observation.reason());
                     var site = observation.siteSettings();
+                    if (site.hasKey(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED, 1)) summary.put(
+                        HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED,
+                        site.getBoolean(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED));
                     String proof = HologramStockNativeWire.CACHED_FORMATION_PARAMETERS;
                     if (site.getBoolean(proof)) {
                         summary.put(proof, true);

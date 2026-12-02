@@ -3,6 +3,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -167,6 +168,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     // A machine without a reliable native revision supplies no inherited parameters.
                 }
             }
+            if (stage == Stage.FORMED && HologramEbfDemolition.supported(machine, controller))
+                settings.setBoolean(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED, true);
             requireCurrent();
             result = new ServerObservation(
                 controller.getMetaTileID(),
@@ -216,9 +219,15 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     @Desugar
     record PreparedTarget(HologramStockNativeEntry.Submission publisher, BaseMetaTileEntity controller,
         Operation operation, List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
-        HologramNativeMaterialDelta demand, HologramEbfCoilReplacement coils) {
+        HologramNativeMaterialDelta demand, HologramEbfCoilReplacement coils, HologramEbfDemolition demolition) {
 
         boolean matches(HologramStockNativeEntry.Submission submission, BaseMetaTileEntity actual) {
+            return actual == controller && matchesConfirmation(submission)
+                && (operation == Operation.REPLACE ? coils != null : coils == null && !cells.isEmpty())
+                && allows(operation, (MTEEnhancedMultiBlockBase<?>) actual.getMetaTileEntity());
+        }
+
+        private boolean matchesConfirmation(HologramStockNativeEntry.Submission submission) {
             var p = publisher.intent;
             var n = submission.intent;
             var old = p.projection();
@@ -226,7 +235,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             return publisher.endpoint == submission.endpoint && publisher.projector == submission.projector
                 && publisher.inventory == submission.inventory
                 && publisher.slots == submission.slots
-                && actual == controller
                 && p.x() == n.x()
                 && p.y() == n.y()
                 && p.z() == n.z()
@@ -240,9 +248,29 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     > p.request()
                         .sequence()
                 && operation == next.operation()
-                && (operation == Operation.REPLACE ? coils != null : coils == null && !cells.isEmpty())
-                && submission.current()
-                && allows(next.operation(), (MTEEnhancedMultiBlockBase<?>) actual.getMetaTileEntity());
+                && submission.current();
+        }
+
+        void requireDemolitionConfirmation(HologramStockNativeEntry.Submission submission) throws IOException {
+            var request = submission.intent;
+            var projection = request.projection();
+            if (demolition == null || demolition.expired()
+                || !matchesConfirmation(submission)
+                || publisher.intent.projection()
+                    .destination() != projection.destination()
+                || publisher.intent.sources() != request.sources())
+                throw new IOException(HologramEbfDemolition.EXPIRED);
+            var actual = HologramNativeProjectionJob
+                .controller(submission.endpoint, projection, request.x(), request.y(), request.z(), request.facing());
+            if (actual != controller) throw HologramEbfDemolition.changed();
+            HologramEbfDemolition.requireFormed((MTEEnhancedMultiBlockBase<?>) actual.getMetaTileEntity(), actual);
+            demolition.requireOriginalMembers(submission.endpoint.world);
+        }
+
+        int cellCount() {
+            return demolition == null ? cells.size()
+                : demolition.members()
+                    .size();
         }
 
         int main() {
@@ -281,14 +309,15 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 request.facing());
             long centerRevision = projection.configuration()
                 .getLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION);
-            if (centerRevision <= 0 && !allows(operation, machine())) throw new IOException("当前原生成型状态不能执行此操作。");
+            if (operation == Operation.DEMOLISH) HologramEbfDemolition.requireFormed(machine(), controller);
+            else if (centerRevision <= 0 && !allows(operation, machine())) throw new IOException("当前原生成型状态不能执行此操作。");
             settings = targetSettings(request);
             centerPreview = centerRevision > 0 ? HologramCenterRebuildPreview.readProof(controller, centerRevision)
                 : null;
             replacementLevel = centerPreview == null && operation == Operation.REPLACE
                 ? HologramEbfCoilReplacement.requestedLevel(request)
                 : null;
-            if (replacementLevel != null || centerPreview != null) return;
+            if (operation == Operation.DEMOLISH || replacementLevel != null || centerPreview != null) return;
             if (local != null) {
                 if (!matchesOffer(local.settings, request, settings)) throw new IOException("预览与本次提交的原生配置已变化。");
                 if (local.cells.isEmpty()) throw new IOException("已定稿预览没有可交接的原生目标。");
@@ -317,10 +346,24 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     request.y(),
                     request.z(),
                     request.facing()) != controller
-                || centerPreview == null && !allows(operation, machine()))
+                || operation != Operation.DEMOLISH && centerPreview == null && !allows(operation, machine()))
                 throw new IOException("原生目标准备期间控制器或访问权限已变化。");
             if (centerPreview != null) return true;
             if (target != null) return true;
+            if (operation == Operation.DEMOLISH) {
+                if (System.nanoTime() >= deadline) return false;
+                var demolition = HologramEbfDemolition.capture(machine(), controller, submission.endpoint.world);
+                target = new PreparedTarget(
+                    submission,
+                    controller,
+                    operation,
+                    Collections.emptyList(),
+                    settings,
+                    null,
+                    null,
+                    demolition);
+                return true;
+            }
             if (replacementLevel != null) {
                 if (System.nanoTime() >= deadline) return false;
                 var coils = HologramEbfCoilReplacement.capture(
@@ -342,7 +385,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     publication.rows(),
                     settings,
                     publication.demand(),
-                    coils);
+                    coils,
+                    null);
                 return true;
             }
             if (importCursor != null) {
@@ -383,7 +427,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 importedDemand = demand;
                 return;
             }
-            target = new PreparedTarget(submission, controller, operation, cells, settings, demand, null);
+            target = new PreparedTarget(submission, controller, operation, cells, settings, demand, null, null);
         }
 
         PreparedTarget target() {
@@ -401,6 +445,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         ServerObservation observation() {
             var request = submission.intent;
             var metadata = centerPreview == null ? new NBTTagCompound() : centerPreview;
+            if (target != null && target.demolition != null) metadata = target.demolition.preview(
+                request.projection()
+                    .destination());
             if (target != null && target.coils != null) {
                 metadata.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, target.coils.formedSetting());
                 metadata.setInteger(HologramStockNativeWire.COIL_REPLACEMENT_COUNT, target.coils.count());
@@ -487,10 +534,13 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
 
     private static BaseMetaTileEntity controller(HologramWorkspace.ActionEndpoint endpoint, Projection intent, int x,
         int y, int z, int facing) throws IOException {
-        if (!HologramWorkspace.currentActionEndpoint(endpoint) || !endpoint.world.blockExists(x, y, z)
-            || endpoint.world.getBlock(x, y, z) != GregTechAPI.sBlockMachines
-            || !(endpoint.world.getTileEntity(x, y, z) instanceof BaseMetaTileEntity tile)
-            || tile.isInvalid()
+        if (!HologramWorkspace.currentActionEndpoint(endpoint)) throw new IOException("原生控制器、位置或朝向已变化。");
+        boolean demolition = intent.operation() == Operation.DEMOLISH;
+        var observed = demolition ? HologramEbfDemolition.loadedController(endpoint.world, x, y, z)
+            : endpoint.world.blockExists(x, y, z) && endpoint.world.getBlock(x, y, z) == GregTechAPI.sBlockMachines
+                ? endpoint.world.getTileEntity(x, y, z)
+                : null;
+        if (!(observed instanceof BaseMetaTileEntity tile) || tile.isInvalid()
             || tile.getMetaTileID() != intent.controller()
             || !(tile.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine)
             || machine.getExtendedFacing()
@@ -498,7 +548,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             throw new IOException("原生控制器、位置或朝向已变化。");
         if (!controllerAccessAllowed(endpoint.player, tile, machine))
             throw new IOException("你没有访问此控制器的权限，请由机主解除锁定或授权后重试。");
-        if (endpoint.world.getTileEntity(x, y, z) != tile || tile.isInvalid()
+        var current = demolition ? HologramEbfDemolition.loadedController(endpoint.world, x, y, z)
+            : endpoint.world.getTileEntity(x, y, z);
+        if (current != tile || tile.isInvalid()
             || tile.getMetaTileEntity() != machine
             || tile.getMetaTileID() != intent.controller()
             || machine.getExtendedFacing()

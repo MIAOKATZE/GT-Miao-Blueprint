@@ -26,9 +26,11 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             && Boolean.getBoolean("gtmb.testlab.previewOnly");
         String profile = System.getProperty("miaotest.host.profile", "");
         boolean formedEbfReopen = Boolean.getBoolean("miaotest.host.environment")
-            && (profile.equals("ebf-formed-reopen-timing") || profile.equals("ebf-coil-replace")
+            && (profile.equals("ebf-formed-cold-timing") || profile.equals("ebf-formed-reopen-timing")
+                || profile.equals("ebf-coil-replace")
                 || profile.equals("ebf-coil-replace-baseline")
-                || profile.equals("ebf-shared-coils"));
+                || profile.equals("ebf-shared-coils")
+                || profile.equals("ebf-demolition-preview"));
         boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
             && System.getProperty("miaotest.host.runId") != null;
@@ -45,6 +47,7 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 FMLLaunchHandler.side()
                     .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
+        if (profile.equals("ebf-demolition-preview")) mixins.add("MixinEbfDemolitionPreviewAudit");
         if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
             mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
         if (("ebf-actions".equals(System.getProperty("miaotest.host.profile"))

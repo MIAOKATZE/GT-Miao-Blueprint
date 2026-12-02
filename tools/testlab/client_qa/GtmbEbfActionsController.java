@@ -22,6 +22,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public final class GtmbEbfActionsController {
     private final HostClientQa host;
     private final boolean firstFrameRecovery;
+    private final boolean ebfPreviewRecovery;
     private boolean begun;
     private boolean recoveryRegistered;
     private volatile boolean recoveryDone;
@@ -35,7 +36,10 @@ public final class GtmbEbfActionsController {
             || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
         firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
-        if (firstFrameRecovery && (!"center-construction-timing".equals(host.profile)
+        ebfPreviewRecovery = Boolean.getBoolean("gtmb.testlab.ebfPreviewRecovery");
+        if (ebfPreviewRecovery && (!firstFrameRecovery || !GtmbEbfActionsProbe.EBF_DEMOLITION_PREVIEW_PROFILE.equals(host.profile)))
+            throw new IllegalArgumentException("Explicit GTMB unformed EBF preview recovery required");
+        if (firstFrameRecovery && (!(ebfPreviewRecovery || "center-construction-timing".equals(host.profile))
             || Boolean.getBoolean("gtmb.testlab.firstFrameAB")
             || System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint") == null
             || !System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256", "").matches("[0-9a-f]{64}")))
@@ -88,7 +92,8 @@ public final class GtmbEbfActionsController {
             if (recoveryFailure == null) {
                 JsonObject report = host.gson.toJsonTree(recoveryReport).getAsJsonObject();
                 host.result.add("nativeProfile", report);
-                host.check("center.first-frame-recovery", report.get("centerFirstFrameRecoveryPassed").getAsBoolean()
+                host.check(ebfPreviewRecovery ? "ebf.unformed-preview-recovery" : "center.first-frame-recovery",
+                    report.get(ebfPreviewRecovery ? "ebfDemolitionPreviewRecoveryPassed" : "centerFirstFrameRecoveryPassed").getAsBoolean()
                     && report.get("fixtureRestored").getAsBoolean() && report.get("actorRestored").getAsBoolean()
                     && report.get("restored").getAsBoolean() && !report.get("cleanupPending").getAsBoolean()
                     && report.get("recoveryClear").getAsBoolean(), "Reopened exact owned actor and fixtures restored by server END tick");
@@ -114,6 +119,10 @@ public final class GtmbEbfActionsController {
                     && report.get("centerConstructionTimingPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Physical structure and saved blueprint writes, preview frames and applicable client confirmation contract");
+            } else if (GtmbEbfActionsProbe.EBF_COLD_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("ebfFormedColdTimingPassed")
+                    && report.get("ebfFormedColdTimingPassed").getAsBoolean() && report.get("passed").getAsBoolean(),
+                    "First workbench in a fresh JVM, opened by right-click on a naturally formed EBF");
             } else if (GtmbEbfActionsProbe.EBF_REOPEN_PROFILE.equals(host.profile)) {
                 host.check(host.profile, report.has("ebfFormedReopenTimingPassed")
                     && report.get("ebfFormedReopenTimingPassed").getAsBoolean()
@@ -124,6 +133,11 @@ public final class GtmbEbfActionsController {
                     && report.get("ebfSharedCoilRefusalPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Two formed idle EBFs share coils; native PREPARE refuses with both machines and resources intact");
+            } else if (GtmbEbfActionsProbe.EBF_DEMOLITION_PREVIEW_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("ebfDemolitionPreviewPassed")
+                    && report.get("ebfDemolitionPreviewPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Native formed EBF demolition previews for both facings, no world writes and expired confirmation refused");
             } else if (GtmbEbfActionsProbe.coilProfile(host.profile)) {
                 boolean baseline = "ebf-coil-replace-baseline".equals(host.profile);
                 String proof = baseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed";
@@ -179,7 +193,7 @@ public final class GtmbEbfActionsController {
             String checkpoint = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint");
             String checkpointSha = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256");
             String center = System.getProperty("gtmb.testlab.centerRecoveryCheckpoint");
-            if (center == null) recoveryReport = recovery.getMethod("restore", Object.class, Object.class,
+            if (center == null) recoveryReport = recovery.getMethod(ebfPreviewRecovery ? "restoreUnformedEbfPreview" : "restore", Object.class, Object.class,
                 String.class, String.class, String.class, String.class, String.class)
                 .invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint, checkpointSha);
             else recoveryReport = recovery.getMethod("restore", Object.class, Object.class, String.class,

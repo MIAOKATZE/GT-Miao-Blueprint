@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
 
 /**
@@ -29,16 +30,12 @@ final class HologramLocalControllerGhost {
         final Object world, connection, player, tile, unlinkedStack;
         final int dimension, slot;
         final String tool, serverSession;
+        final long formationRevision;
         UUID activeRequest;
         private final HologramHeldProjectionLifetime lifetime = new HologramHeldProjectionLifetime();
 
         Lease(HologramState target, Object world, Object connection, Object player, Object tile, int dimension,
-            int slot, String tool, Object stack, String serverSession, long now) {
-            this(target, world, connection, player, tile, dimension, slot, tool, stack, serverSession, now, null);
-        }
-
-        Lease(HologramState target, Object world, Object connection, Object player, Object tile, int dimension,
-            int slot, String tool, Object stack, String serverSession, long now, UUID activeRequest) {
+            int slot, String tool, Object stack, String serverSession, long formationRevision, UUID activeRequest) {
             this.target = target;
             this.world = world;
             this.connection = connection;
@@ -49,6 +46,7 @@ final class HologramLocalControllerGhost {
             this.tool = tool;
             this.unlinkedStack = tool.isEmpty() ? stack : null;
             this.serverSession = serverSession;
+            this.formationRevision = formationRevision;
             this.activeRequest = activeRequest;
         }
 
@@ -57,6 +55,7 @@ final class HologramLocalControllerGhost {
                 && this.player == player
                 && this.tile == tile
                 && this.dimension == dimension
+                && HologramControllerFormation.revision(tile) == formationRevision
                 && lifetime.visible(now);
         }
 
@@ -89,7 +88,7 @@ final class HologramLocalControllerGhost {
             || !target.data.getBoolean("localStandardController")
             || !target.data.getBoolean("target")
             || target.data.getBoolean("virtual")
-            || target.data.getBoolean("nativeBuildSatisfied")
+            || !HologramInputContext.allowsWorldModel(target)
             || target.data.getBoolean("localStructureUnavailable")
             || target.data.getString("generation")
                 .isEmpty())
@@ -97,7 +96,8 @@ final class HologramLocalControllerGhost {
         return true;
     }
 
-    static void retain(Minecraft mc, TileEntity controller, String toolId, HologramState target, UUID request) {
+    static void retain(Minecraft mc, TileEntity controller, String toolId, HologramState target, long formationRevision,
+        UUID request) {
         if (request == null && current != null && current.activeRequest != null) return;
         if (!eligible(target) || mc == null
             || mc.theWorld == null
@@ -105,6 +105,7 @@ final class HologramLocalControllerGhost {
             || mc.thePlayer == null
             || controller == null
             || controller.isInvalid()
+            || HologramControllerFormation.revision(controller) != formationRevision
             || !sameOrientation(target, controller)
             || mc.theWorld != controller.getWorldObj()
             || target.data.getInteger("dimension") != mc.thePlayer.dimension
@@ -127,7 +128,7 @@ final class HologramLocalControllerGhost {
             toolId == null ? "" : toolId,
             mc.thePlayer.getHeldItem(),
             server == null ? "" : server.session,
-            System.nanoTime(),
+            formationRevision,
             request);
     }
 
@@ -214,5 +215,9 @@ final class HologramLocalControllerGhost {
         if (current == null) return;
         HologramRenderer.releaseWorldFor(current.target);
         current = null;
+    }
+
+    static void reopened(TileEntity controller) {
+        if (current != null && current.tile == controller) clear();
     }
 }

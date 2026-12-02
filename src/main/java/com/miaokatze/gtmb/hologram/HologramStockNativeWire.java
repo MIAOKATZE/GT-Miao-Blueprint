@@ -27,6 +27,11 @@ public final class HologramStockNativeWire {
     public static final String FORMED_COIL_SETTING = "formedCoilSetting";
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
     public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
+    public static final String FORMED_DEMOLITION_SUPPORTED = "formedDemolitionSupported";
+    public static final String DEMOLITION_BODY_COUNT = "demolitionBodyCount";
+    public static final String DEMOLITION_CONTROLLER_COUNT = "demolitionControllerCount";
+    public static final String DEMOLITION_DESTINATION = "demolitionDestination";
+    public static final String DEMOLITION_OFFSETS = "demolitionOffsets";
 
     public enum Command {
 
@@ -172,7 +177,7 @@ public final class HologramStockNativeWire {
                 || operation == null
                 || targetRevision <= 0
                 || destination < 0
-                || destination > 1
+                || destination > (operation == Operation.DEMOLISH ? 2 : 1)
                 || channels.size() > 64
                 || hatches.size() > 128) return false;
             var tag = new NBTTagCompound();
@@ -285,6 +290,15 @@ public final class HologramStockNativeWire {
                 && tool != null
                 && (tool.getMostSignificantBits() != 0 || tool.getLeastSignificantBits() != 0)
                 && intent().valid()
+                && (projection.operation() != Operation.DEMOLISH
+                    || (command == Command.PREPARE || command == Command.BEGIN) && main == 1
+                        && !mainExplicit
+                        && !noHatches
+                        && projection.channels()
+                            .isEmpty()
+                        && projection.hatches()
+                            .isEmpty()
+                        && config.hasNoTags())
                 && (!config.hasKey(CENTER_REBUILD_SOURCE_REVISION) || command == Command.PREPARE)
                 && (command != Command.BEGIN ? !config.hasKey(USE_DECORATION_VOUCHER)
                     : projection.channels()

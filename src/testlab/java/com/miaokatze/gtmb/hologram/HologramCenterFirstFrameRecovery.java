@@ -29,6 +29,7 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings.GameType;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.google.common.hash.Hashing;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
@@ -38,8 +39,10 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.enums.ItemList;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.threads.RunnableMachineUpdate;
+import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 
@@ -59,6 +62,41 @@ public final class HologramCenterFirstFrameRecovery {
     public static Map<String, Object> restore(Object serverWorld, Object serverActor, String run, String actorId,
         String ownedSave, String checkpointName, String expectedSha, String centerCheckpointName,
         String centerCheckpointSha) throws Exception {
+        return restore(
+            serverWorld,
+            serverActor,
+            run,
+            actorId,
+            ownedSave,
+            checkpointName,
+            expectedSha,
+            centerCheckpointName,
+            centerCheckpointSha,
+            false);
+    }
+
+    public static Map<String, Object> restoreUnformedEbfPreview(Object serverWorld, Object serverActor, String run,
+        String actorId, String ownedSave, String checkpointName, String expectedSha) throws Exception {
+        require(
+            Boolean.getBoolean("gtmb.testlab.ebfPreviewRecovery")
+                && "ebf-demolition-preview".equals(System.getProperty("miaotest.host.profile")),
+            "Explicit owned unformed preview recovery required");
+        return restore(
+            serverWorld,
+            serverActor,
+            run,
+            actorId,
+            ownedSave,
+            checkpointName,
+            expectedSha,
+            null,
+            null,
+            true);
+    }
+
+    private static Map<String, Object> restore(Object serverWorld, Object serverActor, String run, String actorId,
+        String ownedSave, String checkpointName, String expectedSha, String centerCheckpointName,
+        String centerCheckpointSha, boolean ebfPreview) throws Exception {
         require(
             Boolean.getBoolean("gtmb.testlab.firstFrameRecovery") && !Boolean.getBoolean("gtmb.testlab.firstFrameAB"),
             "Explicit first-frame recovery profile required");
@@ -151,18 +189,18 @@ public final class HologramCenterFirstFrameRecovery {
             inventory.tagCount() > 0 || ((NBTTagList) original.getTag("inventory")).tagCount() == 0,
             "Actor checkpoint inventory has the wrong NBT element type");
         boolean neighbor = centerCheckpointName != null;
-        if (neighbor) require(
+        if (neighbor || ebfPreview) require(
             actor.theItemInWorldManager.getGameType() == GameType.SURVIVAL && !actor.capabilities.isCreativeMode,
             "Unexpected active stage in pre-preview recovery");
         require(
-            actorInventoryCanRestore(actor, inventory, neighbor),
+            actorInventoryCanRestore(actor, inventory, neighbor, ebfPreview),
             "Unowned actor inventory changed since the fixture checkpoint");
-        int[] controller = { anchor[0] + (neighbor ? 256 : 0), CONTROLLER_Y, anchor[2] };
+        int[] controller = { anchor[0] + (neighbor ? 256 : 0), ebfPreview ? anchor[1] : CONTROLLER_Y, anchor[2] };
         int[][] sentinels = sentinelPositions(anchor);
         if (neighbor) loadExactChunk(world, controller[0] >> 4, controller[2] >> 4);
         requireLoaded(world, controller);
         boolean controllerPresent = !air(world, controller);
-        if (controllerPresent) {
+        if (controllerPresent && !ebfPreview) {
             Object tile = world.getTileEntity(controller[0], controller[1], controller[2]);
             require(
                 world.getBlock(controller[0], controller[1], controller[2]) == GregTechAPI.sBlockMachines
@@ -194,8 +232,9 @@ public final class HologramCenterFirstFrameRecovery {
             }
         }
 
-        int neighborRemoved = 0;
-        if (neighbor) neighborRemoved = restoreNeighbor(
+        int neighborRemoved = 0, platformRemoved = 0;
+        if (ebfPreview) platformRemoved = restoreUnformedEbfFixture(world, actor, controller);
+        else if (neighbor) neighborRemoved = restoreNeighbor(
             world,
             actor,
             save,
@@ -229,7 +268,7 @@ public final class HologramCenterFirstFrameRecovery {
         require(after.getBoolean("clear"), "Native recovery/work became pending during restoration: " + after);
 
         Map<String, Object> report = new LinkedHashMap<>();
-        report.put("centerFirstFrameRecoveryPassed", true);
+        report.put(ebfPreview ? "ebfDemolitionPreviewRecoveryPassed" : "centerFirstFrameRecoveryPassed", true);
         report.put("runId", run);
         report.put("ownedSave", save.toString());
         report.put("actor", actorId);
@@ -246,6 +285,7 @@ public final class HologramCenterFirstFrameRecovery {
         report.put("sentinels", sentinels);
         report.put("ownedControllerRemoved", controllerPresent);
         report.put("ownedSentinelsRemoved", presentCount);
+        if (ebfPreview) report.put("ownedPlatformCellsRemoved", platformRemoved);
         report.put("actorSlot", slot);
         report.put("actorPosition", new double[] { x, y, z });
         report.put("actorGameType", "SURVIVAL");
@@ -262,7 +302,8 @@ public final class HologramCenterFirstFrameRecovery {
         return report;
     }
 
-    private static boolean actorInventoryCanRestore(EntityPlayerMP actor, NBTTagList original, boolean neighbor) {
+    private static boolean actorInventoryCanRestore(EntityPlayerMP actor, NBTTagList original, boolean neighbor,
+        boolean ebfPreview) {
         NBTTagList observed = actor.inventory.writeToNBT(new NBTTagList());
         if (original.equals(observed)) return true;
         boolean[] originalHotbar = new boolean[9];
@@ -273,7 +314,32 @@ public final class HologramCenterFirstFrameRecovery {
         }
         int toolSlot = 0;
         while (toolSlot < 9 && originalHotbar[toolSlot]) toolSlot++;
-        if (neighbor && observed.tagCount() == original.tagCount() + 3) {
+        if (ebfPreview) {
+            var expected = new java.util.ArrayList<ItemStack>();
+            for (String tier : new String[] { "LV", "MV" })
+                for (String role : new String[] { "Energy", "Input", "Output", "Input_Bus", "Output_Bus", "Muffler" })
+                    expected.add(
+                        ItemList.valueOf("Hatch_" + role + "_" + tier)
+                            .get(8));
+            expected.add(ItemList.Hatch_Maintenance.get(8));
+            if (observed.tagCount() != original.tagCount() + 3 + expected.size()) return false;
+            for (int i = 0; i < observed.tagCount(); i++) {
+                var row = observed.getCompoundTagAt(i);
+                var item = ItemStack.loadItemStackFromNBT(row);
+                boolean originalSlot = false;
+                for (int p = 0; p < original.tagCount(); p++)
+                    originalSlot |= row.getByte("Slot") == original.getCompoundTagAt(p)
+                        .getByte("Slot");
+                if (originalSlot) continue;
+                for (int p = 0; p < expected.size(); p++) if (ItemStack.areItemStacksEqual(item, expected.get(p))) {
+                    observed.removeTag(i--);
+                    expected.remove(p);
+                    break;
+                }
+            }
+            if (!expected.isEmpty()) return false;
+        }
+        if ((neighbor || ebfPreview) && observed.tagCount() == original.tagCount() + 3) {
             int nextSlot = toolSlot + 1;
             while (nextSlot < 9 && originalHotbar[nextSlot]) nextSlot++;
             int trophySlot = nextSlot + 1;
@@ -306,6 +372,52 @@ public final class HologramCenterFirstFrameRecovery {
             return original.equals(observed);
         }
         return false;
+    }
+
+    private static int restoreUnformedEbfFixture(WorldServer world, EntityPlayerMP actor, int[] controller) {
+        int x = controller[0], y = controller[1], z = controller[2];
+        var platform = new java.util.ArrayList<int[]>();
+        for (int dx = -1; dx <= 3; dx++) for (int dy = 0; dy < 4; dy++) for (int dz = 0; dz < 3; dz++) {
+            if (dx == 0 && dy == 0 && dz == 0) continue;
+            int[] pos = { x + dx, y + dy, z + dz };
+            requireLoaded(world, pos);
+            require(air(world, pos), "The initial unformed EBF fixture already contains a body or neighbor");
+        }
+        if (!air(world, controller)) {
+            var tile = world.getTileEntity(x, y, z);
+            require(
+                world.getBlock(x, y, z) == GregTechAPI.sBlockMachines && tile instanceof BaseMetaTileEntity base
+                    && base.getMetaTileID() == HologramFourMachineSpec.EBF.registeredController()
+                        .getItemDamage()
+                    && actor.getUniqueID()
+                        .equals(base.getOwnerUuid())
+                    && actor.getCommandSenderName()
+                        .equals(base.getOwnerName())
+                    && base.getMetaTileEntity() instanceof MTEElectricBlastFurnace ebf
+                    && ebf.getExtendedFacing() == ExtendedFacing.NORTH_NORMAL_NONE
+                    && !ebf.mMachine
+                    && !base.isActive(),
+                "Unexpected controller identity at the unformed EBF recovery site");
+            var base = (BaseMetaTileEntity) tile;
+            for (int slot = 0; slot < base.getSizeInventory(); slot++)
+                require(base.getStackInSlot(slot) == null, "Unformed EBF contains physical stock");
+            for (var side : ForgeDirection.VALID_DIRECTIONS)
+                require(!base.hasCoverAtSide(side), "Unformed EBF contains a cover");
+        }
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -5; dz <= -3; dz++) {
+            int[] pos = { x + dx, y - 1, z + dz };
+            requireLoaded(world, pos);
+            if (air(world, pos)) continue;
+            require(
+                world.getBlock(pos[0], pos[1], pos[2]) == Blocks.stone
+                    && world.getBlockMetadata(pos[0], pos[1], pos[2]) == 0
+                    && world.getTileEntity(pos[0], pos[1], pos[2]) == null,
+                "Unexpected EBF platform block");
+            platform.add(pos);
+        }
+        if (!air(world, controller)) remove(world, controller);
+        for (int[] pos : platform) remove(world, pos);
+        return platform.size();
     }
 
     private static void removeInventoryRow(NBTTagList items, int slot) {

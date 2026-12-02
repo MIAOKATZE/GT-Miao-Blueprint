@@ -270,6 +270,7 @@ final class HologramState {
             "structureDescription",
             "status",
             "nativeBuildSatisfied",
+            "controllerWorkbenchOnly",
             "nativeAction",
             "nativeStage",
             "nativeTargetRevision",

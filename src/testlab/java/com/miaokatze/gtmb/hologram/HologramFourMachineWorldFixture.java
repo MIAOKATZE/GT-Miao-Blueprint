@@ -21,6 +21,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.play.server.S09PacketHeldItemChange;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings.GameType;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -294,16 +295,7 @@ public final class HologramFourMachineWorldFixture {
 
     NBTTagCompound stageController(ItemStack item, String expectedClass, ExtendedFacing facing) {
         require(world.isAirBlock(x, y, z), "Previous controller has not been physically removed");
-        for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
-        actorFloor.clear();
-        int fx = facing.getDirection().offsetX * 4, fz = facing.getDirection().offsetZ * 4;
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            int[] p = { x + fx + dx, y - 1, z + fz + dz };
-            require(world.isAirBlock(p[0], p[1], p[2]), "Owned standing platform is not empty");
-            actorFloor.add(p);
-            world.setBlock(p[0], p[1], p[2], Blocks.stone, 0, 3);
-        }
-        actor.setPositionAndUpdate(x + fx + .5, y, z + fz + .5);
+        standAtController(anchor(), facing.getDirection());
         if (controllerStages++ > 0) {
             actor.inventory.setInventorySlotContents(toolSlot, new ItemStack(ProjectorRegistry.projector));
             actor.inventory.currentItem = toolSlot;
@@ -341,6 +333,19 @@ public final class HologramFourMachineWorldFixture {
         base.disableWorking();
         world.markBlockForUpdate(x, y, z);
         return HologramFourMachineWorldAudit.cell(world, x, y, z);
+    }
+
+    void standAtController(int[] anchor, ForgeDirection facing) {
+        for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
+        actorFloor.clear();
+        int standX = anchor[0] + facing.offsetX * 4, standZ = anchor[2] + facing.offsetZ * 4;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            int[] p = { standX + dx, anchor[1] - 1, standZ + dz };
+            require(world.isAirBlock(p[0], p[1], p[2]), "Owned standing platform is not empty");
+            actorFloor.add(p);
+            world.setBlock(p[0], p[1], p[2], Blocks.stone, 0, 3);
+        }
+        actor.setPositionAndUpdate(standX + .5, anchor[1], standZ + .5);
     }
 
     /** Once per explicit test phase. Items go through real slots or the native AE monitor, never a result field. */

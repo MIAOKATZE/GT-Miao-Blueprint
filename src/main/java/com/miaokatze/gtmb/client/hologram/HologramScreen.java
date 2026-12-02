@@ -14,7 +14,9 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChunkCoordinates;
 
+import com.cleanroommc.modularui.api.IPanelHandler;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.hologram.HologramControllerTarget;
 import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
@@ -71,8 +73,16 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private NBTTagCompound nativeTargetSettings;
     private HologramNativeControllerState nativeControllerState;
     private com.miaokatze.gtmb.hologram.HologramStockNativeWire.Confirmation nativeObservationRequest;
+    private long nativeObservationFormationRevision;
+    private long worldProjectionFormationRevision = -1;
     private HologramStockNativeWire.Confirmation nativePreparationRequest;
     private HologramStockNativeWire.Key preparedNativeKey;
+    private boolean formedDemolitionAvailable;
+    private IPanelHandler demolitionDialog;
+    private HologramStockNativeWire.Confirmation demolitionRequest;
+    private NBTTagCompound demolitionPreview;
+    private String demolitionStatus = "";
+    private int demolitionDestination;
     private boolean nativeObservationNeeded = true;
     private boolean nativeTargetInitialized;
     private NBTTagCompound pendingNativeTargetSettings;
@@ -177,6 +187,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     private void rememberControllerContext(TileEntity tile) {
         Minecraft client = minecraft();
+        HologramLocalControllerGhost.reopened(tile);
         openingController = tile;
         openingConnection = client.getNetHandler();
         openingTool = client.thePlayer.getHeldItem();
@@ -257,6 +268,137 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     boolean centerRebuildAvailable() {
         return localControllerStandard() && centerRebuildSourceRevision > 0;
+    }
+
+    boolean formedDemolitionAvailable() {
+        return formedDemolitionAvailable;
+    }
+
+    boolean canPreviewDemolition() {
+        return formedDemolitionAvailable && localConfigurationCurrent(ui)
+            && !stockNativePending()
+            && nativePreparationRequest == null
+            && !ui.shell.hasModalPanel();
+    }
+
+    void previewDemolition() {
+        if (!canPreviewDemolition()) return;
+        if (demolitionDialog == null) {
+            demolitionDialog = IPanelHandler.simple(
+                panel(),
+                (parent, player) -> HologramMachineDemolitionDialog.build(
+                    projectorOr(
+                        "native.demolition.controller",
+                        "电力高炉 · %1$s, %2$s, %3$s",
+                        openingController.xCoord,
+                        openingController.yCoord,
+                        openingController.zCoord),
+                    this::demolitionScope,
+                    () -> demolitionStatus,
+                    () -> demolitionDestination,
+                    target -> deferNativeCommand(
+                        () -> { if (demolitionDialog.isPanelOpen()) requestDemolition(target); }),
+                    this::retireDemolitionPreview,
+                    () -> {},
+                    () -> false,
+                    ui.shell),
+                true);
+        }
+        requestDemolition(ui.review.nativeRecoveryDestination());
+        demolitionDialog.openPanel();
+    }
+
+    private void requestDemolition(int destination) {
+        if (!localConfigurationCurrent(ui) || demolitionRequest != null && destination == demolitionDestination) return;
+        retireDemolitionPreview();
+        demolitionDestination = destination;
+        var site = stockNativeSite();
+        var player = minecraft().thePlayer;
+        var tool = HologramClientStockNative.canonicalTool(toolId(player.getHeldItem()));
+        if (site == null || tool == null) {
+            demolitionStatus = demolitionRetryText();
+            return;
+        }
+        var settings = ui.config.configuration();
+        settings.setInteger("demolitionDestination", destination);
+        var projection = new HologramStockNativeWire.Projection(
+            site.controllerId(),
+            Operation.DEMOLISH,
+            java.util.Collections.emptyMap(),
+            java.util.Collections.emptyList(),
+            destination,
+            nativeControllerState().targetRevision(),
+            new NBTTagCompound());
+        var request = HologramStockNativeWire.Confirmation.projection(
+            new HologramStockNativeWire.Key(
+                java.util.UUID.randomUUID(),
+                HologramNetwork.nextConstructionIntentSequence()),
+            player.dimension,
+            tool,
+            openingController.xCoord,
+            openingController.yCoord,
+            openingController.zCoord,
+            localControllerSide,
+            openingSlot,
+            site.facing(),
+            1,
+            false,
+            false,
+            Math.max(0, nativeSourceKey(settings, true)),
+            projection);
+        demolitionStatus = projectorOr("native.demolition.loading", "正在核对高炉部件…");
+        if (HologramNetwork.sendStockNativePrepare(request)) demolitionRequest = request;
+        else demolitionStatus = demolitionRetryText();
+    }
+
+    private void receiveDemolitionPreview(HologramStockNativeWire.Reply reply) {
+        var observation = reply.observation();
+        var expected = demolitionRequest;
+        if (reply.phase() == HologramStockNativeWire.Phase.CAPABLE && observation != null
+            && observation.stage() == HologramStockNativeWire.Stage.FORMED
+            && observation.controller() == expected.projection()
+                .controller()
+            && observation.targetRevision() == expected.projection()
+                .targetRevision()
+            && observation.targetRevision() == nativeControllerState().targetRevision()
+            && observation.x() == expected.x()
+            && observation.y() == expected.y()
+            && observation.z() == expected.z()) {
+            var preview = observation.siteSettings();
+            if (preview.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == 33
+                && preview.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                && preview.hasKey(HologramStockNativeWire.DEMOLITION_DESTINATION, 3)
+                && preview.getInteger(HologramStockNativeWire.DEMOLITION_DESTINATION) == demolitionDestination) {
+                demolitionPreview = preview;
+                demolitionStatus = projectorOr("native.demolition.preview_only", "当前仅供预览");
+                return;
+            }
+        }
+        retireDemolitionPreview();
+        demolitionStatus = reply.reason()
+            .isEmpty() ? demolitionRetryText() : HologramNativeUiText.reason(reply.reason());
+    }
+
+    private static String demolitionRetryText() {
+        return projectorOr("native.demolition.retry", "未能核对部件，请重新选择回收位置。");
+    }
+
+    private String demolitionScope() {
+        var preview = demolitionPreview;
+        return preview == null ? ""
+            : projectorOr(
+                "native.demolition.scope",
+                "机身 %1$s 格 · 控制器 %2$s 个",
+                preview.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT),
+                preview.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT));
+    }
+
+    private void retireDemolitionPreview() {
+        var request = demolitionRequest;
+        demolitionRequest = null;
+        demolitionPreview = null;
+        if (request != null && minecraft().getNetHandler() == openingConnection)
+            HologramNetwork.sendStockNativeControl(request.key(), Command.STOP);
     }
 
     boolean canPreviewCenterRebuild() {
@@ -506,6 +648,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             projection);
         nativeObservationNeeded = false;
         nativeObservationRequest = request;
+        nativeObservationFormationRevision = HologramControllerFormation.revision(openingController);
         if (!com.miaokatze.gtmb.hologram.HologramNetwork.sendStockNativeProbe(request)) {
             nativeObservationRequest = null;
             nativeControllerState()
@@ -517,6 +660,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     boolean receiveNativeObservation(com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply reply, Object from) {
+        if (demolitionRequest != null && demolitionRequest.key()
+            .equals(reply.key())) {
+            if (from == openingConnection && localConfigurationCurrent(ui)) receiveDemolitionPreview(reply);
+            return true;
+        }
         if (nativePreparationRequest != null && nativePreparationRequest.key()
             .equals(reply.key())) {
             if (from == openingConnection && controllerContextCurrent()) receivePreparedTarget(reply);
@@ -542,6 +690,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         var observation = reply.observation();
         if (observation == null) {
             nativeObservationRequest = null;
+            formedDemolitionAvailable = false;
             nativeControllerState().observationFailed(reply.reason());
             var changes = nativeControllerState().metadata();
             changes.removeTag("mode");
@@ -560,6 +709,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         nativeObservationRequest = null;
         if (nativeObservationNeeded) return true;
         nativeControllerState().observe(observation);
+        if (observation.stage() == HologramStockNativeWire.Stage.UNFORMED)
+            worldProjectionFormationRevision = nativeObservationFormationRevision;
+        formedDemolitionAvailable = observation.stage() == HologramStockNativeWire.Stage.FORMED
+            && observation.siteSettings()
+                .getBoolean(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED);
         centerRebuildSourceRevision = observation.stage() == HologramStockNativeWire.Stage.FORMED
             ? observation.siteSettings()
                 .getLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION)
@@ -640,6 +794,16 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     boolean receiveNativePreparationTransportError(String session, Object from) {
+        if (demolitionRequest != null && from != null
+            && from == openingConnection
+            && demolitionRequest.key()
+                .request()
+                .toString()
+                .equals(session)) {
+            retireDemolitionPreview();
+            demolitionStatus = demolitionRetryText();
+            return true;
+        }
         var pending = nativePreparationRequest;
         if (pending == null || from == null
             || from != openingConnection
@@ -1787,6 +1951,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     private void retireLocalController() {
+        retireDemolitionPreview();
+        formedDemolitionAvailable = false;
         cancelNativeObservation();
         nativeObservationNeeded = true;
         if (localController != null) localController.close();
@@ -2066,6 +2232,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     openingController,
                     openingToolId,
                     ui.session.state(),
+                    worldProjectionFormationRevision,
                     HologramClientStockNative.OWNER.requestFor(this, stockContext));
             }
             HologramClientStockNative.OWNER.close(this, HologramClientStockNative.context(minecraft()));
@@ -2164,6 +2331,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             return;
         }
         try (FieldGraph ignored = fieldGraph(ui)) {
+            if (demolitionDialog != null && demolitionDialog.isPanelOpen()
+                && (!formedDemolitionAvailable || !localConfigurationCurrent(ui))) demolitionDialog.closePanel();
             ui.router.updateScreen();
             ui.shell.tick();
         }
@@ -2348,6 +2517,17 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     int[] smokeControlPoint(int id) {
         return ui.diagnostics.smokeControlPoint(id);
+    }
+
+    NBTTagCompound smokeDemolitionPreview() {
+        var result = demolitionPreview == null ? new NBTTagCompound() : (NBTTagCompound) demolitionPreview.copy();
+        result.setBoolean("open", demolitionDialog != null && demolitionDialog.isPanelOpen());
+        result.setBoolean("ready", demolitionPreview != null);
+        result.setBoolean("canConfirm", false);
+        result.setInteger("destination", demolitionDestination);
+        result.setString("status", demolitionStatus);
+        result.setString("scope", demolitionScope());
+        return result;
     }
 
     void smokeClickControl(int id) {

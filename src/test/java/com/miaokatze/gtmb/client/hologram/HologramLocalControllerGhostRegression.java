@@ -8,6 +8,7 @@ import java.util.UUID;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 final class HologramLocalControllerGhostRegression {
@@ -31,10 +32,30 @@ final class HologramLocalControllerGhostRegression {
         missing.setString("wantId", "minecraft:stone");
         cells.appendTag(missing);
         nbt.setTag("cells", cells);
+        SimpleAssert.that(
+            !HologramLocalControllerGhost.eligible(new HologramState(nbt)),
+            "pending observation cannot lend a world model");
+        nbt.setString("nativeStage", "FORMED");
+        SimpleAssert.that(
+            !HologramLocalControllerGhost.eligible(new HologramState(nbt)),
+            "a formed controller belongs in the workbench");
+        nbt.setString("nativeStage", "UNFORMED");
+        for (int mode : new int[] { 1, 2 }) {
+            nbt.setInteger("nativeAction", mode);
+            SimpleAssert.that(
+                !HologramLocalControllerGhost.eligible(new HologramState(nbt)),
+                "remodel and demolition never lend a world model");
+        }
+        nbt.setInteger("nativeAction", 0);
+        var server = new NBTTagCompound();
+        server.setBoolean("controllerWorkbenchOnly", true);
+        SimpleAssert.that(!HologramInputContext.allowsWorldModel(new HologramState(server)), "formed server snapshot");
+        server.setBoolean("virtual", true);
+        SimpleAssert.that(HologramInputContext.allowsWorldModel(new HologramState(server)), "independent blueprint");
         HologramState target = new HologramState(nbt);
         SimpleAssert.that(HologramLocalControllerGhost.eligible(target), "local controller geometry is eligible");
-        Object world = new Object(), link = new Object(), player = new Object(), tile = new Object(),
-            stack = new Object();
+        Object world = new Object(), link = new Object(), player = new Object(), stack = new Object();
+        FormationTile tile = new FormationTile();
         HologramLocalControllerGhost.Lease lease = new HologramLocalControllerGhost.Lease(
             target,
             world,
@@ -46,7 +67,8 @@ final class HologramLocalControllerGhostRegression {
             "tool",
             stack,
             "",
-            100);
+            0,
+            null);
         SimpleAssert.that(
             lease.target == target && lease.target.cells.get(0).x == 391,
             "world draws the exact captured target and preserves real-world coordinates");
@@ -92,7 +114,7 @@ final class HologramLocalControllerGhostRegression {
             "tool",
             stack,
             "",
-            100,
+            0,
             request);
         SimpleAssert.that(
             running.current(world, link, player, tile, -1, 100 + 20 * idle)
@@ -120,7 +142,8 @@ final class HologramLocalControllerGhostRegression {
             "",
             stack,
             "",
-            100);
+            0,
+            null);
         SimpleAssert.that(
             unlinked.observeHeld(true, 3, "", stack, 100) && unlinked.observeHeld(true, 3, "", new Object(), 101)
                 && !unlinked.current(world, link, player, tile, -1, 101 + idle),
@@ -146,6 +169,59 @@ final class HologramLocalControllerGhostRegression {
         nbt.setBoolean("virtual", true);
         SimpleAssert
             .that(!HologramLocalControllerGhost.eligible(new HologramState(nbt)), "blueprints have their own owner");
+        formationNotice(target, world, link, player, tile, stack);
+    }
+
+    private static void formationNotice(HologramState target, Object world, Object link, Object player,
+        FormationTile tile, Object stack) {
+        var lease = new HologramLocalControllerGhost.Lease(
+            target,
+            world,
+            link,
+            player,
+            tile,
+            -1,
+            3,
+            "tool",
+            stack,
+            "",
+            tile.revision,
+            null);
+        var neighbor = new FormationTile();
+        neighbor.revision++;
+        SimpleAssert.that(
+            lease.current(world, link, player, tile, -1, 100),
+            "a neighboring controller formation leaves the original lease alone");
+        tile.revision++;
+        SimpleAssert.that(
+            !lease.current(world, link, player, tile, -1, 100),
+            "a positive native formation update expires the old unformed lease");
+        var refreshed = new HologramLocalControllerGhost.Lease(
+            target,
+            world,
+            link,
+            player,
+            tile,
+            -1,
+            3,
+            "tool",
+            stack,
+            "",
+            tile.revision,
+            null);
+        SimpleAssert.that(
+            refreshed.current(world, link, player, tile, -1, 101),
+            "a new unformed observation may lend the controller after its prior formation");
+    }
+
+    private static final class FormationTile implements HologramControllerFormation {
+
+        private long revision;
+
+        @Override
+        public long gtmbFormedRevision() {
+            return revision;
+        }
     }
 
     private static void alternateOwner(HologramLocalControllerGhost.Lease lease) {

@@ -37,6 +37,12 @@ final class HologramNativeUiText {
         String raw = option.getString("label");
         if (option.hasKey("item", 10)) return raw;
         return switch (raw) {
+            case "拆除清单已失效，请重新预览。" -> projectorOr("native.demolition.expired", raw);
+            case "目前只能预览整机拆除。" -> projectorOr("native.demolition.preview_only", raw);
+            case "这台机器暂不支持整机拆除。" -> projectorOr("native.demolition.unsupported", raw);
+            case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
+            case "高炉部件已变化，请等高炉成型后重新预览。" -> projectorOr("native.demolition.changed", raw);
+            case "高炉所在区块尚未加载，请走近高炉后重试。" -> projectorOr("native.demolition.unloaded", raw);
             case "关闭" -> projectorOr("native.channel.off", "关闭");
             case "恢复默认" -> projectorOr("native.channel.restore_default", "恢复默认");
             case "继承主信号" -> projectorOr("native.channel.inherit_main", "继承主信号");

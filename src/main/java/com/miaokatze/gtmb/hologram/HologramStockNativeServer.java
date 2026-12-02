@@ -220,7 +220,7 @@ final class HologramStockNativeServer {
             emit(endpoint, new Reply(key, Phase.ACTIVE, owned.entry.placed(), owned.entry.reason()));
             return true;
         }
-        var ingress = HologramStockNativeEntry.inspect(endpoint, request.confirmation());
+        var ingress = HologramStockNativeEntry.inspect(endpoint, request.confirmation(), request.command());
         if (ingress.submission() == null) {
             emit(endpoint, new Reply(key, Phase.REFUSED, 0, ingress.refusal()));
             return true;
@@ -291,14 +291,13 @@ final class HologramStockNativeServer {
 
     private void publishPrepared(Waiting waiting, HologramNativeProjectionJob.PreparedTarget target,
         HologramStockNativeWire.ServerObservation observation, net.minecraft.nbt.NBTTagCompound snapshot) {
-        while (!prepared.isEmpty() && preparedCells + target.cells()
-            .size() > HologramBlueprintLimits.MAX_CELLS) forgetTarget(
+        while (!prepared.isEmpty() && preparedCells + target.cellCount() > HologramBlueprintLimits.MAX_CELLS)
+            forgetTarget(
                 prepared.keySet()
                     .iterator()
                     .next());
         prepared.put(waiting.endpoint.actor, target);
-        preparedCells += target.cells()
-            .size();
+        preparedCells += target.cellCount();
         emit(waiting.endpoint, new Reply(waiting.request.key(), Phase.CAPABLE, 0, "", observation, snapshot));
     }
 
@@ -309,8 +308,7 @@ final class HologramStockNativeServer {
 
     private void forgetTarget(UUID actor) {
         var previous = prepared.remove(actor);
-        if (previous != null) preparedCells -= previous.cells()
-            .size();
+        if (previous != null) preparedCells -= previous.cellCount();
     }
 
     void release(ActionEndpoint endpoint) {

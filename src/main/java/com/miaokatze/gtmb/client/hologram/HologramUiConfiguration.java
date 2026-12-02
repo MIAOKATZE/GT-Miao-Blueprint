@@ -1563,7 +1563,13 @@ final class HologramUiConfiguration {
             if (root != null) root.previewCenterRebuild();
             return true;
         }
-        if (id >= 1720 && id <= 1722 && ui.session.state().data.getBoolean("localStandardController")) {
+        if (id == HologramMachineDemolitionDialog.OPEN
+            && ui.session.state().data.getBoolean("localStandardController")) {
+            HologramScreen root = ui.host == null ? null : ui.host.parent();
+            if (root != null) root.previewDemolition();
+            return true;
+        }
+        if (id >= 1720 && id <= 1721 && ui.session.state().data.getBoolean("localStandardController")) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
             if (root != null) root.selectNativeAction(id - 1720);
             return true;

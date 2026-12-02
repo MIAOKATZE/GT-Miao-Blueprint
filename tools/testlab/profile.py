@@ -7,10 +7,12 @@ CLIENT_WORKSPACE = 'miaotest-client-qa'
 CLIENT_METADATA = ('client-launch.json', 'host-helper-compile.json')
 CLIENT_TOPOLOGY = 'native-menu-MUI'
 EBF_COIL_CASES = ('ebf-coil-replace', 'ebf-coil-replace-baseline')
+EBF_COLD_CASE = 'ebf-formed-cold-timing'
 EBF_REOPEN_CASE = 'ebf-formed-reopen-timing'
 EBF_SHARED_CASE = 'ebf-shared-coils'
-CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_REOPEN_CASE, EBF_SHARED_CASE,
-                'preview-performance', 'center-construction-timing')
+EBF_DEMOLITION_PREVIEW_CASE = 'ebf-demolition-preview'
+CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
+                EBF_DEMOLITION_PREVIEW_CASE, 'preview-performance', 'center-construction-timing')
 CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
@@ -26,11 +28,17 @@ def client_mode(args, config, preparing, blockers):
 
 
 def client_details(mode):
+    if mode == EBF_COLD_CASE:
+        return {'topology': 'native-integrated-world-first-formed-controller-open', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode == EBF_REOPEN_CASE:
         return {'topology': 'native-integrated-world-formed-controller-reopen', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode in (*EBF_COIL_CASES, EBF_SHARED_CASE):
         return {'topology': 'native-integrated-world-GT-coil-replacement', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
+    if mode == EBF_DEMOLITION_PREVIEW_CASE:
+        return {'topology': 'native-integrated-world-GT-demolition-preview', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode in ('ebf-actions', 'preview-performance', 'center-construction-timing'):
         return {'topology': 'native-integrated-world-GT-three-actions', 'ownedIntegrated': True,

@@ -281,6 +281,19 @@ final class HologramEditorPropertiesPane {
         }
         source.child(modes);
         if (nativeController) {
+            Flow demolition = section();
+            demolition.setEnabledIf(
+                w -> ui.host.parent()
+                    .formedDemolitionAvailable());
+            sizingSections.add(demolition);
+            demolition.child(
+                action(
+                    HologramMachineDemolitionDialog.OPEN,
+                    () -> projectorOr("native.demolition.action", "整机拆除"),
+                    () -> ui.host.parent()
+                        .canPreviewDemolition(),
+                    () -> projectorOr("native.demolition.action_tip", "先核对会拆掉的高炉部件。")).name("machine_demolition_open"));
+            source.child(demolition);
             Flow comparison = section();
             comparison.setEnabledIf(w -> ui.session.state().data.getBoolean("centerRebuildPreview"));
             sizingSections.add(comparison);

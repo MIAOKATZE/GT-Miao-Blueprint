@@ -24,8 +24,51 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 /** Native action intent is bounded data, never a client-supplied structure or an old machine profile. */
 final class HologramNativeProjectionWireRegression {
 
+    private static void demolitionUsesTheServerFootprint() {
+        for (int destination = 0; destination <= 2; destination++) {
+            var projection = new Projection(
+                1000,
+                Operation.DEMOLISH,
+                Collections.emptyMap(),
+                Collections.emptyList(),
+                destination,
+                27);
+            var confirmation = Confirmation.projection(
+                new Key(UUID.randomUUID(), 1),
+                0,
+                UUID.randomUUID(),
+                10,
+                80,
+                -20,
+                2,
+                0,
+                0,
+                1,
+                false,
+                false,
+                21,
+                projection);
+            var packet = HologramStockNativeWire.prepare(confirmation);
+            var prepare = HologramStockNativeWire.readRequest(packet);
+            SimpleAssert.that(
+                prepare != null && prepare.confirmation()
+                    .equals(confirmation),
+                "demolition carries the selected recovery destination");
+            var begin = HologramStockNativeWire.readRequest(HologramStockNativeWire.confirm(confirmation));
+            SimpleAssert.that(
+                begin != null && begin.confirmation()
+                    .equals(confirmation),
+                "demolition confirms the reviewed revision");
+            packet.setIntArray("projectionHatches", new int[] { -1, 0, 1, 44, 2 });
+            SimpleAssert.that(
+                HologramStockNativeWire.readRequest(packet) == null,
+                "a demolition client cannot specify its own hatch locations");
+        }
+    }
+
     static void run() {
-        for (Operation operation : Operation.values()) {
+        demolitionUsesTheServerFootprint();
+        for (Operation operation : Arrays.asList(Operation.BUILD, Operation.REPLACE)) {
             var channels = new LinkedHashMap<String, Integer>();
             channels.put("coil", 3);
             channels.put("casing", 4);

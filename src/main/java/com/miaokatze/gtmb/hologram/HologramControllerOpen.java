@@ -48,6 +48,8 @@ final class HologramControllerOpen {
 
     static void writePurpose(HologramSession s, NBTTagCompound state) {
         state.setString("openPurpose", s.openPurpose);
+        if (s.machine != null && !s.virtual)
+            state.setBoolean("controllerWorkbenchOnly", s.machine.mMachine || s.mode != 0);
         long id = claim(s);
         if (id == 0) id = pendingId(s);
         if (id > 0) state.setLong("controllerOpenId", id);

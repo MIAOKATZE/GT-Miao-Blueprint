@@ -69,6 +69,7 @@ final class HologramFormedEbfReopenTiming implements HologramFourMachineRuntimeP
         receipt.addProperty("nativeMousePath", "Forge MouseEvent + PlayerControllerMP.onPlayerRightClick");
         receipt.addProperty("milestoneClock", "GuiScreenEvent.DrawScreenEvent.Post");
         receipt.addProperty("privateFocusGateSimulated", true);
+        receipt.addProperty("firstWorkbenchInJvm", starting == null);
         receipt.addProperty("initialWorldSettlingTicks", FORMATION_SETTLE_TICKS);
         receipt.addProperty("expectedDeclaredCells", EXPECTED_DECLARATIONS);
         receipt.addProperty("expectedRequiredAirCells", EXPECTED_AIR_CELLS);
@@ -85,7 +86,7 @@ final class HologramFormedEbfReopenTiming implements HologramFourMachineRuntimeP
             require(mc.currentScreen == shown, "Timed formed workbench lost ownership");
             return complete != 0;
         }
-        if (mc.currentScreen == starting) {
+        if (starting != null && mc.currentScreen == starting) {
             HologramMuiProbeInput.key(starting, (char) 0, Keyboard.KEY_ESCAPE);
             return false;
         }

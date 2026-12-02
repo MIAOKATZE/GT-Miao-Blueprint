@@ -17,8 +17,10 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.casing.Casings;
 import gregtech.api.enums.HeatingCoilLevel;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.BlockCasings5;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
@@ -30,10 +32,16 @@ public final class HologramEbfSharedCoilFixture {
     private final WorldServer world;
     private final EntityPlayerMP actor;
     private final HologramFourMachineWorldFixture fixture;
-    private final ChunkCoordinates first, second;
+    private final ChunkCoordinates first;
+    private ChunkCoordinates second;
+    private ExtendedFacing secondFacing = ExtendedFacing
+        .of(ForgeDirection.NORTH, ExtendedFacing.NORTH_NORMAL_NONE.getRotation(), Flip.HORIZONTAL);
     private final LinkedHashSet<ChunkCoordinates> ownedNeighbor = new LinkedHashSet<>();
     private final LinkedHashSet<ChunkCoordinates> watched = new LinkedHashSet<>();
+    private final LinkedHashSet<ChunkCoordinates> sourceMembers = new LinkedHashSet<>();
+    private final LinkedHashSet<ChunkCoordinates> neighborMembers = new LinkedHashSet<>();
     private NBTTagCompound before;
+    private ChunkCoordinates missingProjectionCasing;
 
     public HologramEbfSharedCoilFixture(WorldServer world, EntityPlayerMP actor,
         HologramFourMachineWorldFixture fixture) {
@@ -48,7 +56,7 @@ public final class HologramEbfSharedCoilFixture {
         this.fixture = fixture;
         int[] anchor = fixture.anchor();
         first = new ChunkCoordinates(anchor[0], anchor[1], anchor[2]);
-        second = reflected(first);
+        second = translated(first);
     }
 
     public void stageNeighbor(int[][] nativePositions) {
@@ -60,15 +68,25 @@ public final class HologramEbfSharedCoilFixture {
             var cell = new ChunkCoordinates(position[0], position[1], position[2]);
             require(Math.abs(cell.posX - first.posX) <= 1, "Native EBF body no longer fits the common wall");
             watched.add(cell);
+            if (!world.isAirBlock(cell.posX, cell.posY, cell.posZ)) sourceMembers.add(cell);
         }
         watched.add(first);
+        sourceMembers.add(first);
         var donor = new LinkedHashSet<>(watched);
         for (var cell : donor) {
-            var reflected = reflected(cell);
-            watched.add(reflected);
-            if (!cell.equals(first) && !cell.equals(reflected)) placeMirrored(cell, reflected);
+            var target = translated(cell);
+            watched.add(target);
+            if (sourceMembers.contains(cell)) neighborMembers.add(target);
+            if (!cell.equals(first) && !cell.equals(target)) placeMirrored(cell, target);
         }
         placeMirrored(first, second);
+    }
+
+    /** Move the neighbor's front to the other side, preserving the original shared side wall. */
+    public void stageOppositeNeighbor(int[][] nativePositions) {
+        secondFacing = ExtendedFacing.SOUTH_NORMAL_NONE;
+        second = translated(first);
+        stageNeighbor(nativePositions);
     }
 
     private void placeMirrored(ChunkCoordinates source, ChunkCoordinates target) {
@@ -84,6 +102,7 @@ public final class HologramEbfSharedCoilFixture {
             var item = new ItemStack(GregTechAPI.sBlockMachines, 1, original.getMetaTileID());
             ForgeDirection facing = original.getFrontFacing();
             if (facing == ForgeDirection.EAST || facing == ForgeDirection.WEST) facing = facing.getOpposite();
+            if (target.equals(second)) facing = secondFacing.getDirection();
             int side = facing.ordinal();
             require(
                 ((ItemMachines) item.getItem())
@@ -95,12 +114,7 @@ public final class HologramEbfSharedCoilFixture {
             placed.setOwnerUuid(actor.getUniqueID());
             placed.setFrontFacing(facing);
             placed.disableWorking();
-            if (target.equals(second)) furnace(second).setExtendedFacing(
-                ExtendedFacing.of(
-                    facing,
-                    furnace(first).getExtendedFacing()
-                        .getRotation(),
-                    Flip.HORIZONTAL));
+            if (target.equals(second)) furnace(second).setExtendedFacing(secondFacing);
             world.markBlockForUpdate(target.posX, target.posY, target.posZ);
         } else {
             int metadata = world.getBlockMetadata(source.posX, source.posY, source.posZ);
@@ -153,7 +167,104 @@ public final class HologramEbfSharedCoilFixture {
         return after;
     }
 
+    public NBTTagCompound armPreviewWhenFormed() throws Exception {
+        if (!idleLv(furnace(first)) || !idleLv(furnace(second))) return null;
+        require(commonCoils().size() == 6, "Native EBF members must share six coil positions");
+        require(
+            furnace(second).getExtendedFacing() == secondFacing && sourceMembers.size() == 34
+                && neighborMembers.size() == 34,
+            "Unexpected formed EBF facings or member counts");
+        var sourceHatches = hatchLayout(sourceMembers, first);
+        var neighborHatches = hatchLayout(neighborMembers, second);
+        require(
+            sourceHatches.size() >= 6 && neighborHatches.size() == sourceHatches.size()
+                && !sourceHatches.equals(neighborHatches),
+            "Expected two distinct live native hatch layouts");
+        fixture.watchWithSentinels(points(), "EBF_DEMOLITION_PREVIEW");
+        var result = previewSnapshot();
+        result.setString("northHatches", sourceHatches.toString());
+        result.setString("southHatches", neighborHatches.toString());
+        return result;
+    }
+
+    public NBTTagCompound removeSourceCasingForProjection(int[][] nativePositions) {
+        require(missingProjectionCasing == null && idleLv(furnace(first)), "Expected an intact source EBF");
+        var casing = Casings.HeatProofMachineCasing;
+        for (var point : nativePositions) {
+            int x = point[0], y = point[1], z = point[2];
+            if (world.getBlock(x, y, z) != casing.getBlock()
+                || world.getBlockMetadata(x, y, z) != casing.getBlockMeta()) continue;
+            require(
+                world.getTileEntity(x, y, z) == null && world.setBlockToAir(x, y, z),
+                "Could not remove the owned EBF casing");
+            missingProjectionCasing = new ChunkCoordinates(x, y, z);
+            return projectionFormation(false);
+        }
+        throw new IllegalStateException("Source EBF had no removable original casing");
+    }
+
+    public NBTTagCompound restoreSourceCasingForProjection() {
+        if (missingProjectionCasing != null) {
+            var position = missingProjectionCasing;
+            var casing = Casings.HeatProofMachineCasing;
+            require(
+                world.isAirBlock(position.posX, position.posY, position.posZ) && world
+                    .setBlock(position.posX, position.posY, position.posZ, casing.getBlock(), casing.getBlockMeta(), 3),
+                "Could not restore the original EBF casing");
+            missingProjectionCasing = null;
+        }
+        return projectionFormation(true);
+    }
+
+    public NBTTagCompound projectionFormation(boolean expectedFormed) {
+        if (furnace(first).mMachine != expectedFormed) return null;
+        var result = new NBTTagCompound();
+        result.setBoolean("naturalFormed", expectedFormed);
+        result.setLong("serverTick", HologramWorkBudget.serverTickSerial());
+        return result;
+    }
+
+    public NBTTagCompound previewSnapshot() throws Exception {
+        var result = snapshot();
+        result.setTag("worldWrites", fixture.worldWrites());
+        result.setBoolean(
+            "recoveryClear",
+            fixture.recoveryState()
+                .getBoolean("clear"));
+        return result;
+    }
+
+    public int[] controllerPosition(boolean neighbor) {
+        return coordinates(neighbor ? second : first);
+    }
+
+    public int[][] memberPositions(boolean neighbor) {
+        return (neighbor ? neighborMembers : sourceMembers).stream()
+            .map(HologramEbfSharedCoilFixture::coordinates)
+            .toArray(int[][]::new);
+    }
+
+    public void standAtNeighbor() {
+        fixture.standAtController(controllerPosition(true), secondFacing.getDirection());
+    }
+
+    private LinkedHashSet<String> hatchLayout(LinkedHashSet<ChunkCoordinates> members, ChunkCoordinates controller) {
+        var hatches = new LinkedHashSet<String>();
+        for (var cell : members)
+            if (world.getTileEntity(cell.posX, cell.posY, cell.posZ) instanceof BaseMetaTileEntity base
+                && base.getMetaTileEntity() instanceof MTEHatch)
+                hatches.add(
+                    (cell.posX - controller.posX) + ","
+                        + (cell.posY - controller.posY)
+                        + ","
+                        + (cell.posZ - controller.posZ)
+                        + "="
+                        + base.getMetaTileID());
+        return hatches;
+    }
+
     public void restoreNeighbor() {
+        if (missingProjectionCasing != null) restoreSourceCasingForProjection();
         if (ownedNeighbor.isEmpty()) return;
         fixture.watchWithSentinels(new int[0][], "SHARED_COIL_FIXTURE_RESTORE");
         for (var cell : ownedNeighbor) require(
@@ -217,8 +328,16 @@ public final class HologramEbfSharedCoilFixture {
                 .isActive();
     }
 
-    private ChunkCoordinates reflected(ChunkCoordinates source) {
-        return new ChunkCoordinates(2 * (first.posX + 1) - source.posX, source.posY, source.posZ);
+    private ChunkCoordinates translated(ChunkCoordinates source) {
+        int z = source.posZ;
+        if (secondFacing == ExtendedFacing.SOUTH_NORMAL_NONE && source.posY == first.posY
+            && source.posX == first.posX
+            && (z == first.posZ || z == first.posZ + 2)) z = 2 * (first.posZ + 1) - z;
+        return new ChunkCoordinates(2 * (first.posX + 1) - source.posX, source.posY, z);
+    }
+
+    private static int[] coordinates(ChunkCoordinates point) {
+        return new int[] { point.posX, point.posY, point.posZ };
     }
 
     private static void require(boolean valid, String message) {

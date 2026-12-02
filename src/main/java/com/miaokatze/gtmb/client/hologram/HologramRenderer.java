@@ -23,6 +23,7 @@ final class HologramRenderer {
     private static final HologramPreviewAssets WORLD = new HologramPreviewAssets();
 
     static int projectionLayer = Integer.MAX_VALUE;
+    private static long worldDrawCalls;
 
     private HologramRenderer() {}
 
@@ -75,7 +76,8 @@ final class HologramRenderer {
             : java.util.Collections.emptySet();
         if (follows) EDITOR.snapshotChanged(previous, next, dirty);
         else EDITOR.close();
-        if (!follows && !HologramWorldMesh.sameGeometry(previous, next)) {
+        if (!HologramInputContext.allowsWorldModel(next)
+            || !follows && !HologramWorldMesh.sameGeometry(previous, next)) {
             releaseWorldFor(previous);
             return;
         }
@@ -85,9 +87,18 @@ final class HologramRenderer {
     }
 
     static void world(HologramState state, float partialTicks) {
+        if (!HologramInputContext.allowsWorldModel(state)) {
+            releaseWorldFor(state);
+            return;
+        }
         try (HologramPreviewAssets.Scope ignored = WORLD.enter()) {
             MiaoVisonLiteRenderer.world(state, partialTicks, projectionLayer);
+            worldDrawCalls++;
         }
+    }
+
+    static long worldDrawCalls() {
+        return worldDrawCalls;
     }
 
     static void jobVisualChanged(HologramState state, int[] indices) {

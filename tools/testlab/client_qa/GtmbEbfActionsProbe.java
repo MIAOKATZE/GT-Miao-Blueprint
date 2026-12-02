@@ -24,8 +24,10 @@ import net.minecraftforge.common.MinecraftForge;
 
 /** Host-only event bridge to the existing testlab probe. It never calls or replaces production business methods. */
 public final class GtmbEbfActionsProbe {
+    public static final String EBF_COLD_PROFILE = "ebf-formed-cold-timing";
     public static final String EBF_REOPEN_PROFILE = "ebf-formed-reopen-timing";
     public static final String EBF_SHARED_PROFILE = "ebf-shared-coils";
+    public static final String EBF_DEMOLITION_PREVIEW_PROFILE = "ebf-demolition-preview";
     private static GtmbEbfActionsProbe active;
     private final Object mc, server, delegate;
     private final Map<String, Object> parent = new LinkedHashMap<String, Object>();
@@ -73,7 +75,8 @@ public final class GtmbEbfActionsProbe {
     }
 
     public static boolean ebfSlice(String profile) {
-        return EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile) || coilProfile(profile);
+        return EBF_COLD_PROFILE.equals(profile) || EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile)
+            || EBF_DEMOLITION_PREVIEW_PROFILE.equals(profile) || coilProfile(profile);
     }
 
     private Object invoke(String name, Object... args) throws Exception {

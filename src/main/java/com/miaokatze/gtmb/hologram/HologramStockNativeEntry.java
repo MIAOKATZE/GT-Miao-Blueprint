@@ -10,12 +10,13 @@ import net.minecraft.item.ItemStack;
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 /** Authenticated native-projector admission. Saved blueprint workspaces are borrowed and restored unchanged. */
 final class HologramStockNativeEntry {
 
-    private static final String DESTRUCTIVE_OPERATION_PAUSED = "整机替换和整机拆除暂不可用。";
+    private static final String DEMOLITION_EXECUTION_PAUSED = "目前只能预览整机拆除。";
 
     @Desugar
     record Intent(HologramStockNativeWire.Key request, int x, int y, int z, int side, int slot, int facing, int main,
@@ -110,16 +111,14 @@ final class HologramStockNativeEntry {
         this.job = job;
     }
 
-    static Ingress inspect(HologramWorkspace.ActionEndpoint endpoint, HologramStockNativeWire.Confirmation confirm) {
+    static Ingress inspect(HologramWorkspace.ActionEndpoint endpoint, HologramStockNativeWire.Confirmation confirm,
+        Command command) {
         if (endpoint == null || confirm == null
             || confirm.tool() == null
             || confirm.dimension() != endpoint.player.dimension) return Ingress.refused("原生操作的玩家、投影仪或维度已变化。");
         var intent = confirm.intent();
-        if (!intent.valid() || !HologramWorkspace.currentActionEndpoint(endpoint)) return Ingress.refused("原生操作确认已失效。");
-        if (!acceptedOperation(
-            intent.projection()
-                .operation()))
-            return Ingress.refused(DESTRUCTIVE_OPERATION_PAUSED);
+        if (!confirm.valid(command) || !HologramWorkspace.currentActionEndpoint(endpoint))
+            return Ingress.refused("原生操作确认已失效。");
         var player = endpoint.player;
         if (player.isDead || !player.capabilities.allowEdit) return Ingress.refused("当前玩家没有施工权限。");
         var inventory = player.inventory;
@@ -164,10 +163,16 @@ final class HologramStockNativeEntry {
         throws IOException {
         String refusal = submission == null ? "原生操作确认已失效。" : submission.refusal();
         if (refusal != null) throw new IOException(refusal);
+        if (submission.intent.projection()
+            .operation() == Operation.DEMOLISH) {
+            if (prepared == null) throw new IOException(HologramEbfDemolition.EXPIRED);
+            prepared.requireDemolitionConfirmation(submission);
+            throw new IOException(DEMOLITION_EXECUTION_PAUSED);
+        }
         if (!acceptedOperation(
             submission.intent.projection()
                 .operation()))
-            throw new IOException(DESTRUCTIVE_OPERATION_PAUSED);
+            throw new IOException("当前操作不可用，请重新打开投影仪。");
         if (prepared == null) throw new IOException("当前原生目标尚未定稿或已变化。");
         var endpoint = submission.endpoint;
         if (HologramConstructionAuthority.competingWork(endpoint.player, true)) throw new IOException("已有施工或编辑任务。");

@@ -24,6 +24,7 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
         var mixins = new ArrayList<>(
             Arrays.asList(
                 "hologram.MixinHologramBuildPiece",
+                "hologram.MixinHologramControllerFormation",
                 "hologram.MixinHologramBuildOrHints",
                 "hologram.MixinHologramGregTechDeclarations",
                 "hologram.MixinHologramGtppDeclarations",
