@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.common.items.hologram;
 import java.util.List;
 import java.util.Set;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -62,6 +63,11 @@ public class ItemNekoHologramProjector extends ItemConstructableTrigger {
     public int getHarvestLevel(ItemStack stack, String toolClass) {
         int scoped = HologramDemolition.toolHarvestLevel(stack, toolClass);
         return scoped < 0 ? super.getHarvestLevel(stack, toolClass) : scoped;
+    }
+
+    @Override
+    public boolean canHarvestBlock(Block block, ItemStack stack) {
+        return super.canHarvestBlock(block, stack) || HologramDemolition.nativeToolCanHarvest(stack, block);
     }
 
     @Override

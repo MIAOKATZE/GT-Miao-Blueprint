@@ -1834,24 +1834,37 @@ public final class HologramMaterials {
 
         /** Explicit demolition destinations never fall through to the other inventory. */
         public void recoverWorldAtPlayer(List<ItemStack> stacks, int destination) {
-            recoverWorldAtPlayer(stacks, destination, false);
+            requireRecoveryDestination(destination);
+            for (ItemStack stack : stacks) if (stack != null && stack.stackSize > 0) {
+                enqueueRecovery(worldDropReceipt(stack, destination));
+            }
         }
 
         void recoverWholeMachineAtPlayer(List<ItemStack> stacks, int destination) {
-            recoverWorldAtPlayer(stacks, destination, true);
+            requireRecoveryDestination(destination);
+            NBTTagCompound owner = recoveryOwner();
+            NBTTagList stored = recoveryQueue(owner);
+            // These drops are already grouped. Transfer all native item records before sizing or delivery callbacks.
+            // The existing incremental index starts at this suffix and preserves any older indexed receipts.
+            for (ItemStack stack : stacks) if (stack != null && stack.stackSize > 0) {
+                NBTTagCompound entry = worldDropReceipt(stack, destination);
+                entry.setBoolean(RECOVERY_VERIFY_DROP, true);
+                if (!owner.hasKey(RECOVERY_SCAN, 3)) owner.setInteger(RECOVERY_SCAN, stored.tagCount());
+                stored.appendTag(entry);
+            }
         }
 
-        private void recoverWorldAtPlayer(List<ItemStack> stacks, int destination, boolean verifyDrop) {
+        private static NBTTagCompound worldDropReceipt(ItemStack stack, int destination) {
+            NBTTagCompound entry = itemReceipt(stack);
+            entry.setBoolean(RECOVERY_ME, true);
+            entry.setBoolean(RECOVERY_DROP, true);
+            if (destination >= 0) entry.setInteger(DEMOLITION_DESTINATION, destination);
+            return entry;
+        }
+
+        private static void requireRecoveryDestination(int destination) {
             if (destination < -1 || destination > 2)
                 throw new IllegalArgumentException("Invalid demolition destination");
-            for (ItemStack stack : stacks) if (stack != null && stack.stackSize > 0) {
-                NBTTagCompound entry = itemReceipt(stack);
-                entry.setBoolean(RECOVERY_ME, true);
-                entry.setBoolean(RECOVERY_DROP, true);
-                if (verifyDrop) entry.setBoolean(RECOVERY_VERIFY_DROP, true);
-                if (destination >= 0) entry.setInteger(DEMOLITION_DESTINATION, destination);
-                enqueueRecovery(entry);
-            }
         }
 
         public boolean pendingWorldRecovery() {
@@ -1879,22 +1892,28 @@ public final class HologramMaterials {
 
         /** Only demolition receipts permit world drops; other real materials remain queued when destinations fill. */
         public void flushRecovery() {
+            flushRecoveryUntil(Long.MAX_VALUE);
+        }
+
+        /** False means the world refused a real item entity. Budget exhaustion leaves a resumable receipt. */
+        boolean flushRecoveryUntil(long limit) {
             try {
-                flushRecoveryItems();
+                return flushRecoveryItems(limit);
             } finally {
                 player.inventory.markDirty();
                 if (player.inventoryContainer != null) player.inventoryContainer.detectAndSendChanges();
             }
         }
 
-        private void flushRecoveryItems() {
+        private boolean flushRecoveryItems(long limit) {
             if (demolitionDestination < 0) flushResourceRecovery();
             NBTTagCompound owner = recoveryOwner();
             NBTTagList stored = recoveryQueue(owner);
-            long deadline = System.nanoTime() + 10_000_000L;
+            long deadline = Math.min(limit, System.nanoTime() + 10_000_000L);
+            boolean accepted = true;
             long indexedBytes = owner.getLong(RECOVERY_BYTES);
             int visits = indexRecovery(owner, stored, deadline);
-            if (owner.hasKey(RECOVERY_SCAN, 3)) return;
+            if (owner.hasKey(RECOVERY_SCAN, 3)) return true;
             int available = stored.tagCount();
             long bytes = owner.getLong(RECOVERY_BYTES) - indexedBytes;
             while (available-- > 0 && visits < RECOVERY_VISITS
@@ -1945,7 +1964,7 @@ public final class HologramMaterials {
                             player.inventory.getInventoryStackLimit(),
                             stack);
                     }
-                    if (verifyDrop) dropWholeMachineRemainder(stack, receipt, deadline);
+                    if (verifyDrop && !dropWholeMachineRemainder(stack, receipt, deadline)) accepted = false;
                 } finally {
                     // Keep each confirmed remainder even if a later destination/save callback fails.
                     receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
@@ -1957,6 +1976,7 @@ public final class HologramMaterials {
                 if (dropAtPlayer && !verifyDrop && stack.stackSize > 0) dropAtPlayer(stack, receipt, deadline);
                 if (stack.stackSize == 0) removeRecovery(owner, stored, index, receipt);
             }
+            return accepted;
         }
 
         /** The existing list stays authoritative; legacy summaries are built without touching the unvisited tail. */
@@ -2038,7 +2058,7 @@ public final class HologramMaterials {
             }
         }
 
-        private void dropWholeMachineRemainder(ItemStack stack, NBTTagCompound receipt, long deadline) {
+        private boolean dropWholeMachineRemainder(ItemStack stack, NBTTagCompound receipt, long deadline) {
             // Record the inventory remainder before offering any of it to the native spawn callback.
             receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
             while (stack.stackSize > 0 && System.nanoTime() < deadline) {
@@ -2050,8 +2070,9 @@ public final class HologramMaterials {
                         receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
                         setRecoveryUncertain(receipt, 0);
                     });
-                if (dropped == 0) return;
+                if (dropped == 0) return false;
             }
+            return true;
         }
 
         /** Attempts one legal item entity. An unconfirmed attempt leaves only this stack in flight. */

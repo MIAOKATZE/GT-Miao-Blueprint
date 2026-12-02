@@ -29,6 +29,8 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             mixins.addAll(
                 Arrays.asList("MixinColdOpenFocus", "MixinPaidConstructionClient", "MixinPaidConstructionReply"));
             if (integratedAction.startsWith("cold")) mixins.add("MixinDedicatedColdObservation");
+            else if (GtmbIntegratedCenterScenario.isDemolition(integratedAction)) mixins.addAll(
+                Arrays.asList("MixinDedicatedCenterDemolitionAudit", "MixinDedicatedCenterDemolitionSettlement"));
             return mixins;
         }
         boolean dedicatedPreview = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
@@ -43,9 +45,8 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 || profile.equals("ebf-demolition-preview")
                 || profile.equals("ebf-demolition-run")
                 || profile.equals("ebf-demolition-disconnect"));
-        boolean paidFormedAction = Boolean.getBoolean("gtmb.testlab.paidConstruction")
-            && !System.getProperty("gtmb.testlab.formedAction", "")
-                .isEmpty();
+        String formedAction = System.getProperty("gtmb.testlab.formedAction", "");
+        boolean paidFormedAction = Boolean.getBoolean("gtmb.testlab.paidConstruction") && !formedAction.isEmpty();
         boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && (Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview") || paidFormedAction)
             && System.getProperty("miaotest.host.runId") != null;
@@ -62,6 +63,12 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 FMLLaunchHandler.side()
                     .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
+        if (formedCenter && paidFormedAction
+            && GtmbIntegratedCenterScenario.isDemolition(formedAction)
+            && FMLLaunchHandler.side()
+                .isServer())
+            mixins.addAll(
+                Arrays.asList("MixinDedicatedCenterDemolitionAudit", "MixinDedicatedCenterDemolitionSettlement"));
         if (profile.equals("ebf-coil-replace") && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) mixins.add("MixinEbfCoilWorldWitness");
         if (profile.equals("ebf-demolition-preview")) mixins.add("MixinEbfDemolitionPreviewAudit");

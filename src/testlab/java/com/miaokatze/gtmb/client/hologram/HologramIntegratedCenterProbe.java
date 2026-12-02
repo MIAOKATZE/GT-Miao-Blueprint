@@ -115,16 +115,17 @@ final class HologramIntegratedCenterProbe {
                     display.get("action")
                         .getAsString()),
             "Native right-click and draw evidence belongs to a different scenario");
-        if ("creative-baseline".equals(action)) {
+        if (GtmbIntegratedCenterScenario.isDemolition(action)) {
+            boolean baseline = "creative-baseline".equals(action);
             var demolition = sample.getAsJsonObject("formedCenterDemolition");
             require(
                 demolition != null && display.equals(demolition.getAsJsonObject("client"))
-                    && "STOPPED".equals(
+                    && (baseline ? "STOPPED" : "COMPLETE").equals(
                         display.get("phase")
                             .getAsString())
                     && display.get("count")
-                        .getAsInt() == 0,
-                "The old creative request did not stop at the documented zero-write branch");
+                        .getAsInt() == (baseline ? 0 : 160_544),
+                "The native demolition receipt differs from the expected terminal branch");
         } else require(
             display.get("passed")
                 .getAsBoolean(),

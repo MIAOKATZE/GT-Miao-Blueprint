@@ -14,6 +14,7 @@ public final class HologramOperationResult {
     private final String operation;
     private final long started;
     private boolean finished;
+    private String blockedPosition;
 
     private HologramOperationResult(String operation, UUID id, long started) {
         this.operation = operation;
@@ -26,6 +27,10 @@ public final class HologramOperationResult {
 
     public static HologramOperationResult start(String operation, UUID id, long started) {
         return new HologramOperationResult(operation, id == null ? UUID.randomUUID() : id, started);
+    }
+
+    void blockedAt(int x, int y, int z) {
+        blockedPosition = x + ", " + y + ", " + z;
     }
 
     /** Call on the owning game thread. Replayed terminal packets/queries must reuse the original request UUID. */
@@ -56,6 +61,8 @@ public final class HologramOperationResult {
                 summary = new ChatComponentTranslation("gtmb.hologram.result.detail", summary, reason(detail));
             if ("replace".equals(operation) && removed >= 0) summary.appendText(" ")
                 .appendSibling(new ChatComponentTranslation("gtmb.hologram.result.replacement", removed, placed));
+            if (blockedPosition != null) summary.appendText(" ")
+                .appendSibling(new ChatComponentTranslation("gtmb.hologram.result.blocked_at", blockedPosition));
             player.addChatMessage(summary);
         } catch (RuntimeException unavailable) {
             // A terminal notification cannot change a committed operation or prevent its cleanup on disconnect.

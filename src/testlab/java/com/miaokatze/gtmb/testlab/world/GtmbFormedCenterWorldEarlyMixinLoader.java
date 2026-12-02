@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.gtnewhorizon.gtnhmixins.IEarlyMixinLoader;
+import com.miaokatze.gtmb.testlab.GtmbIntegratedCenterScenario;
 
 import cpw.mods.fml.relauncher.FMLLaunchHandler;
 import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
@@ -23,10 +24,14 @@ public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingP
 
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
+        if (GtmbIntegratedCenterScenario.isDemolition(GtmbIntegratedCenterScenario.action()) && FMLLaunchHandler.side()
+            .isClient()) return Collections.singletonList("MixinFormedCenterWorldWrites");
+        boolean demolition = Boolean.getBoolean("gtmb.testlab.paidConstruction")
+            && GtmbIntegratedCenterScenario.isDemolition(System.getProperty("gtmb.testlab.formedAction"));
         return FMLLaunchHandler.side()
             .isServer() && Boolean.getBoolean("miaotest.host.environment")
             && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
+            && (Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview") || demolition)
             && System.getProperty("miaotest.host.runId") != null
                 ? Collections.singletonList("MixinFormedCenterWorldWrites")
                 : Collections.emptyList();

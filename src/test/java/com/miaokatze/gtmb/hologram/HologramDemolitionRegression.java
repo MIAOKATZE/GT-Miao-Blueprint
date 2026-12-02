@@ -38,9 +38,11 @@ import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.world.BlockEvent;
 
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.register.ProjectorRegistry;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -54,6 +56,7 @@ import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
 import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.BlockMachines;
 import gregtech.common.blocks.ItemMachines;
+import gregtech.common.tileentities.machines.multi.MTEVacuumFreezer;
 
 /** Exact geometry, real vanilla chest callbacks, native failure receipts and Forge capture/permission boundaries. */
 public final class HologramDemolitionRegression {
@@ -95,10 +98,17 @@ public final class HologramDemolitionRegression {
                 nativeFailure(world, player);
                 creativeDrops(world, player);
                 boundToolSelection(world, player);
+                vanillaHarvestFallback(world, player, guard);
                 scopedHarvestPhases(world, player, guard);
+                formationAdmissionEndsAtFirstBreakEvent(world, player, guard);
                 declaredToolLifecycle(world, player, guard);
+                Thread thread = Thread.currentThread();
+                String previousName = thread.getName();
                 try (AutoCloseable nativeScope = HologramDemolitionDestinationRegression.nativeClassScope()) {
+                    thread.setName("Server thread");
                     nativeGtHatches(unsafe, world, player);
+                } finally {
+                    thread.setName(previousName);
                 }
             } finally {
                 unsafe.putObject(busBase, busOffset, originalBus);
@@ -217,6 +227,21 @@ public final class HologramDemolitionRegression {
         SimpleAssert.that(
             java.util.Arrays.equals(replacement.getFormatArgs(), new Object[] { 1L, 0L }),
             "a harvested old part is reported even when the new part could not be placed");
+        var blocked = HologramOperationResult.start("demolish", UUID.randomUUID());
+        blocked.blockedAt(-12, 83, 4);
+        blocked.finish(first, "partial", 7, 0, 1, 34, "施工受阻，已提交结果保留。");
+        blocked.finish(first, "partial", 7, 0, 1, 34);
+        SimpleAssert.eq(4, first.receipts, "a blocked demolition reports the coordinate in one terminal message");
+        var coordinate = first.last.getSiblings()
+            .stream()
+            .filter(net.minecraft.util.ChatComponentTranslation.class::isInstance)
+            .map(net.minecraft.util.ChatComponentTranslation.class::cast)
+            .filter(part -> "gtmb.hologram.result.blocked_at".equals(part.getKey()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("missing blocked demolition coordinate"));
+        SimpleAssert.that(
+            java.util.Arrays.equals(coordinate.getFormatArgs(), new Object[] { "-12, 83, 4" }),
+            "the localized receipt carries one string with the original XYZ coordinate");
     }
 
     private static Scene scene(sun.misc.Unsafe unsafe) throws Exception {
@@ -318,6 +343,17 @@ public final class HologramDemolitionRegression {
             SimpleAssert.that(
                 ItemStack.areItemStacksEqual(cover, scope.items.get(0)),
                 "cover count and tag data match the native entity");
+        }
+        try (var scope = new HologramDemolition.DropScope(world, true, 0, 64, 0, true, true, source)) {
+            scope.capturing = true;
+            EntityItem cover = new EntityItem(world, 1.5, 64.5, 0.5, new ItemStack(Items.emerald));
+            int liveItems = world.liveItems;
+            SimpleAssert.that(
+                !HologramDemolition.spawnCoverDrop(source, world, cover, () -> world.spawnEntityInWorld(cover))
+                    && cover.isDead
+                    && scope.items.isEmpty()
+                    && world.liveItems == liveItems,
+                "creative whole-machine removal discards the exact GT cover even across the source cell boundary");
         }
     }
 
@@ -554,6 +590,92 @@ public final class HologramDemolitionRegression {
         }
     }
 
+    private static void vanillaHarvestFallback(Scene world, Player player, Guard guard) throws IOException {
+        Block stoneBrick = Blocks.stonebrick;
+        SimpleAssert.eq(null, stoneBrick.getHarvestTool(0), "Forge stone bricks use the native item fallback");
+        int originalLevel = stoneBrick.getHarvestLevel(0);
+        ItemStack previousHeld = player.getHeldItem();
+        ItemNekoHologramProjector registered = ProjectorRegistry.projector;
+        ItemNekoHologramProjector projector = new ItemNekoHologramProjector();
+        ItemStack held = new ItemStack(projector);
+        world.block = stoneBrick;
+        world.metadata = 0;
+        world.tile = null;
+        ProjectorRegistry.projector = projector;
+        try {
+            player.inventory.mainInventory[0] = new ItemStack(Items.diamond_pickaxe);
+            SimpleAssert
+                .that(stoneBrick.canHarvestBlock(player, 0), "the actual vanilla pickaxe harvests stone bricks");
+            player.inventory.mainInventory[0] = held;
+            SimpleAssert
+                .that(!stoneBrick.canHarvestBlock(player, 0), "ordinary mining grants the projector no ability");
+            Runnable checkExactScope = () -> {
+                SimpleAssert.that(
+                    projector.canHarvestBlock(stoneBrick, held) && !projector.canHarvestBlock(stoneBrick, held.copy())
+                        && !projector.canHarvestBlock(Blocks.cobblestone, held),
+                    "only the identical held stack and live target get the Forge item fallback");
+            };
+            guard.toolCheck = checkExactScope;
+            guard.refuseHarvest = true;
+            var refused = HologramDemolition.removeBlock(
+                player,
+                world,
+                0,
+                64,
+                0,
+                () -> true,
+                () -> true,
+                (block, meta, tile) -> block == stoneBrick && meta == 0 && tile == null,
+                true);
+            SimpleAssert.that(
+                !refused.removed && refused.drops.isEmpty() && world.block == stoneBrick,
+                "the native Forge HarvestCheck can still deny stone brick harvesting");
+
+            guard.refuseHarvest = false;
+            // A Forge subscriber can give this same block an explicit requirement after the scope opens.
+            guard.toolCheck = () -> stoneBrick.setHarvestLevel("shovel", 1, 0);
+            refused = HologramDemolition.removeBlock(
+                player,
+                world,
+                0,
+                64,
+                0,
+                () -> true,
+                () -> true,
+                (block, meta, tile) -> block == stoneBrick && meta == 0 && tile == null,
+                true);
+            SimpleAssert.that(
+                !refused.removed && refused.drops.isEmpty() && world.block == stoneBrick,
+                "a native harvest tool declared inside BreakEvent prevents fallback and keeps the source");
+            stoneBrick.setHarvestLevel(null, originalLevel, 0);
+
+            guard.toolCheck = checkExactScope;
+            var removed = HologramDemolition.removeBlock(
+                player,
+                world,
+                0,
+                64,
+                0,
+                () -> true,
+                () -> true,
+                (block, meta, tile) -> block == stoneBrick && meta == 0 && tile == null,
+                true);
+            SimpleAssert.that(
+                removed.removed && removed.failure == null
+                    && world.block == Blocks.air
+                    && removed.drops.size() == 1
+                    && ItemStack.areItemStacksEqual(new ItemStack(stoneBrick), removed.drops.get(0)),
+                "survival whole-machine removal collects the one real stone brick drop");
+            SimpleAssert.that(!projector.canHarvestBlock(stoneBrick, held), "the Forge item fallback ends at removal");
+        } finally {
+            stoneBrick.setHarvestLevel(null, originalLevel, 0);
+            guard.toolCheck = null;
+            guard.refuseHarvest = false;
+            player.inventory.mainInventory[0] = previousHeld;
+            ProjectorRegistry.projector = registered;
+        }
+    }
+
     private static void declaredToolLifecycle(Scene world, Player player, Guard guard) throws Exception {
         List<String> lifecycle = new ArrayList<>();
         TrackingProjector projector = new TrackingProjector(lifecycle);
@@ -624,8 +746,51 @@ public final class HologramDemolitionRegression {
             result = HologramDemolition.removeBlock(player, world, 0, 64, 0);
             SimpleAssert.that(!result.removed && world.block == block, "custom harvest rejection preserves the block");
             SimpleAssert.that(!lifecycle.contains("removed"), "a refused native harvest never removes without drops");
+
+            player.capabilities.isCreativeMode = true;
+            try {
+                guard.cancel = true;
+                result = HologramDemolition.removeBlock(
+                    player,
+                    world,
+                    0,
+                    64,
+                    0,
+                    () -> true,
+                    () -> true,
+                    (source, meta, tile) -> source == block && meta == 7 && tile == null,
+                    true);
+                SimpleAssert.that(
+                    !result.removed && world.block == block,
+                    "Forge can still cancel creative whole-machine demolition");
+
+                guard.cancel = false;
+                lifecycle.clear();
+                result = HologramDemolition.removeBlock(
+                    player,
+                    world,
+                    0,
+                    64,
+                    0,
+                    () -> true,
+                    () -> true,
+                    (source, meta, tile) -> source == block && meta == 7 && tile == null,
+                    true);
+                SimpleAssert.that(
+                    result.removed && result.failure == null && result.drops.isEmpty() && world.block == Blocks.air,
+                    "creative whole-machine demolition removes the source without harvest eligibility or drops");
+                SimpleAssert.eq(
+                    Arrays.asList("event", "item-start", "harvested", "removed", "destroyed"),
+                    lifecycle,
+                    "creative demolition runs the native break callbacks without tool wear or the harvest callback");
+            } finally {
+                guard.cancel = false;
+                player.capabilities.isCreativeMode = false;
+            }
             block.refuse = false;
             projector.fail = true;
+            world.block = block;
+            world.metadata = 7;
             result = HologramDemolition.removeBlock(player, world, 0, 64, 0);
             SimpleAssert.that(
                 !result.removed && result.failure != null && result.drops.size() == 1,
@@ -637,7 +802,7 @@ public final class HologramDemolitionRegression {
         }
     }
 
-    /** Real GT .265 block/TE/hatch methods; only registry setup, MTE allocation and world storage are fixtures. */
+    /** Real GT block and tile callbacks; only registry setup, MTE allocation and world storage are fixtures. */
     @SuppressWarnings("unchecked")
     private static void nativeGtHatches(sun.misc.Unsafe unsafe, Scene world, Player player) throws Exception {
         String name = "gtmb:regression_native_demolition_machine";
@@ -760,6 +925,58 @@ public final class HologramDemolitionRegression {
                 SimpleAssert.that(
                     result.drops.isEmpty() && world.liveItems == 0 && creative.getStackInSlot(0) == null,
                     "real GT creative shell and cargo are consumed without delivery or source entities");
+
+                BaseMetaTileEntity wholeHatch = nativeHatch(unsafe, world, 93, new ItemStack(Items.diamond, 57));
+                world.block = machines;
+                world.metadata = 0;
+                world.tile = wholeHatch;
+                result = HologramDemolition.removeBlock(
+                    player,
+                    world,
+                    93,
+                    64,
+                    -21,
+                    () -> true,
+                    () -> true,
+                    (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == wholeHatch,
+                    true);
+                SimpleAssert.that(
+                    result.removed && result.failure == null
+                        && result.drops.isEmpty()
+                        && world.liveItems == 0
+                        && world.block == Blocks.air
+                        && world.tile == null
+                        && wholeHatch.getStackInSlot(0) == null,
+                    "native creative removal clears the exact GT hatch and its contents without spawning drops");
+
+                BaseMetaTileEntity controller = new BaseMetaTileEntity();
+                // The native freezer builds its casing definition on demand.
+                new MTEVacuumFreezer("demolition_regression_freezer").setBaseMetaTileEntity(controller);
+                controller.setMetaTileID((short) 1000);
+                controller.setWorldObj(world);
+                controller.xCoord = 94;
+                controller.yCoord = 64;
+                controller.zCoord = -21;
+                world.block = machines;
+                world.metadata = 0;
+                world.tile = controller;
+                result = HologramDemolition.removeBlock(
+                    player,
+                    world,
+                    94,
+                    64,
+                    -21,
+                    () -> true,
+                    () -> true,
+                    (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == controller,
+                    true);
+                SimpleAssert.that(
+                    result.removed && result.failure == null
+                        && result.drops.isEmpty()
+                        && world.liveItems == 0
+                        && world.block == Blocks.air
+                        && world.tile == null,
+                    "native creative removal fully clears the exact GT controller without spawning drops");
             } finally {
                 player.capabilities.isCreativeMode = false;
             }
@@ -807,9 +1024,84 @@ public final class HologramDemolitionRegression {
      * Raw JVM lacks FML's event transformer/default constructors. Only listener logic and the bus's boolean
      * cancellation contract are exercised here; a native Forge run must verify actual listener registration.
      */
+    /** GTSR can revoke the cached formation synchronously while Forge still sees the original member. */
+    private static void formationAdmissionEndsAtFirstBreakEvent(Scene world, Player player, Guard guard)
+        throws IOException {
+        ItemStack heldMaterial = player.inventory.getStackInSlot(6);
+        ItemStack replacementMaterial = new ItemStack(Items.diamond, 5);
+        player.inventory.setInventorySlotContents(6, replacementMaterial);
+        try {
+            for (String scenario : new String[] { "stale-before-event", "cancelled", "same-class-te", "owner-revoked",
+                "event-revokes-formation-only" }) {
+                boolean[] formed = { !scenario.equals("stale-before-event") };
+                boolean[] owns = { true };
+                int[] events = { 0 };
+                var shell = new ScopedHarvestBlock("immediate", owns);
+                var original = new TileEntityChest();
+                var different = new TileEntityChest();
+                world.block = shell;
+                world.metadata = 3;
+                world.tile = original;
+                world.liveItems = 0;
+                guard.cancel = scenario.equals("cancelled");
+                guard.toolCheck = () -> {
+                    events[0]++;
+                    SimpleAssert.that(formed[0], "the exact formed source is checked before posting Forge BreakEvent");
+                    formed[0] = false;
+                    if (scenario.equals("same-class-te")) world.tile = different;
+                    if (scenario.equals("owner-revoked")) owns[0] = false;
+                };
+                var result = HologramDemolition.removeBlock(
+                    player,
+                    world,
+                    0,
+                    64,
+                    0,
+                    () -> owns[0] && formed[0],
+                    () -> owns[0],
+                    (block, meta, tile) -> block == shell && meta == 3 && tile == original,
+                    true);
+                SimpleAssert.eq(
+                    scenario.equals("stale-before-event") ? 0 : 1,
+                    events[0],
+                    "Forge runs once only after formed admission");
+                SimpleAssert.that(
+                    player.inventory.getStackInSlot(6) == replacementMaterial && replacementMaterial.stackSize == 5
+                        && world.liveItems == 0,
+                    "harvesting consumes no replacement prepayment and duplicates no ground drops");
+                if (scenario.equals("event-revokes-formation-only")) {
+                    SimpleAssert.that(
+                        result.removed && result.failure == null
+                            && world.block == Blocks.air
+                            && world.tile == null
+                            && shell.removals == 1
+                            && shell.harvests == 1,
+                        "BreakEvent invalidated only the formation proof; the original member must still be harvested");
+                    SimpleAssert.that(
+                        result.drops.size() == 1 && result.drops.get(0)
+                            .getItem() == Items.apple && result.drops.get(0).stackSize == 3,
+                        "only the three actually emitted old items are held once for terminal recovery");
+                } else {
+                    SimpleAssert.that(
+                        !result.removed && result.drops.isEmpty()
+                            && world.block == shell
+                            && world.tile == (scenario.equals("same-class-te") ? different : original)
+                            && shell.removals == 0
+                            && shell.harvests == 0,
+                        "formation invalidation cannot mask cancellation, expired admission, replacement or owner loss: "
+                            + scenario);
+                }
+            }
+        } finally {
+            guard.cancel = false;
+            guard.toolCheck = null;
+            player.inventory.setInventorySlotContents(6, heldMaterial);
+        }
+    }
+
     private static final class Guard extends EventBus {
 
-        boolean cancel;
+        boolean cancel, refuseHarvest;
         Runnable toolCheck;
         final EventBus original;
 
@@ -823,6 +1115,7 @@ public final class HologramDemolitionRegression {
                 HologramDemolition.DROPS.spawned((EntityJoinWorldEvent) event);
                 return event.isCanceled();
             }
+            if (event instanceof PlayerEvent.HarvestCheck harvest && refuseHarvest) harvest.success = false;
             if (event instanceof BlockEvent.BreakEvent && toolCheck != null) toolCheck.run();
             return event instanceof BlockEvent.BreakEvent && cancel || original.post(event);
         }
@@ -945,8 +1238,9 @@ public final class HologramDemolitionRegression {
         @Override
         public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean harvest) {
             lifecycle.add("removed");
-            SimpleAssert.that(harvest, "native delayed removal receives the positive harvest decision");
-            return true;
+            SimpleAssert
+                .that(harvest != player.capabilities.isCreativeMode, "native removal receives its harvest mode");
+            return harvest || super.removedByPlayer(world, player, x, y, z, false);
         }
 
         @Override

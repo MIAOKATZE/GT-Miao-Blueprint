@@ -13,6 +13,7 @@ import java.util.WeakHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
@@ -294,6 +295,8 @@ final class HologramConstructionJobs {
         final List<Target> controllers = new ArrayList<>(), retry = new ArrayList<>();
         final boolean wholeMachineDemolition;
         private final List<ItemStack> demolitionDrops;
+        private final Map<HologramBlueprintResources.ExactKey, ItemStack> dropStacks;
+        private boolean settlingDemolition;
         private final HologramWorkspace.ActionEndpoint demolitionEndpoint;
         final boolean diagnostics = HologramStockActionTrace.detailed();
         final long diagnosticId;
@@ -321,6 +324,7 @@ final class HologramConstructionJobs {
             initialWorld = player.worldObj;
             wholeMachineDemolition = source.wholeMachineDemolition();
             demolitionDrops = wholeMachineDemolition ? new ArrayList<>() : null;
+            dropStacks = wholeMachineDemolition ? new LinkedHashMap<>() : null;
             demolitionEndpoint = wholeMachineDemolition
                 ? HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler)
                 : null;
@@ -479,7 +483,7 @@ final class HologramConstructionJobs {
                         }
                         if (selectionOnly && (retrying || cell.air || cell.controller || !cell.prepared.simpleIdentity)
                             && !continueWithAuthority()) return;
-                        var outcome = operate(cell);
+                        var outcome = wholeMachineDemolition ? demolishMember(cell) : operate(cell);
                         if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !wholeMachineDemolition
                             && !retrying
                             && !cell.controller
@@ -547,6 +551,41 @@ final class HologramConstructionJobs {
                 if (terminal) publishTerminal(deadline);
                 else source.progress(this);
             }
+        }
+
+        private HologramNativeConstruction.Outcome demolishMember(Target cell) throws IOException {
+            try {
+                var outcome = operate(cell);
+                if (outcome != HologramNativeConstruction.Outcome.PLACED) reportBlockedMember(cell, null);
+                return outcome;
+            } catch (IOException | RuntimeException | LinkageError failure) {
+                reportBlockedMember(cell, failure);
+                throw failure;
+            }
+        }
+
+        private void reportBlockedMember(Target cell, Throwable failure) {
+            result.blockedAt(cell.x, cell.y, cell.z);
+            String block = "unavailable";
+            var world = player.worldObj;
+            try {
+                if (world != null && world.blockExists(cell.x, cell.y, cell.z)) {
+                    var current = world.getBlock(cell.x, cell.y, cell.z);
+                    block = Block.blockRegistry.getNameForObject(current) + "@"
+                        + world.getBlockMetadata(cell.x, cell.y, cell.z);
+                }
+            } catch (RuntimeException | LinkageError unavailable) {
+                // A failed block callback must not replace the original stopping reason.
+            }
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn(
+                "Whole-machine demolition {} stopped at ({}, {}, {}) in dimension {}, current block {}",
+                request,
+                cell.x,
+                cell.y,
+                cell.z,
+                session.dimension,
+                block,
+                failure);
         }
 
         private HologramNativeConstruction.Outcome operate(Target cell) throws IOException {
@@ -636,7 +675,7 @@ final class HologramConstructionJobs {
                     (block, meta, tile) -> source.permitsRemoval(cell, block, meta, tile),
                     wholeMachineDemolition);
             }
-            if (wholeMachineDemolition) demolitionDrops.addAll(removal.drops);
+            if (wholeMachineDemolition) holdDrops(removal.drops);
             if (removal.removed) {
                 removedBlocks++;
                 source.removed(cell);
@@ -645,6 +684,25 @@ final class HologramConstructionJobs {
             if (!wholeMachineDemolition) recoverImmediately(removal.drops);
             if (removal.failure != null) throw new IOException("原生拆除回调失败，实际掉落已保留。", removal.failure);
             return removal.removed;
+        }
+
+        private void holdDrops(List<ItemStack> drops) {
+            for (ItemStack drop : drops) {
+                if (drop == null || drop.getItem() == null || drop.stackSize <= 0) continue;
+                // A few mod items expose a different damage from the metadata stored in their actual drop.
+                if (Items.feather.getDamage(drop) != drop.getItemDamage()) {
+                    demolitionDrops.add(drop);
+                    continue;
+                }
+                var held = dropStacks.get(HologramValues.lookupKey(drop));
+                if (held != null && drop.stackSize <= Integer.MAX_VALUE - held.stackSize) {
+                    held.stackSize += drop.stackSize;
+                } else {
+                    var group = drop.copy();
+                    demolitionDrops.add(group);
+                    dropStacks.put(HologramValues.stackKey(group), group);
+                }
+            }
         }
 
         private void recoverImmediately(List<ItemStack> drops) throws IOException {
@@ -666,27 +724,44 @@ final class HologramConstructionJobs {
         }
 
         private void settleDemolition() {
+            // Enter once, including for creative or zero-work cancellation. The source will never execute again.
+            settlingDemolition = true;
+            if (end != End.INTERRUPTED && !demolitionDeliveryCurrent()) end = End.INTERRUPTED;
+            if (end != End.INTERRUPTED && !demolitionDrops.isEmpty()) {
+                recovery.recoverWholeMachineAtPlayer(demolitionDrops, source.destination());
+            }
+            demolitionDrops.clear();
+            dropStacks.clear();
+        }
+
+        private boolean finishDemolitionDelivery(long deadline) {
             try {
-                if (end != End.INTERRUPTED && !demolitionDeliveryCurrent()) end = End.INTERRUPTED;
-                // Ownership transfers once at the terminal boundary. The existing receipts own any later remainder.
-                if (end != End.INTERRUPTED && !demolitionDrops.isEmpty()) {
-                    recovery.recoverWholeMachineAtPlayer(demolitionDrops, source.destination());
-                    recovery.flushRecovery();
+                if (!settlingDemolition) settleDemolition();
+                if (end == End.INTERRUPTED || recovery == null || !recovery.pendingWorldRecovery()) return true;
+                if (demolitionDeliveryCurrent()) {
+                    if (System.nanoTime() >= deadline) return false;
+                    if (recovery.flushRecoveryUntil(deadline)) return !recovery.pendingWorldRecovery();
                 }
             } catch (RuntimeException | LinkageError failure) {
                 com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
                     .warn("Whole-machine demolition recovery incomplete", failure);
-                end = End.RECOVERY_PENDING;
-                reason = "回收队列尚未交付。";
-            } finally {
-                demolitionDrops.clear();
             }
+            end = End.RECOVERY_PENDING;
+            reason = "回收队列尚未交付。";
+            return true;
+        }
+
+        boolean published() {
+            return terminal && JOBS.get(player.getUniqueID()) != this;
         }
 
         private void publishTerminal(long deadline) {
             if (publishing || JOBS.get(player.getUniqueID()) != this) return;
             publishing = true;
-            if (wholeMachineDemolition) settleDemolition();
+            if (wholeMachineDemolition && !finishDemolitionDelivery(deadline)) {
+                publishing = false;
+                return;
+            }
             if (prepaid != null) {
                 try {
                     var endpoint = HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler);

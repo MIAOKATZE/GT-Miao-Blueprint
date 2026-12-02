@@ -235,6 +235,20 @@ final class HologramDedicatedPaidTarget {
         return ports.size();
     }
 
+    LongOpenHashSet formedBodyPositions() {
+        require(
+            spec == HologramDedicatedPreviewSpec.CENTER && ports.size() == 4,
+            "Expected four native ports in the owned six-sector body");
+        var positions = new LongOpenHashSet(spec.expectedCells);
+        positions.add(CoordinatePacker.pack(anchor[0], anchor[1], anchor[2]));
+        for (var cell : cells) if (cell.block != Blocks.air) require(
+            positions.add(CoordinatePacker.pack(cell.x, cell.y, cell.z)),
+            "Duplicate solid paid body coordinate");
+        for (var port : ports) positions.add(CoordinatePacker.pack(port.x, port.y, port.z));
+        require(positions.size() == 160_544, "Owned center has a different actual solid member count");
+        return positions;
+    }
+
     LongOpenHashSet formedPreviewPositions() throws IOException {
         require(
             spec == HologramDedicatedPreviewSpec.CENTER && ports.size() == 4,

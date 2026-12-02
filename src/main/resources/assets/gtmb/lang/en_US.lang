@@ -1969,6 +1969,7 @@ gtmb.hologram.result.prepaid_unsaved=Could not save your material refund. Reconn
 gtmb.hologram.result.detail=%s — %s
 gtmb.hologram.result.operation.build=Build
 gtmb.hologram.result.operation.replace=Replace
+gtmb.hologram.result.blocked_at=Check the block and your permission to break it at (%s).
 gtmb.hologram.result.replacement=Removed %s old blocks and placed %s new blocks.
 gtmb.hologram.result.operation.demolish=Demolition
 gtmb.hologram.result.operation.save=Save blueprint

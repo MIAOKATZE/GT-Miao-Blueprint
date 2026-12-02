@@ -34,6 +34,7 @@ CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
 FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
+FORMED_DEMOLITION_ACTIONS = ('creative-baseline', 'creative-demolish', 'survival-demolish')
 
 
 def fixture_flags(run, output, job):
@@ -215,7 +216,80 @@ def verify_paid(receipt, run, scenario, action=None):
     return client
 
 
+def verify_demolition_formation(observed, fixture, client, first, baseline):
+    witness = observed.get('formationWitness')
+    if witness is None:
+        if not baseline or first['beforeFormationRevision'] != fixture['formationRevision']:
+            raise ValueError('The native player preparation and admission formation witness is missing')
+        return
+    initial, prepared, admitted = (witness[name] for name in ('initial', 'prepared', 'admitted'))
+    layout = initial['layout']
+    pieces = {(piece['name'], piece['a'], piece['b'], piece['c']) for piece in layout['pieces']}
+    if (initial['revision'] <= 0 or initial['revision'] != fixture['formationRevision']
+            or prepared['revision'] <= 0 or prepared['revision'] != admitted['revision']
+            or admitted['revision'] != first['beforeFormationRevision']
+            or prepared['request'] != client['prepareRequest'] or admitted['request'] != client['request']
+            or prepared['targetRevision'] != client['targetRevision']
+            or not 0 < prepared['sequence'] < admitted['sequence']
+            or prepared['layout'] != layout or admitted['layout'] != layout
+            or layout['main'] != 6 or layout['channels'].get('ore_center_sectors') != 6
+            or layout['exact'] is not True or layout['ports'] != 4
+            or not pieces or len(pieces) != len(layout['pieces'])
+            or first['afterFormationRevision'] != -1
+            or first['afterFormationReason'] != 'NATIVE_SITE_FORMATION_UNAVAILABLE'):
+        raise ValueError('Native demolition preparation, admission and first break did not share the expected formation')
+
+
+def verify_formed_demolition(receipt, run, action):
+    observed = receipt['samples'][0]['formedCenterDemolition']
+    fixture, client, first = observed['ready'], observed['client'], observed['firstNativeCell']
+    count = FULL_CELLS['center-full']
+    baseline = action == 'creative-baseline'
+    creative = action != 'survival-demolish'
+    committed, attempts = (0, 1) if baseline else (count, count)
+    destination = 0 if creative else 1
+    if (fixture['action'] != action or client['action'] != action or not valid_run(fixture, run)
+            or not valid_run(client, run) or fixture['actor'] != client_qa.ACTOR_UUID
+            or client['actor'] != fixture['actor'] or client['anchor'] != fixture['anchor']
+            or len(fixture['anchor']) != 3 or (fixture['sourceMain'], fixture['sourceSectors']) != (6, 6)
+            or fixture['creative'] is not creative or client['creative'] is not creative
+            or fixture['destination'] != destination or client['destination'] != destination
+            or any(data['bodyCells'] != count - 1 or data['controllerCells'] != 1 for data in (fixture, client))
+            or client['prepareFields'] != 3 or client['nativeRightClick'] is not True
+            or client['targetRevision'] <= 0 or client['formationRevision'] != fixture['formationRevision']
+            or observed['request'] != client['request'] or observed['request'] == client['prepareRequest']
+            or client['worldProjectionDraws'] != 0 or observed['restored'] is not True):
+        raise ValueError('Demolition did not use the owned 6/6 center and exact confirmation scope')
+    phase = 'STOPPED' if baseline else 'COMPLETE'
+    if (observed['phase'] != phase or client['phase'] != phase or client['count'] != committed
+            or any(observed[name] != committed for name in ('terminalCount', 'nativeRemoved', 'worldWrittenCells'))
+            or observed['nativeAttempts'] != attempts or observed['forgeBreakEvents'] != attempts
+            or observed['settlements'] != 1 or observed['settlementsReturned'] != 1
+            or any(observed[name] for name in ('writesBeforeAccepted', 'neighborWrites', 'looseItemSpawns', 'failure'))
+            or observed['controllerLast'] is baseline or observed['neighborIntact'] is not True
+            or observed['recoveryClear'] is not True or observed['exactDelivery'] is not True
+            or (observed['capturedDropItems'] > 0) is creative):
+        raise ValueError('Native demolition count, controller order, neighbor or settlement mismatch')
+    verify_demolition_formation(observed, fixture, client, first, baseline)
+    first_pos = tuple(x + delta for x, delta in zip(fixture['anchor'], (11, 15, -3)))
+    if (tuple(first['position']) != first_pos or (first['block'], first['metadata']) != ('chisel:factoryblock', 3)
+            or any(first[name] is not True for name in ('forgeEntered', 'forgeReturned', 'sourceIntactBeforeEvent',
+                'sourceIntactAfterEvent', 'sourceOwnedBeforePost', 'exactSourceAfterPost'))
+            or first['canceledBefore'] or first['canceledAfter']
+            or first['afterFormationRevision'] >= 0
+            or first['sourceOwnedAfterPost'] is baseline or first['removed'] is baseline):
+        raise ValueError('The first native Forge event did not exhibit the measured ownership transition')
+    if baseline:
+        if not first['error'].endswith('原生拆除检查期间源格或操作上下文发生变化。') or not observed['nativeFailure']:
+            raise ValueError('The v0.3.90 baseline stopped in a different native branch')
+    elif first['error'] or observed['nativeFailure']:
+        raise ValueError('The candidate still captured a native demolition error')
+    return client
+
+
 def verify_formed_action(receipt, run, action):
+    if action in FORMED_DEMOLITION_ACTIONS:
+        return verify_formed_demolition(receipt, run, action)
     observed = receipt['samples'][0]['coldOpen']
     fixture, client = observed['setup'], observed['client']
     if (fixture['action'] != action or client['action'] != action or not valid_run(client, run)
@@ -336,7 +410,8 @@ def run_server(work, run):
                 or job['scenario'] is not None and job['scenario'] not in FULL_CELLS
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
-                or job.get('formedAction') not in (None, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed')
+                or job.get('formedAction') not in (
+                    None, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed', *FORMED_DEMOLITION_ACTIONS)
                 or job.get('formedAction') and not job.get('formedCenterPreview')
                 or type(job.get('formedCenterPreview', False)) is not bool
                 or job.get('formedCenterPreview') and (job['scenario'] != 'center-full' or job['previewOnly']
@@ -568,8 +643,17 @@ def run_client(args):
         raise ValueError('Include the matching GTSR runtime for the full scenario')
     if args.scenario and not args.preview_only:
         with zipfile.ZipFile(candidate['path']) as archive:
-            if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in archive.namelist():
+            classes = set(archive.namelist())
+            if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in classes:
                 raise ValueError('Selected Testlab JAR does not include the full paid construction fixture')
+            if args.formed_action in FORMED_DEMOLITION_ACTIONS:
+                prefix = 'com/miaokatze/gtmb/'
+                demo = {'hologram/HologramDedicatedCenterDemolitionAudit.class',
+                        'client/hologram/HologramDedicatedCenterDemolitionClient.class',
+                        'testlab/costs/mixin/MixinDedicatedCenterDemolitionAudit.class',
+                        'testlab/costs/mixin/MixinDedicatedCenterDemolitionSettlement.class'}
+                if any(prefix + witness not in classes for witness in demo):
+                    raise ValueError('Selected Testlab JAR does not include the formed center demolition witnesses')
     run = str(uuid.uuid4())
     job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
@@ -694,7 +778,11 @@ def run_client(args):
                 if args.formed_action:
                     observed = verify_formed_action(server_result, run, args.formed_action)
                     if observed != host.read(output / 'client-1.json'):
-                        raise ValueError('Cold center evidence differs across client and server')
+                        raise ValueError('Formed center evidence differs across client and server')
+                    if args.formed_action in FORMED_DEMOLITION_ACTIONS:
+                        image = 'screenshots/gtmb-center-demolition-confirm.png'
+                        if observed['confirmationFrame'] != image or not (output / image).is_file():
+                            raise ValueError('The real formed demolition confirmation frame is missing')
                 elif args.formed_center_preview:
                     preview = verify_formed_center_preview(server_result, run)
                     images = {'defaultSixScreenshot': 'screenshots/gtmb-center-formed-six-default.png',

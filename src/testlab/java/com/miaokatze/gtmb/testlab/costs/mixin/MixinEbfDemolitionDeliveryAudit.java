@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.miaokatze.gtmb.hologram.HologramEbfDemolitionExecutionAudit;
 
@@ -21,8 +21,8 @@ public abstract class MixinEbfDemolitionDeliveryAudit {
     @Final
     private EntityPlayerMP player;
 
-    @Inject(method = "flushRecovery", at = @At("RETURN"), remap = false)
-    private void gtmbtest$afterRecoveryFlush(CallbackInfo callback) {
+    @Inject(method = "flushRecoveryUntil", at = @At("RETURN"), remap = false)
+    private void gtmbtest$afterRecoveryFlush(long limit, CallbackInfoReturnable<Boolean> callback) {
         HologramEbfDemolitionExecutionAudit.recoveryFlushed(player);
     }
 }

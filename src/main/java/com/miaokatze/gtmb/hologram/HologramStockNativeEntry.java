@@ -214,7 +214,7 @@ final class HologramStockNativeEntry {
     }
 
     HologramNativeProjectionJob.State state() {
-        if (!job.terminal) return HologramNativeProjectionJob.State.ACTIVE;
+        if (!job.published()) return HologramNativeProjectionJob.State.ACTIVE;
         return job.end == HologramConstructionJobs.End.COMPLETE ? HologramNativeProjectionJob.State.COMPLETE
             : job.end == HologramConstructionJobs.End.RECOVERY_PENDING
                 ? HologramNativeProjectionJob.State.RECOVERY_PENDING

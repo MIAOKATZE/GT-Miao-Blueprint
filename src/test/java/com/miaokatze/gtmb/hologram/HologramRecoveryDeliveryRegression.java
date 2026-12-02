@@ -3,29 +3,40 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.material.Material;
 import net.minecraft.entity.DataWatcher;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.NetworkManager;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -118,7 +129,10 @@ final class HologramRecoveryDeliveryRegression {
 
             prepaidNativeDrop();
             wholeMachineNativeDrop();
-        } catch (ReflectiveOperationException failure) {
+            nativeJobDelivery(JobDelivery.COMPLETE);
+            nativeJobDelivery(JobDelivery.STOP);
+            nativeJobDelivery(JobDelivery.OVERFLOW);
+        } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("Recovery delivery regression", failure);
         }
     }
@@ -261,6 +275,141 @@ final class HologramRecoveryDeliveryRegression {
         throw new AssertionError("the fixture did not reach the failed native delivery");
     }
 
+    private enum JobDelivery {
+        COMPLETE,
+        STOP,
+        OVERFLOW
+    }
+
+    private static void nativeJobDelivery(JobDelivery mode) throws ReflectiveOperationException, IOException {
+        var fixture = new Fixture(NativeHarvestWorld.class);
+        var world = (NativeHarvestWorld) fixture.world;
+        boolean overflow = mode == JobDelivery.OVERFLOW;
+        int cells = overflow ? 1 : HologramMaterials.RECOVERY_VISITS + 7;
+        int committed = mode == JobDelivery.STOP ? cells - 1 : cells;
+        world.present = new boolean[cells];
+        Arrays.fill(world.present, true);
+        world.harvest = new Block(Material.wood) {
+
+            @Override
+            public void harvestBlock(World observed, EntityPlayer player, int x, int y, int z, int metadata) {
+                world.harvests++;
+                for (var stack : nativeDrops(fixture, x, overflow))
+                    observed.spawnEntityInWorld(new EntityItem(observed, x + .5, y + .5, z + .5, stack));
+            }
+        };
+        fixture.player.capabilities = new PlayerCapabilities();
+        fixture.player.capabilities.allowEdit = true;
+        var channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        try {
+            bindNativeDropEndpoint(fixture, channel);
+            var source = new NativeDemolitionSource(fixture, cells, mode == JobDelivery.STOP);
+            UUID request = UUID.randomUUID();
+            var expected = new HashMap<String, Long>();
+            for (int x = mode == JobDelivery.STOP ? 1 : 0; x < cells; x++)
+                for (var stack : nativeDrops(fixture, x, overflow)) addQuantity(expected, stack);
+            world.onAcceptedDrop = item -> {
+                require(source.finished == null, "native delivery must precede terminal publication");
+                if (world.drops.isEmpty()) require(
+                    fixture.receipts()
+                        .tagCount() == expected.size(),
+                    "interleaved exact native drops merge once");
+            };
+            if (overflow) world.acceptedSpawns = 0;
+
+            var job = HologramConstructionJobs.start(request, 1, source);
+            HologramConstructionJobs.tick(Long.MAX_VALUE);
+            require(
+                job.completed == committed && world.harvests == committed,
+                "native harvest must commit the expected cells for " + mode + " (" + job.reason + ")");
+            require(world.present[0] == (mode == JobDelivery.STOP), "active stop preserves the untouched controller");
+            if (mode == JobDelivery.STOP) {
+                require(fixture.pending() == 0 && world.drops.isEmpty(), "native salvage stays held until active stop");
+                require(
+                    HologramConstructionJobs.stopByPlayer(fixture.player, request),
+                    "the owner can actively stop this request");
+            }
+
+            if (overflow) {
+                for (int tick = 0; tick < 8 && source.finished == null; tick++)
+                    HologramConstructionJobs.tick(Long.MAX_VALUE);
+                require(
+                    source.finished == HologramConstructionJobs.End.RECOVERY_PENDING,
+                    "a confirmed native rejection reports pending recovery");
+                require(
+                    fixture.pending() == (long) Integer.MAX_VALUE + 1 && fixture.receipts()
+                        .tagCount() == 2,
+                    "overflow splits the real quantity into two persisted receipts without wraparound");
+                require(world.drops.isEmpty(), "rejected native overflow has no acknowledged entity");
+            } else {
+                for (int tick = 0; tick < 8 && world.drops.isEmpty() && source.finished == null; tick++)
+                    HologramConstructionJobs.tick(Long.MAX_VALUE);
+                require(
+                    !world.drops.isEmpty() && fixture.pending() > 0
+                        && source.finished == null
+                        && !job.published()
+                        && HologramConstructionJobs.active(fixture.player),
+                    "bounded native delivery keeps the job active without a terminal result");
+
+                for (int tick = 0; tick < 128 && source.finished == null; tick++)
+                    HologramConstructionJobs.tick(Long.MAX_VALUE);
+                var outcome = mode == JobDelivery.STOP ? HologramConstructionJobs.End.CANCELLED
+                    : HologramConstructionJobs.End.COMPLETE;
+                require(
+                    source.finished == outcome && source.pendingAtFinish == 0
+                        && !fixture.context.pendingWorldRecovery(),
+                    "complete and active stop publish only after the last acknowledged delivery");
+                var delivered = new HashMap<String, Long>();
+                for (var entity : world.drops) {
+                    var stack = entity.getEntityItem();
+                    require(
+                        stack.stackSize > 0 && stack.stackSize <= stack.getMaxStackSize(),
+                        "salvage lands in legal native stacks");
+                    addQuantity(delivered, stack);
+                }
+                require(expected.equals(delivered), "all exact item, metadata and NBT quantities land once");
+            }
+            int deliveredEntities = world.drops.size();
+            long pending = fixture.pending();
+            for (int tick = 0; tick < 4; tick++) {
+                HologramConstructionJobs.tick(Long.MAX_VALUE);
+                if (!overflow) HologramDemolition.tick();
+            }
+            require(
+                source.finishes == 1 && job.published()
+                    && !HologramConstructionJobs.active(fixture.player)
+                    && world.drops.size() == deliveredEntities
+                    && fixture.pending() == pending,
+                "later job ticks do not replay terminal publication or salvage");
+        } finally {
+            HologramWorkspace.revokeActionEndpoint(fixture.player);
+            channel.close();
+            HologramConstructionJobs.tick(Long.MAX_VALUE);
+            HologramDemolition.tick();
+        }
+    }
+
+    private static List<ItemStack> nativeDrops(Fixture fixture, int x, boolean overflow) {
+        if (overflow) return Arrays.asList(fixture.stack(Integer.MAX_VALUE), fixture.stack(1));
+        var shared = fixture.stack(1);
+        var distinct = x == 2 ? new ItemStack(Items.carrot, 2) : fixture.stack(2);
+        distinct.setTagCompound(
+            (NBTTagCompound) shared.getTagCompound()
+                .copy());
+        if (x == 1) distinct.setItemDamage(1);
+        else if (x != 2) distinct.getTagCompound()
+            .setString("fixture", "member " + x);
+        return Arrays.asList(shared, distinct);
+    }
+
+    private static void addQuantity(Map<String, Long> counts, ItemStack stack) {
+        String identity = Item.itemRegistry.getNameForObject(stack.getItem()) + "/"
+            + stack.getItemDamage()
+            + "/"
+            + stack.getTagCompound();
+        counts.merge(identity, (long) stack.stackSize, Long::sum);
+    }
+
     private static void bindNativeDropEndpoint(Fixture fixture, EmbeddedChannel channel)
         throws ReflectiveOperationException {
         var watcher = new DataWatcher(fixture.player);
@@ -341,13 +490,17 @@ final class HologramRecoveryDeliveryRegression {
         }
 
         long pending() {
-            NBTTagList queue = player.getEntityData()
-                .getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
-                .getTagList("gtmbHologramMaterialRecovery", 10);
+            NBTTagList queue = receipts();
             long amount = 0;
             for (int index = 0; index < queue.tagCount(); index++)
                 amount += HologramMaterials.recoveryItem(queue.getCompoundTagAt(index)).stackSize;
             return amount;
+        }
+
+        NBTTagList receipts() {
+            return player.getEntityData()
+                .getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG)
+                .getTagList("gtmbHologramMaterialRecovery", 10);
         }
 
         int dropped() {
@@ -420,6 +573,127 @@ final class HologramRecoveryDeliveryRegression {
             if (dropChunk == null) return super.getChunkFromChunkCoords(x, z);
             require(x == dropChunk.xPosition && z == dropChunk.zPosition, "mark the chunk holding the actual drop");
             return dropChunk;
+        }
+    }
+
+    private static final class NativeDemolitionSource implements HologramConstructionJobs.Source {
+
+        final Fixture fixture;
+        final HologramSession session;
+        final int total;
+        final boolean stop;
+        int cursor, finishes;
+        long pendingAtFinish;
+        HologramConstructionJobs.End finished;
+
+        NativeDemolitionSource(Fixture fixture, int total, boolean stop) {
+            this.fixture = fixture;
+            this.total = total;
+            this.stop = stop;
+            session = new HologramSession(fixture.player, 0, 64, 0, false, 1, false);
+        }
+
+        public HologramSession session() {
+            return session;
+        }
+
+        public HologramStockNativeWire.Operation operation() {
+            return HologramStockNativeWire.Operation.DEMOLISH;
+        }
+
+        public boolean current() {
+            return true;
+        }
+
+        public boolean prepare(long deadline) {
+            return true;
+        }
+
+        public HologramConstructionJobs.Target next(long deadline) {
+            if (stop && cursor == total - 1) return null;
+            int x = ++cursor % total;
+            return new HologramConstructionJobs.Target(x, 64, 0, null, true, x == 0);
+        }
+
+        public boolean exhausted() {
+            return cursor == total;
+        }
+
+        public long total() {
+            return total;
+        }
+
+        public int destination() {
+            return 0;
+        }
+
+        public boolean wholeMachineDemolition() {
+            return true;
+        }
+
+        public void finished(HologramConstructionJobs.Job job) {
+            finishes++;
+            finished = job.end;
+            pendingAtFinish = fixture.pending();
+        }
+    }
+
+    private static final class NativeHarvestWorld extends RecoveryWorld {
+
+        private static final HologramDemolition.DropListener CAPTURE = new HologramDemolition.DropListener();
+        boolean[] present;
+        Block harvest;
+        int harvests;
+
+        @Override
+        public long getTotalWorldTime() {
+            return 0L;
+        }
+
+        @Override
+        public boolean blockExists(int x, int y, int z) {
+            return x >= 0 && x < present.length && y == 64 && z == 0;
+        }
+
+        @Override
+        public Block getBlock(int x, int y, int z) {
+            return blockExists(x, y, z) && present[x] ? harvest : Blocks.air;
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override
+        public TileEntity getTileEntity(int x, int y, int z) {
+            return null;
+        }
+
+        @Override
+        public boolean canMineBlock(EntityPlayer player, int x, int y, int z) {
+            return blockExists(x, y, z);
+        }
+
+        @Override
+        public boolean setBlockToAir(int x, int y, int z) {
+            if (!blockExists(x, y, z) || !present[x]) return false;
+            present[x] = false;
+            return true;
+        }
+
+        @Override
+        public boolean spawnEntityInWorld(Entity entity) {
+            // The headless world has no injected Forge handlers. Use the real scoped spawn listener.
+            var event = new EntityJoinWorldEvent(entity, this) {
+
+                @Override
+                public boolean isCancelable() {
+                    return true;
+                }
+            };
+            CAPTURE.spawned(event);
+            return !event.isCanceled() && super.spawnEntityInWorld(entity);
         }
     }
 

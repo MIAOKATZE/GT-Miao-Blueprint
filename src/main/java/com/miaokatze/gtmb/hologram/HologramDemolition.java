@@ -18,6 +18,7 @@ import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
@@ -30,6 +31,7 @@ import net.minecraftforge.event.world.BlockEvent;
 
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -287,7 +289,13 @@ public final class HologramDemolition {
                 if (!sourceOwned.getAsBoolean()) return new Removal(false, scope.items, null);
                 boolean canceled = MinecraftForge.EVENT_BUS.post(event);
                 boolean intact = exactSource.getAsBoolean();
-                if (canceled && intact && sourceOwned.getAsBoolean()) return new Removal(false, scope.items, null);
+                if (canceled && intact && (wholeMachine || sourceOwned.getAsBoolean()))
+                    return new Removal(false, scope.items, null);
+                if (wholeMachine) {
+                    // Forge can invalidate formation while the confirmed member and job are still current.
+                    sourceOwned = () -> removedOwnership != null && removedOwnership.getAsBoolean()
+                        && exactSource.getAsBoolean();
+                }
                 if (!intact || !sourceOwned.getAsBoolean())
                     return new Removal(!wholeMachine && !intact, scope.items, new IOException("原生拆除检查期间源格或操作上下文发生变化。"));
                 ItemStack held = player.getHeldItem();
@@ -298,12 +306,14 @@ public final class HologramDemolition {
                         !wholeMachine && !exactSource.getAsBoolean(),
                         scope.items,
                         scoped ? new IOException("原生拆除检查被取消或源格发生变化。") : null);
-                // Unlike manual mining, a rejected harvest keeps the block instead of destroying it without loot.
-                if (!block.canHarvestBlock(player, metadata) || !sourceOwned.getAsBoolean()) return new Removal(
-                    scoped && !wholeMachine && !exactSource.getAsBoolean(),
-                    scope.items,
-                    scoped ? new IOException("原生采收资格或执行授权已变化。") : null);
-                if (held != null) {
+                // Survival demolition keeps the block if the native harvest would destroy it without loot.
+                boolean creativeRemoval = wholeMachine && scope.discard;
+                if ((!creativeRemoval && !block.canHarvestBlock(player, metadata)) || !sourceOwned.getAsBoolean())
+                    return new Removal(
+                        scoped && !wholeMachine && !exactSource.getAsBoolean(),
+                        scope.items,
+                        scoped ? new IOException("原生采收资格或执行授权已变化。") : null);
+                if (held != null && !creativeRemoval) {
                     held.func_150999_a(world, block, x, y, z, player);
                     if (held.stackSize == 0) player.destroyCurrentEquippedItem();
                 }
@@ -323,7 +333,7 @@ public final class HologramDemolition {
                     wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除授权已变化。") : null);
-                if (!block.removedByPlayer(world, player, x, y, z, true)) return new Removal(
+                if (!block.removedByPlayer(world, player, x, y, z, !creativeRemoval)) return new Removal(
                     wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除回调拒绝完成，实际变化和掉落保留。") : null);
@@ -338,7 +348,7 @@ public final class HologramDemolition {
                     wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     new IOException("原生拆除后的授权或源格状态已变化，未继续采收。"));
-                block.harvestBlock(world, player, x, y, z, metadata);
+                if (!creativeRemoval) block.harvestBlock(world, player, x, y, z, metadata);
                 if (!scope.discard) block.dropXpOnBlockBreak(world, x, y, z, event.getExpToDrop());
                 return new Removal(
                     wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
@@ -367,6 +377,20 @@ public final class HologramDemolition {
         return scope != null && scope.matches(stack) && toolClass != null && toolClass.equals(scope.toolClass)
             ? scope.level
             : -1;
+    }
+
+    /** Forge falls back to the held item's harvest check for blocks without a declared tool. */
+    public static boolean nativeToolCanHarvest(ItemStack stack, Block block) {
+        ToolScope scope = TOOL.get();
+        if (scope == null || !scope.matches(stack)
+            || stack.getItem() != ProjectorRegistry.projector
+            || scope.toolClass != null
+            || scope.block != block
+            || !scope.world.blockExists(scope.x, scope.y, scope.z)
+            || scope.world.getBlock(scope.x, scope.y, scope.z) != block
+            || scope.world.getBlockMetadata(scope.x, scope.y, scope.z) != scope.metadata
+            || block.getHarvestTool(scope.metadata) != null) return false;
+        return Items.diamond_pickaxe.canHarvestBlock(block, new ItemStack(Items.diamond_pickaxe));
     }
 
     public static boolean isNativeToolBreak(EntityPlayer player, ItemStack stack, int x, int y, int z) {
@@ -401,14 +425,17 @@ public final class HologramDemolition {
         final EntityPlayerMP player;
         final World world;
         final ItemStack stack;
+        final Block block;
         final String toolClass;
-        final int level, x, y, z;
+        final int level, metadata, x, y, z;
 
         ToolScope(EntityPlayerMP player, Block block, int metadata, int x, int y, int z) {
             if (TOOL.get() != null) throw new IllegalStateException("Nested area demolition tool scope");
             this.player = player;
             world = player.worldObj;
             stack = player.getHeldItem();
+            this.block = block;
+            this.metadata = metadata;
             toolClass = block.getHarvestTool(metadata);
             level = Math.max(0, block.getHarvestLevel(metadata));
             this.x = x;
