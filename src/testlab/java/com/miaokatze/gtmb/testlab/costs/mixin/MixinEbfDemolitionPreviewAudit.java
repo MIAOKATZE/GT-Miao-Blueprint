@@ -6,15 +6,15 @@ package com.miaokatze.gtmb.testlab.costs.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.miaokatze.gtmb.hologram.HologramEbfDemolitionPreviewAudit;
 
-@Mixin(targets = "com.miaokatze.gtmb.hologram.HologramEbfDemolition", remap = false)
+@Mixin(targets = "com.miaokatze.gtmb.hologram.HologramFormedActionPreparation", remap = false)
 public abstract class MixinEbfDemolitionPreviewAudit {
 
-    @Inject(method = "capture", at = @At("HEAD"), remap = false)
-    private static void gtmbtest$captureStarted(CallbackInfoReturnable<Object> result) {
+    @Inject(method = "finishDemolition", at = @At("HEAD"), remap = false)
+    private void gtmbtest$captureStarted(CallbackInfo result) {
         HologramEbfDemolitionPreviewAudit.captureStarted();
     }
 }

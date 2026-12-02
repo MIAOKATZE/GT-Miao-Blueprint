@@ -781,8 +781,7 @@ final class HologramUiPreview {
         HologramState.Cell cell = ui.session.state().regions.at(voxel[0], voxel[1], voxel[2]);
         if (cell != null) {
             this.selection.click(cell.index, ui.preview.controlSelectionHeld());
-            this.selected = this.selection.first();
-            ui.config.syncTargetSelectors();
+            selectionChangedByPlayer();
             return true;
         }
         NBTTagCompound request = new NBTTagCompound();
@@ -935,7 +934,7 @@ final class HologramUiPreview {
 
     boolean canInventoryPin() {
         HologramState.Cell cell = ui.session.selectedCell();
-        return cell != null && !cell.anchor && ui.session.state().data.getInteger("mode") != 2;
+        return !ui.config.nativeController() && cell != null && !cell.anchor && ui.config.targetEditingMode();
     }
 
     boolean hasSelectedPin() {
@@ -951,6 +950,15 @@ final class HologramUiPreview {
         this.gizmo.cancel();
         this.selected = -1;
         ui.config.syncTargetSelectors();
+    }
+
+    void selectionChangedByPlayer() {
+        this.selected = this.selection.first();
+        ui.memory.cellEditHint(this.selected >= 0);
+        ui.config.syncTargetSelectors();
+        if (this.selected >= 0 && ui.config.nativeController()
+            && ui.shell.built()
+            && (!ui.shell.dockExpanded() || ui.shell.dockPage() != 0)) ui.shell.selectDockPage(0);
     }
 
     boolean previewInteractive() {
@@ -1376,11 +1384,7 @@ final class HologramUiPreview {
 
     boolean pinCandidateControl(int id) {
         if (id >= 10000) {
-            if (!ui.session.selectedNativeEditable() || !ui.preview.canInventoryPin()) return true;
-            NBTTagCompound n = new NBTTagCompound();
-            n.setInteger("selected", this.selected);
-            n.setInteger("choiceindex", id - 10000);
-            ui.session.send("pin", n, true);
+            ui.config.pinCandidate(id - 10000);
             return true;
         }
         return false;
@@ -1479,6 +1483,8 @@ final class HologramUiPreview {
                 ui.preview.pinInventory(this.selected);
                 return true;
             case 66:
+                if (ui.config.nativeController() && !ui.config.targetSelectionReason()
+                    .isEmpty()) return true;
                 ui.preview.editAction("restoreCell");
                 return true;
             case 69:
@@ -1878,8 +1884,7 @@ final class HologramUiPreview {
                 this.boxStart,
                 HologramRenderer.pick(ui.canvas.localX(x), ui.canvas.localY(y)),
                 this.boxAdditive);
-            this.selected = this.selection.first();
-            ui.config.syncTargetSelectors();
+            selectionChangedByPlayer();
             return;
         }
         if (button == 0 && this.inventoryDragging) {
@@ -1896,7 +1901,7 @@ final class HologramUiPreview {
             int target = HologramRenderer.pick(ui.canvas.localX(x), ui.canvas.localY(y));
             if (!this.moved && ui.canvas.inViewport(ui.canvas.localX(x), ui.canvas.localY(y))
                 && !ui.preview.previewBlockedAt(ui.canvas.localX(x), ui.canvas.localY(y))
-                && ui.session.editable()) {
+                && ui.session.previewSelectionAvailable()) {
                 String structure = HologramRenderer.pickStructure(ui.canvas.localX(x), ui.canvas.localY(y));
                 boolean whole = ui.preview.sameTypeSelectionHeld();
                 if (structure.isEmpty() && !whole && target < 0) {
@@ -1906,9 +1911,7 @@ final class HologramUiPreview {
                 }
                 this.selection
                     .previewClick(ui.session.state(), target, structure, whole, ui.preview.controlSelectionHeld());
-                this.selected = this.selection.first();
-                ui.memory.cellEditHint(this.selected >= 0);
-                ui.config.syncTargetSelectors();
+                selectionChangedByPlayer();
                 if (target >= 0 && (ui.session.state().cells.get(target).missingBlock
                     || ui.session.state().cells.get(target).sourceMissing)) ui.annotations.versionsDrawer(true);
             }

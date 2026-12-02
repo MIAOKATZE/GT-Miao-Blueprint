@@ -24,6 +24,7 @@ import net.minecraftforge.common.MinecraftForge;
 
 /** Host-only event bridge to the existing testlab probe. It never calls or replaces production business methods. */
 public final class GtmbEbfActionsProbe {
+    public static final String NATIVE_STRUCTURE_PROFILE = "native-structure-actions";
     public static final String EBF_COLD_PROFILE = "ebf-formed-cold-timing";
     public static final String EBF_REOPEN_PROFILE = "ebf-formed-reopen-timing";
     public static final String EBF_SHARED_PROFILE = "ebf-shared-coils";
@@ -48,7 +49,8 @@ public final class GtmbEbfActionsProbe {
 
     private GtmbEbfActionsProbe(Object minecraft, String run, Path output) throws Exception {
         String profile = System.getProperty("miaotest.host.profile");
-        if (!("ebf-actions".equals(profile) || ebfSlice(profile) || "preview-performance".equals(profile)
+        boolean structureActions = NATIVE_STRUCTURE_PROFILE.equals(profile);
+        if (!(structureActions || "ebf-actions".equals(profile) || ebfSlice(profile) || "preview-performance".equals(profile)
             || "center-construction-timing".equals(profile))
             || !Boolean.getBoolean("miaotest.host.environment")) throw new IllegalStateException("Exact host profile required");
         mc = minecraft;
@@ -61,15 +63,18 @@ public final class GtmbEbfActionsProbe {
         if (!run.equals(marker.get("runId").getAsString()) || !save.getFileName().toString().equals("MiaoHost-" + run))
             throw new IllegalStateException("Exact run-owned save marker required");
         // Selected only after this host-owned world logged in. No global launch flag changes other profiles.
-        System.setProperty("gtmb.testlab.fourMachineRuntime", "true");
-        System.setProperty("gtmb.testlab.fourMachineSlice", ebfSlice(profile) ? profile : "ebf-actions");
-        System.setProperty("gtmb.testlab.fourMachinePerformance", Boolean.toString(!ebfSlice(profile)));
-        // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
-        System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
-        System.setProperty("gtmb.testlab.nativeSectionMesh",
-            Boolean.toString(("preview-performance".equals(profile) || "center-construction-timing".equals(profile))
-                && !Boolean.getBoolean("gtmb.testlab.dedupTiming")));
-        Class<?> probe = Class.forName("com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe");
+        if (!structureActions) {
+            System.setProperty("gtmb.testlab.fourMachineRuntime", "true");
+            System.setProperty("gtmb.testlab.fourMachineSlice", ebfSlice(profile) ? profile : "ebf-actions");
+            System.setProperty("gtmb.testlab.fourMachinePerformance", Boolean.toString(!ebfSlice(profile)));
+            // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
+            System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
+            System.setProperty("gtmb.testlab.nativeSectionMesh",
+                Boolean.toString(("preview-performance".equals(profile) || "center-construction-timing".equals(profile))
+                    && !Boolean.getBoolean("gtmb.testlab.dedupTiming")));
+        }
+        Class<?> probe = Class.forName("com.miaokatze.gtmb.client.hologram."
+            + (structureActions ? "HologramNativeStructureActionsProbe" : "HologramFourMachineRuntimeProbe"));
         Constructor<?> create = probe.getDeclaredConstructor(Path.class, Path.class, UUID.class, Map.class);
         create.setAccessible(true);
         delegate = create.newInstance(save, output.toRealPath(), UUID.fromString(System.getProperty("miaotest.host.actorUuid")), parent);

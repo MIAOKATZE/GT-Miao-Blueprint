@@ -13,8 +13,10 @@ EBF_SHARED_CASE = 'ebf-shared-coils'
 EBF_DEMOLITION_PREVIEW_CASE = 'ebf-demolition-preview'
 EBF_DEMOLITION_EXECUTION_CASE = 'ebf-demolition-run'
 EBF_DEMOLITION_DISCONNECT_CASE = 'ebf-demolition-disconnect'
+NATIVE_STRUCTURE_ACTIONS_CASE = 'native-structure-actions'
 CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
+                NATIVE_STRUCTURE_ACTIONS_CASE,
                 'preview-performance',
                 'center-construction-timing')
 CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
@@ -32,6 +34,9 @@ def client_mode(args, config, preparing, blockers):
 
 
 def client_details(mode):
+    if mode == NATIVE_STRUCTURE_ACTIONS_CASE:
+        return {'topology': 'native-integrated-world-structure-configuration', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode == EBF_COLD_CASE:
         return {'topology': 'native-integrated-world-first-formed-controller-open', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}

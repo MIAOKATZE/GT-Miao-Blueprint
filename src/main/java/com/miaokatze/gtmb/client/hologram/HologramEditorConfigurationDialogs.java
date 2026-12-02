@@ -225,7 +225,7 @@ final class HologramEditorConfigurationDialogs {
 
     private boolean optionEditable() {
         return "_hatch_candidate".equals(ui.config.optionChannel()) ? ui.session.selectedNativeEditable()
-            : ui.session.configurationEditable();
+            : ui.config.canConfigureChannel(optionCapability());
     }
 
     private boolean editable() {
@@ -338,17 +338,14 @@ final class HologramEditorConfigurationDialogs {
                                 : projectorOr("native.ui.unverified_298", "未确认"))
                             + (" " + projectorOr("native.ui.plan", "/ 规划") + " ")
                             + planned;
-                    },
-                        () -> ui.session.configurationEditable() && capabilityRow(slot) != null
-                            && capabilityRow(slot).getBoolean("editable"),
-                        () -> {
-                            NBTTagCompound cap = capabilityRow(slot);
-                            return cap == null ? projectorOr("native.ui.no_entry_on_this_page", "本页无此项")
-                                : cap.getString("id") + (" " + projectorOr("native.ui.raw_value", "· 原始值") + " ")
-                                    + cap.getInteger("current")
-                                    + "；"
-                                    + reason();
-                        }).height(28),
+                    }, () -> ui.config.canConfigureChannel(capabilityRow(slot)), () -> {
+                        NBTTagCompound cap = capabilityRow(slot);
+                        return cap == null ? projectorOr("native.ui.no_entry_on_this_page", "本页无此项")
+                            : cap.getString("id") + (" " + projectorOr("native.ui.raw_value", "· 原始值") + " ")
+                                + cap.getInteger("current")
+                                + "；"
+                                + ui.config.channelReason(cap);
+                    }).height(28),
                     28,
                     () -> capabilityRow(slot) != null));
         }
@@ -364,9 +361,9 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> projectorOr(
                     "native.ui.named_channel_lowercase_name_positive_integer_value",
-                    "手填具名信道：小写 name / 正整数 value")).setEnabledIf(w -> !ui.session.coilReplacement()));
+                    "手填具名信道：小写 name / 正整数 value")).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
         Flow raw = row();
-        raw.setEnabledIf(w -> !ui.session.coilReplacement());
+        raw.setEnabledIf(w -> ui.config.allowRawNamedChannels());
         raw.child(configurationField(ui.config.channelNameField()).expanded());
         raw.child(configurationField(ui.config.channelValueField()).width(76));
         content.child(raw);
@@ -375,9 +372,9 @@ final class HologramEditorConfigurationDialogs {
                 67,
                 () -> projectorOr("native.ui.add_update_named_channel", "添加 / 更新具名信道"),
                 ui.session::configurationEditable,
-                this::reason).setEnabledIf(w -> !ui.session.coilReplacement()));
+                this::reason).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
         Flow main = row();
-        main.setEnabledIf(w -> !ui.session.coilReplacement());
+        main.setEnabledIf(w -> ui.config.allowRawNamedChannels());
         main.child(configurationField(ui.config.mainField()).expanded());
         main.child(
             action(
@@ -388,7 +385,7 @@ final class HologramEditorConfigurationDialogs {
                     .width(100));
         content.child(main);
         Flow toggles = row();
-        toggles.setEnabledIf(w -> !ui.session.coilReplacement());
+        toggles.setEnabledIf(w -> ui.config.presetEditingMode());
         toggles.child(
             action(
                 33,
@@ -417,7 +414,7 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> projectorOr(
                     "native.ui.optional_hatch_positions_default_to_casings_mandatory",
-                    "默认可选仓位使用机壳；声明必需仓室始终保留。")).setEnabledIf(w -> !ui.session.coilReplacement()));
+                    "默认可选仓位使用机壳；声明必需仓室始终保留。")).setEnabledIf(w -> ui.config.presetEditingMode()));
         ListWidget<IWidget, ?> semanticRules = new ListWidget<>().widthRel(1f)
             .height(84);
         for (int row = 0; row < 16; row++) {
@@ -509,7 +506,7 @@ final class HologramEditorConfigurationDialogs {
             .widthRel(1f)
             .height(55)
             .childPadding(4);
-        raw.setEnabledIf(w -> !ui.session.coilReplacement() && !"_hatch_candidate".equals(ui.config.optionChannel()));
+        raw.setEnabledIf(w -> optionEditable() && !"_hatch_candidate".equals(ui.config.optionChannel()));
         raw.child(note(() -> projectorOr("native.ui.raw_positive_integer_values_outside_the_list", "原始正整数（允许列表之外的值）")));
         Flow input = row();
         TextFieldWidget value = configurationField(ui.config.optionValueField()).expanded();
@@ -542,27 +539,29 @@ final class HologramEditorConfigurationDialogs {
             action(
                 117,
                 () -> "−",
-                () -> ui.session.selectedCell() != null
+                () -> ui.config.candidateCell() != null
                     && HologramTargetTiers.steppedTier(ui.config.availableTiers(), ui.config.nativeHatchTier(), -1)
                         != ui.config.nativeHatchTier(),
-                () -> projectorOr(
-                    "native.ui.cycle_this_cell_s_actual_candidate_tiers",
-                    "沿本格实际候选等级切换；指定类型时沿用原自动选首个合法候选行为。")).width(28));
+                () -> ui.config.nativeController() ? projectorOr("native.selection.tier_filter", "按等级筛选目标。")
+                    : projectorOr(
+                        "native.ui.cycle_this_cell_s_actual_candidate_tiers",
+                        "沿本格实际候选等级切换；指定类型时沿用原自动选首个合法候选行为。")).width(28));
         row.child(
             action(
                 98,
                 () -> ui.config.nativeHatchTier() < 0 ? projectorOr("native.ui.tier_all", "等级：全部")
                     : (projectorOr("native.ui.tier", "等级：") + " ") + ui.config.tierName(ui.config.nativeHatchTier()),
-                () -> ui.session.selectedCell() != null,
+                () -> ui.config.candidateCell() != null && ui.config.nativeHatchTier() >= 0,
                 () -> projectorOr("native.ui.clear_tier_filter", "清除等级筛选。")).expanded());
         row.child(
             action(
                 118,
                 () -> "+",
-                () -> ui.session.selectedCell() != null
+                () -> ui.config.candidateCell() != null
                     && HologramTargetTiers.steppedTier(ui.config.availableTiers(), ui.config.nativeHatchTier(), 1)
                         != ui.config.nativeHatchTier(),
-                () -> projectorOr("native.ui.cycle_this_cell_s_actual_candidate_tiers_326", "沿本格实际候选等级切换。")).width(28));
+                () -> ui.config.nativeController() ? projectorOr("native.selection.tier_filter", "按等级筛选目标。")
+                    : projectorOr("native.ui.cycle_this_cell_s_actual_candidate_tiers_326", "沿本格实际候选等级切换。")).width(28));
         return row;
     }
 
@@ -574,8 +573,20 @@ final class HologramEditorConfigurationDialogs {
 
     private ItemStack candidate(int row) {
         int index = candidateIndex(row);
-        HologramState.Cell cell = ui.session.selectedCell();
+        HologramState.Cell cell = ui.config.candidateCell();
         return cell != null && index >= 0 && index < cell.candidates.size() ? cell.candidates.get(index) : null;
+    }
+
+    private String candidateLabel(ItemStack stack, HologramState.Cell cell, int index) {
+        String name = stack.getDisplayName();
+        if (ui.config.nativeController()) {
+            int[] tiers = cell.candidateTiers();
+            if (index < tiers.length && tiers[index] >= 0) {
+                String tier = ui.config.tierName(tiers[index]);
+                if (!name.endsWith("(" + tier + ")")) return "[" + tier + "] " + name;
+            }
+        }
+        return name;
     }
 
     private String candidateCount(int index) {
@@ -593,7 +604,8 @@ final class HologramEditorConfigurationDialogs {
                     ui.config.hatchRoles()
                         .get(ui.config.nativeHatchRole()))
                     + " ▾",
-                () -> ui.session.selectedCell() != null,
+                () -> ui.config.hatchRoles()
+                    .size() > 1,
                 () -> ui.config.candidateNote()));
         content.child(tierSelector());
         ListWidget<IWidget, ?> rows = list().name("config.candidates.rows");
@@ -607,20 +619,25 @@ final class HologramEditorConfigurationDialogs {
                     .size(18)
                     .onUpdateListener(w -> item.setItem(candidate(slot))));
             line.child(dynamicAction("config.candidate.row." + slot, () -> 10000 + candidateIndex(slot), () -> {
+                int index = candidateIndex(slot);
                 ItemStack stack = candidate(slot);
-                return stack == null ? ""
-                    : (ui.session.selectedCell().chosenChoice == candidateIndex(slot) ? "✓ " : "")
-                        + stack.getDisplayName()
-                        + " ×"
-                        + candidateCount(candidateIndex(slot));
+                HologramState.Cell cell = ui.config.candidateCell();
+                if (stack == null || cell == null) return "";
+                boolean selected = ui.config.nativeController() ? ui.preview.selection()
+                    .size() == 1 && HologramLocalControllerEdits.matchesCandidate(stack, cell.targetStack)
+                    : cell.chosenChoice == index;
+                return (selected ? "✓ " : "") + candidateLabel(stack, cell, index)
+                    + (ui.config.nativeController() ? "" : " ×" + candidateCount(index));
             },
-                () -> ui.session.selectedNativeEditable() && ui.preview.canInventoryPin() && candidate(slot) != null,
+                () -> ui.config.targetSelectionReason()
+                    .isEmpty() && candidate(slot) != null,
                 () -> candidate(slot) == null ? projectorOr("native.ui.no_candidates_on_this_page", "本页无候选")
-                    : candidate(slot).getDisplayName()
-                        + (" " + projectorOr("native.ui.available_from_enabled_sources", "· 已启用来源可用") + " ")
-                        + candidateCount(candidateIndex(slot))
-                        + "；"
-                        + ui.config.candidateNote()).expanded());
+                    : ui.config.nativeController() ? candidate(slot).getDisplayName()
+                        : candidate(slot).getDisplayName()
+                            + (" " + projectorOr("native.ui.available_from_enabled_sources", "· 已启用来源可用") + " ")
+                            + candidateCount(candidateIndex(slot))
+                            + "；"
+                            + ui.config.candidateNote()).expanded());
             rows.child(line);
         }
         content.child(rows);
@@ -633,9 +650,23 @@ final class HologramEditorConfigurationDialogs {
                 value -> ui.config.hatchOffset(value)));
         content.child(
             note(
-                () -> ui.config.filteredHatches()
+                () -> !ui.config.nativeController() && ui.config.filteredHatches()
                     .isEmpty() ? projectorOr("native.ui.no_candidates_match_this_filter_change_the", "本筛选无候选；请更换类型或等级。")
                         : ui.config.candidateNote()));
+        if (!ui.config.nativeController()) addBlueprintCandidateActions(content);
+        return dialog(
+            "candidates",
+            () -> ui.config.nativeController() ? projectorOr("native.selection.edit", "更换目标")
+                : projectorOr("native.ui.replacement_options_type_tier", "本格可替换选项 · 类型 / 等级"),
+            content,
+            () -> {
+                ui.router.activate(96);
+                ui.config.roleDropdown(false);
+            },
+            ui.config.nativeController() ? 280 : 332);
+    }
+
+    private void addBlueprintCandidateActions(Flow content) {
         content.child(
             action(
                 66,
@@ -646,33 +677,19 @@ final class HologramEditorConfigurationDialogs {
         facing.child(
             action(
                 99,
-                () -> ui.session.state().data.getBoolean("localStandardController") ? ui.config.nativeFacingLabel()
-                    : (projectorOr("native.ui.hatch_facing", "仓室朝向：") + " ") + ui.config.directionName(
-                        ui.session.cellTag()
-                            .getInteger("hatchFacing")),
-                () -> !ui.session.state().data.getBoolean("localStandardController")
-                    && ui.session.selectedNativeEditable()
-                    && ui.session.hatchFacings().length > 0,
+                () -> (projectorOr("native.ui.hatch_facing", "仓室朝向：") + " ") + ui.config.directionName(
+                    ui.session.cellTag()
+                        .getInteger("hatchFacing")),
+                () -> ui.config.hatchFacingReason()
+                    .isEmpty(),
                 () -> projectorOr("native.ui.cycle_only_valid_device_facings_for_this", "只轮换当前格的合法设备朝向。")).expanded());
         facing.child(
             action(
                 102,
                 () -> projectorOr("native.ui.restore_facing", "恢复朝向"),
-                () -> !ui.session.state().data.getBoolean("localStandardController")
-                    && ui.session.selectedNativeEditable()
-                    && ui.session.cellTag()
-                        .getBoolean("hasFacingPin"),
+                ui.config::canResetHatchFacing,
                 () -> projectorOr("native.ui.clear_this_cell_s_explicit_facing", "清除本格显式朝向。")).width(100));
         content.child(facing);
-        return dialog(
-            "candidates",
-            () -> projectorOr("native.ui.replacement_options_type_tier", "本格可替换选项 · 类型 / 等级"),
-            content,
-            () -> {
-                ui.router.activate(96);
-                ui.config.roleDropdown(false);
-            },
-            332);
     }
 
     private ModularPanel roles() {
@@ -707,7 +724,8 @@ final class HologramEditorConfigurationDialogs {
                 value -> ui.config.nativeRoleOffset(value)));
         return dialog(
             "roles",
-            () -> projectorOr("native.ui.choose_target_type_for_this_cell", "选择本格目标类型"),
+            () -> ui.config.nativeController() ? projectorOr("native.selection.choose_type", "选择目标类型")
+                : projectorOr("native.ui.choose_target_type_for_this_cell", "选择本格目标类型"),
             content,
             () -> ui.config.roleDropdown(false),
             244);

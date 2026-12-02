@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import com.miaokatze.gtmb.client.hologram.HologramUiMemory.UiMemory;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 /** Internal session workflow; composed by the workstation, never part of the mod extension API. */
 final class HologramUiSession {
@@ -315,17 +316,24 @@ final class HologramUiSession {
     boolean editable() {
         if (state.data.getBoolean("localStandardController")) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
-            return !coilReplacement() && editOwnerReady()
+            return ui.config.targetEditingMode() && editOwnerReady()
                 && root != null
+                && !root.stockNativePending()
                 && root.localConfigurationCurrent(ui)
-                && state.data.getBoolean("nativeTargetReady");
+                && !state.data.getBoolean("capturePending")
+                && !state.cells.isEmpty();
         }
         return editOwnerReady() && !this.state.data.getBoolean("capturePending");
     }
 
-    boolean coilReplacement() {
-        return state.data.getBoolean("localStandardController") && state.data.getInteger("nativeAction")
-            == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE.uiIndex();
+    boolean demolitionMode() {
+        String mode = state.data.getBoolean("localStandardController") ? "nativeAction" : "mode";
+        return state.data.getInteger(mode) == Operation.DEMOLISH.uiIndex();
+    }
+
+    boolean previewSelectionAvailable() {
+        if (!state.data.getBoolean("localStandardController")) return editable();
+        return !state.cells.isEmpty() && !state.data.getBoolean("targetClosed");
     }
 
     /** Whole native construction may use the sealed target before alternative choices are populated. */
@@ -347,7 +355,7 @@ final class HologramUiSession {
     boolean configurationEditable() {
         if (state.data.getBoolean("localStandardController")) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
-            return editOwnerReady() && root != null && root.localConfigurationCurrent(ui);
+            return editOwnerReady() && root != null && root.localConfigurationCurrent(ui) && !root.stockNativePending();
         }
         if (editable()) return true;
         HologramScreen root = ui.host == null ? null : ui.host.parent();
@@ -375,11 +383,7 @@ final class HologramUiSession {
     }
 
     boolean selectedNativeEditable() {
-        if (editable()) return selectedCell() != null;
-        HologramScreen root = ui.host == null ? null : ui.host.parent();
-        return editOwnerReady() && state.data.getBoolean("capturePending")
-            && root != null
-            && root.earlyControllerRowReady(ui);
+        return editable() && selectedCell() != null;
     }
 
     HologramState.Cell selectedCell() {
@@ -428,6 +432,9 @@ final class HologramUiSession {
             return projectorOr("native.ui.capturing_the_structure_please_wait", "正在采集结构，请稍候。");
         if (this.state.data.getInteger("job") == 1 || this.state.data.getInteger("job") == 2)
             return projectorOr("native.ui.construction_is_running_cancel_it_before_editing", "施工任务中；取消任务后可修改蓝图。");
+        if (demolitionMode()) return projectorOr("native.selection.demolition", "拆除模式只查看方块，切换到建造或替换可编辑。");
+        if (state.data.getBoolean("centerRebuildPreview"))
+            return projectorOr("native.selection.center", "退出扇区改建预览后可编辑方块。");
         return projectorOr("native.ui.the_current_target_does_not_support_this", "当前目标不支持此操作。");
     }
 
@@ -485,6 +492,11 @@ final class HologramUiSession {
             }
             if (!localDocument() && !ui.library.localBusy()
                 && (HologramLocalControllerEdits.handles(op) || "exportDraft".equals(op) || "addPosition".equals(op))) {
+                if (state.data.getBoolean("localStandardController") && HologramLocalControllerEdits.handles(op)
+                    && !editable()) {
+                    notice(editingReason());
+                    return;
+                }
                 NBTTagCompound prepared = request == null ? new NBTTagCompound() : (NBTTagCompound) request.copy();
                 buildOutgoingRequest(
                     op,

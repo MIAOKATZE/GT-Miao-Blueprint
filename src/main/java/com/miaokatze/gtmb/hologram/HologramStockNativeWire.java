@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.github.bsideup.jabel.Desugar;
 
@@ -25,6 +26,11 @@ public final class HologramStockNativeWire {
     public static final String CACHED_FORMATION_PARAMETERS = "cachedFormationParameters";
     public static final String CENTER_REBUILD_SOURCE_REVISION = "centerRebuildSourceRevision";
     public static final String FORMED_COIL_SETTING = "formedCoilSetting";
+    public static final String FORMED_REPLACEMENT_SUPPORTED = "formedReplacementSupported";
+    public static final String FORMED_HATCHES = "formedHatches";
+    public static final String FORMED_ACTION_REASON = "formedActionReason";
+    public static final String REPLACEMENT_CHOICES = "replacementChoices";
+    public static final int MAX_EXPLICIT_CHOICES = 128;
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
     public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
     public static final String FORMED_DEMOLITION_SUPPORTED = "formedDemolitionSupported";
@@ -108,6 +114,12 @@ public final class HologramStockNativeWire {
             siteSettings = siteSettings == null ? new NBTTagCompound() : (NBTTagCompound) siteSettings.copy();
         }
 
+        public String formedActionReason() {
+            String reason = siteSettings.getString(FORMED_ACTION_REASON);
+            return reason.isEmpty() && siteSettings.getBoolean("formedHatchesIncomplete") ? "仓室数量超出预览容量，部分仓室未显示。"
+                : reason;
+        }
+
         @Override
         public NBTTagCompound siteSettings() {
             return (NBTTagCompound) siteSettings.copy();
@@ -152,7 +164,12 @@ public final class HologramStockNativeWire {
                     && !"readSiteSettings".equals(name)
                     && !SITE_DISPLAY_REVISION.equals(name)
                     && !CENTER_REBUILD_SOURCE_REVISION.equals(name)
+                    && !REPLACEMENT_CHOICES.equals(name)
                     && !USE_DECORATION_VOUCHER.equals(name)) return false;
+            if (configuration.hasKey(REPLACEMENT_CHOICES)
+                && (operation == Operation.DEMOLISH || !configuration.hasKey(REPLACEMENT_CHOICES, 9)
+                    || !validMaterialChoices((NBTTagList) configuration.getTag(REPLACEMENT_CHOICES), hatches)))
+                return false;
             if (configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION)
                 && (!configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION, 4)
                     || configuration.getLong(CENTER_REBUILD_SOURCE_REVISION) <= 0
@@ -177,9 +194,9 @@ public final class HologramStockNativeWire {
                 || operation == null
                 || targetRevision <= 0
                 || destination < 0
-                || destination > (operation == Operation.DEMOLISH ? 2 : 1)
+                || destination > (operation == Operation.BUILD ? 1 : 2)
                 || channels.size() > 64
-                || hatches.size() > 128) return false;
+                || hatches.size() > MAX_EXPLICIT_CHOICES) return false;
             var tag = new NBTTagCompound();
             for (var entry : channels.entrySet()) {
                 if (entry.getKey() == null || entry.getValue() == null) return false;
@@ -191,12 +208,44 @@ public final class HologramStockNativeWire {
                 || choice.id > Short.MAX_VALUE
                 || choice.facing < -1
                 || choice.facing > 5
+                || choice.dx == 0 && choice.dy == 0 && choice.dz == 0
                 || Math.abs((long) choice.dx) > 4096
                 || Math.abs((long) choice.dy) > 4096
                 || Math.abs((long) choice.dz) > 4096
                 || !positions.add(choice.dx + "," + choice.dy + "," + choice.dz)) return false;
             return true;
         }
+    }
+
+    private static boolean validMaterialChoices(NBTTagList choices, List<HatchChoice> hatches) {
+        int count = choices.tagCount();
+        if (count + hatches.size() > MAX_EXPLICIT_CHOICES || count != 0 && choices.func_150303_d() != 10) return false;
+        var occupied = new HashSet<HologramNativeTargetPlan.Offset>();
+        for (var hatch : hatches) {
+            if (hatch == null) return false;
+            occupied.add(new HologramNativeTargetPlan.Offset(hatch.dx(), hatch.dy(), hatch.dz()));
+        }
+        for (int index = 0; index < count; index++) {
+            var row = choices.getCompoundTagAt(index);
+            if (row.func_150296_c()
+                .size() != 5 || !row.hasKey("x", 3)
+                || !row.hasKey("y", 3)
+                || !row.hasKey("z", 3)
+                || !row.hasKey("item", 8)
+                || !row.hasKey("meta", 3)) return false;
+            int x = row.getInteger("x"), y = row.getInteger("y"), z = row.getInteger("z");
+            int damage = row.getInteger("meta");
+            String item = row.getString("item");
+            if (x == 0 && y == 0 && z == 0 || Math.abs((long) x) > 4096
+                || Math.abs((long) y) > 4096
+                || Math.abs((long) z) > 4096
+                || damage < 0
+                || damage >= 32767
+                || item.isEmpty()
+                || item.length() > 160
+                || !occupied.add(new HologramNativeTargetPlan.Offset(x, y, z))) return false;
+        }
+        return true;
     }
 
     public enum Phase {

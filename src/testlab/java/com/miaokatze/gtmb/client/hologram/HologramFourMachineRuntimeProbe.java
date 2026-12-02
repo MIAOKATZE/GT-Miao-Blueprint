@@ -130,6 +130,7 @@ final class HologramFourMachineRuntimeProbe {
     private boolean coilShortageDisabled;
     private int coilBeginsBefore;
     private long nativeGuiFrame, coilModePressedFrame = -1, coilModePressedAt;
+    private boolean coilChannelsPressed;
     private long coilPreviousDrawNanos, coilRenderedRevision = -1;
     private HologramEbfCoilWorldWitness coilWorldWitness;
     private FormedReopen formedReopen;
@@ -1183,9 +1184,9 @@ final class HologramFourMachineRuntimeProbe {
                         .isEmpty(),
                     "FORMED native gate enabled BUILD");
                 require(
-                    screen.nativeActionBlocker(HologramStockNativeWire.Operation.REPLACE)
+                    screen.nativeActionSelectionBlocker(HologramStockNativeWire.Operation.REPLACE)
                         .isEmpty()
-                        && screen.nativeActionBlocker(HologramStockNativeWire.Operation.DEMOLISH)
+                        && screen.nativeActionSelectionBlocker(HologramStockNativeWire.Operation.DEMOLISH)
                             .isEmpty(),
                     "FORMED native gate did not enable replacement and demolition");
                 target = freeze();
@@ -1203,11 +1204,24 @@ final class HologramFourMachineRuntimeProbe {
                 next();
             }
             case 43 -> {
-                if (!submit(HologramStockNativeWire.Operation.REPLACE)) return false;
+                if (!present("control.1721")) {
+                    if (!screen.ui.shell.dockExpanded() || screen.ui.shell.dockPage() != 3) click("launcher.3");
+                    return false;
+                }
+                beginsBefore = wire.beginCount();
+                click("control.1721");
                 next();
             }
             case 44 -> {
-                if (!completed()) return false;
+                require(
+                    screen.nativeControllerState()
+                        .action() == HologramStockNativeWire.Operation.REPLACE
+                        && !screen.nativeActionBlocker(HologramStockNativeWire.Operation.REPLACE)
+                            .isEmpty()
+                        && !screen.stockNativePending()
+                        && wire.beginCount() == beginsBefore,
+                    "An unchanged replacement is not actionable before a part or channel is changed");
+                report.put("unchangedReplaceBlockedBeforeBegin", true);
                 pending = fixture.request(this::audit);
                 next();
             }
@@ -1283,8 +1297,8 @@ final class HologramFourMachineRuntimeProbe {
             case 60 -> {
                 if (!sources(true, false)) return false;
                 if (!targetReady("FORMED")) return false;
-                if (coilBaseline) coilPreviewBaseline = freeze();
-                else coilWorldWitness = new HologramEbfCoilWorldWitness(mc);
+                coilPreviewBaseline = freeze();
+                if (!coilBaseline) coilWorldWitness = new HologramEbfCoilWorldWitness(mc);
                 coilChannels = (NBTTagCompound) screen.ui.session.state().data.getCompoundTag("channels")
                     .copy();
                 require(
@@ -1346,6 +1360,9 @@ final class HologramFourMachineRuntimeProbe {
                 verifyUnchangedCoilAttempt();
                 if (coilBaseline) return finishCoils("ebfCoilBaselineRefusalPassed");
                 editPhase = 0;
+                coilModePressedAt = 0;
+                coilModePressedFrame = -1;
+                coilChannelsPressed = false;
                 pending = fixture.request(() -> {
                     before = fundCoils(1, COIL_COUNT);
                     fixture.watchWithSentinels(points(target, true), "COIL_REPLACE");
@@ -1737,14 +1754,10 @@ final class HologramFourMachineRuntimeProbe {
             var data = screen.ui.session.state().data;
             boolean selected = state.action() == HologramStockNativeWire.Operation.REPLACE
                 && data.getInteger("nativeAction") == HologramStockNativeWire.Operation.REPLACE.uiIndex();
-            boolean channelsOpen = screen.ui.shell.hasModalPanel() && present("config.channels.close");
-            if (nativeGuiFrame <= coilModePressedFrame || !selected || !channelsOpen) {
+            if (nativeGuiFrame <= coilModePressedFrame || !selected) {
                 require(
                     System.nanoTime() - coilModePressedAt < 10_000_000_000L,
-                    "Enabled coil action was dispatched but did not select REPLACE and open Channels: action="
-                        + state.action()
-                        + ", channelsOpen="
-                        + channelsOpen
+                    "Enabled structure action was dispatched but did not select REPLACE: action=" + state.action()
                         + ", nativeStage="
                         + data.getString("nativeStage")
                         + ", status="
@@ -1753,6 +1766,7 @@ final class HologramFourMachineRuntimeProbe {
                         + screen.ui.session.notice());
                 return false;
             }
+            require(!screen.ui.shell.hasModalPanel(), "The Replace action opened a channel modal automatically");
             var evidence = new LinkedHashMap<String, Object>();
             evidence.put("dispatchFrame", coilModePressedFrame);
             evidence.put("observedFrame", nativeGuiFrame);
@@ -1760,12 +1774,12 @@ final class HologramFourMachineRuntimeProbe {
                 "mode",
                 state.action()
                     .name());
-            evidence.put("channelsOpen", true);
+            evidence.put("channelsOpen", false);
             evidence.put("stage", data.getString("nativeStage"));
             record("native-coil-action-selected", evidence);
             coilModePressedFrame = -1;
         }
-        if (state.action() != HologramStockNativeWire.Operation.REPLACE) {
+        if (coilModePressedAt == 0) {
             if (!targetReady("FORMED")) return false;
             if (!present("control.1721")) {
                 click("launcher.3");
@@ -1780,7 +1794,19 @@ final class HologramFourMachineRuntimeProbe {
         }
         if (editPhase == 0) {
             if (readyCoilTarget() && !screen.ui.shell.hasModalPanel()) return true;
-            int slot = visibleCoilSlot(screen.ui.config.capabilities(), 4, row -> "coil".equals(row.getString("id")));
+            if (!present("config.channels.close")) {
+                if (coilChannelsPressed) return false;
+                if (present("control.60")) {
+                    click("control.60");
+                    coilChannelsPressed = true;
+                } else if (!screen.ui.shell.hasModalPanel() && screen.ui.shell.dockPage() != 3) click("launcher.3");
+                return false;
+            }
+            int slot = visibleCoilSlot(
+                screen.ui.config.capabilities(),
+                screen.ui.config.drawerOffset(),
+                4,
+                row -> "coil".equals(row.getString("id")));
             require(slot >= 0, "Native Channels did not expose the coil capability");
             String row = "config.capability.row." + slot;
             if (!present(row)) return false;
@@ -1792,7 +1818,11 @@ final class HologramFourMachineRuntimeProbe {
             if (!"coil".equals(screen.ui.config.optionChannel())) return false;
             var options = screen.ui.config.capability("coil")
                 .getTagList("options", 10);
-            int slot = visibleCoilSlot(options, 7, row -> row.getBoolean("present") && row.getInteger("value") == 2);
+            int slot = visibleCoilSlot(
+                options,
+                screen.ui.config.drawerOffset(),
+                7,
+                row -> row.getBoolean("present") && row.getInteger("value") == 2);
             require(slot >= 0, "Native coil options did not expose channel value 2");
             String row = "config.option.row." + slot;
             if (!present(row)) return false;
@@ -1808,8 +1838,7 @@ final class HologramFourMachineRuntimeProbe {
         return closeCoilChannels();
     }
 
-    private int visibleCoilSlot(NBTTagList rows, int pageSize, Predicate<NBTTagCompound> desired) {
-        int offset = screen.ui.config.drawerOffset();
+    static int visibleCoilSlot(NBTTagList rows, int offset, int pageSize, Predicate<NBTTagCompound> desired) {
         for (int slot = 0; slot < pageSize && offset + slot < rows.tagCount(); slot++)
             if (desired.test(rows.getCompoundTagAt(offset + slot))) return slot;
         return -1;
@@ -1875,17 +1904,18 @@ final class HologramFourMachineRuntimeProbe {
         if (!targetReady("FORMED")) return false;
         var channels = screen.ui.session.state().data.getCompoundTag("channels");
         return coilBaseline ? coilChannels.equals(channels)
-            : channels.getInteger("coil") == 2 && screen.ui.session.state().cells.size() == COIL_COUNT;
+            : channels.getInteger("coil") == 2
+                && screen.ui.session.state().data.getInteger("nativeReplacementCount") == COIL_COUNT;
     }
 
     private List<Target> verifiedCoilWorldTarget(List<Target> offered) {
         Map<String, Target> published = new LinkedHashMap<>();
         for (Target cell : offered) published.put(cell.key(), cell);
         Map<String, Target> baseline = new LinkedHashMap<>();
-        if (coilBaseline) for (Target cell : coilPreviewBaseline) baseline.put(cell.key(), cell);
+        for (Target cell : coilPreviewBaseline) baseline.put(cell.key(), cell);
         require(
-            published.size() == (coilBaseline ? baseline.size() : COIL_COUNT),
-            "Unexpected acceptance scope for the reviewed coil action");
+            published.size() == baseline.size(),
+            "A channel edit must keep the complete machine available for inspection");
         List<Target> expectedWorld = new ArrayList<>(previous.size());
         for (Target original : previous) {
             Target cell = published.remove(original.key());
@@ -1906,12 +1936,8 @@ final class HologramFourMachineRuntimeProbe {
             } else {
                 Target unchanged = baseline.get(original.key());
                 require(
-                    coilBaseline
-                        ? cell != null && unchanged != null
-                            && unchanged.same(cell)
-                            && unchanged.display.equals(cell.display)
-                        : cell == null,
-                    "Coil planning included or changed a non-coil coordinate: " + original.key());
+                    cell != null && unchanged != null && unchanged.same(cell) && unchanged.display.equals(cell.display),
+                    "Coil planning changed a non-coil coordinate: " + original.key());
                 expectedWorld.add(original);
             }
         }
@@ -2155,6 +2181,18 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         if (submitPhase == 1) {
+            if (operation == HologramStockNativeWire.Operation.DEMOLISH) {
+                var preview = screen.smokeDemolitionPreview();
+                if (!preview.getBoolean("ready") || !preview.getBoolean("canConfirm")) return false;
+                int destination = aeCycle ? 1 : 0;
+                if (preview.getInteger("destination") != destination) {
+                    if (present("control." + (1732 + destination))) click("control." + (1732 + destination));
+                    return false;
+                }
+                if (!present("control.1730")) return false;
+                record("demolition-confirm", preview);
+                return confirmAction(operation, destination, "control.1730");
+            }
             if (!present("control.50")) {
                 click("launcher.8");
                 return false;
@@ -2173,8 +2211,7 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         if (submitPhase == 2) {
-            int destination = operation == HologramStockNativeWire.Operation.DEMOLISH ? (aeCycle ? 1 : 0)
-                : operation == HologramStockNativeWire.Operation.REPLACE && aeRecoveryReplace() ? 1 : 0;
+            int destination = operation == HologramStockNativeWire.Operation.REPLACE && aeRecoveryReplace() ? 1 : 0;
             if (operation != HologramStockNativeWire.Operation.BUILD
                 && screen.ui.review.nativeRecoveryDestination() != destination) {
                 if (!present("materials.control.252") || !screen.ui.review.materialControlEnabled(252)) return false;
@@ -2202,37 +2239,42 @@ final class HologramFourMachineRuntimeProbe {
                     .targetRevision()))
                 return false;
             record("material-confirm-" + operation, screen.ui.review.materialDialogProbeState());
-            beginsBefore = wire.beginCount();
-            submittedOperation = operation.wireId();
-            submittedTargetRevision = screen.nativeControllerState()
-                .targetRevision();
-            require(submittedTargetRevision > 0, "Submitted UI has no finalized native target revision");
-            submittedSources = (screen.ui.config.sourceEnabled("materialMain") ? 1 : 0)
-                | (screen.ui.config.sourceEnabled("materialContainers") ? 2 : 0)
-                | (screen.ui.config.sourceEnabled("materialMe") ? 4 : 0);
-            submittedDestination = destination;
-            Minecraft mc = Minecraft.getMinecraft();
-            submittedContext = HologramClientStockNative.context(mc);
-            submittedSettings = (NBTTagCompound) screen.ui.config.configuration()
-                .copy();
-            submittedSlot = mc.thePlayer.inventory.currentItem;
-            submittedTool = mc.thePlayer.getHeldItem()
-                .getTagCompound()
-                .getString("gtitHologramToolId");
-            submittedScreenClosed = false;
-            performanceCompleted = false;
-            businessReopened = false;
-            businessReopenedDrawn = false;
-            performance.submitted(current().spec.key, current().facing.toString(), phase, operation.name(), aeCycle);
-            if (phase == 65) coilWorldWitness.armAfterFirstWrite();
-            click("materials.control.55");
-            record("material-submit-post-input-" + operation, screen.ui.review.materialDialogProbeState());
-            record("material-submit-post-notice-" + operation, screen.ui.session.notice());
-            submittedAt = System.nanoTime();
-            submitPhase = 0;
-            return true;
+            return confirmAction(operation, destination, "materials.control.55");
         }
         return false;
+    }
+
+    private boolean confirmAction(HologramStockNativeWire.Operation operation, int destination, String control)
+        throws Exception {
+        beginsBefore = wire.beginCount();
+        submittedOperation = operation.wireId();
+        submittedTargetRevision = screen.nativeControllerState()
+            .targetRevision();
+        require(submittedTargetRevision > 0, "Submitted UI has no finalized native target revision");
+        submittedSources = (screen.ui.config.sourceEnabled("materialMain") ? 1 : 0)
+            | (screen.ui.config.sourceEnabled("materialContainers") ? 2 : 0)
+            | (screen.ui.config.sourceEnabled("materialMe") ? 4 : 0);
+        submittedDestination = destination;
+        Minecraft mc = Minecraft.getMinecraft();
+        submittedContext = HologramClientStockNative.context(mc);
+        submittedSettings = (NBTTagCompound) screen.ui.config.configuration()
+            .copy();
+        submittedSlot = mc.thePlayer.inventory.currentItem;
+        submittedTool = mc.thePlayer.getHeldItem()
+            .getTagCompound()
+            .getString("gtitHologramToolId");
+        submittedScreenClosed = false;
+        performanceCompleted = false;
+        businessReopened = false;
+        businessReopenedDrawn = false;
+        performance.submitted(current().spec.key, current().facing.toString(), phase, operation.name(), aeCycle);
+        if (phase == 65) coilWorldWitness.armAfterFirstWrite();
+        click(control);
+        record("material-submit-post-input-" + operation, screen.ui.review.materialDialogProbeState());
+        record("material-submit-post-notice-" + operation, screen.ui.session.notice());
+        submittedAt = System.nanoTime();
+        submitPhase = 0;
+        return true;
     }
 
     private boolean completed() {
@@ -2843,7 +2885,10 @@ final class HologramFourMachineRuntimeProbe {
         var target = screen.ui.session.state();
         long revision = target.data.getLong("nativeTargetRevision");
         if (!target.data.getBoolean("nativeTargetReady")
-            || target.data.getInteger("coilReplacementCount") != COIL_COUNT) return;
+            || target.data.getInteger("nativeAction") != HologramStockNativeWire.Operation.REPLACE.uiIndex()
+            || target.data.getCompoundTag("channels")
+                .getInteger("coil") != 2)
+            return;
         var rendered = HologramRenderer.editorMaterialPresentation();
         if (rendered == null || rendered.state() != target
             || rendered.drawnAtNanos() <= previous
@@ -3239,45 +3284,8 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     private void clickDisabledAction(String key) throws Exception {
-        Object registry = HologramTestLabUiDiagnostics.readDiagnosticField(screen.ui.shell, "targets");
-        Object registered = ((Map<?, ?>) registry).get(key);
-        require(registered instanceof List, "Missing grey native action widget");
-        com.cleanroommc.modularui.api.widget.IWidget widget = null;
-        int[] bounds = null;
-        for (Object candidate : (List<?>) registered) {
-            int[] rect = screen.ui.shell.nativeWidgetBounds((com.cleanroommc.modularui.api.widget.IWidget) candidate);
-            if (rect != null) {
-                widget = (com.cleanroommc.modularui.api.widget.IWidget) candidate;
-                bounds = rect;
-            }
-        }
-        require(widget != null && bounds != null, "Grey action is not visibly rendered");
-        java.lang.reflect.Method available = widget.getClass()
-            .getDeclaredMethod("available");
-        available.setAccessible(true);
-        require(Boolean.FALSE.equals(available.invoke(widget)), "Native action is not actually grey/unavailable");
-        int x = bounds[0] + bounds[2] / 2, y = bounds[1] + bounds[3] / 2;
-        var nativeScreen = screen.getScreen();
-        nativeScreen.getContext()
-            .updateState(x, y, 0);
-        nativeScreen.onFrameUpdate();
-        boolean hit = false;
-        for (var hovered : widget.getPanel()
-            .getHovering()) if (hovered.getElement() == widget) hit = true;
-        require(hit, "Grey action native hit test missed");
-        boolean pre = nativeScreen.onMouseInputPre(0, true), handled = false;
-        try {
-            if (!pre) handled = nativeScreen.onMousePressed(0);
-        } finally {
-            if (!nativeScreen.onMouseInputPre(0, false)) nativeScreen.onMouseRelease(0);
-        }
         Map<String, Object> input = new LinkedHashMap<>();
-        input.put("target", key);
-        input.put("bounds", bounds);
-        input.put("available", false);
-        input.put("nativeHit", hit);
-        input.put("pressPreConsumed", pre);
-        input.put("pressHandled", handled);
+        HologramMuiProbeInput.nativeDisabledTarget(screen, key, input);
         record("grey-action-native-input", input);
     }
 

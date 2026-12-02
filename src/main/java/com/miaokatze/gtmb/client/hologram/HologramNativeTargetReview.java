@@ -18,7 +18,7 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 final class HologramNativeTargetReview {
 
     final NBTTagCompound theory;
-    final boolean removal, targetOnly, coilReplacement;
+    final boolean removal, targetOnly;
     final String blocker;
     final int exchanges, turns, unchanged, removals, unknown, conflicts;
 
@@ -27,8 +27,6 @@ final class HologramNativeTargetReview {
         Operation operation = targetOnly ? Operation.BUILD
             : Operation.fromUiIndex(source.data.getInteger("nativeAction"));
         removal = operation == Operation.DEMOLISH;
-        coilReplacement = operation == Operation.REPLACE
-            && source.data.getInteger(com.miaokatze.gtmb.hologram.HologramStockNativeWire.COIL_REPLACEMENT_COUNT) > 0;
         HologramState installed = source.controllerView(1);
         if (removal && installed.data.hasKey("nativeSiteRecoveryRows", 9))
             theory = installedMaterials(installed, true).toTag();
@@ -116,7 +114,6 @@ final class HologramNativeTargetReview {
     String status() {
         if (!ready())
             return projectorOr("native.ui.this_source_has_not_supplied_material_totals", "当前来源尚未提供材料汇总，请重新读取结构");
-        if (coilReplacement) return projectorOr("native.coil.change_count", "替换 %1$s 个线圈。", exchanges);
         if (targetOnly)
             return unknown == 0 ? projectorOr("native.ui.target_material_cell_count", "目标材料覆盖 %1$s 格。", exchanges)
                 : projectorOr(

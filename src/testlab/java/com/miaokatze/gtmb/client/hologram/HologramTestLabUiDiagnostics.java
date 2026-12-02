@@ -1915,16 +1915,11 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             case "configure":
             case "directionName":
             case "drawChannels":
-            case "drawConfig":
             case "drawFooter":
-            case "drawGradeSelector":
-            case "drawHatches":
             case "drawOptions":
             case "drawPreset":
             case "drawResetReview":
-            case "drawRoleDropdown":
             case "drawSources":
-            case "drawTierSelector":
             case "facingName":
             case "filteredHatches":
             case "hatchCandidateCapability":
@@ -1938,7 +1933,6 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             case "selectFilteredTarget":
             case "selectedStructureId":
             case "sourceEnabled":
-            case "stableGradeCapability":
             case "structureEnabled":
             case "syncTargetSelectors":
             case "tierName":

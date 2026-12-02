@@ -83,17 +83,19 @@
 
 手持投影仪右击控制器即可打开结构预览。旋转模型或切换楼层，选中方块后调整外壳、仓室和朝向。建造前在材料页核对用量。
 
-**给电力高炉换线圈**时，先等高炉完成当前配方，再右击已成型的控制器。这个操作支持 GT 标准加热线圈。点「替换线圈」，选目标档位，备齐 16 个新线圈后在材料页确认。旧线圈送到你选的回收位置。如果线圈墙还供另一台机器使用，请先把两台机器分开。
+在右侧「结构配置 → 来源与信道」的「范围」下面选择「建造」「替换」或「拆除」。未成型时选「建造」，可以在模型上选中外壳，打开该格候选并选择原结构允许的方块或仓室。
 
-**拆除电力高炉**时，用投影仪右击已成型的标准 GT 电力高炉，在右侧「结构配置」里点「整机拆除」。核对控制器坐标，选好物品栏、AE 网络或背包，再确认。先拆 33 个机身格，最后拆控制器。共用部件也会拆掉，邻炉可能失去成型。中途按住 Shift 右击可以停止。拆完、停止或受阻时统一送出已拆部件的实际掉落。成型机器的模型只在工作台内显示。
+**替换已装部件**时，右击已成型的控制器，选「替换」。模型会按控制器登记的型号和朝向显示现有仓室。点中模型上的外壳，选择要换上的部件。整组换材料可从「结构等级／信道」选择机器声明的档位。在材料页核对新料、旧料和格数，再确认替换。标准电力高炉换档需要 16 个新线圈。若线圈墙与邻炉共用，先分开再换。
+
+**拆除整机**时，选「拆除」，核对机器名称、控制器坐标和机身格数，再选回收位置并确认。控制器最后拆。共用部件也会拆掉，相邻机器可能失去成型。按住 Shift 右击可中途停止。拆完、停止或受阻时统一送出实际掉落。已成型机器的预览只在工作台中显示。若机器尚未提供完整的原生结构范围，工作台会显示原因。
 
 **查看矿物加工集成中心的五扇区布局**时，用投影仪右击已成型的六扇区中心，等整机显示后点「预览改建」。按移除、新增或换材查看两套模板的差别。仓口明细显示控制器已绑定的型号、朝向和相对位置，未能定位的仓口另列数量。查看预览不会消耗材料或改动机器。
 
 GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选用大型蒸汽输入舱、无线蒸汽输入舱或普通蒸汽输入舱，也能识别兼容的蒸汽输入、输出总线。手动选择不会自动补齐这些专用舱；机器是否成型仍以原控制器的结构和仓数检查为准。
 
-*Right-click a controller to inspect its structure layer by layer. To change standard GT heating coils on a formed Electric Blast Furnace, wait for its recipe to finish, choose **Replace coils**, and bring 16 coils of the new tier. Separate any machines that share the coil wall first.*
+*Right-click a controller and open **Structure configuration → Source and channels**. Below the scope, choose **Build** for an incomplete machine, or **Replace** or **Demolish** for a formed machine. Click a casing in the model to choose a block or hatch supported at that position. To replace a material tier, open the structure channels. Review the cost and recovered materials before confirming.*
 
-*To dismantle a formed standard GT Electric Blast Furnace, right-click its controller with the projector and choose **Structure Settings → Dismantle machine** on the right. Check the coordinates, select your inventory, AE network or backpack, then confirm. The controller comes out after the 33 body blocks. Shared parts come out too, so nearby furnaces may stop working. Shift-right-click to stop early. Actual drops are sent together when dismantling finishes, stops or hits an obstruction. Formed machines are shown only in the workbench.*
+*To dismantle, check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. The workbench shows a reason if the controller cannot identify its complete structure.*
 
 *To compare a formed six-sector Mineral Processing Integration Center with its five-sector layout, open its full projection and choose **Preview rebuild**. Filter the template changes by removal, addition or material change. The port list shows the type, facing and relative position of each port the controller can identify. Previewing leaves the machine and your materials intact.*
 

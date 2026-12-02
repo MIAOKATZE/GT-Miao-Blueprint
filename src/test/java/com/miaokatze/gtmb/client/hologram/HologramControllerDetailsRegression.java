@@ -5,7 +5,10 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -15,6 +18,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramControllerTarget;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 import gregtech.api.GregTechAPI;
@@ -604,10 +608,74 @@ public final class HologramControllerDetailsRegression {
                 retained,
                 tagged.cells.get(0).targetStack.getTagCompound(),
                 "the local document never strips a tagged hatch into a different material identity");
+            nativeSelectionChoices(header, hatch);
             wholeNativeTargetContract(header);
         } finally {
             prototypes[machineId] = null;
             prototypes[hatchId] = null;
+        }
+    }
+
+    private static void nativeSelectionChoices(NBTTagCompound header, ItemStack hatch) throws IOException {
+        NBTTagCompound source = (NBTTagCompound) header.copy();
+        NBTTagList rows = source.getTagList("cells", 10);
+        NBTTagCompound casing = new ItemStack(Blocks.stone).writeToNBT(new NBTTagCompound());
+        NBTTagCompound hatchSample = hatch.writeToNBT(new NBTTagCompound());
+        NBTTagList first = list(hatchSample);
+        first.appendTag(casing);
+        NBTTagList second = list(casing);
+        second.appendTag(hatchSample);
+        rows.getCompoundTagAt(0)
+            .setTag("candidates", first);
+        rows.getCompoundTagAt(1)
+            .setTag("candidates", second);
+        HologramState nativeTarget = new HologramState(source);
+        NBTTagCompound request = new NBTTagCompound();
+        request.setInteger("selected", 0);
+        request.setIntArray("selectedIndices", new int[] { 0, 1 });
+        request.setInteger("choiceindex", 0);
+        request.setTag("expectedSample", hatchSample);
+        List<HologramState.Cell> changed = new ArrayList<>();
+        HologramLocalControllerEdits.apply(nativeTarget, nativeTarget, "pin", request, changed::add);
+        SimpleAssert.that(
+            changed.size() == 2 && changed.get(0).chosenChoice == 0
+                && changed.get(1).chosenChoice == 1
+                && HologramLocalControllerEdits.matchesCandidate(changed.get(1).targetStack, hatch),
+            "the same selected model matches each native row's own candidate index");
+
+        NBTTagCompound settings = new NBTTagCompound();
+        HologramLocalControllerEdits.mergeNativeChoices(settings, changed, false);
+        SimpleAssert.eq(
+            2,
+            settings.getTagList("nativeHatchChoices", 10)
+                .tagCount(),
+            "both hatch offsets are recorded");
+        HologramLocalControllerEdits
+            .mergeNativeChoices(settings, Collections.singletonList(nativeTarget.cells.get(0)), false);
+        NBTTagList materials = settings.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10);
+        SimpleAssert.that(
+            settings.getTagList("nativeHatchChoices", 10)
+                .tagCount() == 1 && materials.tagCount() == 1
+                && materials.getCompoundTagAt(0)
+                    .getInteger("x") == 1
+                && materials.getCompoundTagAt(0)
+                    .getString("item")
+                    .equals("minecraft:stone"),
+            "a casing choice supersedes a hatch at one offset and leaves the other hatch intact");
+        HologramLocalControllerEdits.mergeNativeChoices(settings, changed, true);
+        SimpleAssert.that(
+            !settings.hasKey("nativeHatchChoices") && !settings.hasKey(HologramStockNativeWire.REPLACEMENT_CHOICES),
+            "resetting the selection clears both kinds of choice");
+
+        rows.getCompoundTagAt(1)
+            .setTag("candidates", list(casing));
+        HologramState incompatible = new HologramState(source);
+        changed.clear();
+        try {
+            HologramLocalControllerEdits.apply(incompatible, incompatible, "pin", request, changed::add);
+            throw new AssertionError("A target missing from one selected position was accepted");
+        } catch (IOException expected) {
+            SimpleAssert.that(changed.isEmpty(), "one incompatible cell cancels the entire native selection edit");
         }
     }
 

@@ -82,74 +82,22 @@ public final class HologramStockNativeClientRegression {
 
     public static void run() throws ReflectiveOperationException {
         rememberedControllerOptions();
-        formedCoilSelectionRequiresReady();
-        formedCoilOptionsIgnoreEmptyDeclaration();
+        nativeModesFollowFormation();
         runPanelFixture();
     }
 
-    private static void formedCoilOptionsIgnoreEmptyDeclaration() {
-        String channel = gregtech.common.misc.GTStructureChannels.HEATING_COIL.get();
-        var declared = new NBTTagCompound();
-        declared.setString("id", channel);
-        declared.setString("kind", "declared");
-        declared.setBoolean("editable", true);
-        declared.setTag("options", new NBTTagList());
-        var old = new NBTTagList();
-        old.appendTag(declared);
-        var original = new NBTTagCompound();
-        original.setTag("capabilities", old);
-        var change = new NBTTagCompound();
-        change.setTag("capabilities", HologramScreen.coilCapabilities(1));
-        var current = new HologramState(original).withMetadata(change).data.getTagList("capabilities", 10)
-            .getCompoundTagAt(0);
-        SimpleAssert.eq(channel, current.getString("id"), "The formed furnace offers its native heating-coil channel");
-        SimpleAssert.eq(1, current.getInteger("current"), "The installed coil remains the selected tier");
-        SimpleAssert.that(current.getBoolean("editable") && current.getBoolean("explicit"), "The tier is selectable");
-        var options = current.getTagList("options", 10);
-        int tiers = gregtech.api.enums.HeatingCoilLevel.getMaxTier() + 1;
-        SimpleAssert.eq(tiers, options.tagCount(), "Every native coil tier is offered from an empty declaration");
-        for (int index = 0; index < tiers; index++) {
-            var option = options.getCompoundTagAt(index);
-            SimpleAssert.eq(index + 1, option.getInteger("value"), "Each visible choice sends its one-based tier");
-            SimpleAssert.that(
-                option.getBoolean("present") && !option.getString("label")
-                    .isEmpty(),
-                "The native option is labeled without requiring stock or a generic hint");
-        }
-        SimpleAssert.eq(
-            0,
-            declared.getTagList("options", 10)
-                .tagCount(),
-            "The detached declaration stays unchanged");
-    }
-
-    private static void formedCoilSelectionRequiresReady() {
+    public static void nativeModesFollowFormation() {
         var state = new HologramNativeControllerState();
         var settings = new NBTTagCompound();
         long revision = state.targetRevision();
-        state.observe(
-            new HologramStockNativeWire.ServerObservation(
-                1,
-                0,
-                0,
-                0,
-                HologramStockNativeWire.Stage.FORMED,
-                revision,
-                "",
-                settings));
-        SimpleAssert.that(!state.select(Operation.REPLACE), "ordinary formed controller has no coil action");
-        settings.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, 1);
-        state.observe(
-            new HologramStockNativeWire.ServerObservation(
-                1,
-                0,
-                0,
-                0,
-                HologramStockNativeWire.Stage.UNFORMED,
-                revision,
-                "",
-                settings));
-        SimpleAssert.that(!state.select(Operation.REPLACE), "unformed EBF cannot select replacement");
+        for (var stage : new HologramStockNativeWire.Stage[] { HologramStockNativeWire.Stage.CONTROLLER_ONLY,
+            HologramStockNativeWire.Stage.UNFORMED }) {
+            state.observe(new HologramStockNativeWire.ServerObservation(1, 0, 0, 0, stage, revision, "", settings));
+            SimpleAssert.that(state.select(Operation.BUILD), "An incomplete controller offers construction");
+            SimpleAssert.that(
+                !state.select(Operation.REPLACE) && !state.select(Operation.DEMOLISH),
+                "Existing machine actions require a formed controller");
+        }
         var formed = new HologramStockNativeWire.ServerObservation(
             1,
             0,
@@ -160,29 +108,24 @@ public final class HologramStockNativeClientRegression {
             "",
             settings);
         state.observe(formed);
-        SimpleAssert.that(state.select(Operation.REPLACE), "trusted formed coil setting admits replacement");
-        SimpleAssert.that(!state.select(Operation.DEMOLISH), "formed coil setting never admits demolition");
+        SimpleAssert.that(!state.select(Operation.BUILD), "A formed controller cannot build again");
+        SimpleAssert.that(
+            state.select(Operation.DEMOLISH) && state.select(Operation.REPLACE),
+            "Every formed controller offers both actions, without a machine-specific channel");
         SimpleAssert.that(
             !state.blocker(Operation.REPLACE)
                 .isEmpty(),
-            "selection does not admit confirmation");
-        state.targetChanged();
-        SimpleAssert.that(!state.observe(formed), "old target observation did not overwrite current revision");
-        state.coilTargetReady(0);
-        SimpleAssert.that(
-            !state.blocker(Operation.REPLACE)
-                .isEmpty(),
-            "same tier cannot be submitted");
-        state.coilTargetReady(16);
+            "Selecting a mode does not authorize changes");
+        state.targetReady();
         SimpleAssert.that(
             state.blocker(Operation.REPLACE)
                 .isEmpty(),
-            "READY authorizes the exact coil count");
+            "Current target becomes ready");
         state.targetChanged();
         SimpleAssert.that(
-            !state.blocker(Operation.REPLACE)
+            !state.observe(formed) && !state.blocker(Operation.REPLACE)
                 .isEmpty(),
-            "new tier invalidates the old READY");
+            "An earlier target cannot confirm a later edit");
     }
 
     private static void rememberedControllerOptions() {
@@ -650,11 +593,20 @@ public final class HologramStockNativeClientRegression {
                 ""));
         field(HologramUiSession.class, "state").set(ui.session, displayed.withMetadata(state.metadata()));
         SimpleAssert.that(
-            ui.review.openNativeLocalMaterials() && !ui.review.localRecoveryAvailable(),
-            "a formed machine keeps the target material page without recovery controls");
-        for (var action : HologramStockNativeWire.Operation.values()) SimpleAssert.that(
-            !screen.selectNativeAction(action.uiIndex()),
-            "formed target browse cannot switch to construction action " + action);
+            ui.review.openNativeLocalMaterials() && ui.review.localRecoveryAvailable(),
+            "formed replacement can choose where to return old parts before an edit is submitted");
+        int initialDestination = ui.review.nativeRecoveryDestination();
+        ui.review.localAction(HologramMaterialConfirmationDialog.LocalAction.RECOVERY_DESTINATION);
+        SimpleAssert.eq(
+            (initialDestination + 1) % 3,
+            ui.review.nativeRecoveryDestination(),
+            "the recovery control actually changes the later confirmation setting");
+        SimpleAssert.that(
+            screen.selectNativeAction(Operation.REPLACE.uiIndex())
+                && !screen.selectNativeAction(Operation.BUILD.uiIndex())
+                && screen.nativeActionSelectionBlocker(Operation.DEMOLISH)
+                    .isEmpty(),
+            "a formed machine offers replacement and demolition review while build stays disabled");
         SimpleAssert.that(
             !ui.review.localSubmitAvailable() && recorded.sent.isEmpty(),
             "reading target materials sends no native construction command");

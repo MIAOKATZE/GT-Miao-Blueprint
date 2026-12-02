@@ -28,7 +28,7 @@ final class HologramEbfSharedCoilProbe {
     private final Map<String, Object> report;
     private CompletableFuture<NBTTagCompound> pending;
     private int phase, eventStart, beginsBefore;
-    private boolean dockClicked, replacementClicked, tierClicked;
+    private boolean dockClicked, replacementClicked, channelsClicked, tierClicked;
     private long sourceTierRevision;
     private String request;
 
@@ -59,7 +59,6 @@ final class HologramEbfSharedCoilProbe {
                     return false;
                 }
                 report.put("sharedCoilOriginal", before.toString());
-                eventStart = wire.eventCount();
                 beginsBefore = wire.beginCount();
             }
             case 2 -> {
@@ -86,15 +85,36 @@ final class HologramEbfSharedCoilProbe {
                     .action() != operation) return false;
             }
             case 3 -> {
-                if (!present.test("config.capability.row.0")) return false;
-                click.at("config.capability.row.0");
+                if (!present.test("config.channels.close")) {
+                    if (!channelsClicked && present.test("control.60")) {
+                        click.at("control.60");
+                        channelsClicked = true;
+                    }
+                    return false;
+                }
+                int slot = HologramFourMachineRuntimeProbe.visibleCoilSlot(
+                    screen.ui.config.capabilities(),
+                    screen.ui.config.drawerOffset(),
+                    4,
+                    row -> "coil".equals(row.getString("id")));
+                if (slot < 0 || !present.test("config.capability.row." + slot)) return false;
+                click.at("config.capability.row." + slot);
             }
             case 4 -> {
                 if (!tierClicked) {
-                    if (!present.test("config.option.row.1")) return false;
+                    if (!"coil".equals(screen.ui.config.optionChannel())) return false;
+                    var options = screen.ui.config.capability("coil")
+                        .getTagList("options", 10);
+                    int slot = HologramFourMachineRuntimeProbe.visibleCoilSlot(
+                        options,
+                        screen.ui.config.drawerOffset(),
+                        7,
+                        row -> row.getBoolean("present") && row.getInteger("value") == 2);
+                    if (slot < 0 || !present.test("config.option.row." + slot)) return false;
                     sourceTierRevision = screen.nativeControllerState()
                         .targetRevision();
-                    click.at("config.option.row.1");
+                    eventStart = wire.eventCount();
+                    click.at("config.option.row." + slot);
                     tierClicked = true;
                     return false;
                 }

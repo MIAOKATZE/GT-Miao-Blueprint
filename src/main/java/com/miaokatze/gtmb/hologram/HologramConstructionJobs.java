@@ -160,6 +160,7 @@ final class HologramConstructionJobs {
         if (sequence > 0 && !retire(connection, sequence)) throw new IOException("施工请求已处理，未重复执行。");
         if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
+        requireNativeControllerAvailable(seat);
         if (HologramPrepaidMaterials.pending(player)) {
             HologramPrepaidMaterials.resume(player);
             if (HologramPrepaidMaterials.pending(player)) throw new IOException("存在待核定或待交付施工记录。");
@@ -171,6 +172,7 @@ final class HologramConstructionJobs {
         if (JOBS.size() >= 64) throw new IOException("施工任务已满。");
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
         boolean retired = prepared && HologramConstructionAuthority.closePreviousForPreparedJob(player);
+        requireNativeControllerAvailable(seat);
         Job job = new Job(request, source);
         if (JOBS.putIfAbsent(player.getUniqueID(), job) != null) throw new IOException("已有施工任务，请先取消或等待结束。");
         // Register before the native close callback, but do not let a reentrant tick run world work yet.
@@ -203,6 +205,17 @@ final class HologramConstructionJobs {
         // This request was accepted into the table. Preserve its one terminal result for its existing caller.
         if (job.terminal) job.publishTerminal(System.nanoTime() + HologramWorkBudget.tickNanos());
         return job;
+    }
+
+    private static void requireNativeControllerAvailable(HologramSession seat) throws IOException {
+        if (!seat.stockNativePrivate) return;
+        for (Job job : JOBS.values()) {
+            var other = job.session;
+            if (other.stockNativePrivate && job.initialWorld == seat.player.worldObj
+                && other.x == seat.x
+                && other.y == seat.y
+                && other.z == seat.z) throw new IOException("这台机器已有施工，请等它结束再试。");
+        }
     }
 
     static boolean retire(Object connection, long sequence) {
@@ -272,6 +285,7 @@ final class HologramConstructionJobs {
         final Source source;
         final HologramSession session;
         final EntityPlayerMP player;
+        final World initialWorld;
         final HologramMachineUpdateBatch.Updates updates = new HologramMachineUpdateBatch.Updates();
         final HologramNativeConstruction.PlacementScratch placementScratch = new HologramNativeConstruction.PlacementScratch();
         final java.util.function.BooleanSupplier placementAuthority = this::current;
@@ -304,6 +318,7 @@ final class HologramConstructionJobs {
             this.source = source;
             session = source.session();
             player = session.player;
+            initialWorld = player.worldObj;
             wholeMachineDemolition = source.wholeMachineDemolition();
             demolitionDrops = wholeMachineDemolition ? new ArrayList<>() : null;
             demolitionEndpoint = wholeMachineDemolition

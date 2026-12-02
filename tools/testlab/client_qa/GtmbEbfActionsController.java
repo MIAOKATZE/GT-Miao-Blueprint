@@ -38,7 +38,8 @@ public final class GtmbEbfActionsController {
     public GtmbEbfActionsController(HostClientQa host) {
         this.host = host;
         if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile) || GtmbEbfActionsProbe.ebfSlice(host.profile)
-            || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
+            || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)
+            || GtmbEbfActionsProbe.NATIVE_STRUCTURE_PROFILE.equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
         firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
         ebfPreviewRecovery = Boolean.getBoolean("gtmb.testlab.ebfPreviewRecovery");
@@ -141,6 +142,10 @@ public final class GtmbEbfActionsController {
                     && report.get("centerConstructionTimingPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Physical structure and saved blueprint writes, preview frames and applicable client confirmation contract");
+            } else if (GtmbEbfActionsProbe.NATIVE_STRUCTURE_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("nativeStructureActionsPassed")
+                    && report.get("nativeStructureActionsPassed").getAsBoolean() && report.get("passed").getAsBoolean(),
+                    "Real controller opens, rendered action row, casing replacement and demolition settlement on both machines");
             } else if (GtmbEbfActionsProbe.EBF_COLD_PROFILE.equals(host.profile)) {
                 host.check(host.profile, report.has("ebfFormedColdTimingPassed")
                     && report.get("ebfFormedColdTimingPassed").getAsBoolean() && report.get("passed").getAsBoolean(),

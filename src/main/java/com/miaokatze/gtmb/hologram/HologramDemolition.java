@@ -257,14 +257,17 @@ public final class HologramDemolition {
             || expected.matches(block, metadata, tile))
             && HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile);
         java.util.function.BooleanSupplier sourceOwned = () -> stillOwned.getAsBoolean()
-            && (!scoped || exactSource.getAsBoolean());
+            && (!scoped || exactSource.getAsBoolean()
+                && (wholeMachine || expected == null || expected.matches(block, metadata, tile)));
         java.util.function.BooleanSupplier emptySource = () -> world.blockExists(x, y, z)
             && world.getBlock(x, y, z) == Blocks.air
             && world.getTileEntity(x, y, z) == null;
         java.util.function.BooleanSupplier harvestOwned = () -> removedOwnership != null
             && removedOwnership.getAsBoolean()
             && world.blockExists(x, y, z)
-            && (exactSource.getAsBoolean() || emptySource.getAsBoolean());
+            && (exactSource.getAsBoolean()
+                && (wholeMachine || expected == null || expected.matches(block, metadata, tile))
+                || emptySource.getAsBoolean());
         if (!player.capabilities.allowEdit || block.getBlockHardness(world, x, y, z) < 0
             || !world.canMineBlock(player, x, y, z)
             || !player.canPlayerEdit(x, y, z, 1, player.getHeldItem()))

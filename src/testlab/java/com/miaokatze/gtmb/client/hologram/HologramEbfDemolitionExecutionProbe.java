@@ -214,7 +214,8 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
                 }
             }
             case SELECT -> {
-                if (!modelDrawn || !screen.canPreviewDemolition()) return false;
+                if (!modelDrawn || !screen.nativeActionSelectionBlocker(HologramStockNativeWire.Operation.DEMOLISH)
+                    .isEmpty()) return false;
                 if (!present("control.1722")) {
                     if (!openedDock && present("launcher.3")) {
                         click("launcher.3");

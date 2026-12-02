@@ -28,25 +28,48 @@ public final class HologramEbfCoilClientWireCheck {
         snapshot.setBoolean("controllerTargetOnly", false);
         snapshot.setBoolean("localStandardController", true);
         snapshot.setInteger("nativeAction", HologramStockNativeWire.Operation.REPLACE.uiIndex());
-        snapshot.setInteger(
-            HologramStockNativeWire.COIL_REPLACEMENT_COUNT,
-            settings.getInteger(HologramStockNativeWire.COIL_REPLACEMENT_COUNT));
         snapshot.removeTag(HologramNetwork.NATIVE_SITE_REPLY);
         var preparation = new HologramState.Preparation(snapshot);
         SimpleAssert
             .that(preparation.step(256, Long.MAX_VALUE), "the first client preparation builds the compact diff");
         var target = preparation.result();
-        var exactTarget = HologramScreen.class
-            .getDeclaredMethod("exactCoilTarget", HologramState.class, int[].class, int.class, int.class);
-        exactTarget.setAccessible(true);
         SimpleAssert.that(
-            Boolean.TRUE.equals(exactTarget.invoke(null, target, offsets, sourceSetting, desiredSetting)),
-            "the same sixteen server coordinates and native coil tiers pass the screen's READY check");
-
-        var local = new HologramLocalMaterialReview(target, new NBTTagCompound());
+            HologramReplacementPreview.matchesController(snapshot, reply.observation()),
+            "Prepared differences belong to the open controller");
+        var fullTag = new NBTTagCompound();
+        fullTag.setString("session", target.session);
+        fullTag.setString("generation", "full-machine");
+        fullTag.setBoolean("localStandardController", true);
+        fullTag.setInteger("nativeAction", HologramStockNativeWire.Operation.REPLACE.uiIndex());
+        var fullRows = new net.minecraft.nbt.NBTTagList();
+        var anchor = new NBTTagCompound();
+        anchor.setBoolean("anchor", true);
+        anchor.setInteger("x", snapshot.getInteger("x"));
+        anchor.setInteger("y", snapshot.getInteger("y"));
+        anchor.setInteger("z", snapshot.getInteger("z"));
+        fullRows.appendTag(anchor);
+        for (var changed : target.cells) {
+            boolean inProof = false;
+            for (int i = 0; i + 2 < offsets.length; i += 3)
+                if (offsets[i] == changed.dx && offsets[i + 1] == changed.dy && offsets[i + 2] == changed.dz)
+                    inProof = true;
+            SimpleAssert.that(
+                inProof && HologramCoilTiers.matches(changed.actualStack, sourceSetting)
+                    && HologramCoilTiers.matches(changed.targetStack, desiredSetting),
+                "Each coil matches the site proof");
+            fullRows.appendTag(changed.tag());
+        }
+        fullTag.setTag("cells", fullRows);
+        var full = new HologramState(fullTag);
+        var merged = new HologramReplacementPreview(full, target).step(Long.MAX_VALUE);
+        SimpleAssert.that(
+            merged != null && merged.cells.size() == 17
+                && merged.cells.get(0).anchor
+                && merged.data.getInteger("nativeReplacementCount") == 16,
+            "Replacement keeps the rest of the model");
+        var local = new HologramLocalMaterialReview(merged, new NBTTagCompound());
         try {
-            SimpleAssert
-                .that(local.ready() && local.hatchDelta.coilReplacement, "the native coil material page is ready");
+            SimpleAssert.that(local.ready() && local.hatchDelta.exchanges == 16, "The native material page is ready");
             var pane = new HologramMaterialReview();
             pane.updateLocal(local.visible());
             SimpleAssert.eq(2, pane.size(), "the material page lists only the two native coil tiers");

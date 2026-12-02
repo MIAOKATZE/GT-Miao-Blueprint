@@ -16,6 +16,7 @@ import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -30,6 +31,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.common.blocks.ItemMachines;
@@ -43,6 +45,8 @@ final class HologramProjectorProbe {
     private final Set<HologramProjectorSimulation.Position> validated = new LinkedHashSet<>();
     private final Map<IStructureElement<?>, Map<String, ItemStack>> casingProposals = new IdentityHashMap<>();
     private int applyStage, pinCursor;
+    private int materialCursor;
+    private final HologramDeclarationCollector materialDeclarations = new HologramDeclarationCollector();
     private java.util.Iterator<Map.Entry<HologramProjectorSimulation.Position, ItemStack>> casingCursor;
     private java.util.Iterator<HologramProjectorSimulation.Position> slotCursor, rawCursor;
     private java.util.Iterator<HologramNativePreviewWorld.Placement> mandatoryCursor;
@@ -298,6 +302,18 @@ final class HologramProjectorProbe {
         return copies(slots.get(p));
     }
 
+    List<ItemStack> selectedOffers(IStructureElement<?> element, HologramProjectorSimulation.Position at,
+        ItemStack signal) {
+        var result = new ArrayList<>(offers(element, at, signal));
+        if (element == null || !(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) return result;
+        for (var candidate : materialDeclarations(element, at, signal, machine).stacks) {
+            if (result.size() >= 128) break;
+            if (candidate.getItem() instanceof ItemBlock && !(candidate.getItem() instanceof ItemMachines)
+                && accepts(element, at, candidate)) add(result, candidate);
+        }
+        return result;
+    }
+
     private static List<ItemStack> copies(List<ItemStack> stacks) {
         List<ItemStack> out = new ArrayList<>();
         for (ItemStack stack : stacks) out.add(stack.copy());
@@ -398,6 +414,76 @@ final class HologramProjectorProbe {
             block.getMetadata(stack.getItemDamage()));
         simulation.world.materialSelected(stack, false);
         return placed;
+    }
+
+    boolean applyMaterialChoices(NBTTagCompound configuration, long deadline) throws IOException {
+        var choices = configuration.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10);
+        while (materialCursor < choices.tagCount() && System.nanoTime() < deadline) {
+            var choice = choices.getCompoundTagAt(materialCursor++);
+            var at = position(choice);
+            var element = simulation.elements.get(at);
+            if (configuration.getBoolean("presetActive") && hatch(material(at)))
+                throw new IOException("这里已安排仓室，请调整仓室搭配再选外壳。");
+            selectShell(element, at, simulation.signalAt(at), choice);
+        }
+        return materialCursor == choices.tagCount();
+    }
+
+    ItemStack selectShell(IStructureElement<?> element, HologramProjectorSimulation.Position at, ItemStack signal,
+        NBTTagCompound choice) throws IOException {
+        String registryName = choice.getString("item");
+        Object registered = Item.itemRegistry.getObject(registryName);
+        if (element == null || !(registered instanceof ItemBlock block)
+            || block instanceof ItemMachines
+            || !registryName.equals(Item.itemRegistry.getNameForObject(block))
+            || !(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw invalidShell();
+        int damage = choice.getInteger("meta");
+        if (damage < 0 || damage >= 32767) throw invalidShell();
+        var candidates = materialDeclarations(element, at, signal, machine);
+        ItemStack target = null;
+        for (ItemStack sample : candidates.stacks) {
+            if (sample.getItem() != block || sample.getItemDamage() != damage) continue;
+            if (target != null && !ItemStack.areItemStackTagsEqual(target, sample)) throw invalidShell();
+            target = sample;
+        }
+        if (target == null) {
+            var known = query(element, at, signal);
+            if (known != null && known.getPredicate() != null)
+                target = HologramNativePreviewItems.match(known.getPredicate(), new ItemStack(block, 1, damage));
+        }
+        if (target == null || !accepts(element, at, target) || !place(target, at)) throw invalidShell();
+        var result = material(at);
+        if (!HologramValues.sameMaterial(target, result)) throw invalidShell();
+        return target;
+    }
+
+    private HologramDeclarationCandidates materialDeclarations(IStructureElement<?> element,
+        HologramProjectorSimulation.Position at, ItemStack signal, MTEEnhancedMultiBlockBase<?> machine) {
+        return materialDeclarations.collect(
+            element,
+            machine,
+            simulation.world,
+            at.x(),
+            at.y(),
+            at.z(),
+            relative(at),
+            signal,
+            AutoPlaceEnvironment.fromLegacy(new HologramNativePreviewItems(), simulation.actor(), message -> {}));
+    }
+
+    private static IOException invalidShell() {
+        return new IOException("这个位置用不了所选外壳，请换一个候选。");
+    }
+
+    ItemStack selectFormedHatch(IStructureElement<?> element, HologramProjectorSimulation.Position at, int id,
+        int requestedFacing, int originalFacing) throws IOException {
+        var wanted = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, id);
+        if (!(ItemMachines.getMetaTileEntity(wanted) instanceof MTEHatch) || !accepts(element, at, wanted)
+            || !place(wanted, at)) throw new IOException("这个位置用不了所选仓室，请换一个候选。");
+        boolean oriented = requestedFacing >= 0 ? directionAccepted(at, requestedFacing)
+            : originalFacing >= 0 && directionAccepted(at, originalFacing) || orientOutward(at);
+        if (!oriented) throw new IOException("这个仓室用不了所选朝向，请换一个方向。");
+        return wanted;
     }
 
     private void discoverRawSeeds() throws IOException {

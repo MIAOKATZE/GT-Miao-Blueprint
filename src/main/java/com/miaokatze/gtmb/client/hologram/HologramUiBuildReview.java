@@ -130,6 +130,11 @@ final class HologramUiBuildReview implements LocalView {
             ui.session.notice(projectorOr("stock.owner_changed", "控制器或手持投影仪已变化，请重新打开结构。"));
             return true; // A stale local control must not fall through to the legacy query.
         }
+        if (root.nativeControllerState()
+            .action() == HologramStockNativeWire.Operation.DEMOLISH) {
+            root.selectNativeAction(HologramStockNativeWire.Operation.DEMOLISH.uiIndex());
+            return true;
+        }
         String blocker = HologramPlacementConfirmation.localStructureReviewBlocker(state);
         if (!blocker.isEmpty() && !nativeMaterialInspectionReady()) ui.session.notice(blocker);
         else {

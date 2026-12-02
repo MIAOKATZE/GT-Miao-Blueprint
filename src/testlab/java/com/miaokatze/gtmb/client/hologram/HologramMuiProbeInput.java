@@ -87,27 +87,70 @@ final class HologramMuiProbeInput {
 
     static void nativeTarget(HologramScreen owner, String key, java.util.Map<String, Object> evidence,
         Runnable beforePress) throws ReflectiveOperationException {
+        nativeTarget(owner, key, evidence, beforePress, false);
+    }
+
+    static void nativeDisabledTarget(HologramScreen owner, String key, java.util.Map<String, Object> evidence)
+        throws ReflectiveOperationException {
+        nativeTarget(owner, key, evidence, null, true);
+    }
+
+    static IWidget nativeVisibleWidget(HologramScreen owner, String key) {
+        try {
+            return visibleWidget(owner, key, null);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Native widget registry unavailable: " + key, failure);
+        }
+    }
+
+    private static IWidget visibleWidget(HologramScreen owner, String key, int[] expected)
+        throws ReflectiveOperationException {
+        Object registry = HologramTestLabUiDiagnostics.readDiagnosticField(owner.ui.shell, "targets");
+        Object entries = ((java.util.Map<?, ?>) registry).get(key);
+        if (entries instanceof java.util.List<?>widgets) for (int i = widgets.size() - 1; i >= 0; i--) {
+            IWidget widget = (IWidget) widgets.get(i);
+            int[] bounds = owner.ui.shell.nativeWidgetBounds(widget);
+            if (bounds != null && (expected == null || java.util.Arrays.equals(expected, bounds))) return widget;
+        }
+        return null;
+    }
+
+    private static void nativeTarget(HologramScreen owner, String key, java.util.Map<String, Object> evidence,
+        Runnable beforePress, boolean disabled) throws ReflectiveOperationException {
         evidence.put("targetKey", key);
-        int[] clipped = owner.ui.shell.targetBounds(key);
+        int[] clipped = disabled ? null : owner.ui.shell.targetBounds(key);
+        if (!disabled && clipped == null) {
+            evidence.put("clippedBounds", null);
+            throw new IllegalStateException("Native target is disabled, clipped or outside the attached graph: " + key);
+        }
+        IWidget target = visibleWidget(owner, key, clipped);
+        if (target == null) throw new IllegalStateException("No actual registered widget matches target " + key);
+        if (disabled) clipped = owner.ui.shell.nativeWidgetBounds(target);
+        dispatchNativeWidget(owner, target, clipped, key, evidence, beforePress, disabled);
+    }
+
+    static void nativeAttachedWidget(HologramScreen owner, String key, IWidget target,
+        java.util.Map<String, Object> evidence) throws ReflectiveOperationException {
+        evidence.put("targetKey", key);
+        dispatchNativeWidget(owner, target, owner.ui.shell.nativeWidgetBounds(target), key, evidence, null, false);
+    }
+
+    private static void dispatchNativeWidget(HologramScreen owner, IWidget target, int[] clipped, String key,
+        java.util.Map<String, Object> evidence, Runnable beforePress, boolean disabled)
+        throws ReflectiveOperationException {
         evidence.put("clippedBounds", clipped);
         if (clipped == null || clipped[2] <= 0 || clipped[3] <= 0)
             throw new IllegalStateException("Native target is disabled, clipped or outside the attached graph: " + key);
         boolean modal = owner.ui.shell.hasModalPanel();
         evidence.put("modalPresent", modal);
-        Object registry = HologramTestLabUiDiagnostics.readDiagnosticField(owner.ui.shell, "targets");
-        Object entries = ((java.util.Map<?, ?>) registry).get(key);
-        IWidget target = null;
-        if (entries instanceof java.util.List) {
-            java.util.List<?> widgets = (java.util.List<?>) entries;
-            for (int i = widgets.size() - 1; i >= 0; i--) {
-                IWidget widget = (IWidget) widgets.get(i);
-                if (java.util.Arrays.equals(clipped, owner.ui.shell.nativeWidgetBounds(widget))) {
-                    target = widget;
-                    break;
-                }
-            }
+        if (disabled) {
+            Method available = target.getClass()
+                .getDeclaredMethod("available");
+            available.setAccessible(true);
+            if (!Boolean.FALSE.equals(available.invoke(target)))
+                throw new IllegalStateException("Native action is not visibly unavailable: " + key);
+            evidence.put("available", false);
         }
-        if (target == null) throw new IllegalStateException("No actual registered widget matches target " + key);
         if (modal) {
             java.lang.reflect.Method top = HologramEditorShell.class.getDeclaredMethod("topModal");
             top.setAccessible(true);
@@ -171,7 +214,7 @@ final class HologramMuiProbeInput {
         evidence.put("pressPreConsumed", consumed);
         evidence.put("pressHandled", handled);
         evidence.put("dispatch", "ModularScreen.onMouseInputPre/onMousePressed/onMouseRelease");
-        if (consumed || !handled)
+        if (!disabled && (consumed || !handled))
             throw new IllegalStateException("Native input was intercepted or unhandled for target " + key);
     }
 

@@ -259,6 +259,7 @@ final class HologramEditorNativeTools {
             () -> execute(name));
         if (command.control >= 0)
             HologramEditorNativeTheme.guided(button, () -> ui.canvas.controlAccent(command.control), enabled);
+        button.onUpdateListener(w -> w.setEnabled(commands().visible(name)), true);
         return button;
     }
 

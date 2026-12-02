@@ -237,8 +237,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         fresh.setInitialValuesAsNBT(null, (short) id);
         Object context = fresh.getMetaTileEntity();
         if (context == null || context == GregTechAPI.METATILEENTITIES[id]) throw new IOException("原生控制器未提供独立实例。");
-        if (context instanceof gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase<?>aligned)
-            aligned.setExtendedFacing(facing);
+        HologramDetachedController.orient(fresh, facing);
         if (portable != null && !portable.hasNoTags()) HologramNativeConfiguration.apply(fresh, null, portable);
         if (context instanceof MTEMultiBlockBase machine) machine.mMachine = false;
         return fresh;
@@ -1096,6 +1095,11 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return definition;
     }
 
+    IStructureElement<?> elementAtOffset(int dx, int dy, int dz) {
+        return nativeRun == null ? null
+            : nativeRun.elementAt(controller.xCoord + dx, controller.yCoord + dy, controller.zCoord + dz);
+    }
+
     int facingMask(int dx, int dy, int dz, ItemStack sample) throws IOException {
         if (controller == null || HologramCellPolicy.hatchTier(sample) == Integer.MAX_VALUE) return 0;
         if (nativeRun == null) {
@@ -1137,7 +1141,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 controller.yCoord + cell.dy(),
                 controller.zCoord + cell.dz());
             IStructureElement<?> element = retainedSimulation.elements.get(p);
-            if (element != null) return retainedSimulation.probe.offers(element, p, trigger);
+            if (element != null) return retainedSimulation.probe.selectedOffers(element, p, trigger);
             Cell installed = retainedHatches.get(new Offset(cell.dx(), cell.dy(), cell.dz()));
             if (installed == null || installed.material() == null) return Collections.emptyList();
             return Collections.singletonList(

@@ -27,6 +27,8 @@ final class HologramNativeUiText {
 
     static String capabilityLabel(NBTTagCompound capability) {
         String raw = capability.getString("label"), id = capability.getString("id");
+        if (gregtech.common.misc.GTStructureChannels.HEATING_COIL.get()
+            .equals(id)) return projectorOr("native.channel.heating_coil", "线圈档位");
         if ("main".equals(id) && "主信号（未设子信道时回退）".equals(raw))
             return projectorOr("native.channel.main", "主信号（未设子信道时回退）");
         if (raw.equals(id + "（原始整数）")) return projectorOr("native.channel.raw_integer", "%1$s（原始整数）", id);
@@ -37,13 +39,6 @@ final class HologramNativeUiText {
         String raw = option.getString("label");
         if (option.hasKey("item", 10)) return raw;
         return switch (raw) {
-            case "拆除清单已失效，请重新预览。" -> projectorOr("native.demolition.expired", raw);
-            case "目前只能预览整机拆除。" -> projectorOr("native.demolition.preview_only", raw);
-            case "这台机器暂不支持整机拆除。" -> projectorOr("native.demolition.unsupported", raw);
-            case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
-            case "高炉部件已变化，请等高炉成型后重新预览。" -> projectorOr("native.demolition.changed", raw);
-            case "高炉所在区块尚未加载，请走近高炉后重试。" -> projectorOr("native.demolition.unloaded", raw);
-            case "高炉有部件已变化，拆除已停止。" -> projectorOr("native.demolition.stopped_changed", raw);
             case "关闭" -> projectorOr("native.channel.off", "关闭");
             case "恢复默认" -> projectorOr("native.channel.restore_default", "恢复默认");
             case "继承主信号" -> projectorOr("native.channel.inherit_main", "继承主信号");
@@ -114,6 +109,31 @@ final class HologramNativeUiText {
                 + " "
                 + raw.substring(16);
         return switch (raw) {
+            case "拆除清单已失效，请重新预览。" -> projectorOr("native.demolition.expired", raw);
+            case "目前只能预览整机拆除。" -> projectorOr("native.demolition.preview_only", raw);
+            case "这台机器暂不支持整机拆除。" -> projectorOr("native.demolition.unsupported", raw);
+            case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
+            case "高炉部件已变化，请等高炉成型后重新预览。" -> projectorOr("native.demolition.changed", raw);
+            case "高炉所在区块尚未加载，请走近高炉后重试。" -> projectorOr("native.demolition.unloaded", raw);
+            case "高炉有部件已变化，拆除已停止。" -> projectorOr("native.demolition.stopped_changed", raw);
+            case "机器里有锁定部件，请让部件主人解锁。" -> projectorOr("native.formed.locked", raw);
+            case "机器部件已变化，请重新预览。" -> projectorOr("native.formed.changed", raw);
+            case "有部件所在区块未加载，请走近机器后重试。" -> projectorOr("native.formed.unloaded", raw);
+            case "有选中的位置不属于这台机器，请重新选部件。" -> projectorOr("native.formed.outside", raw);
+            case "该档位无法原位更换，请保留当前尺寸和档位。" -> projectorOr("native.formed.fixed_layout", raw);
+            case "换完后机器无法成型，请调整所选部件。" -> projectorOr("native.formed.invalid_target", raw);
+            case "机器正在运行，停机后再换件。" -> projectorOr("native.formed.running", raw);
+            case "结构里有另一台控制器，请分开机器后再试。" -> projectorOr("native.formed.second_controller", raw);
+            case "该位置没有可换的机器部件，请重新选择。" -> projectorOr("native.formed.empty", raw);
+            case "机器用不了所选档位，请换一个档位。" -> projectorOr("native.formed.invalid_tier", raw);
+            case "这个部件没有可用的档位材料，请换一个档位。" -> projectorOr("native.formed.no_material", raw);
+            case "所选部件无法留在原位，请重新选择。" -> projectorOr("native.formed.invalid_part", raw);
+            case "换件时请保留这台机器的主尺寸。" -> projectorOr("native.replace.same_shape", raw);
+            case "请先选要换的部件或档位。" -> projectorOr("native.replace.select_parts", raw);
+            case "机器还没成型。请先补齐结构，再试一次。" -> projectorOr("native.demolition.unformed", raw);
+            case "仓室数量超出预览容量，部分仓室未显示。" -> projectorOr("native.formed.hatch_limit", raw);
+            case "请等机器完成结构检查，再试一次。" -> projectorOr("native.formed.wait", raw);
+            case "无法确认这台机器的部件范围。" -> projectorOr("native.formed.incomplete", raw);
             case "矿物处理集成中心返回了多个原生塔体。", "矿物处理集成中心未提供稳定的原生仓位声明。", "矿物处理集成中心未找到已验证的原生仓位。" -> projectorOr(
                 "native.reason.center.declarations",
                 raw);

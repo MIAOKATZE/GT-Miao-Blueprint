@@ -99,6 +99,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
         REQUIRED,
         PROBE,
         APPLY,
+        MATERIALS,
         COLLECT,
         DONE
     }
@@ -234,7 +235,10 @@ final class HologramProjectorSimulation implements AutoCloseable {
                             if (probe.discover(deadline)) stage = Stage.APPLY;
                         }
                         case APPLY -> {
-                            if (probe.apply(config, deadline)) stage = Stage.COLLECT;
+                            if (probe.apply(config, deadline)) stage = Stage.MATERIALS;
+                        }
+                        case MATERIALS -> {
+                            if (probe.applyMaterialChoices(config, deadline)) stage = Stage.COLLECT;
                         }
                         case COLLECT -> {
                             collect();

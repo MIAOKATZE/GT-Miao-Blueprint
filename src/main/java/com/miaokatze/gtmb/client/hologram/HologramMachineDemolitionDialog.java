@@ -19,7 +19,7 @@ import com.cleanroommc.modularui.widgets.Dialog;
 /** Compact review for the machine selected in the projection workbench. */
 final class HologramMachineDemolitionDialog {
 
-    static final int OPEN = 1722, CONFIRM = 1730, BACK = 1731, INVENTORY = 1732, AE = 1733, BACKPACK = 1734;
+    static final int CONFIRM = 1730, BACK = 1731, INVENTORY = 1732, AE = 1733, BACKPACK = 1734;
 
     private static final int WIDTH = 306, HEIGHT = 202;
 
@@ -54,7 +54,7 @@ final class HologramMachineDemolitionDialog {
                 .size(2, 28));
         panel.child(
             HologramMuiTheme.label(
-                () -> projectorOr("native.demolition.shared_warning", "共用的部件也会拆掉，邻炉可能失去成型。"),
+                () -> projectorOr("native.demolition.shared_warning", "共用部件也会拆掉，相邻机器可能失去成型。"),
                 18,
                 81,
                 268,

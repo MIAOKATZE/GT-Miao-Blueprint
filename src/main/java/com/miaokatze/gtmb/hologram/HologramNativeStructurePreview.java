@@ -249,7 +249,7 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         simulation.controller.setWorldObj(simulation.world);
         try {
             if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
-            return simulation.probe.offers(element, new HologramProjectorSimulation.Position(x, y, z), signal);
+            return simulation.probe.selectedOffers(element, new HologramProjectorSimulation.Position(x, y, z), signal);
         } finally {
             simulation.world.edit(recording);
             if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);

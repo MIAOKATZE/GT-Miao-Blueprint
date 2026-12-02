@@ -334,6 +334,9 @@ public final class HologramRegressionTest {
             "isolated_owned_placement_progress",
             com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgressRegression::run);
         cases.put(
+            "right_clicked_controller_modes_follow_native_formation",
+            com.miaokatze.gtmb.client.hologram.HologramStockNativeClientRegression::nativeModesFollowFormation);
+        cases.put(
             "accepted_construction_exits_gui_once_and_keeps_cancel_owner",
             com.miaokatze.gtmb.client.hologram.HologramStockNativeClientRegression::acceptedConstructionClosesOnceAndStillCancels);
         cases.put("carried_material_stock_registered_wire_and_crafting_intent_fences", () -> {

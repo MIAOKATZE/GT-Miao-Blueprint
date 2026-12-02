@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.chunk.Chunk;
 
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
@@ -211,14 +212,14 @@ public final class HologramLiveControllerSiteRegression {
                 SimpleAssert.that(
                     capture.selectedOffersByOffset(999, 0, 0) == null,
                     "unrelated coordinates never inherit another row's offers");
+                if (populated) verifyFrozenHatchProfile(selected);
             }
         }
-        verifyFrozenHatchProfile();
         verifyCandidateRowIsolation();
         verifyLarge();
     }
 
-    private static void verifyFrozenHatchProfile() throws Exception {
+    private static void verifyFrozenHatchProfile(HologramControllerTarget.Cell baseline) throws Exception {
         int id = 32573;
         var previous = gregtech.api.GregTechAPI.METATILEENTITIES[id];
         String key = "gtmb:frozen_profile_machines";
@@ -234,6 +235,7 @@ public final class HologramLiveControllerSiteRegression {
             Block.blockRegistry.addObject(slot, key, block);
             net.minecraft.item.Item.itemRegistry.addObject(slot, key, machines);
         }
+        Block previousMachines = gregtech.api.GregTechAPI.sBlockMachines;
         try {
             gregtech.api.GregTechAPI.METATILEENTITIES[id] = new gregtech.api.metatileentity.implementations.MTEHatchOutput(
                 "frozen_profile_output",
@@ -241,6 +243,8 @@ public final class HologramLiveControllerSiteRegression {
                 new String[0],
                 new gregtech.api.interfaces.ITexture[0][][]);
             ItemStack actual = new ItemStack(machines, 7, id);
+            gregtech.api.GregTechAPI.sBlockMachines = Block.getBlockFromItem(machines);
+            verifyRegisteredHatchDisplay(baseline, id);
             NBTTagCompound tag = new NBTTagCompound();
             tag.setString("callerOwnedState", "unchanged");
             actual.setTagCompound(tag);
@@ -278,8 +282,42 @@ public final class HologramLiveControllerSiteRegression {
                     .getInteger("count"),
                 "profiles do not retain mutable rows from a prior UI call");
         } finally {
+            gregtech.api.GregTechAPI.sBlockMachines = previousMachines;
             gregtech.api.GregTechAPI.METATILEENTITIES[id] = previous;
         }
+    }
+
+    private static void verifyRegisteredHatchDisplay(HologramControllerTarget.Cell baseline, int meta) {
+        long position = CoordinatePacker.pack(baseline.dx(), baseline.dy(), baseline.dz());
+        var registered = HologramLocalControllerCapture.formedHatches(
+            new int[] { baseline.dx(), baseline.dy(), baseline.dz(), meta, 5, 0, 0, 0, meta, 5, baseline.dx(),
+                baseline.dy() + 1, baseline.dz(), meta, 6 });
+        SimpleAssert.eq(1, registered.size(), "a registered hatch must be inside the structure and have a valid face");
+        SimpleAssert.that(
+            HologramLocalControllerCapture.formedHatches(new int[] { 1, 0, 0, meta })
+                .isEmpty(),
+            "a truncated observation never publishes a partial hatch");
+        var shown = HologramLocalControllerCapture.showFormedHatch(baseline, registered.get(position), null);
+        SimpleAssert.that(
+            baseline.targetBlock() == Blocks.wool && baseline.localObservationMissing()
+                && shown.x() == baseline.x()
+                && shown.y() == baseline.y()
+                && shown.z() == baseline.z()
+                && shown.kind() == baseline.kind()
+                && !shown.localObservationMissing(),
+            "the installed hatch view keeps the declared position and leaves original geometry intact");
+        SimpleAssert.that(
+            shown.actualStack()
+                .getItemDamage() == meta && ItemStack.areItemStacksEqual(shown.actualStack(), shown.targetStack())
+                && shown.actualFacing() == 5
+                && shown.targetFacing() == 5
+                && shown.actualDisplay()
+                    .getInteger("facing") == 5
+                && shown.targetDisplay()
+                    .getInteger("facing") == 5
+                && !shown.tag()
+                    .hasKey("pinScope"),
+            "the formed baseline displays the registered model and face without creating a player target choice");
     }
 
     public static final class LargeController extends TileEntity

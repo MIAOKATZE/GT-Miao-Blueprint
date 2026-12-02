@@ -65,7 +65,7 @@ final class HologramEditorPropertiesPane {
             HologramState.Cell cell = ui.session.selectedCell();
             if (cell == null) return "";
             String position = projectorOr("native.ui.position", "位置") + " " + cell.dx + "," + cell.dy + "," + cell.dz;
-            if (ui.preview.controllerTargetOnly()) return position;
+            if (ui.preview.controllerTargetOnly() && cell.localObservationMissing()) return position;
             return position + " "
                 + projectorOr("native.ui.current", "· 当前：")
                 + " "
@@ -89,7 +89,7 @@ final class HologramEditorPropertiesPane {
         target.child(meOutputCapacity(true));
         target.child(meOutputCapacity(false));
         Flow grade = row();
-        grade.setEnabledIf(w -> ui.config.primaryCapability() != null);
+        grade.setEnabledIf(w -> !ui.config.nativeController() && ui.config.primaryCapability() != null);
         sizingSections.add(grade);
         grade.child(
             action(
@@ -116,37 +116,38 @@ final class HologramEditorPropertiesPane {
         target.child(
             action(
                 95,
-                () -> projectorOr("native.ui.type_tier_replacement_target", "类型 / 等级 / 可替换目标"),
-                () -> ui.session.selectedNativeEditable(),
+                () -> ui.config.nativeController() ? projectorOr("native.selection.edit", "更换目标")
+                    : projectorOr("native.ui.type_tier_replacement_target", "类型 / 等级 / 可替换目标"),
+                () -> ui.config.targetSelectionReason()
+                    .isEmpty(),
                 () -> ui.config.candidateNote()));
         Flow facing = row();
-        facing.setEnabledIf(
-            w -> ui.session.state().data.getBoolean("localStandardController") || ui.session.hatchFacings().length > 0);
+        facing.setEnabledIf(w -> ui.session.hatchFacings().length > 0);
         sizingSections.add(facing);
         facing.child(action(99, () -> {
-            if (ui.session.state().data.getBoolean("localStandardController")) return ui.config.nativeFacingLabel();
+            if (ui.config.nativeController()) return ui.config.nativeFacingLabel();
             int[] legal = ui.session.hatchFacings();
             return legal.length == 0 ? projectorOr("native.ui.hatch_facing_unavailable", "仓室朝向不可用")
                 : (projectorOr("native.ui.hatch_facing", "仓室朝向：") + " ") + ui.config.directionName(
                     ui.session.cellTag()
                         .getInteger("hatchFacing"));
         },
-            () -> !ui.session.state().data.getBoolean("localStandardController") && ui.session.selectedNativeEditable()
-                && ui.session.hatchFacings().length > 0,
-            () -> projectorOr("native.ui.cycles_only_facings_accepted_by_both_this", "只轮换当前设备与声明共同允许的朝向；仅修改当前格。"))
-                .expanded());
+            () -> ui.config.hatchFacingReason()
+                .isEmpty(),
+            () -> ui.config.hatchFacingReason()
+                .isEmpty() ? projectorOr("native.selection.facing_tip", "点击切换仓室朝向。") : ui.config.hatchFacingReason())
+                    .expanded());
         facing.child(
             action(
                 102,
                 () -> projectorOr("native.ui.automatic", "自动"),
-                () -> !ui.session.state().data.getBoolean("localStandardController")
-                    && ui.session.selectedNativeEditable()
-                    && ui.session.cellTag()
-                        .getBoolean("hasFacingPin"),
+                ui.config::canResetHatchFacing,
                 () -> projectorOr("native.ui.clear_the_explicit_facing_and_restore_automatic", "清除显式朝向，恢复自动朝向。"))
                     .width(44));
         target.child(facing);
         Flow edit = row();
+        edit.setEnabledIf(w -> !ui.config.nativeController());
+        sizingSections.add(edit);
         edit.child(
             action(
                 112,
@@ -162,31 +163,40 @@ final class HologramEditorPropertiesPane {
                     && ui.session.selectedCell() != null,
                 () -> projectorOr("native.ui.rotate_a_block_state_or_use_a", "普通方块状态转向或设备合法朝向。")).expanded());
         target.child(edit);
-        Flow materialTarget = row();
+        Flow materialTarget = row().collapseDisabledChild();
         materialTarget.child(
             action(
                 66,
                 () -> authorOverview() ? projectorOr("native.ui.delete_selected_cells", "删除所选格")
-                    : projectorOr("native.ui.restore_default_casing", "恢复默认壳"),
-                () -> ui.session.editable() && ui.session.selectedCell() != null && !ui.session.selectedCell().anchor,
-                () -> authorOverview()
-                    ? projectorOr("native.ui.delete_the_author_selection_using_the_existing", "删除当前作者选区，沿用原结构完整性和锚点校验。")
-                    : projectorOr("native.ui.restore_the_source_declaration_s_default_target", "按来源声明恢复默认目标。"))
-                        .expanded());
+                    : ui.config.nativeController() ? projectorOr("native.selection.restore", "恢复目标")
+                        : projectorOr("native.ui.restore_default_casing", "恢复默认壳"),
+                () -> ui.config.targetSelectionReason()
+                    .isEmpty(),
+                () -> ui.config.nativeController() ? nativeRestoreTip()
+                    : authorOverview()
+                        ? projectorOr(
+                            "native.ui.delete_the_author_selection_using_the_existing",
+                            "删除当前作者选区，沿用原结构完整性和锚点校验。")
+                        : projectorOr("native.ui.restore_the_source_declaration_s_default_target", "按来源声明恢复默认目标。"))
+                            .expanded());
         materialTarget.child(
             action(
                 61,
                 () -> projectorOr("native.ui.inventory_materials", "背包选材"),
                 () -> ui.session.editable() && ui.config.targetEditingMode(),
                 () -> projectorOr("native.ui.select_a_real_item_sample_to_replace", "选择真实物品样本，替换全部所选格；不消耗物品。"))
-                    .expanded());
+                    .expanded()
+                    .onUpdateListener(w -> w.setEnabled(!ui.config.nativeController()), true));
         target.child(materialTarget);
-        target.child(
+        Flow preset = row().setEnabledIf(w -> !ui.config.nativeController() || ui.config.presetEditingMode());
+        sizingSections.add(preset);
+        preset.child(
             action(
                 94,
                 () -> projectorOr("native.ui.hatch_presets", "仓室预设"),
                 this::canHatchPreset,
                 this::hatchPresetReason));
+        target.child(preset);
         Flow targetGroup = group(
             "target",
             projectorOr("native.ui.targets_and_hatches", "目标与仓室"),
@@ -198,6 +208,11 @@ final class HologramEditorPropertiesPane {
         list.child(targetGroup);
         selectionRoot = pane(list);
         return selectionRoot;
+    }
+
+    private String nativeRestoreTip() {
+        String reason = ui.config.targetSelectionReason();
+        return reason.isEmpty() ? projectorOr("native.selection.restore_tip", "撤销所选格的手选目标。") : reason;
     }
 
     IWidget buildStructure() {
@@ -250,23 +265,21 @@ final class HologramEditorPropertiesPane {
                 () -> ui.session.selectedCell() != null && ui.session.selectedCell().sourceMissing
                     ? (projectorOr("native.ui.missing_source", "来源缺失：") + " ") + ui.session.selectedCell().sourceWarning
                     : (projectorOr("native.ui.scope", "范围：") + " ") + (ui.preview.selection()
-                        .size() > 0 && !ui.session.state().data.getBoolean("wholeBlueprintPlacement")
+                        .size() > 0 && !nativeController
+                        && !ui.session.state().data.getBoolean("wholeBlueprintPlacement")
                         && !ui.session.state().data.getBoolean("virtualPlacement")
                             ? projectorOr("native.ui.current_selection", "当前选区")
                             : projectorOr("native.ui.complete_current_plan", "当前完整规划"))));
         Flow modes = row();
-        var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE };
+        var actions = nativeController ? com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.values()
+            : new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
+                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
         for (var action : actions) {
-            boolean coil = action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE;
             modes.child(
                 action(
                     nativeController ? 1720 + action.uiIndex() : 70,
                     () -> (ui.session.state().data.getInteger(nativeController ? "nativeAction" : "mode")
-                        == action.uiIndex() ? "✓ " : "")
-                        + (coil ? projectorOr("native.coil.replace", "替换线圈")
-                            : HologramNativeControllerState.label(action)),
+                        == action.uiIndex() ? "✓ " : "") + HologramNativeControllerState.label(action),
                     () -> nativeController ? ui.host.parent()
                         .nativeActionSelectionBlocker(action)
                         .isEmpty() : ui.session.configurationEditable(),
@@ -274,26 +287,10 @@ final class HologramEditorPropertiesPane {
                         .nativeActionSelectionBlocker(action)
                         : ui.session.configurationEditable()
                             ? projectorOr("native.ui.blueprints_build_only", "蓝图仅支持建造；施工须另行核对材料。")
-                            : ui.session.editingReason()).expanded()
-                                .setEnabledIf(
-                                    w -> coil == (nativeController && ui.host.parent()
-                                        .coilReplacementAvailable())));
+                            : ui.session.editingReason()).expanded());
         }
         source.child(modes);
         if (nativeController) {
-            Flow demolition = section();
-            demolition.setEnabledIf(
-                w -> ui.host.parent()
-                    .formedDemolitionAvailable());
-            sizingSections.add(demolition);
-            demolition.child(
-                action(
-                    HologramMachineDemolitionDialog.OPEN,
-                    () -> projectorOr("native.demolition.action", "整机拆除"),
-                    () -> ui.host.parent()
-                        .canPreviewDemolition(),
-                    () -> projectorOr("native.demolition.action_tip", "先核对会拆掉的高炉部件。")).name("machine_demolition_open"));
-            source.child(demolition);
             Flow comparison = section();
             comparison.setEnabledIf(w -> ui.session.state().data.getBoolean("centerRebuildPreview"));
             sizingSections.add(comparison);
@@ -643,20 +640,21 @@ final class HologramEditorPropertiesPane {
     }
 
     private boolean canHatchPreset() {
-        if (ui.session.state().data.getBoolean("localStandardController")) return ui.session.configurationEditable();
+        if (ui.config.nativeController()) return ui.config.presetEditingMode() && ui.session.configurationEditable();
         return ui.session.configurationEditable() && !ui.session.state().data.getBoolean("virtual")
             && ui.session.state().data.getBoolean("supported")
             && ui.config.targetEditingMode();
     }
 
     private String hatchPresetReason() {
-        if (ui.session.state().data.getBoolean("localStandardController"))
+        if (ui.config.nativeController()) {
+            if (!ui.config.presetEditingMode()) return projectorOr("native.selection.preset_build", "切换到建造以应用整机仓室预设。");
             return ui.session.configurationEditable() ? "" : ui.session.editingReason();
+        }
         if (!ui.session.editable()) return ui.session.editingReason();
         if (ui.session.state().data.getBoolean("virtual")) return projectorOr(
             "native.ui.hatch_presets_apply_to_complete_real_structures",
             "仓室预设只用于完整实体结构；虚拟蓝图请逐格选择设备或编辑来源声明。");
-        if (ui.session.coilReplacement()) return ui.session.editingReason();
         if (!ui.config.targetEditingMode())
             return projectorOr("native.ui.hatch_presets_are_unavailable_in_demolition_mode", "拆除模式不能应用仓室预设。");
         if (!ui.session.state().data.getBoolean("supported"))

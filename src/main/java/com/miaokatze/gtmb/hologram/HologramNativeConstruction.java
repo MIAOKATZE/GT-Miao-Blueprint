@@ -149,6 +149,12 @@ final class HologramNativeConstruction {
 
     private HologramNativeConstruction() {}
 
+    static void requireReplaceAccess(HologramSession session, Prepared target, int x, int y, int z) throws IOException {
+        var actor = session.player;
+        if (target == null || !actor.worldObj.canMineBlock(actor, x, y, z)
+            || !actor.canPlayerEdit(x, y, z, 1, target.sample.copy())) throw new IOException("你没有权限在这里换件，请让领地所有者授权。");
+    }
+
     /** The finalized rows share one immutable representative per material and placement variant. */
     static final class ProjectionCache {
 

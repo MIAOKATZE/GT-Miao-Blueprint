@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.miaokatze.gtmb.hologram.HologramEbfDemolitionExecutionAudit;
 
-@Mixin(targets = "com.miaokatze.gtmb.hologram.HologramEbfDemolitionJob", remap = false)
+@Mixin(targets = "com.miaokatze.gtmb.hologram.HologramNativeDemolitionJob", remap = false)
 public abstract class MixinEbfDemolitionExecutionAudit {
 
     @Shadow

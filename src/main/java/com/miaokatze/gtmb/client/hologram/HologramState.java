@@ -1825,6 +1825,14 @@ final class HologramState {
             return nativeOffers != null ? nativeOffers.tiers() : tag().getIntArray("candidateTiers");
         }
 
+        int candidateIndex(ItemStack expected) {
+            if (nativeOffers != null) return nativeOffers.candidateIndex(expected);
+            for (int i = 0; i < candidates.size(); i++) {
+                if (HologramLocalControllerEdits.matchesCandidate(candidates.get(i), expected)) return i;
+            }
+            return -1;
+        }
+
         int[] candidateAvailable() {
             return nativeOffers != null ? new int[0] : tag().getIntArray("candidateAvailable");
         }

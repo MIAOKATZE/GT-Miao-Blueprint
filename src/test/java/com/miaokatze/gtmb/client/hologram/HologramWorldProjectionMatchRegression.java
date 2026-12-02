@@ -10,9 +10,14 @@ import net.minecraft.nbt.NBTTagString;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.chunk.IChunkProvider;
 
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramControllerTarget;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
+
+import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 
 /** A world projection draws the target and applies explicit execution receipts without sampling its destination. */
 public final class HologramWorldProjectionMatchRegression {
@@ -23,6 +28,38 @@ public final class HologramWorldProjectionMatchRegression {
         if (!MinecraftTestBootstrap.enter(HologramWorldProjectionMatchRegression.class, args)) return;
         run();
         System.out.println("GTMB_WORLD_PROJECTION_TARGET_ONLY_PASS");
+    }
+
+    public static void assertNativeControllerFacing(HologramControllerTarget.Projection local, NBTTagCompound compact,
+        ExtendedFacing facing) {
+        var workbench = new HologramState.Preparation(local);
+        SimpleAssert.that(workbench.step(64, Long.MAX_VALUE), "local workbench prepares the target viewport");
+        for (HologramState state : new HologramState[] { workbench.result(), new HologramState(compact) }) {
+            int x = state.data.getInteger("x"), y = state.data.getInteger("y"), z = state.data.getInteger("z");
+            var geometry = new HologramRenderGeometry(state);
+            var anchor = geometry.at(x, y, z);
+            SimpleAssert.that(anchor != null && anchor.anchor, "the native target has a controller anchor");
+            var access = new HologramBlockAccess(geometry, false);
+            var tile = access.getTileEntity(x, y, z);
+            SimpleAssert.that(tile instanceof BaseMetaTileEntity, "GT anchor is renderable");
+            var base = (BaseMetaTileEntity) tile;
+            SimpleAssert
+                .eq(facing.getDirection(), base.getFrontFacing(), "native model uses the live controller front");
+            var machine = (MTEEnhancedMultiBlockBase<?>) base.getMetaTileEntity();
+            SimpleAssert
+                .eq(facing, machine.getExtendedFacing(), "native model keeps the live controller rotation and flip");
+
+            try (var world = new HologramWorldMesh()) {
+                world.prepare(
+                    state,
+                    null,
+                    Integer.MAX_VALUE,
+                    new MiaoVisonLiteRenderer.WorldTransform(0, 0, 0, null, new int[3]));
+                SimpleAssert.that(
+                    !world.include(anchor.index, x, y, z, anchor),
+                    "live controller is visible through its own model");
+            }
+        }
     }
 
     static void run() throws ReflectiveOperationException {

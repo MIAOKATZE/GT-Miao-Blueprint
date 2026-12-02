@@ -122,9 +122,11 @@ public final class HologramProjectorLocalizationRegression {
                 coil));
         SimpleAssert.that(
             furnace.select(com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE),
-            "formed furnace can select coil replacement");
-        SimpleAssert.eq("Confirm coil replacement", furnace.confirmationLabel(), "formed coil confirmation");
-        SimpleAssert.eq("Review coil materials", furnace.reviewLabel(), "formed coil materials");
+            "formed furnace can select the shared replacement mode");
+        SimpleAssert
+            .eq("Confirm Replace", furnace.confirmationLabel(), "formed machines share the replacement confirmation");
+        SimpleAssert
+            .eq("Review and confirm Replace", furnace.reviewLabel(), "the material launcher follows the selected mode");
         var state = new HologramNativeControllerState();
         state.targetReady();
         var stage = com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.CONTROLLER_ONLY;
@@ -157,9 +159,9 @@ public final class HologramProjectorLocalizationRegression {
             HologramUiBuildReview.nativeCompletionCaption("", complete, state.statusCaption()),
             "actual translated native completion text remains the completion summary");
         SimpleAssert.eq(
-            "Whole-machine replacement and demolition are paused.",
+            "The structure is unformed. Use Build.",
             state.blocker(operations[1]),
-            "paused whole-machine operations explain their current availability in English");
+            "an unformed controller explains the available mode in English");
         state.observe(
             new com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation(
                 1,

@@ -27,6 +27,7 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
         String profile = System.getProperty("miaotest.host.profile", "");
         boolean formedEbfReopen = Boolean.getBoolean("miaotest.host.environment")
             && (profile.equals("ebf-formed-cold-timing") || profile.equals("ebf-formed-reopen-timing")
+                || profile.equals("native-structure-actions")
                 || profile.equals("ebf-coil-replace")
                 || profile.equals("ebf-coil-replace-baseline")
                 || profile.equals("ebf-shared-coils")

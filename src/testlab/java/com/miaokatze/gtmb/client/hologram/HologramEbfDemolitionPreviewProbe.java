@@ -159,8 +159,8 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
         var witness = MiaoVisonLiteRenderer.lastWorldRenderWitness();
         report.put("lastWorldSubmittedLists", witness == null ? 0 : witness.lists);
         if (step == Step.SELECT_ACTION && screen != null) {
-            report.put("formedDemolitionAvailable", screen.formedDemolitionAvailable());
-            report.put("canPreviewDemolition", screen.canPreviewDemolition());
+            report.put("demolitionActionVisible", HologramMuiProbeInput.nativeVisibleWidget(screen, ACTION) != null);
+            report.put("demolitionActionBlocker", screen.nativeActionSelectionBlocker(DEMOLISH));
             report.put("structureLauncherBounds", screen.ui.shell.targetBounds("launcher.3"));
             report.put("demolitionActionBounds", screen.ui.shell.targetBounds(ACTION));
             report.put("modalPresent", screen.ui.shell.hasModalPanel());
@@ -322,7 +322,8 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
                     }
                     return false;
                 }
-                if (!screen.canPreviewDemolition()) return false;
+                if (!screen.nativeActionSelectionBlocker(DEMOLISH)
+                    .isEmpty()) return false;
                 startWorldSample();
                 click(ACTION);
             }

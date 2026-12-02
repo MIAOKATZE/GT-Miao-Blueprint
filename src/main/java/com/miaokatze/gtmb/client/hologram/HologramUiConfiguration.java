@@ -7,7 +7,9 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiCanvas.*;
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 import static net.minecraft.client.gui.Gui.*;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 
@@ -15,7 +17,10 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.GTValues;
@@ -54,6 +59,12 @@ final class HologramUiConfiguration {
     private int hatchRole;
 
     private int hatchFilterTier = -1;
+
+    private CandidateSelection nativeCandidateSelection;
+
+    @Desugar
+    private record CandidateSelection(List<HologramState.Cell> structure, int selectionVersion, int primary,
+        HologramState.Cell cell, BitSet candidates) {}
 
     private int presetTier = -1;
 
@@ -94,250 +105,6 @@ final class HologramUiConfiguration {
                 && ui.session.state().data.getBoolean("supported"),
             mx,
             my);
-    }
-
-    void drawConfig(int mx, int my) {
-        drawRect(
-            HologramUiCanvas.panelX,
-            HologramUiCanvas.panelY,
-            HologramUiCanvas.panelX + HologramScreenLayout.PANEL_WIDTH,
-            HologramUiCanvas.panelY + HologramScreenLayout.PANEL_HEIGHT,
-            0xef172f36);
-        ui.canvas.skin("panel", HologramUiCanvas.panelX, HologramUiCanvas.panelY, HologramScreenLayout.PANEL_WIDTH, 17);
-        ui.canvas.text(projectorOr("native.ui.target_properties", "目标属性"), 286, 65, 220, 0xf5e4b9);
-        boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
-        var action = nativeController && ui.host.parent()
-            .coilReplacementAvailable() ? com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE
-                : com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD;
-        ui.canvas.button(
-            nativeController ? 1720 + action.uiIndex() : 70,
-            284,
-            80,
-            action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE ? 95 : 55,
-            17,
-            (ui.session.state().data.getInteger(nativeController ? "nativeAction" : "mode") == action.uiIndex() ? "›"
-                : "") + HologramNativeControllerState.label(action),
-            nativeController ? ui.host.parent()
-                .nativeActionSelectionBlocker(action)
-                .isEmpty() : ui.session.configurationEditable(),
-            mx,
-            my);
-        ui.canvas.text(
-            ui.preview.selection()
-                .size() == 0
-                    ? projectorOr("native.ui.click_the_preview_to_select_an_editing", "点击预览选择编辑范围")
-                    : (projectorOr("native.ui.edit_selected", "编辑所选") + " ") + ui.preview.selection()
-                        .size()
-                        + (" " + projectorOr("native.ui.cells_t_same_type_ctrl_multi_select", "格 · T 同种 / Ctrl 多选")),
-            286,
-            104,
-            170,
-            0x94afb4);
-        HologramState.Cell cell = ui.session.selectedCell();
-        ui.canvas.text(
-            cell == null ? projectorOr("native.ui.click_a_position_in_the_preview", "在预览中点击选择位置")
-                : cell.sourceMissing ? projectorOr("native.ui.source_structure_missing", "来源结构缺失")
-                    : (projectorOr("native.ui.position", "位置") + " ") + cell.dx + "," + cell.dy + "," + cell.dz,
-            286,
-            122,
-            168,
-            cell != null && cell.sourceMissing ? 0xff7272 : 0xb9d5d4);
-        NBTTagCompound grade = ui.config.stableGradeCapability();
-        if (grade != null) {
-            ui.canvas.text(capabilityLabel(grade), 286, 140, 220, 0xf5e4b9);
-            ui.canvas.text(
-                projectorOr("native.ui.continuously_adjusts_tier_keeping_the_selection", "＋ / − 连续调整等级，保留当前选区"),
-                286,
-                160,
-                220,
-                0x94afb4);
-            ui.config.drawGradeSelector(grade, mx, my);
-            if (cell != null) ui.canvas.button(
-                95,
-                284,
-                200,
-                224,
-                17,
-                projectorOr("native.ui.view_replacement_blocks", "查看可替换方块"),
-                ui.session.editable(),
-                mx,
-                my);
-        } else {
-            List<String> roles = ui.config.hatchRoles();
-            this.hatchRole = Math.floorMod(this.hatchRole, roles.size());
-            ui.canvas.button(
-                97,
-                284,
-                135,
-                224,
-                17,
-                (projectorOr("native.ui.type", "类型：") + " ")
-                    + HologramUiConfiguration.roleLabel(roles.get(this.hatchRole))
-                    + " ▾",
-                cell != null,
-                mx,
-                my);
-            ui.config.drawTierSelector(284, 155, 224, mx, my);
-            if (mx >= 284 && mx < 508 && my >= 135 && my < 173) ui.canvas.tooltip(
-                Collections.singletonList(
-                    (projectorOr("native.ui.target_type", "目标类型：") + " ")
-                        + HologramUiConfiguration.roleLabel(roles.get(this.hatchRole))
-                        + (projectorOr("native.ui.target_tier", "；目标等级：") + " ")
-                        + (this.hatchFilterTier < 0 ? projectorOr("native.ui.unspecified", "未指定")
-                            : ui.config.tierName(this.hatchFilterTier))
-                        + projectorOr("native.ui.filter_candidates_then_choose_an_exact_target", "；筛选候选后点击具体目标。")
-                        + ui.config.candidateNote()));
-            List<Integer> indices = ui.config.filteredHatches();
-            this.hatchOffset = Math.max(0, Math.min(this.hatchOffset, Math.max(0, indices.size() - 2)));
-            int[] available = ui.session.candidateAvailable();
-            for (int row = 0; row < 2 && row + this.hatchOffset < indices.size(); row++) {
-                int index = indices.get(row + this.hatchOffset);
-                ItemStack stack = cell.candidates.get(index);
-                ui.canvas.drawItem(stack, 284, 177 + row * 20);
-                String count = ui.session.state().data.getBoolean("creativeMaterials") ? "∞"
-                    : index < available.length ? Integer.toString(available[index]) : "?";
-                ui.canvas.button(
-                    10000 + index,
-                    304,
-                    177 + row * 20,
-                    204,
-                    18,
-                    (cell.chosenChoice == index ? "✓ " : "") + stack.getDisplayName() + " ×" + count,
-                    ui.session.editable() && ui.preview.canInventoryPin(),
-                    mx,
-                    my);
-                if (mx >= 284 && mx < 508 && my >= 177 + row * 20 && my < 195 + row * 20) ui.canvas.tooltip(
-                    ui.host.font()
-                        .listFormattedStringToWidth(
-                            stack.getDisplayName()
-                                + (" " + projectorOr("native.ui.available_from_enabled_sources", "· 已启用来源可用") + " ")
-                                + count
-                                + projectorOr("native.ui.updates_the_planned_target_only", "；仅更新规划目标。")
-                                + ui.config.candidateNote(),
-                            230));
-            }
-            if (indices.isEmpty()) {
-                NBTTagCompound primary = ui.config.primaryCapability();
-                if (primary != null && !"_hatch_candidate".equals(primary.getString("id"))) {
-                    ui.config.drawGradeSelector(primary, mx, my);
-                } else ui.canvas.text(
-                    cell != null && !cell.candidateComplete
-                        ? projectorOr("native.ui.not_fully_recognized_no_matching_candidates", "未完整识别 / 无此筛选候选")
-                        : projectorOr("native.ui.no_candidates_for_this_type_tier", "无此类型 / 等级候选"),
-                    286,
-                    181,
-                    220,
-                    0x94afb4);
-            }
-        }
-        ui.canvas.text(
-            cell == null ? projectorOr("native.ui.edits_the_plan_does_not_build_immediately", "仅编辑规划，不立即施工")
-                : (projectorOr("native.ui.target", "目标：") + " ") + ui.preview.cellName(cell, false),
-            286,
-            218,
-            220,
-            0x94afb4);
-        if (cell != null && mx >= 284 && mx < 456 && my >= 120 && my < 134
-            || cell != null && mx >= 284 && mx < 508 && my >= 216 && my < 230)
-            ui.canvas.tooltip(
-                ui.host.font()
-                    .listFormattedStringToWidth(
-                        ui.session.state().data.getBoolean("centerRebuildPreview")
-                            ? HologramUiPreview.centerRebuildCellStatus(cell)
-                            : ui.preview.cellName(cell, true) + " → "
-                                + ui.preview.cellName(cell, false)
-                                + "；"
-                                + (ui.session.state().data.getBoolean("localStandardController")
-                                    ? HologramNativeUiText.reason(
-                                        ui.session.cellTag()
-                                            .getString("reason"))
-                                    : HologramUiText.reason(
-                                        ui.session.cellTag()
-                                            .getString("reason")))
-                                + "；"
-                                + HologramUiPreview.statusName(cell.status),
-                        230));
-        ui.canvas.button(
-            112,
-            284,
-            231,
-            40,
-            17,
-            projectorOr("native.ui.copy", "复制"),
-            ui.session.editable() && cell != null,
-            mx,
-            my);
-        ui.canvas.button(
-            66,
-            327,
-            231,
-            75,
-            17,
-            projectorOr("native.ui.restore_default_casing", "恢复默认壳"),
-            ui.session.editable() && cell != null && !cell.anchor,
-            mx,
-            my);
-        ui.canvas.button(
-            113,
-            405,
-            231,
-            103,
-            17,
-            projectorOr("native.ui.rotate_facing", "六面转向"),
-            ui.session.editable() && cell != null,
-            mx,
-            my);
-        ui.canvas.button(
-            94,
-            284,
-            251,
-            107,
-            15,
-            projectorOr("native.ui.hatch_presets", "仓室预设"),
-            ui.session.editable() && ui.config.targetEditingMode(),
-            mx,
-            my);
-        ui.canvas.button(
-            78,
-            395,
-            251,
-            113,
-            15,
-            projectorOr("native.ui.material_sources", "材料来源"),
-            ui.session.editable(),
-            mx,
-            my);
-        ui.canvas.button(
-            61,
-            458,
-            100,
-            50,
-            17,
-            projectorOr("native.ui.inventory_materials", "背包选材"),
-            ui.session.editable() && ui.config.targetEditingMode(),
-            mx,
-            my);
-    }
-
-    void drawGradeSelector(NBTTagCompound grade, int mx, int my) {
-        ui.canvas.button(80, 284, 177, 20, 18, "−", ui.session.editable() && ui.config.canStep(grade, -1), mx, my);
-        ui.canvas.button(81, 307, 177, 178, 18, ui.config.optionLabel(grade), ui.session.editable(), mx, my);
-        ui.canvas.button(82, 488, 177, 20, 18, "+", ui.session.editable() && ui.config.canStep(grade, 1), mx, my);
-    }
-
-    NBTTagCompound stableGradeCapability() {
-        NBTTagCompound grade = ui.config.primaryCapability();
-        if (grade == null || !grade.getBoolean("editable") || "_hatch_candidate".equals(grade.getString("id")))
-            return null;
-        HologramState.Cell cell = ui.session.selectedCell();
-        if (cell == null) return grade;
-        if (cell.family.equals("coil") && grade.getString("id")
-            .equals("coil")) return grade;
-        if (cell.family.startsWith("glass:") && grade.getString("id")
-            .equals("glass")) return grade;
-        if (cell.family.startsWith("tiered:") && grade.getString("kind")
-            .equals("material")) return grade;
-        return null;
     }
 
     boolean structureEnabled(String id) {
@@ -661,8 +428,11 @@ final class HologramUiConfiguration {
     List<String> hatchRoles() {
         List<String> roles = new ArrayList<>();
         roles.add(projectorOr("native.ui.all_types", "全部类型"));
-        List<String> tags = ui.session.candidateRoles();
-        for (String role : tags) {
+        HologramState.Cell cell = candidateCell();
+        if (cell == null) return roles;
+        List<String> tags = cell.candidateRoles();
+        for (int index = nextCandidate(cell, 0); index >= 0; index = nextCandidate(cell, index + 1)) {
+            String role = index < tags.size() ? tags.get(index) : "";
             if (!role.isEmpty() && !roles.contains(role)) roles.add(role);
         }
         return roles;
@@ -670,13 +440,13 @@ final class HologramUiConfiguration {
 
     List<Integer> filteredHatches() {
         List<Integer> indices = new ArrayList<>();
-        HologramState.Cell cell = ui.session.selectedCell();
+        HologramState.Cell cell = candidateCell();
         if (cell == null) return indices;
         List<String> roles = ui.config.hatchRoles();
         this.hatchRole = Math.floorMod(this.hatchRole, roles.size());
-        List<String> tags = ui.session.candidateRoles();
-        int[] tiers = ui.session.candidateTiers();
-        for (int i = 0; i < cell.candidates.size(); i++) {
+        List<String> tags = cell.candidateRoles();
+        int[] tiers = cell.candidateTiers();
+        for (int i = nextCandidate(cell, 0); i >= 0; i = nextCandidate(cell, i + 1)) {
             if (this.hatchRole > 0 && !roles.get(this.hatchRole)
                 .equals(i < tags.size() ? tags.get(i) : "")) continue;
             if (this.hatchFilterTier >= 0 && (i >= tiers.length || tiers[i] != this.hatchFilterTier)) continue;
@@ -691,76 +461,20 @@ final class HologramUiConfiguration {
 
     List<Integer> availableTiers() {
         List<Integer> levels = new ArrayList<>();
-        List<String> roles = ui.session.candidateRoles();
-        int[] tiers = ui.session.candidateTiers();
+        HologramState.Cell cell = candidateCell();
+        if (cell == null) return levels;
+        List<String> roles = cell.candidateRoles();
+        int[] tiers = cell.candidateTiers();
         List<String> options = ui.config.hatchRoles();
-        for (int i = 0; i < tiers.length; i++) {
-            if (this.hatchRole > 0 && !options.get(this.hatchRole)
+        int role = Math.floorMod(hatchRole, options.size());
+        for (int i = nextCandidate(cell, 0); i >= 0; i = nextCandidate(cell, i + 1)) {
+            if (i >= tiers.length) continue;
+            if (role > 0 && !options.get(role)
                 .equals(i < roles.size() ? roles.get(i) : "")) continue;
             if (tiers[i] >= 0 && !levels.contains(tiers[i])) levels.add(tiers[i]);
         }
         Collections.sort(levels);
         return levels;
-    }
-
-    void drawTierSelector(int x, int y, int width, int mx, int my) {
-        List<Integer> levels = ui.config.availableTiers();
-        boolean available = ui.session.selectedCell() != null;
-        ui.canvas.button(
-            117,
-            x,
-            y,
-            20,
-            17,
-            "−",
-            available && HologramTargetTiers.steppedTier(levels, this.hatchFilterTier, -1) != this.hatchFilterTier,
-            mx,
-            my);
-        ui.canvas.button(
-            98,
-            x + 23,
-            y,
-            width - 46,
-            17,
-            this.hatchFilterTier < 0 ? projectorOr("native.ui.tier_all", "等级：全部")
-                : (projectorOr("native.ui.tier", "等级：") + " ") + ui.config.tierName(this.hatchFilterTier),
-            available,
-            mx,
-            my);
-        ui.canvas.button(
-            118,
-            x + width - 20,
-            y,
-            20,
-            17,
-            "+",
-            available && HologramTargetTiers.steppedTier(levels, this.hatchFilterTier, 1) != this.hatchFilterTier,
-            mx,
-            my);
-    }
-
-    void drawRoleDropdown(int mx, int my) {
-        List<String> roles = ui.config.hatchRoles();
-        int x = this.hatchDrawer ? 165 : 284, y = this.hatchDrawer ? 103 : 153, width = this.hatchDrawer ? 231 : 224;
-        int visible = Math.min(7, roles.size());
-        this.roleOffset = Math.max(0, Math.min(this.roleOffset, Math.max(0, roles.size() - visible)));
-        drawRect(x - 2, y - 2, x + width + 2, y + visible * 18 + 2, 0xff0c1e28);
-        for (int row = 0; row < visible; row++) {
-            int index = this.roleOffset + row;
-            ui.canvas.button(
-                15000 + index,
-                x,
-                y + row * 18,
-                width,
-                17,
-                (this.hatchRole == index ? "✓ " : "") + HologramUiConfiguration.roleLabel(roles.get(index)),
-                true,
-                mx,
-                my);
-        }
-        ui.canvas.tooltip(
-            Collections
-                .singletonList(projectorOr("native.ui.select_a_type_scroll_for_more_esc", "直接选择类型 · 滚轮查看更多 · Esc关闭")));
     }
 
     String directionName(int facing) {
@@ -770,131 +484,137 @@ final class HologramUiConfiguration {
         return facing >= 0 && facing < names.length ? names[facing] : projectorOr("native.ui.default", "默认");
     }
 
-    void drawHatches(int mx, int my) {
-        drawRect(157, 59, 405, 281, 0xff172f36);
-        ui.canvas.text(
-            ui.session.selectedCell() != null && ui.session.selectedCell().candidateComplete
-                ? projectorOr("native.ui.replacement_options_type_tier", "本格可替换选项 · 类型 / 等级")
-                : projectorOr("native.ui.known_options_for_this_cell_type_tier", "本格已知选项 · 类型 / 等级"),
-            165,
-            65,
-            205,
-            0xf5e4b9);
-        if (mx >= 165 && mx < 370 && my >= 62 && my < 80) ui.canvas.tooltip(
-            ui.host.font()
-                .listFormattedStringToWidth(ui.config.candidateNote(), 230));
-        ui.canvas.button(96, 373, 62, 23, 17, "×", true, mx, my);
-        List<String> roles = ui.config.hatchRoles();
-        this.hatchRole = Math.floorMod(this.hatchRole, roles.size());
-        ui.canvas.button(
-            97,
-            165,
-            84,
-            231,
-            18,
-            (projectorOr("native.ui.type", "类型：") + " ") + HologramUiConfiguration.roleLabel(roles.get(this.hatchRole))
-                + " ▾",
-            true,
-            mx,
-            my);
-        ui.config.drawTierSelector(165, 105, 231, mx, my);
-        List<Integer> indices = ui.config.filteredHatches();
-        this.hatchOffset = Math.max(0, Math.min(this.hatchOffset, Math.max(0, indices.size() - 5)));
-        int[] available = ui.session.candidateAvailable();
-        int[] tiers = ui.session.candidateTiers();
-        for (int row = 0; row < 5 && this.hatchOffset + row < indices.size(); row++) {
-            int index = indices.get(this.hatchOffset + row);
-            ItemStack stack = ui.session.selectedCell().candidates.get(index);
-            int y = 128 + row * 21;
-            ui.canvas.drawItem(stack, 165, y);
-            String count = ui.session.state().data.getBoolean("creativeMaterials")
-                ? projectorOr("native.ui.unlimited", "无限")
-                : index < available.length ? Integer.toString(available[index]) : "?";
-            ui.canvas.button(
-                10000 + index,
-                186,
-                y,
-                210,
-                19,
-                (ui.session.selectedCell().chosenChoice == index ? "✓ " : "") + stack.getDisplayName() + " ×" + count,
-                ui.session.editable() && ui.preview.canInventoryPin(),
-                mx,
-                my);
-            if (mx >= 165 && mx < 396 && my >= y && my < y + 19) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(stack.getDisplayName());
-                ui.canvas.tooltip()
-                    .add(
-                        (index < tiers.length ? ui.config.tierName(tiers[index])
-                            : projectorOr("native.ui.fixed_tier", "固定等级"))
-                            + (" " + projectorOr("native.ui.available_from_enabled_sources", "· 已启用来源可用") + " ")
-                            + count);
-                ui.canvas.tooltip()
-                    .add(projectorOr("native.ui.sets_this_cell_s_target_only_materials", "仅指定本格目标；施工时重新核对材料。"));
-                ui.canvas.tooltip()
-                    .add(ui.config.candidateNote());
-                if (!ui.session.editable()) ui.canvas.tooltip()
-                    .add(ui.session.editingReason());
-            }
-        }
-        if (indices.isEmpty()) ui.canvas.text(
-            projectorOr("native.ui.no_matching_candidates_change_the_type_or", "本筛选没有候选，请更换类型或等级"),
-            165,
-            125,
-            231,
-            0xe4b85a);
-        ui.canvas.text(
-            (projectorOr("native.ui.scroll_pages", "滚轮翻页 ·") + " ") + indices.size()
-                + (" " + projectorOr("native.ui.entries", "项")),
-            165,
-            240,
-            115,
-            0x94afb4);
-        ui.canvas.button(
-            66,
-            282,
-            237,
-            114,
-            18,
-            projectorOr("native.ui.restore_default_casing", "恢复默认壳"),
-            ui.session.editable() && ui.preview.hasSelectedPin(),
-            mx,
-            my);
-        int[] facings = ui.session.hatchFacings();
-        ui.canvas.button(
-            99,
-            165,
-            259,
-            139,
-            18,
-            facings.length == 0 ? projectorOr("native.ui.hatch_facing_unavailable", "仓室朝向不可用")
-                : (projectorOr("native.ui.hatch_facing", "仓室朝向：") + " ") + ui.config.directionName(
-                    ui.session.cellTag()
-                        .getInteger("hatchFacing")),
-            ui.session.editable() && facings.length > 0,
-            mx,
-            my);
-        ui.canvas.button(
-            102,
-            308,
-            259,
-            88,
-            18,
-            projectorOr("native.ui.restore_facing", "恢复朝向"),
-            ui.session.editable() && ui.session.cellTag()
-                .getBoolean("hasFacingPin"),
-            mx,
-            my);
-    }
-
     String candidateNote() {
+        if (nativeController()) {
+            String reason = targetSelectionReason();
+            if (!reason.isEmpty()) return reason;
+            if (!hatchDrawer) return projectorOr("native.selection.edit_tip", "为所选格更换外壳或仓室。");
+            if (nativeCandidateSelection == null) return projectorOr("native.selection.reading", "正在读取方块候选…");
+            int count = ui.preview.selection()
+                .size();
+            if (nativeCandidateSelection.candidates()
+                .isEmpty())
+                return count > 1 ? projectorOr("native.selection.no_common", "所选格没有共同目标，请少选几格再试。")
+                    : projectorOr("native.selection.no_candidate", "这格没有可选目标。");
+            if (filteredHatches().isEmpty())
+                return projectorOr("native.ui.no_candidates_match_this_filter_change_the", "本筛选无候选，请更换类型或等级。");
+            return count > 1 ? projectorOr("native.selection.apply_to", "点选一个目标，应用到 %s 格。", count)
+                : projectorOr("native.selection.edit_tip", "为所选格更换外壳或仓室。");
+        }
         HologramState.Cell cell = ui.session.selectedCell();
         if (cell == null) return projectorOr("native.ui.select_a_position_in_the_preview_first", "请先选择预览中的位置。");
         return cell.candidateComplete
             ? projectorOr("native.ui.options_come_from_this_cell_s_declaration", "选项来自本格结构声明；机器成型仍受整体结构条件限制。")
             : (projectorOr("native.ui.parsed_options_only", "仅列出已解析选项：") + " ") + cell.candidateBoundary
                 + projectorOr("native.ui.formation_still_depends_on_the_whole_structure", "；机器成型仍受整体结构条件限制。");
+    }
+
+    boolean nativeController() {
+        return ui.session.state().data.getBoolean("localStandardController");
+    }
+
+    String targetSelectionReason() {
+        if (!targetEditingMode() || !ui.session.editable()) return ui.session.editingReason();
+        HologramState.Cell cell = ui.session.selectedCell();
+        if (cell == null) return projectorOr("native.ui.select_a_target_cell_first", "先选择一个目标格");
+        if (cell.anchor) return projectorOr("native.ui.the_controller_anchor_is_protected", "控制器锚点受保护");
+        if (nativeController() && ui.preview.selection()
+            .size() > HologramStockNativeWire.MAX_EXPLICIT_CHOICES)
+            return projectorOr(
+                "native.selection.selection_limit",
+                "每次最多修改 %s 格，请缩小选区。",
+                HologramStockNativeWire.MAX_EXPLICIT_CHOICES);
+        return "";
+    }
+
+    HologramState.Cell candidateCell() {
+        if (nativeController() && hatchDrawer)
+            return nativeCandidateSelection == null ? null : nativeCandidateSelection.cell();
+        return ui.session.selectedCell();
+    }
+
+    private int nextCandidate(HologramState.Cell cell, int from) {
+        if (nativeController() && hatchDrawer) return nativeCandidateSelection == null ? -1
+            : nativeCandidateSelection.candidates()
+                .nextSetBit(from);
+        return from < cell.candidates.size() ? from : -1;
+    }
+
+    private void refreshNativeCandidateSelection() {
+        if (!hatchDrawer || !nativeController() || !targetSelectionReason().isEmpty()) {
+            nativeCandidateSelection = null;
+            return;
+        }
+        HologramScreen root = ui.host == null ? null : ui.host.parent();
+        if (root == null || !root.nativeCandidatesReady()) {
+            nativeCandidateSelection = null;
+            return;
+        }
+        var selection = ui.preview.selection();
+        HologramState state = ui.session.state();
+        HologramState.Cell primary = ui.session.selectedCell();
+        CandidateSelection cached = nativeCandidateSelection;
+        if (cached != null && cached.structure() == state.cells
+            && cached.selectionVersion() == selection.version()
+            && cached.primary() == primary.index) return;
+        try {
+            HologramState.Cell declared = root.nativeDeclarationRow(primary);
+            BitSet common = new BitSet(declared.candidates.size());
+            for (int index = 0; index < declared.candidates.size(); index++) {
+                if (HologramLocalControllerEdits.canPinNativeTarget(declared, declared.candidates.get(index)))
+                    common.set(index);
+            }
+            var selected = selection.indexCursor();
+            while (!common.isEmpty() && selected.hasNext()) {
+                HologramState.Cell cell = state.cells.get(selected.next());
+                if (cell.index == declared.index) continue;
+                if (cell.anchor) {
+                    common.clear();
+                    break;
+                }
+                HologramState.Cell row = root.nativeDeclarationRow(cell);
+                for (int index = common.nextSetBit(0); index >= 0; index = common.nextSetBit(index + 1)) {
+                    ItemStack candidate = declared.candidates.get(index);
+                    if (!HologramLocalControllerEdits.canPinNativeTarget(row, candidate)
+                        || row.candidateIndex(candidate) < 0) common.clear(index);
+                }
+            }
+            nativeCandidateSelection = new CandidateSelection(
+                state.cells,
+                selection.version(),
+                primary.index,
+                declared,
+                common);
+        } catch (IOException | RuntimeException | LinkageError unavailable) {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Selected structure offers unavailable", unavailable);
+            nativeCandidateSelection = new CandidateSelection(
+                state.cells,
+                selection.version(),
+                primary.index,
+                primary,
+                new BitSet());
+        }
+    }
+
+    boolean pinCandidate(int index) {
+        if (!targetSelectionReason().isEmpty()) return false;
+        refreshNativeCandidateSelection();
+        HologramState.Cell cell = candidateCell();
+        if (cell == null || index < 0
+            || index >= cell.candidates.size()
+            || nativeController() && (!hatchDrawer || nativeCandidateSelection == null
+                || !nativeCandidateSelection.candidates()
+                    .get(index)))
+            return false;
+        NBTTagCompound request = new NBTTagCompound();
+        request.setInteger("selected", cell.index);
+        request.setInteger("choiceindex", index);
+        if (nativeController()) request.setTag(
+            "expectedSample",
+            cell.candidates.get(index)
+                .writeToNBT(new NBTTagCompound()));
+        ui.session.send("pin", request, true);
+        return true;
     }
 
     void drawPreset(int mx, int my) {
@@ -1324,21 +1044,17 @@ final class HologramUiConfiguration {
 
     void chooseOption(NBTTagCompound cap, int index) {
         if (cap == null || !cap.getBoolean("editable")) return;
-        if (ui.session.coilReplacement() && !gregtech.common.misc.GTStructureChannels.HEATING_COIL.get()
-            .equals(cap.getString("id"))) return;
         boolean selectedCandidate = "hatchCandidate".equals(cap.getString("kind"));
-        if (selectedCandidate ? !ui.session.selectedNativeEditable() : !ui.session.configurationEditable()) return;
+        if (selectedCandidate ? !ui.session.selectedNativeEditable() : !canConfigureChannel(cap)) return;
         NBTTagList options = cap.getTagList("options", 10);
         if (index < 0 || index >= options.tagCount()) return;
-        NBTTagCompound option = options.getCompoundTagAt(index), config = ui.config.configuration();
+        NBTTagCompound option = options.getCompoundTagAt(index);
         if (selectedCandidate) {
-            config = new NBTTagCompound();
-            config.setInteger("selected", ui.preview.selected());
-            config.setInteger("choiceindex", option.getInteger("value"));
             this.optionChannel = "";
-            ui.session.send("pin", config, true);
+            pinCandidate(option.getInteger("value"));
             return;
         }
+        NBTTagCompound config = ui.config.configuration();
         String id = cap.getString("id");
         if (id.equals("main")) config.setInteger("main", option.getInteger("value"));
         else if (option.getBoolean("present")) config.getCompoundTag("channels")
@@ -1419,7 +1135,8 @@ final class HologramUiConfiguration {
     }
 
     void applyRawChannel(String name, String raw) {
-        if (!ui.session.configurationEditable() || ui.session.coilReplacement()) return;
+        if (!ui.session.configurationEditable() || !targetEditingMode()
+            || !allowRawNamedChannels() && !canConfigureChannel(capability(name))) return;
         if (!name.matches("[a-z0-9_.-]{1,48}") || "_hatch_candidate".equals(name)) {
             ui.session.notice(projectorOr("native.ui.name_must_be_1_48_lowercase_letters", "name须为1–48位小写字母、数字、_、.或-"));
             return;
@@ -1526,14 +1243,12 @@ final class HologramUiConfiguration {
 
     boolean openOptionControl(int id) {
         if (id >= 2000) {
-            this.optionChannel = ui.config.capabilities()
-                .getCompoundTagAt(id - 2000)
-                .getString("id");
+            NBTTagCompound capability = ui.config.capabilities()
+                .getCompoundTagAt(id - 2000);
+            if (!canConfigureChannel(capability)) return true;
+            this.optionChannel = capability.getString("id");
             this.drawerOffset = 0;
-            this.optionValueField.setText(
-                Integer.toString(
-                    ui.config.capability(this.optionChannel)
-                        .getInteger("current")));
+            this.optionValueField.setText(Integer.toString(capability.getInteger("current")));
             return true;
         }
         return false;
@@ -1563,13 +1278,7 @@ final class HologramUiConfiguration {
             if (root != null) root.previewCenterRebuild();
             return true;
         }
-        if (id == HologramMachineDemolitionDialog.OPEN
-            && ui.session.state().data.getBoolean("localStandardController")) {
-            HologramScreen root = ui.host == null ? null : ui.host.parent();
-            if (root != null) root.previewDemolition();
-            return true;
-        }
-        if (id >= 1720 && id <= 1721 && ui.session.state().data.getBoolean("localStandardController")) {
+        if (id >= 1720 && id <= 1722 && nativeController()) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
             if (root != null) root.selectNativeAction(id - 1720);
             return true;
@@ -1658,6 +1367,7 @@ final class HologramUiConfiguration {
                 this.drawerOffset = 0;
                 return true;
             case 61:
+                if (nativeController()) return true;
                 this.drawer = false;
                 ui.preview.inventory(true);
                 ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
@@ -1665,6 +1375,7 @@ final class HologramUiConfiguration {
                 if (ui.session.editable()) ui.session.send("refreshMaterialChoices", null, false);
                 return true;
             case 94:
+                if (!presetEditingMode()) return true;
                 NBTTagCompound presetState = ui.session.state().data;
                 this.presetTier = presetState.getBoolean("presetActive") && presetState.hasKey("hatchTier", 3)
                     ? presetState.getInteger("hatchTier")
@@ -1674,16 +1385,23 @@ final class HologramUiConfiguration {
                 this.presetOffset = customPresets ? 0 : Math.max(0, this.presetTier - 2);
                 return true;
             case 95:
-                if (!ui.session.selectedNativeEditable()) return true;
+                String blocker = targetSelectionReason();
+                if (!blocker.isEmpty()) {
+                    ui.session.notice(blocker);
+                    return true;
+                }
                 ui.config.requestSelectedDetails();
                 ui.preview.inventory(false);
                 ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
                 this.hatchDrawer = true;
                 this.hatchOffset = this.hatchRole = 0;
                 this.hatchFilterTier = -1;
+                refreshNativeCandidateSelection();
                 return true;
             case 96:
                 this.hatchDrawer = this.presetDrawer = false;
+                this.roleDropdown = false;
+                this.nativeCandidateSelection = null;
                 return true;
             case 97:
                 ui.config.requestSelectedDetails();
@@ -1704,20 +1422,23 @@ final class HologramUiConfiguration {
                 this.hatchFilterTier = HologramTargetTiers
                     .steppedTier(ui.config.availableTiers(), this.hatchFilterTier, id == 117 ? -1 : 1);
                 this.hatchOffset = 0;
-                if (this.hatchRole > 0 && this.hatchFilterTier >= 0) ui.config.selectFilteredTarget();
+                if (!nativeController() && this.hatchRole > 0 && this.hatchFilterTier >= 0)
+                    ui.config.selectFilteredTarget();
                 return true;
             case 99:
             case 102:
-                if (!ui.session.selectedNativeEditable()) return true;
+                if (id == 99 ? !hatchFacingReason().isEmpty() : !canResetHatchFacing()) return true;
                 int[] facings = ui.session.hatchFacings();
                 int nextFacing = -1;
-                if (id == 99 && facings.length > 0) {
+                if (id == 99) {
+                    int current = nativeController() ? ui.session.selectedCell().targetFacing
+                        : ui.session.cellTag()
+                            .getInteger("hatchFacing");
                     nextFacing = facings[0];
-                    for (int i = 0; i < facings.length; i++) if (facings[i] == ui.session.cellTag()
-                        .getInteger("hatchFacing")) {
-                            nextFacing = facings[(i + 1) % facings.length];
-                            break;
-                        }
+                    for (int i = 0; i < facings.length; i++) if (facings[i] == current) {
+                        nextFacing = facings[(i + 1) % facings.length];
+                        break;
+                    }
                 }
                 NBTTagCompound facingAction = new NBTTagCompound();
                 facingAction.setInteger("selected", ui.preview.selected());
@@ -1757,8 +1478,8 @@ final class HologramUiConfiguration {
                 presetOffset = Math.max(0, presetOffset + (id == 1717 ? -4 : 4));
                 return true;
             case 107:
-                if (!ui.session.configurationEditable() || !ui.session.state().data.getBoolean("presetActive"))
-                    return true;
+                if (!presetEditingMode() || !ui.session.configurationEditable()
+                    || !ui.session.state().data.getBoolean("presetActive")) return true;
                 this.presetDrawer = false;
                 ui.session.send("clearHatchPreset", new NBTTagCompound(), true);
                 return true;
@@ -1782,7 +1503,7 @@ final class HologramUiConfiguration {
                 ui.config.applyRawChannel(this.optionChannel, this.optionValueField.getText());
                 return true;
             case 30:
-                if (!ui.session.configurationEditable()) return true;
+                if (!ui.session.configurationEditable() || !allowRawNamedChannels()) return true;
                 try {
                     int value = Integer.parseInt(
                         this.mainField.getText()
@@ -1795,6 +1516,7 @@ final class HologramUiConfiguration {
                 }
                 return true;
             case 33:
+                if (!presetEditingMode()) return true;
                 if (ui.session.state().data.getBoolean("localStandardController")) {
                     if (ui.host != null) ui.host.parent()
                         .clearNativePreset();
@@ -1920,7 +1642,7 @@ final class HologramUiConfiguration {
         if (ui.preview.selected() != previousSelection) {
             roleDropdown = false;
             syncTargetSelectors();
-        } else if (!HologramUiSession.sameTarget(previousTarget, ui.session.selectedCell())) {
+        } else if (!nativeController() && !HologramUiSession.sameTarget(previousTarget, ui.session.selectedCell())) {
             if (hatchRole > 0) syncTargetSelectors();
             HologramState.Cell target = ui.session.selectedCell();
             if (target != null) {
@@ -1986,6 +1708,7 @@ final class HologramUiConfiguration {
 
     boolean hatchDrawer(boolean value) {
         this.hatchDrawer = value;
+        if (!value) nativeCandidateSelection = null;
         return value;
     }
 
@@ -2111,7 +1834,7 @@ final class HologramUiConfiguration {
 
     boolean customPresetActionAvailable() {
         NBTTagCompound state = ui.session.state().data;
-        return selectedPresetAvailable() && targetEditingMode()
+        return selectedPresetAvailable() && presetEditingMode()
             && (state.getBoolean("localStandardController") ? ui.session.configurationEditable()
                 : !state.getBoolean("capturePending"));
     }
@@ -2119,13 +1842,54 @@ final class HologramUiConfiguration {
     private boolean presetActionAvailable() {
         NBTTagCompound state = ui.session.state().data;
         if (state.getBoolean("localStandardController"))
-            return !ui.session.coilReplacement() && ui.session.configurationEditable();
+            return presetEditingMode() && ui.session.configurationEditable();
         return targetEditingMode() && !state.getBoolean("capturePending") && state.getBoolean("presetAvailable");
     }
 
     boolean targetEditingMode() {
-        return !ui.session.coilReplacement() && (ui.session.state().data.getBoolean("localStandardController")
-            || ui.session.state().data.getInteger("mode") != 2);
+        return !ui.session.demolitionMode() && !ui.session.state().data.getBoolean("centerRebuildPreview");
+    }
+
+    boolean presetEditingMode() {
+        return targetEditingMode() && allowRawNamedChannels();
+    }
+
+    boolean allowRawNamedChannels() {
+        return !nativeController() || ui.session.state().data.getInteger("nativeAction") == Operation.BUILD.uiIndex();
+    }
+
+    boolean canConfigureChannel(NBTTagCompound cap) {
+        if (cap == null || !cap.getBoolean("editable") || !ui.session.configurationEditable()) return false;
+        if (!nativeController()) return true;
+        if (!targetEditingMode()) return false;
+        if (allowRawNamedChannels()) return true;
+        return switch (cap.getString("kind")) {
+            case "master", "shape", "presence", "hatchCandidate" -> false;
+            default -> true;
+        };
+    }
+
+    String channelReason(NBTTagCompound cap) {
+        if (!ui.session.configurationEditable() || !targetEditingMode()) return ui.session.editingReason();
+        if (nativeController() && !allowRawNamedChannels() && !canConfigureChannel(cap))
+            return projectorOr("native.selection.build_channel", "切换到建造以修改结构尺寸或组件。");
+        return "";
+    }
+
+    String hatchFacingReason() {
+        String reason = targetSelectionReason();
+        if (!reason.isEmpty()) return reason;
+        if (nativeController() && ui.preview.selection()
+            .size() != 1) return projectorOr("native.selection.facing_single", "请单选一个仓室来调整朝向。");
+        return ui.session.hatchFacings().length > 0 ? ""
+            : projectorOr("native.ui.this_cell_has_no_valid_hatch_facing", "本格没有合法仓室朝向");
+    }
+
+    boolean canResetHatchFacing() {
+        return targetSelectionReason().isEmpty() && (!nativeController() || ui.preview.selection()
+            .size() == 1)
+            && ui.session.cellTag()
+                .getBoolean("hasFacingPin");
     }
 
     String nativeFacingLabel() {
@@ -2160,7 +1924,7 @@ final class HologramUiConfiguration {
     }
 
     void normalizeNativeViewState() {
-        // These were view-only clamps/guards in drawConfig/drawHatches/drawPreset/drawOptions.
+        refreshNativeCandidateSelection();
         hatchRole = nativeHatchRole();
         hatchOffset = Math.max(0, Math.min(hatchOffset, Math.max(0, filteredHatches().size() - 5)));
         nativeRoleOffset(roleOffset);

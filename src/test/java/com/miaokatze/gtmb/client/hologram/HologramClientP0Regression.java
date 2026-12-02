@@ -195,8 +195,8 @@ public final class HologramClientP0Regression {
         SimpleAssert.eq(Operation.BUILD, state.action(), "unfinished structures default to build");
         actions(state, Operation.BUILD);
         state.observe(new ServerObservation(236, 0, 64, 0, Stage.FORMED, revision, ""));
-        SimpleAssert.eq(Operation.BUILD, state.action(), "formed structures stay in target-only browse");
-        actions(state);
+        SimpleAssert.eq(Operation.REPLACE, state.action(), "formed structures open in replacement mode");
+        actions(state, Operation.REPLACE, Operation.DEMOLISH);
         SimpleAssert.eq(
             "结构已成型",
             state.statusCaption(),
@@ -214,15 +214,15 @@ public final class HologramClientP0Regression {
         state.targetFailed("Fixture invalid optional preset");
         state.observe(new ServerObservation(236, 0, 64, 0, Stage.FORMED, state.targetRevision(), ""));
         actions(state);
-        SimpleAssert.that(!state.select(Operation.DEMOLISH), "unready scope cannot authorize demolition");
+        SimpleAssert.that(state.select(Operation.DEMOLISH), "choosing the mode can request its own demolition review");
         state.targetReady();
-        actions(state);
-        SimpleAssert.that(!state.select(Operation.DEMOLISH), "formed ready targets never admit demolition");
+        actions(state, Operation.REPLACE, Operation.DEMOLISH);
+        SimpleAssert.that(state.select(Operation.DEMOLISH), "formed targets may enter demolition review");
         NBTTagCompound metadata = state.metadata();
         SimpleAssert
             .eq("FORMED", metadata.getString("nativeStage"), "published formation comes from the server observation");
         SimpleAssert.eq(
-            Operation.BUILD.uiIndex(),
+            Operation.DEMOLISH.uiIndex(),
             metadata.getInteger("nativeAction"),
             "the selected action is independent of target configuration");
         SimpleAssert.that(

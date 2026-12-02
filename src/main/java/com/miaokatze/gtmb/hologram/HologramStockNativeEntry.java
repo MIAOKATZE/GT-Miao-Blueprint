@@ -165,7 +165,7 @@ final class HologramStockNativeEntry {
         boolean demolition = intent.projection()
             .operation() == Operation.DEMOLISH;
         if (demolition) {
-            if (prepared == null) throw new IOException(HologramEbfDemolition.EXPIRED);
+            if (prepared == null) throw new IOException(HologramNativeDemolitionPlan.EXPIRED);
             prepared.requireDemolitionConfirmation(submission);
         } else {
             if (!acceptedOperation(
@@ -173,6 +173,8 @@ final class HologramStockNativeEntry {
                     .operation()))
                 throw new IOException("当前操作不可用，请重新打开投影仪。");
             if (prepared == null) throw new IOException("当前原生目标尚未定稿或已变化。");
+            if (intent.projection()
+                .operation() == Operation.REPLACE) prepared.requireReplacementFresh();
         }
         var endpoint = submission.endpoint;
         if (HologramConstructionAuthority.competingWork(endpoint.player, true)) throw new IOException("已有施工或编辑任务。");
@@ -194,7 +196,7 @@ final class HologramStockNativeEntry {
         session.materialSettings = submission.sources();
         session.jobVoucherRequested = submission.voucher;
         HologramConstructionJobs.Source source = demolition
-            ? new HologramEbfDemolitionJob(submission, session, prepared)
+            ? new HologramNativeDemolitionJob(submission, session, prepared)
             : new HologramNativeProjectionJob(
                 endpoint,
                 session,

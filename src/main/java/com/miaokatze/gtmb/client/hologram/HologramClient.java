@@ -182,13 +182,7 @@ public final class HologramClient {
         HologramIsometricCamera.INSTANCE.install();
         HologramLibraryClient.INSTANCE.install();
         HologramCutClient.INSTANCE.install();
-        com.miaokatze.gtmb.hologram.HologramNativePresetStock.setReceiver((reply, handler) -> {
-            Minecraft client = Minecraft.getMinecraft();
-            client.func_152344_a(() -> {
-                if (client.getNetHandler() == handler && client.currentScreen instanceof HologramScreen screen)
-                    screen.receiveNativePreset(reply);
-            });
-        });
+
         HologramNetwork.setProgressReceiver(nbt -> {
             Minecraft minecraft = Minecraft.getMinecraft();
             Object world = minecraft.theWorld, connection = minecraft.getNetHandler();

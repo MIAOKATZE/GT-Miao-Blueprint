@@ -6,9 +6,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 
@@ -23,6 +21,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.mojang.authlib.GameProfile;
@@ -32,8 +31,8 @@ import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
-import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.util.MultiblockTooltipBuilder;
+import gregtech.common.tileentities.machines.multi.MTEAbstractMultiFurnace;
 
 /** Native permission revocation and private ownership remain effective even for a capable creative actor. */
 final class HologramNativeControllerAccessRegression {
@@ -98,6 +97,7 @@ final class HologramNativeControllerAccessRegression {
             pendingObservationOwnership(unsafe);
             progressCadence();
             cachedFormationOnly(machine);
+            formedPieceTracking();
             centerPreviewBoundary(machine);
             centerCompactSnapshot();
             centerDifferenceFilters();
@@ -186,6 +186,31 @@ final class HologramNativeControllerAccessRegression {
                 .getInteger("ore_center_sectors"),
             "cached metadata supplies the channels");
         SimpleAssert.eq(1, machine.formationReads, "one null-visitor call is enough to read formation metadata");
+    }
+
+    private static void formedPieceTracking() {
+        var tracker = new HologramFormedStructure.Tracker();
+        var facing = ExtendedFacing.NORTH_NORMAL_NONE;
+        SimpleAssert.that(tracker.pieces(facing) == null && !tracker.checked(), "wait for the first native check");
+        tracker.begin();
+        tracker.checked("front", 2, 3, 0);
+        tracker.checked("front", 2, 3, 0);
+        tracker.checked("ring", 2, 3, 5);
+        tracker.checked("ring", 2, 3, 10);
+        SimpleAssert.eq(null, tracker.pieces(facing), "an unfinished check cannot arm a demolition");
+        tracker.finish(true, facing);
+        var formed = tracker.pieces(facing);
+        SimpleAssert.eq(3, formed.size(), "repeated piece names with distinct anchors keep distinct members");
+        tracker.begin();
+        for (var piece : formed) tracker.checked(piece.name(), piece.a(), piece.b(), piece.c());
+        tracker.finish(true, facing);
+        SimpleAssert.that(formed == tracker.pieces(facing), "ordinary rechecks keep an equivalent formation current");
+        SimpleAssert
+            .eq(null, tracker.pieces(ExtendedFacing.SOUTH_NORMAL_NONE), "pieces are pinned to the checked facing");
+        tracker.begin();
+        tracker.checked("front", 2, 3, 0);
+        tracker.finish(false, facing);
+        SimpleAssert.eq(null, tracker.pieces(facing), "failed native formation drops all admitted pieces");
     }
 
     private static void centerPreviewBoundary(AccessMachine machine) throws IOException {
@@ -384,59 +409,47 @@ final class HologramNativeControllerAccessRegression {
         SimpleAssert.that(
             HologramStockNativeEntry.acceptedOperation(build) && HologramStockNativeEntry.acceptedOperation(replace)
                 && HologramStockNativeEntry.acceptedOperation(demolish),
-            "stock intake recognizes building, coil replacement and formed-machine demolition");
+            "stock intake recognizes building, replacement and whole-machine demolition");
         SimpleAssert.that(
             HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.CONTROLLER_ONLY)
                 && HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.UNFORMED)
                 && !HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.FORMED),
             "a formed controller is viewable but cannot start a BUILD job");
+        machine.setCoilLevel(HeatingCoilLevel.MV);
+        machine.mMachine = false;
+        SimpleAssert
+            .eq(0, HologramFormedStructure.coilSetting(machine), "an unformed machine supplies no coil setting");
         machine.mMachine = true;
         SimpleAssert.that(
-            HologramEbfCoilReplacement.formedSetting(machine) == 0
-                && !HologramNativeProjectionJob.allows(replace, machine)
-                && !HologramNativeProjectionJob.allows(demolish, machine),
-            "a different formed machine gains no destructive authority from stock intake");
+            HologramFormedStructure.coilSetting(machine) == 2 && HologramNativeProjectionJob.allows(replace, machine)
+                && HologramNativeProjectionJob.allows(demolish, machine),
+            "stock intake reads the shared furnace tier and offers both actions without visiting members");
         var channel = gregtech.common.misc.GTStructureChannels.HEATING_COIL.get();
-        var channels = Collections.singletonMap(channel, 3);
         var request = new HologramStockNativeWire.Key(UUID.randomUUID(), 1);
-        var target = new HologramStockNativeWire.Projection(1, replace, channels, Collections.emptyList(), 0, 1);
-        SimpleAssert.eq(
-            gregtech.api.enums.HeatingCoilLevel.HV,
-            HologramEbfCoilReplacement.requestedLevel(
-                new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, target)),
-            "a wire coil setting uses the native one-based channel levels");
         coilOptionMatchesProjectionAndCharge(request, channel, replace);
-        var hatch = new HologramStockNativeWire.HatchChoice(1, 0, 0, 1, -1);
-        var siteSettings = new NBTTagCompound();
-        siteSettings.setBoolean("readSiteSettings", true);
-        var extra = new HashMap<>(channels);
-        extra.put("glass", 3);
-        var invalid = Arrays.asList(
-            new HologramStockNativeWire.Projection(
-                1,
-                replace,
-                Collections.singletonMap(channel, 64),
-                Collections.emptyList(),
-                0,
-                1),
-            new HologramStockNativeWire.Projection(1, replace, extra, Collections.emptyList(), 0, 1),
-            new HologramStockNativeWire.Projection(1, replace, channels, Collections.singletonList(hatch), 0, 1),
-            target.withConfiguration(siteSettings));
-        for (var forged : invalid) {
-            try {
-                HologramEbfCoilReplacement.requestedLevel(
-                    new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, forged));
-                throw new AssertionError("replacement preparation accepted an unrelated or invalid setting");
-            } catch (IOException rejected) {}
-        }
+        SimpleAssert.that(!HologramCoilTiers.valid(64), "only real native coil tiers can prepare replacement");
     }
 
     private static void coilOptionMatchesProjectionAndCharge(HologramStockNativeWire.Key request, String channel,
         HologramStockNativeWire.Operation replace) throws IOException {
-        var choices = HologramCapabilities.formedEbfCoils(1, "Coil tier")
-            .getCompoundTagAt(0)
+        var definition = com.gtnewhorizon.structurelib.structure.StructureDefinition.<Object>builder()
+            .addShape("main", new String[][] { { "A" } })
+            .addElement(
+                'A',
+                com.gtnewhorizon.structurelib.structure.StructureUtility.withChannel(
+                    channel,
+                    com.gtnewhorizon.structurelib.structure.StructureUtility
+                        .ofBlock(net.minecraft.init.Blocks.stone, 0)))
+            .build();
+        var options = HologramCapabilities.describeNative(new Object(), null, null, definition)
+            .toNBT()
+            .getCompoundTagAt(1)
             .getTagList("options", 10);
-        int mvSignal = choices.getCompoundTagAt(1)
+        SimpleAssert.eq(
+            HologramCoilTiers.count() + 1,
+            options.tagCount(),
+            "Any native heating element offers inheritance and every registered coil tier");
+        int mvSignal = options.getCompoundTagAt(2)
             .getInteger("value");
         var projection = new HologramStockNativeWire.Projection(
             1,
@@ -445,8 +458,14 @@ final class HologramNativeControllerAccessRegression {
             Collections.emptyList(),
             0,
             1);
-        var candidate = HologramEbfCoilReplacement.requestedLevel(
-            new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, projection));
+        var confirmation = HologramStockNativeWire.Confirmation
+            .projection(request, 0, UUID.randomUUID(), 0, 0, 0, 2, 0, 0, 1, false, false, 0, projection);
+        var prepared = HologramStockNativeWire.readRequest(HologramStockNativeWire.prepare(confirmation));
+        var candidate = HologramCoilTiers.level(
+            prepared.confirmation()
+                .projection()
+                .channels()
+                .get(channel));
         SimpleAssert.eq(HeatingCoilLevel.MV, candidate, "The native MV button selects the projected native coil tier");
         int metadata = HologramCoilTiers.metadata(candidate);
         SimpleAssert.eq(
@@ -511,7 +530,7 @@ final class HologramNativeControllerAccessRegression {
 
     // Access contracts do not require a real machine shape. Loading EBF here would initialize its static
     // definition before the offline casing registry is prepared and poison later EBF fixtures in this JVM.
-    public static final class AccessMachine extends MTEEnhancedMultiBlockBase<AccessMachine> {
+    public static final class AccessMachine extends MTEAbstractMultiFurnace<AccessMachine> {
 
         boolean allow;
         int accessReads;

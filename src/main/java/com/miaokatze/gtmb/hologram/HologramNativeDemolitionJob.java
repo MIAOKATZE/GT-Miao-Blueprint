@@ -11,41 +11,41 @@ import net.minecraft.util.LongHashMap;
 import net.minecraft.world.WorldServer;
 
 import com.miaokatze.gtmb.hologram.HologramConstructionJobs.Target;
-import com.miaokatze.gtmb.hologram.HologramEbfDemolition.Member;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 import gregtech.api.metatileentity.BaseMetaTileEntity;
-import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 
-/** Executes an authenticated list of original EBF members through the shared native harvest scheduler. */
-final class HologramEbfDemolitionJob implements HologramConstructionJobs.Source {
+/** Executes the original members of a formed machine through the shared native harvest scheduler. */
+final class HologramNativeDemolitionJob implements HologramConstructionJobs.Source {
 
     private final HologramStockNativeEntry.Submission submission;
     private final HologramSession session;
     private final WorldServer world;
     private final LongHashMap chunks;
     private final BaseMetaTileEntity controller;
-    private final MTEElectricBlastFurnace machine;
-    private final Member anchor;
-    private final List<Member> members;
+    private final MTEEnhancedMultiBlockBase<?> machine;
+    private final HologramFormedMember anchor;
+    private final HologramNativeDemolitionPlan plan;
+    private final List<HologramFormedMember> members;
     private final int destination;
     private final HologramMaterials.Context recovery;
     private final long started = System.nanoTime();
-    private int next;
+    private int next, validation;
     private Target selected;
-    private Member member;
+    private HologramFormedMember member;
     private boolean removedAny;
 
-    HologramEbfDemolitionJob(HologramStockNativeEntry.Submission submission, HologramSession session,
+    HologramNativeDemolitionJob(HologramStockNativeEntry.Submission submission, HologramSession session,
         HologramNativeProjectionJob.PreparedTarget target) throws IOException {
         this.submission = submission;
         this.session = session;
         world = (WorldServer) submission.endpoint.world;
-        chunks = HologramEbfDemolition.loadedIndex(world);
+        chunks = HologramFormedMember.loadedIndex(world);
         controller = target.controller();
-        machine = (MTEElectricBlastFurnace) controller.getMetaTileEntity();
-        members = target.demolition()
-            .members();
+        machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
+        plan = target.demolition();
+        members = plan.members();
         anchor = members.get(members.size() - 1);
         destination = submission.intent.projection()
             .destination();
@@ -89,7 +89,7 @@ final class HologramEbfDemolitionJob implements HologramConstructionJobs.Source 
 
     @Override
     public boolean current() {
-        return controllerCurrent() && (removedAny || machine.mMachine);
+        return controllerCurrent() && (removedAny || plan.formationCurrent(machine));
     }
 
     private boolean controllerCurrent() {
@@ -116,8 +116,13 @@ final class HologramEbfDemolitionJob implements HologramConstructionJobs.Source 
     }
 
     @Override
-    public boolean prepare(long deadline) {
-        return true;
+    public boolean prepare(long deadline) throws IOException {
+        while (validation < members.size() && System.nanoTime() < deadline) {
+            var original = members.get(validation++);
+            HologramNativeDemolitionPlan.requireOriginal(original, world, chunks);
+            original.requireAccess(submission.endpoint.player);
+        }
+        return validation == members.size();
     }
 
     @Override
@@ -135,7 +140,8 @@ final class HologramEbfDemolitionJob implements HologramConstructionJobs.Source 
     @Override
     public void before(Target cell) throws IOException {
         if (selected != cell || !member.chunkCurrent(world, chunks) || !member.originalInChunk())
-            throw new IOException("高炉有部件已变化，拆除已停止。");
+            throw new IOException("机器有部件已变化，拆除已停止。");
+        member.requireAccess(submission.endpoint.player);
     }
 
     @Override
@@ -144,7 +150,8 @@ final class HologramEbfDemolitionJob implements HologramConstructionJobs.Source 
             && member.metadata() == meta
             && member.tile() == tile
             && member.chunkCurrent(world, chunks)
-            && member.originalInChunk();
+            && member.originalInChunk()
+            && member.accessAllowed(submission.endpoint.player);
     }
 
     @Override

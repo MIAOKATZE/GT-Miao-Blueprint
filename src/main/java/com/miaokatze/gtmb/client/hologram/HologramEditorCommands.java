@@ -15,6 +15,8 @@ import java.util.Properties;
 
 import org.lwjgl.input.Keyboard;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
+
 /** One client-local command catalogue for shortcuts, tooltips and contextual tools. No direct RPCs. */
 final class HologramEditorCommands {
 
@@ -70,7 +72,7 @@ final class HologramEditorCommands {
         add("cameraForward", "镜头向前平移", "pan", -1, Keyboard.KEY_W, 0, true, "只平移独立编辑器镜头，不移动玩家。");
         add("cameraBack", "镜头向后平移", "pan", -1, Keyboard.KEY_S, 0, true, "只平移独立编辑器镜头，不移动玩家。");
         add("modeBuild", "规划模式：建造", "place", 70, Keyboard.KEY_1, 0, false, "切换建造规划，不执行施工。");
-        add("modeReplace", "规划模式：替换", "structure", 71, Keyboard.KEY_2, 0, false, "切换原替换规划，不执行施工。");
+        add("modeReplace", "规划模式：替换", "structure", 71, Keyboard.KEY_2, 0, false, "切换到替换规划。");
         add("modeRemove", "规划模式：拆除", "delete", 72, Keyboard.KEY_3, 0, false, "实体控制器规划专用；虚拟蓝图不开放拆除。");
         add("resetView", "复位编辑视角", "reset-view", 14, Keyboard.KEY_HOME, 0, false, "复用编辑器相机复位，不改变玩家或世界。");
         add("frontView", "正面正交视角", "world", -1, Keyboard.KEY_NUMPAD1, 0, false, "只改变编辑器镜头。");
@@ -80,8 +82,8 @@ final class HologramEditorCommands {
         add("layerDown", "上一层", "layer", 12, Keyboard.KEY_NEXT, 0, false, "向下切换原预览图层。");
         add("layerUp", "下一层", "layer", 13, Keyboard.KEY_PRIOR, 0, false, "向上切换原预览图层。");
         add("inventory", "背包 / 来源选材", "material", 61, Keyboard.KEY_I, 0, false, "打开真实背包与已启用材料来源；不会立即取料。");
-        add("candidates", "本格声明候选", "structure", 95, Keyboard.KEY_B, 0, false, "只列所选格实际声明的合法设备与方块候选。");
-        add("hatchFacing", "下一个合法仓室朝向", "rotate", 99, Keyboard.KEY_R, 2, false, "仅遍历本格回传的 hatchFacings。");
+        add("candidates", "更换目标", "structure", 95, Keyboard.KEY_B, 0, false, "选出所选格可用的外壳或仓室。");
+        add("hatchFacing", "切换仓室朝向", "rotate", 99, Keyboard.KEY_R, 2, false, "单选仓室后切换朝向。");
         add("hatchPreset", "实体仓室预设", "settings", 94, Keyboard.KEY_P, 0, false, "打开现有基础配额 / 自定义精确搭配；不创建通用角色数量模型。");
         add("channels", "结构等级 / 信道", "settings", 60, Keyboard.KEY_O, 0, false, "修改实际来源结构主值与具名信道。");
         add("structure", "进入所选来源结构", "structure", 163, Keyboard.KEY_RETURN, 1, false, "按真实 structureId 进入成员配置。");
@@ -331,6 +333,15 @@ final class HologramEditorCommands {
         return reason(name).isEmpty();
     }
 
+    boolean visible(String name) {
+        if (!ui.config.nativeController()) return true;
+        return switch (name) {
+            case "editCopy", "editCut", "editPaste", "editUndo", "editRedo", "rotateCell", "rotateTextVertical", "moveHandles", "inventory", "structure", "overview" -> false;
+            case "hatchPreset" -> ui.config.presetEditingMode();
+            default -> true;
+        };
+    }
+
     private boolean viewContextAvailable() {
         if (ui.session.areaImporting() || ui.session.state().data.getBoolean("snapshotPending")
             || ui.session.state().data.getBoolean("placementValidating")) return false;
@@ -385,16 +396,19 @@ final class HologramEditorCommands {
             return projectorOr("native.ui.this_action_is_unavailable_in_a_read", "当前为只读蓝图库预览，此操作不开放");
         if (!commandContextAvailable())
             return projectorOr("native.ui.finish_the_current_window_or_task_before_673", "先完成当前窗口或任务，再返回编辑画布");
-        if (ui.session.state().data.getBoolean("localStandardController")) {
+        if (ui.config.nativeController()) {
             var action = nativeOperation(name);
             if (action != null) return ui.host == null ? ui.session.editingReason()
                 : ui.host.parent()
                     .nativeActionSelectionBlocker(action);
-            if ("hatchPreset".equals(name) && ui.session.coilReplacement()) return ui.session.editingReason();
+            if ("candidates".equals(name) || "restoreCell".equals(name)) return ui.config.targetSelectionReason();
+            if ("hatchFacing".equals(name)) return ui.config.hatchFacingReason();
+            if ("hatchPreset".equals(name) && !ui.config.presetEditingMode())
+                return projectorOr("native.selection.preset_build", "切换到建造以应用整机仓室预设。");
+            if ("inventory".equals(name)) return projectorOr("native.selection.edit_tip", "为所选格更换外壳或仓室。");
+            if (!visible(name)) return projectorOr("native.selection.blueprint_command", "此快捷键用于蓝图工作区。");
             if ("hatchPreset".equals(name) || "channels".equals(name) || "sources".equals(name))
                 return ui.session.configurationEditable() ? "" : ui.session.editingReason();
-            if ("hatchFacing".equals(name))
-                return projectorOr("native.ui.native_hatch_facing_is_generated_by_the", "原生仓室朝向由控制器的建造流程生成。");
         }
         HologramState.Cell cell = ui.session.selectedCell();
         boolean editable = ui.session.editable();
@@ -482,11 +496,11 @@ final class HologramEditorCommands {
         return "projectionWorkspace".equals(name) || "blueprintWorkspace".equals(name) || "cutWorkspace".equals(name);
     }
 
-    private static com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation nativeOperation(String name) {
+    private static Operation nativeOperation(String name) {
         return switch (name) {
-            case "modeBuild" -> com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD;
-            case "modeReplace" -> com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE;
-            case "modeRemove" -> com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH;
+            case "modeBuild" -> Operation.BUILD;
+            case "modeReplace" -> Operation.REPLACE;
+            case "modeRemove" -> Operation.DEMOLISH;
             default -> null;
         };
     }
@@ -499,10 +513,11 @@ final class HologramEditorCommands {
             ui.session.notice(reason);
             return true;
         }
-        if (ui.session.state().data.getBoolean("localStandardController")) {
+        if (ui.config.nativeController()) {
             var action = nativeOperation(name);
             if (action != null) {
-                ui.router.activate(1720 + action.uiIndex());
+                ui.host.parent()
+                    .selectNativeAction(action.uiIndex());
                 return true;
             }
         }
@@ -519,12 +534,12 @@ final class HologramEditorCommands {
             case "selectAll" -> {
                 ui.preview.selection()
                     .all(ui.session.state());
-                syncSelection();
+                ui.preview.selectionChangedByPlayer();
             }
             case "sameType", "sameTypeAdd" -> {
                 ui.preview.selection()
                     .selectRelated(ui.session.state(), "sameTypeAdd".equals(name));
-                syncSelection();
+                ui.preview.selectionChangedByPlayer();
             }
             case "frontView" -> ui.preview.fixedCamera(-Math.PI / 4, 0);
             case "rightView" -> ui.preview.fixedCamera(Math.PI / 4, 0);
@@ -537,12 +552,5 @@ final class HologramEditorCommands {
             }
         }
         return true;
-    }
-
-    private void syncSelection() {
-        ui.preview.selected(
-            ui.preview.selection()
-                .first());
-        ui.config.syncTargetSelectors();
     }
 }

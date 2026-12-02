@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
@@ -152,23 +153,20 @@ final class HologramNativeAdmissionRegression {
         world.theChunkProviderServer.loadedChunkHashMap.add(ChunkCoordIntPair.chunkXZ2Int(0, 0), chunk);
         var level = HeatingCoilLevel.LV;
         furnace.setCoilLevel(level);
-        SimpleAssert.eq(0, HologramEbfCoilReplacement.formedSetting(furnace), "unformed EBF has no coil action");
+        SimpleAssert
+            .eq(0, HologramFormedStructure.coilSetting(furnace), "an unformed furnace has no proved coil setting");
         furnace.mMachine = true;
-        SimpleAssert.eq(1, HologramEbfCoilReplacement.formedSetting(furnace), "scalar hint before any members exist");
+        SimpleAssert.eq(1, HologramFormedStructure.coilSetting(furnace), "native cached tier before any members exist");
         var positions = seedCoilMembers(furnace, x, y, z);
+        var originalPositions = new java.util.HashSet<>(positions);
         var targetLevel = HeatingCoilLevel.MV;
-        var proof = HologramEbfCoilReplacement.capture(furnace, world, x, y, z, targetLevel);
-        var publication = proof.publish(1);
+        var proof = HologramEbfCoilReplacement.capture(furnace, world, x, y, z);
+        var publication = coilSnapshot(coil, positions, level, targetLevel, 1, x, y, z);
         var wireRows = roundTripCoilTarget(publication, 1, x, y, z);
-        SimpleAssert.eq(
-            16,
-            publication.rows()
-                .size(),
-            "replacing coils publishes sixteen executable rows");
-        SimpleAssert.eq(48, publication.offsets().length, "the preview supplies sixteen offset triples");
+        SimpleAssert.eq(16, publication.rows.size(), "replacing coils publishes sixteen executable rows");
+        SimpleAssert.eq(48, publication.offsets.length, "the preview supplies sixteen offset triples");
         for (int ordinal = 0; ordinal < wireRows.size(); ordinal++) {
-            var cell = publication.rows()
-                .get(ordinal);
+            var cell = publication.rows.get(ordinal);
             SimpleAssert.that(
                 positions.remove(new HologramStructureCursor.Offset(cell.dx(), cell.dy(), cell.dz())),
                 "a published row is an exact native coil and appears only once");
@@ -183,12 +181,10 @@ final class HologramNativeAdmissionRegression {
                 "no controller row enters the diff");
         }
         SimpleAssert.that(positions.isEmpty(), "every native coil has a replacement row");
-        var payment = publication.demand()
-            .maximumPayment(16);
+        var payment = publication.demand.maximumPayment(16);
         SimpleAssert.eq(1, payment.size(), "replacement payment is one exact material group");
         SimpleAssert.eq(16, payment.get(0).stackSize, "replacement demand covers the exact sixteen coils");
-        var summary = publication.demand()
-            .forOperation(HologramStockNativeWire.Operation.REPLACE);
+        var summary = publication.demand.forOperation(HologramStockNativeWire.Operation.REPLACE);
         SimpleAssert.eq(16, summary.exchanges(), "preview counts only changed coil cells");
         SimpleAssert.eq(
             16L,
@@ -199,32 +195,25 @@ final class HologramNativeAdmissionRegression {
             "preview counts the replaced coil item");
         requireUnsharedCoils(furnace, world, chunk, proof, x, y, z);
 
-        var nothing = HologramEbfCoilReplacement.capture(furnace, world, x, y, z, level)
-            .publish(2);
+        var nothing = coilSnapshot(coil, originalPositions, level, level, 2, x, y, z);
         SimpleAssert.eq(0, roundTripCoilTarget(nothing, 2, x, y, z).size(), "zero-change compact receipt round trips");
         SimpleAssert.that(
-            nothing.rows()
-                .isEmpty() && nothing.offsets().length == 0
-                && nothing.demand()
-                    .forOperation(HologramStockNativeWire.Operation.REPLACE)
+            nothing.rows.isEmpty() && nothing.offsets.length == 0
+                && nothing.demand.forOperation(HologramStockNativeWire.Operation.REPLACE)
                     .rows()
                     .isEmpty(),
             "retaining the original level publishes neither work nor materials");
 
-        var cell = publication.rows()
-            .get(0);
-        var write = new HologramConstructionJobs.Target(
-            x + cell.dx(),
-            y + cell.dy(),
-            z + cell.dz(),
-            null,
-            false,
-            false);
+        var cell = publication.rows.get(0);
+        int wx = x + cell.dx(), wy = y + cell.dy(), wz = z + cell.dz();
         furnace.mMachine = false;
-        SimpleAssert.that(
-            proof.expectedOld(write, coil, 0, null) && !proof.expectedOld(write, coil, 1, null)
-                && !proof.expectedOld(write, Blocks.stone, 0, null),
-            "post-write authorization keeps each old coil exact even after native formation is lost");
+        SimpleAssert.that(proof.hasOriginal(wx, wy, wz), "old coil identity is independent of native formation");
+        world.metadata = 1;
+        SimpleAssert.that(!proof.hasOriginal(wx, wy, wz), "another coil tier cannot pass as the old member");
+        world.metadata = 0;
+        world.placed = Blocks.stone;
+        SimpleAssert.that(!proof.hasOriginal(wx, wy, wz), "another block cannot pass as the old member");
+        world.placed = coil;
         furnace.mMachine = true;
         long original = furnace.mCoils.getLong(0);
         furnace.mCoils.set(0, furnace.mCoils.getLong(1));
@@ -239,19 +228,107 @@ final class HologramNativeAdmissionRegression {
         refusesChangedCoils(proof);
     }
 
-    private static HologramSnapshotPalette.CompactSource roundTripCoilTarget(
-        HologramEbfCoilReplacement.Publication target, long revision, int x, int y, int z)
-        throws IOException, ReflectiveOperationException {
-        var envelope = (NBTTagCompound) target.snapshot()
-            .copy();
+    private static final class CoilSnapshot {
+
+        final HologramNativeExecutionRows.View rows;
+        final HologramNativeMaterialDelta demand;
+        final NBTTagCompound snapshot;
+        final int[] offsets;
+
+        CoilSnapshot(HologramNativeExecutionRows.View rows, HologramNativeMaterialDelta demand, NBTTagCompound snapshot,
+            int[] offsets) {
+            this.rows = rows;
+            this.demand = demand;
+            this.snapshot = snapshot;
+            this.offsets = offsets;
+        }
+    }
+
+    /** Native declaration fixture for the shared compact snapshot and material ledger. */
+    private static CoilSnapshot coilSnapshot(Block block, Set<HologramStructureCursor.Offset> positions,
+        HeatingCoilLevel oldLevel, HeatingCoilLevel desired, long revision, int x, int y, int z) {
+        var rows = new HologramNativeExecutionRows();
+        var delta = new HologramNativeMaterialDelta.Builder();
+        var snapshot = new HologramNativeTargetSnapshot(revision, x, y, z);
+        int oldMeta = HologramCoilTiers.metadata(oldLevel), newMeta = HologramCoilTiers.metadata(desired);
+        var oldItem = HologramBlockIdentity.materialStack(block, oldMeta);
+        var newItem = HologramBlockIdentity.materialStack(block, newMeta);
+        String id = Block.blockRegistry.getNameForObject(block);
+        int[] offsets = new int[oldMeta == newMeta ? 0 : positions.size() * 3];
+        int next = 0;
+        if (offsets.length > 0) for (var p : positions) {
+            offsets[next++] = p.x();
+            offsets[next++] = p.y();
+            offsets[next++] = p.z();
+            rows.add(
+                new HologramNativeTargetPlan.Cell(
+                    p.x(),
+                    p.y(),
+                    p.z(),
+                    block,
+                    newMeta,
+                    newItem,
+                    -1,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false));
+            var cell = new HologramControllerTarget.Cell(
+                x + p.x(),
+                y + p.y(),
+                z + p.z(),
+                p.x(),
+                p.y(),
+                p.z(),
+                id,
+                id,
+                oldMeta,
+                newMeta,
+                block,
+                block,
+                oldItem,
+                newItem,
+                null,
+                null,
+                false,
+                false,
+                false,
+                "replace",
+                "block",
+                "heating_coil",
+                "block",
+                "",
+                -1,
+                -1,
+                null,
+                null,
+                -1,
+                false,
+                HologramControllerTarget.TargetKind.MATERIAL);
+            delta.add(cell);
+            delta.addExecutionMaterial(false, newItem);
+            snapshot.append(cell);
+        }
+        var demand = delta.seal();
+        var metadata = new NBTTagCompound();
+        metadata.setBoolean("nativeTargetReady", true);
+        metadata.setBoolean("nativeExecutionSupported", true);
+        return new CoilSnapshot(
+            rows.view(),
+            demand,
+            snapshot.finish(metadata, demand.forOperation(HologramStockNativeWire.Operation.REPLACE)),
+            offsets);
+    }
+
+    private static HologramSnapshotPalette.CompactSource roundTripCoilTarget(CoilSnapshot target, long revision, int x,
+        int y, int z) throws IOException, ReflectiveOperationException {
+        var envelope = (NBTTagCompound) target.snapshot.copy();
         var request = new HologramStockNativeWire.Key(UUID.randomUUID(), revision);
         var settings = new NBTTagCompound();
         settings.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, 1);
-        settings.setInteger(
-            HologramStockNativeWire.COIL_REPLACEMENT_COUNT,
-            target.rows()
-                .size());
-        settings.setIntArray(HologramStockNativeWire.COIL_REPLACEMENT_OFFSETS, target.offsets());
+        settings.setInteger(HologramStockNativeWire.COIL_REPLACEMENT_COUNT, target.rows.size());
+        settings.setIntArray(HologramStockNativeWire.COIL_REPLACEMENT_OFFSETS, target.offsets);
         var observation = new HologramStockNativeWire.ServerObservation(
             1,
             x,
@@ -281,13 +358,9 @@ final class HologramNativeAdmissionRegression {
         SimpleAssert.that(
             decoded.getInteger("x") == x && decoded.getInteger("y") == y && decoded.getInteger("z") == z,
             "the decoded compact anchor matches the native request");
-        if (target.offsets().length != 0) HologramEbfCoilClientWireCheck.verify(decoded, received, 2);
+        if (target.offsets.length != 0) HologramEbfCoilClientWireCheck.verify(decoded, received, 2);
         var rows = HologramSnapshotPalette.compactSource(decoded);
-        SimpleAssert.eq(
-            target.rows()
-                .size(),
-            rows.size(),
-            "the compact payload has exactly the execution rows");
+        SimpleAssert.eq(target.rows.size(), rows.size(), "the compact payload has exactly the execution rows");
 
         envelope.removeTag("x");
         refusesMalformedCompactAnchor(envelope);
@@ -296,10 +369,8 @@ final class HologramNativeAdmissionRegression {
         var wrongAnchor = new NBTTagCompound();
         wrongAnchor.setInteger("x", x + 1);
         try {
-            new HologramNativeTargetSnapshot(revision, x, y, z).finish(
-                wrongAnchor,
-                target.demand()
-                    .forOperation(HologramStockNativeWire.Operation.REPLACE));
+            new HologramNativeTargetSnapshot(revision, x, y, z)
+                .finish(wrongAnchor, target.demand.forOperation(HologramStockNativeWire.Operation.REPLACE));
             throw new AssertionError("target metadata overrode its captured anchor");
         } catch (IllegalArgumentException rejected) {}
         return rows;

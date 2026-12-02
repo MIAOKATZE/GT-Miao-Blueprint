@@ -23,6 +23,8 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.github.bsideup.jabel.Desugar;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.IAlignmentProvider;
@@ -37,7 +39,11 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /** Captures the declared target in an owned preview world. */
 public final class HologramLocalControllerCapture implements AutoCloseable {
@@ -69,6 +75,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final Map<IStructureElement<?>, Map<HologramBlueprintResources.ExactKey, Integer>> facingMasks = new IdentityHashMap<>();
     private HologramControllerTarget.Cell previewAnchor;
     private final NBTTagCompound settings;
+    private final Long2ObjectMap<FormedHatch> formedHatches;
     private final ItemStack trigger;
     private final boolean alreadyDetached;
     private final boolean nativeWorkflow;
@@ -88,6 +95,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private final long openedAt = System.nanoTime();
     private StructureSources.ReadSet reuseProof;
     private boolean complete;
+
+    @Desugar
+    record FormedHatch(int meta, int facing) {}
 
     /** Class/registration check only; resolving a constructable belongs to the detached source. */
     public static boolean supports(TileEntity tile) {
@@ -125,6 +135,10 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 tile,
                 liveContext,
                 side) instanceof com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
+        formedHatches = nativeWorkflow && world != null && world.isRemote
+            ? formedHatches(this.settings.getIntArray(HologramStockNativeWire.FORMED_HATCHES))
+            : Long2ObjectMaps.emptyMap();
+        this.settings.removeTag(HologramStockNativeWire.FORMED_HATCHES);
         this.trigger = nativeWorkflow
             ? HologramNativeTargetPlan
                 .canonicalTrigger(this.settings.getInteger("main"), this.settings.getCompoundTag("channels"))
@@ -678,9 +692,13 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         /** Verify one remembered hatch against the freshly evaluated declaration and its actual facing mask. */
         public boolean allowsRememberedHatch(int metaId, int direction) {
             ItemStack material = new ItemStack(GregTechAPI.sBlockMachines, 1, metaId);
-            Integer choice = options.selectedByMaterial.get(new HologramBlueprintResources.ExactKey(material, null));
-            return choice != null && (direction == -1
+            int choice = candidateIndex(material);
+            return choice >= 0 && (direction == -1
                 || direction >= 0 && direction < 6 && (options.facingMasks[choice] & (1 << direction)) != 0);
+        }
+
+        public int candidateIndex(ItemStack stack) {
+            return stack == null ? -1 : options.selectedByMaterial.getOrDefault(HologramValues.lookupKey(stack), -1);
         }
 
         public List<ItemStack> candidates() {
@@ -941,8 +959,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     private static ExtendedFacing nativeFacing(TileEntity tile, Object context, int side) {
         IAlignment alignment = alignment(tile, context);
-        return alignment == null ? ExtendedFacing.of(ForgeDirection.getOrientation(side))
-            : alignment.getExtendedFacing();
+        if (alignment != null) return alignment.getExtendedFacing();
+        if (tile instanceof IGregTechTileEntity gt) return ExtendedFacing.of(gt.getFrontFacing());
+        return ExtendedFacing.of(ForgeDirection.getOrientation(side));
     }
 
     private static IAlignment alignment(TileEntity tile, Object context) {
@@ -1042,7 +1061,76 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     private void appendFinalizedTarget(HologramNativeTargetPlan.Cell cell) {
         if (materialDelta != null) materialDelta.addExecutionMaterial(cell.requiredAir(), cell.executionMaterial());
-        appendTarget(target(cell), null);
+        HologramControllerTarget.Cell row = target(cell);
+        if (!formedHatches.isEmpty() && HologramNativePreviewWorld.packable(row.dx(), row.dy(), row.dz())) {
+            FormedHatch hatch = formedHatches.get(CoordinatePacker.pack(row.dx(), row.dy(), row.dz()));
+            if (hatch != null) {
+                IStructureElement<?> element = cell.element();
+                if (element == null) element = nativeTarget.elementAtOffset(row.dx(), row.dy(), row.dz());
+                row = showFormedHatch(row, hatch, element);
+            }
+        }
+        appendTarget(row, null);
+    }
+
+    static Long2ObjectMap<FormedHatch> formedHatches(int[] values) {
+        if (values.length == 0 || values.length % 5 != 0) return Long2ObjectMaps.emptyMap();
+        var hatches = new Long2ObjectOpenHashMap<FormedHatch>(values.length / 5);
+        for (int i = 0; i < values.length; i += 5) {
+            int meta = values[i + 3], front = values[i + 4];
+            if (meta < 0 || meta > Short.MAX_VALUE
+                || meta >= GregTechAPI.METATILEENTITIES.length
+                || !(GregTechAPI.METATILEENTITIES[meta] instanceof MTEHatch)
+                || front < 0
+                || front >= 6) continue;
+            int dx = values[i], dy = values[i + 1], dz = values[i + 2];
+            if ((dx != 0 || dy != 0 || dz != 0) && HologramNativePreviewWorld.packable(dx, dy, dz))
+                hatches.putIfAbsent(CoordinatePacker.pack(dx, dy, dz), new FormedHatch(meta, front));
+        }
+        return hatches;
+    }
+
+    /** Registered site hatches change only the captured presentation. Their declarations stay in the native plan. */
+    static HologramControllerTarget.Cell showFormedHatch(HologramControllerTarget.Cell row, FormedHatch hatch,
+        IStructureElement<?> element) {
+        Block block = GregTechAPI.sBlockMachines;
+        if (row.anchor() || row.kind() != HologramControllerTarget.TargetKind.MATERIAL || block == null) return row;
+        String registry = Block.blockRegistry.getNameForObject(block);
+        if (registry == null) return row;
+        ItemStack item = new ItemStack(block, 1, hatch.meta());
+        NBTTagCompound display = HologramDisplaySnapshot.target(block, item, hatch.facing(), element, "", false);
+        return new HologramControllerTarget.Cell(
+            row.x(),
+            row.y(),
+            row.z(),
+            row.dx(),
+            row.dy(),
+            row.dz(),
+            registry,
+            registry,
+            0,
+            0,
+            block,
+            block,
+            item,
+            item.copy(),
+            display,
+            (NBTTagCompound) display.copy(),
+            false,
+            false,
+            false,
+            row.status(),
+            "hatch",
+            row.family(),
+            "item",
+            row.prompt(),
+            hatch.facing(),
+            hatch.facing(),
+            null,
+            null,
+            -1,
+            false,
+            row.kind());
     }
 
     private void appendCell(HologramCapture.Cell cell, boolean targetOnly) {
@@ -1107,6 +1195,16 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         int targetFacing = finalized ? nativeCell.facing() : anchor ? cell.actualFacing : cell.previewFacing;
         ItemStack actual = anchor && target != null ? target.copy() : null;
         NBTTagCompound actualDisplay = anchor ? cell.actualDisplay : null;
+        if (anchor && detachedContext instanceof MTEEnhancedMultiBlockBase<?> && actualDisplay != null) {
+            actualDisplay.setByte(
+                "eRotation",
+                (byte) facing.getRotation()
+                    .getIndex());
+            actualDisplay.setByte(
+                "eFlip",
+                (byte) facing.getFlip()
+                    .getIndex());
+        }
         NBTTagCompound targetDisplay = finalized ? nativeCell.display()
             : !anchor ? cell.targetDisplay : actualDisplay == null ? null : (NBTTagCompound) actualDisplay.copy();
         boolean unknown = !finalized && cell.unknown;

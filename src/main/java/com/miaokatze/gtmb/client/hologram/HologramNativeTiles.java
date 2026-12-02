@@ -34,6 +34,8 @@ final class HologramNativeTiles {
             int facing = current ? cell.actualFacing : cell.targetFacing;
             if (display.hasKey("facing")) facing = display.getInteger("facing");
             visual.setShort("mFacing", (short) (facing >= 0 && facing < 6 ? facing : 2));
+            if (display.hasKey("eRotation", 1)) visual.setByte("eRotation", display.getByte("eRotation"));
+            if (display.hasKey("eFlip", 1)) visual.setByte("eFlip", display.getByte("eFlip"));
             int color = display.hasKey("color") ? Math.max(-1, Math.min(15, display.getInteger("color"))) : -1;
             visual.setByte("mColor", (byte) (color + 1));
             visual.setBoolean("mActive", display.getBoolean("active"));

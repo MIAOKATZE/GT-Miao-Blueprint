@@ -10,6 +10,7 @@ import java.nio.file.Paths;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -106,16 +107,20 @@ public final class HologramConfigurationPresetsRegression {
             ui.config.nativePresetRow(0)
                 .startsWith("✓"),
             "background restoration preserves explicit ULV");
-        metadata.setInteger("mode", 1);
+        metadata.setInteger("nativeAction", Operation.REPLACE.uiIndex());
         stateField.set(ui.session, new HologramState(metadata));
-        SimpleAssert.that(ui.config.targetEditingMode(), "replacement never restricts native target configuration");
-        metadata.setInteger("mode", 2);
+        SimpleAssert.that(
+            ui.config.targetEditingMode() && !ui.config.presetEditingMode(),
+            "replacement retains selected-block editing and leaves whole-machine presets in Build");
+        metadata.setInteger("nativeAction", Operation.DEMOLISH.uiIndex());
         metadata.setBoolean("presetAvailable", true);
         stateField.set(ui.session, new HologramState(metadata));
-        SimpleAssert.that(ui.config.targetEditingMode(), "demolition never freezes native preset or channel editing");
+        SimpleAssert.that(
+            !ui.config.targetEditingMode() && !ui.config.presetEditingMode(),
+            "demolition keeps selected targets and presets read-only");
         SimpleAssert
             .that(!ui.config.basicPresetActionAvailable(), "available metadata cannot bypass missing owner identity");
-        metadata.setInteger("mode", 0);
+        metadata.setInteger("nativeAction", Operation.BUILD.uiIndex());
         metadata.setBoolean("capturePending", true);
         stateField.set(ui.session, new HologramState(metadata));
         SimpleAssert.that(

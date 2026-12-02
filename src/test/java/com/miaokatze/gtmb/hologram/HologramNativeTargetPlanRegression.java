@@ -13,8 +13,11 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
+import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import com.miaokatze.gtmb.client.hologram.HologramWorldProjectionMatchRegression;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 import gregtech.api.GregTechAPI;
@@ -571,6 +574,42 @@ final class HologramNativeTargetPlanRegression {
 
     private static final int RAW_ID = 32660, PORT_ID = 32661, REJECT_ID = 32662, MUFFLER_ID = 32663;
 
+    private static void verifyControllerFacing(Block block) throws IOException {
+        for (ExtendedFacing facing : new ExtendedFacing[] { ExtendedFacing.of(ForgeDirection.WEST),
+            ExtendedFacing.of(ForgeDirection.UP, Rotation.CLOCKWISE, Flip.HORIZONTAL) }) {
+            var world = HologramResourceWorld.declarations(block, 0);
+            var tile = new BaseMetaTileEntity();
+            tile.setWorldObj(world);
+            tile.yCoord = 128;
+            world.tile = tile;
+            tile.setInitialValuesAsNBT(null, (short) RAW_ID);
+            tile.setFrontFacing(facing.getDirection());
+            Controller controller = (Controller) tile.getMetaTileEntity();
+            SimpleAssert.that(controller.checkedSetExtendedFacing(facing), "test controller accepts the live pose");
+            SimpleAssert.that(!controller.mMachine, "orientation is captured before the structure is formed");
+
+            int clickedSide = ForgeDirection.DOWN.ordinal();
+            HologramControllerTarget.Projection local;
+            world.isRemote = true;
+            try (var capture = new HologramLocalControllerCapture(tile, 0, clickedSide)) {
+                local = capture.stepTarget(64, 30_000_000_000L);
+                SimpleAssert.that(local != null, "unformed controller publishes a local target");
+            }
+
+            NBTTagCompound compact;
+            world.isRemote = false;
+            try (var capture = new HologramLocalControllerCapture(tile, 0, clickedSide)) {
+                capture.publishCompactTarget(1);
+                var remote = capture.stepTarget(64, 30_000_000_000L);
+                SimpleAssert.that(remote != null, "unformed controller publishes a compact target");
+                compact = capture.takeCompactTarget(remote, HologramStockNativeWire.Operation.BUILD);
+                controller.setExtendedFacing(facing.with(Rotation.UPSIDE_DOWN));
+                SimpleAssert.that(!capture.matches(world, 0), "a rotation invalidates the previously captured pose");
+            }
+            HologramWorldProjectionMatchRegression.assertNativeControllerFacing(local, compact, facing);
+        }
+    }
+
     private static void verifyRawChoices() throws IOException {
         Block oldBlock = GregTechAPI.sBlockMachines;
         java.util.Map<Class<?>, String> nativeNames;
@@ -640,6 +679,7 @@ final class HologramNativeTargetPlanRegression {
                     1,
                     new String[0],
                     new ITexture[0][][]));
+            verifyControllerFacing(block);
             NBTTagCompound channels = new NBTTagCompound();
             channels.setInteger("ore_center_sectors", 5);
             ItemStack signal = HologramNativeTargetPlan.canonicalTrigger(4, channels);

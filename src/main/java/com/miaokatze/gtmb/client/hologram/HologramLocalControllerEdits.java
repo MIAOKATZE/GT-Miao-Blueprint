@@ -7,19 +7,26 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramNativePresetIndex;
+import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset;
 import com.miaokatze.gtmb.hologram.HologramPreviewHatchFacings;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
 
 /** Local controller planning edits expressed as sparse changes to the existing projection. */
@@ -56,19 +63,26 @@ final class HologramLocalControllerEdits {
             throw new IOException(projectorOr("native.ui.wait_for_local_structure_capture_to_finish", "请先等待本地结构采集完成"));
         int primary = request.hasKey("selected", 3) ? request.getInteger("selected") : -1;
         boolean restore = "restoreCell".equals(operation) || "clearPin".equals(operation);
+        boolean pinCandidate = "pin".equals(operation);
+        boolean matchSelection = pinCandidate && request.hasKey("expectedSample", 10);
         Set<Integer> indices = new LinkedHashSet<>();
         if (primary < 0 || primary >= base.cells.size())
             throw new IOException(projectorOr("native.ui.select_a_structure_cell_first", "请先选中结构格"));
         indices.add(primary);
-        if (!"hatchFacing".equals(operation) && !"pin".equals(operation)) {
-            for (int index : request.getIntArray("selectedIndices"))
+        if (!"hatchFacing".equals(operation) && (!pinCandidate || matchSelection)) {
+            for (int index : request.getIntArray("selectedIndices")) {
                 if (index >= 0 && index < base.cells.size()) indices.add(index);
+                else if (matchSelection) throw changedSelection();
+            }
         }
         ItemStack picked = ItemStack.loadItemStackFromNBT(request.getCompoundTag("expectedSample"));
         NBTTagList rows = new NBTTagList();
         for (int index : indices) {
             HologramState.Cell current = base.cells.get(index);
-            if (current.anchor) continue;
+            if (current.anchor) {
+                if (matchSelection) throw changedSelection();
+                continue;
+            }
             HologramState.Cell captured = initial.cells.get(index);
             if (!restore) current = details.read(current);
             NBTTagCompound row = current.tag(), original = captured.tag();
@@ -84,12 +98,14 @@ final class HologramLocalControllerEdits {
                     throw new IOException(
                         projectorOr("native.ui.this_structure_cell_does_not_support_the", "该结构格不支持所选方向"));
                 setFacing(row, original, current.targetStack, facing);
-            } else if ("pin".equals(operation)) {
+            } else if (pinCandidate) {
                 int choice = request.hasKey("choiceindex", 3) ? request.getInteger("choiceindex")
                     : request.getInteger("choice");
-                if (choice < 0 || choice >= current.candidates.size())
-                    throw new IOException(projectorOr("native.ui.block_candidates_changed", "方块候选已变化"));
-                pin(row, original, current.candidates.get(choice), choice, "manual");
+                if (matchSelection && index != primary) choice = current.candidateIndex(picked);
+                if (choice < 0 || choice >= current.candidates.size()) throw changedSelection();
+                ItemStack candidate = current.candidates.get(choice);
+                if (matchSelection && !matchesCandidate(candidate, picked)) throw changedSelection();
+                pin(row, original, candidate, choice, "manual");
             } else {
                 pin(row, original, picked, -1, "manual");
             }
@@ -116,6 +132,79 @@ final class HologramLocalControllerEdits {
 
     static boolean selectedOnly(String operation) {
         return "pin".equals(operation) || "hatchFacing".equals(operation);
+    }
+
+    private static IOException changedSelection() {
+        return new IOException(projectorOr("native.ui.block_candidates_changed", "方块候选已变化"));
+    }
+
+    static boolean matchesCandidate(ItemStack candidate, ItemStack expected) {
+        return candidate != null && expected != null
+            && candidate.isItemEqual(expected)
+            && ItemStack.areItemStackTagsEqual(candidate, expected);
+    }
+
+    static boolean isNativeHatch(ItemStack stack) {
+        return stack != null && stack.getItem() instanceof ItemMachines
+            && ItemMachines.getMetaTileEntity(stack) instanceof MTEHatch;
+    }
+
+    static boolean canPinNativeTarget(HologramState.Cell cell, ItemStack stack) {
+        if (stack == null || stack.getItem() == null) return false;
+        if (isNativeHatch(stack)) return !stack.hasTagCompound() || matchesCandidate(stack, cell.actualStack);
+        Block block = Block.getBlockFromItem(stack.getItem());
+        return !stack.hasTagCompound() && block != null && block != Blocks.air;
+    }
+
+    /** Update the existing sparse choices atomically. One position can override a material or a hatch. */
+    static void mergeNativeChoices(NBTTagCompound settings, List<HologramState.Cell> changed, boolean restore)
+        throws IOException {
+        String hatchesKey = "nativeHatchChoices", materialsKey = HologramStockNativeWire.REPLACEMENT_CHOICES;
+        Map<Offset, NBTTagCompound> hatches = choicesByOffset(settings.getTagList(hatchesKey, 10));
+        Map<Offset, NBTTagCompound> materials = choicesByOffset(settings.getTagList(materialsKey, 10));
+        for (HologramState.Cell cell : changed) {
+            Offset offset = new Offset(cell.dx, cell.dy, cell.dz);
+            hatches.remove(offset);
+            materials.remove(offset);
+            if (restore) continue;
+            ItemStack target = cell.targetStack;
+            if (!canPinNativeTarget(cell, target))
+                throw new IOException(projectorOr("native.selection.use_channel", "请在结构信道里选择这个目标。"));
+            if (isNativeHatch(target)) {
+                hatches.put(offset, nativeChoice(cell));
+            } else {
+                NBTTagCompound material = new NBTTagCompound();
+                material.setInteger("x", cell.dx);
+                material.setInteger("y", cell.dy);
+                material.setInteger("z", cell.dz);
+                material.setString("item", String.valueOf(Item.itemRegistry.getNameForObject(target.getItem())));
+                material.setInteger("meta", target.getItemDamage());
+                materials.put(offset, material);
+            }
+        }
+        if (hatches.size() + materials.size() > HologramStockNativeWire.MAX_EXPLICIT_CHOICES)
+            throw new IOException(projectorOr("native.selection.total_limit", "最多可以手动更改 128 格。"));
+        putChoices(settings, hatchesKey, hatches);
+        putChoices(settings, materialsKey, materials);
+    }
+
+    private static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {
+        Map<Offset, NBTTagCompound> result = new LinkedHashMap<>();
+        for (int i = 0; i < rows.tagCount(); i++) {
+            NBTTagCompound row = rows.getCompoundTagAt(i);
+            result.put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
+        }
+        return result;
+    }
+
+    private static void putChoices(NBTTagCompound settings, String key, Map<Offset, NBTTagCompound> choices) {
+        if (choices.isEmpty()) {
+            settings.removeTag(key);
+            return;
+        }
+        NBTTagList rows = new NBTTagList();
+        for (NBTTagCompound row : choices.values()) rows.appendTag(row);
+        settings.setTag(key, rows);
     }
 
     /** The existing native choice protocol owns both model and optional facing. */

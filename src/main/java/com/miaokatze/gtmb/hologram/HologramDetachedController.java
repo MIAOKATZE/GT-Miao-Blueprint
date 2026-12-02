@@ -7,6 +7,7 @@ import java.io.IOException;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.api.StructureSources;
@@ -71,10 +72,16 @@ final class HologramDetachedController {
             owned.setInteger("z", 0);
         }
         tile.setInitialValuesAsNBT(owned, (short) id);
-        if (!(tile.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase)
-            || tile.getMetaTileEntity() == GregTechAPI.METATILEENTITIES[id]) throw new IOException("来源控制器无法创建独立声明实例");
-        MTEEnhancedMultiBlockBase<?> machine = (MTEEnhancedMultiBlockBase<?>) tile.getMetaTileEntity();
-        machine.setExtendedFacing(facing);
+        if (!(tile.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine)
+            || machine == GregTechAPI.METATILEENTITIES[id]) throw new IOException("来源控制器无法创建独立声明实例");
+        orient(tile, facing);
         return machine;
+    }
+
+    static void orient(BaseMetaTileEntity tile, ExtendedFacing facing) {
+        ForgeDirection front = facing.getDirection();
+        if (tile.getFrontFacing() != front) tile.setFrontFacing(front);
+        // GT's front setter can reset the StructureLib rotation and flip.
+        if (tile.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine) machine.setExtendedFacing(facing);
     }
 }

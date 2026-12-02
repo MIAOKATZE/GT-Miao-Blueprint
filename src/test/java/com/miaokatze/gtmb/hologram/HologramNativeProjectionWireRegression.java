@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.UUID;
 
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Confirmation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.HatchChoice;
@@ -26,6 +27,15 @@ final class HologramNativeProjectionWireRegression {
 
     private static void demolitionUsesTheServerFootprint() {
         for (int destination = 0; destination <= 2; destination++) {
+            var replacement = new Projection(
+                1000,
+                Operation.REPLACE,
+                Collections.emptyMap(),
+                Collections.emptyList(),
+                destination,
+                1);
+            SimpleAssert
+                .that(replacement.valid(), "replacement accepts every recovery location shown in the material pane");
             var projection = new Projection(
                 1000,
                 Operation.DEMOLISH,
@@ -68,6 +78,7 @@ final class HologramNativeProjectionWireRegression {
 
     static void run() {
         demolitionUsesTheServerFootprint();
+        materialChoicesBindOnlyPreparation();
         for (Operation operation : Arrays.asList(Operation.BUILD, Operation.REPLACE)) {
             var channels = new LinkedHashMap<String, Integer>();
             channels.put("coil", 3);
@@ -244,6 +255,65 @@ final class HologramNativeProjectionWireRegression {
             1);
         SimpleAssert.that(!forged.valid(), "duplicate positions are rejected before any server work");
         blueprintLegacyModesRejected();
+    }
+
+    private static void materialChoicesBindOnlyPreparation() {
+        String key = HologramStockNativeWire.REPLACEMENT_CHOICES;
+        var choice = new NBTTagCompound();
+        choice.setInteger("x", 1);
+        choice.setInteger("y", 2);
+        choice.setInteger("z", 3);
+        choice.setString("item", "minecraft:stone");
+        choice.setInteger("meta", 0);
+        var choices = new NBTTagList();
+        choices.appendTag(choice);
+        var configuration = new NBTTagCompound();
+        configuration.setTag(key, choices);
+        for (var operation : Arrays.asList(Operation.BUILD, Operation.REPLACE)) {
+            var projection = new Projection(
+                1000,
+                operation,
+                Collections.emptyMap(),
+                Collections.emptyList(),
+                0,
+                27,
+                configuration);
+            var confirm = Confirmation.projection(
+                new Key(UUID.randomUUID(), 1),
+                0,
+                UUID.randomUUID(),
+                10,
+                80,
+                -20,
+                2,
+                0,
+                0,
+                1,
+                false,
+                false,
+                21,
+                projection);
+            var packet = HologramStockNativeWire.prepare(confirm);
+            SimpleAssert.eq(
+                confirm,
+                HologramStockNativeWire.readRequest(packet)
+                    .confirmation(),
+                "an admitted material choice preserves its exact coordinate and item");
+            var collision = (NBTTagCompound) packet.copy();
+            collision.setIntArray("projectionHatches", new int[] { 1, 2, 3, 44, -1 });
+            SimpleAssert.eq(null, HologramStockNativeWire.readRequest(collision), "only one choice may own a position");
+            var payload = (NBTTagCompound) packet.copy();
+            payload.getCompoundTag("projectionConfiguration")
+                .getTagList(key, 10)
+                .getCompoundTagAt(0)
+                .setTag("tag", new NBTTagCompound());
+            SimpleAssert
+                .eq(null, HologramStockNativeWire.readRequest(payload), "material choices cannot carry tile data");
+            try {
+                HologramStockNativeWire.confirm(confirm);
+                throw new AssertionError("BEGIN accepted material choices");
+            } catch (HologramStockNativeWire.InvalidConfirmation expected) {}
+        }
     }
 
     private static void blueprintLegacyModesRejected() {
