@@ -79,6 +79,7 @@ public final class HologramMaterials {
     private static final String RECOVERY = "gtmbHologramMaterialRecovery";
     private static final String RECOVERY_ME = "gtmbRecoveryMeFirst";
     private static final String RECOVERY_DROP = "gtmbRecoveryDropAtPlayer";
+    private static final String RECOVERY_VERIFY_DROP = "gtmbRecoveryVerifyDrop";
     private static final String RECOVERY_COUNT = "gtmbRecoveryCount";
     private static final String RECOVERY_CURSOR = "gtmbRecoveryCursor";
     private static final String RECOVERY_PENDING = "gtmbRecoveryPendingDrops";
@@ -1833,12 +1834,21 @@ public final class HologramMaterials {
 
         /** Explicit demolition destinations never fall through to the other inventory. */
         public void recoverWorldAtPlayer(List<ItemStack> stacks, int destination) {
+            recoverWorldAtPlayer(stacks, destination, false);
+        }
+
+        void recoverWholeMachineAtPlayer(List<ItemStack> stacks, int destination) {
+            recoverWorldAtPlayer(stacks, destination, true);
+        }
+
+        private void recoverWorldAtPlayer(List<ItemStack> stacks, int destination, boolean verifyDrop) {
             if (destination < -1 || destination > 2)
                 throw new IllegalArgumentException("Invalid demolition destination");
             for (ItemStack stack : stacks) if (stack != null && stack.stackSize > 0) {
                 NBTTagCompound entry = itemReceipt(stack);
                 entry.setBoolean(RECOVERY_ME, true);
                 entry.setBoolean(RECOVERY_DROP, true);
+                if (verifyDrop) entry.setBoolean(RECOVERY_VERIFY_DROP, true);
                 if (destination >= 0) entry.setInteger(DEMOLITION_DESTINATION, destination);
                 enqueueRecovery(entry);
             }
@@ -1911,6 +1921,10 @@ public final class HologramMaterials {
                 int destination = explicit ? receipt.getInteger(DEMOLITION_DESTINATION) : -1;
                 if (explicit && (destination < 0 || destination > 2))
                     throw new IllegalStateException("Invalid persisted demolition destination; receipt retained");
+                boolean dropAtPlayer = receipt.getBoolean(RECOVERY_DROP);
+                boolean verifyDrop = dropAtPlayer && receipt.getBoolean(RECOVERY_VERIFY_DROP);
+                if (verifyDrop && receipt.hasKey(RECOVERY_UNCERTAIN))
+                    throw new IllegalStateException("Native recovery delivery is unconfirmed; receipt retained");
                 long beforeBytes = receipt.getLong(RECOVERY_BYTES);
                 try {
                     if (destination == 1) deliverDemolitionToMe(demolitionMe(), stack, receipt);
@@ -1931,6 +1945,7 @@ public final class HologramMaterials {
                             player.inventory.getInventoryStackLimit(),
                             stack);
                     }
+                    if (verifyDrop) dropWholeMachineRemainder(stack, receipt, deadline);
                 } finally {
                     // Keep each confirmed remainder even if a later destination/save callback fails.
                     receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
@@ -1939,10 +1954,7 @@ public final class HologramMaterials {
                         RECOVERY_BYTES,
                         owner.getLong(RECOVERY_BYTES) + receipt.getLong(RECOVERY_BYTES) - beforeBytes);
                 }
-                boolean dropAtPlayer = receipt.getBoolean(RECOVERY_DROP);
-                // Persist inventory delivery before an external spawn callback can fail.
-                receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
-                if (dropAtPlayer && stack.stackSize > 0) dropAtPlayer(stack, receipt, deadline);
+                if (dropAtPlayer && !verifyDrop && stack.stackSize > 0) dropAtPlayer(stack, receipt, deadline);
                 if (stack.stackSize == 0) removeRecovery(owner, stored, index, receipt);
             }
         }
@@ -2026,13 +2038,33 @@ public final class HologramMaterials {
             }
         }
 
+        private void dropWholeMachineRemainder(ItemStack stack, NBTTagCompound receipt, long deadline) {
+            // Record the inventory remainder before offering any of it to the native spawn callback.
+            receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
+            while (stack.stackSize > 0 && System.nanoTime() < deadline) {
+                int dropped = dropVerifiedStackAtPlayer(
+                    stack,
+                    amount -> setRecoveryUncertain(receipt, amount),
+                    amount -> {
+                        stack.stackSize -= amount;
+                        receipt.setInteger(RECOVERY_COUNT, stack.stackSize);
+                        setRecoveryUncertain(receipt, 0);
+                    });
+                if (dropped == 0) return;
+            }
+        }
+
         /** Attempts one legal item entity. An unconfirmed attempt leaves only this stack in flight. */
         int dropPrepaidStackAtPlayer(ItemStack stack, IntConsumer beforeSpawn, IntConsumer confirmedSpawn) {
-            if (stack.stackSize <= 0 || !canDropPrepaidAtPlayer()) return 0;
+            return dropVerifiedStackAtPlayer(stack, beforeSpawn, confirmedSpawn);
+        }
+
+        private int dropVerifiedStackAtPlayer(ItemStack stack, IntConsumer beforeSpawn, IntConsumer confirmedSpawn) {
+            if (stack.stackSize <= 0 || !canDropVerifiedAtPlayer()) return 0;
             int amount = dropStackSize(stack);
             EntityItem drop = itemAtPlayer(stack, amount);
             beforeSpawn.accept(amount);
-            if (!canDropPrepaidAtPlayer()) {
+            if (!canDropVerifiedAtPlayer()) {
                 confirmedSpawn.accept(0);
                 return 0;
             }
@@ -2057,7 +2089,7 @@ public final class HologramMaterials {
             return amount;
         }
 
-        private boolean canDropPrepaidAtPlayer() {
+        private boolean canDropVerifiedAtPlayer() {
             return canDropAtPlayer() && HologramWorkspace.actionPlayer(player.getUniqueID()) == player
                 && player.isEntityAlive();
         }

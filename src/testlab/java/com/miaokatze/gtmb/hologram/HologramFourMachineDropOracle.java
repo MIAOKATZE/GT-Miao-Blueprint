@@ -15,6 +15,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -50,6 +51,10 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
     }
 
     static Quote inspect(WorldServer live, int[] position) throws Exception {
+        return inspect(live, position, false);
+    }
+
+    static Quote inspect(WorldServer live, int[] position, boolean sneaking) throws Exception {
         int x = position[0], y = position[1], z = position[2];
         Block block = live.getBlock(x, y, z);
         int metadata = live.getBlockMetadata(x, y, z);
@@ -63,6 +68,7 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
         ThreadLocal<Object> temporary = temporaryTile();
         Object previousTemporary = temporary.get();
         List<ItemStack> drops = new ArrayList<>();
+        boolean normalizedRunningParallel = false;
         try {
             if (original != null) {
                 TileEntity detached = original.getClass()
@@ -84,9 +90,28 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
                                 copy.getMetaTileEntity()
                                     .getClass()),
                     "Native drop oracle reused a live or registry MTE");
+                NBTTagCompound detachedTag = tag(detached);
+                NBTTagCompound expectedClone = originalTag;
+                if (!originalTag.equals(detachedTag)
+                    && originalMte instanceof gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace running
+                    && running.getMaxProgresstime() > 0
+                    && originalTag.getInteger("lastParallel") > 0
+                    && detachedTag.hasKey("lastParallel", 3)
+                    && detachedTag.getInteger("lastParallel") == 0) {
+                    // GT5U restores this display statistic to a field but writes from the fresh processing logic.
+                    // It is absent from the native machine drop; retain the clone test for every other persisted key.
+                    expectedClone = (NBTTagCompound) originalTag.copy();
+                    expectedClone.setInteger("lastParallel", 0);
+                    normalizedRunningParallel = true;
+                }
                 require(
-                    originalTag.equals(tag(detached)),
-                    "Native oracle clone did not preserve complete persisted NBT");
+                    expectedClone.equals(detachedTag),
+                    "Native drop-oracle NBT round trip at " + java.util.Arrays.toString(position)
+                        + " differs in "
+                        + differentKeys(expectedClone, detachedTag));
+                if (sneaking && detached instanceof gregtech.api.metatileentity.CoverableTileEntity coverable)
+                    for (ForgeDirection side : ForgeDirection.VALID_DIRECTIONS) if (coverable.getCoverAtSide(side)
+                        .isValid()) coverable.dropCover(side, side);
             }
             // GT harvestBlock calls super first, then setBlockToAir. Thus getDrops (including native cover/item
             // NBT) precedes breakBlock's independent inventory EntityItems and onBlockDestroyed callback.
@@ -113,12 +138,27 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
                 : original.getClass()
                     .getName());
         evidence.setBoolean("deepNbtClone", original != null);
-        evidence.setBoolean("completeCloneNbtMatched", true);
+        evidence.setBoolean("completeCloneNbtMatched", !normalizedRunningParallel);
+        if (normalizedRunningParallel) evidence.setString(
+            "nativeCloneRoundTripDifference",
+            "lastParallel:" + originalTag.getInteger("lastParallel") + "→0");
         evidence.setBoolean("liveCellAndNbtUnchanged", true);
         evidence.setBoolean("nativeTemporaryTileRestored", temporary.get() == previousTemporary);
         evidence.setInteger("nativeBreakEntityStacks", isolated.emitted.size());
-        evidence.setString("source", "Detached native getDrops then breakBlock; covers remain in native item NBT");
+        evidence.setBoolean("sneaking", sneaking);
+        evidence.setString(
+            "source",
+            sneaking ? "Detached native cover removal, getDrops and breakBlock"
+                : "Detached native getDrops then breakBlock with covers retained in native item NBT");
         return new Quote(drops, evidence);
+    }
+
+    private static java.util.Set<String> differentKeys(NBTTagCompound expected, NBTTagCompound actual) {
+        var keys = new java.util.LinkedHashSet<String>();
+        for (Object key : expected.func_150296_c()) keys.add((String) key);
+        for (Object key : actual.func_150296_c()) keys.add((String) key);
+        keys.removeIf(key -> java.util.Objects.equals(expected.getTag(key), actual.getTag(key)));
+        return keys;
     }
 
     private static NBTTagCompound tag(TileEntity tile) {

@@ -127,7 +127,13 @@ public final class HologramClientStockNative {
                 .operation() == HologramStockNativeWire.Operation.BUILD;
         }
 
+        boolean dismantling() {
+            return original.projection()
+                .operation() == HologramStockNativeWire.Operation.DEMOLISH;
+        }
+
         String operationLabel() {
+            if (dismantling()) return projectorOr("native.demolition.operation_label", "整机拆除");
             return HologramNativeControllerState.label(
                 original.projection()
                     .operation());
@@ -337,7 +343,8 @@ public final class HologramClientStockNative {
 
         String worldStatus(Context context, long now) {
             if (pendingHere(context)) {
-                if (active.stopSent) return projectorOr("stock.hud_stopping", "Stopping placement");
+                if (active.stopSent) return active.dismantling() ? projectorOr("native.demolition.stopping", "正在停止拆除")
+                    : projectorOr("stock.hud_stopping", "Stopping placement");
                 if (active.waitingForServer) return projectorOr("stock.hud_waiting", "Waiting for the server result");
                 if (!active.beginSent) return projectorOr("stock.hud_preparing", "Confirming placement");
                 return projectorOr(

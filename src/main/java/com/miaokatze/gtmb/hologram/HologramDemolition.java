@@ -13,9 +13,11 @@ import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentText;
@@ -234,6 +236,12 @@ public final class HologramDemolition {
     static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
         java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership,
         ExpectedMember expected) throws IOException {
+        return removeBlock(player, world, x, y, z, ownership, removedOwnership, expected, false);
+    }
+
+    static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
+        java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership,
+        ExpectedMember expected, boolean wholeMachine) throws IOException {
         boolean scoped = ownership != null;
         java.util.function.BooleanSupplier stillOwned = scoped ? ownership : () -> true;
         if (!stillOwned.getAsBoolean() || scoped && !world.blockExists(x, y, z))
@@ -245,87 +253,99 @@ public final class HologramDemolition {
         if (expected != null && !expected.matches(block, metadata, tile))
             return new Removal(false, Collections.emptyList(), null);
         // Permission and source identity are independent: callbacks before removal still require the exact source.
+        java.util.function.BooleanSupplier exactSource = () -> (!wholeMachine || expected == null
+            || expected.matches(block, metadata, tile))
+            && HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile);
         java.util.function.BooleanSupplier sourceOwned = () -> stillOwned.getAsBoolean()
-            && (!scoped || HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile));
+            && (!scoped || exactSource.getAsBoolean());
+        java.util.function.BooleanSupplier emptySource = () -> world.blockExists(x, y, z)
+            && world.getBlock(x, y, z) == Blocks.air
+            && world.getTileEntity(x, y, z) == null;
         java.util.function.BooleanSupplier harvestOwned = () -> removedOwnership != null
             && removedOwnership.getAsBoolean()
             && world.blockExists(x, y, z)
-            && (HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile)
-                || world.getBlock(x, y, z) == net.minecraft.init.Blocks.air && world.getTileEntity(x, y, z) == null);
+            && (exactSource.getAsBoolean() || emptySource.getAsBoolean());
         if (!player.capabilities.allowEdit || block.getBlockHardness(world, x, y, z) < 0
             || !world.canMineBlock(player, x, y, z)
             || !player.canPlayerEdit(x, y, z, 1, player.getHeldItem()))
             return new Removal(false, Collections.emptyList(), null);
         try (ToolScope tool = new ToolScope(player, block, metadata, x, y, z);
-            DropScope scope = new DropScope(world, scoped, x, y, z, player.capabilities.isCreativeMode)) {
+            DropScope scope = new DropScope(
+                world,
+                scoped,
+                x,
+                y,
+                z,
+                player.capabilities.isCreativeMode,
+                wholeMachine,
+                tile)) {
             try {
                 BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(x, y, z, world, block, metadata, player);
                 if (!sourceOwned.getAsBoolean()) return new Removal(false, scope.items, null);
                 boolean canceled = MinecraftForge.EVENT_BUS.post(event);
-                boolean intact = HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile);
+                boolean intact = exactSource.getAsBoolean();
                 if (canceled && intact && sourceOwned.getAsBoolean()) return new Removal(false, scope.items, null);
                 if (!intact || !sourceOwned.getAsBoolean())
-                    return new Removal(!intact, scope.items, new IOException("原生拆除检查期间源格或操作上下文发生变化。"));
+                    return new Removal(!wholeMachine && !intact, scope.items, new IOException("原生拆除检查期间源格或操作上下文发生变化。"));
                 ItemStack held = player.getHeldItem();
                 if (held != null && held.getItem()
-                    .onBlockStartBreak(held, x, y, z, player)
-                    || !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile)
+                    .onBlockStartBreak(held, x, y, z, player) || !exactSource.getAsBoolean()
                     || !sourceOwned.getAsBoolean())
                     return new Removal(
-                        !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                        !wholeMachine && !exactSource.getAsBoolean(),
                         scope.items,
                         scoped ? new IOException("原生拆除检查被取消或源格发生变化。") : null);
                 // Unlike manual mining, a rejected harvest keeps the block instead of destroying it without loot.
                 if (!block.canHarvestBlock(player, metadata) || !sourceOwned.getAsBoolean()) return new Removal(
-                    scoped && !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    scoped && !wholeMachine && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生采收资格或执行授权已变化。") : null);
                 if (held != null) {
                     held.func_150999_a(world, block, x, y, z, player);
                     if (held.stackSize == 0) player.destroyCurrentEquippedItem();
                 }
-                if (!HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile))
-                    return new Removal(true, scope.items, scoped ? new IOException("原生工具回调改变了源格。") : null);
+                if (!exactSource.getAsBoolean())
+                    return new Removal(!wholeMachine, scope.items, scoped ? new IOException("原生工具回调改变了源格。") : null);
                 if (!sourceOwned.getAsBoolean()) return new Removal(
-                    scoped && !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    scoped && !wholeMachine && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除授权已变化。") : null);
+                scope.capturing = true;
                 block.onBlockHarvested(world, x, y, z, metadata, player);
-                if (!HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile)) return new Removal(
-                    scoped ? !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile)
-                        : world.isAirBlock(x, y, z),
+                if (!exactSource.getAsBoolean()) return new Removal(
+                    wholeMachine ? emptySource.getAsBoolean() : scoped || world.isAirBlock(x, y, z),
                     scope.items,
                     scoped ? new IOException("原生拆除前置回调改变了源格。") : null);
                 if (!sourceOwned.getAsBoolean()) return new Removal(
-                    scoped && !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除授权已变化。") : null);
                 if (!block.removedByPlayer(world, player, x, y, z, true)) return new Removal(
-                    scoped && !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除回调拒绝完成，实际变化和掉落保留。") : null);
                 // Ordinary blocks remove immediately; GT machines can defer removal until harvestBlock.
                 // Only this successful removedByPlayer transition admits original identity or exact empty air.
                 if (scoped && !harvestOwned.getAsBoolean()) return new Removal(
-                    !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     new IOException("原生拆除后的授权或源格状态已变化，未继续采收。"));
                 block.onBlockDestroyedByPlayer(world, x, y, z, metadata);
                 if (scoped && !harvestOwned.getAsBoolean()) return new Removal(
-                    !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     new IOException("原生拆除后的授权或源格状态已变化，未继续采收。"));
                 block.harvestBlock(world, player, x, y, z, metadata);
                 if (!scope.discard) block.dropXpOnBlockBreak(world, x, y, z, event.getExpToDrop());
                 return new Removal(
-                    !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     null);
             } catch (RuntimeException | LinkageError failure) {
                 // Unknown native callbacks may already change inventories, networks or neighbors. Keep that real
                 // outcome and the captured drops; restoring a snapshot here could create a second copy.
                 return new Removal(
-                    !HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile),
+                    wholeMachine ? scope.capturing && emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     failure);
             }
@@ -353,6 +373,24 @@ public final class HologramDemolition {
             && scope.x == x
             && scope.y == y
             && scope.z == z;
+    }
+
+    /** Track only the entity created by the exact GT cover callback, including throws into adjacent cells. */
+    public static boolean spawnCoverDrop(TileEntity from, World world, Entity item,
+        java.util.function.BooleanSupplier spawn) {
+        DropScope scope = CAPTURE.get();
+        if (scope == null || !scope.wholeMachine || !scope.capturing || scope.world != world)
+            return spawn.getAsBoolean();
+        Entity previous = scope.coverDrop;
+        boolean previousOwned = scope.ownedCoverDrop;
+        scope.coverDrop = item;
+        scope.ownedCoverDrop = scope.coverSource == from;
+        try {
+            return spawn.getAsBoolean();
+        } finally {
+            scope.coverDrop = previous;
+            scope.ownedCoverDrop = previousOwned;
+        }
     }
 
     private static final class ToolScope implements AutoCloseable {
@@ -412,8 +450,12 @@ public final class HologramDemolition {
 
         final World world;
         final List<ItemStack> items = new ArrayList<>();
-        final boolean scoped, discard;
+        final boolean scoped, discard, wholeMachine;
+        final TileEntity coverSource;
         final int x, y, z;
+        boolean capturing;
+        Entity coverDrop;
+        boolean ownedCoverDrop;
 
         DropScope(World world) {
             this(world, false, 0, 0, 0);
@@ -424,10 +466,18 @@ public final class HologramDemolition {
         }
 
         DropScope(World world, boolean scoped, int x, int y, int z, boolean discard) {
+            this(world, scoped, x, y, z, discard, false, null);
+        }
+
+        DropScope(World world, boolean scoped, int x, int y, int z, boolean discard, boolean wholeMachine,
+            TileEntity coverSource) {
             if (CAPTURE.get() != null) throw new IllegalStateException("Nested area demolition drop capture");
             this.world = world;
             this.scoped = scoped;
             this.discard = discard;
+            this.wholeMachine = wholeMachine;
+            this.coverSource = coverSource;
+            capturing = !wholeMachine;
             this.x = x;
             this.y = y;
             this.z = z;
@@ -435,9 +485,10 @@ public final class HologramDemolition {
         }
 
         boolean atSource(EntityItem item) {
-            // Creative callbacks may eject covers/inventory just beyond the source cell. Suppress every new
-            // item emitted synchronously by this removal; existing entities and historical receipts are untouched.
-            return discard || !scoped
+            if (!capturing) return false;
+            // Legacy creative removal suppresses all synchronous drops. Whole-machine jobs use exact cover origin.
+            if (item == coverDrop) return ownedCoverDrop;
+            return !wholeMachine && discard || !scoped
                 || item.posX >= x && item.posX < x + 1
                     && item.posY >= y
                     && item.posY < y + 1

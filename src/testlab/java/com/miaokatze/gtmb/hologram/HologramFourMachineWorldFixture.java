@@ -38,8 +38,8 @@ import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
  */
 public final class HologramFourMachineWorldFixture {
 
-    private final WorldServer world;
-    private final EntityPlayerMP actor;
+    private WorldServer world;
+    private EntityPlayerMP actor;
 
     public NBTTagCompound constructionSoundAudit() throws Exception {
         return HologramConstructionSoundProbe.run(world, actor, x + 16, y, z);
@@ -192,6 +192,44 @@ public final class HologramFourMachineWorldFixture {
         return new int[] { x, y, z };
     }
 
+    public boolean ownsLiveWorld(WorldServer current) {
+        return world == current;
+    }
+
+    /** Retain the original actor and floor ledger across the owned disconnect regression only. */
+    public void reopenForDemolitionDisconnect(WorldServer reopened, EntityPlayerMP player) throws Exception {
+        require(
+            "ebf-demolition-disconnect".equals(System.getProperty("miaotest.host.profile")) && prepared
+                && !closed
+                && !bankAttempted
+                && commands.isEmpty()
+                && reopened != world
+                && reopened.provider.dimensionId == 0
+                && player != actor
+                && player.worldObj == reopened
+                && actorId().equals(player.getUniqueID())
+                && reopened.playerEntities.size() == 1
+                && reopened.playerEntities.get(0) == player
+                && world.getSaveHandler()
+                    .getWorldDirectory()
+                    .toPath()
+                    .toRealPath()
+                    .equals(
+                        reopened.getSaveHandler()
+                            .getWorldDirectory()
+                            .toPath()
+                            .toRealPath())
+                && Boolean.TRUE.equals(
+                    Class.forName("com.miaokatze.miaokatzecore.testlab.LabWorldPolicy")
+                        .getMethod("owns", net.minecraft.world.World.class)
+                        .invoke(null, reopened)),
+            "Disconnect fixture may reopen only its owned save with the same real actor");
+        writes.close();
+        world = reopened;
+        actor = player;
+        writes = new HologramFourMachineWorldWrites(world, anchor());
+    }
+
     static int[] fixtureAnchor(double actorX, double actorZ) {
         return new int[] { ((int) Math.floor(actorX) & ~15) + 8, 80, ((int) Math.floor(actorZ) & ~15) + 8 };
     }
@@ -241,6 +279,18 @@ public final class HologramFourMachineWorldFixture {
 
     public boolean bankReady() throws Exception {
         return bank.ready();
+    }
+
+    void resetDemolitionInventory(boolean terminal) throws Exception {
+        actor.inventory.readFromNBT((NBTTagList) originalInventory.copy());
+        actor.inventory.setInventorySlotContents(toolSlot, new ItemStack(ProjectorRegistry.projector));
+        actor.inventory.currentItem = toolSlot;
+        actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(toolSlot));
+        if (terminal) require(bank.ready(), "Native AE destination not ready for the next case");
+    }
+
+    void fillDemolitionAe() throws Exception {
+        bank.fillNativeTypeCapacity();
     }
 
     public NBTTagCompound controller() {
@@ -401,6 +451,10 @@ public final class HologramFourMachineWorldFixture {
 
     /** Independent native callbacks run on isolated full NBT clones, before any real demolition request. */
     public NBTTagCompound expectedDrops(int[][] positions) throws Exception {
+        return expectedDrops(positions, false);
+    }
+
+    NBTTagCompound expectedDrops(int[][] positions, boolean sneaking) throws Exception {
         require(positions.length <= HologramFourMachineSpec.MAX_TARGET_CELLS + 1, "Drop oracle bound exceeded");
         NBTTagCompound before = resources();
         java.util.Map<NBTTagCompound, Long> counts = new java.util.LinkedHashMap<>();
@@ -410,7 +464,7 @@ public final class HologramFourMachineWorldFixture {
                 require(
                     p.length == 3 && Math.abs(p[0] - x) <= 16 && Math.abs(p[1] - y) <= 12 && Math.abs(p[2] - z) <= 16,
                     "Drop oracle escaped owned footprint");
-                HologramFourMachineDropOracle.Quote quote = HologramFourMachineDropOracle.inspect(world, p);
+                HologramFourMachineDropOracle.Quote quote = HologramFourMachineDropOracle.inspect(world, p, sneaking);
                 for (ItemStack drop : quote.items) HologramFourMachineWorldAudit.add(counts, drop);
                 cells.appendTag(quote.evidence);
             }

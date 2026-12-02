@@ -82,6 +82,8 @@ public final class HologramConstructionJobsRegression {
                     third.end == HologramConstructionJobs.End.CANCELLED && changed.finishes == 1,
                     "source invalidation terminates before any native operation");
                 refusedReplacement(unsafe);
+                demolitionDestinationPreflight(unsafe, true);
+                demolitionDestinationPreflight(unsafe, false);
                 updates(session);
                 HologramNativeSavedWorldRegression.withOfflineRegistries(() -> {
                     finalizedRows();
@@ -144,6 +146,75 @@ public final class HologramConstructionJobsRegression {
                     && world.getBlock(1, 64, 0) == Blocks.stone,
                 "refused first removal in a replacement leaves all later old parts in place");
         } finally {
+            player.playerNetServerHandler.netManager.channel()
+                .close();
+        }
+    }
+
+    private static void demolitionDestinationPreflight(sun.misc.Unsafe unsafe, boolean whole)
+        throws ReflectiveOperationException, IOException {
+        var world = HologramPlacementFixtureWorld.create(unsafe);
+        var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "DemolitionPreflight");
+        var watcher = new net.minecraft.entity.DataWatcher(player);
+        watcher.addObject(6, 20.0F);
+        Field watched = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
+        watched.setAccessible(true);
+        watched.set(player, watcher);
+        player.capabilities.allowEdit = true;
+        player.posY = 64;
+        HologramWorkspace.publishActionEndpoint(player, false);
+        try {
+            world.seed(0, 64, 0, new ClearingBlock(), 0);
+            world.seed(1, 64, 0, new ClearingBlock(), 0);
+            world.seed(2, 64, 0, new ClearingBlock(), 0);
+            world.arm();
+            var session = new HologramSession(player, 0, 64, 0, false, 1, false);
+            var recovery = HologramDemolition.recoveryContext(player, session.slot, 0);
+            int[] destinationLookups = { 0 };
+            boolean[] resume = { false };
+            var source = new Source(
+                session,
+                java.util.Arrays.asList(
+                    new HologramConstructionJobs.Target(0, 64, 0, null, true, false),
+                    new HologramConstructionJobs.Target(1, 64, 0, null, true, false),
+                    new HologramConstructionJobs.Target(2, 64, 0, null, true, true))) {
+
+                @Override
+                public boolean wholeMachineDemolition() {
+                    return whole;
+                }
+
+                @Override
+                public HologramMaterials.Context recoveryContext() {
+                    return recovery;
+                }
+
+                @Override
+                public int destination() {
+                    destinationLookups[0]++;
+                    return 0;
+                }
+
+                @Override
+                public HologramConstructionJobs.Target next(long deadline) {
+                    return cursor > 0 && !resume[0] ? null : super.next(deadline);
+                }
+            };
+            var job = HologramConstructionJobs.start(UUID.randomUUID(), 1, source);
+            job.step(Long.MAX_VALUE);
+            SimpleAssert.that(job.completed == 1 && !job.terminal, "the fixture yields after its first native write");
+            SimpleAssert.eq(whole ? 1 : 2, destinationLookups[0], "the first cell preflights its recovery destination");
+            resume[0] = true;
+            job.step(Long.MAX_VALUE);
+            SimpleAssert.that(
+                job.end == HologramConstructionJobs.End.COMPLETE && job.completed == 3,
+                "the remaining body and controller finish across the next slice");
+            SimpleAssert.eq(
+                whole ? 1 : 6,
+                destinationLookups[0],
+                "whole-machine readiness is checked once, while area removal preflights and transfers each cell");
+        } finally {
+            HologramWorkspace.revokeActionEndpoint(player);
             player.playerNetServerHandler.netManager.channel()
                 .close();
         }

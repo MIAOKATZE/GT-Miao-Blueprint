@@ -32,6 +32,7 @@ import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.google.common.hash.Hashing;
+import com.google.gson.JsonParser;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
@@ -72,7 +73,9 @@ public final class HologramCenterFirstFrameRecovery {
             expectedSha,
             centerCheckpointName,
             centerCheckpointSha,
-            false);
+            false,
+            null,
+            null);
     }
 
     public static Map<String, Object> restoreUnformedEbfPreview(Object serverWorld, Object serverActor, String run,
@@ -91,12 +94,39 @@ public final class HologramCenterFirstFrameRecovery {
             expectedSha,
             null,
             null,
-            true);
+            true,
+            null,
+            null);
+    }
+
+    public static Map<String, Object> restoreInterruptedEbf(Object serverWorld, Object serverActor, String run,
+        String actorId, String ownedSave, String checkpointName, String expectedSha, String disconnectWitnessName,
+        String disconnectWitnessSha) throws Exception {
+        require(
+            Boolean.getBoolean("gtmb.testlab.ebfDisconnectRecovery")
+                && "ebf-demolition-disconnect".equals(System.getProperty("miaotest.host.profile"))
+                && disconnectWitnessName != null
+                && disconnectWitnessSha != null,
+            "Explicit interrupted owned EBF recovery required");
+        return restore(
+            serverWorld,
+            serverActor,
+            run,
+            actorId,
+            ownedSave,
+            checkpointName,
+            expectedSha,
+            null,
+            null,
+            false,
+            disconnectWitnessName,
+            disconnectWitnessSha);
     }
 
     private static Map<String, Object> restore(Object serverWorld, Object serverActor, String run, String actorId,
         String ownedSave, String checkpointName, String expectedSha, String centerCheckpointName,
-        String centerCheckpointSha, boolean ebfPreview) throws Exception {
+        String centerCheckpointSha, boolean ebfPreview, String disconnectWitnessName, String disconnectWitnessSha)
+        throws Exception {
         require(
             Boolean.getBoolean("gtmb.testlab.firstFrameRecovery") && !Boolean.getBoolean("gtmb.testlab.firstFrameAB"),
             "Explicit first-frame recovery profile required");
@@ -188,19 +218,20 @@ public final class HologramCenterFirstFrameRecovery {
         require(
             inventory.tagCount() > 0 || ((NBTTagList) original.getTag("inventory")).tagCount() == 0,
             "Actor checkpoint inventory has the wrong NBT element type");
-        boolean neighbor = centerCheckpointName != null;
-        if (neighbor || ebfPreview) require(
+        boolean neighbor = centerCheckpointName != null, interrupted = disconnectWitnessName != null;
+        boolean ebfFixture = ebfPreview || interrupted;
+        if (neighbor || ebfFixture) require(
             actor.theItemInWorldManager.getGameType() == GameType.SURVIVAL && !actor.capabilities.isCreativeMode,
             "Unexpected active stage in pre-preview recovery");
         require(
             actorInventoryCanRestore(actor, inventory, neighbor, ebfPreview),
             "Unowned actor inventory changed since the fixture checkpoint");
-        int[] controller = { anchor[0] + (neighbor ? 256 : 0), ebfPreview ? anchor[1] : CONTROLLER_Y, anchor[2] };
+        int[] controller = { anchor[0] + (neighbor ? 256 : 0), ebfFixture ? anchor[1] : CONTROLLER_Y, anchor[2] };
         int[][] sentinels = sentinelPositions(anchor);
         if (neighbor) loadExactChunk(world, controller[0] >> 4, controller[2] >> 4);
         requireLoaded(world, controller);
         boolean controllerPresent = !air(world, controller);
-        if (controllerPresent && !ebfPreview) {
+        if (controllerPresent && !ebfFixture) {
             Object tile = world.getTileEntity(controller[0], controller[1], controller[2]);
             require(
                 world.getBlock(controller[0], controller[1], controller[2]) == GregTechAPI.sBlockMachines
@@ -233,7 +264,16 @@ public final class HologramCenterFirstFrameRecovery {
         }
 
         int neighborRemoved = 0, platformRemoved = 0;
-        if (ebfPreview) platformRemoved = restoreUnformedEbfFixture(world, actor, controller);
+        var remaining = interrupted
+            ? interruptedEbfMembers(
+                world,
+                actor,
+                controller,
+                run,
+                Paths.get(disconnectWitnessName),
+                disconnectWitnessSha)
+            : java.util.Collections.<int[]>emptyList();
+        if (ebfFixture) platformRemoved = restoreEbfFixture(world, actor, controller, remaining);
         else if (neighbor) neighborRemoved = restoreNeighbor(
             world,
             actor,
@@ -268,7 +308,10 @@ public final class HologramCenterFirstFrameRecovery {
         require(after.getBoolean("clear"), "Native recovery/work became pending during restoration: " + after);
 
         Map<String, Object> report = new LinkedHashMap<>();
-        report.put(ebfPreview ? "ebfDemolitionPreviewRecoveryPassed" : "centerFirstFrameRecoveryPassed", true);
+        report.put(
+            interrupted ? "ebfDemolitionDisconnectRecoveryPassed"
+                : ebfPreview ? "ebfDemolitionPreviewRecoveryPassed" : "centerFirstFrameRecoveryPassed",
+            true);
         report.put("runId", run);
         report.put("ownedSave", save.toString());
         report.put("actor", actorId);
@@ -285,7 +328,12 @@ public final class HologramCenterFirstFrameRecovery {
         report.put("sentinels", sentinels);
         report.put("ownedControllerRemoved", controllerPresent);
         report.put("ownedSentinelsRemoved", presentCount);
-        if (ebfPreview) report.put("ownedPlatformCellsRemoved", platformRemoved);
+        if (ebfFixture) report.put("ownedPlatformCellsRemoved", platformRemoved);
+        if (interrupted) {
+            report.put("disconnectWitnessSha256", disconnectWitnessSha);
+            report.put("originalCommittedRemovals", 7);
+            report.put("ownedBodyCellsRemoved", remaining.size());
+        }
         report.put("actorSlot", slot);
         report.put("actorPosition", new double[] { x, y, z });
         report.put("actorGameType", "SURVIVAL");
@@ -374,14 +422,128 @@ public final class HologramCenterFirstFrameRecovery {
         return false;
     }
 
-    private static int restoreUnformedEbfFixture(WorldServer world, EntityPlayerMP actor, int[] controller) {
+    private static List<int[]> interruptedEbfMembers(WorldServer world, EntityPlayerMP actor, int[] anchor, String run,
+        Path path, String sha) throws Exception {
+        require(
+            Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && Files.size(path) <= 1024 * 1024,
+            "Missing or oversized native disconnect witness");
+        path = path.toRealPath();
+        require(
+            path.getFileName()
+                .toString()
+                .equals("gtmb-four-machine-runtime.json")
+                && path.getParent()
+                    .getFileName()
+                    .toString()
+                    .equals(run),
+            "Wrong native disconnect witness scope");
+        byte[] bytes = Files.readAllBytes(path);
+        require(
+            Hashing.sha256()
+                .hashBytes(bytes)
+                .toString()
+                .equals(sha),
+            "Native disconnect witness changed");
+        var report = new JsonParser().parse(new String(bytes, StandardCharsets.UTF_8))
+            .getAsJsonObject();
+        var proof = report.getAsJsonObject("ebfDemolitionDisconnect");
+        require(
+            run.equals(
+                report.get("runId")
+                    .getAsString())
+                && report.get("cleanupPending")
+                    .getAsBoolean()
+                && !report.get("passed")
+                    .getAsBoolean()
+                && report.get("ebfDemolitionDisconnectPassed")
+                    .getAsBoolean()
+                && proof.get("removedBeforeDisconnect")
+                    .getAsInt() == 7
+                && proof.get("serverObservedLogout")
+                    .getAsBoolean()
+                && proof.get("newConnectionSameActor")
+                    .getAsBoolean()
+                && proof.get("recoveryClearAfterReconnect")
+                    .getAsBoolean()
+                && proof.get("noAdditionalWritesOrDelivery")
+                    .getAsBoolean(),
+            "Native disconnect witness is incomplete");
+        var saved = (NBTTagCompound) JsonToNBT.func_150315_a(
+            proof.get("postLoginSample")
+                .getAsString());
+        var recovery = saved.getCompoundTag("recovery");
+        var resources = saved.getCompoundTag("resources");
+        require(
+            recovery.getBoolean("clear") && actor.getUniqueID()
+                .toString()
+                .equals(recovery.getString("actor"))
+                && world.getSaveHandler()
+                    .getWorldDirectory()
+                    .toPath()
+                    .toRealPath()
+                    .equals(
+                        Paths.get(recovery.getString("ownedSave"))
+                            .toRealPath())
+                && saved.getCompoundTag("trace")
+                    .getTagList("writes", 10)
+                    .tagCount() == 0
+                && !resources.hasKey("ae")
+                && resources.getTagList("looseItems", 10)
+                    .tagCount() == 0
+                && HologramFourMachineWorldAudit.looseItems(world, anchor[0], anchor[1], anchor[2])
+                    .isEmpty(),
+            "Native disconnect witness does not match this clear single-furnace world");
+        var cells = saved.getTagList("cells", 10);
+        require(cells.tagCount() == 34, "Expected all 34 owned EBF positions in the witness");
+        var seen = new java.util.HashSet<String>();
+        var remaining = new java.util.ArrayList<int[]>();
+        boolean controller = false;
+        for (int i = 0; i < cells.tagCount(); i++) {
+            var expected = cells.getCompoundTagAt(i);
+            // The 1.7 SNBT parser preserves the delimiters of a quoted empty string.
+            if ("\"\"".equals(expected.getString("tileClass"))) expected.setString("tileClass", "");
+            int[] p = expected.getIntArray("position");
+            require(
+                p.length == 3 && Math.abs(p[0] - anchor[0]) <= 1
+                    && p[1] >= anchor[1]
+                    && p[1] <= anchor[1] + 3
+                    && p[2] >= anchor[2]
+                    && p[2] <= anchor[2] + 2
+                    && !(p[0] == anchor[0] && p[2] == anchor[2] + 1 && p[1] > anchor[1] && p[1] < anchor[1] + 3)
+                    && seen.add(Arrays.toString(p)),
+                "Unowned or duplicate EBF recovery coordinate");
+            requireLoaded(world, p);
+            var actual = HologramFourMachineWorldAudit.cell(world, p[0], p[1], p[2]);
+            for (String key : new String[] { "block", "metadata", "tileClass", "metaTileId", "metaTileClass", "front",
+                "nativeInventory" })
+                require(
+                    java.util.Objects.equals(expected.getTag(key), actual.getTag(key)),
+                    "Saved EBF member changed at " + Arrays.toString(p) + " field " + key);
+            if ("minecraft:air".equals(expected.getString("block"))) continue;
+            if (world.getTileEntity(p[0], p[1], p[2]) instanceof BaseMetaTileEntity base) require(
+                actor.getUniqueID()
+                    .equals(base.getOwnerUuid())
+                    && actor.getCommandSenderName()
+                        .equals(base.getOwnerName()),
+                "A remaining EBF component is not owned by the fixture actor");
+            if (Arrays.equals(p, anchor)) controller = true;
+            else remaining.add(p);
+        }
+        require(controller && remaining.size() == 26, "Native state differs from exactly seven committed removals");
+        return remaining;
+    }
+
+    private static int restoreEbfFixture(WorldServer world, EntityPlayerMP actor, int[] controller,
+        List<int[]> remaining) {
         int x = controller[0], y = controller[1], z = controller[2];
         var platform = new java.util.ArrayList<int[]>();
+        var knownMembers = new java.util.HashSet<String>();
+        for (int[] p : remaining) knownMembers.add(Arrays.toString(p));
         for (int dx = -1; dx <= 3; dx++) for (int dy = 0; dy < 4; dy++) for (int dz = 0; dz < 3; dz++) {
             if (dx == 0 && dy == 0 && dz == 0) continue;
             int[] pos = { x + dx, y + dy, z + dz };
             requireLoaded(world, pos);
-            require(air(world, pos), "The initial unformed EBF fixture already contains a body or neighbor");
+            require(knownMembers.contains(Arrays.toString(pos)) || air(world, pos), "Unexpected EBF body or neighbor");
         }
         if (!air(world, controller)) {
             var tile = world.getTileEntity(x, y, z);
@@ -415,8 +577,19 @@ public final class HologramCenterFirstFrameRecovery {
                 "Unexpected EBF platform block");
             platform.add(pos);
         }
+        for (int[] p : remaining) {
+            if (world.getTileEntity(p[0], p[1], p[2]) instanceof BaseMetaTileEntity base)
+                for (int slot = 0; slot < base.getSizeInventory(); slot++)
+                    if (base.getStackInSlot(slot) != null && base.isValidSlot(slot))
+                        base.setInventorySlotContents(slot, null);
+            remove(world, p);
+        }
         if (!air(world, controller)) remove(world, controller);
         for (int[] pos : platform) remove(world, pos);
+        if (!remaining.isEmpty()) require(
+            HologramFourMachineWorldAudit.looseItems(world, x, y, z)
+                .isEmpty(),
+            "Owned EBF fixture cleanup emitted unexpected loose items");
         return platform.size();
     }
 

@@ -117,6 +117,7 @@ final class HologramRecoveryDeliveryRegression {
                 "the next flush offers only real remainder");
 
             prepaidNativeDrop();
+            wholeMachineNativeDrop();
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("Recovery delivery regression", failure);
         }
@@ -133,25 +134,10 @@ final class HologramRecoveryDeliveryRegression {
                 && confirmed.isEmpty(),
             "prepaid drop requires an authenticated player endpoint");
 
-        var watcher = new DataWatcher(fixture.player);
-        watcher.addObject(6, 20.0F);
-        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
-        watcherField.setAccessible(true);
-        watcherField.set(fixture.player, watcher);
-        var network = new NetworkManager(false);
         var channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
         try {
-            Field channelField = NetworkManager.class.getDeclaredField("channel");
-            channelField.setAccessible(true);
-            channelField.set(network, channel);
-            new NetHandlerPlayServer(null, network, fixture.player);
-            HologramWorkspace.publishActionEndpoint(fixture.player, false);
-
-            var chunk = new Chunk(
-                fixture.world,
-                MathHelper.floor_double(fixture.player.posX / 16.0D),
-                MathHelper.floor_double(fixture.player.posZ / 16.0D));
-            fixture.world.dropChunk = chunk;
+            bindNativeDropEndpoint(fixture, channel);
+            var chunk = fixture.world.dropChunk;
             fixture.world.acceptedSpawns = 1;
             int count = fixture.context.dropPrepaidStackAtPlayer(remainder, amount -> {
                 require(fixture.world.drops.isEmpty(), "attempt is recorded before the native spawn");
@@ -200,6 +186,98 @@ final class HologramRecoveryDeliveryRegression {
             HologramWorkspace.revokeActionEndpoint(fixture.player);
             channel.close();
         }
+    }
+
+    private static void wholeMachineNativeDrop() throws ReflectiveOperationException {
+        Fixture fixture = new Fixture();
+        var channel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        try {
+            bindNativeDropEndpoint(fixture, channel);
+            fixture.player.inventory.mainInventory[1] = fixture.stack(60);
+            var materials = HologramDemolition.recoveryContext(fixture.player, 0, 0);
+            materials.recoverWholeMachineAtPlayer(Collections.singletonList(fixture.stack(130)), 0);
+
+            fixture.world.acceptedSpawns = 1;
+            for (int attempt = 0; attempt < 4; attempt++) materials.flushRecovery();
+            require(
+                fixture.dropped() == 64 && fixture.pending() == 62,
+                "a confirmed landing and a clean rejection leave only the actual remainder");
+
+            fixture.world.acceptedSpawns = Integer.MAX_VALUE;
+            fixture.world.onAcceptedDrop = item -> {
+                fixture.world.drops.add(item);
+                throw new IllegalStateException("fixture callback failed after accepting the item entity");
+            };
+            requireRecoveryFailure(materials);
+            require(
+                fixture.dropped() == 126 && fixture.pending() == 62,
+                "the second entity is already present while its unacknowledged amount remains recorded");
+            fixture.verifyDrops();
+
+            fixture.world.onAcceptedDrop = null;
+            fixture.player.inventory.mainInventory[2] = null;
+            var settings = new HologramMaterials.Settings();
+            settings.me = settings.containers = false;
+            var reattached = new HologramMaterials.Context(fixture.player, settings, 0, -2);
+            requireRecoveryFailure(reattached);
+            require(
+                fixture.dropped() == 126 && fixture.pending() == 62
+                    && fixture.player.inventory.mainInventory[1].stackSize == 64
+                    && fixture.player.inventory.mainInventory[2] == null,
+                "reattaching a receipt cannot replay a possibly accepted landing to the world or a freed slot");
+
+            Fixture afterConfirmation = new Fixture();
+            var secondChannel = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+            try {
+                bindNativeDropEndpoint(afterConfirmation, secondChannel);
+                afterConfirmation.world.failChunkLookup = true;
+                var next = HologramDemolition.recoveryContext(afterConfirmation.player, 0, 0);
+                next.recoverWholeMachineAtPlayer(Collections.singletonList(afterConfirmation.stack(70)), 0);
+                requireRecoveryFailure(next);
+                require(
+                    afterConfirmation.dropped() == 64 && afterConfirmation.pending() == 6,
+                    "a failure after acknowledgement keeps only the untouched tail queued");
+                afterConfirmation.world.failChunkLookup = false;
+                for (int attempt = 0; attempt < 4; attempt++) next.flushRecovery();
+                require(
+                    afterConfirmation.dropped() == 70 && afterConfirmation.pending() == 0,
+                    "only the untouched tail lands after a confirmed attempt");
+            } finally {
+                HologramWorkspace.revokeActionEndpoint(afterConfirmation.player);
+                secondChannel.close();
+            }
+        } finally {
+            HologramWorkspace.revokeActionEndpoint(fixture.player);
+            channel.close();
+        }
+    }
+
+    private static void requireRecoveryFailure(HologramMaterials.Context materials) {
+        for (int attempt = 0; attempt < 4; attempt++) try {
+            materials.flushRecovery();
+        } catch (IllegalStateException expected) {
+            return;
+        }
+        throw new AssertionError("the fixture did not reach the failed native delivery");
+    }
+
+    private static void bindNativeDropEndpoint(Fixture fixture, EmbeddedChannel channel)
+        throws ReflectiveOperationException {
+        var watcher = new DataWatcher(fixture.player);
+        watcher.addObject(6, 20.0F);
+        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
+        watcherField.setAccessible(true);
+        watcherField.set(fixture.player, watcher);
+        var network = new NetworkManager(false);
+        Field channelField = NetworkManager.class.getDeclaredField("channel");
+        channelField.setAccessible(true);
+        channelField.set(network, channel);
+        new NetHandlerPlayServer(null, network, fixture.player);
+        HologramWorkspace.publishActionEndpoint(fixture.player, false);
+        fixture.world.dropChunk = new Chunk(
+            fixture.world,
+            MathHelper.floor_double(fixture.player.posX / 16.0D),
+            MathHelper.floor_double(fixture.player.posZ / 16.0D));
     }
 
     private static void requireUnconfirmedDrop(Fixture fixture, ItemStack item, List<Integer> attempted,
@@ -304,6 +382,7 @@ final class HologramRecoveryDeliveryRegression {
         int failAfterSpawns;
         Chunk dropChunk;
         boolean replaceRejectedDrop;
+        boolean failChunkLookup;
         Consumer<EntityItem> onAcceptedDrop;
 
         RecoveryWorld() {
@@ -337,6 +416,7 @@ final class HologramRecoveryDeliveryRegression {
 
         @Override
         public Chunk getChunkFromChunkCoords(int x, int z) {
+            if (failChunkLookup) throw new IllegalStateException("fixture failed after native spawn acknowledgement");
             if (dropChunk == null) return super.getChunkFromChunkCoords(x, z);
             require(x == dropChunk.xPosition && z == dropChunk.zPosition, "mark the chunk holding the actual drop");
             return dropChunk;

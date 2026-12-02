@@ -224,6 +224,10 @@ public final class HologramEbfSharedCoilFixture {
         return result;
     }
 
+    public boolean bothFormed() {
+        return idleLv(furnace(first)) && idleLv(furnace(second)) && commonCoils().size() == 6;
+    }
+
     public NBTTagCompound previewSnapshot() throws Exception {
         var result = snapshot();
         result.setTag("worldWrites", fixture.worldWrites());

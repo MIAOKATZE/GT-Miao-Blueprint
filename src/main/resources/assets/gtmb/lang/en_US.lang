@@ -2102,3 +2102,7 @@ gtmb.hologram.projector.native.demolition.unsupported=This machine cannot be dis
 gtmb.hologram.projector.native.demolition.unformed=Finish building the furnace, then reopen the preview.
 gtmb.hologram.projector.native.demolition.changed=Furnace parts changed. Try again once the furnace has formed.
 gtmb.hologram.projector.native.demolition.unloaded=Move closer to the furnace and try again.
+gtmb.hologram.projector.native.demolition.ready=Drops are sent when dismantling ends.
+gtmb.hologram.projector.native.demolition.operation_label=Dismantling
+gtmb.hologram.projector.native.demolition.stopping=Stopping dismantling
+gtmb.hologram.projector.native.demolition.stopped_changed=Furnace parts changed. Dismantling stopped.

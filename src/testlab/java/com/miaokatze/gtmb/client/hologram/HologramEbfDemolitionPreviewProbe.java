@@ -336,10 +336,10 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
                 var ui = screen.smokeDemolitionPreview();
                 require(
                     ui.getBoolean("open") && ui.getBoolean("ready")
-                        && !ui.getBoolean("canConfirm")
+                        && ui.getBoolean("canConfirm")
                         && !ui.getString("scope")
                             .isEmpty(),
-                    "Actual preview dialog did not expose its ready, read-only scope");
+                    "Actual preview dialog did not expose its ready scope and confirmation control");
                 var server = reply.observation()
                     .siteSettings();
                 for (String key : Arrays.asList(

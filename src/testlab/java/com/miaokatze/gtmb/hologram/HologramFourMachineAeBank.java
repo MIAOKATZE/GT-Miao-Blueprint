@@ -241,6 +241,19 @@ final class HologramFourMachineAeBank {
         totalSupplied += amount;
     }
 
+    void fillNativeTypeCapacity() throws Exception {
+        var inventory = items();
+        var source = new PlayerSource(actor, drive);
+        for (int index = 0; index < 128; index++) {
+            var sample = new ItemStack(net.minecraft.init.Items.paper, 1);
+            sample.setStackDisplayName("Fixture AE capacity sample " + index);
+            var item = AEItemStack.create(sample);
+            var remainder = inventory.injectItems(item, Actionable.MODULATE, source);
+            if (remainder != null && remainder.getStackSize() > 0) return;
+        }
+        throw new IllegalStateException("Native AE storage did not reach its finite type limit");
+    }
+
     Map<NBTTagCompound, Long> counts() throws Exception {
         var result = new LinkedHashMap<NBTTagCompound, Long>();
         for (IAEItemStack entry : items().getStorageList()) if (entry.getStackSize() > 0) result

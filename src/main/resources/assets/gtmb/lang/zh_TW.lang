@@ -1785,3 +1785,7 @@ gtmb.hologram.projector.native.demolition.unsupported=這台機器暫不支援�
 gtmb.hologram.projector.native.demolition.unformed=高爐尚未成型。請先補齊結構，再預覽拆除。
 gtmb.hologram.projector.native.demolition.changed=高爐部件已變動，請等高爐成型後重新預覽。
 gtmb.hologram.projector.native.demolition.unloaded=高爐所在區塊尚未載入，請走近高爐後重試。
+gtmb.hologram.projector.native.demolition.ready=掉落物會在拆除結束時送出。
+gtmb.hologram.projector.native.demolition.operation_label=整機拆除
+gtmb.hologram.projector.native.demolition.stopping=正在停止拆除
+gtmb.hologram.projector.native.demolition.stopped_changed=高爐部件已變動，拆除已停止。

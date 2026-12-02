@@ -4,6 +4,8 @@ import static miaotest.host.ClientAccess.call;
 import static miaotest.host.ClientAccess.field;
 
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -11,6 +13,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.client.hologram.GtmbEbfActionsProbe;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -23,7 +26,9 @@ public final class GtmbEbfActionsController {
     private final HostClientQa host;
     private final boolean firstFrameRecovery;
     private final boolean ebfPreviewRecovery;
+    private final boolean ebfDisconnectRecovery;
     private boolean begun;
+    private boolean demolitionReopened;
     private boolean recoveryRegistered;
     private volatile boolean recoveryDone;
     private Object recoveryReport;
@@ -37,9 +42,15 @@ public final class GtmbEbfActionsController {
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
         firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
         ebfPreviewRecovery = Boolean.getBoolean("gtmb.testlab.ebfPreviewRecovery");
+        ebfDisconnectRecovery = Boolean.getBoolean("gtmb.testlab.ebfDisconnectRecovery");
         if (ebfPreviewRecovery && (!firstFrameRecovery || !GtmbEbfActionsProbe.EBF_DEMOLITION_PREVIEW_PROFILE.equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB unformed EBF preview recovery required");
-        if (firstFrameRecovery && (!(ebfPreviewRecovery || "center-construction-timing".equals(host.profile))
+        if (ebfDisconnectRecovery && (!firstFrameRecovery
+            || !GtmbEbfActionsProbe.EBF_DEMOLITION_DISCONNECT_PROFILE.equals(host.profile)
+            || System.getProperty("gtmb.testlab.ebfDisconnectRecoveryWitness") == null
+            || !System.getProperty("gtmb.testlab.ebfDisconnectRecoveryWitnessSha256", "").matches("[0-9a-f]{64}")))
+            throw new IllegalArgumentException("Explicit GTMB EBF disconnect recovery requires the original reconnect witness");
+        if (firstFrameRecovery && (!(ebfPreviewRecovery || ebfDisconnectRecovery || "center-construction-timing".equals(host.profile))
             || Boolean.getBoolean("gtmb.testlab.firstFrameAB")
             || System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint") == null
             || !System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256", "").matches("[0-9a-f]{64}")))
@@ -92,14 +103,25 @@ public final class GtmbEbfActionsController {
             if (recoveryFailure == null) {
                 JsonObject report = host.gson.toJsonTree(recoveryReport).getAsJsonObject();
                 host.result.add("nativeProfile", report);
-                host.check(ebfPreviewRecovery ? "ebf.unformed-preview-recovery" : "center.first-frame-recovery",
-                    report.get(ebfPreviewRecovery ? "ebfDemolitionPreviewRecoveryPassed" : "centerFirstFrameRecoveryPassed").getAsBoolean()
+                String check = "center.first-frame-recovery";
+                String proof = "centerFirstFrameRecoveryPassed";
+                if (ebfPreviewRecovery) {
+                    check = "ebf.unformed-preview-recovery";
+                    proof = "ebfDemolitionPreviewRecoveryPassed";
+                } else if (ebfDisconnectRecovery) {
+                    check = "ebf.disconnect-recovery";
+                    proof = "ebfDemolitionDisconnectRecoveryPassed";
+                }
+                host.check(check, report.get(proof).getAsBoolean()
                     && report.get("fixtureRestored").getAsBoolean() && report.get("actorRestored").getAsBoolean()
                     && report.get("restored").getAsBoolean() && !report.get("cleanupPending").getAsBoolean()
                     && report.get("recoveryClear").getAsBoolean(), "Reopened exact owned actor and fixtures restored by server END tick");
             }
             host.finish(recoveryFailure);
             return;
+        }
+        if (!demolitionReopened && GtmbEbfActionsProbe.shouldReopenDemolitionWorld()) {
+            demolitionReopened = reopenOwnedDemolitionWorld(mc);
         }
         GtmbEbfActionsProbe.tick();
         if (!GtmbEbfActionsProbe.done()) return;
@@ -138,6 +160,15 @@ public final class GtmbEbfActionsController {
                     && report.get("ebfDemolitionPreviewPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Native formed EBF demolition previews for both facings, no world writes and expired confirmation refused");
+            } else if (GtmbEbfActionsProbe.EBF_DEMOLITION_EXECUTION_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("ebfDemolitionExecutionPassed")
+                    && report.get("ebfDemolitionExecutionPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Real formed EBF demolition, protected/changed members, cancellation and native drop settlement");
+            } else if (GtmbEbfActionsProbe.EBF_DEMOLITION_DISCONNECT_PROFILE.equals(host.profile)) {
+                host.check(host.profile, demolitionReopened && report.has("ebfDemolitionDisconnectPassed")
+                    && report.get("ebfDemolitionDisconnectPassed").getAsBoolean() && report.get("passed").getAsBoolean(),
+                    "Ordinary logout after seven real removals, same actor with a new connection, no replay or delivery");
             } else if (GtmbEbfActionsProbe.coilProfile(host.profile)) {
                 boolean baseline = "ebf-coil-replace-baseline".equals(host.profile);
                 String proof = baseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed";
@@ -172,6 +203,25 @@ public final class GtmbEbfActionsController {
         host.finish(failure);
     }
 
+    private boolean reopenOwnedDemolitionWorld(Object mc) throws Exception {
+        if (field(mc, "theWorld|field_71441_e") != null && GtmbEbfActionsProbe.observedDemolitionLogout()) {
+            call(mc, "loadWorld|func_71403_a", (Object) null);
+        }
+        if (field(mc, "theWorld|field_71441_e") != null || field(mc, "thePlayer|field_71439_g") != null
+            || call(mc, "getIntegratedServer|func_71401_C") != null || !host.integratedStopped
+            || host.integratedThread == null || host.integratedThread.isAlive()) return false;
+        JsonObject environment = new JsonParser().parse(new String(
+            Files.readAllBytes(host.out.resolve("environment.json")), StandardCharsets.UTF_8)).getAsJsonObject();
+        Path requested = Paths.get(System.getProperty("miaotest.host.worldPath"));
+        Path save = OwnedClientScope.save(requested, requested, host.run);
+        host.check("ebf.disconnect-original-server-stopped", host.run.equals(environment.get("runId").getAsString())
+            && save.equals(Paths.get(environment.get("ownedSave").getAsString()).toRealPath())
+            && environment.get("serverStopped").getAsBoolean() && !environment.get("registered").getAsBoolean(),
+            "Exact old integrated server thread stopped and Core environment unregistered before relaunch");
+        call(mc, "launchIntegratedServer|func_71371_a", host.world, "Owned GTMB EBF disconnect QA", (Object) null);
+        return true;
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void recoverOnServer(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || recoveryDone) return;
@@ -193,7 +243,12 @@ public final class GtmbEbfActionsController {
             String checkpoint = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint");
             String checkpointSha = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256");
             String center = System.getProperty("gtmb.testlab.centerRecoveryCheckpoint");
-            if (center == null) recoveryReport = recovery.getMethod(ebfPreviewRecovery ? "restoreUnformedEbfPreview" : "restore", Object.class, Object.class,
+            if (ebfDisconnectRecovery) recoveryReport = recovery.getMethod("restoreInterruptedEbf", Object.class,
+                Object.class, String.class, String.class, String.class, String.class, String.class, String.class,
+                String.class).invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint,
+                    checkpointSha, System.getProperty("gtmb.testlab.ebfDisconnectRecoveryWitness"),
+                    System.getProperty("gtmb.testlab.ebfDisconnectRecoveryWitnessSha256"));
+            else if (center == null) recoveryReport = recovery.getMethod(ebfPreviewRecovery ? "restoreUnformedEbfPreview" : "restore", Object.class, Object.class,
                 String.class, String.class, String.class, String.class, String.class)
                 .invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint, checkpointSha);
             else recoveryReport = recovery.getMethod("restore", Object.class, Object.class, String.class,

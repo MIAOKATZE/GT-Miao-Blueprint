@@ -13,6 +13,7 @@ import java.util.WeakHashMap;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
@@ -84,6 +85,10 @@ final class HologramConstructionJobs {
             return operation() == Operation.REPLACE;
         }
 
+        default boolean wholeMachineDemolition() {
+            return false;
+        }
+
         default boolean removalCurrent(Target cell) {
             return current();
         }
@@ -128,6 +133,7 @@ final class HologramConstructionJobs {
         COMPLETE,
         PARTIAL,
         CANCELLED,
+        INTERRUPTED,
         FAILED,
         RECOVERY_PENDING
     }
@@ -169,8 +175,6 @@ final class HologramConstructionJobs {
         if (JOBS.putIfAbsent(player.getUniqueID(), job) != null) throw new IOException("已有施工任务，请先取消或等待结束。");
         // Register before the native close callback, but do not let a reentrant tick run world work yet.
         job.executing = true;
-        End stopped = null;
-        String detail = "";
         boolean closing = false;
         try {
             if (retired && player.playerNetServerHandler != null) {
@@ -188,20 +192,16 @@ final class HologramConstructionJobs {
                 player.closeScreen();
                 closing = false;
             }
-            if (!job.current()) {
-                stopped = End.CANCELLED;
-                detail = job.cancelled ? "施工已取消，已提交结果保留。" : "施工上下文已变化，未执行部分已停止。";
-            }
+            if (!job.current()) job.authorityLost("施工上下文已变化，未执行部分已停止。");
         } catch (RuntimeException | LinkageError failure) {
-            stopped = job.cancelled ? End.CANCELLED : End.FAILED;
-            detail = job.cancelled ? "施工已取消，已提交结果保留。" : closing ? "关闭施工界面失败，未开始施工。" : "施工异常，已提交结果保留。";
+            job.finish(End.FAILED, closing ? "关闭施工界面失败，未开始施工。" : "施工异常，已提交结果保留。");
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
                 .debug("Construction GUI close failed before world work", failure);
         } finally {
             job.executing = false;
         }
         // This request was accepted into the table. Preserve its one terminal result for its existing caller.
-        if (stopped != null) job.finish(stopped, detail);
+        if (job.terminal) job.publishTerminal(System.nanoTime() + HologramWorkBudget.tickNanos());
         return job;
     }
 
@@ -225,10 +225,17 @@ final class HologramConstructionJobs {
     }
 
     static boolean cancel(EntityPlayerMP player, UUID request) {
+        return stop(player, request, false);
+    }
+
+    static boolean stopByPlayer(EntityPlayerMP player, UUID request) {
+        return stop(player, request, true);
+    }
+
+    private static boolean stop(EntityPlayerMP player, UUID request, boolean playerStop) {
         Job job = find(player);
         if (job == null || job.player != player || !job.request.equals(request)) return false;
-        job.cancelled = true;
-        if (!job.executing) job.finish(End.CANCELLED, "施工已取消，已提交结果保留。");
+        job.requestStop(job.wholeMachineDemolition && !playerStop ? End.INTERRUPTED : End.CANCELLED, "施工已取消，已提交结果保留。");
         return true;
     }
 
@@ -253,10 +260,9 @@ final class HologramConstructionJobs {
     static void stopAll(String reason) {
         for (Job job : new ArrayList<>(JOBS.values())) {
             job.closing = true;
-            job.cancelled = true;
-            if (job.executing) continue;
-            if (job.terminal) job.publishTerminal(System.nanoTime());
-            else job.finish(End.CANCELLED, reason);
+            if (job.terminal) {
+                if (!job.executing) job.publishTerminal(System.nanoTime());
+            } else job.requestStop(job.wholeMachineDemolition ? End.INTERRUPTED : End.CANCELLED, reason);
         }
     }
 
@@ -272,6 +278,9 @@ final class HologramConstructionJobs {
         final java.util.function.BooleanSupplier resolutionAuthority = this::continueWithAuthority;
         final HologramOperationResult result;
         final List<Target> controllers = new ArrayList<>(), retry = new ArrayList<>();
+        final boolean wholeMachineDemolition;
+        private final List<ItemStack> demolitionDrops;
+        private final HologramWorkspace.ActionEndpoint demolitionEndpoint;
         final boolean diagnostics = HologramStockActionTrace.detailed();
         final long diagnosticId;
         final long startedAt;
@@ -282,9 +291,11 @@ final class HologramConstructionJobs {
         private long removedBlocks, placedReplacements;
         int controllerCursor, retryCursor;
         private boolean prepaidReady;
-        boolean prepared, ready, cancelled, executing, terminal, publishing, closing;
+        boolean prepared, ready, executing, terminal, publishing, closing;
         HologramPrepaidMaterials prepaid;
         HologramMaterials.Context recovery;
+        private End requestedStop;
+        private String stopDetail;
         End end;
         String reason = "";
 
@@ -293,6 +304,11 @@ final class HologramConstructionJobs {
             this.source = source;
             session = source.session();
             player = session.player;
+            wholeMachineDemolition = source.wholeMachineDemolition();
+            demolitionDrops = wholeMachineDemolition ? new ArrayList<>() : null;
+            demolitionEndpoint = wholeMachineDemolition
+                ? HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler)
+                : null;
             diagnosticId = request.getLeastSignificantBits();
             startedAt = source.startedAt();
             result = HologramOperationResult.start(
@@ -319,12 +335,33 @@ final class HologramConstructionJobs {
         }
 
         private boolean ownsWork() {
-            return !cancelled && !terminal && JOBS.get(player.getUniqueID()) == this;
+            return requestedStop == null && !terminal && JOBS.get(player.getUniqueID()) == this;
+        }
+
+        private boolean demolitionDeliveryCurrent() {
+            return !closing && HologramWorkspace.currentActionEndpoint(demolitionEndpoint)
+                && !closing
+                && player.isEntityAlive();
+        }
+
+        private void authorityLost(String detail) {
+            End outcome = wholeMachineDemolition ? demolitionDeliveryCurrent() ? End.PARTIAL : End.INTERRUPTED
+                : End.CANCELLED;
+            finish(outcome, detail);
+        }
+
+        private void requestStop(End outcome, String detail) {
+            if (terminal) return;
+            if (requestedStop == null || outcome == End.INTERRUPTED) {
+                requestedStop = outcome;
+                stopDetail = detail;
+            }
+            if (!executing) finish(outcome, detail);
         }
 
         private boolean continueWithAuthority() {
             if (current()) return true;
-            finish(End.CANCELLED, "施工已取消，已提交结果保留。");
+            authorityLost("施工已取消，已提交结果保留。");
             return false;
         }
 
@@ -337,7 +374,7 @@ final class HologramConstructionJobs {
             executing = true;
             try {
                 if (!current()) {
-                    finish(End.CANCELLED, "施工上下文已变化，未执行部分已停止。");
+                    authorityLost("施工上下文已变化，未执行部分已停止。");
                     return;
                 }
                 if (!ready) {
@@ -392,7 +429,7 @@ final class HologramConstructionJobs {
                         // ownership. The placement transaction performs full checks from its first native step.
                         boolean selectionOnly = completed > 0 && source.selectsFinalizedRows();
                         if (selectionOnly ? !ownsWork() : !current()) {
-                            finish(End.CANCELLED, "施工已取消，已提交结果保留。");
+                            authorityLost(wholeMachineDemolition ? "施工上下文已变化，未执行部分已停止。" : "施工已取消，已提交结果保留。");
                             return;
                         }
                         Target cell;
@@ -411,22 +448,36 @@ final class HologramConstructionJobs {
                         } else if (retryCursor < retry.size()) {
                             cell = retry.get(retryCursor++);
                             retrying = true;
-                        } else if (controllerCursor < controllers.size()) cell = controllers.get(controllerCursor++);
-                        else {
+                        } else if (controllerCursor < controllers.size()) {
+                            if (wholeMachineDemolition
+                                && (controllers.size() != 1 || removedBlocks != source.total() - 1)) {
+                                finish(End.PARTIAL, "施工受阻，已提交结果保留。");
+                                return;
+                            }
+                            cell = controllers.get(controllerCursor++);
+                        } else {
                             if (selectionOnly && !continueWithAuthority()) return;
-                            finish(blocked == 0 ? End.COMPLETE : End.PARTIAL, blocked == 0 ? "施工完成。" : "施工受阻，已提交结果保留。");
+                            finish(
+                                !wholeMachineDemolition && blocked == 0 ? End.COMPLETE : End.PARTIAL,
+                                !wholeMachineDemolition && blocked == 0 ? "施工完成。" : "施工受阻，已提交结果保留。");
                             return;
                         }
                         if (selectionOnly && (retrying || cell.air || cell.controller || !cell.prepared.simpleIdentity)
                             && !continueWithAuthority()) return;
                         var outcome = operate(cell);
-                        if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !retrying
+                        if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !wholeMachineDemolition
+                            && !retrying
                             && !cell.controller
                             && source.operation() != Operation.REPLACE) {
                             retry.add(cell);
                             continue;
                         }
                         source.retired(cell);
+                        if (wholeMachineDemolition && outcome != HologramNativeConstruction.Outcome.PLACED) {
+                            blocked++;
+                            finish(End.PARTIAL, "施工受阻，已提交结果保留。");
+                            return;
+                        }
                         if (outcome == HologramNativeConstruction.Outcome.SATISFIED) satisfied++;
                         else if (outcome == HologramNativeConstruction.Outcome.PLACED) {
                             completed++;
@@ -459,6 +510,10 @@ final class HologramConstructionJobs {
                             continue;
                         }
                         source.committed(cell, outcome == HologramNativeConstruction.Outcome.PLACED);
+                        if (wholeMachineDemolition && cell.controller) {
+                            finish(End.COMPLETE, "施工完成。");
+                            return;
+                        }
                     }
                 } finally {
                     if (diagnostics) {
@@ -468,9 +523,11 @@ final class HologramConstructionJobs {
                 }
             } catch (IOException | RuntimeException | LinkageError failure) {
                 finish(
-                    HologramConstructionJournal.pending(player) ? End.RECOVERY_PENDING : End.FAILED,
+                    wholeMachineDemolition ? End.PARTIAL
+                        : HologramConstructionJournal.pending(player) ? End.RECOVERY_PENDING : End.FAILED,
                     failure.getMessage() == null ? "施工异常，已提交结果保留。" : failure.getMessage());
             } finally {
+                if (requestedStop != null && !terminal) finish(requestedStop, stopDetail);
                 executing = false;
                 if (terminal) publishTerminal(deadline);
                 else source.progress(this);
@@ -540,11 +597,17 @@ final class HologramConstructionJobs {
         private boolean remove(Target cell) throws IOException {
             var world = player.worldObj;
             boolean wasMachine = HologramMachineUpdateBatch.machineBlock(world, cell.x, cell.y, cell.z);
-            if (recovery == null) recovery = source.recoveryContext();
-            if (recovery == null)
-                recovery = HologramDemolition.recoveryContext(player, session.slot, source.destination());
-            if (!player.capabilities.isCreativeMode) recovery.requireDemolitionDestination(source.destination());
-            if (recovery.recoveryBacklogged()) throw new IOException("回收队列尚未交付。");
+            boolean firstRemoval = recovery == null;
+            if (firstRemoval) {
+                recovery = source.recoveryContext();
+                if (recovery == null)
+                    recovery = HologramDemolition.recoveryContext(player, session.slot, source.destination());
+            }
+            // Whole-machine drops remain in this job until delivery reauthenticates the destination at settlement.
+            if (firstRemoval || !wholeMachineDemolition) {
+                if (!player.capabilities.isCreativeMode) recovery.requireDemolitionDestination(source.destination());
+                if (recovery.recoveryBacklogged()) throw new IOException("回收队列尚未交付。");
+            }
             HologramDemolition.Removal removal;
             try (var selected = new BoundTool(player, session.slot)) {
                 removal = HologramDemolition.removeBlock(
@@ -554,35 +617,61 @@ final class HologramConstructionJobs {
                     cell.y,
                     cell.z,
                     this::current,
-                    () -> !cancelled && !terminal && source.removalCurrent(cell),
-                    (block, meta, tile) -> source.permitsRemoval(cell, block, meta, tile));
+                    () -> ownsWork() && source.removalCurrent(cell) && ownsWork(),
+                    (block, meta, tile) -> source.permitsRemoval(cell, block, meta, tile),
+                    wholeMachineDemolition);
             }
+            if (wholeMachineDemolition) demolitionDrops.addAll(removal.drops);
             if (removal.removed) {
                 removedBlocks++;
                 source.removed(cell);
                 updates.removed(world, cell.x, cell.y, cell.z, wasMachine);
             }
-            recovery.recoverWorldAtPlayer(removal.drops, source.destination());
+            if (!wholeMachineDemolition) recoverImmediately(removal.drops);
+            if (removal.failure != null) throw new IOException("原生拆除回调失败，实际掉落已保留。", removal.failure);
+            return removal.removed;
+        }
+
+        private void recoverImmediately(List<ItemStack> drops) throws IOException {
+            recovery.recoverWorldAtPlayer(drops, source.destination());
             recovery.flushRecovery();
             if (recovery.pendingWorldRecovery()) {
                 HologramDemolition.resumeRecovery(player);
                 throw new IOException("回收队列尚未交付。");
             }
-            if (removal.failure != null) throw new IOException("原生拆除回调失败，实际掉落已保留。", removal.failure);
-            return removal.removed;
         }
 
         void finish(End outcome, String detail) {
             if (terminal) return;
             terminal = true;
-            end = outcome;
-            reason = detail == null ? "" : detail;
+            end = requestedStop == null ? outcome : requestedStop;
+            String terminalDetail = requestedStop == null ? detail : stopDetail;
+            reason = terminalDetail == null ? "" : terminalDetail;
             if (!executing) publishTerminal(System.nanoTime() + HologramWorkBudget.tickNanos());
+        }
+
+        private void settleDemolition() {
+            try {
+                if (end != End.INTERRUPTED && !demolitionDeliveryCurrent()) end = End.INTERRUPTED;
+                // Ownership transfers once at the terminal boundary. The existing receipts own any later remainder.
+                if (end != End.INTERRUPTED && !demolitionDrops.isEmpty()) {
+                    recovery.recoverWholeMachineAtPlayer(demolitionDrops, source.destination());
+                    recovery.flushRecovery();
+                }
+            } catch (RuntimeException | LinkageError failure) {
+                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                    .warn("Whole-machine demolition recovery incomplete", failure);
+                end = End.RECOVERY_PENDING;
+                reason = "回收队列尚未交付。";
+            } finally {
+                demolitionDrops.clear();
+            }
         }
 
         private void publishTerminal(long deadline) {
             if (publishing || JOBS.get(player.getUniqueID()) != this) return;
             publishing = true;
+            if (wholeMachineDemolition) settleDemolition();
             if (prepaid != null) {
                 try {
                     var endpoint = HologramWorkspace.captureActionEndpoint(player.playerNetServerHandler);

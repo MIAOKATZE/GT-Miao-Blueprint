@@ -183,7 +183,7 @@ final class HologramStockNativeServer {
             return true;
         }
         if (request.command() == Command.STOP) {
-            if (exact) owned.entry.stop(endpoint, key);
+            if (exact) owned.entry.stopFromPlayer(endpoint, key);
             else {
                 var ready = prepared.get(endpoint.actor);
                 if (ready != null && ready.publisher().endpoint == endpoint
@@ -361,7 +361,7 @@ final class HologramStockNativeServer {
     }
 
     void reset() {
-        for (var owned : reporting.values()) owned.entry.stop(owned.endpoint, owned.key);
+        for (var owned : reporting.values()) owned.entry.interrupt();
         reporting.clear();
         results.clear();
         preparing.clear();

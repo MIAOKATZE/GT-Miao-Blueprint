@@ -383,8 +383,8 @@ final class HologramNativeControllerAccessRegression {
         var demolish = HologramStockNativeWire.Operation.DEMOLISH;
         SimpleAssert.that(
             HologramStockNativeEntry.acceptedOperation(build) && HologramStockNativeEntry.acceptedOperation(replace)
-                && !HologramStockNativeEntry.acceptedOperation(demolish),
-            "stock intake recognizes only build and the specialized replacement action");
+                && HologramStockNativeEntry.acceptedOperation(demolish),
+            "stock intake recognizes building, coil replacement and formed-machine demolition");
         SimpleAssert.that(
             HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.CONTROLLER_ONLY)
                 && HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.UNFORMED)

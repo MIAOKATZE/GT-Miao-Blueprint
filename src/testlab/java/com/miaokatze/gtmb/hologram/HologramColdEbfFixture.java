@@ -24,16 +24,24 @@ import gregtech.common.blocks.ItemMachines;
 public final class HologramColdEbfFixture {
 
     private final List<int[]> placed = new ArrayList<>();
-    private final WorldServer world;
+    private WorldServer world;
 
     public HologramColdEbfFixture(WorldServer world) {
         this.world = world;
     }
 
+    void reopenOwned(WorldServer next) {
+        world = next;
+    }
+
     public void stage(HologramFourMachineWorldFixture fixture, EntityPlayerMP actor) {
+        stage(fixture, actor, false);
+    }
+
+    void stage(HologramFourMachineWorldFixture fixture, EntityPlayerMP actor, boolean powered) {
         int[] anchor = fixture.anchor();
         ItemList[] bottomPorts = { ItemList.Hatch_Input_LV, ItemList.Hatch_Input_Bus_LV, ItemList.Hatch_Output_Bus_LV,
-            ItemList.Hatch_Maintenance, ItemList.Hatch_Energy_LV };
+            ItemList.Hatch_Maintenance, powered ? ItemList.Hatch_Energy_MV : ItemList.Hatch_Energy_LV };
         int bottom = 0;
         for (int dy = 0; dy < 4; dy++) for (int dz = 0; dz < 3; dz++) for (int dx = -1; dx <= 1; dx++) {
             int x = anchor[0] + dx, y = anchor[1] + dy, z = anchor[2] + dz;
@@ -76,5 +84,11 @@ public final class HologramColdEbfFixture {
             world.setBlockToAir(p[0], p[1], p[2]);
         }
         placed.clear();
+    }
+
+    public int[][] positions() {
+        return placed.stream()
+            .map(int[]::clone)
+            .toArray(int[][]::new);
     }
 }

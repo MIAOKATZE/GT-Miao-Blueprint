@@ -11,8 +11,12 @@ EBF_COLD_CASE = 'ebf-formed-cold-timing'
 EBF_REOPEN_CASE = 'ebf-formed-reopen-timing'
 EBF_SHARED_CASE = 'ebf-shared-coils'
 EBF_DEMOLITION_PREVIEW_CASE = 'ebf-demolition-preview'
+EBF_DEMOLITION_EXECUTION_CASE = 'ebf-demolition-run'
+EBF_DEMOLITION_DISCONNECT_CASE = 'ebf-demolition-disconnect'
 CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
-                EBF_DEMOLITION_PREVIEW_CASE, 'preview-performance', 'center-construction-timing')
+                EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
+                'preview-performance',
+                'center-construction-timing')
 CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
@@ -39,6 +43,12 @@ def client_details(mode):
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode == EBF_DEMOLITION_PREVIEW_CASE:
         return {'topology': 'native-integrated-world-GT-demolition-preview', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
+    if mode == EBF_DEMOLITION_EXECUTION_CASE:
+        return {'topology': 'native-integrated-world-GT-demolition-settlement', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
+    if mode == EBF_DEMOLITION_DISCONNECT_CASE:
+        return {'topology': 'native-integrated-world-GT-demolition-disconnect-relogin', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode in ('ebf-actions', 'preview-performance', 'center-construction-timing'):
         return {'topology': 'native-integrated-world-GT-three-actions', 'ownedIntegrated': True,

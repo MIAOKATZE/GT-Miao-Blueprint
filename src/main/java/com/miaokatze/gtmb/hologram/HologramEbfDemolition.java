@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.LongHashMap;
@@ -151,15 +152,12 @@ final class HologramEbfDemolition {
         if (!(world instanceof WorldServer server)) throw unloaded();
         var index = loadedIndex(server);
         for (var member : members) {
-            var now = read(server, index, member.x(), member.y(), member.z(), member.controller());
-            if (member.chunk() != now.chunk() || member.block() != now.block()
-                || member.metadata() != now.metadata()
-                || member.tile() != now.tile()
-                || member.metaTile() != now.metaTile()) throw changed();
+            if (!member.chunkCurrent(server, index)) throw unloaded();
+            if (!member.originalInChunk()) throw changed();
         }
     }
 
-    private static LongHashMap loadedIndex(WorldServer server) throws IOException {
+    static LongHashMap loadedIndex(WorldServer server) throws IOException {
         if (server.theChunkProviderServer == null || server.theChunkProviderServer.worldObj != server) throw unloaded();
         var index = server.theChunkProviderServer.loadedChunkHashMap;
         try {
@@ -180,6 +178,7 @@ final class HologramEbfDemolition {
         int metadata = chunk.getBlockMetadata(localX, y, localZ);
         var tile = (TileEntity) chunk.chunkTileEntityMap.get(new ChunkPosition(localX, y, localZ));
         IMetaTileEntity metaTile = null;
+        int metaId = -1;
         if (tile != null) {
             if (block != GregTechAPI.sBlockMachines || !(tile instanceof BaseMetaTileEntity base)
                 || tile.isInvalid()
@@ -189,8 +188,9 @@ final class HologramEbfDemolition {
                 || tile.zCoord != z) throw changed();
             metaTile = base.getMetaTileEntity();
             if (metaTile == null || metaTile.getBaseMetaTileEntity() != base) throw changed();
+            metaId = base.getMetaTileID();
         }
-        return new Member(x, y, z, chunk, block, metadata, tile, metaTile, controller);
+        return new Member(x, y, z, chunk, block, metadata, tile, metaTile, metaId, controller);
     }
 
     private static final class HatchMembership {
@@ -219,11 +219,43 @@ final class HologramEbfDemolition {
 
     @Desugar
     record Member(int x, int y, int z, Chunk chunk, Block block, int metadata, TileEntity tile,
-        IMetaTileEntity metaTile, boolean controller) {
+        IMetaTileEntity metaTile, int metaId, boolean controller) {
 
         private boolean casing() {
             var casing = Casings.HeatProofMachineCasing;
             return tile == null && block == casing.getBlock() && metadata == casing.getBlockMeta();
+        }
+
+        boolean chunkCurrent(WorldServer world, LongHashMap index) {
+            var provider = world.theChunkProviderServer;
+            return provider != null && provider.worldObj == world
+                && provider.loadedChunkHashMap == index
+                && HologramCutWorld.loadedNativeChunk(world, index, x >> 4, z >> 4) == chunk;
+        }
+
+        boolean originalInChunk() {
+            return matches(
+                chunk.getBlock(x & 15, y, z & 15),
+                chunk.getBlockMetadata(x & 15, y, z & 15),
+                (TileEntity) chunk.chunkTileEntityMap.get(new ChunkPosition(x & 15, y, z & 15)));
+        }
+
+        boolean emptyInChunk() {
+            return chunk.getBlock(x & 15, y, z & 15) == Blocks.air
+                && chunk.chunkTileEntityMap.get(new ChunkPosition(x & 15, y, z & 15)) == null;
+        }
+
+        private boolean matches(Block observed, int observedMeta, TileEntity observedTile) {
+            return block == observed && metadata == observedMeta
+                && tile == observedTile
+                && (tile == null || !tile.isInvalid() && tile.getWorldObj() == chunk.worldObj
+                    && tile.xCoord == x
+                    && tile.yCoord == y
+                    && tile.zCoord == z
+                    && tile instanceof BaseMetaTileEntity base
+                    && base.getMetaTileEntity() == metaTile
+                    && base.getMetaTileID() == metaId
+                    && metaTile.getBaseMetaTileEntity() == base);
         }
     }
 

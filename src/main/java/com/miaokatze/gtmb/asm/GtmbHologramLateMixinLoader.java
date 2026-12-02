@@ -32,6 +32,7 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
                 "hologram.MixinHologramHints",
                 "hologram.MixinHologramChannels",
                 "hologram.MixinHologramRecoveryMachines",
+                "hologram.MixinHologramDemolitionCover",
                 "hologram.MixinHologramRecoveryFrames",
                 "hologram.MixinHologramMachineUpdateBatch",
                 "hologram.MixinHologramHatchPolicy"));

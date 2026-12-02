@@ -16,4 +16,9 @@ public abstract class MixinColdOpenFocus {
     private static void gtmbtest$privateDesktopFocus(CallbackInfoReturnable<Boolean> callback) {
         if (HologramColdOpenTiming.ownedSyntheticFocus()) callback.setReturnValue(true);
     }
+
+    @Inject(method = "shiftHeld", at = @At("HEAD"), cancellable = true, remap = false)
+    private static void gtmbtest$privateDesktopSneak(CallbackInfoReturnable<Boolean> callback) {
+        if (HologramColdOpenTiming.ownedSyntheticSneak()) callback.setReturnValue(true);
+    }
 }

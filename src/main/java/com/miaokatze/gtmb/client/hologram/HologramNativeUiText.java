@@ -43,6 +43,7 @@ final class HologramNativeUiText {
             case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
             case "高炉部件已变化，请等高炉成型后重新预览。" -> projectorOr("native.demolition.changed", raw);
             case "高炉所在区块尚未加载，请走近高炉后重试。" -> projectorOr("native.demolition.unloaded", raw);
+            case "高炉有部件已变化，拆除已停止。" -> projectorOr("native.demolition.stopped_changed", raw);
             case "关闭" -> projectorOr("native.channel.off", "关闭");
             case "恢复默认" -> projectorOr("native.channel.restore_default", "恢复默认");
             case "继承主信号" -> projectorOr("native.channel.inherit_main", "继承主信号");

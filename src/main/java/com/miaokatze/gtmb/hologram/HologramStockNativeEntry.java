@@ -16,8 +16,6 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 /** Authenticated native-projector admission. Saved blueprint workspaces are borrowed and restored unchanged. */
 final class HologramStockNativeEntry {
 
-    private static final String DEMOLITION_EXECUTION_PAUSED = "目前只能预览整机拆除。";
-
     @Desugar
     record Intent(HologramStockNativeWire.Key request, int x, int y, int z, int side, int slot, int facing, int main,
         boolean mainExplicit, boolean noHatches, int sources, HologramStockNativeWire.Projection projection) {
@@ -156,33 +154,35 @@ final class HologramStockNativeEntry {
     }
 
     static boolean acceptedOperation(Operation operation) {
-        return operation == Operation.BUILD || operation == Operation.REPLACE;
+        return operation == Operation.BUILD || operation == Operation.REPLACE || operation == Operation.DEMOLISH;
     }
 
     static HologramStockNativeEntry begin(Submission submission, HologramNativeProjectionJob.PreparedTarget prepared)
         throws IOException {
         String refusal = submission == null ? "原生操作确认已失效。" : submission.refusal();
         if (refusal != null) throw new IOException(refusal);
-        if (submission.intent.projection()
-            .operation() == Operation.DEMOLISH) {
+        var intent = submission.intent;
+        boolean demolition = intent.projection()
+            .operation() == Operation.DEMOLISH;
+        if (demolition) {
             if (prepared == null) throw new IOException(HologramEbfDemolition.EXPIRED);
             prepared.requireDemolitionConfirmation(submission);
-            throw new IOException(DEMOLITION_EXECUTION_PAUSED);
+        } else {
+            if (!acceptedOperation(
+                intent.projection()
+                    .operation()))
+                throw new IOException("当前操作不可用，请重新打开投影仪。");
+            if (prepared == null) throw new IOException("当前原生目标尚未定稿或已变化。");
         }
-        if (!acceptedOperation(
-            submission.intent.projection()
-                .operation()))
-            throw new IOException("当前操作不可用，请重新打开投影仪。");
-        if (prepared == null) throw new IOException("当前原生目标尚未定稿或已变化。");
         var endpoint = submission.endpoint;
         if (HologramConstructionAuthority.competingWork(endpoint.player, true)) throw new IOException("已有施工或编辑任务。");
-        var intent = submission.intent;
+        if (demolition && submission.inventory.currentItem != intent.slot()) throw new IOException("手持栏已变化。");
         var session = new HologramSession(
             endpoint.player,
             intent.x(),
             intent.y(),
             intent.z(),
-            true,
+            !demolition,
             intent.side(),
             false);
         session.stockNativePrivate = true;
@@ -193,14 +193,16 @@ final class HologramStockNativeEntry {
             .getBoolean("noHatches");
         session.materialSettings = submission.sources();
         session.jobVoucherRequested = submission.voucher;
-        var source = new HologramNativeProjectionJob(
-            endpoint,
-            session,
-            intent.projection(),
-            intent.facing(),
-            submission.creative,
-            submission,
-            prepared);
+        HologramConstructionJobs.Source source = demolition
+            ? new HologramEbfDemolitionJob(submission, session, prepared)
+            : new HologramNativeProjectionJob(
+                endpoint,
+                session,
+                intent.projection(),
+                intent.facing(),
+                submission.creative,
+                submission,
+                prepared);
         var job = HologramConstructionJobs.startPrepared(
             intent.request()
                 .request(),
@@ -217,10 +219,14 @@ final class HologramStockNativeEntry {
                 : HologramNativeProjectionJob.State.STOPPED;
     }
 
-    boolean stop(HologramWorkspace.ActionEndpoint endpoint, HologramStockNativeWire.Key request) {
+    boolean stopFromPlayer(HologramWorkspace.ActionEndpoint endpoint, HologramStockNativeWire.Key request) {
         return endpoint == submission.endpoint && request.equals(submission.intent.request())
             && HologramWorkspace.currentActionEndpoint(endpoint)
-            && HologramConstructionJobs.cancel(endpoint.player, request.request());
+            && HologramConstructionJobs.stopByPlayer(endpoint.player, request.request());
+    }
+
+    void interrupt() {
+        HologramConstructionJobs.cancel(submission.endpoint.player, job.request);
     }
 
     boolean owns(HologramSession current) {

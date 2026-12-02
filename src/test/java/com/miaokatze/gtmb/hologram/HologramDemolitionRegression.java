@@ -87,6 +87,7 @@ public final class HologramDemolitionRegression {
             unsafe.putObject(busBase, busOffset, guard);
             try {
                 captureIsolation(unsafe, world);
+                wholeMachineCoverOrigin(world);
                 protection(world, player, guard);
                 chest(world, player);
                 nativeFailure(world, player);
@@ -258,6 +259,41 @@ public final class HologramDemolitionRegression {
             SimpleAssert.that(
                 cover.isDead && cover.getEntityItem().stackSize == 0 && discard.items.isEmpty(),
                 "creative also destroys canceled forceSpawn side drops without inventing recovery");
+        }
+    }
+
+    private static void wholeMachineCoverOrigin(Scene world) {
+        TileEntity source = new TileEntity(), neighbor = new TileEntity();
+        try (var scope = new HologramDemolition.DropScope(world, true, 0, 64, 0, false, true, source)) {
+            EntityItem permissionDrop = new EntityItem(world, 0.5, 64.5, 0.5, new ItemStack(Items.apple));
+            SimpleAssert.that(
+                !MinecraftForge.EVENT_BUS.post(joinEvent(permissionDrop, world)),
+                "a drop from a permission callback precedes native collection");
+            scope.capturing = true;
+            EntityItem foreign = new EntityItem(world, 0.5, 64.5, 0.5, new ItemStack(Items.diamond));
+            SimpleAssert.that(
+                HologramDemolition.spawnCoverDrop(
+                    neighbor,
+                    world,
+                    foreign,
+                    () -> !MinecraftForge.EVENT_BUS.post(joinEvent(foreign, world))),
+                "a different GT tile's cover stays in the world even if it lands in the source cell");
+            ItemStack cover = new ItemStack(Items.emerald, 2);
+            cover.setTagCompound(new NBTTagCompound());
+            cover.getTagCompound()
+                .setString("coverData", "preserve");
+            EntityItem adjacent = new EntityItem(world, 1.5, 64.5, 0.5, cover);
+            SimpleAssert.that(
+                !HologramDemolition.spawnCoverDrop(
+                    source,
+                    world,
+                    adjacent,
+                    () -> !MinecraftForge.EVENT_BUS.post(joinEvent(adjacent, world))),
+                "the exact GT cover is caught across the source cell boundary");
+            SimpleAssert.eq(1, scope.items.size(), "only the exact cover is collected");
+            SimpleAssert.that(
+                ItemStack.areItemStacksEqual(cover, scope.items.get(0)),
+                "cover count and tag data match the native entity");
         }
     }
 

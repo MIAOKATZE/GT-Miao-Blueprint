@@ -30,7 +30,9 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 || profile.equals("ebf-coil-replace")
                 || profile.equals("ebf-coil-replace-baseline")
                 || profile.equals("ebf-shared-coils")
-                || profile.equals("ebf-demolition-preview"));
+                || profile.equals("ebf-demolition-preview")
+                || profile.equals("ebf-demolition-run")
+                || profile.equals("ebf-demolition-disconnect"));
         boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
             && System.getProperty("miaotest.host.runId") != null;
@@ -47,7 +49,14 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 FMLLaunchHandler.side()
                     .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
+        if (profile.equals("ebf-coil-replace") && FMLLaunchHandler.side()
+            .isClient() && System.getProperty("miaotest.host.runId") != null) mixins.add("MixinEbfCoilWorldWitness");
         if (profile.equals("ebf-demolition-preview")) mixins.add("MixinEbfDemolitionPreviewAudit");
+        if (profile.equals("ebf-demolition-run") || profile.equals("ebf-demolition-disconnect")) mixins.addAll(
+            Arrays.asList(
+                "MixinEbfDemolitionExecutionAudit",
+                "MixinEbfDemolitionSettlementAudit",
+                "MixinEbfDemolitionDeliveryAudit"));
         if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
             mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
         if (("ebf-actions".equals(System.getProperty("miaotest.host.profile"))

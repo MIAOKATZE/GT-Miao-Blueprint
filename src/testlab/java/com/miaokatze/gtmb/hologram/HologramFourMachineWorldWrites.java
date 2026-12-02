@@ -91,6 +91,7 @@ final class HologramFourMachineWorldWrites {
         }
         previous.put(position, state);
         actual.setLong("writeSequence", ++sequence);
+        actual.setLong("writeNanos", System.nanoTime());
         actual.setString("action", label);
         actual.setBoolean(
             "controllerFormedAtWrite",

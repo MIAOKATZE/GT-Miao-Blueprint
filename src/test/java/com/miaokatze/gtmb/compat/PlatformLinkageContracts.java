@@ -67,7 +67,7 @@ public final class PlatformLinkageContracts {
         }
         if (!contract.failures.isEmpty()) throw new AssertionError(String.join("\n", contract.failures));
         // Includes GT controller formation updates, StructureLib, world sound and optional Chisel render hooks.
-        if (contract.references < 100 || contract.selectors < 24 || contract.mixins != 14 || contract.targets < 3)
+        if (contract.references < 100 || contract.selectors < 25 || contract.mixins != 15 || contract.targets < 3)
             throw new AssertionError(
                 "Incomplete platform coverage: references=" + contract.references
                     + ", selectors="
@@ -266,16 +266,31 @@ public final class PlatformLinkageContracts {
     }
 
     private void checkTargets(String source, AnnotationNode annotation) {
+        checkTargets(source, annotation, false);
+    }
+
+    private static final String SPAWN_ENTITY_MCP = "Lnet/minecraft/world/World;spawnEntityInWorld(Lnet/minecraft/entity/Entity;)Z";
+    private static final String SPAWN_ENTITY_SRG = "Lnet/minecraft/world/World;func_72838_d(Lnet/minecraft/entity/Entity;)Z";
+
+    private void checkTargets(String source, AnnotationNode annotation, boolean spawnEntityMcpSibling) {
         if (annotation.values == null) return;
         for (int i = 0; i < annotation.values.size(); i += 2) {
             String key = annotation.values.get(i)
                 .toString();
             Object value = annotation.values.get(i + 1);
             if (value instanceof AnnotationNode) checkTargets(source, (AnnotationNode) value);
-            if (value instanceof List<?>) for (Object child : (List<?>) value)
-                if (child instanceof AnnotationNode) checkTargets(source, (AnnotationNode) child);
+            if (value instanceof List<?>children) {
+                // Cover drops name the same World call for both SRG production and MCP development.
+                boolean hasSpawnEntityMcp = children.stream()
+                    .anyMatch(
+                        child -> child instanceof AnnotationNode node && node.values != null
+                            && node.values.contains(SPAWN_ENTITY_MCP));
+                for (Object child : children)
+                    if (child instanceof AnnotationNode node) checkTargets(source, node, hasSpawnEntityMcp);
+            }
             if (!key.equals("target") || !(value instanceof String)) continue;
             String target = (String) value;
+            if (spawnEntityMcpSibling && target.equals(SPAWN_ENTITY_SRG)) target = SPAWN_ENTITY_MCP;
             int end = target.indexOf(';');
             if (!target.startsWith("L") || end < 0) continue;
             String owner = target.substring(1, end);

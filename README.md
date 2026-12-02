@@ -85,7 +85,7 @@
 
 **给电力高炉换线圈**时，先等高炉完成当前配方，再右击已成型的控制器。这个操作支持 GT 标准加热线圈。点「替换线圈」，选目标档位，备齐 16 个新线圈后在材料页确认。旧线圈送到你选的回收位置。如果线圈墙还供另一台机器使用，请先把两台机器分开。
 
-**预览高炉拆除范围**时，用投影仪右击已成型的标准电力高炉，点「整机拆除」。清单包含 33 个机身部件和控制器，共墙部件也在其中。成型机器的投影只在工作台内显示。
+**拆除电力高炉**时，用投影仪右击已成型的标准 GT 电力高炉，在右侧「结构配置」里点「整机拆除」。核对控制器坐标，选好物品栏、AE 网络或背包，再确认。先拆 33 个机身格，最后拆控制器。共用部件也会拆掉，邻炉可能失去成型。中途按住 Shift 右击可以停止。拆完、停止或受阻时统一送出已拆部件的实际掉落。成型机器的模型只在工作台内显示。
 
 **查看矿物加工集成中心的五扇区布局**时，用投影仪右击已成型的六扇区中心，等整机显示后点「预览改建」。按移除、新增或换材查看两套模板的差别。仓口明细显示控制器已绑定的型号、朝向和相对位置，未能定位的仓口另列数量。查看预览不会消耗材料或改动机器。
 
@@ -93,7 +93,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 *Right-click a controller to inspect its structure layer by layer. To change standard GT heating coils on a formed Electric Blast Furnace, wait for its recipe to finish, choose **Replace coils**, and bring 16 coils of the new tier. Separate any machines that share the coil wall first.*
 
-*To preview demolition, right-click a formed standard Electric Blast Furnace with the projector and open the demolition panel. The list includes 33 body blocks and the controller, including any blocks shared with another furnace. Formed machines are shown only in the workbench.*
+*To dismantle a formed standard GT Electric Blast Furnace, right-click its controller with the projector and choose **Structure Settings → Dismantle machine** on the right. Check the coordinates, select your inventory, AE network or backpack, then confirm. The controller comes out after the 33 body blocks. Shared parts come out too, so nearby furnaces may stop working. Shift-right-click to stop early. Actual drops are sent together when dismantling finishes, stops or hits an obstruction. Formed machines are shown only in the workbench.*
 
 *To compare a formed six-sector Mineral Processing Integration Center with its five-sector layout, open its full projection and choose **Preview rebuild**. Filter the template changes by removal, addition or material change. The port list shows the type, facing and relative position of each port the controller can identify. Previewing leaves the machine and your materials intact.*
 

@@ -38,6 +38,7 @@ public final class HologramColdOpenTiming {
 
     private static final String SCREENSHOT_NAME = "gtmb-cold-open-complete.png";
     private static Thread inputOwner;
+    private static boolean ownedSyntheticSneak;
 
     private final Minecraft mc;
     private final Path output;
@@ -64,6 +65,30 @@ public final class HologramColdOpenTiming {
 
     public static boolean ownedSyntheticFocus() {
         return inputOwner == Thread.currentThread();
+    }
+
+    public static boolean ownedSyntheticSneak() {
+        return ownedSyntheticFocus() && ownedSyntheticSneak;
+    }
+
+    static boolean stopPlacementByNativeMouse() throws Exception {
+        require(inputOwner == null, "A private desktop click is already active");
+        var event = new MouseEvent();
+        var button = MouseEvent.class.getDeclaredField("button");
+        var pressed = MouseEvent.class.getDeclaredField("buttonstate");
+        button.setAccessible(true);
+        pressed.setAccessible(true);
+        button.setInt(event, 1);
+        pressed.setBoolean(event, true);
+        inputOwner = Thread.currentThread();
+        ownedSyntheticSneak = true;
+        try {
+            MinecraftForge.EVENT_BUS.post(event);
+            return event.isCanceled();
+        } finally {
+            ownedSyntheticSneak = false;
+            inputOwner = null;
+        }
     }
 
     boolean advance() throws Exception {

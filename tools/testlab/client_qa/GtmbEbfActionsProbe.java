@@ -28,8 +28,12 @@ public final class GtmbEbfActionsProbe {
     public static final String EBF_REOPEN_PROFILE = "ebf-formed-reopen-timing";
     public static final String EBF_SHARED_PROFILE = "ebf-shared-coils";
     public static final String EBF_DEMOLITION_PREVIEW_PROFILE = "ebf-demolition-preview";
+    public static final String EBF_DEMOLITION_EXECUTION_PROFILE = "ebf-demolition-run";
+    public static final String EBF_DEMOLITION_DISCONNECT_PROFILE = "ebf-demolition-disconnect";
     private static GtmbEbfActionsProbe active;
     private final Object mc, server, delegate;
+    private final boolean demolitionDisconnect;
+    private volatile Object reopenedServer;
     private final Map<String, Object> parent = new LinkedHashMap<String, Object>();
     private volatile Throwable error;
     private boolean ending, terminal, cleaned, errorRecorded;
@@ -48,6 +52,7 @@ public final class GtmbEbfActionsProbe {
             || "center-construction-timing".equals(profile))
             || !Boolean.getBoolean("miaotest.host.environment")) throw new IllegalStateException("Exact host profile required");
         mc = minecraft;
+        demolitionDisconnect = EBF_DEMOLITION_DISCONNECT_PROFILE.equals(profile);
         server = call(mc, "getIntegratedServer|func_71401_C");
         if (server == null) throw new IllegalStateException("Owned integrated server required");
         Path save = Paths.get(System.getProperty("miaotest.host.worldPath")).toRealPath();
@@ -76,7 +81,9 @@ public final class GtmbEbfActionsProbe {
 
     public static boolean ebfSlice(String profile) {
         return EBF_COLD_PROFILE.equals(profile) || EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile)
-            || EBF_DEMOLITION_PREVIEW_PROFILE.equals(profile) || coilProfile(profile);
+            || EBF_DEMOLITION_PREVIEW_PROFILE.equals(profile) || EBF_DEMOLITION_EXECUTION_PROFILE.equals(profile)
+            || EBF_DEMOLITION_DISCONNECT_PROFILE.equals(profile)
+            || coilProfile(profile);
     }
 
     private Object invoke(String name, Object... args) throws Exception {
@@ -98,6 +105,17 @@ public final class GtmbEbfActionsProbe {
     }
 
     public static void tick() throws Exception { if (active != null) active.client(); }
+
+    public static boolean shouldReopenDemolitionWorld() throws Exception {
+        return active != null && active.demolitionDisconnect
+            && Boolean.TRUE.equals(active.invoke("demolitionReconnectRequested"));
+    }
+
+    public static boolean observedDemolitionLogout() throws Exception {
+        return active != null && active.demolitionDisconnect
+            && Boolean.TRUE.equals(active.invoke("demolitionLogoutObserved"));
+    }
+
     private void client() throws Exception {
         if (terminal) return;
         try {
@@ -132,7 +150,19 @@ public final class GtmbEbfActionsProbe {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void serverTick(TickEvent.ServerTickEvent event) {
         if (terminal || event.phase != TickEvent.Phase.END) return;
-        try { invoke("server", call(server, "worldServerForDimension|func_71218_a", 0)); }
+        try {
+            Object current = demolitionDisconnect ? FMLCommonHandler.instance().getMinecraftServerInstance() : server;
+            if (current == null) return;
+            if (reopenedServer != null) {
+                if (current != reopenedServer) return;
+            } else if (current != server && (!shouldReopenDemolitionWorld()
+                || current != call(mc, "getIntegratedServer|func_71401_C"))) return;
+            Object world = call(current, "worldServerForDimension|func_71218_a", 0);
+            if (world == null) return;
+            invoke("server", world);
+            // The runtime validates the owned save above. It closes the disconnect probe before queuing restoration.
+            if (current != server && reopenedServer == null) reopenedServer = current;
+        }
         catch (Throwable failed) { if (error == null) error = failed; }
     }
 
