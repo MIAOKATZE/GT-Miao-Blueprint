@@ -29,6 +29,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.gtmb.testlab.world.FormedCenterWorldWriteTap;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -45,6 +46,7 @@ public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
+    public static final String FORMED_CENTER_PREVIEW = "gtmb.testlab.dedicatedFormedCenterPreview";
     public static final int SAMPLE_COUNT = 4;
     private static final int AE_SOURCE = 4;
     private static final String CANCELLATION = "gtmb.testlab.dedicatedCancellation";
@@ -57,10 +59,11 @@ public final class HologramDedicatedConstructionProbe {
     private final UUID actorId;
     private final HologramDedicatedPreviewSpec preview;
     private final HologramDedicatedPreviewSpec paid;
+    private final boolean formedCenterPreview = Boolean.getBoolean(FORMED_CENTER_PREVIEW);
     private final long[] paidTickSpans;
     private final JsonArray samples = new JsonArray();
     private HologramFourMachineWorldFixture fixture;
-    private WorldServer world;
+    private volatile WorldServer world;
     private EntityPlayerMP actor;
     private List<ItemStack> stock;
     private List<int[]> positions;
@@ -74,6 +77,8 @@ public final class HologramDedicatedConstructionProbe {
     private HologramConstructionJobs.Job paidJob;
     private UUID paidRequest;
     private JsonObject paidSample;
+    private volatile HologramDedicatedFormedCenterAudit formedAudit;
+    private int paidWriteHookCalls;
     private String paidEventFailure;
     private long paidAccepted, paidComplete, paidFirstPlace, paidLastPlace, paidFirstPlaceTick, paidLastPlaceTick;
     private long paidTickStart, paidFormationStart;
@@ -88,6 +93,9 @@ public final class HologramDedicatedConstructionProbe {
             : null;
         paid = Boolean.getBoolean(PAID_CONSTRUCTION) ? HologramDedicatedPreviewSpec.selected() : null;
         require(preview == null || paid == null, "Paid construction and cold preview cannot share a run");
+        require(
+            !formedCenterPreview || paid == HologramDedicatedPreviewSpec.CENTER,
+            "Formed preview must continue the paid center-full scenario");
         require(
             preview == null && paid == null || !Boolean.getBoolean(CANCELLATION),
             "Complete target fixtures cannot use the EBF cancellation arm");
@@ -116,6 +124,8 @@ public final class HologramDedicatedConstructionProbe {
                 .isDedicatedServer() && live == null,
             "Dedicated fixture required");
         live = new HologramDedicatedConstructionProbe();
+        if (live.formedCenterPreview)
+            FormedCenterWorldWriteTap.observe(HologramDedicatedConstructionProbe::formedCenterWrite);
         FMLCommonHandler.instance()
             .bus()
             .register(live);
@@ -129,6 +139,7 @@ public final class HologramDedicatedConstructionProbe {
             .unregister(live);
         if (live.paid != null || Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.unregister(live);
         if (!live.finished) live.fail(new IllegalStateException("Owned server stopped before the fixture completed"));
+        if (live.formedCenterPreview) FormedCenterWorldWriteTap.observe(null);
         live = null;
     }
 
@@ -170,6 +181,8 @@ public final class HologramDedicatedConstructionProbe {
         if (probe == null || probe.paid == null || !probe.staged || probe.finished) return;
         var request = reply.key()
             .request();
+        if (probe.formedAudit != null && reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
+            && !request.equals(probe.paidRequest)) probe.formedAudit.secondJobAccepted();
         if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
             probe.paidRequest = request;
             probe.paidAccepted = System.nanoTime();
@@ -177,6 +190,15 @@ public final class HologramDedicatedConstructionProbe {
             && probe.paidComplete == 0) {
                 probe.paidComplete = System.nanoTime();
             }
+    }
+
+    /** Dedicated mixin calls after actual world API writes in the owned preview session. */
+    private static void formedCenterWrite(net.minecraft.world.World world, int x, int y, int z) {
+        var probe = live;
+        if (probe == null || world != probe.world) return;
+        var audit = probe.formedAudit;
+        if (audit != null) audit.worldWrite(world, x, y, z);
+        else if (probe.paidAccepted != 0 && probe.paidComplete == 0) probe.paidWriteHookCalls++;
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -227,6 +249,10 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("actor", actorId.toString());
         report.addProperty("passed", false);
         report.add("samples", samples);
+        if (formedAudit != null) {
+            report.add("formedCenterPreviewAudit", formedAudit.diagnostics());
+            formedAudit = null;
+        }
         boolean restored = fixture == null || fixture.isClosed();
         if (!restored || previewAnchorOwned || paidTarget != null) try {
             if (preview != null) restored = restorePreview();
@@ -400,13 +426,23 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void confirmPaidFormation() throws Exception {
+        if (formedAudit != null) {
+            var client = output.resolve("client-1.json");
+            formedAudit.requirePendingHealthy();
+            if (Files.isRegularFile(client)) {
+                var verified = formedAudit.verify(read(client));
+                formedAudit = null;
+                completePaidFixture(verified);
+            }
+            return;
+        }
         long elapsed = System.nanoTime() - paidFormationStart;
         require(elapsed < 240_000_000_000L, "Paid body did not naturally form with the native ports");
         var machine = paidTarget.machine();
         if (!machine.mMachine) return;
         int sectors = 0;
+        HologramFormedStructure.Proof proof = null;
         if (paid == HologramDedicatedPreviewSpec.CENTER) {
-            HologramFormedStructure.Proof proof;
             try {
                 proof = HologramFormedStructure.current(machine);
             } catch (IOException unavailable) {
@@ -426,6 +462,15 @@ public final class HologramDedicatedConstructionProbe {
         paidSample.addProperty("nativeFormed", true);
         paidSample.addProperty("nativeSectors", sectors);
         paidSample.addProperty("formationAfterPortsNanos", elapsed);
+        if (formedCenterPreview) {
+            require(paidWriteHookCalls > 0, "The server write observer did not witness any prior paid body writes");
+            paidSample.addProperty("paidWriteHookCalls", paidWriteHookCalls);
+            formedAudit = new HologramDedicatedFormedCenterAudit(world, actor, fixture, paidTarget, proof, run);
+            write(output.resolve("server-1.json"), formedAudit.ready());
+        } else completePaidFixture(null);
+    }
+
+    private void completePaidFixture(JsonObject verifiedFormedPreview) throws Exception {
         var restored = fixture.restore();
         require(
             !restored.getBoolean("cleanupPending") && restored.getBoolean("inventoryAndSlotRestored")
@@ -433,6 +478,10 @@ public final class HologramDedicatedConstructionProbe {
                 && restored.getBoolean("temporaryAeNetworkRemoved"),
             "Paid fixture did not restore actor and AE bank");
         paidTarget.clear();
+        if (verifiedFormedPreview != null) {
+            verifiedFormedPreview.addProperty("restored", true);
+            paidSample.add("formedCenterPreview", verifiedFormedPreview);
+        }
         paidSample.addProperty("restored", true);
         samples.add(paidSample);
         finishReport();

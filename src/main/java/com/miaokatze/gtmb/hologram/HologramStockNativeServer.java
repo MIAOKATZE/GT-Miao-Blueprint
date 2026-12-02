@@ -279,11 +279,10 @@ final class HologramStockNativeServer {
         try {
             if (!waiting.preparation.advance(deadline)) return false;
             if (!waiting.slot.active()) return true;
-            publishPrepared(
-                waiting,
-                waiting.preparation.target(),
-                waiting.preparation.observation(),
-                waiting.preparation.snapshot());
+            var observation = waiting.preparation.observation();
+            if (waiting.preparation.readOnlyCenterPreview())
+                emit(endpoint, new Reply(key, Phase.CAPABLE, 0, "", observation));
+            else publishPrepared(waiting, waiting.preparation.target(), observation, waiting.preparation.snapshot());
         } catch (IOException | RuntimeException | LinkageError failure) {
             emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
         }

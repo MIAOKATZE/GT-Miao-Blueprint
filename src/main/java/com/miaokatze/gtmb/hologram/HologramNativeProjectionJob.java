@@ -159,6 +159,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                         settings.setBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS, true);
                         settings.setInteger("main", cached.main());
                         settings.setTag("channels", cached.channels());
+                        long centerRevision = HologramCenterRebuildPreview.sourceRevision(machine, cached);
+                        if (centerRevision > 0)
+                            settings.setLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION, centerRevision);
                     }
                 } catch (IOException | RuntimeException | LinkageError unavailable) {
                     // A machine without a reliable native revision supplies no inherited parameters.
@@ -255,6 +258,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         private final NBTTagCompound settings;
         private final Operation operation;
         private final HeatingCoilLevel replacementLevel;
+        private final NBTTagCompound centerPreview;
         private HologramLocalControllerCapture capture;
         private PreparedTarget target;
         private NBTTagCompound snapshot;
@@ -275,11 +279,16 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 request.y(),
                 request.z(),
                 request.facing());
-            if (!allows(operation, machine())) throw new IOException("当前原生成型状态不能执行此操作。");
+            long centerRevision = projection.configuration()
+                .getLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION);
+            if (centerRevision <= 0 && !allows(operation, machine())) throw new IOException("当前原生成型状态不能执行此操作。");
             settings = targetSettings(request);
-            replacementLevel = operation == Operation.REPLACE ? HologramEbfCoilReplacement.requestedLevel(request)
+            centerPreview = centerRevision > 0 ? HologramCenterRebuildPreview.readProof(controller, centerRevision)
                 : null;
-            if (replacementLevel != null) return;
+            replacementLevel = centerPreview == null && operation == Operation.REPLACE
+                ? HologramEbfCoilReplacement.requestedLevel(request)
+                : null;
+            if (replacementLevel != null || centerPreview != null) return;
             if (local != null) {
                 if (!matchesOffer(local.settings, request, settings)) throw new IOException("预览与本次提交的原生配置已变化。");
                 if (local.cells.isEmpty()) throw new IOException("已定稿预览没有可交接的原生目标。");
@@ -308,7 +317,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     request.y(),
                     request.z(),
                     request.facing()) != controller
-                || !allows(operation, machine())) throw new IOException("原生目标准备期间控制器或访问权限已变化。");
+                || centerPreview == null && !allows(operation, machine()))
+                throw new IOException("原生目标准备期间控制器或访问权限已变化。");
+            if (centerPreview != null) return true;
             if (target != null) return true;
             if (replacementLevel != null) {
                 if (System.nanoTime() >= deadline) return false;
@@ -379,14 +390,18 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             return target;
         }
 
+        boolean readOnlyCenterPreview() {
+            return centerPreview != null;
+        }
+
         NBTTagCompound snapshot() {
             return snapshot;
         }
 
         ServerObservation observation() {
             var request = submission.intent;
-            var metadata = new NBTTagCompound();
-            if (target.coils != null) {
+            var metadata = centerPreview == null ? new NBTTagCompound() : centerPreview;
+            if (target != null && target.coils != null) {
                 metadata.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, target.coils.formedSetting());
                 metadata.setInteger(HologramStockNativeWire.COIL_REPLACEMENT_COUNT, target.coils.count());
                 metadata.setIntArray(HologramStockNativeWire.COIL_REPLACEMENT_OFFSETS, replacementOffsets);

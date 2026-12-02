@@ -23,6 +23,7 @@ public final class HologramStockNativeWire {
     public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
     public static final String SITE_DISPLAY_REVISION = "siteDisplayRevision";
     public static final String CACHED_FORMATION_PARAMETERS = "cachedFormationParameters";
+    public static final String CENTER_REBUILD_SOURCE_REVISION = "centerRebuildSourceRevision";
     public static final String FORMED_COIL_SETTING = "formedCoilSetting";
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
     public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
@@ -145,7 +146,18 @@ public final class HologramStockNativeWire {
                     && !"hatchProfile".equals(name)
                     && !"readSiteSettings".equals(name)
                     && !SITE_DISPLAY_REVISION.equals(name)
+                    && !CENTER_REBUILD_SOURCE_REVISION.equals(name)
                     && !USE_DECORATION_VOUCHER.equals(name)) return false;
+            if (configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION)
+                && (!configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION, 4)
+                    || configuration.getLong(CENTER_REBUILD_SOURCE_REVISION) <= 0
+                    || configuration.func_150296_c()
+                        .size() != 1
+                    || operation != Operation.REPLACE
+                    || !channels.isEmpty()
+                    || !hatches.isEmpty()
+                    || destination != 0))
+                return false;
             if (configuration.hasKey("readSiteSettings") && !exactBoolean(configuration, "readSiteSettings"))
                 return false;
             if (configuration.hasKey(SITE_DISPLAY_REVISION)
@@ -273,6 +285,7 @@ public final class HologramStockNativeWire {
                 && tool != null
                 && (tool.getMostSignificantBits() != 0 || tool.getLeastSignificantBits() != 0)
                 && intent().valid()
+                && (!config.hasKey(CENTER_REBUILD_SOURCE_REVISION) || command == Command.PREPARE)
                 && (command != Command.BEGIN ? !config.hasKey(USE_DECORATION_VOUCHER)
                     : projection.channels()
                         .isEmpty()

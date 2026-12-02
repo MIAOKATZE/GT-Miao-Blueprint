@@ -171,7 +171,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             || id >= GregTechAPI.METATILEENTITIES.length
             || GregTechAPI.METATILEENTITIES[id] == null) throw new IOException("原生控制器或投影参数无效。");
         configuration = (NBTTagCompound) config.copy();
-        collectExecution = !configuration.getBoolean("footprintOnly") && !configuration.getBoolean("rangeOnly");
+        collectExecution = !configuration.getBoolean("footprintOnly") && !configuration.getBoolean("rangeOnly")
+            && !configuration.getBoolean("templateComparison");
         NBTTagList choices = configuration.getTagList("nativeHatchChoices", 10);
         for (int index = 0; index < choices.tagCount(); index++) {
             NBTTagCompound row = choices.getCompoundTagAt(index);
@@ -1004,6 +1005,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     boolean canRevisePreset() {
         return complete() && !closed && nativeRun != null && nativeRun.hasNativePreset() && !presetIndices.isEmpty();
+    }
+
+    boolean nativePortCandidate(Offset position) {
+        return presetIndices.containsKey(position);
     }
 
     void revisePreset(NBTTagCompound settings, java.util.function.Consumer<java.util.Map<Integer, Cell>> install)

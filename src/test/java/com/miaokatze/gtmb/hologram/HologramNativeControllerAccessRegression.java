@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Arrays;
@@ -16,6 +18,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -95,6 +98,9 @@ final class HologramNativeControllerAccessRegression {
             pendingObservationOwnership(unsafe);
             progressCadence();
             cachedFormationOnly(machine);
+            centerPreviewBoundary(machine);
+            centerCompactSnapshot();
+            centerDifferenceFilters();
             stockOperationScope(machine);
         } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("native controller business access fixture", failure);
@@ -180,6 +186,195 @@ final class HologramNativeControllerAccessRegression {
                 .getInteger("ore_center_sectors"),
             "cached metadata supplies the channels");
         SimpleAssert.eq(1, machine.formationReads, "one null-visitor call is enough to read formation metadata");
+    }
+
+    private static void centerPreviewBoundary(AccessMachine machine) throws IOException {
+        var channels = new NBTTagCompound();
+        channels.setInteger(HologramCenterRebuildPreview.SECTORS, 6);
+        var exact = new HologramFormedStructure.Proof(4, channels, 71, 7, true, new NBTTagCompound(), 0);
+        SimpleAssert.that(HologramCenterRebuildPreview.eligible(exact), "six proved sectors with a port count");
+        SimpleAssert.eq(
+            0L,
+            HologramCenterRebuildPreview.sourceRevision(machine, exact),
+            "a different machine class cannot advertise the preview");
+        var gapped = new HologramFormedStructure.Proof(4, channels, 72, 7, false, new NBTTagCompound(), 0);
+        SimpleAssert.that(!HologramCenterRebuildPreview.eligible(gapped), "unconfirmed native layout has no preview");
+        var overLimit = new HologramFormedStructure.Proof(4, channels, 72, 65, true, new NBTTagCompound(), 0);
+        SimpleAssert.that(!HologramCenterRebuildPreview.eligible(overLimit), "the native center limit is 64 ports");
+        channels.setInteger(HologramCenterRebuildPreview.SECTORS, 5);
+        var five = new HologramFormedStructure.Proof(4, channels, 73, 7, true, new NBTTagCompound(), 0);
+        SimpleAssert.that(
+            !HologramCenterRebuildPreview.eligible(five),
+            "five proved sectors do not expose a six to five preview");
+
+        var ports = new NBTTagCompound();
+        ports.setInteger("centerRebuildSourcePortCount", 4);
+        SimpleAssert
+            .that(!HologramCenterRebuildPreview.validKnownPorts(ports), "the public-port list must be explicit");
+        var listed = new net.minecraft.nbt.NBTTagList();
+        ports.setTag(HologramCenterRebuildPreview.KNOWN_PORTS, listed);
+        ports.setInteger("centerRebuildSourcePortCount", 65);
+        SimpleAssert
+            .that(!HologramCenterRebuildPreview.validKnownPorts(ports), "read-only wire refuses an excessive count");
+        ports.setInteger("centerRebuildSourcePortCount", 4);
+        SimpleAssert.that(
+            HologramCenterRebuildPreview.validKnownPorts(ports),
+            "a formed proof can retain an installed count even when public identities are unavailable");
+        listed.appendTag(new NBTTagCompound());
+        SimpleAssert.that(!HologramCenterRebuildPreview.validKnownPorts(ports), "invalid native port row is rejected");
+
+        var options = new NBTTagCompound();
+        options.setLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION, 71);
+        var projection = new HologramStockNativeWire.Projection(
+            1,
+            HologramStockNativeWire.Operation.REPLACE,
+            Collections.emptyMap(),
+            Collections.emptyList(),
+            0,
+            18,
+            options);
+        var request = HologramStockNativeWire.Confirmation.projection(
+            new HologramStockNativeWire.Key(UUID.randomUUID(), 1),
+            0,
+            UUID.randomUUID(),
+            0,
+            80,
+            0,
+            2,
+            0,
+            0,
+            1,
+            false,
+            false,
+            0,
+            projection);
+        var decoded = HologramStockNativeWire.readRequest(HologramStockNativeWire.prepare(request));
+        SimpleAssert.that(
+            decoded != null && decoded.command() == HologramStockNativeWire.Command.PREPARE,
+            "a clicked comparison uses a read-only PREPARE round trip");
+        SimpleAssert.that(
+            !request.valid(HologramStockNativeWire.Command.PROBE)
+                && !request.valid(HologramStockNativeWire.Command.BEGIN),
+            "the selection cannot be replayed as PROBE or BEGIN");
+    }
+
+    static void centerCompactSnapshot() throws IOException {
+        var proof = new NBTTagCompound();
+        proof.setLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION, 71L);
+        var metadata = HologramCenterRebuildPreview.snapshotMetadata(proof);
+        var snapshot = new HologramNativeTargetSnapshot(18, -27, 80, 51);
+        // The encoded descriptor uses registry names. This round trip does not need a game registry.
+        snapshot.append(
+            new HologramControllerTarget.Cell(
+                -24,
+                82,
+                42,
+                3,
+                2,
+                -9,
+                "",
+                "minecraft:stone",
+                0,
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                false,
+                false,
+                false,
+                "center_remove",
+                "block",
+                "block",
+                "block",
+                "",
+                -1,
+                -1,
+                null,
+                null,
+                -1,
+                true,
+                HologramControllerTarget.TargetKind.MATERIAL));
+        var packed = snapshot
+            .finish(metadata, new HologramNativeMaterialDelta.Summary(Collections.emptyList(), 0, 0, 0, 0, 0, 0));
+        HologramSnapshotPalette.validate(packed);
+        var bytes = new ByteArrayOutputStream();
+        CompressedStreamTools.writeCompressed(packed, bytes);
+        var raw = CompressedStreamTools.readCompressed(new ByteArrayInputStream(bytes.toByteArray()));
+        var restored = HologramSnapshotPalette.admit(raw, 1 << 20, 1L << 20);
+        var row = HologramSnapshotPalette.compactSource(restored)
+            .row(0);
+        SimpleAssert.that(
+            restored.getBoolean("centerRebuildPreview") && !restored.getBoolean("nativeTargetReady")
+                && !restored.getBoolean("nativeExecutionSupported")
+                && restored.getLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION) == 71L,
+            "compact geometry remains a read-only preview after the actual compressed NBT round trip");
+        SimpleAssert.that(
+            restored.hasKey("x", 3) && restored.hasKey("y", 3)
+                && restored.hasKey("z", 3)
+                && row.getInteger("x") == -24
+                && row.getInteger("y") == 82
+                && row.getInteger("z") == 42
+                && row.getString("wantId")
+                    .equals("minecraft:stone")
+                && row.getString("status")
+                    .equals("center_remove")
+                && row.getBoolean("localObservationMissing"),
+            "compact header restores the row at a nonzero signed world anchor");
+        raw.setString("y", "80");
+        try {
+            HologramSnapshotPalette.admit(raw, 1 << 20, 1L << 20);
+            throw new AssertionError("compact admission must reject a mistyped anchor axis");
+        } catch (IOException expected) {
+            SimpleAssert.eq("snapshot compact anchor type", expected.getMessage(), "typed compact anchor");
+        }
+    }
+
+    static void centerDifferenceFilters() throws IOException {
+        var header = new NBTTagCompound();
+        header.setInteger("x", -27);
+        header.setInteger("y", 80);
+        header.setInteger("z", 51);
+        var statuses = new String[] { "center_remove", "center_add", "center_change" };
+        var groups = new int[] { 25154, 1003, 502 };
+        var builder = new HologramSnapshotPalette.CompactBuilder(header, 26660);
+        int coordinate = 1;
+        for (int group = 0; group < groups.length; group++) {
+            var row = new NBTTagCompound();
+            row.setString("status", statuses[group]);
+            // Deliberately use an unknown-port descriptor in one group. That marker cannot consume its change type.
+            if (group == 0) row.setBoolean("localObservationMissing", true);
+            int descriptor = builder.addDescriptor(row);
+            for (int i = 0; i < groups[group]; i++, coordinate++)
+                builder.add(coordinate & 255, coordinate >> 8, 0, descriptor);
+        }
+        var anchor = new NBTTagCompound();
+        anchor.setBoolean("anchor", true);
+        anchor.setString("status", "center_keep");
+        builder.add(0, 0, 0, builder.addDescriptor(anchor));
+        var packed = builder.finish();
+        HologramSnapshotPalette.validate(packed);
+        var source = HologramSnapshotPalette.compactSource(packed);
+        var sequence = new int[] { 0, 1, 2, 3, 0 };
+        var expected = new int[] { 26660, 25155, 1004, 503, 26660 };
+        for (int step = 0; step < sequence.length; step++) {
+            int visible = 0;
+            for (int i = 0; i < source.size(); i++) {
+                var row = source.descriptor(i);
+                if (HologramCenterRebuildPreview
+                    .showsDifference(sequence[step], row.getBoolean("anchor"), row.getString("status"))) visible++;
+            }
+            SimpleAssert.eq(expected[step], visible, "compact center render filter " + sequence[step]);
+        }
+        SimpleAssert.that(
+            source.descriptor(0)
+                .getBoolean("localObservationMissing")
+                && source.descriptor(0)
+                    .getString("status")
+                    .equals("center_remove"),
+            "unknown port marker is independent of the removed template class");
     }
 
     private static void stockOperationScope(AccessMachine machine) throws IOException {

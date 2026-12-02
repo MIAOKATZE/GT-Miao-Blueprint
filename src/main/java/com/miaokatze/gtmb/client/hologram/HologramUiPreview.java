@@ -1088,9 +1088,23 @@ final class HologramUiPreview {
                 return projectorOr("native_common.status.replaced", "已替换");
             case "removed":
                 return projectorOr("native_common.status.removed", "已拆除");
+            case "center_remove":
+                return projectorOr("native.center.remove", "改建时拆去");
+            case "center_add":
+                return projectorOr("native.center.add", "改建时新增");
+            case "center_change":
+                return projectorOr("native.center.change", "改建时更换");
+            case "center_keep":
+                return projectorOr("native.center.keep", "布局保留");
             default:
                 return status;
         }
+    }
+
+    static String centerRebuildCellStatus(HologramState.Cell cell) {
+        String state = statusName(cell.status);
+        return cell.localObservationMissing() ? state + " · " + projectorOr("native.center.port_unknown", "仓口待核对")
+            : state;
     }
 
     ItemStack displayedStack(HologramState.Cell cell, boolean current) {

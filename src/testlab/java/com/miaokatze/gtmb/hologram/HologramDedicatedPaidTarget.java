@@ -21,6 +21,8 @@ import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
@@ -231,6 +233,72 @@ final class HologramDedicatedPaidTarget {
 
     int formationPorts() {
         return ports.size();
+    }
+
+    LongOpenHashSet formedPreviewPositions() throws IOException {
+        require(
+            spec == HologramDedicatedPreviewSpec.CENTER && ports.size() == 4,
+            "Expected the owned six-sector body with four native ports");
+        var positions = new LongOpenHashSet(cells.size());
+        positions.add(CoordinatePacker.pack(anchor[0], anchor[1], anchor[2]));
+        for (var cell : cells) positions.add(CoordinatePacker.pack(cell.x, cell.y, cell.z));
+        for (var port : ports) positions.add(CoordinatePacker.pack(port.x, port.y, port.z));
+        var settings = HologramDedicatedPreviewSpec.centerSettings();
+        var channels = settings.getCompoundTag("channels");
+        channels.setInteger(HologramDedicatedPreviewSpec.SECTOR_CHANNEL, 5);
+        var trigger = HologramNativeTargetPlan.canonicalTrigger(HologramDedicatedPreviewSpec.CENTER_MAIN, channels);
+        try (var target = HologramNativeTargetPlan.compile(metaId, FACING, trigger, settings)) {
+            for (var row : target.cells())
+                positions.add(CoordinatePacker.pack(anchor[0] + row.dx(), anchor[1] + row.dy(), anchor[2] + row.dz()));
+        }
+        require(
+            positions.size() >= spec.expectedCells && positions.size() < 200_000,
+            "Unexpected six- and five-sector combined witness scope");
+        return positions;
+    }
+
+    void verifyFormedPreviewBody() throws IOException {
+        var nativePorts = new LongOpenHashSet(ports.size());
+        for (var port : ports) {
+            require(port.matches(world), "The preview changed a native formation port");
+            nativePorts.add(CoordinatePacker.pack(port.x, port.y, port.z));
+        }
+        for (var cell : cells) if (!nativePorts.contains(CoordinatePacker.pack(cell.x, cell.y, cell.z)))
+            require(cell.matches(world), "The preview changed a native six-sector member");
+        require(machine().mMachine, "The original six-sector body is no longer naturally formed");
+    }
+
+    JsonArray formedPreviewBoundPorts() throws IOException {
+        var machine = machine();
+        require(machine.mMachine && ports.size() == 4, "Expected natural formation and all four fixture ports");
+        var rows = new JsonArray();
+        for (int i = 0; i < ports.size(); i++) {
+            var port = ports.get(i);
+            var candidate = world.getTileEntity(port.x, port.y, port.z);
+            if (!(candidate instanceof IGregTechTileEntity tile) || tile.getMetaTileID() != port.metaId)
+                throw new IOException("The exact fixture port is missing");
+            var meta = tile.getMetaTileEntity();
+            String role = switch (i) {
+                case 0 -> machine.mInputHatches.contains(meta) ? "fluidInput" : "";
+                case 1 -> machine.mInputBusses.contains(meta) ? "itemInput" : "";
+                case 2 -> machine.mOutputBusses.contains(meta) ? "itemOutput" : "";
+                case 3 -> machine.mOutputHatches.contains(meta) ? "fluidOutput" : "";
+                default -> throw new IllegalStateException("Unexpected formation port index " + i);
+            };
+            require(!role.isEmpty(), "Fixture port is absent from its owning controller's standard native list");
+            int facing = tile.getFrontFacing()
+                .ordinal();
+            require(facing >= 0 && facing < 6, "No valid front facing for the live fixture port");
+            var row = new JsonObject();
+            row.addProperty("x", port.x - anchor[0]);
+            row.addProperty("y", port.y - anchor[1]);
+            row.addProperty("z", port.z - anchor[2]);
+            row.addProperty("meta", tile.getMetaTileID());
+            row.addProperty("facing", facing);
+            row.addProperty("role", role);
+            rows.add(row);
+        }
+        return rows;
     }
 
     void clear() throws IOException {

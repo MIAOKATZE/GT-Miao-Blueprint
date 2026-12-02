@@ -242,18 +242,20 @@ final class HologramUiConfiguration {
             ui.canvas.tooltip(
                 ui.host.font()
                     .listFormattedStringToWidth(
-                        ui.preview.cellName(cell, true) + " → "
-                            + ui.preview.cellName(cell, false)
-                            + "；"
-                            + (ui.session.state().data.getBoolean("localStandardController")
-                                ? HologramNativeUiText.reason(
-                                    ui.session.cellTag()
-                                        .getString("reason"))
-                                : HologramUiText.reason(
-                                    ui.session.cellTag()
-                                        .getString("reason")))
-                            + "；"
-                            + HologramUiPreview.statusName(cell.status),
+                        ui.session.state().data.getBoolean("centerRebuildPreview")
+                            ? HologramUiPreview.centerRebuildCellStatus(cell)
+                            : ui.preview.cellName(cell, true) + " → "
+                                + ui.preview.cellName(cell, false)
+                                + "；"
+                                + (ui.session.state().data.getBoolean("localStandardController")
+                                    ? HologramNativeUiText.reason(
+                                        ui.session.cellTag()
+                                            .getString("reason"))
+                                    : HologramUiText.reason(
+                                        ui.session.cellTag()
+                                            .getString("reason")))
+                                + "；"
+                                + HologramUiPreview.statusName(cell.status),
                         230));
         ui.canvas.button(
             112,
@@ -1546,6 +1548,21 @@ final class HologramUiConfiguration {
     }
 
     boolean selectModeControl(int id) {
+        if (id >= 1726 && id <= 1729 && ui.session.state().data.getBoolean("centerRebuildPreview")) {
+            HologramScreen root = ui.host == null ? null : ui.host.parent();
+            if (root != null) root.selectCenterRebuildFilter(id - 1726);
+            return true;
+        }
+        if ((id == 1724 || id == 1725) && ui.session.state().data.getBoolean("centerRebuildPreview")) {
+            HologramScreen root = ui.host == null ? null : ui.host.parent();
+            if (root != null) root.showCenterRebuildPort(id == 1724 ? -1 : 1);
+            return true;
+        }
+        if (id == 1723 && ui.session.state().data.getBoolean("localStandardController")) {
+            HologramScreen root = ui.host == null ? null : ui.host.parent();
+            if (root != null) root.previewCenterRebuild();
+            return true;
+        }
         if (id >= 1720 && id <= 1722 && ui.session.state().data.getBoolean("localStandardController")) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
             if (root != null) root.selectNativeAction(id - 1720);

@@ -272,7 +272,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     /** Keep the exact frame and any unfinished render cursors when the local publication only adds editor details. */
     void retainLocalPresentation(HologramState previous, HologramState next) {
-        if (visibleState != previous) return;
+        if (visibleState != previous || centerRebuildFilter(previous) != centerRebuildFilter(next)) return;
         if (nativeMesh != null) {
             nativeGeometry = new HologramRenderGeometry(next);
             nativeMesh.invalidate(java.util.Collections.emptySet(), nativeGeometry);
@@ -309,12 +309,24 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     }
 
     static boolean localRenderMetadataChanged(HologramState previous, HologramState next) {
-        if (renderMetadataChanged(previous, next)) return true;
+        if (renderMetadataChanged(previous, next) || centerRebuildFilter(previous) != centerRebuildFilter(next))
+            return true;
         for (String key : new String[] { "structureProjection", "blueprintEditing", "displayPartial", "localPreview",
             "moving", "hintAreas" }) {
             if (!java.util.Objects.equals(previous.data.getTag(key), next.data.getTag(key))) return true;
         }
         return false;
+    }
+
+    private static int centerRebuildFilter(HologramState state) {
+        return state.data.getBoolean("centerRebuildPreview")
+            ? state.data.getInteger(com.miaokatze.gtmb.hologram.HologramCenterRebuildPreview.DIFF_FILTER)
+            : 0;
+    }
+
+    private static boolean visibleCenterDifference(int filter, HologramState.Cell cell) {
+        return com.miaokatze.gtmb.hologram.HologramCenterRebuildPreview
+            .showsDifference(filter, cell.anchor, cell.status);
     }
 
     private static boolean sameUnchangedGeometry(HologramState before, HologramState after) {
@@ -539,9 +551,11 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         double rehearsal, boolean allowCapture) {
         if (width <= 0 || height <= 0 || !Double.isFinite(zoom) || zoom <= 0) return -1;
         boolean current = view == 1 || state.data.getInteger("mode") == 2;
+        int difference = centerRebuildFilter(state);
         boolean sameView = nativeMesh != null && visibleLayer == layer
             && visibleView == view
             && visibleMode == state.data.getInteger("mode")
+            && centerRebuildFilter(visibleState) == difference
             && previewRegistryGeneration == HologramNativeRenderRegistry.generation();
         if (sameView && visibleState != state
             && visibleState != null
@@ -561,6 +575,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 nativeGeometry,
                 current,
                 (ordinal, cx, cy, cz, c) -> !(movingPreviewActive && movingOrdinals.get(ordinal))
+                    && visibleCenterDifference(difference, c)
                     && !c.status.equals("removed")
                     && !(view == 2 && (c.completed() || c.status.equals("satisfied")))
                     && !(current && c.capturedNativeTarget() != null && c.localObservationMissing())
@@ -829,8 +844,10 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         Tessellator t = Tessellator.instance;
         t.startDrawing(GL11.GL_LINES);
         t.setColorRGBA_F(1, .85f, .35f, .95f);
+        int difference = centerRebuildFilter(state);
         for (int index : marked) if (index >= 0 && index < state.cells.size()) {
             var cell = state.cells.get(index);
+            if (!visibleCenterDifference(difference, cell)) continue;
             if (movingPreviewActive && movingOrdinals.get(index))
                 for (int[] edge : EDGES) for (int vertex : edge) t.addVertex(
                     cell.x + .5 + VERTICES[vertex][0] + moveOffset[0],
@@ -1146,6 +1163,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             base.directionZ());
         double[] best = { Double.MAX_VALUE };
         NativeHit[] result = { null };
+        int difference = centerRebuildFilter(presentedState);
         for (var section : nativeGeometry.sections()) {
             double sx = (double) section.x * 16, sy = (double) section.y * 16, sz = (double) section.z * 16;
             double sectionHit = com.miaokatze.miaokatzecore.api.camera.CameraIntersections
@@ -1153,7 +1171,8 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             if (Double.isNaN(sectionHit)) continue;
             nativeGeometry.visit(section, 0, nativeGeometry.sectionSize(section), (ordinal, x, y, z, c) -> {
                 boolean current = visibleView == 1 || presentedState.data.getInteger("mode") == 2;
-                if (c.status.equals("removed") || (visibleView == 2 && (c.completed() || c.status.equals("satisfied")))
+                if (!visibleCenterDifference(difference, c) || c.status.equals("removed")
+                    || (visibleView == 2 && (c.completed() || c.status.equals("satisfied")))
                     || !c.anchor && visibleLayer != Integer.MAX_VALUE
                         && y - presentedState.data.getInteger("y") != visibleLayer)
                     return;

@@ -19,6 +19,7 @@ import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraftforge.client.event.ClientChatReceivedEvent;
+import net.minecraftforge.client.event.GuiScreenEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -61,6 +62,7 @@ public final class HologramDedicatedConstructionClient {
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
     private HologramFourMachineWireAudit wire;
     private HologramColdOpenTiming coldOpen;
+    private HologramDedicatedFormedCenterClient formedCenter;
     private HologramScreen screen;
     private Path output;
     private int arm, phase, sourcePhase, begins, expectedSources;
@@ -77,8 +79,22 @@ public final class HologramDedicatedConstructionClient {
         FMLCommonHandler.instance()
             .bus()
             .register(fixture);
-        if (HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT)
-            MinecraftForge.EVENT_BUS.register(fixture);
+        if (forgeEvents()) MinecraftForge.EVENT_BUS.register(fixture);
+    }
+
+    private static boolean forgeEvents() {
+        return HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT
+            || Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW);
+    }
+
+    @SubscribeEvent
+    public void formedCenterDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
+        if (terminal || formedCenter == null) return;
+        try {
+            formedCenter.draw(event.gui);
+        } catch (Exception | LinkageError failure) {
+            finish(failure);
+        }
     }
 
     public static void observedClientPhase(String kind, UUID request, String phase) {
@@ -163,12 +179,20 @@ public final class HologramDedicatedConstructionClient {
                             .getAsBoolean()
                         && arm == HologramDedicatedConstructionProbe.sampleCount(),
                     "Exact server result or restoration missing " + result);
+                if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW))
+                    require(formedCenter != null && formedCenter.published(), "Missing formed center client preview");
                 finish(null);
                 return;
             }
-            if (mc.theWorld == null || mc.thePlayer == null
-                || mc.getNetHandler() == null
-                || arm == HologramDedicatedConstructionProbe.sampleCount()) return;
+            if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
+            if (arm == HologramDedicatedConstructionProbe.sampleCount()) {
+                if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)) {
+                    if (formedCenter == null)
+                        formedCenter = new HologramDedicatedFormedCenterClient(mc, output, run, wire);
+                    formedCenter.advance();
+                }
+                return;
+            }
             if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) {
                 if (coldOpen == null) coldOpen = new HologramColdOpenTiming(mc, output, run);
                 if (coldOpen.advance()) arm++;
@@ -511,8 +535,7 @@ public final class HologramDedicatedConstructionClient {
 
     private void finish(Throwable failure) {
         terminal = true;
-        if (HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT)
-            MinecraftForge.EVENT_BUS.unregister(this);
+        if (forgeEvents()) MinecraftForge.EVENT_BUS.unregister(this);
         if (coldOpen != null) try {
             coldOpen.close();
         } catch (Exception closing) {
@@ -528,6 +551,7 @@ public final class HologramDedicatedConstructionClient {
             result.add("artifact", HologramDedicatedConstructionProbe.artifact());
             if (failure != null) result.addProperty("error", failure.toString());
             if (failure != null && wire != null) result.add("events", new Gson().toJsonTree(wire.snapshot()));
+            if (failure != null && formedCenter != null) result.add("formedCenterPreview", formedCenter.diagnostics());
             HologramDedicatedConstructionProbe.write(output.resolve("client-result.json"), result);
         } catch (Exception problem) {
             if (failure != null) failure.addSuppressed(problem);

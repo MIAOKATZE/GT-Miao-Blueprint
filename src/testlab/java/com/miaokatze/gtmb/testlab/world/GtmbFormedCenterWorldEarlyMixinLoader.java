@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+package com.miaokatze.gtmb.testlab.world;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.gtnewhorizon.gtnhmixins.IEarlyMixinLoader;
+
+import cpw.mods.fml.relauncher.FMLLaunchHandler;
+import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
+
+/** Early Testlab-only registration for vanilla World before the addon late-mixin phase. */
+@IFMLLoadingPlugin.MCVersion("1.7.10")
+public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingPlugin, IEarlyMixinLoader {
+
+    @Override
+    public String getMixinConfig() {
+        return "mixins.gtmb.testlab.formed-world-writes.json";
+    }
+
+    @Override
+    public List<String> getMixins(Set<String> loadedCoreMods) {
+        return FMLLaunchHandler.side()
+            .isServer() && Boolean.getBoolean("miaotest.host.environment")
+            && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
+            && System.getProperty("miaotest.host.runId") != null
+                ? Collections.singletonList("MixinFormedCenterWorldWrites")
+                : Collections.emptyList();
+    }
+
+    @Override
+    public String[] getASMTransformerClass() {
+        return null;
+    }
+
+    @Override
+    public String getModContainerClass() {
+        return null;
+    }
+
+    @Override
+    public String getSetupClass() {
+        return null;
+    }
+
+    @Override
+    public void injectData(Map<String, Object> data) {}
+
+    @Override
+    public String getAccessTransformerClass() {
+        return null;
+    }
+}

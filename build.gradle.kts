@@ -31,7 +31,12 @@ val testlabJar = tasks.register<Jar>("testlabJar") {
     with(tasks.jar.get())
     from(testlabSourceSet.output)
     manifest.from(tasks.jar.get().manifest)
-    manifest.attributes("Miaokatze-Testlab-Variant" to "replacement")
+    manifest.attributes(
+        "Miaokatze-Testlab-Variant" to "replacement",
+        "FMLCorePlugin" to "com.miaokatze.gtmb.testlab.world.GtmbFormedCenterWorldEarlyMixinLoader",
+        "FMLCorePluginContainsFMLMod" to "true",
+        "ForceLoadAsMod" to "true"
+    )
 }
 // RFG 2.x creates and fully configures this task through its reobf<JarTaskName> rule.
 tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfTestlabJar") {

@@ -29,7 +29,10 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             && (profile.equals("ebf-formed-reopen-timing") || profile.equals("ebf-coil-replace")
                 || profile.equals("ebf-coil-replace-baseline")
                 || profile.equals("ebf-shared-coils"));
-        if ((dedicatedPreview || formedEbfReopen) && FMLLaunchHandler.side()
+        boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
+            && System.getProperty("miaotest.host.runId") != null;
+        if ((dedicatedPreview || formedEbfReopen || formedCenter) && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) {
             mixins.add("MixinColdOpenFocus");
             if (dedicatedPreview && Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics"))

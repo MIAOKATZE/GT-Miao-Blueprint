@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -76,6 +77,15 @@ final class HologramEditorPropertiesPane {
             return cell == null ? projectorOr("native.ui.target_none_selected", "目标：未选中")
                 : (projectorOr("native.ui.target", "目标：") + " ") + ui.preview.cellName(cell, false);
         }));
+        Flow centerDifference = row();
+        centerDifference.setEnabledIf(
+            w -> ui.session.state().data.getBoolean("centerRebuildPreview") && ui.session.selectedCell() != null);
+        centerDifference.child(label(() -> {
+            HologramState.Cell cell = ui.session.selectedCell();
+            return cell == null ? "" : HologramUiPreview.centerRebuildCellStatus(cell);
+        }));
+        sizingSections.add(centerDifference);
+        target.child(centerDifference);
         target.child(meOutputCapacity(true));
         target.child(meOutputCapacity(false));
         Flow grade = row();
@@ -195,6 +205,22 @@ final class HologramEditorPropertiesPane {
         prepare();
         ListWidget<IWidget, ?> list = list("structure");
         Flow source = section();
+        boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
+        if (nativeController) {
+            Flow centerAction = section();
+            centerAction.setEnabledIf(
+                w -> ui.host.parent()
+                    .centerRebuildAvailable());
+            sizingSections.add(centerAction);
+            centerAction.child(
+                action(
+                    1723,
+                    () -> projectorOr("native.center.preview", "预览改建"),
+                    () -> ui.host.parent()
+                        .canPreviewCenterRebuild(),
+                    () -> projectorOr("native.center.preview_tip", "查看五扇区的模板差异。")));
+            source.child(centerAction);
+        }
         source.child(
             label(
                 () -> (projectorOr("native.ui.source", "来源：") + " ")
@@ -229,7 +255,6 @@ final class HologramEditorPropertiesPane {
                             ? projectorOr("native.ui.current_selection", "当前选区")
                             : projectorOr("native.ui.complete_current_plan", "当前完整规划"))));
         Flow modes = row();
-        boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
         var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE };
@@ -255,6 +280,35 @@ final class HologramEditorPropertiesPane {
                                         .coilReplacementAvailable())));
         }
         source.child(modes);
+        if (nativeController) {
+            Flow comparison = section();
+            comparison.setEnabledIf(w -> ui.session.state().data.getBoolean("centerRebuildPreview"));
+            sizingSections.add(comparison);
+            comparison.child(
+                label(
+                    () -> projectorOr(
+                        "native.center.changes",
+                        "拆 %1$s · 加 %2$s · 换 %3$s",
+                        ui.session.state().data.getInteger("centerRebuildRemovedCells"),
+                        ui.session.state().data.getInteger("centerRebuildAddedCells"),
+                        ui.session.state().data.getInteger("centerRebuildChangedCells"))));
+            comparison.child(
+                row().child(centerRebuildFilter(0, "native.center.filter_all", "全部"))
+                    .child(centerRebuildFilter(1, "native.center.filter_removed", "拆除")));
+            comparison.child(
+                row().child(centerRebuildFilter(2, "native.center.filter_added", "新增"))
+                    .child(centerRebuildFilter(3, "native.center.filter_changed", "更换")));
+            comparison.child(
+                label(
+                    () -> projectorOr(
+                        "native.center.unknown_ports",
+                        "已绑定仓口 %1$s · 待核对 %2$s",
+                        ui.host.parent()
+                            .centerRebuildPortCount(),
+                        ui.session.state().data.getInteger("centerRebuildUnknownPorts"))));
+            comparison.child(centerRebuildPorts());
+            source.child(comparison);
+        }
         Flow structure = section();
         structure.setEnabledIf(
             w -> !ui.config.selectedStructureId()
@@ -317,6 +371,66 @@ final class HologramEditorPropertiesPane {
                 this::hatchPresetReason));
         structureRoot = pane(list);
         return structureRoot;
+    }
+
+    private ButtonWidget<?> centerRebuildFilter(int index, String key, String fallback) {
+        return action(
+            1726 + index,
+            () -> (ui.host.parent()
+                .centerRebuildFilter() == index ? "✓ " : "") + projectorOr(key, fallback),
+            () -> ui.session.state().data.getBoolean("centerRebuildPreview"),
+            () -> "").expanded();
+    }
+
+    private Flow centerRebuildPorts() {
+        var screen = ui.host.parent();
+        Flow review = section();
+        review.setEnabledIf(w -> screen.centerRebuildPortCount() > 0);
+        sizingSections.add(review);
+        Supplier<String> portName = () -> {
+            if (screen.centerRebuildPortCount() == 0) return "";
+            var port = screen.centerRebuildPort();
+            var stack = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, port.getInteger("meta"));
+            return stack.getDisplayName();
+        };
+        review.child(
+            HologramEditorNativeTheme
+                .label(
+                    () -> projectorOr(
+                        "native.center.port_entry",
+                        "%1$s/%2$s · %3$s",
+                        screen.centerRebuildPortIndex() + 1,
+                        screen.centerRebuildPortCount(),
+                        portName.get()))
+                .name("center.rebuild.port")
+                .widthRel(1f)
+                .height(24)
+                .tooltipBuilder(tooltip -> tooltip.addLine(portName.get()))
+                .tooltipAutoUpdate(true));
+        review.child(label(() -> {
+            var port = screen.centerRebuildPort();
+            String position = port.getInteger("x") + ", " + port.getInteger("y") + ", " + port.getInteger("z");
+            return projectorOr(
+                "native.center.port_pose",
+                "相对位置 %1$s · 朝%2$s",
+                position,
+                ui.config.directionName(port.getInteger("facing")));
+        }));
+        Flow pager = row();
+        pager.child(
+            action(
+                1724,
+                () -> projectorOr("native.ui.previous_page", "上一页"),
+                () -> screen.centerRebuildPortIndex() > 0,
+                () -> "").expanded());
+        pager.child(
+            action(
+                1725,
+                () -> projectorOr("native.ui.next_page", "下一页"),
+                () -> screen.centerRebuildPortIndex() + 1 < screen.centerRebuildPortCount(),
+                () -> "").expanded());
+        review.child(pager);
+        return review;
     }
 
     private IWidget meOutputCapacity(boolean current) {
