@@ -434,6 +434,7 @@ public final class HologramRegressionTest {
             }
         });
         cases.put("native_full_target_action_protocol_and_observation", HologramNativeProjectionWireRegression::run);
+        cases.put("formed_replacement_compact_scope_and_frozen_occupancy", HologramFormedReplacementRegression::run);
         cases.put("native_named_channel_capability_publication", HologramNativeChannelCapabilitiesRegression::run);
         cases.put("unified_jobs_preserve_actions_cancellation_and_native_updates", () -> {
             try {

@@ -7,6 +7,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramNativeMaterialDelta;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 /** Apply the server's exact changed positions to the full editable controller model. */
 final class HologramReplacementPreview {
@@ -23,6 +24,22 @@ final class HologramReplacementPreview {
             && snapshot.getInteger("y") == observation.y()
             && snapshot.hasKey("z", 3)
             && snapshot.getInteger("z") == observation.z();
+    }
+
+    static boolean matchesDifference(NBTTagCompound snapshot, HologramStockNativeWire.ServerObservation observation) {
+        var fromReply = observation.siteSettings();
+        String key = HologramStockNativeWire.REPLACEMENT_DIFF;
+        if (!snapshot.getBoolean(HologramStockNativeWire.REPLACEMENT_FULL) && !snapshot.hasKey(key)
+            && !fromReply.hasKey(key)) return true;
+        var counts = snapshot.getCompoundTag(key);
+        return counts.equals(fromReply.getCompoundTag(key)) && HologramStockNativeWire.validReplacementDiff(counts);
+    }
+
+    static boolean completeDifference(HologramState target) {
+        var counts = target.data.getCompoundTag(HologramStockNativeWire.REPLACEMENT_DIFF);
+        return HologramStockNativeWire.validReplacementDiff(counts)
+            && target.cells.size() == (long) counts.getInteger("targetCells") + counts.getInteger("removed")
+            && target.data.hasKey(HologramNativeMaterialDelta.SNAPSHOT_KEY, 10);
     }
 
     HologramReplacementPreview(HologramState source, HologramState changes) {
@@ -59,6 +76,8 @@ final class HologramReplacementPreview {
                     if (actual.hasKey(key)) row.setTag(key, actual.getTag(key));
                     else row.removeTag(key);
                 }
+                if (changes.data.hasKey(HologramStockNativeWire.REPLACEMENT_DIFF, 10))
+                    row.setString("status", HologramStockNativeWire.REPLACEMENT_CHANGE);
                 row.setInteger("index", original.index);
                 rows.appendTag(row);
             } while (cursor < changes.cells.size() && rows.tagCount() < 128 && System.nanoTime() < deadline);
@@ -77,6 +96,9 @@ final class HologramReplacementPreview {
         metadata.setBoolean("controllerTargetOnly", false);
         metadata.setBoolean("nativeExecutionSupported", true);
         metadata.setInteger("nativeReplacementCount", changes.cells.size());
+        if (changes.data.hasKey(HologramStockNativeWire.REPLACEMENT_DIFF, 10)) metadata.setTag(
+            HologramStockNativeWire.REPLACEMENT_DIFF,
+            changes.data.getCompoundTag(HologramStockNativeWire.REPLACEMENT_DIFF));
         metadata.setTag(
             HologramNativeMaterialDelta.SNAPSHOT_KEY,
             changes.data.getCompoundTag(HologramNativeMaterialDelta.SNAPSHOT_KEY));

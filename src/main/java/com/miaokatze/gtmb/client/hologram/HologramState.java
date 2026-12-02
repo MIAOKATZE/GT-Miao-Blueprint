@@ -258,7 +258,7 @@ final class HologramState {
             && controllerTargetIdentity == geometry.controllerPresentationIdentity();
     }
 
-    private Object controllerPresentationIdentity() {
+    Object controllerPresentationIdentity() {
         return controllerTargetIdentity == null ? identity : controllerTargetIdentity;
     }
 

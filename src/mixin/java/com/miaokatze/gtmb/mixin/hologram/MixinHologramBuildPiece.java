@@ -32,10 +32,15 @@ public abstract class MixinHologramBuildPiece {
 
     @Unique
     private void gtmb$recordPiece(String name, int a, int b, int c, boolean success) {
-        if (success && (Object) this instanceof HologramFormedStructure.Tracked tracked) {
+        if (!success) return;
+        if ((Object) this instanceof HologramFormedStructure.Tracked tracked) {
             var tracker = tracked.gtmbFormationTracker();
-            if (tracker != null) tracker.checked(name, a, b, c);
+            if (tracker != null) {
+                tracker.checked(name, a, b, c);
+                return;
+            }
         }
+        HologramFormedStructure.recordDetachedPiece(this, name, a, b, c);
     }
 
     @Inject(

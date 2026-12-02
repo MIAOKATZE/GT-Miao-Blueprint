@@ -200,7 +200,8 @@ public final class HologramSelection {
             return;
         }
         HologramState.Cell clicked = state.cells.get(index);
-        if (!sameType && (clicked.family.isEmpty() || gradeFamilyId(clicked.family))) {
+        if (!sameType && (HologramNativeDifference.removedFromTarget(clicked) || clicked.family.isEmpty()
+            || gradeFamilyId(clicked.family))) {
             click(index, additive);
             return;
         }
@@ -225,7 +226,8 @@ public final class HologramSelection {
 
     /** Existing hatch targets keep their independent device identity when casing grades are selected. */
     private static boolean gradeFamily(HologramState.Cell cell) {
-        return !"gregtech:gt.blockmachines".equals(cell.wantId) && gradeFamilyId(cell.family);
+        return !HologramNativeDifference.removedFromTarget(cell) && !"gregtech:gt.blockmachines".equals(cell.wantId)
+            && gradeFamilyId(cell.family);
     }
 
     private static boolean gradeFamilyId(String family) {
@@ -279,9 +281,19 @@ public final class HologramSelection {
     }
 
     static boolean sameType(HologramState.Cell a, HologramState.Cell b) {
+        if (HologramNativeDifference.removedFromTarget(a) || HologramNativeDifference.removedFromTarget(b))
+            return HologramNativeDifference.removedFromTarget(a) && HologramNativeDifference.removedFromTarget(b)
+                && a.id.equals(b.id)
+                && a.meta == b.meta
+                && sameActualIdentity(a.actualStack, b.actualStack);
         if (!a.exactIdentity.isEmpty() || !b.exactIdentity.isEmpty())
             return !a.exactIdentity.isEmpty() && a.exactIdentity.equals(b.exactIdentity);
         return a.wantId.equals(b.wantId) && a.wantMeta == b.wantMeta;
+    }
+
+    private static boolean sameActualIdentity(net.minecraft.item.ItemStack a, net.minecraft.item.ItemStack b) {
+        return a == null || b == null ? a == b
+            : a.isItemEqual(b) && net.minecraft.item.ItemStack.areItemStackTagsEqual(a, b);
     }
 
     /** A structure member moves only as part of a complete selected structure, including shared walls. */

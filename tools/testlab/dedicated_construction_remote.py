@@ -37,6 +37,9 @@ FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
 FORMED_DEMOLITION_ACTIONS = ('creative-baseline', 'creative-demolish', 'survival-demolish')
 
 
+FORMED_TOPOLOGY_ACTIONS = ('shape-center-roundtrip', 'shape-center-main', 'shape-tower')
+
+
 def fixture_flags(run, output, job):
     flags = ['-Dgtmb.testlab.dedicatedConstruction=true',
             '-Dmiaotest.host.actorUuid=' + client_qa.ACTOR_UUID,
@@ -48,8 +51,6 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
-    elif job.get('formedCenterPreview'):
-        flags.append('-Dgtmb.testlab.dedicatedFormedCenterPreview=true')
     return flags
 
 
@@ -57,20 +58,20 @@ def valid_run(value, run):
     return value.get('runId') == run
 
 
-def server_configs(root, detailed=True, formed_center_preview=False):
+def server_configs(root, detailed=True, formed_action=False):
     for filename, category, setting in (('gtmb-testlab.cfg', 'testlab', 'enabled'),
                                         ('gtmb-diagnostics.cfg', 'diagnostics', 'detailedCheckpoints')):
         path = host.unredirected(root / 'config' / filename)
         yield {'path': str(path), 'module': MODULE, 'category': category,
                'properties': {setting: ('B', 'true' if setting == 'enabled' or detailed else 'false')},
                'originalSHA256': host.sha(path) if path.is_file() else None}
-    if formed_center_preview:
+    if formed_action:
         for name in FORMED_CENTER_GTSR_CONFIGS:
             path = host.unredirected(root / name)
             if (path.exists() and not path.is_file()) or (path.parent.exists() and not path.parent.is_dir()):
                 raise ValueError('GTSR configuration path conflicts with another instance entry: ' + str(path))
             yield {'path': str(path), 'module': MODULE, 'kind': 'gtmb-runtime-protected',
-                   'fixture': 'gtmb/center-full-formed-preview',
+                   'fixture': 'gtmb/center-full-formed-action',
                    'reason': 'Restore the original GTSR config bytes and presence after the temporary dependency exits',
                    'originalSHA256': host.sha(path) if path.is_file() else None}
 
@@ -111,7 +112,7 @@ def verify_formed_center_preparation(work, run):
     nested.write_bytes(original)
     evidence.mkdir()
     with host.lease(root, run, evidence):
-        entries = list(server_configs(root, formed_center_preview=True))[-len(FORMED_CENTER_GTSR_CONFIGS):]
+        entries = list(server_configs(root, formed_action=True))[-len(FORMED_CENTER_GTSR_CONFIGS):]
         with preparation.prepared(root, entries, run, evidence):
             if nested.read_bytes() != original or legacy.exists():
                 raise RuntimeError('Shared Linux preparation did not preserve the GTSR config inputs')
@@ -260,6 +261,19 @@ def verify_formed_demolition(receipt, run, action):
             or observed['request'] != client['request'] or observed['request'] == client['prepareRequest']
             or client['worldProjectionDraws'] != 0 or observed['restored'] is not True):
         raise ValueError('Demolition did not use the owned 6/6 center and exact confirmation scope')
+    if action == 'survival-demolish':
+        early, button = client['beforeDemolitionPress'], client['selectDemolition']
+        if (early['drawPostFrames'] <= 0
+                or not 0 < early['rightClickToLastDrawPostNanos'] <= early['rightClickToPressNanos']
+                or early['bodyDrawn'] is not False or 'firstBodySubmission' in early
+                or early['nativeStage'] != 'FORMED' or early['nativeDemolitionAvailable'] is not True
+                or not isinstance(early['capturePending'], bool) or not isinstance(early['targetReady'], bool)
+                or not isinstance(early['cells'], int) or early['cells'] < 0
+                or early['beginsBeforePress'] != 0 or client['beginsBeforeConfirm'] != 0
+                or button['targetKey'] != 'control.1722' or button['widgetEnabled'] is not True
+                or button['targetInActualHovering'] is not True or button['pressHandled'] is not True
+                or client['confirmationModelFree'] is not True):
+            raise ValueError('Native Demolish must be clicked before the first center body draw and any BEGIN')
     phase = 'STOPPED' if baseline else 'COMPLETE'
     if (observed['phase'] != phase or client['phase'] != phase or client['count'] != committed
             or any(observed[name] != committed for name in ('terminalCount', 'nativeRemoved', 'worldWrittenCells'))
@@ -287,7 +301,189 @@ def verify_formed_demolition(receipt, run, action):
     return client
 
 
+def verify_formed_topology(receipt, run, action):
+    sample = receipt['samples'][0]
+    arms = sample['formedTopologyEdits']
+    cases = {
+        'shape-center-roundtrip': (
+            ('complete', 6, 6, 'ore_center_sectors', 6, 5, (160544, 136393, 1003, 25154, 502)),
+            ('complete', 6, 6, 'ore_center_sectors', 5, 6, (136393, 160544, 25154, 1003, 502))),
+        'shape-center-main': (
+            ('complete', 6, 5, 'ore_center_sectors', 6, 6, (160544, 160544, 0, 0, 11003)),),
+        'shape-tower': tuple((case, 1, 1, 'height', 4, 3, (34, 26, 1, 9, 0))
+                             for case in ('complete', 'insufficient-stock', 'blocked-add', 'cancel-after-harvest')),
+    }[action]
+    restored = ('restored', 'topologyFootprintRestored', 'recoveryClear', 'inventoryAndSlotRestored',
+                'positionAndRotationRestored', 'temporaryAeNetworkRemoved')
+    if len(arms) != len(cases) or any(sample[key] is not True for key in restored):
+        raise ValueError('The owned topology continuation or restoration is incomplete')
+    if action == 'shape-tower':
+        cap = sample['earlyTowerCap']
+        if (cap['authorizedFourthFloorMembers'] != 0 or cap['preparationWorldWrites'] != 0
+                or cap['originalRoofCellsPreserved'] != 9 or cap['capRestored'] is not True
+                or cap['materialLedgerUnchanged'] is not True
+                or (cap['liveLayoutPieces'], cap['authorizedMembers']) not in ((0, 0), (4, 0), (3, 26))
+                or cap['liveLayoutPieces'] == 4 and len(cap['detachedSuccessfulPieces']) != 3
+                or bool(cap['refusal']) != (cap['authorizedMembers'] == 0)):
+            raise ValueError('The early roof case allowed stale fourth-floor authority or had side effects')
+    previous, requests, clients = None, set(), []
+    count_keys = ('sourceCells', 'targetCells', 'added', 'removed', 'swapped')
+    for number, (arm, case) in enumerate(zip(arms, cases), start=1):
+        outcome, source_main, target_main, channel, source_channel, target_channel, sizes = case
+        source_cells, target_cells, added, removed, swapped = sizes
+        ready, client, execution = (arm[key] for key in ('ready', 'client', 'execution'))
+        tower = action == 'shape-tower'
+        expected_routes = ({} if tower else {channel: source_channel}, {channel: target_channel})
+        destination = 0 if tower else 1
+        phase = arm['terminalPhase']
+        mspt = arm['serverMspt']
+        if (mspt['samples'] <= 0 or not 0 < mspt['p50Nanos'] <= mspt['p95Nanos'] <= mspt['maxNanos']
+                or not 0 <= mspt['over50ms'] <= mspt['samples']
+                or not 0 < arm['sourceWitnesses']['begin']['sampledNanos'] <= arm['nativeTerminalNanos']):
+            raise ValueError(f'Topology arm {number} did not record the real native edit tick span')
+        if (any(not valid_run(row, run) or row['action'] != action or row['arm'] != number
+                or row['actor'] != client_qa.ACTOR_UUID or row['destination'] != destination
+                for row in (ready, client)) or any(row['case'] != outcome for row in (ready, client))
+                or ready['armCount'] != len(cases)
+                or ready['anchor'] != client['anchor'] or len(ready['anchor']) != 3 or ready['sources'] != 4
+                or (ready['sourceMain'], ready['targetMain']) != (source_main, target_main)
+                or (ready['sourceChannels'], ready['targetChannels']) != expected_routes
+                or tower and ready['sourceHeight'] != source_channel
+                or ready['fixtureReadyFormationRevision'] <= 0
+                or ready['fixtureReadyFormationRevision'] != client['fixtureReadyFormationRevision']
+                or any(tuple(row[key] for key in count_keys) != sizes or row['turned'] != 0 for row in (ready, execution))
+                or ready['changed'] != swapped or execution['changed'] != swapped
+                or tuple(client[key] for key in ('added', 'removed', 'swapped', 'turned')) != (added, removed, swapped, 0)
+                or arm['targetRevision'] <= 0 or client['targetRevision'] != arm['targetRevision']
+                or execution['request'] != client['request'] or client['phase'] != phase
+                or client['accepted'] is not execution['accepted'] or client['placed'] != arm['terminalPlaced']
+                or client['sourceCells'] != source_cells or client['targetCells'] != target_cells
+                or client['materialReview']['required'] != added + swapped
+                or client['materialReview']['recovered'] <= 0 or client['materialReview']['destination'] != destination
+                or client['beginsBeforeConfirm'] != 0
+                or client['previewCanceledBeforeBegin'] is not True
+                or execution['exactMaterialLedger'] is not True or execution['nativeRecoveryClear'] is not True):
+            raise ValueError(f'Topology arm {number} public confirmation or independent cell counts disagree')
+        witness_requests = verify_topology_versions(arm)
+        if requests.intersection(witness_requests):
+            raise ValueError(f'Topology arm {number} reused a native request from an earlier arm')
+        requests.update(witness_requests)
+        if outcome == 'complete':
+            if (phase != 'COMPLETE' or arm['terminalPlaced'] != added + removed + swapped
+                    or execution['committedRemovals'] != removed + swapped
+                    or execution['committedTargets'] != added + swapped
+                    or execution['actualPaidItems'] != added + swapped or execution['actualRecoveredItems'] <= 0
+                    or execution['paidBeforeFirstOperation'] is not True or execution['accepted'] is not True
+                    or arm['nativeReformed'] is not True or arm['formationRevisionAfter'] <= 0
+                    or arm['reformedMain'] != target_main or arm['reformedChannels'] != expected_routes[1]
+                    or not 0 < execution['prepaidObservedNanos'] <= execution['firstWriteNanos']
+                           <= execution['lastWriteNanos']
+                    or arm['retained']['neighborIntact'] is not True):
+                raise ValueError(f'Topology arm {number} execution, material ledger or natural formation differs')
+            if action == 'shape-tower':
+                retained = arm['retained']
+                if ((retained['sourceHeight'], retained['targetHeight'], retained['retainedOutputHatches'],
+                     retained['retainedLowerWater'], retained['retainedUpperWater']) != (4, 3, 2, 173, 239)
+                        or not 0 < execution['lastRemoveNanos'] < execution['firstInstallNanos']):
+                    raise ValueError('Distillation Tower dependency ordering or retained layer output contents differ')
+            else:
+                ports = {row['role']: row['amount'] for row in arm['retained']['retainedPorts']}
+                if ports != {'fluidInput': 173, 'fluidOutput': 239, 'itemInput': 7, 'itemOutput': 11}:
+                    raise ValueError('Center native ports did not retain their contents')
+                if previous and (previous['sourceWitnesses']['reformed']['geometry']
+                                 != arm['sourceWitnesses']['ready']['geometry']
+                                 or previous['ready']['anchor'] != ready['anchor']
+                                 or previous['retained'] != arm['retained']):
+                    raise ValueError('The return trip changed the reformed original Center or its retained ports')
+                previous = arm
+        else:
+            cancelled = outcome == 'cancel-after-harvest'
+            if (phase not in (('STOPPED',) if cancelled else ('REFUSED', 'STOPPED'))
+                    or arm['terminalPlaced'] != int(cancelled) or execution['committedRemovals'] != int(cancelled)
+                    or execution['committedTargets'] or execution['actualPaidItems']
+                    or (execution['actualRecoveredItems'] > 0) != cancelled or execution['firstInstallNanos']
+                    or execution['nativeCancelRequested'] is not cancelled or arm['nativeReformed'] is not False
+                    or bool(execution.get('cancelBoundary')) != cancelled
+                    or (outcome != 'blocked-add' and execution['paidBeforeFirstOperation'] is not cancelled)
+                    or execution['obstructionIntact'] is not (outcome == 'blocked-add')):
+                raise ValueError(f'Distillation Tower refusal/cancellation wrote or charged unexpectedly in {outcome}')
+        clients.append(client)
+    return clients
+
+
+def verify_topology_versions(arm):
+    client, ready = arm['client'], arm['ready']
+    sources = arm['sourceWitnesses']
+    initial, observed, prepared, begin = (sources[key] for key in ('ready', 'observed', 'prepared', 'begin'))
+    admitted, reformed = sources.get('admitted'), sources.get('reformed')
+    stages = (initial, observed, prepared, begin) + ((admitted,) if admitted else ())
+    requests = {observed['request'], prepared['request'], begin['request']}
+    if (len(requests) != 3 or initial['formationRevision'] != ready['fixtureReadyFormationRevision']
+            or any(stage['formationRevision'] <= 0 or stage['geometry'] != initial['geometry'] for stage in stages)
+            or not 0 < initial['sampledNanos'] <= arm['readyNanos'] <= observed['sampledNanos']
+                   <= prepared['sampledNanos'] <= begin['sampledNanos']
+            or not 0 < observed['sequence'] < prepared['sequence'] < begin['sequence']
+            or not 0 < observed['targetRevision'] < prepared['targetRevision'] == begin['targetRevision']
+                   == client['targetRevision'] == arm['targetRevision']
+            or (observed['request'], observed['sequence'], observed['targetRevision'], observed['packetFormationRevision'])
+               != (client['observationRequest'], client['observationSequence'],
+                   client['observationTargetRevision'], client['observedFormationRevision'])
+            or observed['packetFormationRevision'] != observed['formationRevision']
+            or (prepared['request'], prepared['sequence'], prepared['packetFormationRevision'])
+               != (client['prepareRequest'], client['prepareSequence'], client['preparedPacketFormationRevision'])
+            or prepared['packetFormationRevision'] <= 0
+            or begin['packetFormationRevision'] != prepared['packetFormationRevision']
+            or (begin['request'], begin['sequence']) != (client['request'], client['beginSequence'])
+            or (admitted is not None) != client['accepted']):
+        raise ValueError('The native opening, preparation, confirmation or source geometry disagrees')
+    if admitted and (admitted['request'] != begin['request'] or admitted['sequence'] != begin['sequence']
+            or admitted['targetRevision'] != begin['targetRevision']
+            or admitted['sampledNanos'] < begin['sampledNanos']):
+        raise ValueError('Real native acceptance did not match the confirmed target')
+    execution = arm['execution']
+    if execution['firstWriteNanos'] and (admitted is None
+            or not admitted['sampledNanos'] <= execution['prepaidObservedNanos'] <= execution['firstWriteNanos']):
+        raise ValueError('The first world write preceded matching native acceptance or payment')
+    if arm['nativeReformed']:
+        verified, sampling = sources['verifiedAfterAudit'], arm['formationSampling']
+        post_write = sources['reformedAfterLastWrite']
+        if (admitted is None or reformed is None
+                or reformed['formationRevision'] != arm['formationRevisionAfter']
+                or reformed['formationRevision'] == admitted['formationRevision']
+                or reformed['geometry'] == admitted['geometry'] or reformed['geometry'] != verified['geometry']
+                or post_write['geometry'] != verified['geometry']
+                or not 0 < execution['firstWriteNanos'] <= sampling['firstCheckNanos']
+                           <= reformed['sampledNanos'] == arm['nativeFormedNanos'] <= post_write['sampledNanos']
+                or not execution['lastWriteNanos'] < sampling['matchingCheckNanos']
+                           <= post_write['sampledNanos'] == arm['nativeFormedAfterLastWriteNanos']
+                           <= verified['sampledNanos']
+                or sampling['samples'] <= 0
+                or (sampling['samples'] > 1) != (sampling['maxIntervalNanos'] > 0)):
+            raise ValueError('The final native geometry did not follow the admitted source and its world writes')
+    elif reformed is not None:
+        raise ValueError('A refused or stopped target was reported as reformed')
+    wire = client['wire']
+    for stage, command, phase in ((observed, 3, 'CAPABLE'), (prepared, 4, 'CAPABLE'),
+                                  (begin, 0, client['phase'])):
+        key = stage['request']
+        if (sum(event.get('direction') == 'C2S' and event.get('request') == key
+                and event.get('nativeCommand') == command for event in wire) != 1
+                or not any(event.get('direction') == 'S2C' and event.get('request') == key
+                           and event.get('sequence') == stage['sequence'] and event.get('phase') == phase
+                           and (phase != 'CAPABLE' or event.get('serverObservation', {}).get('targetRevision')
+                                == stage['targetRevision'])
+                           for event in wire)):
+            raise ValueError('The client did not observe the actual native request and matching reply')
+    if admitted and not any(event.get('direction') == 'S2C' and event.get('request') == begin['request']
+                            and event.get('sequence') == begin['sequence'] and event.get('phase') == 'ACCEPTED'
+                            for event in wire):
+        raise ValueError('The native admission was not seen on the client connection')
+    return requests
+
+
 def verify_formed_action(receipt, run, action):
+    if action in FORMED_TOPOLOGY_ACTIONS:
+        return verify_formed_topology(receipt, run, action)
     if action in FORMED_DEMOLITION_ACTIONS:
         return verify_formed_demolition(receipt, run, action)
     observed = receipt['samples'][0]['coldOpen']
@@ -298,64 +494,99 @@ def verify_formed_action(receipt, run, action):
             or observed['acceptedJobs'] or fixture['reloadedNativeTile'] == (action == 'cold-unformed')
             or (action != 'cold-unformed' and observed['readyAfterReloadNanos'] <= 0)):
         raise ValueError('Cold opening, native state or actor mismatch')
+    if action == 'cold':
+        if (client['expectedVisits'] != 4 or client['correctVisits'] != 4 or len(client['visits']) != 4
+                or not client['nativeRightClick'] or not client['screenDismissed'] or client['businessBegins']
+                or client['worldProjectionDraws'] or client['sourceMain'] != 6 or client['sourceSectors'] != 6
+                or client['expectedCells'] != FULL_CELLS['center-full']):
+            raise ValueError('Cold regression lost an actual visit, exact six-sector source or the read-only scope')
+        requests = set()
+        for visit in client['visits']:
+            probes = [event['request'] for event in visit['wire']
+                      if event.get('direction') == 'C2S' and event.get('nativeCommand') == 3]
+            first = visit['firstNonEmptyModel']
+            if (len(probes) != 1 or probes[0] in requests or not visit['passed'] or not visit['confirmedObservation']
+                    or visit['nativePrepareCount'] or visit['worldProjectionDraws']
+                    or 'firstWrongModel' in visit or 'firstWrongUnderTutorial' in visit
+                    or not first['expectedLayout'] or first['modelCells'] != FULL_CELLS['center-full']
+                    or (first['main'], first['sectors']) != (6, 6)
+                    or not any(frame.get('rendererComplete') and frame['submittedCells'] == FULL_CELLS['center-full']
+                               for frame in visit['models'])
+                    or visit['measuredIntervals'] <= 0
+                    or not 0 < visit['frameIntervalP95Nanos'] <= visit['frameIntervalMaxNanos']
+                    or not 0 < visit['rightClickToWindowNanos'] < visit['rightClickToCompleteNanos']):
+                raise ValueError('A cold right click missed its native proof, first valid model, full draw or timing')
+            requests.add(probes[0])
+        if not requests <= {row['request'] for row in observed['observations']}:
+            raise ValueError('A cold probe did not match an actual server observation')
     return client
 
 
-def verify_formed_center_preview(receipt, run):
-    paid = receipt['samples'][0]
-    sample = paid['formedCenterPreview']
-    client = sample['client']
-    anchor = sample['anchor']
-    port_fields = ('x', 'y', 'z', 'meta', 'facing', 'role')
-    bound_ports = {tuple(port[key] for key in port_fields) for port in sample['knownPorts']}
-    client_ports = {tuple(port[key] for key in port_fields) for port in client['knownPorts']}
-    if (not valid_run(client, run) or client['actor'] != client_qa.ACTOR_UUID or client['anchor'] != anchor
-            or len(anchor) != 3 or client['sourceMain'] != 6 or client['sourceSectors'] != 6
-            or client['previewSectors'] != 5 or client['formationRevision'] != sample['formationRevision']
-            or client['nativeRightClick'] is not True or client['nativeFormedProbe'] is not True
-            or client['previewRequestBeforeInput'] != 0 or client['previewRequests'] != 1 or client['businessBegins'] != 0
-            or client['ordinaryOpenGeometryPackets'] != 0 or not 0 < client['ordinaryOpenProofBytes'] <= 4096
-            or client['previewDrawn'] is not True or client['screenDismissed'] is not True
-            or client['defaultSixVisibleCells'] != FULL_CELLS['center-full']
-            or client['serverGeometrySnapshot'] is not False or not 0 < client['nativeProofBytes'] <= 4096
-            or client['confirmAvailable'] is not False or client['renderedDifferenceCells'] != 26659
-            or client['previewAnchorCells'] not in (0, 1)
-            or paid['paidWriteHookCalls'] <= 0 or sample['worldWrites'] != 0 or sample['acceptedJobs'] != 0
-            or sample['watchedCells'] < FULL_CELLS['center-full']
-            or sample['portCount'] != 4 or sample['sameFormation'] is not True
-            or sample['actorAndStockUnchanged'] is not True or sample['recoveryClear'] is not True
-            or client['removedCells'] != 25154 or client['addedCells'] != 1003 or client['changedCells'] != 502
-            or len(client['knownPorts']) != 4 or len(bound_ports) != 4 or client_ports != bound_ports
-            or client['unknownActualPorts'] != sample['portCount'] - len(client_ports)
-            or client['unknownPortCandidates'] < 0
-            or client['submittedPreviewCells'] != client['renderedDifferenceCells'] + client['previewAnchorCells']
-            or sample['restored'] is not True):
-        raise ValueError('Formed center explicit read-only preview, resource isolation or restoration differs')
-    for key in ('openTiming', 'previewTiming'):
-        timing = client[key]
-        if not 0 < timing['windowNanos'] <= timing['firstModelNanos'] <= timing['completeNanos']:
-            raise ValueError('Missing explicit input, real first model or complete frame for ' + key)
-        for phase in ('BeforeModel', 'AfterModel'):
-            count = timing['guiGapCount' + phase]
-            percentile = timing['p95GuiFrameGap' + phase + 'Nanos']
-            maximum = timing['maxGuiFrameGap' + phase + 'Nanos']
-            if not (count == 0 and percentile == maximum == 0 or count > 0 and 0 < percentile <= maximum):
-                raise ValueError('Missing or inconsistent frame interval for ' + key + phase)
-    filters = client['filterFrames']
-    expected_filters = ((1, 25154), (2, 1003), (3, 502), (0, 26659))
-    if len(filters) != len(expected_filters):
-        raise ValueError('Missing one or more same-screen center filter frames')
-    previous_serial = 0
-    for frame, (selection, cells) in zip(filters, expected_filters):
-        button = frame['input']
-        if (frame['filter'] != selection or frame['renderedDifferenceCells'] != cells
-                or frame['anchorCells'] != client['previewAnchorCells'] or frame['nativeReadOnly'] is not True
-                or frame['materialSerial'] <= previous_serial or button['targetKey'] != 'control.' + str(1726 + selection)
-                or button['widgetEnabled'] is not True or button['targetInActualHovering'] is not True
-                or button['pressPreConsumed'] is not False or button['pressHandled'] is not True):
-            raise ValueError('Same-screen center filter controls, presentation, or read-only state differ')
-        previous_serial = frame['materialSerial']
-    return client
+def verify_topology_client_frames(output, clients):
+    for number, client in enumerate(clients, start=1):
+        if client != host.read(output / f'client-{number}.json') or client['worldProjectionDraws'] != 0:
+            raise ValueError('Topology client and server receipts or world projection draw count differ')
+        required = {'formed-source', 'complete-target', 'cancel-materials', 'returned-from-materials',
+                    'confirm-materials'}
+        tower = client['action'] == 'shape-tower'
+        if tower:
+            required.add('inherited-height-options')
+        if client['added']:
+            required.update(('native_add', 'added-candidates'))
+        if client['removed']:
+            required.add('native_remove')
+        if client['swapped'] + client['turned']:
+            required.add('native_change')
+        clicked = {item['targetKey'] for item in client['inputs']
+                   if item.get('widgetEnabled') is True and item.get('targetInActualHovering') is True
+                   and item.get('pressPreConsumed') is False and item.get('pressHandled') is True
+                   and item.get('drawPost', 0) > 0}
+        if (not {'control.1721', 'control.60', 'materials.control.54', 'materials.control.55'} <= clicked
+                or not any(key.startswith('config.capability.row.') for key in clicked)
+                or not any(key.startswith('config.option.row.') or key == 'config.option.value' for key in clicked)):
+            raise ValueError(f'Topology arm {number} did not click the rendered replacement, option and material controls')
+        frames = client['frames']
+        if set(frames) != required:
+            raise ValueError(f'Topology arm {number} has missing or unexpected presented workbench frames')
+        if any(frame['drawPost'] <= 0 or frame['image'] != f"gtmb-{client['action']}-{number}-{key}.png"
+               or not (output / 'screenshots' / frame['image']).is_file() for key, frame in frames.items()):
+            raise ValueError(f'Topology arm {number} did not preserve all matching client screenshots')
+        source, target = frames['formed-source'], frames['complete-target']
+        caption_counts = {'complete-target': client['targetCells'], 'native_remove': client['removed'],
+                          'native_add': client['added'], 'native_change': client['swapped'] + client['turned']}
+        if any(frames[key]['viewportCount'] != count or str(count) not in frames[key]['viewportCaption']
+               for key, count in caption_counts.items() if key in frames):
+            raise ValueError(f'Topology arm {number} showed a different viewport count from its native delta')
+        diff = {key: client[key] for key in ('sourceCells', 'targetCells', 'added', 'removed')}
+        diff['changed'] = client['swapped'] + client['turned']
+        draw_request = target['prepareRequest']
+        if (target['drawnDifference'] != diff
+                or not any(event.get('direction') == 'C2S' and event.get('nativeCommand') == 4
+                           and event.get('request') == draw_request for event in client['wire'])
+                or not any(event.get('direction') == 'S2C' and event.get('phase') == 'CAPABLE'
+                           and event.get('request') == draw_request and event.get('serverObservation', {}).get('targetRevision')
+                               == client['targetRevision'] for event in client['wire'])):
+            raise ValueError(f'Topology arm {number} drew a different full target than the actual preparation')
+        if (source['observationRequest'] != client['observationRequest']
+                or source['formationRevision'] != client['observedFormationRevision']
+                or target['targetRevision'] != client['targetRevision'] or target['fullReplacement'] is not True
+                or target['cells'] != client['sourceCells'] + client['added']
+                or not client['targetCells'] <= target['submittedCells'] <= target['cells']):
+            raise ValueError(f'Topology arm {number} complete target draw counts disagree')
+        if tower:
+            pieces = [{'name': 'base' if y == 0 else 'layer', 'offset': [1, y, 0]} for y in range(4)]
+            source_layers, options = source['visibleLayers'], frames['inherited-height-options']
+            visible = source_layers['solidCells']
+            if (source['nativePieces'] != pieces or source_layers['relativeY'] != [0, 1, 2, 3]
+                    or len(visible) != 4 or visible[0] != 9 or visible[3] != 9
+                    or any(cells not in (8, 9) for cells in visible[1:3])
+                    or source['submittedCells'] != sum(visible) or source['bodyMaterial'] is not True
+                    or target['targetLayers'] != {'relativeY': [0, 1, 2], 'solidCells': [9, 8, 9]}
+                    or options['heightSignalUnset'] is not True or options['firstExplicitHeight'] != 3
+                    or not options['heightOptionLabel']):
+                raise ValueError(f'Tower arm {number} did not inherit the naturally checked floors or select native 3')
+        elif source['cells'] != client['sourceCells'] or source['submittedCells'] != client['sourceCells']:
+            raise ValueError(f'Center arm {number} did not render the exact native source')
 
 
 def server_settings(root, world):
@@ -410,16 +641,14 @@ def run_server(work, run):
                 or job['scenario'] is not None and job['scenario'] not in FULL_CELLS
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
-                or job.get('formedAction') not in (
-                    None, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed', *FORMED_DEMOLITION_ACTIONS)
-                or job.get('formedAction') and not job.get('formedCenterPreview')
-                or type(job.get('formedCenterPreview', False)) is not bool
-                or job.get('formedCenterPreview') and (job['scenario'] != 'center-full' or job['previewOnly']
+                or 'formedAction' not in job or job['formedAction'] not in (
+                    None, *FORMED_TOPOLOGY_ACTIONS, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed', *FORMED_DEMOLITION_ACTIONS)
+                or job['formedAction'] and (job['scenario'] != 'center-full' or job['previewOnly']
                     or type(job.get('formedCenterProfileSHA256')) is not str
                     or not re.fullmatch(r'[0-9a-f]{64}', job.get('formedCenterProfileSHA256', '')))
                 or host.sha(work / HELPER) != job['helperSHA256']):
             raise ValueError('Remote run, deadline or helper hash mismatch')
-        if job.get('formedCenterPreview'):
+        if job['formedAction']:
             result['formedCenterProfile'] = profile_scope.enter_context(
                 use_formed_center_profile(work, run, job['formedCenterProfileSHA256'], cleanup))
         instance = host.registered(host.REGISTRY, MODULE)
@@ -439,8 +668,8 @@ def run_server(work, run):
             try:
                 if stop_requested(work, run):
                     raise RuntimeError('Owned server cancelled before startup')
-                detailed = job['scenario'] is None or job['meshDiagnostics']
-                config_entries = list(server_configs(root, detailed, job.get('formedCenterPreview', False)))
+                detailed = job['scenario'] is None or job['meshDiagnostics'] or job['formedAction'] in FORMED_TOPOLOGY_ACTIONS
+                config_entries = list(server_configs(root, detailed, bool(job['formedAction'])))
                 world = client_qa.create_world(root, run)
                 with ExitStack() as stack:
                     stack.enter_context(preparation.prepared(root, config_entries, run, output, active))
@@ -472,7 +701,7 @@ def run_server(work, run):
                         raise RuntimeError('Owned Linux GTMB server failed to initialize')
                     ready = {'runId': run, 'port': port, 'identity': owner['child'],
                              'instance': str(root), 'candidateSHA256': candidate['sha256']}
-                    if job.get('formedCenterPreview'):
+                    if job['formedAction']:
                         ready['formedCenterProfile'] = result['formedCenterProfile']
                     host.write(output / 'ready.json', ready)
                     until = time.monotonic() + job['timeout']
@@ -480,7 +709,7 @@ def run_server(work, run):
                         time.sleep(.4)
                     if not active() or not stop_requested(work, run):
                         raise RuntimeError('Owned Linux GTMB server exited or its client deadline expired')
-                if job.get('formedCenterPreview'):
+                if job['formedAction']:
                     report_server_gtsr_recovery(cleanup, root, config_entries, output)
                     if 'gtsrConfigurationsRestored' not in cleanup:
                         raise RuntimeError('Linux GTSR configuration recovery proof is missing')
@@ -506,11 +735,9 @@ def run_server(work, run):
                     verify_paid(receipt, run, job['scenario'], job.get('formedAction'))
                     if job.get('formedAction'):
                         verify_formed_action(receipt, run, job['formedAction'])
-                    elif job.get('formedCenterPreview'):
-                        verify_formed_center_preview(receipt, run)
                 result['status'] = 'PASS'
             finally:
-                if (job.get('formedCenterPreview') and config_entries is not None
+                if (job['formedAction'] and config_entries is not None
                         and 'gtsrConfigurationsRestored' not in cleanup):
                     try:
                         report_server_gtsr_recovery(cleanup, root, config_entries, output)
@@ -646,6 +873,15 @@ def run_client(args):
             classes = set(archive.namelist())
             if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in classes:
                 raise ValueError('Selected Testlab JAR does not include the full paid construction fixture')
+            if args.formed_action in FORMED_TOPOLOGY_ACTIONS:
+                needed = (
+                    'com/miaokatze/gtmb/hologram/HologramDedicatedTopologyScenario.class',
+                    'com/miaokatze/gtmb/client/hologram/HologramDedicatedTopologyClient.class',
+                    *('com/miaokatze/gtmb/testlab/costs/mixin/MixinDedicatedTopology' + name + 'Audit.class'
+                      for name in ('Begin', 'Snapshot', 'Operation', 'Harvest', 'Detached')),
+                )
+                if not set(needed).issubset(archive.namelist()):
+                    raise ValueError('Selected Testlab JAR does not contain the dedicated native topology witnesses')
             if args.formed_action in FORMED_DEMOLITION_ACTIONS:
                 prefix = 'com/miaokatze/gtmb/'
                 demo = {'hologram/HologramDedicatedCenterDemolitionAudit.class',
@@ -658,13 +894,13 @@ def run_client(args):
     job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-           'formedCenterPreview': bool(args.formed_center_preview or args.formed_action), 'formedAction': args.formed_action}
+           'formedAction': args.formed_action}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
               'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
               'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-              'formedCenterPreview': job['formedCenterPreview'], 'formedAction': args.formed_action}
-    if job['formedCenterPreview']:
+              'formedAction': args.formed_action}
+    if job['formedAction']:
         profile = host.unredirected(Path(__file__).with_name('profile.py'))
         job['formedCenterProfileSHA256'] = host.sha(profile)
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
@@ -693,7 +929,7 @@ def run_client(args):
 
     try:
         remote.ssh(['mkdir', '-m', '700', '--', work])
-        if job['formedCenterPreview']:
+        if job['formedAction']:
             remote.upload(profile, work / FORMED_CENTER_PROFILE_FILE)
         stage_bundle(remote, work, args.bundle, MODULE)
         remote.upload(helper, work / HELPER)
@@ -709,7 +945,7 @@ def run_client(args):
                 or ready.get('instance') != str(remote.code / 'Testlab/instances/GTMB/服务端')
                 or not ready.get('identity', {}).get('pid')):
             raise ValueError('GTMB Linux server did not prove the registered instance and artifact')
-        if job['formedCenterPreview']:
+        if job['formedAction']:
             deployed = ready.get('formedCenterProfile', {})
             if (deployed.get('sha256') != job['formedCenterProfileSHA256']
                     or deployed.get('preparationVerified') is not True or deployed.get('scopedToRun') is not True):
@@ -726,7 +962,7 @@ def run_client(args):
                 diagnostics = next(entry for entry in configs if Path(entry['path']).name == 'gtmb-diagnostics.cfg')
                 diagnostics.pop('kind', None)
                 diagnostics.update(category='diagnostics', properties={'detailedCheckpoints': (
-                    'B', 'true' if args.mesh_diagnostics else 'false')})
+                    'B', 'true' if args.mesh_diagnostics or args.formed_action in FORMED_TOPOLOGY_ACTIONS else 'false')})
             stack.enter_context(preparation.prepared(root, configs, run, output / 'client-config', active))
             stack.enter_context(host.installed(root, artifacts, output / 'client-jars', extra_alive=active))
             stack.enter_context(settings(root, {'options.txt': original + b'\nfullscreen:false\npauseOnLostFocus:false\n'
@@ -777,20 +1013,19 @@ def run_client(args):
                     raise ValueError('Full construction did not preserve its original client receipt')
                 if args.formed_action:
                     observed = verify_formed_action(server_result, run, args.formed_action)
-                    if observed != host.read(output / 'client-1.json'):
+                    if args.formed_action in FORMED_TOPOLOGY_ACTIONS:
+                        verify_topology_client_frames(output, observed)
+                    elif observed != host.read(output / 'client-1.json'):
                         raise ValueError('Formed center evidence differs across client and server')
+                    if args.formed_action == 'cold':
+                        for visit in observed['visits']:
+                            frame = next((row for row in visit['models'] if row.get('expectedComplete')), {})
+                            if 'image' not in frame or not (output / 'screenshots' / frame['image']).is_file():
+                                raise ValueError('The observed complete six-sector frame was not preserved')
                     if args.formed_action in FORMED_DEMOLITION_ACTIONS:
                         image = 'screenshots/gtmb-center-demolition-confirm.png'
                         if observed['confirmationFrame'] != image or not (output / image).is_file():
                             raise ValueError('The real formed demolition confirmation frame is missing')
-                elif args.formed_center_preview:
-                    preview = verify_formed_center_preview(server_result, run)
-                    images = {'defaultSixScreenshot': 'screenshots/gtmb-center-formed-six-default.png',
-                              'screenshot': 'screenshots/gtmb-center-formed-six-to-five.png'}
-                    if (preview != host.read(output / 'client-1.json')
-                            or any(preview[key] != path or not (output / path).is_file()
-                                   for key, path in images.items())):
-                        raise ValueError('Formed center client receipt or presented frame is missing')
         report['status'] = 'PASS'
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
@@ -812,7 +1047,11 @@ def run_client(args):
                 fixture.publish(stop, work / stop.name)
                 final = fixture.wait('report.json', 120)
                 host.write(output / 'linux-server-receipt.json', final)
-                if job['formedCenterPreview']:
+                if not (output / 'server-result.json').is_file():
+                    late_result = fixture.read('server-result.json')
+                    if late_result is not None:
+                        host.write(output / 'server-result.json', late_result)
+                if job['formedAction']:
                     remote_cleanup = final.get('cleanup', {})
                     restored = remote_cleanup.get('gtsrConfigurationsRestored', {})
                     if 'registeredGtmbProfileUnchanged' in remote_cleanup:

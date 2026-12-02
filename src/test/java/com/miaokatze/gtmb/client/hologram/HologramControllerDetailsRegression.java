@@ -34,6 +34,8 @@ public final class HologramControllerDetailsRegression {
         initialTargetConfiguration();
         observedFormationGeometry();
         verifiedObservationGate();
+        replacementDraft();
+        replacementDifference();
         NBTTagCompound target = new NBTTagCompound();
         target.setString("session", "controller");
         target.setString("generation", "read-1");
@@ -778,15 +780,10 @@ public final class HologramControllerDetailsRegression {
         demolition.setBoolean("nativeTargetReady", true);
         demolition.setString("nativeStage", "FORMED");
         HologramState observed = HologramFinalizedMaterialReviewChecks.withMaterials(source.withMetadata(demolition));
-        NBTTagCompound whole = new NBTTagCompound();
-        whole.setInteger("scope", 0);
-        HologramLocalMaterialReview removal = new HologramLocalMaterialReview(observed, whole);
-        removal.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
+        var removal = new HologramNativeTargetReview(observed);
         SimpleAssert.that(
-            removal.ready() && removal.hatchDelta.removals == 1
-                && removal.hatchDelta.blocker.isEmpty()
-                && removal.current(observed, 0),
-            "formed whole-machine demolition uses its complete ready scope without a selected hatch");
+            !removal.ready(),
+            "formed demolition uses its dedicated scope confirmation instead of a material estimate");
     }
 
     private static HologramState edit(HologramState state, HologramState baseline, String op, String key, int value)
@@ -988,6 +985,181 @@ public final class HologramControllerDetailsRegression {
             state.metadata()
                 .getLong(HologramStockNativeWire.FORMATION_REVISION),
             "UI metadata carries the latest native proof independently from the target revision");
+    }
+
+    private static void replacementDraft() {
+        var site = new NBTTagCompound();
+        site.setInteger("main", 6);
+        site.setBoolean("mainExplicit", true);
+        var sourceChannels = new NBTTagCompound();
+        sourceChannels.setInteger("ore_center_sectors", 6);
+        site.setTag("channels", sourceChannels);
+        var draft = (NBTTagCompound) site.copy();
+        draft.setInteger("main", 5);
+        draft.getCompoundTag("channels")
+            .setInteger("height", 3);
+        draft.getCompoundTag("channels")
+            .setInteger("ore_center_sectors", 5);
+        SimpleAssert
+            .that(HologramScreen.replacementMainRequested(draft, site), "an explicit main edit prepares a replacement");
+        HologramScreen.inheritReplacementChannel(draft, site, "ore_center_sectors");
+        HologramScreen.inheritReplacementChannel(draft, site, "height");
+        HologramScreen.inheritReplacementChannel(draft, site, "main");
+        SimpleAssert.that(
+            !HologramScreen.replacementMainRequested(draft, site) && draft.getInteger("main") == 6,
+            "main inheritance restores the confirmed value and clears the explicit trigger");
+        SimpleAssert.that(
+            draft.getCompoundTag("channels")
+                .equals(sourceChannels) && !sourceChannels.hasKey("height"),
+            "known inheritance restores the site and unknown inheritance omits the trigger");
+        var rawMain = new NBTTagCompound();
+        rawMain.setString("id", "main");
+        var option = new NBTTagCompound();
+        option.setBoolean("present", true);
+        option.setInteger("value", 6);
+        rawMain.setTag("options", list(option));
+        var caps = HologramScreen.replacementCapabilities(list(rawMain), sourceChannels, draft);
+        var main = caps.getCompoundTagAt(0);
+        var options = main.getTagList("options", 10);
+        SimpleAssert.that(
+            !main.getBoolean("explicit") && main.getInteger("current") == 6
+                && options.tagCount() == 2
+                && !options.getCompoundTagAt(0)
+                    .getBoolean("present")
+                && options.getCompoundTagAt(1)
+                    .getBoolean("present"),
+            "the real main capability offers inheritance before native explicit values");
+        SimpleAssert.eq(
+            1,
+            rawMain.getTagList("options", 10)
+                .tagCount(),
+            "replacing does not mutate the native capability");
+    }
+
+    private static void replacementDifference() {
+        var data = new NBTTagCompound();
+        data.setString("session", "reshaped");
+        data.setString("generation", "reshaped-generation");
+        data.setBoolean("localStandardController", true);
+        data.setString("nativeStage", "FORMED");
+        data.setInteger("nativeAction", HologramStockNativeWire.Operation.REPLACE.uiIndex());
+        data.setBoolean(HologramStockNativeWire.REPLACEMENT_FULL, true);
+        data.setLong("nativeTargetRevision", 3);
+        var counts = new NBTTagCompound();
+        counts.setInteger("sourceCells", 4);
+        counts.setInteger("targetCells", 3);
+        counts.setInteger("added", 1);
+        counts.setInteger("removed", 2);
+        counts.setInteger("changed", 1);
+        data.setTag(HologramStockNativeWire.REPLACEMENT_DIFF, counts);
+        data.setTag(com.miaokatze.gtmb.hologram.HologramNativeMaterialDelta.SNAPSHOT_KEY, new NBTTagCompound());
+        var anchor = differenceRow(0, "minecraft:stone", "minecraft:stone", "");
+        anchor.setBoolean("anchor", true);
+        var rows = list(anchor);
+        var old = differenceRow(1, "minecraft:stone", "minecraft:air", HologramStockNativeWire.REPLACEMENT_REMOVE);
+        rows.appendTag(old);
+        rows.appendTag(
+            differenceRow(2, "minecraft:cobblestone", "minecraft:air", HologramStockNativeWire.REPLACEMENT_REMOVE));
+        rows.appendTag(differenceRow(3, "minecraft:air", "minecraft:stone", HologramStockNativeWire.REPLACEMENT_ADD));
+        rows.appendTag(
+            differenceRow(4, "minecraft:stone", "minecraft:cobblestone", HologramStockNativeWire.REPLACEMENT_CHANGE));
+        data.setTag("cells", rows);
+        var target = new HologramState(data);
+        var previousDraft = (NBTTagCompound) data.copy();
+        previousDraft.removeTag(HologramStockNativeWire.REPLACEMENT_FULL);
+        SimpleAssert.that(
+            !HologramNativeDifference.sameTarget(target, new HologramState(previousDraft)),
+            "an old drawing of the draft cannot authorize picking after its prepared snapshot arrives at the same revision");
+        SimpleAssert.that(
+            !HologramNativeDifference.sameTarget(target, new HologramState(data)),
+            "matching revision and filter do not authorize a different installed coordinate list");
+        var decorated = target.withMetadata(new NBTTagCompound());
+        SimpleAssert.that(
+            HologramNativeDifference.sameTarget(target, decorated)
+                && target.controllerPresentationIdentity() == decorated.controllerPresentationIdentity(),
+            "metadata refresh leaves the real presented geometry authorized");
+        SimpleAssert.that(
+            !HologramRenderer.replacementTargetPresented(target),
+            "an installed snapshot cannot be confirmed before its model has been drawn");
+        int[] expected = { 3, 2, 1, 1 };
+        for (int filter = 0; filter < expected.length; filter++) {
+            var selectedView = new NBTTagCompound();
+            selectedView.setInteger(HologramNativeDifference.FILTER, filter);
+            var filtered = target.withMetadata(selectedView);
+            SimpleAssert.eq(
+                expected[filter],
+                HologramNativeDifference.viewportCount(filtered, 0),
+                "viewport count for filter " + filter + " uses the sealed category without the locator anchor");
+            SimpleAssert.eq(
+                4,
+                HologramNativeDifference.viewportCount(filtered, 1),
+                "the current site count includes the controller independently of the target filter");
+        }
+        var geometry = new HologramRenderGeometry(target);
+        var complete = new HologramBlockAccess(
+            geometry,
+            false,
+            (i, x, y, z, cell) -> HologramNativeDifference.visible(0, cell, false));
+        var removals = new HologramBlockAccess(
+            geometry,
+            false,
+            (i, x, y, z, cell) -> HologramNativeDifference.visible(1, cell, false));
+        SimpleAssert.that(
+            HologramReplacementPreview.completeDifference(target) && target.cells.size() == 5,
+            "full snapshot has one union row per position with matching material summary");
+        SimpleAssert.that(
+            complete.getBlock(1, 64, 0) == Blocks.air && removals.getBlock(1, 64, 0) == Blocks.stone
+                && removals.getBlock(2, 64, 0) == Blocks.cobblestone
+                && removals.getBlock(3, 64, 0) == Blocks.air
+                && removals.getBlock(0, 64, 0) == Blocks.stone,
+            "remove filter exposes the original solid blocks and anchor");
+        SimpleAssert.that(
+            HologramNativeDifference.visible(2, target.cells.get(3), false)
+                && HologramNativeDifference.visible(3, target.cells.get(4), false)
+                && !HologramInputContext.allowsWorldModel(target),
+            "add and change are separate workbench-only views");
+        SimpleAssert.that(
+            !HologramSelection.sameType(target.cells.get(1), target.cells.get(2))
+                && !HologramSelection.sameType(target.cells.get(1), target.cells.get(3)),
+            "T compares visible old identities without grouping unrelated removal or target rows");
+        var source = (NBTTagCompound) data.copy();
+        var sourceRows = list(old);
+        sourceRows.appendTag(anchor);
+        source.setTag("cells", sourceRows);
+        var sourceState = new HologramState(source);
+        SimpleAssert.eq(0, target.matchingIndex(sourceState, 1), "selection remaps by the drawn coordinate");
+        var selection = new NBTTagCompound();
+        selection.setInteger("selected", 3);
+        selection.setIntArray("selectedIndices", new int[] { 3, 1 });
+        try {
+            HologramLocalControllerEdits.apply(target, sourceState, "restoreCell", selection);
+            throw new AssertionError("A mixed staged edit changed a removed coordinate");
+        } catch (IOException refused) {
+            SimpleAssert.that(
+                !refused.getMessage()
+                    .isEmpty(),
+                "a removed coordinate rejects the whole edit");
+        }
+        selection.removeTag("selectedIndices");
+        try {
+            SimpleAssert.eq(
+                3,
+                HologramLocalControllerEdits.apply(target, sourceState, "restoreCell", selection).cells.get(3).x,
+                "new target selection edits at its coordinate even when the source has no such row");
+        } catch (IOException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static NBTTagCompound differenceRow(int x, String before, String target, String status) {
+        var row = new NBTTagCompound();
+        row.setInteger("x", x);
+        row.setInteger("y", 64);
+        row.setInteger("dx", x);
+        row.setString("id", before);
+        row.setString("wantId", target);
+        row.setString("status", status);
+        return row;
     }
 
     private static NBTTagList list(NBTTagCompound row) {

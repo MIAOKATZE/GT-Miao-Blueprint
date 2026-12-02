@@ -208,10 +208,29 @@ public final class HologramProjectorLocalizationRegression {
             com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.DEMOLISH.uiIndex());
         var removal = new HologramNativeTargetReview(
             HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(config)));
+        SimpleAssert.that(!removal.ready(), "formed demolition does not adopt stale target-only material rows");
         SimpleAssert.eq(
-            "Target materials cover 0 blocks.",
-            removal.status(),
-            "a stale demolition mode still displays target-only material quantities");
+            "The structure on site changed. Preview it again.",
+            HologramNativeUiText.reason("现场结构范围已变化，请重新预览。"),
+            "stale source extent has a localized instruction");
+        SimpleAssert.eq(
+            "Clear the block at (-210, 105, -531) and preview again.",
+            HologramNativeUiText.reason("新结构的位置已被其他方块占用。 (-210, 105, -531)"),
+            "prepared replacement refusal retains signed world coordinates");
+        SimpleAssert.eq(
+            "The block at (13, 0, -5) changed. Preview it again.",
+            HologramNativeUiText.reason("目标位置已变化，请重新预览。 (13, 0, -5)"),
+            "target changed after preparation retains the exact position");
+        SimpleAssert.eq(
+            "(-210, 105, -531)",
+            com.miaokatze.gtmb.hologram.HologramOperationResult.replacementReason("新增位置已被占用 (-210, 105, -531)。")
+                .position(),
+            "terminal chat recognizes the same occupied coordinate with trailing punctuation");
+        String historicalReason = "目前只能预览整机拆除。";
+        SimpleAssert.eq(
+            historicalReason,
+            HologramNativeUiText.reason(historicalReason),
+            "historical server text remains readable");
         var local = new HologramMaterialConfirmationDialog.LocalView() {
 
             @Override

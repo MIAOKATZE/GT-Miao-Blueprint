@@ -80,6 +80,14 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         simulation.useFormedPieces(pieces, hatches);
     }
 
+    void collectTopologyAir() {
+        simulation.collectTopologyAir();
+    }
+
+    IStructureElement<?> topologyAirAt(int x, int y, int z) {
+        return simulation.topologyAirAt(new HologramProjectorSimulation.Position(x, y, z));
+    }
+
     static void piece(IStructureDefinition<?> definition, Object context, ItemStack signal, World world) {
         HologramProjectorSimulation.piece(definition, context, signal, world);
     }
@@ -110,6 +118,36 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
 
     boolean hasNativePreset() {
         return simulation.nativePreset != null;
+    }
+
+    boolean hasRequiredPresetHatches() {
+        var installed = simulation.world.installedHatches();
+        for (ItemStack model : simulation.nativePreset.requiredModels()) {
+            var required = gregtech.common.blocks.ItemMachines.getMetaTileEntity(model);
+            if (required == null || installed.keySet()
+                .stream()
+                .noneMatch(
+                    id -> required.getClass()
+                        .isInstance(gregtech.api.GregTechAPI.METATILEENTITIES[id])))
+                return false;
+        }
+        return true;
+    }
+
+    boolean inheritTopologyMember(int x, int y, int z, HologramFormedMember member) throws IOException {
+        World previous = simulation.controller.getWorldObj();
+        boolean recording = simulation.world.edit(true);
+        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        try {
+            simulation.controller.setWorldObj(simulation.world);
+            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            return simulation.probe.inheritTopologyMember(new HologramProjectorSimulation.Position(x, y, z), member);
+        } finally {
+            simulation.world.edit(recording);
+            simulation.controller.setWorldObj(previous);
+            if (gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
+                gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+        }
     }
 
     String diagnostics() {

@@ -26,12 +26,12 @@ public abstract class MixinDedicatedCenterDemolitionSettlement {
     @Final
     private UUID request;
 
-    @Inject(method = "settleDemolition", at = @At("HEAD"), require = 1, remap = false)
+    @Inject(method = "settleFormedDrops", at = @At("HEAD"), require = 1, remap = false)
     private void gtmbtest$beforeSettlement(CallbackInfo callback) {
         HologramDedicatedCenterDemolitionAudit.settlement(player, request, true);
     }
 
-    @Inject(method = "settleDemolition", at = @At("RETURN"), require = 1, remap = false)
+    @Inject(method = "settleFormedDrops", at = @At("RETURN"), require = 1, remap = false)
     private void gtmbtest$afterSettlement(CallbackInfo callback) {
         HologramDedicatedCenterDemolitionAudit.settlement(player, request, false);
     }

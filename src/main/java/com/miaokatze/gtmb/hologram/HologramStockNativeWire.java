@@ -18,13 +18,12 @@ import com.github.bsideup.jabel.Desugar;
 /** Prepared native target configuration and confirmation of one already published revision. */
 public final class HologramStockNativeWire {
 
-    public static final int VERSION = 11;
+    public static final int VERSION = 12;
     private static final String VERSION_KEY = "nativeStockVersion", REQUEST = "nativeStockRequest",
         INTENT = "nativeStockIntent", COMMAND = "nativeStockCommand";
     public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
     public static final String SITE_DISPLAY_REVISION = "siteDisplayRevision";
     public static final String CACHED_FORMATION_PARAMETERS = "cachedFormationParameters";
-    public static final String CENTER_REBUILD_SOURCE_REVISION = "centerRebuildSourceRevision";
     public static final String FORMED_COIL_SETTING = "formedCoilSetting";
     public static final String FORMED_REPLACEMENT_SUPPORTED = "formedReplacementSupported";
     public static final String FORMED_HATCHES = "formedHatches";
@@ -36,6 +35,11 @@ public final class HologramStockNativeWire {
     // The 1 MiB observation also carries the compact array of registered hatches.
     static final int FORMED_PIECE_BYTES = 128 * 1024;
     public static final String REPLACEMENT_CHOICES = "replacementChoices";
+    public static final String REPLACEMENT_DIFF = "nativeReplacementDiff";
+    public static final String REPLACEMENT_FULL = "nativeReplacementFull";
+    public static final String REPLACEMENT_REMOVE = "native_remove";
+    public static final String REPLACEMENT_ADD = "native_add";
+    public static final String REPLACEMENT_CHANGE = "native_change";
     public static final int MAX_EXPLICIT_CHOICES = 128;
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
     public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
@@ -168,22 +172,11 @@ public final class HologramStockNativeWire {
                     && !"hatchProfile".equals(name)
                     && !"readSiteSettings".equals(name)
                     && !SITE_DISPLAY_REVISION.equals(name)
-                    && !CENTER_REBUILD_SOURCE_REVISION.equals(name)
                     && !REPLACEMENT_CHOICES.equals(name)
                     && !USE_DECORATION_VOUCHER.equals(name)) return false;
             if (configuration.hasKey(REPLACEMENT_CHOICES)
                 && (operation == Operation.DEMOLISH || !configuration.hasKey(REPLACEMENT_CHOICES, 9)
                     || !validMaterialChoices((NBTTagList) configuration.getTag(REPLACEMENT_CHOICES), hatches)))
-                return false;
-            if (configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION)
-                && (!configuration.hasKey(CENTER_REBUILD_SOURCE_REVISION, 4)
-                    || configuration.getLong(CENTER_REBUILD_SOURCE_REVISION) <= 0
-                    || configuration.func_150296_c()
-                        .size() != 1
-                    || operation != Operation.REPLACE
-                    || !channels.isEmpty()
-                    || !hatches.isEmpty()
-                    || destination != 0))
                 return false;
             if (configuration.hasKey("readSiteSettings") && !exactBoolean(configuration, "readSiteSettings"))
                 return false;
@@ -353,7 +346,6 @@ public final class HologramStockNativeWire {
                         && projection.hatches()
                             .isEmpty()
                         && config.hasNoTags())
-                && (!config.hasKey(CENTER_REBUILD_SOURCE_REVISION) || command == Command.PREPARE)
                 && (command != Command.BEGIN ? !config.hasKey(USE_DECORATION_VOUCHER)
                     : projection.channels()
                         .isEmpty()
@@ -619,6 +611,8 @@ public final class HologramStockNativeWire {
     }
 
     static boolean validFormationSettings(Stage stage, NBTTagCompound settings) {
+        if (settings.hasKey(REPLACEMENT_DIFF) && (stage != Stage.FORMED || !settings.hasKey(REPLACEMENT_DIFF, 10)
+            || !validReplacementDiff(settings.getCompoundTag(REPLACEMENT_DIFF)))) return false;
         if (settings.hasKey(FORMED_READ_ONLY) && (stage != Stage.FORMED || !exactBoolean(settings, FORMED_READ_ONLY)))
             return false;
         if (settings.hasKey(FORMATION_REVISION) && (stage != Stage.FORMED || !settings.hasKey(FORMATION_REVISION, 4)
@@ -644,6 +638,30 @@ public final class HologramStockNativeWire {
             if (weight == 0 || (bytes += weight) > FORMED_PIECE_BYTES || !unique.add(piece)) return false;
         }
         return true;
+    }
+
+    public static boolean validReplacementDiff(NBTTagCompound counts) {
+        if (counts.func_150296_c()
+            .size() != 5) return false;
+        for (String key : new String[] { "sourceCells", "targetCells", "removed", "added", "changed" })
+            if (!counts.hasKey(key, 3)) return false;
+        int source = counts.getInteger("sourceCells"), target = counts.getInteger("targetCells");
+        int removed = counts.getInteger("removed"), added = counts.getInteger("added");
+        int changed = counts.getInteger("changed");
+        int common = source - removed;
+        int targetOnly = target - common;
+        // A matching outside occupant joins the target without an ADD or payment.
+        return source > 0 && target > 0
+            && HologramBlueprintLimits.accepts(source)
+            && HologramBlueprintLimits.accepts(target)
+            && added >= 0
+            && removed >= 0
+            && added < target
+            && removed < source
+            && changed >= 0
+            && changed < common
+            && added <= targetOnly
+            && HologramBlueprintLimits.accepts((long) source + targetOnly);
     }
 
     static int formedPieceWeight(String name, int a, int b, int c) {

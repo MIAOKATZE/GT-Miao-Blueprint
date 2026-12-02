@@ -223,6 +223,12 @@ final class HologramNativeExecutionRows {
             return size() - (anchorOrdinal < 0 ? 0 : 1);
         }
 
+        int ordinalAt(int x, int y, int z) {
+            Row row = rows.get(key(x, y, z));
+            int local = x & 15;
+            return row != null && (row.mask & (1 << local)) != 0 ? row.ordinals[local] : -1;
+        }
+
         int x(int ordinal) {
             return xs.getInt(ordinal);
         }

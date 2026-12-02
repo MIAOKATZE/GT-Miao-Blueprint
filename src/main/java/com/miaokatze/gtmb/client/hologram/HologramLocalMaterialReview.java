@@ -142,8 +142,12 @@ final class HologramLocalMaterialReview {
             && compactResourceGeneration == com.miaokatze.gtmb.api.ResourceContainers.generation();
     }
 
+    boolean matchesConfiguration(NBTTagCompound active) {
+        return settings.equals(active);
+    }
+
     boolean wholeLedgerStillSelected(NBTTagCompound active) {
-        return sealedWholeTarget && settings.equals(active);
+        return sealedWholeTarget && matchesConfiguration(active);
     }
 
     private boolean sameScope(HologramState state, int layer) {

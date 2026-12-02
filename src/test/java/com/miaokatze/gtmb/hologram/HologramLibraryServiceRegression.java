@@ -1076,8 +1076,8 @@ final class HologramLibraryServiceRegression {
         }
     }
 
-    private static EntityPlayerMP player(sun.misc.Unsafe unsafe, HologramServiceEditRegression.ReadOnlyWorld world,
-        UUID id, String name) throws ReflectiveOperationException {
+    static EntityPlayerMP player(sun.misc.Unsafe unsafe, HologramServiceEditRegression.ReadOnlyWorld world, UUID id,
+        String name) throws ReflectiveOperationException {
         return player(unsafe, world, id, name, EntityPlayerMP.class);
     }
 

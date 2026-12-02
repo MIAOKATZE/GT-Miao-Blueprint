@@ -491,6 +491,11 @@ final class HologramNativeConstruction {
     /** Preserve the same paid TE and contents when a native structure changes only facing or casing appearance. */
     static boolean synchronize(HologramSession session, Prepared target, int x, int y, int z,
         BooleanSupplier authority) {
+        return synchronize(session, target, x, y, z, authority, authority);
+    }
+
+    static boolean synchronize(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
+        BooleanSupplier afterEvent) {
         World world = session.player.worldObj;
         var actor = session.player;
         var inventory = actor.inventory;
@@ -500,13 +505,15 @@ final class HologramNativeConstruction {
         BooleanSupplier bound = () -> actor.worldObj == world && actor.dimension == dimension
             && actor.inventory == inventory
             && inventory.mainInventory == main;
-        BooleanSupplier forwardAllowed = () -> mayAdvance(session, authority);
-        if (!(tile instanceof IGregTechTileEntity) || !authorized(forwardAllowed, bound)
+        BooleanSupplier admitted = () -> mayAdvance(session, authority);
+        BooleanSupplier forwardAllowed = afterEvent == authority ? admitted : () -> mayAdvance(session, afterEvent);
+        if (!(tile instanceof IGregTechTileEntity) || !authorized(admitted, bound)
             || !identity(world, target, x, y, z)
             || world.captureBlockSnapshots
             || world.restoringBlockSnapshots
             || !world.canMineBlock(actor, x, y, z)
             || !actor.canPlayerEdit(x, y, z, 1, target.sample.copy())
+            || !authorized(admitted, bound)
             || MinecraftForge.EVENT_BUS
                 .post(new BlockEvent.BreakEvent(x, y, z, world, target.block, target.metadata, actor))
             || !authorized(forwardAllowed, bound)
@@ -567,6 +574,11 @@ final class HologramNativeConstruction {
 
     static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
         boolean retryOccupied, PlacementScratch scratch, HologramPrepaidMaterials prepaid) {
+        return place(session, target, x, y, z, authority, retryOccupied, scratch, prepaid, authority);
+    }
+
+    static Outcome place(HologramSession session, Prepared target, int x, int y, int z, BooleanSupplier authority,
+        boolean retryOccupied, PlacementScratch scratch, HologramPrepaidMaterials prepaid, BooleanSupplier afterWrite) {
         World world = session.player.worldObj;
         var actor = session.player;
         var ownerInventory = actor.inventory;
@@ -685,7 +697,15 @@ final class HologramNativeConstruction {
                 HologramConstructionJournal.recordNativeSnapshots(transaction, snapshots, owned);
                 for (var snapshot : snapshots) candidates.add(new Candidate(world, snapshot.x, snapshot.y, snapshot.z));
             }
+            // The admitted native write can invalidate formation. Its journal and captured cells still own this write.
+            BooleanSupplier written = authority == afterWrite ? forwardAllowed : () -> mayAdvance(session, afterWrite);
             if (snapshots.isEmpty()) throw new IOException("原生放置未提供世界变更凭据。");
+            if (afterWrite != authority) {
+                for (var snapshot : snapshots) {
+                    if (snapshot.x != x || snapshot.y != y || snapshot.z != z)
+                        throw new IOException("该部件的原生放置超出了本次选中的位置。");
+                }
+            }
             Candidate simple = candidates.size() == 1 && target.simpleIdentity ? candidates.get(0) : null;
             if (simple != null && (simple.x != x || simple.y != y
                 || simple.z != z
@@ -701,13 +721,13 @@ final class HologramNativeConstruction {
             if (!intact) throw new IOException("保护事件已改变施工现场，结果待核定。");
             if (event.isCanceled()) throw new IOException("领地或模组保护取消放置，本格已还原。");
             if (deferredShell) {
-                if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent())
+                if (!authorized(written, owned) || !transaction.localInventoryCurrent())
                     throw new IOException("保护事件后施工权限或付款库存已变化。");
                 if (!(target.fuzzy ? transaction.takeOneFuzzy(HologramEssentia.shellMaterial(target.sample), false)
                     : transaction.takeOne(HologramEssentia.shellMaterial(target.sample), false)))
                     throw new IOException("所选材料来源已变化，本格未提交。");
             }
-            if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent()
+            if (!authorized(written, owned) || !transaction.localInventoryCurrent()
                 || !candidatesIntact(world, candidates)) throw new IOException("取料后施工条件已变化。");
             if (simple == null) {
                 var data = payload(target, world, x, y, z, cachePaid);
@@ -732,7 +752,7 @@ final class HologramNativeConstruction {
                     block,
                     snapshot.flag);
             }
-            if (!authorized(forwardAllowed, owned) || !transaction.localInventoryCurrent()
+            if (!authorized(written, owned) || !transaction.localInventoryCurrent()
                 || !candidatesIntact(world, candidates)
                 || simple == null && !matches(session, target, x, y, z, cachePaid))
                 throw new IOException("原生通知后施工条件已变化。");

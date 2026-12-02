@@ -541,7 +541,7 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     private boolean actual(HologramState.Cell cell) {
-        return current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+        return HologramNativeDifference.renderActual(cell, current);
     }
 
     private static boolean hatch(net.minecraft.item.ItemStack stack) {

@@ -145,6 +145,34 @@ public final class HologramConstructionJobsRegression {
                         .isEmpty()
                     && world.getBlock(1, 64, 0) == Blocks.stone,
                 "refused first removal in a replacement leaves all later old parts in place");
+            var newCell = new HologramConstructionJobs.Target(
+                1,
+                64,
+                0,
+                HologramNativeConstruction.projection(solid(1, 0, 0, 0)),
+                false,
+                false);
+            var addition = new Source(session, Collections.singletonList(newCell)) {
+
+                @Override
+                public HologramStockNativeWire.Operation operation() {
+                    return HologramStockNativeWire.Operation.REPLACE;
+                }
+
+                @Override
+                public boolean addition(HologramConstructionJobs.Target cell) {
+                    return true;
+                }
+            };
+            var blocked = HologramConstructionJobs.start(UUID.randomUUID(), 2, addition);
+            HologramConstructionJobs.tick(Long.MAX_VALUE);
+            SimpleAssert.that(
+                blocked.end == HologramConstructionJobs.End.FAILED && blocked.completed == 0
+                    && blocked.satisfied == 0
+                    && world.writes()
+                        .isEmpty()
+                    && world.getBlock(1, 64, 0) == Blocks.stone,
+                "an admitted addition never harvests or claims a matching block placed by someone else");
         } finally {
             player.playerNetServerHandler.netManager.channel()
                 .close();
@@ -167,6 +195,10 @@ public final class HologramConstructionJobsRegression {
             world.seed(0, 64, 0, new ClearingBlock(), 0);
             world.seed(1, 64, 0, new ClearingBlock(), 0);
             world.seed(2, 64, 0, new ClearingBlock(), 0);
+            if (whole) {
+                world.seed(4, 64, 0, new ClearingBlock(), 0);
+                world.seed(5, 64, 0, new ClearingBlock(), 0);
+            }
             world.arm();
             var session = new HologramSession(player, 0, 64, 0, false, 1, false);
             var recovery = HologramDemolition.recoveryContext(player, session.slot, 0);
@@ -213,6 +245,46 @@ public final class HologramConstructionJobsRegression {
                 whole ? 1 : 6,
                 destinationLookups[0],
                 "whole-machine readiness is checked once, while area removal preflights and transfers each cell");
+            if (whole) {
+                var interrupted = new Source(
+                    session,
+                    java.util.Arrays.asList(
+                        new HologramConstructionJobs.Target(4, 64, 0, null, true, false),
+                        new HologramConstructionJobs.Target(5, 64, 0, null, true, false))) {
+
+                    @Override
+                    public HologramStockNativeWire.Operation operation() {
+                        return HologramStockNativeWire.Operation.REPLACE;
+                    }
+
+                    @Override
+                    public boolean formedAction() {
+                        return true;
+                    }
+
+                    @Override
+                    public HologramMaterials.Context recoveryContext() {
+                        return recovery;
+                    }
+
+                    @Override
+                    public int destination() {
+                        return 0;
+                    }
+
+                    @Override
+                    public void before(HologramConstructionJobs.Target cell) throws IOException {
+                        if (cell.x == 5) throw new IOException("Second member changed before harvest");
+                    }
+                };
+                var changed = HologramConstructionJobs.start(UUID.randomUUID(), 2, interrupted);
+                changed.step(Long.MAX_VALUE);
+                SimpleAssert.that(
+                    changed.end == HologramConstructionJobs.End.PARTIAL && changed.completed == 1
+                        && world.isAirBlock(4, 64, 0)
+                        && !world.isAirBlock(5, 64, 0),
+                    "a native failure after one real removal reports a partial formed replacement");
+            }
         } finally {
             HologramWorkspace.revokeActionEndpoint(player);
             player.playerNetServerHandler.netManager.channel()
@@ -237,6 +309,9 @@ public final class HologramConstructionJobsRegression {
                 && changed.topology() == view.topology(),
             "ordinary variants share delayed native preparation and sparse revisions retain coordinate order");
         var topology = view.topology();
+        SimpleAssert
+            .eq(1, topology.ordinalAt(-17, 1, 1), "changed negative chunk member resolves to its frozen ordinal");
+        SimpleAssert.eq(-1, topology.ordinalAt(-18, 1, 1), "unowned neighboring bit has no execution ordinal");
         var cursor = topology.cursor();
         for (int expected : new int[] { 4, 5, 1, 0, 2, 6 })
             SimpleAssert.eq(expected, cursor.next(), "finalized dy descending, dz/dx ascending");

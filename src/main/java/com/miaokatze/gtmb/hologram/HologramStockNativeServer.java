@@ -291,9 +291,7 @@ final class HologramStockNativeServer {
             if (!waiting.preparation.advance(deadline)) return false;
             if (!waiting.slot.active()) return true;
             var observation = waiting.preparation.observation();
-            if (waiting.preparation.readOnlyCenterPreview())
-                emit(endpoint, new Reply(key, Phase.CAPABLE, 0, "", observation));
-            else publishPrepared(waiting, waiting.preparation.target(), observation, waiting.preparation.snapshot());
+            publishPrepared(waiting, waiting.preparation.target(), observation, waiting.preparation.snapshot());
         } catch (IOException | RuntimeException | LinkageError failure) {
             emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
         }
@@ -301,14 +299,16 @@ final class HologramStockNativeServer {
     }
 
     private void publishPrepared(Waiting waiting, HologramNativeProjectionJob.PreparedTarget target,
-        HologramStockNativeWire.ServerObservation observation, net.minecraft.nbt.NBTTagCompound snapshot) {
-        while (!prepared.isEmpty() && preparedCells + target.cellCount() > HologramBlueprintLimits.MAX_CELLS)
-            forgetTarget(
-                prepared.keySet()
-                    .iterator()
-                    .next());
+        HologramStockNativeWire.ServerObservation observation, net.minecraft.nbt.NBTTagCompound snapshot)
+        throws IOException {
+        int cells = target.cellCount();
+        if (!HologramBlueprintLimits.accepts(cells)) throw new IOException("确认范围超出单次施工上限。");
+        while (!prepared.isEmpty() && (long) preparedCells + cells > HologramBlueprintLimits.MAX_CELLS) forgetTarget(
+            prepared.keySet()
+                .iterator()
+                .next());
         prepared.put(waiting.endpoint.actor, target);
-        preparedCells += target.cellCount();
+        preparedCells += cells;
         emit(waiting.endpoint, new Reply(waiting.request.key(), Phase.CAPABLE, 0, "", observation, snapshot));
     }
 

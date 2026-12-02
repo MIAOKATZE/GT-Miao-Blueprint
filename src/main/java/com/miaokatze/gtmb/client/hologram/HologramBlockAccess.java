@@ -128,7 +128,7 @@ final class HologramBlockAccess implements IBlockAccess {
                 .add(key);
             HologramState.Cell cell = cells.at(x, y, z);
             if (cell == null) return null;
-            boolean actual = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+            boolean actual = actual(cell);
             if (renderWorld == null) renderWorld = new HologramRenderWorld(this);
             TileEntity tile;
             loadingTile = true;
@@ -216,7 +216,7 @@ final class HologramBlockAccess implements IBlockAccess {
     }
 
     private boolean actual(HologramState.Cell cell) {
-        return current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+        return HologramNativeDifference.renderActual(cell, current);
     }
 
     public int getLightBrightnessForSkyBlocks(int x, int y, int z, int minimum) {

@@ -395,7 +395,7 @@ final class HologramMaterialConfirmationDialog {
                         return;
                     }
                     if (local && localView.localHatchDelta()) {
-                        t.addLine(projectorOr("native.ui.target_material_hint", "清单按整机目标统计。施工会跳过已有的正确方块。"));
+                        t.addLine(projectorOr("native.ui.target_material_hint", "需求列显示本次要备的材料。回收按实际拆下的物品结算。"));
                         return;
                     }
                     if (local) {
@@ -837,7 +837,7 @@ final class HologramMaterialConfirmationDialog {
             "native.ui.shows_recorded_items_and_local_inventory_construction",
             "查看原图记录和本机背包；施工用量、容器及 AE 均未核验。");
         if (local && localView.localHatchDelta())
-            return projectorOr("native.ui.target_material_and_inventory", "整机目标用量与背包数量。");
+            return projectorOr("native.ui.target_material_and_inventory", "本次施工用料与已知库存。");
         if (local) return projectorOr(
             "native.ui.estimated_demand_and_local_inventory_ae_and",
             "理论需求与本机背包；AE / 容器库存未知，不查询服务器。");

@@ -58,6 +58,8 @@ final class HologramNativeUiText {
         if (raw == null || raw.isEmpty()) return "";
         String coilKey = com.miaokatze.gtmb.hologram.HologramOperationResult.coilReasonKey(raw);
         if (!coilKey.isEmpty()) return projectorOr(coilKey, raw);
+        var replacement = com.miaokatze.gtmb.hologram.HologramOperationResult.replacementReason(raw);
+        if (replacement != null) return projectorOr(replacement.key(), raw, replacement.position());
         if (raw.startsWith("NATIVE_SITE_"))
             return projectorOr("native.reason.site.unconfirmed", "原生流程未能确认完整现场，替换与拆除已停用（%1$s）。", raw);
         if (raw.startsWith("GT native persistence did not retain selected machineMode: ")) return projectorOr(
@@ -110,7 +112,6 @@ final class HologramNativeUiText {
                 + raw.substring(16);
         return switch (raw) {
             case "拆除清单已失效，请重新预览。" -> projectorOr("native.demolition.expired", raw);
-            case "目前只能预览整机拆除。" -> projectorOr("native.demolition.preview_only", raw);
             case "这台机器暂不支持整机拆除。" -> projectorOr("native.demolition.unsupported", raw);
             case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
             case "高炉部件已变化，请等高炉成型后重新预览。" -> projectorOr("native.demolition.changed", raw);
@@ -128,7 +129,6 @@ final class HologramNativeUiText {
             case "机器用不了所选档位，请换一个档位。" -> projectorOr("native.formed.invalid_tier", raw);
             case "这个部件没有可用的档位材料，请换一个档位。" -> projectorOr("native.formed.no_material", raw);
             case "所选部件无法留在原位，请重新选择。" -> projectorOr("native.formed.invalid_part", raw);
-            case "换件时请保留这台机器的主尺寸。" -> projectorOr("native.replace.same_shape", raw);
             case "请先选要换的部件或档位。" -> projectorOr("native.replace.select_parts", raw);
             case "机器还没成型。请先补齐结构，再试一次。" -> projectorOr("native.demolition.unformed", raw);
             case "仓室数量超出预览容量，部分仓室未显示。" -> projectorOr("native.formed.hatch_limit", raw);

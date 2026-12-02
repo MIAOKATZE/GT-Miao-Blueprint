@@ -324,6 +324,20 @@ final class HologramEditorConfigurationDialogs {
                     dynamicAction("config.capability.row." + slot, () -> 2000 + ui.config.drawerOffset() + slot, () -> {
                         NBTTagCompound cap = capabilityRow(slot);
                         if (cap == null) return "";
+                        if (ui.config.replacementEditing()) {
+                            String id = cap.getString("id");
+                            var observed = ui.session.state().data.getCompoundTag("siteChannels");
+                            String site = observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
+                                : projectorOr("native.ui.unverified_298", "未确认");
+                            String target = cap.getBoolean("explicit") ? ui.config.optionLabel(cap)
+                                : projectorOr("native.replace.inherit_site", "继承现场");
+                            return projectorOr(
+                                "native.replace.channel_target",
+                                "%1$s · 现场 %2$s · 目标 %3$s",
+                                ui.config.capabilityLabel(cap),
+                                site,
+                                target);
+                        }
                         String source = "main".equals(cap.getString("id")) ? projectorOr("native.ui.main_value", "主值")
                             : cap.getBoolean("explicit") ? projectorOr("native.ui.explicit", "指定")
                                 : "presence".equals(cap.getString("kind")) ? projectorOr("native.ui.default", "默认")
@@ -488,7 +502,10 @@ final class HologramEditorConfigurationDialogs {
                             : (option.getBoolean("present")
                                 ? (projectorOr("native.ui.explicit_target_raw_value", "显式目标；原始值") + " ")
                                     + option.getInteger("value")
-                                : projectorOr("native.ui.restore_default_inherit", "恢复默认 / 继承")) + "；" + reason();
+                                : ui.config.replacementEditing() ? ui.config.capabilityOptionLabel(option)
+                                    : projectorOr("native.ui.restore_default_inherit", "恢复默认 / 继承"))
+                                + "；"
+                                + reason();
                     }),
                     22,
                     () -> optionRow(slot) != null));

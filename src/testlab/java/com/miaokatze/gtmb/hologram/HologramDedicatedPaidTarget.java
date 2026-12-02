@@ -249,40 +249,7 @@ final class HologramDedicatedPaidTarget {
         return positions;
     }
 
-    LongOpenHashSet formedPreviewPositions() throws IOException {
-        require(
-            spec == HologramDedicatedPreviewSpec.CENTER && ports.size() == 4,
-            "Expected the owned six-sector body with four native ports");
-        var positions = new LongOpenHashSet(cells.size());
-        positions.add(CoordinatePacker.pack(anchor[0], anchor[1], anchor[2]));
-        for (var cell : cells) positions.add(CoordinatePacker.pack(cell.x, cell.y, cell.z));
-        for (var port : ports) positions.add(CoordinatePacker.pack(port.x, port.y, port.z));
-        var settings = HologramDedicatedPreviewSpec.centerSettings();
-        var channels = settings.getCompoundTag("channels");
-        channels.setInteger(HologramDedicatedPreviewSpec.SECTOR_CHANNEL, 5);
-        var trigger = HologramNativeTargetPlan.canonicalTrigger(HologramDedicatedPreviewSpec.CENTER_MAIN, channels);
-        try (var target = HologramNativeTargetPlan.compile(metaId, FACING, trigger, settings)) {
-            for (var row : target.cells())
-                positions.add(CoordinatePacker.pack(anchor[0] + row.dx(), anchor[1] + row.dy(), anchor[2] + row.dz()));
-        }
-        require(
-            positions.size() >= spec.expectedCells && positions.size() < 200_000,
-            "Unexpected six- and five-sector combined witness scope");
-        return positions;
-    }
-
-    void verifyFormedPreviewBody() throws IOException {
-        var nativePorts = new LongOpenHashSet(ports.size());
-        for (var port : ports) {
-            require(port.matches(world), "The preview changed a native formation port");
-            nativePorts.add(CoordinatePacker.pack(port.x, port.y, port.z));
-        }
-        for (var cell : cells) if (!nativePorts.contains(CoordinatePacker.pack(cell.x, cell.y, cell.z)))
-            require(cell.matches(world), "The preview changed a native six-sector member");
-        require(machine().mMachine, "The original six-sector body is no longer naturally formed");
-    }
-
-    JsonArray formedPreviewBoundPorts() throws IOException {
+    JsonArray formedBoundPorts() throws IOException {
         var machine = machine();
         require(machine.mMachine && ports.size() == 4, "Expected natural formation and all four fixture ports");
         var rows = new JsonArray();
@@ -335,6 +302,10 @@ final class HologramDedicatedPaidTarget {
                 machine();
                 erase(anchor[0], anchor[1], anchor[2]);
             }
+            // A later fixture may reuse these positions after the paid target releases its chunk tickets.
+            ports.clear();
+            bodyOwned = false;
+            controllerOwned = false;
         } finally {
             RunnableMachineUpdate.setCurrentThreadEnabled(updates);
             for (var ticket : tickets) ForgeChunkManager.releaseTicket(ticket);

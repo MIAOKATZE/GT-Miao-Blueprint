@@ -120,6 +120,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
     final Map<Position, IStructureElement<?>> elements = new LinkedHashMap<>();
     final Map<Position, ItemStack> signals = new LinkedHashMap<>();
     final Set<Position> optionalWater = new LinkedHashSet<>();
+    private Map<Position, IStructureElement<?>> topologyAir;
+    private final java.util.IdentityHashMap<IStructureElement<?>, Boolean> airKinds = new java.util.IdentityHashMap<>();
     final NBTTagList description = new NBTTagList();
     final ItemStack trigger;
     final HologramNativeStructurePreview.ControllerFactory factory;
@@ -172,6 +174,14 @@ final class HologramProjectorSimulation implements AutoCloseable {
     void configure(NBTTagCompound settings) {
         config = (NBTTagCompound) settings.copy();
         world.rangeOnly(option("rangeOnly"));
+    }
+
+    void collectTopologyAir() {
+        topologyAir = new java.util.HashMap<>();
+    }
+
+    IStructureElement<?> topologyAirAt(Position position) {
+        return topologyAir == null ? null : topologyAir.get(position);
     }
 
     void useFormedPieces(List<HologramFormedStructure.Piece> pieces,
@@ -382,6 +392,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 elements.clear();
                 signals.clear();
                 optionalWater.clear();
+                if (topologyAir != null) topologyAir.clear();
                 setup(fresh, target, full);
                 controller.setWorldObj(world);
                 creative = true;
@@ -542,6 +553,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
         }
         IStructureElement<?> previousElement = elements.put(p, element);
         if (formedPieces != null) return;
+        // A native post-placement check may revisit an explicitly empty slot with a broader check declaration.
+        if (topologyAir != null && previousElement != element && explicitAir(element)) topologyAir.put(p, element);
         // Signals are owned immutable declarations; readers receive copies via signalAt. A large
         // repeated native walk must not allocate one compound/NBT tree per visit and round.
         if (!option("rangeOnly")) signals.put(p, piecePublishedSignal);
@@ -552,6 +565,15 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 .position(p.x() - controller.xCoord, p.y() - controller.yCoord, p.z() - controller.zCoord),
             probe.casingAt(p),
             probe.hatchSlot(p));
+    }
+
+    private boolean explicitAir(IStructureElement<?> element) {
+        Boolean known = airKinds.get(element);
+        if (known != null) return known;
+        var stability = new HologramElementCatalog.AirStability();
+        boolean air = HologramElementCatalog.nativeAir(element, stability);
+        if (stability.reusable) airKinds.put(element, air);
+        return air;
     }
 
     @Override

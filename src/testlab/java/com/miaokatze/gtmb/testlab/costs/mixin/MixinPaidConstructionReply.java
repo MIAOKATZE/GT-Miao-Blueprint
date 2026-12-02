@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
+import com.miaokatze.gtmb.hologram.HologramDedicatedTopologyScenario;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
@@ -28,5 +29,6 @@ public abstract class MixinPaidConstructionReply {
     private static void gtmbtest$observeSubmittedReply(@Coerce Object endpoint, HologramStockNativeWire.Reply reply,
         CallbackInfo callback) {
         HologramDedicatedConstructionProbe.paidReplySubmitted(reply);
+        HologramDedicatedTopologyScenario.smallReplySubmitted(endpoint, reply);
     }
 }

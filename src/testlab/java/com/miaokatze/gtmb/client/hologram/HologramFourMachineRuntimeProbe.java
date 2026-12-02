@@ -740,8 +740,8 @@ final class HologramFourMachineRuntimeProbe {
                 if (!lastAudit.getCompoundTag("controller")
                     .getBoolean("naturalFormed")) return false;
                 compareWorld(lastAudit, target);
+                if ((formedReopenSlice || coilSlice || sharedCoilSlice) && !formedLvCoilProof(lastAudit)) return false;
                 if (formedReopenSlice) {
-                    if (!formedLvCoilProof(lastAudit)) return false;
                     record("preset-build-naturally-formed-world", lastAudit);
                     formedReopenBefore = lastAudit;
                     formedReopenBeginCount = wire.beginCount();
@@ -761,13 +761,24 @@ final class HologramFourMachineRuntimeProbe {
                     return false;
                 }
                 if (coilSlice || sharedCoilSlice) {
+                    require(
+                        lastAudit.getCompoundTag("controller")
+                            .getInteger("front")
+                            == current().facing.getDirection()
+                                .ordinal(),
+                        "The naturally formed LV furnace did not retain its setup facing");
                     if (!openedFormedEbf) {
                         previous = target;
                         openingFormedEbf = true;
                         return false;
                     }
                     if (!targetReady("FORMED")) return false;
+                    require(
+                        submittedBegin != null && wire.beginCount() == submittedBegin.ordinal,
+                        "The real formed EBF right click issued another business BEGIN");
                     report.put("formedReopenObserved", true);
+                    report.put("formedSourceCoilCount", lastAudit.getInteger("nativeElectricBlastFurnaceCoilCount"));
+                    report.put("formedSourceCoilHeat", lastAudit.getString("nativeElectricBlastFurnaceCoilHeat"));
                 } else if (!formedTargetReady()) return false;
                 record("preset-build-naturally-formed-world", lastAudit);
                 if (sharedCoilSlice) {
@@ -783,10 +794,6 @@ final class HologramFourMachineRuntimeProbe {
                     return false;
                 }
                 if (coilSlice) {
-                    require(
-                        HeatingCoilLevel.LV.name()
-                            .equals(lastAudit.getString("nativeElectricBlastFurnaceCoilHeat")),
-                        "Native EBF did not form with LV coils");
                     coilOriginal = lastAudit;
                     phase = 60;
                     ticks = 0;
@@ -2121,15 +2128,14 @@ final class HologramFourMachineRuntimeProbe {
         result.setTag("cells", fixture.cells(points));
         result.setTag("resources", fixture.resources());
         result.setTag("controller", fixture.controller());
-        if (coilSlice || formedReopenSlice) {
+        if (coilSlice || sharedCoilSlice || formedReopenSlice) {
+            result.setInteger("nativeElectricBlastFurnaceCoilCount", fixture.electricBlastFurnaceRegisteredCoils());
             result.setString("nativeElectricBlastFurnaceCoilHeat", fixture.electricBlastFurnaceCoilHeat());
             result.setBoolean(
                 "nativeCoilRecoveryClear",
                 fixture.recoveryState()
                     .getBoolean("clear"));
         }
-        if (formedReopenSlice)
-            result.setInteger("nativeElectricBlastFurnaceCoilCount", fixture.electricBlastFurnaceRegisteredCoils());
         result.setTag("worldWrites", fixture.worldWrites());
         result.setTag("outsideFootprintSentinels", fixture.sentinels());
         lastAudit = result;
@@ -2300,12 +2306,12 @@ final class HologramFourMachineRuntimeProbe {
             require(
                 reply.placed() == expected,
                 "Survival preflight WRITE count differs: expected=" + expected + " actual=" + reply.placed());
-        } else if (ebfActionsSlice || coilSlice || formedReopenSlice && phase == 11) {
+        } else if (ebfActionsSlice || coilSlice || formedEbfSetupBuild()) {
             int solid = 0;
             for (Target cell : target) if (cell.item != null) solid++;
             int expectedPlaced = phase == 11 ? solid
                 : phase == 44 ? 0 : phase == 27 ? solid + 1 : phase == 66 ? COIL_COUNT : -1;
-            if (formedReopenSlice) require(expectedPlaced == 33, "Formed cold-open setup footprint changed");
+            if (formedEbfSetupBuild()) require(expectedPlaced == 33, "Formed EBF setup footprint changed");
             require(
                 expectedPlaced >= 0 && reply.placed() == expectedPlaced,
                 "Actual native terminal write count differs: phase=" + phase
@@ -2433,13 +2439,18 @@ final class HologramFourMachineRuntimeProbe {
         }
     }
 
+    private boolean formedEbfSetupBuild() {
+        return phase == 11 && (formedReopenSlice || coilSlice || sharedCoilSlice);
+    }
+
     private boolean finishBusinessObservation() {
         if (!performanceCompleted) {
             if (!performance.completed(submittedBegin.request.toString())) return false;
             performanceCompleted = true;
         }
         Minecraft mc = Minecraft.getMinecraft();
-        boolean formedReopenSetup = formedReopenSlice && phase == 11;
+        // The setup callback proves the post-BUILD frame; phase 13 observes native formation and right-clicks again.
+        boolean formedReopenSetup = formedEbfSetupBuild();
         boolean businessPending = HologramClientStockNative.OWNER.pendingHere(HologramClientStockNative.context(mc));
         if ((coilSlice || formedReopenSetup) && businessPending) return false;
         require(!businessPending, "Matching COMPLETE left a live native business Flow");

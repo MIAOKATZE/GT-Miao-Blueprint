@@ -1840,7 +1840,7 @@ public final class HologramMaterials {
             }
         }
 
-        void recoverWholeMachineAtPlayer(List<ItemStack> stacks, int destination) {
+        void recoverFormedDrops(List<ItemStack> stacks, int destination) {
             requireRecoveryDestination(destination);
             NBTTagCompound owner = recoveryOwner();
             NBTTagList stored = recoveryQueue(owner);

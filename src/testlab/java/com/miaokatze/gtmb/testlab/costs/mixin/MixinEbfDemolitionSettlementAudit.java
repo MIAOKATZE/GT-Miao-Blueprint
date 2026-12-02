@@ -21,12 +21,12 @@ public abstract class MixinEbfDemolitionSettlementAudit {
     @Final
     private EntityPlayerMP player;
 
-    @Inject(method = "settleDemolition", at = @At("HEAD"), remap = false)
+    @Inject(method = "settleFormedDrops", at = @At("HEAD"), remap = false)
     private void gtmbtest$beforeSettlement(CallbackInfo callback) {
         HologramEbfDemolitionExecutionAudit.settlementEntered(player);
     }
 
-    @Inject(method = "settleDemolition", at = @At("RETURN"), remap = false)
+    @Inject(method = "settleFormedDrops", at = @At("RETURN"), remap = false)
     private void gtmbtest$afterSettlement(CallbackInfo callback) {
         HologramEbfDemolitionExecutionAudit.settlementReturned(player);
     }

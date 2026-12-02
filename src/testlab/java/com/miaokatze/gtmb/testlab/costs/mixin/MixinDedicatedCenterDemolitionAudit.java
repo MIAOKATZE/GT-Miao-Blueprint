@@ -23,7 +23,7 @@ public abstract class MixinDedicatedCenterDemolitionAudit {
 
     private static final String METHOD = "removeBlock(Lnet/minecraft/entity/player/EntityPlayerMP;"
         + "Lnet/minecraft/world/World;IIILjava/util/function/BooleanSupplier;Ljava/util/function/BooleanSupplier;"
-        + "Lcom/miaokatze/gtmb/hologram/HologramDemolition$ExpectedMember;Z)"
+        + "Lcom/miaokatze/gtmb/hologram/HologramDemolition$ExpectedMember;ZZ)"
         + "Lcom/miaokatze/gtmb/hologram/HologramDemolition$Removal;";
     private static final String CHECK = "Ljava/util/function/BooleanSupplier;getAsBoolean()Z";
     private static final String POST = "Lcpw/mods/fml/common/eventhandler/EventBus;post(Lcpw/mods/fml/common/eventhandler/Event;)Z";
@@ -34,7 +34,7 @@ public abstract class MixinDedicatedCenterDemolitionAudit {
 
     @Inject(method = METHOD, at = @At("HEAD"), require = 1, remap = false)
     private static void gtmbtest$head(EntityPlayerMP actor, World world, int x, int y, int z, BooleanSupplier ownership,
-        BooleanSupplier removedOwnership, @Coerce Object expected, boolean whole,
+        BooleanSupplier removedOwnership, @Coerce Object expected, boolean whole, boolean formedScope,
         CallbackInfoReturnable<Object> callback) {
         HologramDedicatedCenterDemolitionAudit.removalEntered(actor, world, x, y, z, whole);
     }
@@ -72,7 +72,7 @@ public abstract class MixinDedicatedCenterDemolitionAudit {
     @Inject(method = METHOD, at = @At("RETURN"), require = 1, remap = false)
     private static void gtmbtest$returned(EntityPlayerMP actor, World world, int x, int y, int z,
         BooleanSupplier ownership, BooleanSupplier removedOwnership, @Coerce Object expected, boolean whole,
-        CallbackInfoReturnable<Object> callback) {
+        boolean formedScope, CallbackInfoReturnable<Object> callback) {
         HologramDedicatedCenterDemolitionAudit.removalReturned(actor, world, x, y, z, whole, callback.getReturnValue());
     }
 }

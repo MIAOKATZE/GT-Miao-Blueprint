@@ -524,6 +524,16 @@ final class HologramUiConfiguration {
                 "native.selection.selection_limit",
                 "每次最多修改 %s 格，请缩小选区。",
                 HologramStockNativeWire.MAX_EXPLICIT_CHOICES);
+        HologramState state = ui.session.state();
+        if (state.data.getBoolean(HologramStockNativeWire.REPLACEMENT_FULL)) {
+            for (int index : ui.preview.selection()
+                .indices())
+                if (HologramNativeDifference.removedFromTarget(state.cells.get(index)))
+                    return projectorOr("native.replace.remove_read_only", "待拆除的旧格只能查看。");
+            if (ui.host != null && !ui.host.parent()
+                .nativeCandidatesReady()) return ui.host.parent()
+                    .replacementCandidateStatus();
+        }
         return "";
     }
 
@@ -881,6 +891,8 @@ final class HologramUiConfiguration {
     }
 
     String capabilityOptionLabel(NBTTagCompound option) {
+        if (replacementEditing() && !option.getBoolean("present"))
+            return projectorOr("native.replace.inherit_site", "继承现场");
         return ui.session.state().data.getBoolean("localStandardController") ? HologramNativeUiText.optionLabel(option)
             : option.getString("label");
     }
@@ -1056,8 +1068,12 @@ final class HologramUiConfiguration {
         }
         NBTTagCompound config = ui.config.configuration();
         String id = cap.getString("id");
-        if (id.equals("main")) config.setInteger("main", option.getInteger("value"));
-        else if (option.getBoolean("present")) config.getCompoundTag("channels")
+        if (replacementEditing() && !option.getBoolean("present")) ui.host.parent()
+            .inheritReplacementChannel(config, id);
+        else if (id.equals("main")) {
+            config.setInteger("main", option.getInteger("value"));
+            config.setBoolean("mainExplicit", true);
+        } else if (option.getBoolean("present")) config.getCompoundTag("channels")
             .setInteger(id, option.getInteger("value"));
         else config.getCompoundTag("channels")
             .removeTag(id);
@@ -1145,8 +1161,10 @@ final class HologramUiConfiguration {
             int value = Integer.parseInt(raw.trim());
             if (value < 1) throw new NumberFormatException();
             NBTTagCompound config = ui.config.configuration();
-            if ("main".equals(name)) config.setInteger("main", value);
-            else config.getCompoundTag("channels")
+            if ("main".equals(name)) {
+                config.setInteger("main", value);
+                config.setBoolean("mainExplicit", true);
+            } else config.getCompoundTag("channels")
                 .setInteger(name, value);
             this.optionChannel = "";
             ui.session.send("configure", config, true);
@@ -1263,19 +1281,9 @@ final class HologramUiConfiguration {
     }
 
     boolean selectModeControl(int id) {
-        if (id >= 1726 && id <= 1729 && ui.session.state().data.getBoolean("centerRebuildPreview")) {
+        if (id >= 1726 && id <= 1729 && nativeController()) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
-            if (root != null) root.selectCenterRebuildFilter(id - 1726);
-            return true;
-        }
-        if ((id == 1724 || id == 1725) && ui.session.state().data.getBoolean("centerRebuildPreview")) {
-            HologramScreen root = ui.host == null ? null : ui.host.parent();
-            if (root != null) root.showCenterRebuildPort(id == 1724 ? -1 : 1);
-            return true;
-        }
-        if (id == 1723 && ui.session.state().data.getBoolean("localStandardController")) {
-            HologramScreen root = ui.host == null ? null : ui.host.parent();
-            if (root != null) root.previewCenterRebuild();
+            if (root != null) root.selectNativeDifferenceFilter(id - 1726);
             return true;
         }
         if (id >= 1720 && id <= 1722 && nativeController()) {
@@ -1848,13 +1856,15 @@ final class HologramUiConfiguration {
 
     boolean targetEditingMode() {
         var data = ui.session.state().data;
-        return !ui.session.demolitionMode() && !data.getBoolean("centerRebuildPreview")
-            && (!nativeController() || (!data.getString("nativeStage")
+        return !ui.session.demolitionMode() && (!nativeController() || (!data.getString("nativeStage")
+            .isEmpty() && !"UNKNOWN".equals(data.getString("nativeStage"))
+            && data.getString("nativeObservationReason")
                 .isEmpty()
-                && !"UNKNOWN".equals(data.getString("nativeStage"))
-                && data.getString("nativeObservationReason")
-                    .isEmpty()
-                && !data.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY)));
+            && !data.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY)));
+    }
+
+    boolean replacementEditing() {
+        return nativeController() && ui.session.state().data.getInteger("nativeAction") == Operation.REPLACE.uiIndex();
     }
 
     boolean presetEditingMode() {
@@ -1872,7 +1882,7 @@ final class HologramUiConfiguration {
         if (!targetEditingMode()) return false;
         if (allowRawNamedChannels()) return true;
         return switch (cap.getString("kind")) {
-            case "master", "shape", "presence", "hatchCandidate" -> false;
+            case "presence", "hatchCandidate" -> false;
             default -> true;
         };
     }
@@ -1880,7 +1890,7 @@ final class HologramUiConfiguration {
     String channelReason(NBTTagCompound cap) {
         if (!ui.session.configurationEditable() || !targetEditingMode()) return ui.session.editingReason();
         if (nativeController() && !allowRawNamedChannels() && !canConfigureChannel(cap))
-            return projectorOr("native.selection.build_channel", "切换到建造以修改结构尺寸或组件。");
+            return projectorOr("native.selection.build_channel", "此项在建造时配置。");
         return "";
     }
 

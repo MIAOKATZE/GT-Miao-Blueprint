@@ -100,6 +100,7 @@ tasks.named("check") { dependsOn("runHologramTest", "runBackpackMaterialTest") }
 mapOf(
     "runConstructionSoundRegression" to "com.miaokatze.gtmb.hologram.HologramConstructionSoundRegression",
     "runNativeSiteSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteSnapshotRegression",
+    "runNativeTopologyRegression" to "com.miaokatze.gtmb.hologram.HologramNativeTopologyRegression",
     "runCompactViewportRegression" to "com.miaokatze.gtmb.client.hologram.HologramCompactViewportRegression",
     "runProjectorLocalizationTest" to "com.miaokatze.gtmb.client.hologram.HologramProjectorLocalizationRegression",
     "runUnsavedPlacementRegression" to "com.miaokatze.gtmb.hologram.HologramUnsavedPlacementRegression",

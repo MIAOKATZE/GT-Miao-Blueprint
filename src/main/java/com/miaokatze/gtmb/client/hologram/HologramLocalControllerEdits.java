@@ -59,7 +59,9 @@ final class HologramLocalControllerEdits {
 
     static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request,
         DeclarationDetails details, java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
-        if (initial == null || base.cells.size() != initial.cells.size() || base.data.getBoolean("capturePending"))
+        boolean reshaped = base.data.getBoolean(HologramStockNativeWire.REPLACEMENT_FULL);
+        if (initial == null || !reshaped && base.cells.size() != initial.cells.size()
+            || base.data.getBoolean("capturePending"))
             throw new IOException(projectorOr("native.ui.wait_for_local_structure_capture_to_finish", "请先等待本地结构采集完成"));
         int primary = request.hasKey("selected", 3) ? request.getInteger("selected") : -1;
         boolean restore = "restoreCell".equals(operation) || "clearPin".equals(operation);
@@ -79,11 +81,15 @@ final class HologramLocalControllerEdits {
         NBTTagList rows = new NBTTagList();
         for (int index : indices) {
             HologramState.Cell current = base.cells.get(index);
+            if (HologramNativeDifference.removedFromTarget(current))
+                throw new IOException(projectorOr("native.replace.remove_read_only", "待拆除的旧格只能查看。"));
             if (current.anchor) {
                 if (matchSelection) throw changedSelection();
                 continue;
             }
-            HologramState.Cell captured = initial.cells.get(index);
+            HologramState.Cell captured = reshaped ? initial.regions.at(current.x, current.y, current.z)
+                : initial.cells.get(index);
+            if (captured == null) captured = current;
             if (!restore) current = details.read(current);
             NBTTagCompound row = current.tag(), original = captured.tag();
             if (restore) {

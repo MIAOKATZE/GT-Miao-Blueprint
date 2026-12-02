@@ -59,7 +59,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private final MTEEnhancedMultiBlockBase<?> machine;
     private final ExtendedFacing facing;
     private final HologramNativeReplacementPlan replacement;
-    private Iterator<HologramFormedMember> replacementValidation;
+    private Iterator<HologramFormedMember> replacementValidation, paidReplacementValidation;
     private PreparedTarget target;
     private final long started = System.nanoTime();
     private HologramNativeExecutionRows.View execution;
@@ -74,7 +74,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private HologramNativeConstruction.ProjectionCache placements = new HologramNativeConstruction.ProjectionCache();
     private final boolean creative;
     private boolean startedWriting;
-    private boolean firstWriteChecked;
     private final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
     HologramNativeProjectionJob(HologramWorkspace.ActionEndpoint endpoint, HologramSession session, Projection intent,
@@ -95,6 +94,8 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             replacement.requireSmallPlanCurrent();
             replacementValidation = replacement.originals()
                 .iterator();
+            if (replacement.topologyChange()) paidReplacementValidation = replacement.originals()
+                .iterator();
         }
         if (!current()) throw new IOException("原生目标准备期间控制器、访问权限或工具已变化。");
     }
@@ -109,13 +110,24 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         stock = new HologramMaterials.Context(endpoint.player, session.materialSettings, session.slot);
         session.materialContext = stock;
         if (!creative && !rows.isEmpty()) {
-            var upper = session.jobVoucherRequested || target.demand == null || replacement != null ? null
+            var upper = session.jobVoucherRequested || target.demand == null ? null
                 : target.demand.maximumPayment(rows.size());
             if (upper == null) templateDemandRows = rows.topology()
                 .cursor();
             else for (var payment : upper) prepaidDemand.add(payment, payment.stackSize, false);
         }
-        targetCursor = rows.topology()
+        if (replacement != null && replacement.topologyChange()) {
+            // The delta contains the required prior removals followed by native placement order.
+            targetCursor = new IntSupplier() {
+
+                private int next;
+
+                @Override
+                public int getAsInt() {
+                    return next < rows.size() ? next++ : -1;
+                }
+            };
+        } else targetCursor = rows.topology()
             .cursor()::next;
         targetOrdinal = targetCursor.getAsInt();
         preparedTotal = rows.topology()
@@ -270,6 +282,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         }
 
         int cellCount() {
+            if (replacement != null) return replacement.guardCount();
             return demolition == null ? cells.size()
                 : demolition.members()
                     .size();
@@ -287,7 +300,6 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         private final BaseMetaTileEntity controller;
         private final NBTTagCompound settings;
         private final Operation operation;
-        private final NBTTagCompound centerPreview;
         private HologramFormedActionPreparation formed;
         private HologramLocalControllerCapture capture;
         private PreparedTarget target;
@@ -308,15 +320,10 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 request.y(),
                 request.z(),
                 request.facing());
-            long centerRevision = projection.configuration()
-                .getLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION);
-            if (centerRevision <= 0 && !allows(operation, machine())) throw new IOException("机器成型状态已变化，请重新打开投影仪。");
+            if (!allows(operation, machine())) throw new IOException("机器成型状态已变化，请重新打开投影仪。");
             settings = targetSettings(request);
-            centerPreview = centerRevision > 0 ? HologramCenterRebuildPreview.readProof(controller, centerRevision)
-                : null;
-            if (centerPreview != null) return;
             if (operation != Operation.BUILD) {
-                formed = new HologramFormedActionPreparation(controller, machine(), request);
+                formed = new HologramFormedActionPreparation(controller, machine(), request, settings);
                 return;
             }
             if (local != null) {
@@ -347,9 +354,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     request.y(),
                     request.z(),
                     request.facing()) != controller
-                || centerPreview == null && !allows(operation, machine()))
-                throw new IOException("原生目标准备期间控制器或访问权限已变化。");
-            if (centerPreview != null) return true;
+                || !allows(operation, machine())) throw new IOException("原生目标准备期间控制器或访问权限已变化。");
             if (target != null) return true;
             if (formed != null) {
                 if (!formed.advance(deadline)) return false;
@@ -359,7 +364,9 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                     controller,
                     operation,
                     formed.rows(),
-                    settings,
+                    formed.replacement() == null ? settings
+                        : formed.replacement()
+                            .settings(),
                     formed.materialDemand(),
                     formed.replacement(),
                     formed.demolition());
@@ -410,20 +417,21 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             return target;
         }
 
-        boolean readOnlyCenterPreview() {
-            return centerPreview != null;
-        }
-
         NBTTagCompound snapshot() {
             return snapshot;
         }
 
         ServerObservation observation() {
             var request = submission.intent;
-            var metadata = centerPreview == null ? new NBTTagCompound() : centerPreview;
-            if (target != null && target.demolition != null) metadata = target.demolition.preview(
-                request.projection()
-                    .destination());
+            var metadata = new NBTTagCompound();
+            if (target != null && target.demolition != null) {
+                metadata = target.demolition.preview(
+                    request.projection()
+                        .destination());
+            } else if (target != null && target.replacement != null) {
+                metadata.setLong(HologramStockNativeWire.FORMATION_REVISION, target.replacement.formationRevision());
+                metadata.setTag(HologramStockNativeWire.REPLACEMENT_DIFF, target.replacement.difference());
+            }
             return new ServerObservation(
                 controller.getMetaTileID(),
                 request.x(),
@@ -571,6 +579,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     private boolean controllerCurrent() {
         return submission.current() && !controller.isInvalid()
             && controllerLoaded()
+            && (replacement == null || machine.getMaxProgresstime() <= 0 && !controller.isActive())
             && controller.getMetaTileID() == intent.controller()
             && controller.getMetaTileEntity() == machine
             && machine.getExtendedFacing() == facing
@@ -626,20 +635,22 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     }
 
     @Override
+    public boolean formedAction() {
+        return replacement != null;
+    }
+
+    @Override
     public boolean requiresFullPrepayment() {
         return operation() == Operation.REPLACE;
     }
 
     public boolean prepare(long deadline) throws IOException {
         if (!current()) throw new IOException("施工上下文已变化。");
+        if (execution == null) initialize();
         if (replacementValidation != null) {
-            while (replacementValidation.hasNext() && System.nanoTime() < deadline) {
-                if (!replacement.current(replacementValidation.next())) throw HologramFormedMember.changed();
-            }
-            if (replacementValidation.hasNext()) return false;
+            if (!checkGuards(replacementValidation, deadline)) return false;
             replacementValidation = null;
         }
-        if (execution == null) initialize();
         if (templateDemandRows != null) {
             while (System.nanoTime() < deadline) {
                 int ordinal = templateDemandRows.next();
@@ -673,6 +684,46 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             intent.targetRevision(),
             started,
             "operation=" + intent.operation() + " queued=" + total());
+        return true;
+    }
+
+    private boolean checkGuards(Iterator<HologramFormedMember> guards, long deadline) throws IOException {
+        while (guards.hasNext() && System.nanoTime() < deadline) {
+            var member = guards.next();
+            var player = session.player;
+            replacement.requireGuard(member, player);
+            if (!replacement.topologyChange()) continue;
+            var action = replacement.action(member.x(), member.y(), member.z());
+            if (action == HologramNativeReplacementPlan.Action.RETAIN) continue;
+            boolean harvest = action == HologramNativeReplacementPlan.Action.REMOVE
+                || action == HologramNativeReplacementPlan.Action.REPLACE;
+            if (!player.capabilities.allowEdit
+                || !endpoint.world.canMineBlock(player, member.x(), member.y(), member.z())
+                || harvest && (member.block()
+                    .getBlockHardness(endpoint.world, member.x(), member.y(), member.z()) < 0
+                    || !player.canPlayerEdit(member.x(), member.y(), member.z(), 1, player.getHeldItem()))) {
+                throw HologramNativeReplacementPlan.at(member, "无法在这里改建，请检查区域权限和原方块。");
+            }
+            if (action != HologramNativeReplacementPlan.Action.REMOVE) {
+                int ordinal = execution.topology()
+                    .ordinalAt(member.x() - session.x, member.y() - session.y, member.z() - session.z);
+                if (ordinal < 0 || execution.placement(ordinal) == null)
+                    throw HologramNativeReplacementPlan.at(member, "该格缺少原生放置目标。");
+                var target = placements.get(execution.placement(ordinal));
+                if (!player.canPlayerEdit(member.x(), member.y(), member.z(), 1, target.sample.copy()))
+                    throw HologramNativeReplacementPlan.at(member, "你没有权限在这里放置目标部件。");
+            }
+        }
+        return !guards.hasNext();
+    }
+
+    @Override
+    public boolean readyToWrite(long deadline) throws IOException {
+        if (paidReplacementValidation == null) return true;
+        if (!current()) throw HologramFormedMember.changed();
+        if (!checkGuards(paidReplacementValidation, deadline)) return false;
+        paidReplacementValidation = null;
+        if (!current()) throw HologramFormedMember.changed();
         return true;
     }
 
@@ -829,15 +880,23 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     public void before(HologramConstructionJobs.Target cell) throws IOException {
         if (replacement != null) {
             var original = replacement.original(cell.x, cell.y, cell.z);
-            if (!replacement.current(original)) throw HologramFormedMember.changed();
-            if (!startedWriting && !firstWriteChecked) {
-                replacement.requireFirstWrite();
-                firstWriteChecked = true;
-            }
+            if (original == null) throw HologramFormedMember.changed();
+            replacement.requireGuard(original, session.player);
             replacement.requireIdleCoil(original);
-            original.requireAccess(session.player);
-            HologramNativeConstruction.requireReplaceAccess(session, cell.prepared, cell.x, cell.y, cell.z);
-            if (!replacement.current(original)) throw HologramFormedMember.changed();
+            if (cell.prepared != null)
+                HologramNativeConstruction.requireReplaceAccess(session, cell.prepared, cell.x, cell.y, cell.z);
+            replacement.requireGuard(original, session.player);
+            if (!startedWriting) {
+                long stamp = System.nanoTime();
+                replacement.requireFirstWrite();
+                if (HologramStockActionTrace.detailed()) HologramStockActionTrace.checkpoint(
+                    "replacement.first_write_guard",
+                    submission.intent.request()
+                        .request()
+                        .getLeastSignificantBits(),
+                    stamp,
+                    "guards=" + replacement.guardCount());
+            }
             return;
         }
         if (startedWriting) return;
@@ -849,12 +908,21 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     public boolean permitsRemoval(HologramConstructionJobs.Target cell, Block block, int meta, TileEntity tile) {
         if (replacement != null) {
             var original = replacement.original(cell.x, cell.y, cell.z);
-            return replacement.current(original) && original.block() == block
+            var action = replacement.action(cell.x, cell.y, cell.z);
+            return (action == HologramNativeReplacementPlan.Action.REMOVE
+                || action == HologramNativeReplacementPlan.Action.REPLACE) && replacement.current(original)
+                && original.block() == block
                 && original.metadata() == meta
                 && original.tile() == tile
                 && original.accessAllowed(session.player);
         }
         return true;
+    }
+
+    @Override
+    public boolean addition(HologramConstructionJobs.Target cell) {
+        return replacement != null
+            && replacement.action(cell.x, cell.y, cell.z) == HologramNativeReplacementPlan.Action.ADD;
     }
 
     @Override
@@ -892,8 +960,11 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         boolean nativeMachine = prepared != null
             && prepared.sample.getItem() instanceof gregtech.common.blocks.ItemMachines;
         if (nativeMachine && beforeNativeResolution != null && !beforeNativeResolution.getAsBoolean()) return null;
-        boolean controllerCell = nativeMachine && gregtech.common.blocks.ItemMachines
-            .getMetaTileEntity(prepared.sample) instanceof MTEEnhancedMultiBlockBase<?>;
+        if (replacement != null && rows.x(ordinal) == 0 && rows.y(ordinal) == 0 && rows.z(ordinal) == 0)
+            throw new IOException("替换目标包含控制器自身，请重新预览。");
+        boolean controllerCell = replacement == null && nativeMachine
+            && gregtech.common.blocks.ItemMachines
+                .getMetaTileEntity(prepared.sample) instanceof MTEEnhancedMultiBlockBase<?>;
         targetOrdinal = targetCursor.getAsInt();
         return new HologramConstructionJobs.Target(
             Math.addExact(session.x, rows.x(ordinal)),
@@ -912,6 +983,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     public void finished(HologramConstructionJobs.Job job) {
         target = null;
         execution = null;
+        replacementValidation = paidReplacementValidation = null;
         targetCursor = null;
         paidOrder = null;
         templateDemandRows = null;

@@ -551,6 +551,40 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return profile;
     }
 
+    /** Restore native option providers without publishing another model for an already prepared snapshot. */
+    public boolean advancePreparedDeclaration(long nanos) throws IOException {
+        checkStep(1, nanos);
+        if (!nativeWorkflow || !world.isRemote || formedPieces != null)
+            throw new IOException("LOCAL_DECLARATION_UNAVAILABLE");
+        if (geometryReady) return true;
+        if (nativeTarget == null) {
+            nativeTarget = HologramNativeTargetPlan.begin(controllerId, facing, trigger, settings);
+            nativeTarget.collectFinalizedRows(cell -> {});
+        }
+        if (!prepareGeometry(System.nanoTime() + nanos, true)) return false;
+        if (!nativeTarget.complete()) throw new IOException(nativeTarget.failure());
+        geometryReady = true;
+        return true;
+    }
+
+    public NativeOffers selectedPreparedOffers(int dx, int dy, int dz, ItemStack target) throws IOException {
+        checkStep(1, 1);
+        if (!geometryReady || nativeTarget == null) return null;
+        var element = nativeTarget.elementAtOffset(dx, dy, dz);
+        if (element == null) return null;
+        var cell = new HologramCapture.Cell(
+            element,
+            detachedTile.xCoord + dx,
+            detachedTile.yCoord + dy,
+            detachedTile.zCoord + dz,
+            trigger,
+            true);
+        cell.role = HologramCellPolicy.hatchTier(target) == Integer.MAX_VALUE ? "block" : "hatch";
+        cell.candidates = nativeTarget.offersAtOffset(dx, dy, dz);
+        cell.candidateBoundary = "原生自动建造候选；配置后将重新生成完整目标";
+        return nativeOffers(cell, target, nativeTarget.facingMask(dx, dy, dz, target));
+    }
+
     /** A frozen UI snapshot need not share this lazily generated declaration's anchor placement or row order. */
     public NativeOffers selectedOffersByOffset(int dx, int dy, int dz) throws IOException {
         return selectedOffersByOffset(-1, dx, dy, dz);

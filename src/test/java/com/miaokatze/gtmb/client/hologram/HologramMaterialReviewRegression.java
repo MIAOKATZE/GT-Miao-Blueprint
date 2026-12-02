@@ -414,6 +414,9 @@ public final class HologramMaterialReviewRegression {
         SimpleAssert.that(ui.review.openNativeLocalMaterials(), "the local target opens a single material pane");
         ui.review.refreshLocalMaterials();
         HologramLocalMaterialReview detailed = ui.review.localMaterials();
+        SimpleAssert.that(
+            ui.review.openNativeLocalMaterials() && ui.review.localMaterials() == detailed,
+            "a repeated press keeps the admitted stock lookup and material pane for the same target");
         detailed.advance(Long.MAX_VALUE, Integer.MAX_VALUE);
         LocalFrame frame = view.localFrame();
         SimpleAssert.that(

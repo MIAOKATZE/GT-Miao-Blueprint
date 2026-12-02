@@ -244,6 +244,12 @@ public final class HologramDemolition {
     static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
         java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership,
         ExpectedMember expected, boolean wholeMachine) throws IOException {
+        return removeBlock(player, world, x, y, z, ownership, removedOwnership, expected, wholeMachine, wholeMachine);
+    }
+
+    static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
+        java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership,
+        ExpectedMember expected, boolean wholeMachine, boolean formedScope) throws IOException {
         boolean scoped = ownership != null;
         java.util.function.BooleanSupplier stillOwned = scoped ? ownership : () -> true;
         if (!stillOwned.getAsBoolean() || scoped && !world.blockExists(x, y, z))
@@ -255,12 +261,12 @@ public final class HologramDemolition {
         if (expected != null && !expected.matches(block, metadata, tile))
             return new Removal(false, Collections.emptyList(), null);
         // Permission and source identity are independent: callbacks before removal still require the exact source.
-        java.util.function.BooleanSupplier exactSource = () -> (!wholeMachine || expected == null
+        java.util.function.BooleanSupplier exactSource = () -> (!formedScope || expected == null
             || expected.matches(block, metadata, tile))
             && HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile);
         java.util.function.BooleanSupplier sourceOwned = () -> stillOwned.getAsBoolean()
             && (!scoped || exactSource.getAsBoolean()
-                && (wholeMachine || expected == null || expected.matches(block, metadata, tile)));
+                && (formedScope || expected == null || expected.matches(block, metadata, tile)));
         java.util.function.BooleanSupplier emptySource = () -> world.blockExists(x, y, z)
             && world.getBlock(x, y, z) == Blocks.air
             && world.getTileEntity(x, y, z) == null;
@@ -268,7 +274,7 @@ public final class HologramDemolition {
             && removedOwnership.getAsBoolean()
             && world.blockExists(x, y, z)
             && (exactSource.getAsBoolean()
-                && (wholeMachine || expected == null || expected.matches(block, metadata, tile))
+                && (formedScope || expected == null || expected.matches(block, metadata, tile))
                 || emptySource.getAsBoolean());
         if (!player.capabilities.allowEdit || block.getBlockHardness(world, x, y, z) < 0
             || !world.canMineBlock(player, x, y, z)
@@ -282,35 +288,35 @@ public final class HologramDemolition {
                 y,
                 z,
                 player.capabilities.isCreativeMode,
-                wholeMachine,
+                formedScope,
                 tile)) {
             try {
                 BlockEvent.BreakEvent event = new BlockEvent.BreakEvent(x, y, z, world, block, metadata, player);
                 if (!sourceOwned.getAsBoolean()) return new Removal(false, scope.items, null);
                 boolean canceled = MinecraftForge.EVENT_BUS.post(event);
                 boolean intact = exactSource.getAsBoolean();
-                if (canceled && intact && (wholeMachine || sourceOwned.getAsBoolean()))
+                if (canceled && intact && (formedScope || sourceOwned.getAsBoolean()))
                     return new Removal(false, scope.items, null);
-                if (wholeMachine) {
+                if (formedScope) {
                     // Forge can invalidate formation while the confirmed member and job are still current.
                     sourceOwned = () -> removedOwnership != null && removedOwnership.getAsBoolean()
                         && exactSource.getAsBoolean();
                 }
                 if (!intact || !sourceOwned.getAsBoolean())
-                    return new Removal(!wholeMachine && !intact, scope.items, new IOException("原生拆除检查期间源格或操作上下文发生变化。"));
+                    return new Removal(!formedScope && !intact, scope.items, new IOException("原生拆除检查期间源格或操作上下文发生变化。"));
                 ItemStack held = player.getHeldItem();
                 if (held != null && held.getItem()
                     .onBlockStartBreak(held, x, y, z, player) || !exactSource.getAsBoolean()
                     || !sourceOwned.getAsBoolean())
                     return new Removal(
-                        !wholeMachine && !exactSource.getAsBoolean(),
+                        !formedScope && !exactSource.getAsBoolean(),
                         scope.items,
                         scoped ? new IOException("原生拆除检查被取消或源格发生变化。") : null);
                 // Survival demolition keeps the block if the native harvest would destroy it without loot.
                 boolean creativeRemoval = wholeMachine && scope.discard;
                 if ((!creativeRemoval && !block.canHarvestBlock(player, metadata)) || !sourceOwned.getAsBoolean())
                     return new Removal(
-                        scoped && !wholeMachine && !exactSource.getAsBoolean(),
+                        scoped && !formedScope && !exactSource.getAsBoolean(),
                         scope.items,
                         scoped ? new IOException("原生采收资格或执行授权已变化。") : null);
                 if (held != null && !creativeRemoval) {
@@ -318,47 +324,47 @@ public final class HologramDemolition {
                     if (held.stackSize == 0) player.destroyCurrentEquippedItem();
                 }
                 if (!exactSource.getAsBoolean())
-                    return new Removal(!wholeMachine, scope.items, scoped ? new IOException("原生工具回调改变了源格。") : null);
+                    return new Removal(!formedScope, scope.items, scoped ? new IOException("原生工具回调改变了源格。") : null);
                 if (!sourceOwned.getAsBoolean()) return new Removal(
-                    scoped && !wholeMachine && !exactSource.getAsBoolean(),
+                    scoped && !formedScope && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除授权已变化。") : null);
                 scope.capturing = true;
                 block.onBlockHarvested(world, x, y, z, metadata, player);
                 if (!exactSource.getAsBoolean()) return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : scoped || world.isAirBlock(x, y, z),
+                    formedScope ? emptySource.getAsBoolean() : scoped || world.isAirBlock(x, y, z),
                     scope.items,
                     scoped ? new IOException("原生拆除前置回调改变了源格。") : null);
                 if (!sourceOwned.getAsBoolean()) return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
+                    formedScope ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除授权已变化。") : null);
                 if (!block.removedByPlayer(world, player, x, y, z, !creativeRemoval)) return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
+                    formedScope ? emptySource.getAsBoolean() : scoped && !exactSource.getAsBoolean(),
                     scope.items,
                     scoped ? new IOException("原生拆除回调拒绝完成，实际变化和掉落保留。") : null);
                 // Ordinary blocks remove immediately; GT machines can defer removal until harvestBlock.
                 // Only this successful removedByPlayer transition admits original identity or exact empty air.
                 if (scoped && !harvestOwned.getAsBoolean()) return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
+                    formedScope ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     new IOException("原生拆除后的授权或源格状态已变化，未继续采收。"));
                 block.onBlockDestroyedByPlayer(world, x, y, z, metadata);
                 if (scoped && !harvestOwned.getAsBoolean()) return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
+                    formedScope ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     new IOException("原生拆除后的授权或源格状态已变化，未继续采收。"));
                 if (!creativeRemoval) block.harvestBlock(world, player, x, y, z, metadata);
                 if (!scope.discard) block.dropXpOnBlockBreak(world, x, y, z, event.getExpToDrop());
                 return new Removal(
-                    wholeMachine ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
+                    formedScope ? emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     null);
             } catch (RuntimeException | LinkageError failure) {
                 // Unknown native callbacks may already change inventories, networks or neighbors. Keep that real
                 // outcome and the captured drops; restoring a snapshot here could create a second copy.
                 return new Removal(
-                    wholeMachine ? scope.capturing && emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
+                    formedScope ? scope.capturing && emptySource.getAsBoolean() : !exactSource.getAsBoolean(),
                     scope.items,
                     failure);
             }

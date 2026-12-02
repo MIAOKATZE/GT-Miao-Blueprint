@@ -162,6 +162,14 @@ final class HologramRenderer {
         return MiaoVisonLiteRenderer.previewMeshTotal(state);
     }
 
+    static boolean replacementTargetPresented(HologramState state) {
+        return EDITOR.replacementTargetPresented(state);
+    }
+
+    static boolean replacementPickReady(HologramState state, int view) {
+        return EDITOR.replacementPickReady(state, view);
+    }
+
     static int pick(int x, int y) {
         return EDITOR.pick(x, y);
     }

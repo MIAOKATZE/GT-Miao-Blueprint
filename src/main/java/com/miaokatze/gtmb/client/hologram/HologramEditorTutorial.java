@@ -113,6 +113,12 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         }
     }
 
+    void onControllerNavigation() {
+        // An unread lesson can still start on the next visit or from the tutorial button.
+        if (!ui.session.isTutorial() && ui.host.parent()
+            .localControllerStandard()) lastAutoTopic = currentTopic();
+    }
+
     void tick() {
         if (active()) {
             if (!ui.session.isTutorial() && !ready()) closeWithoutProgress();

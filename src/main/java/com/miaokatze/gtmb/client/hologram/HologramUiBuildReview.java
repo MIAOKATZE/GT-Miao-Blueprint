@@ -107,10 +107,6 @@ final class HologramUiBuildReview implements LocalView {
     }
 
     boolean openNativeLocalMaterials() {
-        return openNativeLocalMaterials(false);
-    }
-
-    private boolean openNativeLocalMaterials(boolean construction) {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         HologramState state = ui.session.state();
         if ((state.nativeViewport != null || state.compactViewport != null) && ui.session.localDocument()) {
@@ -138,8 +134,11 @@ final class HologramUiBuildReview implements LocalView {
         String blocker = HologramPlacementConfirmation.localStructureReviewBlocker(state);
         if (!blocker.isEmpty() && !nativeMaterialInspectionReady()) ui.session.notice(blocker);
         else {
-            closeLocalMaterials();
             NBTTagCompound settings = ui.config.configuration();
+            var site = root.stockNativeSite();
+            if (localMaterialsCurrent() && java.util.Objects.equals(localStockSite, site)
+                && localMaterials.matchesConfiguration(settings)) return true;
+            closeLocalMaterials();
             boolean sealedWholeTarget = HologramPlacementConfirmation
                 .wholeNativeTargetReady(state, settings, root.hasLocalNativeChoices());
             localMaterials = new HologramLocalMaterialReview(
@@ -147,7 +146,7 @@ final class HologramUiBuildReview implements LocalView {
                 settings,
                 ui.preview.selection(),
                 sealedWholeTarget);
-            localStockSite = root.stockNativeSite();
+            localStockSite = site;
             localMaterialNotice = "";
             localMaterialSelectionVersion = ui.preview.selection()
                 .version();
@@ -392,8 +391,7 @@ final class HologramUiBuildReview implements LocalView {
     private boolean reviewedNativeRecovery() {
         int action = ui.session.state().data.getInteger("nativeAction");
         return localMaterials != null && ui.session.state().data.getBoolean("localStandardController")
-            && action >= 1
-            && action <= 2;
+            && action == HologramStockNativeWire.Operation.REPLACE.uiIndex();
     }
 
     @Override
@@ -714,7 +712,7 @@ final class HologramUiBuildReview implements LocalView {
                     && !ui.session.state().data.getBoolean("virtualLocked")) ui.session.send("lockVirtual", null, true);
                 return true;
             case 50:
-                if ((nativeMaterialInspectionReady() || ui.session.editable()) && openNativeLocalMaterials(true))
+                if ((nativeMaterialInspectionReady() || ui.session.editable()) && openNativeLocalMaterials())
                     return true;
                 if (ui.session.editable() && (!ui.session.state().data.getBoolean("virtual")
                     || ui.session.state().data.getBoolean("virtualPlacement")

@@ -346,7 +346,8 @@ final class HologramUiSession {
     boolean previewSelectionAvailable() {
         if (!workbenchModelVisible() || nativeStructureUnverified()) return false;
         if (!state.data.getBoolean("localStandardController")) return editable();
-        return !state.cells.isEmpty() && !state.data.getBoolean("targetClosed");
+        return !state.cells.isEmpty() && !state.data.getBoolean("targetClosed")
+            && HologramRenderer.replacementPickReady(state, ui.preview.view());
     }
 
     boolean nativeStructureUnverified() {
@@ -461,8 +462,6 @@ final class HologramUiSession {
         if (this.state.data.getInteger("job") == 1 || this.state.data.getInteger("job") == 2)
             return projectorOr("native.ui.construction_is_running_cancel_it_before_editing", "施工任务中；取消任务后可修改蓝图。");
         if (demolitionMode()) return projectorOr("native.selection.demolition", "拆除模式只查看方块，切换到建造或替换可编辑。");
-        if (state.data.getBoolean("centerRebuildPreview"))
-            return projectorOr("native.selection.center", "退出扇区改建预览后可编辑方块。");
         return projectorOr("native.ui.the_current_target_does_not_support_this", "当前目标不支持此操作。");
     }
 
@@ -534,6 +533,8 @@ final class HologramUiSession {
                         .indices(),
                     state.data.getString("activeStructure"),
                     state.session);
+                if (!prepared.hasKey("nativeTargetRevision", 4) && state.data.getBoolean("localStandardController"))
+                    prepared.setLong("nativeTargetRevision", state.data.getLong("nativeTargetRevision"));
                 if (localRoot.startEditableBlueprint(op, prepared)) return;
             }
         }

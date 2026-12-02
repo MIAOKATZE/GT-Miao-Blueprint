@@ -52,7 +52,7 @@ final class HologramDedicatedColdCenterClient {
 
     private int[] anchor;
     private int metaId, slot, main, sourceSectors, sectors, expectedCells, begins, passedVisits;
-    private long formationRevision, armedAt;
+    private long formationRevision, armedAt, worldProjectionDraws;
     private String freshToolId, failure = "";
     private HologramScreen screen;
     private Visit current;
@@ -186,7 +186,7 @@ final class HologramDedicatedColdCenterClient {
             return;
         require(mc.currentScreen == null, "The previous owned window has not returned to the world");
         if (visits.size() == 0) HologramControllerPreferences.clear();
-        current = new Visit(wire.eventCount());
+        current = new Visit(wire.eventCount(), HologramRenderer.worldDrawCalls());
         var hit = mc.objectMouseOver;
         try {
             screen = HologramColdOpenTiming
@@ -242,7 +242,6 @@ final class HologramDedicatedColdCenterClient {
             && main == data.getInteger("main")
             && sectors == effectiveSectors
             && (expectedVisits != 4 || explicit)
-            && !data.getBoolean("centerRebuildPreview")
             && screen.ui.preview.allLayers()
             && screen.ui.preview.view() == 0
             && modelCells <= expectedCells
@@ -350,14 +349,18 @@ final class HologramDedicatedColdCenterClient {
                 break;
             }
         }
+        long visitWorldDraws = HologramRenderer.worldDrawCalls() - current.worldDrawsAtClick;
+        worldProjectionDraws += visitWorldDraws;
         boolean correctVisit = current.complete != 0 && current.firstWrong == null
             && current.firstWrongTutorial == null
             && observed != 0
-            && (!"FORMED".equals(expectedStage) || prepares == 0);
+            && (!"FORMED".equals(expectedStage) || prepares == 0)
+            && (baseline || !"FORMED".equals(expectedStage) || visitWorldDraws == 0);
         var report = current.report();
         report.addProperty("passed", correctVisit);
         report.addProperty("confirmedObservation", observed != 0);
         report.addProperty("nativePrepareCount", prepares);
+        report.addProperty("worldProjectionDraws", visitWorldDraws);
         report.addProperty("rightClickToConfirmedObservationNanos", elapsed(current.clicked, observed));
         report.addProperty("observationToFirstCorrectModelNanos", elapsed(observed, current.firstCorrect));
         report.add("wire", gson.toJsonTree(events));
@@ -394,6 +397,10 @@ final class HologramDedicatedColdCenterClient {
         report.addProperty("expectedVisits", expectedVisits);
         report.addProperty("correctVisits", passedVisits);
         report.addProperty("businessBegins", wire.beginCount() - begins);
+        report.addProperty(
+            "worldProjectionDraws",
+            worldProjectionDraws
+                + (current == null ? 0 : HologramRenderer.worldDrawCalls() - current.worldDrawsAtClick));
         report.addProperty("nativeRightClick", visits.size() > 0 || current != null && current.clicked != 0);
         report.addProperty("screenDismissed", visits.size() > 0 && screen == null);
         report.addProperty("qualificationPassed", acceptance);
@@ -412,14 +419,16 @@ final class HologramDedicatedColdCenterClient {
     private static final class Visit {
 
         private final int wireStart;
+        private final long worldDrawsAtClick;
         private final ArrayList<Long> frameGaps = new ArrayList<>();
         private final JsonArray models = new JsonArray();
         private JsonObject firstWrong, firstTutorialModel, firstWrongTutorial, firstTutorialSample, tutorialSkip;
         private long clicked, clickReturned, window, lastFrame, firstModel, firstCorrect, complete, closing, serial;
         private boolean timedOut;
 
-        private Visit(int wireStart) {
+        private Visit(int wireStart, long worldDrawsAtClick) {
             this.wireStart = wireStart;
+            this.worldDrawsAtClick = worldDrawsAtClick;
         }
 
         private void frame(long at) {

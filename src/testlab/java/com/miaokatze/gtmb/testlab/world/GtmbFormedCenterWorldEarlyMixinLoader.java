@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.testlab.world;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -28,10 +29,13 @@ public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingP
             .isClient()) return Collections.singletonList("MixinFormedCenterWorldWrites");
         boolean demolition = Boolean.getBoolean("gtmb.testlab.paidConstruction")
             && GtmbIntegratedCenterScenario.isDemolition(System.getProperty("gtmb.testlab.formedAction"));
+        boolean topology = Boolean.getBoolean("gtmb.testlab.paidConstruction")
+            && Arrays.asList("shape-center-roundtrip", "shape-center-main", "shape-tower")
+                .contains(System.getProperty("gtmb.testlab.formedAction", ""));
         return FMLLaunchHandler.side()
             .isServer() && Boolean.getBoolean("miaotest.host.environment")
             && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && (Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview") || demolition)
+            && (demolition || topology)
             && System.getProperty("miaotest.host.runId") != null
                 ? Collections.singletonList("MixinFormedCenterWorldWrites")
                 : Collections.emptyList();

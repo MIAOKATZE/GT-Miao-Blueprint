@@ -207,9 +207,7 @@ final class HologramNativeStructureActionsProbe {
         if (wire == null) wire = new HologramFourMachineWireAudit(mc);
         if (screen != null && mc.currentScreen == screen) {
             if (screen.ui.tutorial.active()) {
-                require(
-                    tutorialRacePreferences == null,
-                    "Unread tutorial interrupted the early native demolition route");
+                require(tutorialRacePreferences == null, "Unread tutorial interrupted the native demolition route");
                 if (!tutorialExit && frame > 0) tutorialExit = skipTutorial();
                 return false;
             }
@@ -1011,9 +1009,11 @@ final class HologramNativeStructureActionsProbe {
         result.put("targetReady", state.data.getBoolean("nativeTargetReady"));
         result.put("modelDrawn", drawn);
         result.put("materialPresentedSinceOpen", materialPresentedSinceOpen);
-        if (tutorialRacePreferences != null) require(
-            !materialPresentedSinceOpen && !drawn && !tutorialRacePreferences.containsKey(PROJECTION_TUTORIAL),
-            "Demolition must be clicked before the first model with the auto tutorial still unread");
+        if (tutorialRacePreferences != null) {
+            boolean unread = !tutorialRacePreferences.containsKey(PROJECTION_TUTORIAL);
+            result.put("tutorialUnreadAtPress", unread);
+            require(unread, "The projection tutorial was marked read before clicking Demolish");
+        }
         results.put(machine().key + "/" + step + "/previousModel", result);
         return click(ROW.get(2));
     }

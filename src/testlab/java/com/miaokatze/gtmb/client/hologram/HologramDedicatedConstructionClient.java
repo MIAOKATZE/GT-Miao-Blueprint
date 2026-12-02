@@ -61,8 +61,8 @@ public final class HologramDedicatedConstructionClient {
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
     private HologramFourMachineWireAudit wire;
     private HologramColdOpenTiming coldOpen;
-    private HologramDedicatedFormedCenterClient formedCenter;
     private HologramDedicatedColdCenterClient coldCenter;
+    private HologramDedicatedTopologyClient topology;
     private HologramDedicatedCenterDemolitionClient demolition;
     private HologramScreen screen;
     private Path output;
@@ -101,7 +101,6 @@ public final class HologramDedicatedConstructionClient {
 
     private static boolean forgeEvents() {
         return HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT
-            || Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)
             || !HologramDedicatedConstructionProbe.formedAction()
                 .isEmpty();
     }
@@ -110,9 +109,9 @@ public final class HologramDedicatedConstructionClient {
     public void formedCenterDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
         if (terminal) return;
         try {
+            if (topology != null) topology.draw(event.gui);
             if (demolition != null) demolition.draw(event.gui);
             else if (coldCenter != null) coldCenter.draw(event.gui);
-            else if (formedCenter != null) formedCenter.draw(event.gui);
         } catch (Exception | LinkageError failure) {
             finish(failure);
         }
@@ -205,20 +204,29 @@ public final class HologramDedicatedConstructionClient {
                 if (HologramDedicatedConstructionProbe.formedAction()
                     .startsWith("cold"))
                     require(coldCenter != null && coldCenter.published(), "Missing cold center observations");
-                if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW))
-                    require(formedCenter != null && formedCenter.published(), "Missing formed center client preview");
+                if (!HologramDedicatedConstructionProbe.formedTopologyAction()
+                    .isEmpty())
+                    require(topology != null && topology.published(), "Missing the native topology client receipts");
                 finish(null);
                 return;
             }
             if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
             if (arm == HologramDedicatedConstructionProbe.sampleCount()) {
+                var topologyAction = HologramDedicatedConstructionProbe.formedTopologyAction();
+                if (!topologyAction.isEmpty()) {
+                    if (topology == null)
+                        topology = new HologramDedicatedTopologyClient(mc, output, run, wire, topologyAction);
+                    topology.advance();
+                    return;
+                }
                 if (HologramDedicatedConstructionProbe.formedDemolition()) {
                     if (demolition == null) demolition = new HologramDedicatedCenterDemolitionClient(
                         mc,
                         output,
                         run,
                         wire,
-                        HologramDedicatedConstructionProbe.formedAction());
+                        HologramDedicatedConstructionProbe.formedAction(),
+                        integrated);
                     demolition.advance();
                 } else if (HologramDedicatedConstructionProbe.formedAction()
                     .startsWith("cold")) {
@@ -229,10 +237,6 @@ public final class HologramDedicatedConstructionClient {
                             wire,
                             HologramDedicatedConstructionProbe.formedAction());
                         coldCenter.advance();
-                    } else if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)) {
-                        if (formedCenter == null)
-                            formedCenter = new HologramDedicatedFormedCenterClient(mc, output, run, wire);
-                        formedCenter.advance();
                     }
                 return;
             }
@@ -597,7 +601,7 @@ public final class HologramDedicatedConstructionClient {
             if (failure != null && wire != null) result.add("events", new Gson().toJsonTree(wire.snapshot()));
             if (failure != null && demolition != null) result.add("formedCenterDemolition", demolition.diagnostics());
             if (failure != null && coldCenter != null) result.add("coldOpen", coldCenter.diagnostics());
-            if (failure != null && formedCenter != null) result.add("formedCenterPreview", formedCenter.diagnostics());
+            if (failure != null && topology != null) result.add("formedTopology", topology.diagnostics());
             HologramDedicatedConstructionProbe.write(output.resolve("client-result.json"), result);
         } catch (Exception problem) {
             if (failure != null) failure.addSuppressed(problem);

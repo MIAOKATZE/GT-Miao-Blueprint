@@ -163,15 +163,20 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private java.util.Iterator<Cell> materialEditCursor;
     private boolean requireSameSiteShape;
     private final java.util.Set<Offset> remainingSiteShape = new java.util.HashSet<>();
+    private HologramFormedMember topologyAnchor;
+    private java.util.Iterator<HologramFormedMember> topologyMembers;
+    private java.util.Set<Offset> topologyShellChoices;
+    private final java.util.Set<Offset> retainedTiles = new java.util.HashSet<>();
+    private boolean topologyProvider;
 
     private HologramNativeTargetPlan(int id, ExtendedFacing orientation, ItemStack signal, NBTTagCompound config)
         throws IOException {
-        this(id, orientation, signal, config, 128, null, null);
+        this(id, orientation, signal, config, 128, null, null, false);
     }
 
     private HologramNativeTargetPlan(int id, ExtendedFacing orientation, ItemStack signal, NBTTagCompound config,
         int anchorY, List<HologramFormedStructure.Piece> pieces,
-        Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches) throws IOException {
+        Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches, boolean topology) throws IOException {
         controllerId = id;
         if (signal == null || signal.getItem() == null
             || orientation == null
@@ -180,9 +185,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             || GregTechAPI.METATILEENTITIES[id] == null) throw new IOException("原生控制器或投影参数无效。");
         configuration = (NBTTagCompound) config.copy();
         formedDisplay = pieces != null;
-        collectExecution = !formedDisplay && !configuration.getBoolean("footprintOnly")
-            && !configuration.getBoolean("rangeOnly")
-            && !configuration.getBoolean("templateComparison");
+        collectExecution = !topology && !formedDisplay
+            && !configuration.getBoolean("footprintOnly")
+            && !configuration.getBoolean("rangeOnly");
         NBTTagList choices = configuration.getTagList("nativeHatchChoices", 10);
         for (int index = 0; index < choices.tagCount(); index++) {
             NBTTagCompound row = choices.getCompoundTagAt(index);
@@ -193,6 +198,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         facing = orientation;
         trigger = canonicalTrigger(signal);
         nativeRun = openNativePreview(id, facing, trigger, configuration, anchorY, !formedDisplay);
+        if (topology) nativeRun.collectTopologyAir();
         if (formedDisplay) nativeRun.useFormedPieces(pieces, hatches);
         controller = (BaseMetaTileEntity) nativeRun.targetController();
         context = nativeRun.targetContext();
@@ -373,10 +379,56 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         settings.setBoolean("footprintOnly", true);
         settings.setBoolean("rangeOnly", true);
         try {
-            return new HologramNativeTargetPlan(controllerId, facing, trigger, settings, anchorY, pieces, hatches);
+            return new HologramNativeTargetPlan(
+                controllerId,
+                facing,
+                trigger,
+                settings,
+                anchorY,
+                pieces,
+                hatches,
+                false);
         } catch (RuntimeException | LinkageError failure) {
             throw new IOException(HologramFormedStructure.UNAVAILABLE, failure);
         }
+    }
+
+    /** The trigger declares the new shape. Only independently proved old members may be inherited. */
+    static HologramNativeTargetPlan beginTopology(HologramFormedMember anchor, HologramFormedStructure.Layout layout,
+        ItemStack trigger, NBTTagCompound effective, Long2ObjectMap<HologramFormedMember> provedMembers)
+        throws IOException {
+        if (!(anchor.tile() instanceof BaseMetaTileEntity original) || layout.proof() != null && !layout.proof()
+            .configurationExact()) throw new IOException(HologramFormedStructure.UNAVAILABLE);
+        var config = (NBTTagCompound) effective.copy();
+        var portable = new NBTTagCompound();
+        HologramNativeConfiguration.capture(original, null, portable);
+        config.setTag("siteControllerConfiguration", portable);
+        HologramNativeTargetPlan plan;
+        try {
+            plan = new HologramNativeTargetPlan(
+                anchor.metaId(),
+                layout.facing(),
+                trigger,
+                config,
+                anchor.y(),
+                null,
+                null,
+                true);
+        } catch (RuntimeException | LinkageError failure) {
+            throw new IOException("无法准备新的原生结构。", failure);
+        }
+        plan.topologyAnchor = anchor;
+        plan.topologyMembers = provedMembers.values()
+            .iterator();
+        plan.topologyProvider = layout.proof() != null;
+        var shells = config.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10);
+        plan.topologyShellChoices = new java.util.HashSet<>();
+        for (int index = 0; index < shells.tagCount(); index++) {
+            var shell = shells.getCompoundTagAt(index);
+            plan.topologyShellChoices
+                .add(new Offset(shell.getInteger("x"), shell.getInteger("y"), shell.getInteger("z")));
+        }
+        return plan;
     }
 
     public static HologramNativeTargetPlan begin(int controllerId, ExtendedFacing facing, ItemStack trigger,
@@ -565,7 +617,16 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     }
                     case 1 -> {
                         if (!applySiteBlocks(deadline)) return false;
-                        if (!configuration.getBoolean("footprintOnly")) nativeRun.checkTargetStructure();
+                        if (topologyAnchor != null) {
+                            if (!inheritTopologyMembers(deadline)) return false;
+                            boolean formed = topologyProvider && nativeRun.hasNativePreset()
+                                ? nativeRun.hasRequiredPresetHatches()
+                                : nativeRun.checkTargetStructure();
+                            if (!formed) throw new IOException("新结构未通过原生检查，请调整结构或仓室。");
+                            topologyAnchor = null;
+                            topologyMembers = null;
+                            topologyShellChoices = null;
+                        } else if (!configuration.getBoolean("footprintOnly")) nativeRun.checkTargetStructure();
                         placementCursor = nativeRun.placements();
                         phase++;
                     }
@@ -629,6 +690,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         inheritedCursor = null;
         inheritedSite = Collections.emptyList();
         inheritedSettings = null;
+        topologyAnchor = null;
+        topologyMembers = null;
+        topologyShellChoices = null;
+        retainedTiles.clear();
         editedSiteDomains.clear();
         retainedHatches.clear();
         retainedChoiceCells.clear();
@@ -640,6 +705,23 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         remainingSiteShape.clear();
         finalizedRow = null;
         if (!ready()) execution.clear();
+    }
+
+    private boolean inheritTopologyMembers(long deadline) throws IOException {
+        while (topologyMembers.hasNext() && System.nanoTime() < deadline) {
+            var member = topologyMembers.next();
+            if (member.controller() || member.block() == Blocks.air) continue;
+            int dx = member.x() - topologyAnchor.x(), dy = member.y() - topologyAnchor.y(),
+                dz = member.z() - topologyAnchor.z();
+            int x = controller.xCoord + dx, y = controller.yCoord + dy, z = controller.zCoord + dz;
+            if (!world.hasPlacement(x, y, z) || nativeRun.optionalWaterAt(x, y, z)) continue;
+            if (member.tile() == null && world.getBlock(x, y, z) == member.block()
+                && world.getBlockMetadata(x, y, z) == member.metadata()) continue;
+            var offset = new Offset(dx, dy, dz);
+            if (siteChoices.containsKey(offset) || topologyShellChoices.contains(offset)) continue;
+            if (nativeRun.inheritTopologyMember(x, y, z, member)) retainedTiles.add(offset);
+        }
+        return !topologyMembers.hasNext();
     }
 
     private boolean applySiteBlocks(long deadline) throws IOException {
@@ -935,6 +1017,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         // also be the immutable execution rows because they do not carry native tile or resolver state.
         boolean shareExecution = initial && finalizedRow != null && collectExecution && tile == null && site == null;
         IStructureElement element = !shareExecution || block == Blocks.air ? nativeRun.elementAt(x, y, z) : null;
+        if (block == Blocks.air) {
+            var declaredAir = nativeRun.topologyAirAt(x, y, z);
+            if (declaredAir != null) element = declaredAir;
+        }
         if (formedDisplay && element == null) return null;
         boolean air = block == Blocks.air && element != null
             && element.check(context, world, x, y, z)
@@ -946,7 +1032,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         int direction = -1;
         NBTTagCompound display = null, data = null;
         if (tile != null) {
-            if (!footprintOnly) {
+            if (!footprintOnly && !retainedTiles.contains(p)) {
                 data = new NBTTagCompound();
                 tile.writeToNBT(data);
                 display = HologramDisplaySnapshot.projection(tile);
@@ -1044,10 +1130,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return complete() && !closed && nativeRun != null && nativeRun.hasNativePreset() && !presetIndices.isEmpty();
     }
 
-    boolean nativePortCandidate(Offset position) {
-        return presetIndices.containsKey(position);
-    }
-
     void revisePreset(NBTTagCompound settings, java.util.function.Consumer<java.util.Map<Integer, Cell>> install)
         throws IOException {
         var requested = new java.util.HashMap<Offset, NBTTagCompound>();
@@ -1138,6 +1220,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             : nativeRun.elementAt(controller.xCoord + dx, controller.yCoord + dy, controller.zCoord + dz);
     }
 
+    boolean retainedTileAt(int dx, int dy, int dz) {
+        return !retainedTiles.isEmpty() && retainedTiles.contains(new Offset(dx, dy, dz));
+    }
+
     int facingMask(int dx, int dy, int dz, ItemStack sample) throws IOException {
         if (controller == null || HologramCellPolicy.hatchTier(sample) == Integer.MAX_VALUE) return 0;
         if (nativeRun == null) {
@@ -1186,13 +1272,19 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 installed.material()
                     .copy());
         }
-        int x = controller.xCoord + cell.dx(), y = controller.yCoord + cell.dy(), z = controller.zCoord + cell.dz();
+        if (cell.executionDetached()) return offersAtOffset(cell.dx(), cell.dy(), cell.dz());
         return nativeRun.nativeOffers(
-            cell.executionDetached() ? nativeRun.elementAt(x, y, z) : cell.element(),
-            x,
-            y,
-            z,
-            cell.executionDetached() ? nativeRun.triggerAt(x, y, z) : cell.trigger());
+            cell.element(),
+            controller.xCoord + cell.dx(),
+            controller.yCoord + cell.dy(),
+            controller.zCoord + cell.dz(),
+            cell.trigger());
+    }
+
+    List<ItemStack> offersAtOffset(int dx, int dy, int dz) {
+        if (nativeRun == null) return Collections.emptyList();
+        int x = controller.xCoord + dx, y = controller.yCoord + dy, z = controller.zCoord + dz;
+        return nativeRun.nativeOffers(nativeRun.elementAt(x, y, z), x, y, z, nativeRun.triggerAt(x, y, z));
     }
 
     /** Compatibility event seam for detached contracts; production has one shared listener. */

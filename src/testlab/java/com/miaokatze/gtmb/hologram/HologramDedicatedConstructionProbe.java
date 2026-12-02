@@ -47,7 +47,6 @@ public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
-    public static final String FORMED_CENTER_PREVIEW = "gtmb.testlab.dedicatedFormedCenterPreview";
 
     public static String formedAction() {
         return GtmbIntegratedCenterScenario.formedAction();
@@ -70,8 +69,8 @@ public final class HologramDedicatedConstructionProbe {
     private final UUID actorId;
     private final HologramDedicatedPreviewSpec preview;
     private final HologramDedicatedPreviewSpec paid;
-    private final boolean formedCenterPreview = Boolean.getBoolean(FORMED_CENTER_PREVIEW);
-    private final boolean observeWorldWrites = formedCenterPreview || formedDemolition();
+    private final String topologyAction = formedTopologyAction();
+    private final boolean observeWorldWrites = formedDemolition() || !topologyAction.isEmpty();
     private final long[] paidTickSpans;
     private final JsonArray samples = new JsonArray();
     private HologramFourMachineWorldFixture fixture;
@@ -89,13 +88,13 @@ public final class HologramDedicatedConstructionProbe {
     private HologramConstructionJobs.Job paidJob;
     private UUID paidRequest;
     private JsonObject paidSample;
-    private volatile HologramDedicatedFormedCenterAudit formedAudit;
     private HologramDedicatedColdCenterAudit coldAudit;
+    private HologramDedicatedTopologyScenario topology;
     private HologramDedicatedCenterDemolitionAudit demolitionAudit;
     private int paidWriteHookCalls;
     private String paidEventFailure;
     private long paidAccepted, paidComplete, paidFirstPlace, paidLastPlace, paidFirstPlaceTick, paidLastPlaceTick;
-    private long paidTickStart, paidFormationStart;
+    private long serverTickStart, paidFormationStart;
     private int paidTickSamples;
 
     private HologramDedicatedConstructionProbe(boolean integrated) throws Exception {
@@ -110,7 +109,10 @@ public final class HologramDedicatedConstructionProbe {
             : Boolean.getBoolean(PAID_CONSTRUCTION) ? HologramDedicatedPreviewSpec.selected() : null;
         require(preview == null || paid == null, "Paid construction and cold preview cannot share a run");
         require(
-            !(formedCenterPreview || formedDemolition()) || paid == HologramDedicatedPreviewSpec.CENTER,
+            topologyAction.isEmpty() || !integrated && paid == HologramDedicatedPreviewSpec.CENTER,
+            "Native topology requires the dedicated paid center-full scenario");
+        require(
+            formedAction().isEmpty() || paid == HologramDedicatedPreviewSpec.CENTER,
             "Formed preview or demolition must continue the paid center-full scenario");
         require(
             preview == null && paid == null || !Boolean.getBoolean(CANCELLATION),
@@ -183,6 +185,11 @@ public final class HologramDedicatedConstructionProbe {
         live = null;
     }
 
+    public static String formedTopologyAction() {
+        String action = formedAction();
+        return HologramDedicatedTopologyScenario.selected(action) ? action : "";
+    }
+
     public static int sampleCount() {
         if (!GtmbIntegratedCenterScenario.action()
             .isEmpty() || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)
@@ -230,8 +237,6 @@ public final class HologramDedicatedConstructionProbe {
             .request();
         if (probe.coldAudit != null) probe.coldAudit.replySubmitted(reply);
         if (probe.demolitionAudit != null) probe.demolitionAudit.replySubmitted(reply);
-        if (probe.formedAudit != null && reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
-            && !request.equals(probe.paidRequest)) probe.formedAudit.secondJobAccepted();
         if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
             probe.paidRequest = request;
             probe.paidAccepted = System.nanoTime();
@@ -241,27 +246,31 @@ public final class HologramDedicatedConstructionProbe {
             }
     }
 
-    /** Dedicated mixin calls after actual world API writes in the owned preview session. */
+    /** Dedicated mixin observes actual world writes in the owned continuation. */
     private static void formedCenterWrite(net.minecraft.world.World world, int x, int y, int z) {
         var probe = live;
         if (probe == null || world != probe.world) return;
-        var audit = probe.formedAudit;
-        if (audit != null) audit.worldWrite(world, x, y, z);
-        else if (probe.demolitionAudit != null) probe.demolitionAudit.worldWrite(world, x, y, z);
+        if (probe.topology != null) {
+            probe.topology.worldWrite(world, x, y, z);
+            return;
+        }
+        if (probe.demolitionAudit != null) probe.demolitionAudit.worldWrite(world, x, y, z);
         else if (probe.paidAccepted != 0 && probe.paidComplete == 0) probe.paidWriteHookCalls++;
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public void paidTickStart(TickEvent.ServerTickEvent event) {
-        if (paid != null && staged && !finished && paidComplete == 0 && event.phase == TickEvent.Phase.START)
-            paidTickStart = System.nanoTime();
+    public void serverTickStart(TickEvent.ServerTickEvent event) {
+        if (paid != null && staged
+            && !finished
+            && (paidComplete == 0 || topology != null)
+            && event.phase == TickEvent.Phase.START) serverTickStart = System.nanoTime();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void tick(TickEvent.ServerTickEvent event) {
         if (finished || event.phase != TickEvent.Phase.END) return;
         try {
-            collectPaidTick();
+            collectServerTick();
             var server = MinecraftServer.getServer();
             var connected = server.getConfigurationManager().playerEntityList;
             if (connected.isEmpty() && actor == null) return;
@@ -300,6 +309,17 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("passed", false);
         report.add("samples", samples);
         if (coldAudit != null) report.add("coldOpen", coldAudit.diagnostics());
+        boolean topologyRestored = true;
+        if (topology != null) {
+            report.add("formedTopology", topology.diagnostics());
+            try {
+                topology.close();
+            } catch (Exception | LinkageError restoring) {
+                topologyRestored = false;
+                failure.addSuppressed(restoring);
+            }
+            topology = null;
+        }
         boolean demolitionRestored = true;
         if (demolitionAudit != null) {
             report.add("formedCenterDemolition", demolitionAudit.diagnostics());
@@ -311,10 +331,6 @@ public final class HologramDedicatedConstructionProbe {
             } finally {
                 demolitionAudit = null;
             }
-        }
-        if (formedAudit != null) {
-            report.add("formedCenterPreviewAudit", formedAudit.diagnostics());
-            formedAudit = null;
         }
         boolean restored = fixture == null || fixture.isClosed();
         if (!restored || previewAnchorOwned || paidTarget != null) try {
@@ -331,7 +347,7 @@ public final class HologramDedicatedConstructionProbe {
             failure.addSuppressed(restoring);
         }
         report.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
-        report.addProperty("restored", restored && demolitionRestored);
+        report.addProperty("restored", restored && demolitionRestored && topologyRestored);
         report.addProperty("error", failure.toString());
         try {
             write(output.resolve("server-result.json"), report);
@@ -392,22 +408,25 @@ public final class HologramDedicatedConstructionProbe {
         return true;
     }
 
-    private void collectPaidTick() {
-        long start = paidTickStart;
-        paidTickStart = 0;
-        if (start == 0 || paidAccepted == 0) return;
-        require(paidTickSamples < paidTickSpans.length, "Paid server tick sample bound exceeded");
-        paidTickSpans[paidTickSamples++] = System.nanoTime() - start;
+    private void collectServerTick() {
+        long start = serverTickStart;
+        serverTickStart = 0;
+        if (start == 0) return;
+        long end = System.nanoTime();
+        if (topology != null) topology.serverTick(start, end);
+        else if (paidAccepted != 0) {
+            require(paidTickSamples < paidTickSpans.length, "Paid server tick sample bound exceeded");
+            paidTickSpans[paidTickSamples++] = end - start;
+        }
     }
 
-    private JsonObject paidMspt() {
-        require(paidTickSamples > 0, "Paid server tick span has no samples");
-        long[] sorted = Arrays.copyOf(paidTickSpans, paidTickSamples);
+    static JsonObject serverMspt(long[] sorted, String scope) {
+        require(sorted.length > 0, "Native server tick span has no samples");
         Arrays.sort(sorted);
         int slow = 0;
         for (long span : sorted) if (span > 50_000_000L) slow++;
         var metrics = new JsonObject();
-        metrics.addProperty("scope", "FML ServerTick HIGHEST START to LOWEST END, accepted through COMPLETE submitted");
+        metrics.addProperty("scope", scope);
         metrics.addProperty("samples", sorted.length);
         metrics.addProperty("p50Nanos", sorted[(sorted.length - 1) / 2]);
         metrics.addProperty("p95Nanos", sorted[(sorted.length * 95 + 99) / 100 - 1]);
@@ -480,7 +499,11 @@ public final class HologramDedicatedConstructionProbe {
             measured.addProperty("firstToLastCommitNanos", paidJob.lastWriteNanos - paidJob.firstWriteNanos);
             measured.addProperty("serverLastCommitToCompleteSubmitNanos", paidComplete - paidJob.lastWriteNanos);
         }
-        measured.add("mspt", paidMspt());
+        measured.add(
+            "mspt",
+            serverMspt(
+                Arrays.copyOf(paidTickSpans, paidTickSamples),
+                "FML ServerTick HIGHEST START to LOWEST END, paid ACCEPTED through COMPLETE submitted"));
         measured.addProperty("publications", HologramConstructionJournal.publications - publications);
         measured.addProperty("publishNanos", HologramConstructionJournal.publishNanos - publishNanos);
         measured.add("client", client);
@@ -492,6 +515,17 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void confirmPaidFormation() throws Exception {
+        if (topology != null) {
+            if (topology.advance()) {
+                paidSample.add("formedTopologyEdits", topology.evidence());
+                if (topology.earlyTowerCap() != null) paidSample.add("earlyTowerCap", topology.earlyTowerCap());
+                topology.close();
+                topology = null;
+                paidSample.addProperty("topologyFootprintRestored", true);
+                completePaidFixture();
+            }
+            return;
+        }
         if (demolitionAudit != null) {
             demolitionAudit.requirePendingHealthy();
             var client = output.resolve("client-1.json");
@@ -500,7 +534,7 @@ public final class HologramDedicatedConstructionProbe {
                 demolitionAudit.close();
                 demolitionAudit = null;
                 paidSample.add("formedCenterDemolition", verified);
-                completePaidFixture(null);
+                completePaidFixture();
             }
             return;
         }
@@ -510,17 +544,7 @@ public final class HologramDedicatedConstructionProbe {
             if (Files.isRegularFile(receipt)) {
                 paidSample.add("coldOpen", coldAudit.verify(read(receipt)));
                 coldAudit = null;
-                completePaidFixture(null);
-            }
-            return;
-        }
-        if (formedAudit != null) {
-            var client = output.resolve("client-1.json");
-            formedAudit.requirePendingHealthy();
-            if (Files.isRegularFile(client)) {
-                var verified = formedAudit.verify(read(client));
-                formedAudit = null;
-                completePaidFixture(verified);
+                completePaidFixture();
             }
             return;
         }
@@ -550,6 +574,18 @@ public final class HologramDedicatedConstructionProbe {
         paidSample.addProperty("nativeFormed", true);
         paidSample.addProperty("nativeSectors", sectors);
         paidSample.addProperty("formationAfterPortsNanos", elapsed);
+        if (!topologyAction.isEmpty()) {
+            require(!integrated && paidWriteHookCalls > 0, "The dedicated topology witness did not see the paid body");
+            topology = new HologramDedicatedTopologyScenario(
+                world,
+                actor,
+                fixture,
+                paidTarget,
+                output,
+                run,
+                topologyAction);
+            return;
+        }
         if (formedDemolition()) {
             require(paidWriteHookCalls > 0, "The server World hook did not witness the prior paid body");
             paidSample.addProperty("paidWriteHookCalls", paidWriteHookCalls);
@@ -572,15 +608,10 @@ public final class HologramDedicatedConstructionProbe {
                 run,
                 formedAction());
             write(output.resolve("server-1.json"), coldAudit.ready());
-        } else if (formedCenterPreview) {
-            require(paidWriteHookCalls > 0, "The server write observer did not witness any prior paid body writes");
-            paidSample.addProperty("paidWriteHookCalls", paidWriteHookCalls);
-            formedAudit = new HologramDedicatedFormedCenterAudit(world, actor, fixture, paidTarget, proof, run);
-            write(output.resolve("server-1.json"), formedAudit.ready());
-        } else completePaidFixture(null);
+        } else completePaidFixture();
     }
 
-    private void completePaidFixture(JsonObject verifiedFormedPreview) throws Exception {
+    private void completePaidFixture() throws Exception {
         var restored = fixture.restore();
         require(
             !restored.getBoolean("cleanupPending") && restored.getBoolean("inventoryAndSlotRestored")
@@ -588,11 +619,7 @@ public final class HologramDedicatedConstructionProbe {
                 && restored.getBoolean("temporaryAeNetworkRemoved"),
             "Paid fixture did not restore actor and AE bank");
         paidTarget.clear();
-        if (verifiedFormedPreview != null) {
-            verifiedFormedPreview.addProperty("restored", true);
-            paidSample.add("formedCenterPreview", verifiedFormedPreview);
-        }
-        if (integrated) {
+        if (integrated || !topologyAction.isEmpty()) {
             paidSample.addProperty(
                 "recoveryClear",
                 restored.getCompoundTag("recoveryGuard")

@@ -209,7 +209,7 @@ final class HologramRecoveryDeliveryRegression {
             bindNativeDropEndpoint(fixture, channel);
             fixture.player.inventory.mainInventory[1] = fixture.stack(60);
             var materials = HologramDemolition.recoveryContext(fixture.player, 0, 0);
-            materials.recoverWholeMachineAtPlayer(Collections.singletonList(fixture.stack(130)), 0);
+            materials.recoverFormedDrops(Collections.singletonList(fixture.stack(130)), 0);
 
             fixture.world.acceptedSpawns = 1;
             for (int attempt = 0; attempt < 4; attempt++) materials.flushRecovery();
@@ -246,7 +246,7 @@ final class HologramRecoveryDeliveryRegression {
                 bindNativeDropEndpoint(afterConfirmation, secondChannel);
                 afterConfirmation.world.failChunkLookup = true;
                 var next = HologramDemolition.recoveryContext(afterConfirmation.player, 0, 0);
-                next.recoverWholeMachineAtPlayer(Collections.singletonList(afterConfirmation.stack(70)), 0);
+                next.recoverFormedDrops(Collections.singletonList(afterConfirmation.stack(70)), 0);
                 requireRecoveryFailure(next);
                 require(
                     afterConfirmation.dropped() == 64 && afterConfirmation.pending() == 6,

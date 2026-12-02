@@ -180,9 +180,10 @@ final class HologramEditorShell {
                 .top(8)
                 .setEnabledIf(w -> ui.session.workbenchModelVisible()));
         viewport.child(
-            HologramEditorNativeTheme.label(
-                () -> projectorOr("native_common.viewport_caption", "等距 · 正交   %s 格", ui.session.state().cells.size()),
-                0xffc6c7c1)
+            HologramEditorNativeTheme
+                .label(
+                    () -> HologramNativeDifference.viewportCaption(ui.session.state(), ui.preview.view()),
+                    0xffc6c7c1)
                 .name("editor_native_viewport_caption")
                 .pos(10, 10)
                 .size(140, 12)
@@ -382,6 +383,7 @@ final class HologramEditorShell {
             final int index = indices[i];
             final String name = names[i];
             ButtonWidget<?> button = HologramEditorNativeTheme.toolButton(() -> projector(name), icons[i], () -> {
+                ui.tutorial.onControllerNavigation();
                 if (dockExpanded() && pages.getCurrentPageIndex() == index) setDockExpanded(false);
                 else selectDockPage(index);
             }, () -> true, () -> dockExpanded() && pages.getCurrentPageIndex() == index, this::launcherLabels)

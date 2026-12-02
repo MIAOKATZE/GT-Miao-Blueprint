@@ -89,7 +89,7 @@
 
 **拆除整机**时，点「拆除」直接打开清单，核对机器名称、控制器坐标和机身格数，选回收位置后确认。控制器最后拆。共用部件也会拆掉，相邻机器可能失去成型。按住 Shift 右击可中途停止。拆完、停止或受阻时统一送出实际掉落。等聊天显示「拆除完成」再离开，物品此时已经交付。若有方块拆不动，聊天会给出坐标。已成型机器的预览只在工作台中显示。若机器尚未提供完整的原生结构范围，工作台会显示原因。
 
-**查看矿物加工集成中心的五扇区布局**时，用投影仪右击已成型的六扇区中心，等整机显示后点「预览改建」。按移除、新增或换材查看两套模板的差别。仓口明细显示控制器已绑定的型号、朝向和相对位置，未能定位的仓口另列数量。查看预览不会消耗材料或改动机器。
+**改变机器尺寸**时，在「替换 → 结构等级／信道」选择新值。例如，把已成型的矿物加工集成中心从六扇区改为五扇区，或把蒸馏塔从四层改为三层。工作台先显示目标整机，可筛选将拆下、新增或换掉的格子。点一格查看原件与目标，需要保留现场值时选「继承现场」。核对材料后确认，施工会保留未改的仓室、朝向和库存。新增位置被挡住时，按提示坐标腾出空间再试。
 
 GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选用大型蒸汽输入舱、无线蒸汽输入舱或普通蒸汽输入舱，也能识别兼容的蒸汽输入、输出总线。手动选择不会自动补齐这些专用舱；机器是否成型仍以原控制器的结构和仓数检查为准。
 
@@ -97,7 +97,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 *Choose **Demolish** to open the checklist. Check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. Wait for the completion message before leaving. It confirms delivery. The workbench shows a reason if the controller cannot identify its complete structure.*
 
-*To compare a formed six-sector Mineral Processing Integration Center with its five-sector layout, open its full projection and choose **Preview rebuild**. Filter the template changes by removal, addition or material change. The port list shows the type, facing and relative position of each port the controller can identify. Previewing leaves the machine and your materials intact.*
+*To resize a formed machine, choose **Replace** and edit its structure channels. You can change the sector count on the Mineral Processing Integration Center or the height of a distillation tower. Inspect the full target or filter the parts being removed, added or changed. Select a cell to see its old and new parts. Review the materials and confirm. Hatches that stay in place keep their facing and contents. If a new position is occupied, clear the indicated coordinates and preview again.*
 
 <p align="center">
   <a href="README/screenshots/20261025/projection-workspace.png"><img src="README/screenshots/20261025/projection-workspace.png" alt="固定控制器的投影工作区与属性工具栏 / Controller-anchored Projection workspace and property tools" width="800"></a><br>

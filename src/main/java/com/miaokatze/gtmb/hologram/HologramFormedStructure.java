@@ -37,6 +37,12 @@ public final class HologramFormedStructure {
 
     static final String WAITING = "请等机器完成结构检查，再试一次。";
     static final String UNAVAILABLE = "无法确认这台机器的部件范围。";
+    static final String CHANGED_FOOTPRINT = "现场结构范围已变化，请重新预览。";
+
+    private static final ThreadLocal<DetachedCheck> DETACHED_CHECK = new ThreadLocal<>();
+
+    @Desugar
+    private record DetachedCheck(Object machine, Tracker tracker) {}
 
     private static final ClassValue<java.util.Optional<Method>> PROVIDER = new ClassValue<>() {
 
@@ -170,6 +176,32 @@ public final class HologramFormedStructure {
 
     private HologramFormedStructure() {}
 
+    /** Binds the original authority to the pieces actually accepted by this single detached check. */
+    static void requireSameStockLayout(HologramProjectorSimulation detached, Layout source) throws IOException {
+        if (!(detached.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw new IOException(UNAVAILABLE);
+        var previous = DETACHED_CHECK.get();
+        var tracker = new Tracker();
+        tracker.begin();
+        DETACHED_CHECK.set(new DetachedCheck(machine, tracker));
+        try {
+            boolean formed = detached.checkStructure();
+            tracker.finish(formed, machine.getExtendedFacing());
+            if (!formed) throw new IOException("现场结构未通过原生成型检查，请重新预览。");
+            if (!source.pieces()
+                .equals(tracker.pieces(source.facing()))) throw new IOException(CHANGED_FOOTPRINT);
+        } finally {
+            if (previous == null) DETACHED_CHECK.remove();
+            else DETACHED_CHECK.set(previous);
+        }
+    }
+
+    /** The normal GT check already has its own attached tracker. */
+    public static void recordDetachedPiece(Object machine, String name, int a, int b, int c) {
+        var check = DETACHED_CHECK.get();
+        if (check != null && check.machine() == machine) check.tracker()
+            .checked(name, a, b, c);
+    }
+
     static boolean supported(MTEEnhancedMultiBlockBase<?> machine) {
         return PROVIDER.get(machine.getClass())
             .isPresent();
@@ -220,9 +252,6 @@ public final class HologramFormedStructure {
             if (proof.configurationExact()) {
                 settings.setBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS, true);
                 settings.setLong(HologramStockNativeWire.FORMATION_REVISION, proof.revision());
-                long centerRevision = HologramCenterRebuildPreview.sourceRevision(machine, proof);
-                if (centerRevision > 0)
-                    settings.setLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION, centerRevision);
                 return formed(controller, machine, settings, false);
             }
             var definition = supportedDefinition(machine);
@@ -235,6 +264,13 @@ public final class HologramFormedStructure {
         } catch (IOException unavailable) {
             return unavailable();
         }
+    }
+
+    static long revision(MTEEnhancedMultiBlockBase<?> machine, Layout layout) {
+        if (layout.proof() != null) return layout.proof()
+            .revision();
+        var tracked = tracker(machine);
+        return tracked == null ? 0 : tracked.revision(layout.facing());
     }
 
     private static boolean announcePieces(NBTTagCompound settings, List<Piece> pieces, long revision) {

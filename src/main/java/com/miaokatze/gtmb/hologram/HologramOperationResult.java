@@ -4,12 +4,17 @@ package com.miaokatze.gtmb.hologram;
 
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ChatComponentTranslation;
 
+import com.github.bsideup.jabel.Desugar;
+
 /** One localized chat receipt per operation, measured from request/task creation through its terminal state. */
 public final class HologramOperationResult {
+
+    private static final Pattern REPLACEMENT_POSITION = Pattern.compile(" ([(]-?[0-9]+, -?[0-9]+, -?[0-9]+[)])[。]?$");
 
     private final String operation;
     private final long started;
@@ -84,9 +89,30 @@ public final class HologramOperationResult {
         };
     }
 
+    @Desugar
+    public record ReplacementReason(String key, String position) {}
+
+    /** The preparation reply and terminal receipt share the same reasons and unchanged coordinates. */
+    public static ReplacementReason replacementReason(String detail) {
+        if ("现场结构范围已变化，请重新预览。".equals(detail)) return new ReplacementReason("native.replace.source_changed", "");
+        if ("现场结构未通过原生成型检查，请重新预览。".equals(detail)) return new ReplacementReason("native.replace.source_unverified", "");
+        if (detail == null) return null;
+        var at = REPLACEMENT_POSITION.matcher(detail);
+        if (!at.find()) return null;
+        String key = switch (detail.substring(0, at.start())) {
+            case "新增位置已被占用", "新结构的位置已被其他方块占用。", "现场原生空位已被占用。" -> "native.replace.occupied_at";
+            case "目标位置已变化，请重新预览。" -> "native.replace.target_changed_at";
+            default -> "";
+        };
+        return key.isEmpty() ? null : new ReplacementReason(key, at.group(1));
+    }
+
     private static net.minecraft.util.IChatComponent reason(String detail) {
         String coilKey = coilReasonKey(detail);
         if (!coilKey.isEmpty()) return new ChatComponentTranslation("gtmb.hologram.projector." + coilKey);
+        var replacement = replacementReason(detail);
+        if (replacement != null)
+            return new ChatComponentTranslation("gtmb.hologram.projector." + replacement.key(), replacement.position());
         if ("装饰抵用券不足，本格未施工。".equals(detail))
             return new ChatComponentTranslation("gtmb.hologram.projector.native.reason.construction.voucher_missing");
         // Decode historical receipts only; current actions require a freshly proved complete scope.

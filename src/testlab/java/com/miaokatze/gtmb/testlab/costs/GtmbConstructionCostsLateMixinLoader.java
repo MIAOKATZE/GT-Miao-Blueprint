@@ -47,8 +47,10 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 || profile.equals("ebf-demolition-disconnect"));
         String formedAction = System.getProperty("gtmb.testlab.formedAction", "");
         boolean paidFormedAction = Boolean.getBoolean("gtmb.testlab.paidConstruction") && !formedAction.isEmpty();
-        boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && (Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview") || paidFormedAction)
+        boolean topology = Boolean.getBoolean("gtmb.testlab.paidConstruction")
+            && Arrays.asList("shape-center-roundtrip", "shape-center-main", "shape-tower")
+                .contains(formedAction);
+        boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction") && paidFormedAction
             && System.getProperty("miaotest.host.runId") != null;
         if ((dedicatedPreview || formedEbfReopen || formedCenter) && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) {
@@ -63,6 +65,16 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 FMLLaunchHandler.side()
                     .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
+        if (formedCenter && topology
+            && FMLLaunchHandler.side()
+                .isServer())
+            mixins.addAll(
+                Arrays.asList(
+                    "MixinDedicatedTopologyBeginAudit",
+                    "MixinDedicatedTopologySnapshotAudit",
+                    "MixinDedicatedTopologyOperationAudit",
+                    "MixinDedicatedTopologyHarvestAudit",
+                    "MixinDedicatedTopologyDetachedAudit"));
         if (formedCenter && paidFormedAction
             && GtmbIntegratedCenterScenario.isDemolition(formedAction)
             && FMLLaunchHandler.side()

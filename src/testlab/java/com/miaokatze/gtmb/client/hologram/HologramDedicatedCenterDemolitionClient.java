@@ -40,22 +40,23 @@ final class HologramDedicatedCenterDemolitionClient {
     private final HologramFourMachineWireAudit wire;
     private final HologramFourMachineScreenVisit visit = new HologramFourMachineScreenVisit();
     private final JsonObject receipt = new JsonObject();
-    private final boolean baseline;
-    private JsonObject ready;
+    private final boolean baseline, requireBeforeBody;
+    private JsonObject ready, firstBodySubmission;
     private HologramScreen screen;
     private int[] anchor;
-    private int body, destination, controller, slot, opensAt, beginsAt;
-    private long started, worldDrawStart, confirmationFrame, preparedRevision;
+    private int body, destination, controller, slot, opensAt, beginsAt, openingDrawPosts;
+    private long started, worldDrawStart, confirmationFrame, preparedRevision, rightClickedAt, latestOpeningDraw;
     private boolean actionsOpened, selected, destinationPressed, confirmed, published;
 
     HologramDedicatedCenterDemolitionClient(Minecraft mc, Path output, String run, HologramFourMachineWireAudit wire,
-        String action) {
+        String action, boolean integrated) {
         this.mc = mc;
         this.output = output;
         this.run = run;
         this.wire = wire;
         this.action = action;
         baseline = "creative-baseline".equals(action);
+        requireBeforeBody = !integrated && "survival-demolish".equals(action);
     }
 
     void advance() throws Exception {
@@ -77,8 +78,6 @@ final class HologramDedicatedCenterDemolitionClient {
             return;
         }
         if (!selected) {
-            if (!screen.nativeActionSelectionBlocker(Operation.DEMOLISH)
-                .isEmpty()) return;
             if (!present(DEMOLISH)) {
                 if (!actionsOpened && present(ACTIONS)) {
                     click(ACTIONS, "openActions");
@@ -86,6 +85,8 @@ final class HologramDedicatedCenterDemolitionClient {
                 }
                 return;
             }
+            if (!screen.nativeActionSelectionBlocker(Operation.DEMOLISH)
+                .isEmpty()) return;
             click(DEMOLISH, "selectDemolition");
             selected = true;
             return;
@@ -104,6 +105,7 @@ final class HologramDedicatedCenterDemolitionClient {
         require(scope(modal), "The visible confirmation disagrees with the server's native scope");
         if (!findPreparedReply()) return;
         require(present(CONFIRM), "The authenticated confirmation control is missing");
+        if (requireBeforeBody) receipt.addProperty("beginsBeforeConfirm", wire.beginCount() - beginsAt);
         click(CONFIRM, "confirmDemolition");
         confirmed = true;
     }
@@ -173,7 +175,7 @@ final class HologramDedicatedCenterDemolitionClient {
                 anchor[1],
                 anchor[2],
                 ForgeDirection.NORTH.ordinal(),
-                ignored -> {});
+                pressed -> rightClickedAt = pressed);
         } finally {
             mc.objectMouseOver = hit;
         }
@@ -225,13 +227,15 @@ final class HologramDedicatedCenterDemolitionClient {
     }
 
     void draw(GuiScreen gui) throws Exception {
-        if (screen == null || gui != screen || !selected || confirmed || confirmationFrame != 0 || !present(CONFIRM))
-            return;
+        if (screen == null || gui != screen) return;
+        if (requireBeforeBody && !selected) observeOpeningFrame();
+        if (!selected || confirmed || confirmationFrame != 0 || !present(CONFIRM)) return;
         var modal = screen.smokeDemolitionPreview();
         if (!modal.getBoolean("ready") || !modal.getBoolean("canConfirm") || !scope(modal)) return;
-        if (!baseline) require(
-            HologramRenderer.previewDisplayState() == null && HologramRenderer.editorMaterialPresentation() == null,
-            "The actual demolition confirmation frame submitted a workbench model");
+        boolean blank = HologramRenderer.previewDisplayState() == null
+            && HologramRenderer.editorMaterialPresentation() == null;
+        if (!baseline) require(blank, "The actual demolition confirmation frame submitted a workbench model");
+        receipt.addProperty("confirmationModelFree", blank);
         String file = "gtmb-center-demolition-confirm.png";
         ScreenShotHelper.saveScreenshot(output.toFile(), file, mc.displayWidth, mc.displayHeight, mc.getFramebuffer());
         require(
@@ -241,6 +245,58 @@ final class HologramDedicatedCenterDemolitionClient {
             "Confirmation screenshot is missing");
         confirmationFrame = System.nanoTime();
         receipt.addProperty("confirmationFrame", "screenshots/" + file);
+    }
+
+    private void observeOpeningFrame() {
+        openingDrawPosts++;
+        latestOpeningDraw = System.nanoTime();
+        if (firstBodySubmission != null) return;
+        var drawn = HologramRenderer.editorMaterialPresentation();
+        if (drawn == null || drawn.drawnAtNanos() < rightClickedAt || !drawn.bodyMaterial()) return;
+        var display = drawn.state();
+        var data = display.data;
+        if (!display.session.equals(screen.ui.session.state().session) || !data.getBoolean("localStandardController")
+            || data.getInteger("x") != anchor[0]
+            || data.getInteger("y") != anchor[1]
+            || data.getInteger("z") != anchor[2]) return;
+        firstBodySubmission = new JsonObject();
+        firstBodySubmission.addProperty("drawPost", openingDrawPosts);
+        firstBodySubmission.addProperty("rightClickToSubmissionNanos", drawn.drawnAtNanos() - rightClickedAt);
+        firstBodySubmission.addProperty("modelCells", display.cells.size());
+        firstBodySubmission.addProperty("submittedCells", drawn.submittedCells());
+        firstBodySubmission.addProperty("targetRevision", data.getLong("nativeTargetRevision"));
+    }
+
+    private JsonObject openingEvidence() {
+        var evidence = new JsonObject();
+        evidence.addProperty("drawPostFrames", openingDrawPosts);
+        evidence.addProperty(
+            "rightClickToLastDrawPostNanos",
+            openingDrawPosts == 0 ? 0 : latestOpeningDraw - rightClickedAt);
+        evidence.addProperty("bodyDrawn", firstBodySubmission != null);
+        if (firstBodySubmission != null) evidence.add("firstBodySubmission", firstBodySubmission);
+        return evidence;
+    }
+
+    private void beforeDemolitionPress() {
+        long pressedAt = System.nanoTime();
+        var state = screen.ui.session.state();
+        var stage = state.data.getString("nativeStage");
+        boolean available = screen.nativeActionSelectionBlocker(Operation.DEMOLISH)
+            .isEmpty();
+        int begins = wire.beginCount() - beginsAt;
+        var evidence = openingEvidence();
+        evidence.addProperty("rightClickToPressNanos", pressedAt - rightClickedAt);
+        evidence.addProperty("nativeStage", stage);
+        evidence.addProperty("nativeDemolitionAvailable", available);
+        evidence.addProperty("capturePending", state.data.getBoolean("capturePending"));
+        evidence.addProperty("targetReady", state.data.getBoolean("nativeTargetReady"));
+        evidence.addProperty("cells", state.cells.size());
+        evidence.addProperty("beginsBeforePress", begins);
+        receipt.add("beforeDemolitionPress", evidence);
+        require(
+            openingDrawPosts > 0 && firstBodySubmission == null && "FORMED".equals(stage) && available && begins == 0,
+            "Demolish must be available before the first real center body draw and any BEGIN: " + evidence);
     }
 
     private void finish() throws Exception {
@@ -280,7 +336,11 @@ final class HologramDedicatedCenterDemolitionClient {
 
     private void click(String key, String evidence) throws Exception {
         var input = new LinkedHashMap<String, Object>();
-        HologramMuiProbeInput.nativeTarget(screen, key, input);
+        HologramMuiProbeInput.nativeTarget(
+            screen,
+            key,
+            input,
+            requireBeforeBody && DEMOLISH.equals(key) ? this::beforeDemolitionPress : null);
         require(Boolean.TRUE.equals(input.get("widgetEnabled")), "Disabled native demolition control " + key);
         receipt.add(evidence, new Gson().toJsonTree(input));
     }
@@ -293,6 +353,7 @@ final class HologramDedicatedCenterDemolitionClient {
         receipt.addProperty("selected", selected);
         receipt.addProperty("confirmed", confirmed);
         receipt.addProperty("published", published);
+        if (requireBeforeBody && !receipt.has("beforeDemolitionPress")) receipt.add("opening", openingEvidence());
         return receipt;
     }
 }

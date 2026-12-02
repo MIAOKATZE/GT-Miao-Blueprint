@@ -475,6 +475,78 @@ final class HologramProjectorProbe {
         return new IOException("这个位置用不了所选外壳，请换一个候选。");
     }
 
+    boolean inheritTopologyMember(HologramProjectorSimulation.Position at, HologramFormedMember member)
+        throws IOException {
+        var element = simulation.elements.get(at);
+        if (element == null || HologramElementCatalog.nativeAir(element)) return false;
+        ItemStack sample = member.material();
+        if (sample == null) return false;
+        boolean hatch = member.metaTile() instanceof MTEHatch;
+        if (hatch && simulation.nativePreset != null) {
+            if (!slots.containsKey(at) || !accepts(element, at, sample, member.facing())) return false;
+        } else if (!offersTopologyMember(element, at, sample) && !(hatch && slots.containsKey(at))) return false;
+        var world = simulation.world;
+        if (member.tile() != null && !hatch) return inheritTopologyTile(element, at, member);
+        world.materialSelected(sample, true);
+        try {
+            if (!world.setBlock(at.x(), at.y(), at.z(), member.block(), member.metadata(), 0))
+                throw HologramFormedMember.changed();
+            if (hatch) {
+                if (!(world.getTileEntity(
+                    at.x(),
+                    at.y(),
+                    at.z()) instanceof gregtech.api.metatileentity.BaseMetaTileEntity base))
+                    throw HologramFormedMember.changed();
+                base.setInitialValuesAsNBT(null, (short) member.metaId());
+                if (member.facing() >= 0) base.setFrontFacing(ForgeDirection.getOrientation(member.facing()));
+                if (base.getMetaTileEntity() == null || base.getMetaTileEntity()
+                    .getClass()
+                    != member.metaTile()
+                        .getClass()
+                    || HologramBlockIdentity.front(base) != member.facing()) throw HologramFormedMember.changed();
+            }
+        } finally {
+            world.materialSelected(sample, false);
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private boolean inheritTopologyTile(IStructureElement<?> element, HologramProjectorSimulation.Position at,
+        HologramFormedMember member) throws IOException {
+        var world = simulation.world;
+        var tile = world.getTileEntity(at.x(), at.y(), at.z());
+        if (member.metaTile() != null || tile == null
+            || tile.getClass() != member.tile()
+                .getClass()
+            || world.getBlock(at.x(), at.y(), at.z()) != member.block()
+            || world.getBlockMetadata(at.x(), at.y(), at.z()) != member.metadata()) return false;
+        var payload = new NBTTagCompound();
+        member.tile()
+            .writeToNBT(payload);
+        payload.setInteger("x", at.x());
+        payload.setInteger("y", at.y());
+        payload.setInteger("z", at.z());
+        tile.readFromNBT(payload);
+        if (tile.isInvalid() || tile.getWorldObj() != world
+            || tile.xCoord != at.x()
+            || tile.yCoord != at.y()
+            || tile.zCoord != at.z()
+            || !((IStructureElement<Object>) element).check(simulation.context, world, at.x(), at.y(), at.z()))
+            throw HologramFormedMember.changed();
+        return true;
+    }
+
+    private boolean offersTopologyMember(IStructureElement<?> element, HologramProjectorSimulation.Position at,
+        ItemStack sample) {
+        var offered = query(element, at, simulation.signalAt(at));
+        if (offered == null) return false;
+        if (offered.getStacks() != null) for (ItemStack declared : offered.getStacks())
+            if (HologramValues.sameMaterial(declared, sample)) return true;
+        return offered.getPredicate() != null
+            && HologramNativePreviewItems.match(offered.getPredicate(), sample) != null;
+    }
+
     ItemStack selectFormedHatch(IStructureElement<?> element, HologramProjectorSimulation.Position at, int id,
         int requestedFacing, int originalFacing) throws IOException {
         var wanted = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, id);

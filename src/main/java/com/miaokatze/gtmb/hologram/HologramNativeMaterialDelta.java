@@ -185,6 +185,26 @@ public final class HologramNativeMaterialDelta {
             add(cell, 1);
         }
 
+        /** Confirmed replacements quote the frozen action, independent of cosmetic stack equality. */
+        void addReplacement(HologramControllerTarget.Cell cell, HologramNativeReplacementPlan.Action action) {
+            if (cell.anchor()) return;
+            switch (action) {
+                case ADD -> {
+                    missing++;
+                    group(cell.targetStack()).missing++;
+                }
+                case REMOVE -> remove(false, cell.actualBlock(), cell.actualStack());
+                case REPLACE -> {
+                    occupied++;
+                    group(cell.targetStack()).occupied++;
+                    if (cell.actualStack() != null) group(cell.actualStack()).recovered++;
+                    else unknown++;
+                }
+                case TURN -> turns++;
+                case RETAIN -> unchanged++;
+            }
+        }
+
         void add(HologramControllerTarget.Cell cell, int amount) {
             if (cell.anchor() || cell.kind() == HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER) return;
             change(

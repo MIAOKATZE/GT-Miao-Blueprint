@@ -121,7 +121,7 @@ final class HologramBlockRender {
     }
 
     static boolean invisible(HologramState.Cell cell, boolean current) {
-        current = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+        current = HologramNativeDifference.renderActual(cell, current);
         Block block = cell.block(current);
         HologramNativeRenderRegistry.Adapter adapter = HologramNativeRenderRegistry.adapter(block);
         return adapter != null && adapter.invisible(block, current ? cell.meta : cell.wantMeta);
@@ -131,7 +131,7 @@ final class HologramBlockRender {
     static boolean dataOnly(HologramState state, boolean current) {
         boolean declared = false;
         for (HologramState.Cell cell : state.cells) {
-            boolean actual = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+            boolean actual = HologramNativeDifference.renderActual(cell, current);
             if ((actual ? cell.id : cell.wantId).equals("minecraft:air") || cell.status.equals("removed")) continue;
             if (!invisible(cell, actual)) return false;
             declared = true;
@@ -141,7 +141,7 @@ final class HologramBlockRender {
 
     static boolean ready(HologramState.Cell cell, boolean current) {
         if (cache().snapshot == null) return false;
-        current = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+        current = HologramNativeDifference.renderActual(cell, current);
         if (!HologramNativeTiles.supported(cell.block(current))) return false;
         Model[] pair = cache().models.computeIfAbsent(cell, unused -> new Model[2]);
         int side = current ? 1 : 0;
@@ -150,7 +150,7 @@ final class HologramBlockRender {
     }
 
     static void draw(HologramState.Cell cell, boolean current) {
-        current = current || cell.anchor || cell.status.equals("protected") && cell.actualStack != null;
+        current = HologramNativeDifference.renderActual(cell, current);
         Model[] pair = cache().models.get(cell);
         if (pair == null || pair[current ? 1 : 0] == null) return;
         Model model = pair[current ? 1 : 0];
