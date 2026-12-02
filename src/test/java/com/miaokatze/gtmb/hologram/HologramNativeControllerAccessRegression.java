@@ -23,6 +23,9 @@ import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.mojang.authlib.GameProfile;
 
@@ -97,6 +100,7 @@ final class HologramNativeControllerAccessRegression {
             pendingObservationOwnership(unsafe);
             progressCadence();
             cachedFormationOnly(machine);
+            authoritativeObservation(tile);
             formedPieceTracking();
             centerPreviewBoundary(machine);
             centerCompactSnapshot();
@@ -173,7 +177,27 @@ final class HologramNativeControllerAccessRegression {
             lease.close();
             SimpleAssert.eq(0, gate.size(), "repeated terminal cleanup does not release another request's capacity");
         }
+        var delayed = (HologramNativeProjectionJob.Observation) unsafe
+            .allocateInstance(HologramNativeProjectionJob.Observation.class);
+        var deadline = delayed.getClass()
+            .getDeclaredField("nextCheck");
+        deadline.setAccessible(true);
+        long now = HologramWorkBudget.serverTickSerial();
+        deadline.setLong(delayed, now + 10);
+        SimpleAssert.that(!delayed.readyAt(now + 9) && delayed.readyAt(now + 10), "native retry uses server ticks");
+        var sleepingLease = gate.acquire(new Object());
+        var sleeping = create.newInstance(endpoint, null, sleepingLease, null);
+        ownedObservation.set(sleeping, delayed);
+        inbox.add(sleeping);
+        var otherLease = gate.acquire(new Object());
+        inbox.add(create.newInstance(endpoint, null, otherLease, null));
         server.tick(Long.MAX_VALUE);
+        SimpleAssert.that(
+            inbox.size() == 1 && inbox.peek() == sleeping && sleepingLease.active() && !otherLease.active(),
+            "one waiting controller leaves unrelated requests runnable");
+        server.release(endpoint);
+        SimpleAssert
+            .that(inbox.isEmpty() && !sleepingLease.active(), "disconnect retires a sleeping request immediately");
         server.reset();
     }
 
@@ -188,6 +212,105 @@ final class HologramNativeControllerAccessRegression {
         SimpleAssert.eq(1, machine.formationReads, "one null-visitor call is enough to read formation metadata");
     }
 
+    private static void authoritativeObservation(BaseMetaTileEntity controller) throws IOException {
+        var machine = new AccessMachine();
+        machine.setBaseMetaTileEntity(controller);
+        machine.mStartUpCheck = 20;
+        SimpleAssert.eq(
+            null,
+            HologramFormedStructure.observe(controller, machine),
+            "an unchecked restored controller cannot be treated as unformed");
+        SimpleAssert.eq(0, machine.formationReads, "startup does not query a provider without a formed check");
+
+        machine.mStartUpCheck = -1;
+        machine.mStructureChanged = true;
+        SimpleAssert.eq(
+            null,
+            HologramFormedStructure.observe(controller, machine),
+            "a dirty provider may have a separate native review when the GT startup timer is over");
+        var ordinary = new FixtureMachine<>();
+        ordinary.mStartUpCheck = -1;
+        ordinary.mStructureChanged = true;
+        ordinary.mUpdate = 2;
+        SimpleAssert.eq(
+            null,
+            HologramFormedStructure.observe(controller, ordinary),
+            "a scheduled GT recheck leaves the formation pending");
+        ordinary.mUpdate = -1;
+        var dirty = HologramFormedStructure.observe(controller, ordinary);
+        SimpleAssert.that(
+            dirty.stage() == Stage.UNKNOWN && HologramFormedStructure.WAITING.equals(dirty.reason()),
+            "a dirtied bit with no native check scheduled closes the observation with a clear reason");
+        machine.mStructureChanged = false;
+        var unformed = HologramFormedStructure.observe(controller, machine);
+        SimpleAssert.eq(Stage.UNFORMED, unformed.stage(), "a confirmed unformed controller can open construction");
+        SimpleAssert.that(
+            unformed.settings()
+                .hasNoTags(),
+            "unformed status does not publish guessed geometry");
+
+        machine.mMachine = true;
+        machine.proofPending = true;
+        SimpleAssert.eq(
+            null,
+            HologramFormedStructure.observe(controller, machine),
+            "a formed controller may still be waiting for a native layout");
+        machine.proofPending = false;
+        int readsBefore = machine.formationReads;
+        var exact = HologramFormedStructure.observe(controller, machine);
+        SimpleAssert.eq(Stage.FORMED, exact.stage(), "an exact provider confirms formation");
+        SimpleAssert.eq(readsBefore + 1, machine.formationReads, "exact provider only supplies cached settings");
+        SimpleAssert.that(
+            exact.settings()
+                .getBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS)
+                && exact.settings()
+                    .getLong(HologramStockNativeWire.FORMATION_REVISION) == 1
+                && exact.settings()
+                    .getBoolean(HologramStockNativeWire.FORMED_REPLACEMENT_SUPPORTED)
+                && !exact.settings()
+                    .hasKey(HologramStockNativeWire.FORMED_PIECES),
+            "exact provider keeps its main and channels without collecting pieces");
+
+        machine.formationDefinition = StructureDefinition.<AccessMachine>builder()
+            .addShape("ring", new String[][] { { "C" } })
+            .addElement('C', StructureUtility.ofBlock(Blocks.stone, 0))
+            .build();
+        var inexact = HologramFormedStructure.observe(controller, machine);
+        SimpleAssert.eq(Stage.FORMED, inexact.stage(), "an inexact but proved layout remains formed");
+        var settings = inexact.settings();
+        var pieces = settings.getTagList(HologramStockNativeWire.FORMED_PIECES, 10);
+        SimpleAssert.that(
+            settings.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY)
+                && settings.getBoolean(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED)
+                && !settings.getBoolean(HologramStockNativeWire.FORMED_REPLACEMENT_SUPPORTED)
+                && !settings.getBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS)
+                && settings.getInteger("main") == 2
+                && settings.getCompoundTag("channels")
+                    .getInteger("casing") == 4
+                && !settings.getCompoundTag("channels")
+                    .hasKey("ore_center_sectors")
+                && pieces.tagCount() == 2
+                && pieces.getCompoundTagAt(0)
+                    .getInteger("c") == 5
+                && pieces.getCompoundTagAt(1)
+                    .getInteger("c") == 10,
+            "the observation keeps the actual piece order and anchors while the template remains read-only");
+
+        machine.proofChangedDuringVisit = true;
+        SimpleAssert.eq(
+            null,
+            HologramFormedStructure.observe(controller, machine),
+            "a changed provider revision cannot publish a mixed formation");
+        machine.proofChangedDuringVisit = false;
+        machine.invalidProof = true;
+        var unavailable = HologramFormedStructure.observe(controller, machine);
+        SimpleAssert.that(
+            unavailable.stage() == Stage.FORMED && HologramFormedStructure.UNAVAILABLE.equals(unavailable.reason())
+                && !unavailable.settings()
+                    .hasKey(HologramStockNativeWire.FORMED_PIECES),
+            "an invalid native proof denies the view without falling back to a default target");
+    }
+
     private static void formedPieceTracking() {
         var tracker = new HologramFormedStructure.Tracker();
         var facing = ExtendedFacing.NORTH_NORMAL_NONE;
@@ -200,17 +323,32 @@ final class HologramNativeControllerAccessRegression {
         SimpleAssert.eq(null, tracker.pieces(facing), "an unfinished check cannot arm a demolition");
         tracker.finish(true, facing);
         var formed = tracker.pieces(facing);
+        long first = tracker.revision(facing);
+        SimpleAssert.that(first > 0, "completed piece sets have a positive formation version");
         SimpleAssert.eq(3, formed.size(), "repeated piece names with distinct anchors keep distinct members");
         tracker.begin();
         for (var piece : formed) tracker.checked(piece.name(), piece.a(), piece.b(), piece.c());
         tracker.finish(true, facing);
         SimpleAssert.that(formed == tracker.pieces(facing), "ordinary rechecks keep an equivalent formation current");
+        SimpleAssert.eq(first, tracker.revision(facing), "ordinary rechecks retain the formation version");
         SimpleAssert
             .eq(null, tracker.pieces(ExtendedFacing.SOUTH_NORMAL_NONE), "pieces are pinned to the checked facing");
+        tracker.begin();
+        for (var piece : formed) tracker.checked(piece.name(), piece.a(), piece.b(), piece.c());
+        tracker.finish(true, ExtendedFacing.SOUTH_NORMAL_NONE);
+        long rotated = tracker.revision(ExtendedFacing.SOUTH_NORMAL_NONE);
+        SimpleAssert.that(
+            rotated > first && tracker.revision(facing) == 0,
+            "changing only the native facing publishes a new version and retires the old orientation");
         tracker.begin();
         tracker.checked("front", 2, 3, 0);
         tracker.finish(false, facing);
         SimpleAssert.eq(null, tracker.pieces(facing), "failed native formation drops all admitted pieces");
+        SimpleAssert.eq(0L, tracker.revision(facing), "an unproved structure has no published version");
+        tracker.begin();
+        for (var piece : formed) tracker.checked(piece.name(), piece.a(), piece.b(), piece.c());
+        tracker.finish(true, facing);
+        SimpleAssert.that(tracker.revision(facing) > rotated, "reformation invalidates old observations");
     }
 
     private static void centerPreviewBoundary(AccessMachine machine) throws IOException {
@@ -530,25 +668,30 @@ final class HologramNativeControllerAccessRegression {
 
     // Access contracts do not require a real machine shape. Loading EBF here would initialize its static
     // definition before the offline casing registry is prepared and poison later EBF fixtures in this JVM.
-    public static final class AccessMachine extends MTEAbstractMultiFurnace<AccessMachine> {
+    public static final class AccessMachine extends FixtureMachine<AccessMachine> {
 
         boolean allow;
         int accessReads;
         int formationReads;
-
-        private AccessMachine() {
-            super("gtmb_native_access_fixture");
-        }
+        boolean proofPending, proofChangedDuringVisit, invalidProof;
+        IStructureDefinition<AccessMachine> formationDefinition;
 
         public NBTTagCompound visitFormedStructure(BiConsumer<String, ChunkCoordinates> memberVisitor) {
-            if (memberVisitor != null) throw new AssertionError("stock observation must never ask for members");
             formationReads++;
+            if (proofPending) return null;
+            if (memberVisitor != null) {
+                if (formationDefinition == null) throw new AssertionError("exact observations must not visit pieces");
+                memberVisitor.accept("ring", new ChunkCoordinates(2, 3, 5));
+                memberVisitor.accept("ring", new ChunkCoordinates(2, 3, 10));
+            }
             var metadata = new NBTTagCompound();
             metadata.setInteger("main", 2);
-            metadata.setLong("revision", 1);
+            metadata.setLong("revision", invalidProof ? 0 : memberVisitor != null && proofChangedDuringVisit ? 2 : 1);
             var channels = new NBTTagCompound();
-            channels.setInteger("ore_center_sectors", 6);
+            if (formationDefinition == null) channels.setInteger("ore_center_sectors", 6);
+            else channels.setInteger("casing", 4);
             metadata.setTag("channels", channels);
+            if (formationDefinition != null) metadata.setBoolean("configurationExact", false);
             return metadata;
         }
 
@@ -560,6 +703,18 @@ final class HologramNativeControllerAccessRegression {
 
         @Override
         public IStructureDefinition<AccessMachine> getStructureDefinition() {
+            return formationDefinition == null ? super.getStructureDefinition() : formationDefinition;
+        }
+    }
+
+    private static class FixtureMachine<T extends FixtureMachine<T>> extends MTEAbstractMultiFurnace<T> {
+
+        FixtureMachine() {
+            super("gtmb_native_access_fixture");
+        }
+
+        @Override
+        public IStructureDefinition<T> getStructureDefinition() {
             throw new AssertionError("access validation must not inspect a structure definition");
         }
 

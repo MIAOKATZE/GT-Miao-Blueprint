@@ -29,6 +29,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.gtmb.testlab.GtmbIntegratedCenterScenario;
 import com.miaokatze.gtmb.testlab.world.FormedCenterWorldWriteTap;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
@@ -47,6 +48,8 @@ public final class HologramDedicatedConstructionProbe {
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
     public static final String FORMED_CENTER_PREVIEW = "gtmb.testlab.dedicatedFormedCenterPreview";
+    public static final String FORMED_ACTION = System
+        .getProperty("gtmb.testlab.formedAction", GtmbIntegratedCenterScenario.action());
     public static final int SAMPLE_COUNT = 4;
     private static final int AE_SOURCE = 4;
     private static final String CANCELLATION = "gtmb.testlab.dedicatedCancellation";
@@ -55,6 +58,7 @@ public final class HologramDedicatedConstructionProbe {
         "backpack-and-ae-cancelled-after-first" };
     private static HologramDedicatedConstructionProbe live;
     private final Path output;
+    private final boolean integrated;
     private final String run;
     private final UUID actorId;
     private final HologramDedicatedPreviewSpec preview;
@@ -78,20 +82,23 @@ public final class HologramDedicatedConstructionProbe {
     private UUID paidRequest;
     private JsonObject paidSample;
     private volatile HologramDedicatedFormedCenterAudit formedAudit;
+    private HologramDedicatedColdCenterAudit coldAudit;
     private int paidWriteHookCalls;
     private String paidEventFailure;
     private long paidAccepted, paidComplete, paidFirstPlace, paidLastPlace, paidFirstPlaceTick, paidLastPlaceTick;
     private long paidTickStart, paidFormationStart;
     private int paidTickSamples;
 
-    private HologramDedicatedConstructionProbe() throws Exception {
+    private HologramDedicatedConstructionProbe(boolean integrated) throws Exception {
+        this.integrated = integrated;
         output = directory();
         run = UUID.fromString(System.getProperty("miaotest.host.runId"))
             .toString();
         actorId = UUID.fromString(System.getProperty("miaotest.host.actorUuid"));
         preview = Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) ? HologramDedicatedPreviewSpec.selected()
             : null;
-        paid = Boolean.getBoolean(PAID_CONSTRUCTION) ? HologramDedicatedPreviewSpec.selected() : null;
+        paid = integrated ? HologramDedicatedPreviewSpec.CENTER
+            : Boolean.getBoolean(PAID_CONSTRUCTION) ? HologramDedicatedPreviewSpec.selected() : null;
         require(preview == null || paid == null, "Paid construction and cold preview cannot share a run");
         require(
             !formedCenterPreview || paid == HologramDedicatedPreviewSpec.CENTER,
@@ -123,13 +130,37 @@ public final class HologramDedicatedConstructionProbe {
             MinecraftServer.getServer()
                 .isDedicatedServer() && live == null,
             "Dedicated fixture required");
-        live = new HologramDedicatedConstructionProbe();
+        register(false);
+    }
+
+    public static void installIntegrated() throws Exception {
+        require(
+            !GtmbIntegratedCenterScenario.action()
+                .isEmpty()
+                && !MinecraftServer.getServer()
+                    .isDedicatedServer()
+                && live == null,
+            "Exact owned integrated fixture required");
+        register(true);
+    }
+
+    private static void register(boolean integrated) throws Exception {
+        live = new HologramDedicatedConstructionProbe(integrated);
         if (live.formedCenterPreview)
             FormedCenterWorldWriteTap.observe(HologramDedicatedConstructionProbe::formedCenterWrite);
         FMLCommonHandler.instance()
             .bus()
             .register(live);
         if (live.paid != null || Boolean.getBoolean(CANCELLATION)) MinecraftForge.EVENT_BUS.register(live);
+    }
+
+    public static void abortIntegrated(String reason) {
+        var probe = live;
+        if (probe != null && probe.integrated
+            && !probe.finished
+            && (probe.fixture == null || probe.fixture.recoveryState()
+                .getBoolean("clear")))
+            probe.fail(new IllegalStateException(reason));
     }
 
     public static void stop() {
@@ -144,7 +175,9 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     public static int sampleCount() {
-        if (Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED) || Boolean.getBoolean(PAID_CONSTRUCTION)) return 1;
+        if (!GtmbIntegratedCenterScenario.action()
+            .isEmpty() || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)
+            || Boolean.getBoolean(PAID_CONSTRUCTION)) return 1;
         return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
     }
 
@@ -175,12 +208,18 @@ public final class HologramDedicatedConstructionProbe {
             cancellationIssued = HologramConstructionJobs.cancel(actor, job.request);
     }
 
+    public static void coldObservationStarted() {
+        var probe = live;
+        if (probe != null && probe.coldAudit != null) probe.coldAudit.observationStarted();
+    }
+
     /** Called after the real native server reply is submitted to FML. */
     public static void paidReplySubmitted(HologramStockNativeWire.Reply reply) {
         var probe = live;
         if (probe == null || probe.paid == null || !probe.staged || probe.finished) return;
         var request = reply.key()
             .request();
+        if (probe.coldAudit != null) probe.coldAudit.replySubmitted(reply);
         if (probe.formedAudit != null && reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
             && !request.equals(probe.paidRequest)) probe.formedAudit.secondJobAccepted();
         if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
@@ -249,6 +288,7 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("actor", actorId.toString());
         report.addProperty("passed", false);
         report.add("samples", samples);
+        if (coldAudit != null) report.add("coldOpen", coldAudit.diagnostics());
         if (formedAudit != null) {
             report.add("formedCenterPreviewAudit", formedAudit.diagnostics());
             formedAudit = null;
@@ -267,6 +307,7 @@ public final class HologramDedicatedConstructionProbe {
             restored = false;
             failure.addSuppressed(restoring);
         }
+        report.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
         report.addProperty("restored", restored);
         report.addProperty("error", failure.toString());
         try {
@@ -279,7 +320,9 @@ public final class HologramDedicatedConstructionProbe {
 
     private boolean stagePaid() throws Exception {
         if (fixture == null) {
-            require(!actor.playerNetServerHandler.netManager.isLocalChannel(), "Paid fixture requires real TCP");
+            require(
+                actor.playerNetServerHandler.netManager.isLocalChannel() == integrated,
+                "Paid fixture actor does not use its declared connection topology");
             fixture = new HologramFourMachineWorldFixture(world, actor, actorId, output.resolve("actor-0.snbt"));
             fixture.preparePaidConstruction();
             paidTarget = new HologramDedicatedPaidTarget(world, paid, fixture.anchor());
@@ -426,6 +469,16 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void confirmPaidFormation() throws Exception {
+        if (coldAudit != null) {
+            coldAudit.requirePendingHealthy();
+            var receipt = output.resolve("client-1.json");
+            if (Files.isRegularFile(receipt)) {
+                paidSample.add("coldOpen", coldAudit.verify(read(receipt)));
+                coldAudit = null;
+                completePaidFixture(null);
+            }
+            return;
+        }
         if (formedAudit != null) {
             var client = output.resolve("client-1.json");
             formedAudit.requirePendingHealthy();
@@ -462,7 +515,17 @@ public final class HologramDedicatedConstructionProbe {
         paidSample.addProperty("nativeFormed", true);
         paidSample.addProperty("nativeSectors", sectors);
         paidSample.addProperty("formationAfterPortsNanos", elapsed);
-        if (formedCenterPreview) {
+        if (FORMED_ACTION.startsWith("cold")) {
+            coldAudit = new HologramDedicatedColdCenterAudit(
+                world,
+                actor,
+                fixture,
+                paidTarget,
+                proof,
+                run,
+                FORMED_ACTION);
+            write(output.resolve("server-1.json"), coldAudit.ready());
+        } else if (formedCenterPreview) {
             require(paidWriteHookCalls > 0, "The server write observer did not witness any prior paid body writes");
             paidSample.addProperty("paidWriteHookCalls", paidWriteHookCalls);
             formedAudit = new HologramDedicatedFormedCenterAudit(world, actor, fixture, paidTarget, proof, run);
@@ -481,6 +544,15 @@ public final class HologramDedicatedConstructionProbe {
         if (verifiedFormedPreview != null) {
             verifiedFormedPreview.addProperty("restored", true);
             paidSample.add("formedCenterPreview", verifiedFormedPreview);
+        }
+        if (integrated) {
+            paidSample.addProperty(
+                "recoveryClear",
+                restored.getCompoundTag("recoveryGuard")
+                    .getBoolean("clear"));
+            paidSample.addProperty("inventoryAndSlotRestored", restored.getBoolean("inventoryAndSlotRestored"));
+            paidSample.addProperty("positionAndRotationRestored", restored.getBoolean("positionAndRotationRestored"));
+            paidSample.addProperty("temporaryAeNetworkRemoved", restored.getBoolean("temporaryAeNetworkRemoved"));
         }
         paidSample.addProperty("restored", true);
         samples.add(paidSample);
@@ -776,6 +848,7 @@ public final class HologramDedicatedConstructionProbe {
         result.addProperty("actor", actorId.toString());
         result.addProperty("passed", true);
         result.addProperty("restored", true);
+        result.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
         result.add("samples", samples);
         result.add("artifact", artifact());
         write(output.resolve("server-result.json"), result);

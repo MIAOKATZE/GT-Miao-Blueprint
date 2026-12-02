@@ -1847,7 +1847,14 @@ final class HologramUiConfiguration {
     }
 
     boolean targetEditingMode() {
-        return !ui.session.demolitionMode() && !ui.session.state().data.getBoolean("centerRebuildPreview");
+        var data = ui.session.state().data;
+        return !ui.session.demolitionMode() && !data.getBoolean("centerRebuildPreview")
+            && (!nativeController() || (!data.getString("nativeStage")
+                .isEmpty()
+                && !"UNKNOWN".equals(data.getString("nativeStage"))
+                && data.getString("nativeObservationReason")
+                    .isEmpty()
+                && !data.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY)));
     }
 
     boolean presetEditingMode() {
@@ -1855,7 +1862,8 @@ final class HologramUiConfiguration {
     }
 
     boolean allowRawNamedChannels() {
-        return !nativeController() || ui.session.state().data.getInteger("nativeAction") == Operation.BUILD.uiIndex();
+        return !nativeController()
+            || targetEditingMode() && ui.session.state().data.getInteger("nativeAction") == Operation.BUILD.uiIndex();
     }
 
     boolean canConfigureChannel(NBTTagCompound cap) {

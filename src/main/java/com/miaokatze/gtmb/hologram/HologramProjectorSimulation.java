@@ -7,6 +7,7 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,8 +27,10 @@ import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.IChatComponent;
 import net.minecraft.world.World;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.github.bsideup.jabel.Desugar;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureEvent.StructureElementVisitedEvent;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
@@ -39,10 +42,13 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.mojang.authlib.GameProfile;
 
+import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
+import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
 
 /** One setup -> build -> probe -> apply -> collect pipeline, shared by native targets and detached previews. */
@@ -138,6 +144,10 @@ final class HologramProjectorSimulation implements AutoCloseable {
     private boolean requiredCheckPending = true;
     private HologramNativePreviewItems replaySource, previousItems;
     private boolean creative, started, instrumented, limitExceeded;
+    private Iterator<HologramFormedStructure.Piece> formedPieces;
+    private Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> formedHatches;
+    private IStructureElement<?>[] formedElements;
+    private HologramStructureCursor formedCursor;
     private NBTTagCompound config = new NBTTagCompound();
     private final Thread owner = Thread.currentThread();
 
@@ -162,6 +172,17 @@ final class HologramProjectorSimulation implements AutoCloseable {
     void configure(NBTTagCompound settings) {
         config = (NBTTagCompound) settings.copy();
         world.rangeOnly(option("rangeOnly"));
+    }
+
+    void useFormedPieces(List<HologramFormedStructure.Piece> pieces,
+        Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches) throws IOException {
+        if (pieces.isEmpty() || !(context instanceof MTEEnhancedMultiBlockBase<?>machine))
+            throw new IOException(HologramFormedStructure.UNAVAILABLE);
+        definition = machine.getStructureDefinition();
+        if (definition == null || !HologramStructureCursor.supports(definition))
+            throw new IOException(HologramFormedStructure.UNAVAILABLE);
+        formedPieces = pieces.iterator();
+        formedHatches = hatches;
     }
 
     boolean option(String name) {
@@ -223,7 +244,9 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 try {
                     switch (working) {
                         case BUILD -> {
-                            if (buildRound()) stage = option("rangeOnly") ? Stage.COLLECT : Stage.PROBE;
+                            if (formedPieces != null) {
+                                if (buildFormedPieces(deadline)) stage = Stage.COLLECT;
+                            } else if (buildRound()) stage = option("rangeOnly") ? Stage.COLLECT : Stage.PROBE;
                         }
                         case REQUIRED -> {
                             if (probe.fillRequiredSpots(deadline)) {
@@ -284,6 +307,47 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 RunnableMachineUpdate.setCurrentThreadEnabled(updates);
             controller.setWorldObj(baseWorld);
         }
+    }
+
+    /** Walk only the confirmed pieces of the detached controller. Native placement supplies their appearance. */
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private boolean buildFormedPieces(long deadline) throws IOException {
+        while (System.nanoTime() < deadline) {
+            if (formedCursor == null || formedCursor.done() == formedCursor.total()) {
+                if (!formedPieces.hasNext()) return true;
+                var piece = formedPieces.next();
+                formedElements = definition.getStructureFor(piece.name());
+                if (formedElements == null || formedElements.length == 0)
+                    throw new IOException(HologramFormedStructure.UNAVAILABLE);
+                formedCursor = new HologramStructureCursor(formedElements, piece.a(), piece.b(), piece.c());
+            }
+            IStructureElement element = formedElements[formedCursor.done()];
+            var offset = formedCursor.declarationOffset(facing);
+            if (offset == null || offset.x() == 0 && offset.y() == 0 && offset.z() == 0) continue;
+            var position = new Position(
+                controller.xCoord + offset.x(),
+                controller.yCoord + offset.y(),
+                controller.zCoord + offset.z());
+            if (!world.blockExists(position.x(), position.y(), position.z()))
+                throw new IOException(HologramFormedStructure.UNAVAILABLE);
+            recordElement(position, element);
+            if (limitExceeded) throw new IOException("LOCAL_NATIVE_PREVIEW_CELL_LIMIT");
+            var hatch = formedHatches.get(CoordinatePacker.pack(offset.x(), offset.y(), offset.z()));
+            if (hatch == null) element.placeBlock(context, world, position.x(), position.y(), position.z(), trigger);
+            else placeFormedHatch(position, hatch);
+        }
+        return false;
+    }
+
+    /** A registered hatch is visible even when its declaration only checks a part already in place. */
+    private void placeFormedHatch(Position position, HologramLocalControllerCapture.FormedHatch hatch)
+        throws IOException {
+        if (!probe.place(new ItemStack(GregTechAPI.sBlockMachines, 1, hatch.meta()), position)
+            || !(world.getTileEntity(position.x(), position.y(), position.z()) instanceof IGregTechTileEntity tile)
+            || tile.getMetaTileID() != hatch.meta()) throw new IOException(HologramFormedStructure.UNAVAILABLE);
+        tile.setFrontFacing(ForgeDirection.getOrientation(hatch.facing()));
+        if (HologramBlockIdentity.front(tile) != hatch.facing())
+            throw new IOException(HologramFormedStructure.UNAVAILABLE);
     }
 
     private boolean buildRound() throws IOException {
@@ -394,7 +458,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
     }
 
     private void collect() throws IOException {
-        try {
+        if (formedPieces == null) try {
             IStructureDefinition<?> supplied = constructable.getStructureDefinition();
             if (supplied != null) definition = supplied;
         } catch (RuntimeException | LinkageError ignored) {}
@@ -443,7 +507,9 @@ final class HologramProjectorSimulation implements AutoCloseable {
 
     static void piece(IStructureDefinition<?> definition, Object target, ItemStack signal, World world) {
         HologramProjectorSimulation simulation = ACTIVE.get();
-        if (simulation != null && simulation.context == target && (world == null || simulation.world == world)) {
+        if (simulation != null && simulation.formedPieces == null
+            && simulation.context == target
+            && (world == null || simulation.world == world)) {
             if (definition != null) simulation.definition = definition;
             if (signal != null) {
                 simulation.pieceSignal = signal.copy();
@@ -462,27 +528,30 @@ final class HologramProjectorSimulation implements AutoCloseable {
 
     static void visited(StructureElementVisitedEvent event) {
         HologramProjectorSimulation active = ACTIVE.get();
-        if (active == null || active.world != event.getWorld()
+        if (active == null || active.formedPieces != null
+            || active.world != event.getWorld()
             || active.owner != Thread.currentThread()
             || active.instrumented && event.getInstrumentIdentifier() != active) return;
-        Position p = new Position(event.getX(), event.getY(), event.getZ());
-        if (active.elements.size() >= HologramBlueprintLimits.MAX_CELLS && !active.elements.containsKey(p)) {
-            active.limitExceeded = true;
+        active.recordElement(new Position(event.getX(), event.getY(), event.getZ()), event.getElement());
+    }
+
+    private void recordElement(Position p, IStructureElement<?> element) {
+        if (elements.size() >= HologramBlueprintLimits.MAX_CELLS && !elements.containsKey(p)) {
+            limitExceeded = true;
             return;
         }
-        IStructureElement<?> previousElement = active.elements.put(p, event.getElement());
+        IStructureElement<?> previousElement = elements.put(p, element);
+        if (formedPieces != null) return;
         // Signals are owned immutable declarations; readers receive copies via signalAt. A large
         // repeated native walk must not allocate one compound/NBT tree per visit and round.
-        if (!active.option("rangeOnly")) active.signals.put(p, active.piecePublishedSignal);
+        if (!option("rangeOnly")) signals.put(p, piecePublishedSignal);
         // Compare channel payloads once per native piece above, not once per coordinate and round.
-        if (previousElement != event.getElement()) active.requiredCheckPending = true;
-        if (active.nativePreset == null || active.stage != Stage.BUILD) active.items.position(
-            HologramNativeTargetPlan.position(
-                p.x() - active.controller.xCoord,
-                p.y() - active.controller.yCoord,
-                p.z() - active.controller.zCoord),
-            active.probe.casingAt(p),
-            active.probe.hatchSlot(p));
+        if (previousElement != element) requiredCheckPending = true;
+        if (nativePreset == null || stage != Stage.BUILD) items.position(
+            HologramNativeTargetPlan
+                .position(p.x() - controller.xCoord, p.y() - controller.yCoord, p.z() - controller.zCoord),
+            probe.casingAt(p),
+            probe.hatchSlot(p));
     }
 
     @Override
@@ -491,6 +560,10 @@ final class HologramProjectorSimulation implements AutoCloseable {
         controller.setWorldObj(baseWorld);
         actor = null;
         environment = null;
+        formedPieces = null;
+        formedCursor = null;
+        formedElements = null;
+        formedHatches = null;
     }
 
     static final class Actor extends EntityPlayer {

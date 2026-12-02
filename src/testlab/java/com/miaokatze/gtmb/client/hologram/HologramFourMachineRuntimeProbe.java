@@ -76,6 +76,7 @@ final class HologramFourMachineRuntimeProbe {
     private final List<Map<String, Object>> caseResults = new ArrayList<>();
     private final Map<String, Object> report = new LinkedHashMap<>();
     private final HologramFourMachinePerformanceProbe performance;
+    private final HologramIntegratedCenterProbe integratedCenter;
     private final HologramPreviewMeasurements previewMeasurements;
     private boolean centerMeasurementPending, centerMeasured, centerReviewOpened, centerReviewPrepared;
     private boolean centerReviewLauncherUsed;
@@ -244,8 +245,11 @@ final class HologramFourMachineRuntimeProbe {
         if (survivalPreflight) report.put("survivalPreflight", survivalEvidence);
         report.put("retainedBlueprintOutcome", "NOT_RUN");
         parent.put("fourMachineRuntime", report);
-        firstFrameTiming = HologramCenterFirstFrameTiming.enabled() ? new HologramCenterFirstFrameTiming(report) : null;
-        performance = new HologramFourMachinePerformanceProbe(report);
+        integratedCenter = HologramIntegratedCenterProbe.create(output, report);
+        firstFrameTiming = integratedCenter == null && HologramCenterFirstFrameTiming.enabled()
+            ? new HologramCenterFirstFrameTiming(report)
+            : null;
+        performance = integratedCenter == null ? new HologramFourMachinePerformanceProbe(report) : null;
         previewMeasurements = Boolean.getBoolean("gtmb.testlab.previewMeasurement")
             && "preview-performance".equals(System.getProperty("miaotest.host.profile"))
                 ? new HologramPreviewMeasurements(output, report)
@@ -260,6 +264,10 @@ final class HologramFourMachineRuntimeProbe {
                 .toRealPath()
                 .equals(save.toRealPath()),
             "Fixture save changed");
+        if (integratedCenter != null) {
+            integratedCenter.server();
+            return;
+        }
         var retained = retainedBlueprint;
         if (retained != null) {
             retained.server(world);
@@ -377,6 +385,7 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     boolean client(Minecraft mc) throws Exception {
+        if (integratedCenter != null) return integratedCenter.client(mc);
         if (done) return true;
         if (demolitionExecutionSlice) {
             if (demolitionExecutionProbe == null) {
@@ -2800,6 +2809,7 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
+        if (integratedCenter != null) return;
         if (demolitionExecutionProbe != null) demolitionExecutionProbe.guiPost(gui);
         if (demolitionPreviewProbe != null) demolitionPreviewProbe.guiPost(gui, frame);
         if (formedReopen != null) {
@@ -2952,6 +2962,11 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     boolean finish(Minecraft mc) throws Exception {
+        if (integratedCenter != null) {
+            boolean complete = integratedCenter.finish(mc);
+            if (complete) write();
+            return complete;
+        }
         if (restored) return true;
         if (coilWorldWitness != null) {
             coilWorldWitness.close();
@@ -3145,6 +3160,11 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void fail(String failure) throws Exception {
+        if (integratedCenter != null) {
+            integratedCenter.fail(failure);
+            write();
+            return;
+        }
         if (report.containsKey("failure")) return;
         report.put("failure", failure);
         report.put("passed", false);

@@ -27,6 +27,7 @@ public final class HologramEditorNativeLayoutRegression {
         waitsForParentAxis(GuiAxis.Y, 434, 388);
         waitsForParentAxis(GuiAxis.X, 224, 24);
         ownedDockedPaperTracksTheResizedSlot();
+        automaticInspectorLeavesTheNarrowLauncherRailExposed();
         Expandable dock = new Expandable().coverChildrenWidth()
             .disableCoverChildrenHeight()
             .heightRel(1f);
@@ -95,6 +96,42 @@ public final class HologramEditorNativeLayoutRegression {
         SimpleAssert.eq(slot.y, paper.getArea().y, "new native anchor y after origin change");
         System.out
             .println("GTMB native inspector layout PASS: closed/stale fences, owned right slot and no stable resize");
+    }
+
+    private static void automaticInspectorLeavesTheNarrowLauncherRailExposed() {
+        Widget<?> overlay = new Widget<>();
+        overlay.getArea()
+            .setBounds(18, 35, 380, 200);
+        overlay.resizer()
+            .setResized(true);
+        Flow paper = Flow.col()
+            .size(184, 250);
+        StandardResizer size = paper.resizer();
+        size.initialize(overlay.resizer(), overlay.resizer());
+        Area slot = new Area(398, 57, 0, 161);
+        Area launcher = new Area(378, 57, 20, 161);
+        SimpleAssert.that(
+            !HologramEditorShell.layoutAutomaticInspector(paper, slot, launcher, overlay.getArea(), true),
+            "transitional resize geometry does not place the automatic inspector");
+        SimpleAssert.that(
+            HologramEditorShell.layoutAutomaticInspector(paper, slot, launcher, overlay.getArea(), false),
+            "the stable narrow layout has a full launcher rail and no reserved inspector slot");
+        size.setResized(false);
+        size.resize(false);
+        size.preApplyPos();
+        SimpleAssert.eq(
+            launcher.x,
+            paper.getArea().x + paper.getArea().width,
+            "the automatic paper ends before the actual launcher hit area");
+        SimpleAssert.eq(184, paper.getArea().width, "the complete inspector remains available");
+        SimpleAssert.eq(slot.y, paper.getArea().y, "the paper and the edit body retain their shared top edge");
+        SimpleAssert.eq(slot.height, paper.getArea().height, "the paper follows the collapsed dock's height");
+        size.onResized();
+        SimpleAssert.that(
+            HologramEditorShell.layoutAutomaticInspector(paper, slot, launcher, overlay.getArea(), false)
+                && !size.requiresResize(),
+            "the same stable narrow geometry does not trigger resize again");
+        System.out.println("GTMB automatic narrow inspector PASS: attached paper leaves the launcher clickable");
     }
 
     private static void waitsForParentAxis(GuiAxis axis, int width, int height) {

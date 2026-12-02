@@ -41,6 +41,7 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
+import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -76,6 +77,9 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private HologramControllerTarget.Cell previewAnchor;
     private final NBTTagCompound settings;
     private final Long2ObjectMap<FormedHatch> formedHatches;
+    private final List<HologramFormedStructure.Piece> formedPieces;
+    private final long formationRevision;
+    private final boolean formedReadOnly;
     private final ItemStack trigger;
     private final boolean alreadyDetached;
     private final boolean nativeWorkflow;
@@ -110,11 +114,17 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     public HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
         NBTTagCompound settings, String session) {
-        this(tile, dimension, side, tool, settings, session, null);
+        this(tile, dimension, side, tool, settings, session, null, null);
+    }
+
+    /** The server observation supplies display evidence independent of the editable target configuration. */
+    public HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
+        NBTTagCompound settings, String session, NBTTagCompound siteObservation) {
+        this(tile, dimension, side, tool, settings, session, null, siteObservation);
     }
 
     private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
-        NBTTagCompound settings, String session, ExtendedFacing detachedFacing) {
+        NBTTagCompound settings, String session, ExtendedFacing detachedFacing, NBTTagCompound siteObservation) {
         this.tile = tile;
         this.world = tile.getWorldObj();
         this.dimension = dimension;
@@ -135,10 +145,17 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 tile,
                 liveContext,
                 side) instanceof com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
+        var hatchEvidence = siteObservation == null ? this.settings : siteObservation;
         formedHatches = nativeWorkflow && world != null && world.isRemote
-            ? formedHatches(this.settings.getIntArray(HologramStockNativeWire.FORMED_HATCHES))
+            ? formedHatches(hatchEvidence.getIntArray(HologramStockNativeWire.FORMED_HATCHES))
             : Long2ObjectMaps.emptyMap();
         this.settings.removeTag(HologramStockNativeWire.FORMED_HATCHES);
+        formedPieces = readFormedPieces(siteObservation);
+        formationRevision = siteObservation == null ? 0
+            : siteObservation.getLong(HologramStockNativeWire.FORMATION_REVISION);
+        formedReadOnly = siteObservation != null
+            && siteObservation.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY);
+        if (formedPieces != null && !formedPieces.isEmpty()) applyFormedDisplayParameters(siteObservation);
         this.trigger = nativeWorkflow
             ? HologramNativeTargetPlan
                 .canonicalTrigger(this.settings.getInteger("main"), this.settings.getCompoundTag("channels"))
@@ -211,7 +228,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             null,
             settings,
             "",
-            orientation);
+            orientation,
+            null);
     }
 
     /** The native tool stack count is a physical signal, not a previous GTMB planning value. */
@@ -343,8 +361,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     /** Dedicated-server publication writes the existing compact snapshot during normal row collection. */
     public void publishCompactTarget(long revision) {
-        if (revision <= 0 || geometryReady || !nativeWorkflow || world == null || world.isRemote)
-            throw new IllegalArgumentException("Invalid compact native target publication");
+        if (revision <= 0 || geometryReady
+            || formedPieces != null
+            || formedReadOnly
+            || !nativeWorkflow
+            || world == null
+            || world.isRemote) throw new IllegalArgumentException("Invalid compact native target publication");
         compactTargetRevision = revision;
     }
 
@@ -433,7 +455,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             if (rows != null) throw new IllegalStateException("Local controller capture needs full rows");
             if (targetCells == null) {
                 targetCells = indexedTargetRows == null ? new ArrayList<>() : indexedTargetRows;
-                if (nativeWorkflow) materialDelta = new HologramNativeMaterialDelta.Builder();
+                if (nativeWorkflow && formedPieces == null) materialDelta = new HologramNativeMaterialDelta.Builder();
                 if (!nativeWorkflow && !alreadyDetached && world.isRemote)
                     presetIndex = new HologramNativePresetIndex(liveContext);
             }
@@ -841,9 +863,14 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     }
 
     private boolean prepareGeometry(long deadline, boolean targetOnly) throws IOException {
+        if (formedPieces != null && (formedPieces.isEmpty() || !nativeWorkflow || world == null || !world.isRemote)
+            || formedPieces == null && formedReadOnly) throw new IOException(HologramFormedStructure.UNAVAILABLE);
         if (nativeWorkflow) {
             if (nativeTarget == null) {
-                nativeTarget = HologramNativeTargetPlan.begin(controllerId, facing, trigger, settings);
+                nativeTarget = formedPieces == null
+                    ? HologramNativeTargetPlan.begin(controllerId, facing, trigger, settings)
+                    : HologramNativeTargetPlan
+                        .beginFormed(controllerId, facing, y, trigger, formedPieces, formedHatches);
                 if (targetOnly) {
                     if (compactTargetRevision > 0)
                         compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision, x, y, z);
@@ -1030,6 +1057,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         state.setBoolean(
             "nativeExecutionSupported",
             nativeWorkflow && ready && nativeTarget.executionMaterialsPresent());
+        if (formationRevision > 0) state.setLong(HologramStockNativeWire.FORMATION_REVISION, formationRevision);
+        if (formedReadOnly) state.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, true);
         state.setInteger("dimension", dimension);
         state.setInteger("x", x);
         state.setInteger("y", y);
@@ -1071,6 +1100,35 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             }
         }
         appendTarget(row, null);
+    }
+
+    private static List<HologramFormedStructure.Piece> readFormedPieces(NBTTagCompound observation) {
+        if (observation == null || !observation.hasKey(HologramStockNativeWire.FORMED_PIECES)) return null;
+        if (!HologramStockNativeWire.validFormationSettings(HologramStockNativeWire.Stage.FORMED, observation))
+            return java.util.Collections.emptyList();
+        var rows = observation.getTagList(HologramStockNativeWire.FORMED_PIECES, 10);
+        var pieces = new ArrayList<HologramFormedStructure.Piece>(rows.tagCount());
+        for (int i = 0; i < rows.tagCount(); i++) {
+            var row = rows.getCompoundTagAt(i);
+            pieces.add(
+                new HologramFormedStructure.Piece(
+                    row.getString("name"),
+                    row.getInteger("a"),
+                    row.getInteger("b"),
+                    row.getInteger("c")));
+        }
+        return pieces;
+    }
+
+    private void applyFormedDisplayParameters(NBTTagCompound observation) {
+        int main = observation.getInteger("main");
+        settings.setInteger("main", Math.max(1, main));
+        settings.setBoolean("mainExplicit", main > 0);
+        var channels = (NBTTagCompound) observation.getCompoundTag("channels")
+            .copy();
+        int coil = observation.getInteger(HologramStockNativeWire.FORMED_COIL_SETTING);
+        if (HologramCoilTiers.valid(coil)) channels.setInteger(GTStructureChannels.HEATING_COIL.get(), coil);
+        settings.setTag("channels", channels);
     }
 
     static Long2ObjectMap<FormedHatch> formedHatches(int[] values) {

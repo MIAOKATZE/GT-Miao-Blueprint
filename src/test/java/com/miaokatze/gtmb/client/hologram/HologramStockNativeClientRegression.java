@@ -301,6 +301,10 @@ public final class HologramStockNativeClientRegression {
         nativeState.targetReady();
         // This fixture starts with an already adopted, rendered target; subsequent PROBEs carry stage only.
         field(HologramScreen.class, "nativeTargetInitialized").setBoolean(screen, true);
+        field(HologramScreen.class, "observedFacing").setInt(
+            screen,
+            controller.getExtendedFacing()
+                .ordinal());
         nativeState.observe(
             new HologramStockNativeWire.ServerObservation(
                 236,

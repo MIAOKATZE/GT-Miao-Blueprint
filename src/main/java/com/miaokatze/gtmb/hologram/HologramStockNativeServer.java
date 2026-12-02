@@ -124,12 +124,24 @@ final class HologramStockNativeServer {
         if (draining) return;
         draining = true;
         try {
+            long tick = HologramWorkBudget.serverTickSerial();
+            int sleeping = 0;
             for (int work = 0; work < 64 && (work == 0 || System.nanoTime() < deadline); work++) {
                 Waiting waiting;
                 synchronized (inbox) {
-                    waiting = !stops.isEmpty() ? stops.pollFirst() : inbox.pollFirst();
+                    if (!stops.isEmpty()) waiting = stops.removeFirst();
+                    else {
+                        waiting = inbox.peekFirst();
+                        if (waiting == null) break;
+                        if (waiting.observation != null && !waiting.observation.readyAt(tick)) {
+                            if (++sleeping >= inbox.size()) break;
+                            inbox.addLast(inbox.removeFirst());
+                            continue;
+                        }
+                        inbox.removeFirst();
+                    }
                 }
-                if (waiting == null) break;
+                sleeping = 0;
                 boolean complete = true;
                 try {
                     if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint))
@@ -143,7 +155,6 @@ final class HologramStockNativeServer {
                     } else finish(waiting);
                 }
             }
-            long tick = HologramWorkBudget.serverTickSerial();
             for (Owned owned : new ArrayList<>(reporting.values())) {
                 var state = owned.entry.state();
                 var phase = state == HologramNativeProjectionJob.State.COMPLETE ? Phase.COMPLETE
@@ -316,6 +327,15 @@ final class HologramStockNativeServer {
         if (target != null && target.publisher().endpoint == endpoint) forgetTarget(endpoint.actor);
         var pending = preparing.get(endpoint.actor);
         if (pending != null && pending.endpoint == endpoint) preparing.remove(endpoint.actor);
+        synchronized (inbox) {
+            for (var iterator = inbox.iterator(); iterator.hasNext();) {
+                var waiting = iterator.next();
+                if (waiting.endpoint == endpoint && waiting.observation != null) {
+                    iterator.remove();
+                    finish(waiting);
+                }
+            }
+        }
     }
 
     private boolean advanceObservation(Waiting waiting, long deadline) {

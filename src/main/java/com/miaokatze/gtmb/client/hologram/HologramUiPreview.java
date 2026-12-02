@@ -163,7 +163,8 @@ final class HologramUiPreview {
     boolean sourcePreparing() {
         if (ui.session.isTutorial() || ui.library.browsePreviewActive()) return false;
         if (ui.library.openingLocalSource() || ui.library.openingPreview() != null) return true;
-        if (ui.session.state().data.getBoolean("localStandardController")) return false;
+        if (ui.session.state().data.getBoolean("localStandardController"))
+            return ui.session.nativeStructureUnverified();
         return ui.session.controllerOpening() || HologramClient.snapshotPreparing()
             || sourceSwitchWaiting(
                 ui.library.libraryNavigation(),
@@ -202,7 +203,7 @@ final class HologramUiPreview {
             HologramState snapshot = ui.session.state();
             boolean controller = snapshot.data.getBoolean("localStandardController");
             boolean workspaceShell = snapshot.data.getBoolean("localWorkspace") && !ui.session.localDocument();
-            if (snapshot.cells.isEmpty() && (controller || workspaceShell)) {
+            if (snapshot.cells.isEmpty() && (controller || workspaceShell) || ui.session.nativeStructureUnverified()) {
                 hovered = -1;
                 viewport.waitingPreview(snapshot);
                 if (controller) ui.canvas.sceneText(

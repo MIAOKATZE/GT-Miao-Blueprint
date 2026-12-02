@@ -126,9 +126,12 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
     /** A PROBE reads the anchor and native cached metadata. */
     static final class Observation implements AutoCloseable {
 
+        private static final int RETRY_TICKS = 10;
         private final HologramStockNativeEntry.Submission submission;
         private final BaseMetaTileEntity controller;
+        private final MTEEnhancedMultiBlockBase<?> machine;
         private boolean closed;
+        private long nextCheck;
         private ServerObservation result;
 
         Observation(HologramStockNativeEntry.Submission submission) throws IOException {
@@ -141,6 +144,11 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 intent.y(),
                 intent.z(),
                 intent.facing());
+            machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
+        }
+
+        boolean readyAt(long tick) {
+            return tick >= nextCheck;
         }
 
         boolean advance(long deadline) throws IOException {
@@ -148,36 +156,10 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (result != null) return true;
             if (System.nanoTime() >= deadline) return false;
             var intent = submission.intent;
-            var machine = (MTEEnhancedMultiBlockBase<?>) controller.getMetaTileEntity();
-            var stage = machine.mMachine ? Stage.FORMED : Stage.UNFORMED;
-            var settings = new NBTTagCompound();
-            boolean providerCurrent = false;
-            int coil = HologramFormedStructure.coilSetting(machine);
-            if (coil > 0) settings.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, coil);
-            if (stage == Stage.FORMED && HologramFormedStructure.supported(machine)) {
-                try {
-                    var cached = HologramFormedStructure.current(machine);
-                    providerCurrent = true;
-                    if (cached.configurationExact()) {
-                        settings.setBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS, true);
-                        settings.setInteger("main", cached.main());
-                        settings.setTag("channels", cached.channels());
-                        long centerRevision = HologramCenterRebuildPreview.sourceRevision(machine, cached);
-                        if (centerRevision > 0)
-                            settings.setLong(HologramStockNativeWire.CENTER_REBUILD_SOURCE_REVISION, centerRevision);
-                    }
-                } catch (IOException | RuntimeException | LinkageError unavailable) {
-                    // A machine without a reliable native revision supplies no inherited parameters.
-                }
-            }
-            if (stage == Stage.FORMED) {
-                HologramFormedStructure.registeredHatches(machine, controller, settings);
-                settings.setBoolean(HologramStockNativeWire.FORMED_REPLACEMENT_SUPPORTED, true);
-                settings.setBoolean(HologramStockNativeWire.FORMED_DEMOLITION_SUPPORTED, true);
-                if (machine.mStructureChanged || !providerCurrent) {
-                    String reason = HologramFormedStructure.actionReason(machine);
-                    if (!reason.isEmpty()) settings.setString(HologramStockNativeWire.FORMED_ACTION_REASON, reason);
-                }
+            var observation = HologramFormedStructure.observe(controller, machine);
+            if (observation == null) {
+                nextCheck = HologramWorkBudget.serverTickSerial() + RETRY_TICKS;
+                return false;
             }
             requireCurrent();
             result = new ServerObservation(
@@ -185,18 +167,19 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 intent.x(),
                 intent.y(),
                 intent.z(),
-                stage,
+                observation.stage(),
                 intent.projection()
                     .targetRevision(),
-                "",
-                settings);
+                observation.reason(),
+                observation.settings());
             return true;
         }
 
         private void requireCurrent() throws IOException {
             if (closed || !submission.current()) throw new IOException("原生观察请求已变化。");
             var intent = submission.intent;
-            if (controller(
+            if (submission.inventory.currentItem != intent.slot()) throw new IOException("手持投影仪已变化，请重新打开。");
+            if (controller.getMetaTileEntity() != machine || controller(
                 submission.endpoint,
                 intent.projection(),
                 intent.x(),

@@ -324,10 +324,28 @@ final class HologramNativeStructureActionsProbe {
             }
             case NARROW_COLLAPSE -> {
                 verifyNarrowSize(mc);
-                if (ensureDock(3) && click("launcher.3")) advance(Step.NARROW_OPEN_SELECTION);
+                var shell = screen.ui.shell;
+                int[] rail = shell.targetBounds("rail.right"), paper = shell.nativeInspectorBounds();
+                if (rail == null || rail[0] + rail[2] != screen.width
+                    || paper == null
+                    || !Boolean.TRUE
+                        .equals(HologramTestLabUiDiagnostics.readDiagnosticField(shell, "inspectorAutoOverlay")))
+                    return false;
+                require(shell.dockExpanded() && shell.dockPage() == 3, "The narrow structure inspector closed early");
+                require(
+                    paper[0] + paper[2] <= rail[0],
+                    "The stable automatic inspector overlaps the actual launcher rail");
+                Map<String, Object> layout = new LinkedHashMap<>();
+                layout.put("frame", frame);
+                layout.put("inspector", paper);
+                layout.put("launcherRail", rail);
+                results.put("ebfNarrowBeforeCollapse", layout);
+                if (click("launcher.3")) advance(Step.NARROW_OPEN_SELECTION);
             }
             case NARROW_OPEN_SELECTION -> {
-                if (!screen.ui.shell.dockExpanded() && click("launcher.0")) advance(Step.NARROW_DRAW_SELECTION);
+                require(!screen.ui.shell.dockExpanded(), "The first launcher click did not close the narrow inspector");
+                results.put("ebfNarrowCollapsedFrame", frame);
+                if (click("launcher.0")) advance(Step.NARROW_DRAW_SELECTION);
             }
             case NARROW_DRAW_SELECTION -> {
                 if (!screen.ui.shell.dockExpanded() || screen.ui.shell.dockPage() != 0) return false;
@@ -647,7 +665,8 @@ final class HologramNativeStructureActionsProbe {
             return false;
         }
         if (mc.displayWidth != originalDisplayWidth || mc.displayHeight != originalDisplayHeight
-            || Display.getWidth() != originalDisplayWidth || Display.getHeight() != originalDisplayHeight
+            || Display.getWidth() != originalDisplayWidth
+            || Display.getHeight() != originalDisplayHeight
             || mc.gameSettings.guiScale != originalGuiScale) return false;
         originalDisplay = null;
         results.put("ebfNarrowDisplayRestored", true);
@@ -1435,6 +1454,7 @@ final class HologramNativeStructureActionsProbe {
         observation.put("tutorialActive", screen.ui.tutorial.active());
         observation.put("selected", screen.ui.preview.selected());
         observation.put("dock", screen.ui.shell.dockPage());
+        observation.put("dockExpanded", screen.ui.shell.dockExpanded());
         observation.put("modal", screen.ui.shell.tutorialModalIdentity());
         observation.put("targetRevision", data.getLong("nativeTargetRevision"));
         observation.put("replacementCells", data.getInteger("nativeReplacementCount"));

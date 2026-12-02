@@ -8,14 +8,18 @@ import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.constructable.ISurvivalConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Flip;
 import com.gtnewhorizon.structurelib.alignment.enumerable.Rotation;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.IStructureElementCheckOnly;
+import com.gtnewhorizon.structurelib.structure.IStructureElementNoPlacement;
 import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
 import com.miaokatze.gtmb.client.hologram.HologramWorldProjectionMatchRegression;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
@@ -574,6 +578,132 @@ final class HologramNativeTargetPlanRegression {
 
     private static final int RAW_ID = 32660, PORT_ID = 32661, REJECT_ID = 32662, MUFFLER_ID = 32663;
 
+    private static void verifyFormedPieces(Block block) throws IOException {
+        var old = GregTechAPI.METATILEENTITIES[RAW_ID];
+        prototype(RAW_ID, new Controller(15));
+        try {
+            for (var facing : new ExtendedFacing[] { ExtendedFacing.of(ForgeDirection.WEST),
+                ExtendedFacing.of(ForgeDirection.UP, Rotation.CLOCKWISE, Flip.HORIZONTAL) }) {
+                var world = HologramResourceWorld.declarations(block, 0);
+                world.isRemote = true;
+                var tile = new BaseMetaTileEntity();
+                tile.yCoord = 180;
+                world.tile = tile;
+                tile.setWorldObj(world);
+                tile.setInitialValuesAsNBT(null, (short) RAW_ID);
+                tile.setFrontFacing(facing.getDirection());
+                var controller = (Controller) tile.getMetaTileEntity();
+                SimpleAssert.that(controller.checkedSetExtendedFacing(facing), "fixture accepts the observed facing");
+                controller.mMachine = true;
+
+                var pieces = new NBTTagList();
+                pieces.appendTag(formedPiece("shell", -1, -150, 0));
+                pieces.appendTag(formedPiece("shell", -7, -150, 1));
+                pieces.appendTag(formedPiece("legacy_port", -8, -150, 1));
+                int[] hatch = new int[3];
+                facing.getWorldOffset(new int[] { 8, 150, -1 }, hatch);
+                var observation = new NBTTagCompound();
+                observation.setTag(HologramStockNativeWire.FORMED_PIECES, pieces);
+                observation.setLong(HologramStockNativeWire.FORMATION_REVISION, 17);
+                boolean readOnly = facing.getDirection() == ForgeDirection.UP;
+                observation.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, readOnly);
+                int main = readOnly ? 6 : 4;
+                int tint = readOnly ? 3 : 2;
+                observation.setInteger("main", main);
+                var knownChannels = new NBTTagCompound();
+                knownChannels.setInteger("shell_tint", tint);
+                observation.setTag("channels", knownChannels);
+                observation.setIntArray(
+                    HologramStockNativeWire.FORMED_HATCHES,
+                    new int[] { hatch[0], hatch[1], hatch[2], PORT_ID, ForgeDirection.EAST.ordinal() });
+                var settings = new NBTTagCompound();
+                settings.setInteger("main", 1);
+                var defaults = new NBTTagCompound();
+                defaults.setInteger("ore_center_sectors", 1);
+                settings.setTag("channels", defaults);
+                try (var capture = new HologramLocalControllerCapture(
+                    tile,
+                    0,
+                    ForgeDirection.DOWN.ordinal(),
+                    null,
+                    settings,
+                    "formed-pieces",
+                    observation)) {
+                    var view = capture.stepTarget(64, 30_000_000_000L);
+                    SimpleAssert.that(view != null, "the confirmed pieces complete in the existing local capture");
+                    SimpleAssert.eq(
+                        4,
+                        view.cells()
+                            .size(),
+                        "two gapped shell parts, one check-only hatch and the anchor");
+                    int[] first = new int[3], last = new int[3];
+                    facing.getWorldOffset(new int[] { 1, 150, 0 }, first);
+                    facing.getWorldOffset(new int[] { 7, 150, -1 }, last);
+                    SimpleAssert.that(
+                        view.cells()
+                            .stream()
+                            .anyMatch(cell -> formedShellAt(cell, first, main + tint))
+                            && view.cells()
+                                .stream()
+                                .anyMatch(cell -> formedShellAt(cell, last, main + tint)),
+                        "confirmed gapped pieces retain alignment and material from the observed main and channel");
+                    SimpleAssert.that(
+                        view.cells()
+                            .stream()
+                            .anyMatch(
+                                cell -> formedAt(cell, hatch) && cell.targetStack() != null
+                                    && cell.targetStack()
+                                        .getItemDamage() == PORT_ID
+                                    && cell.targetFacing() == ForgeDirection.EAST.ordinal()),
+                        "a check-only piece retains the observed hatch and its facing");
+                    SimpleAssert.eq(
+                        17L,
+                        view.metadata()
+                            .getLong(HologramStockNativeWire.FORMATION_REVISION),
+                        "the read-only preview retains the observed revision");
+                    SimpleAssert.eq(
+                        readOnly,
+                        view.metadata()
+                            .getBoolean(HologramStockNativeWire.FORMED_READ_ONLY),
+                        "ordinary tracked pieces and inexact provider pieces remain distinguishable");
+                    SimpleAssert.that(
+                        capture.executionCells()
+                            .isEmpty() && capture.executionDemand() == null
+                            && !view.metadata()
+                                .getBoolean("nativeExecutionSupported")
+                            && !view.metadata()
+                                .hasKey(HologramStockNativeWire.FORMED_PIECES),
+                        "formation presentation cannot provide execution data or writable configuration");
+                    if (!readOnly) SimpleAssert.that(
+                        capture.selectedOffersByOffset(first[0], first[1], first[2]) != null,
+                        "an observed stock part still has its addressable native declaration");
+                    SimpleAssert.that(
+                        world.getTileEntity(0, 180, 0) == tile && controller.mMachine,
+                        "the original controller is untouched");
+                }
+            }
+        } finally {
+            GregTechAPI.METATILEENTITIES[RAW_ID] = old;
+        }
+    }
+
+    private static NBTTagCompound formedPiece(String name, int a, int b, int c) {
+        var piece = new NBTTagCompound();
+        piece.setString("name", name);
+        piece.setInteger("a", a);
+        piece.setInteger("b", b);
+        piece.setInteger("c", c);
+        return piece;
+    }
+
+    private static boolean formedAt(HologramControllerTarget.Cell cell, int[] offset) {
+        return cell.dx() == offset[0] && cell.dy() == offset[1] && cell.dz() == offset[2];
+    }
+
+    private static boolean formedShellAt(HologramControllerTarget.Cell cell, int[] offset, int meta) {
+        return formedAt(cell, offset) && cell.targetBlock() == Blocks.wool && cell.wantMeta() == meta;
+    }
+
     private static void verifyControllerFacing(Block block) throws IOException {
         for (ExtendedFacing facing : new ExtendedFacing[] { ExtendedFacing.of(ForgeDirection.WEST),
             ExtendedFacing.of(ForgeDirection.UP, Rotation.CLOCKWISE, Flip.HORIZONTAL) }) {
@@ -679,6 +809,7 @@ final class HologramNativeTargetPlanRegression {
                     1,
                     new String[0],
                     new ITexture[0][][]));
+            verifyFormedPieces(block);
             verifyControllerFacing(block);
             NBTTagCompound channels = new NBTTagCompound();
             channels.setInteger("ore_center_sectors", 5);
@@ -1021,6 +1152,41 @@ final class HologramNativeTargetPlanRegression {
 
         @Override
         public IStructureDefinition<Controller> getStructureDefinition() {
+            if (mode == 15) {
+                if (mufflerDefinition == null) mufflerDefinition = IStructureDefinition.<Controller>builder()
+                    .addShape("shell", new String[][] { { "s" } })
+                    .addShape("legacy_port", new String[][] { { "h" } })
+                    .addElement('s', new IStructureElementNoPlacement<Controller>() {
+
+                        @Override
+                        public boolean check(Controller machine, World world, int x, int y, int z) {
+                            return world.getBlock(x, y, z) == Blocks.wool;
+                        }
+
+                        @Override
+                        public boolean spawnHint(Controller machine, World world, int x, int y, int z,
+                            ItemStack signal) {
+                            return false;
+                        }
+
+                        @Override
+                        public boolean placeBlock(Controller machine, World world, int x, int y, int z,
+                            ItemStack signal) {
+                            SimpleAssert.that(
+                                !ChannelDataAccessor.hasSubChannel(signal, "ore_center_sectors"),
+                                "an unobserved layout channel does not inherit the tool default");
+                            int color = signal.stackSize + ChannelDataAccessor.getChannelData(signal, "shell_tint");
+                            return world.setBlock(x, y, z, Blocks.wool, color, 0);
+                        }
+                    })
+                    .addElement(
+                        'h',
+                        (IStructureElementCheckOnly<Controller>) (machine, world, x, y,
+                            z) -> world.getTileEntity(x, y, z) instanceof IGregTechTileEntity hatch
+                                && hatch.getMetaTileID() == PORT_ID)
+                    .build();
+                return mufflerDefinition;
+            }
             if (mode != 8 && mode != 13) return null;
             if (mufflerDefinition == null)
                 mufflerDefinition = com.gtnewhorizon.structurelib.structure.StructureDefinition.<Controller>builder()
@@ -1038,6 +1204,7 @@ final class HologramNativeTargetPlanRegression {
 
         @Override
         public int survivalConstruct(ItemStack signal, int budget, ISurvivalBuildEnvironment env) {
+            if (mode == 15) throw new AssertionError("Observed pieces must not run the trigger constructor");
             passes++;
             nativeCalls++;
             if (started > 0) return 0;
@@ -1163,6 +1330,7 @@ final class HologramNativeTargetPlanRegression {
 
         @Override
         public void construct(ItemStack signal, boolean hints) {
+            if (mode == 15) throw new AssertionError("Observed pieces must not run the trigger constructor");
             if (mode == 12) {
                 World world = getBaseMetaTileEntity().getWorld();
                 // A creative constructor may refuse an installed tile and return void without replacing it.

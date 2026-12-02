@@ -30,6 +30,7 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 /** A native projector run on an owned controller/world. It never reads or edits the player's world. */
 public final class HologramNativeTargetPlan implements AutoCloseable {
@@ -137,6 +138,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private int phase;
     private boolean closed;
     private final boolean collectExecution;
+    private final boolean formedDisplay;
     private boolean executionMaterialsPresent = true;
     private boolean retainedSiteFootprint;
     private java.util.Iterator<HologramNativePreviewWorld.Placement> placementCursor;
@@ -164,6 +166,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     private HologramNativeTargetPlan(int id, ExtendedFacing orientation, ItemStack signal, NBTTagCompound config)
         throws IOException {
+        this(id, orientation, signal, config, 128, null, null);
+    }
+
+    private HologramNativeTargetPlan(int id, ExtendedFacing orientation, ItemStack signal, NBTTagCompound config,
+        int anchorY, List<HologramFormedStructure.Piece> pieces,
+        Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches) throws IOException {
         controllerId = id;
         if (signal == null || signal.getItem() == null
             || orientation == null
@@ -171,17 +179,21 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             || id >= GregTechAPI.METATILEENTITIES.length
             || GregTechAPI.METATILEENTITIES[id] == null) throw new IOException("原生控制器或投影参数无效。");
         configuration = (NBTTagCompound) config.copy();
-        collectExecution = !configuration.getBoolean("footprintOnly") && !configuration.getBoolean("rangeOnly")
+        formedDisplay = pieces != null;
+        collectExecution = !formedDisplay && !configuration.getBoolean("footprintOnly")
+            && !configuration.getBoolean("rangeOnly")
             && !configuration.getBoolean("templateComparison");
         NBTTagList choices = configuration.getTagList("nativeHatchChoices", 10);
         for (int index = 0; index < choices.tagCount(); index++) {
             NBTTagCompound row = choices.getCompoundTagAt(index);
             siteChoices.put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
         }
-        validation = new HologramNativePreviewItems(configuration, Collections.emptySet(), Collections::emptyMap);
+        validation = formedDisplay ? null
+            : new HologramNativePreviewItems(configuration, Collections.emptySet(), Collections::emptyMap);
         facing = orientation;
         trigger = canonicalTrigger(signal);
-        nativeRun = openNativePreview(id, facing, trigger, configuration);
+        nativeRun = openNativePreview(id, facing, trigger, configuration, anchorY, !formedDisplay);
+        if (formedDisplay) nativeRun.useFormedPieces(pieces, hatches);
         controller = (BaseMetaTileEntity) nativeRun.targetController();
         context = nativeRun.targetContext();
         world = nativeRun.targetWorld();
@@ -189,8 +201,13 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     private static HologramNativeStructurePreview openNativePreview(int id, ExtendedFacing facing, ItemStack signal,
         NBTTagCompound configuration) throws IOException {
+        return openNativePreview(id, facing, signal, configuration, 128, true);
+    }
+
+    private static HologramNativeStructurePreview openNativePreview(int id, ExtendedFacing facing, ItemStack signal,
+        NBTTagCompound configuration, int anchorY, boolean construction) throws IOException {
         NBTTagCompound portable = configuration.getCompoundTag("siteControllerConfiguration");
-        BaseMetaTileEntity controller = freshController(id, facing, portable);
+        BaseMetaTileEntity controller = freshController(id, facing, portable, anchorY);
         Object context = controller.getMetaTileEntity();
         IConstructable constructable = HologramStructureDiscovery.localConstructable(controller, context, facing);
         if (constructable == null) throw new IOException("控制器未提供原生投影流程。");
@@ -203,9 +220,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             constructable,
             false,
             signal,
-            () -> freshController(id, facing, portable),
+            () -> freshController(id, facing, portable, anchorY),
             facing,
-            true);
+            construction);
         preview.configure(configuration);
         return preview;
     }
@@ -215,6 +232,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         controllerId = id;
         facing = orientation;
         configuration = (NBTTagCompound) config.copy();
+        formedDisplay = false;
         collectExecution = !configuration.getBoolean("footprintOnly") && !configuration.getBoolean("rangeOnly");
         trigger = canonicalTrigger(Math.max(1, config.getInteger("main")), config.getCompoundTag("channels"));
         validation = null;
@@ -229,10 +247,15 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     static BaseMetaTileEntity freshController(int id, ExtendedFacing facing, NBTTagCompound portable)
         throws IOException {
+        return freshController(id, facing, portable, 128);
+    }
+
+    private static BaseMetaTileEntity freshController(int id, ExtendedFacing facing, NBTTagCompound portable,
+        int anchorY) throws IOException {
         HologramResourceWorld initial = HologramResourceWorld.declarations(GregTechAPI.sBlockMachines, 0);
         BaseMetaTileEntity fresh = new BaseMetaTileEntity();
         fresh.setWorldObj(initial);
-        fresh.yCoord = 128;
+        fresh.yCoord = anchorY;
         initial.tile = fresh;
         fresh.setInitialValuesAsNBT(null, (short) id);
         Object context = fresh.getMetaTileEntity();
@@ -339,6 +362,20 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 config == null ? new NBTTagCompound() : config);
         } catch (RuntimeException | LinkageError failure) {
             throw new IOException("原生目标初始化或配置无效。", failure);
+        }
+    }
+
+    /** Uses the machine's observed piece names and anchors for display only. */
+    static HologramNativeTargetPlan beginFormed(int controllerId, ExtendedFacing facing, int anchorY, ItemStack trigger,
+        List<HologramFormedStructure.Piece> pieces, Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches)
+        throws IOException {
+        var settings = new NBTTagCompound();
+        settings.setBoolean("footprintOnly", true);
+        settings.setBoolean("rangeOnly", true);
+        try {
+            return new HologramNativeTargetPlan(controllerId, facing, trigger, settings, anchorY, pieces, hatches);
+        } catch (RuntimeException | LinkageError failure) {
+            throw new IOException(HologramFormedStructure.UNAVAILABLE, failure);
         }
     }
 
@@ -898,6 +935,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         // also be the immutable execution rows because they do not carry native tile or resolver state.
         boolean shareExecution = initial && finalizedRow != null && collectExecution && tile == null && site == null;
         IStructureElement element = !shareExecution || block == Blocks.air ? nativeRun.elementAt(x, y, z) : null;
+        if (formedDisplay && element == null) return null;
         boolean air = block == Blocks.air && element != null
             && element.check(context, world, x, y, z)
             && HologramElementCatalog.nativeAir(element);
@@ -964,7 +1002,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     }
 
     boolean executionMaterialsPresent() {
-        return executionMaterialsPresent;
+        return !formedDisplay && executionMaterialsPresent;
     }
 
     boolean retainsProvedSiteFootprint() {

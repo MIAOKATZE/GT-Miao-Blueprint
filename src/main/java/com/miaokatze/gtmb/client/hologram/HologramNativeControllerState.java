@@ -7,6 +7,7 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import net.minecraft.nbt.NBTTagCompound;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
@@ -16,8 +17,10 @@ final class HologramNativeControllerState {
 
     private static final java.util.concurrent.atomic.AtomicLong NEXT_TARGET_REVISION = new java.util.concurrent.atomic.AtomicLong();
     private long targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
+    private long formationRevision;
     private boolean observed;
     private boolean targetReady;
+    private boolean formedReadOnly;
     private Stage stage = Stage.UNKNOWN;
     private Operation action = Operation.BUILD;
     private String reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
@@ -30,6 +33,18 @@ final class HologramNativeControllerState {
 
     Operation action() {
         return action;
+    }
+
+    Stage stage() {
+        return stage;
+    }
+
+    boolean hasVerifiedStage() {
+        return observed && stage != Stage.UNKNOWN && reason.isEmpty();
+    }
+
+    boolean formedReadOnly() {
+        return formedReadOnly;
     }
 
     void targetChanged() {
@@ -51,6 +66,10 @@ final class HologramNativeControllerState {
 
     void invalidateObservation() {
         observed = false;
+        targetReady = false;
+        formedReadOnly = false;
+        formationRevision = 0;
+        formedActionReason = "";
         stage = Stage.UNKNOWN;
         action = Operation.BUILD;
         reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
@@ -64,9 +83,16 @@ final class HologramNativeControllerState {
     }
 
     boolean observe(ServerObservation observation) {
+        return observation != null && observe(observation, observation.siteSettings());
+    }
+
+    boolean observe(ServerObservation observation, NBTTagCompound siteSettings) {
         if (observation == null || observation.targetRevision() != targetRevision) return false;
         observed = true;
         stage = observation.stage();
+        formedReadOnly = stage == Stage.FORMED && siteSettings.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY);
+        formationRevision = stage == Stage.FORMED ? siteSettings.getLong(HologramStockNativeWire.FORMATION_REVISION)
+            : 0;
         formedActionReason = stage == Stage.FORMED ? observation.formedActionReason() : "";
         reason = observation.reason();
         if (!allowed(stage, action)) action = stage == Stage.FORMED ? Operation.REPLACE : Operation.BUILD;
@@ -91,6 +117,8 @@ final class HologramNativeControllerState {
 
     String blocker(Operation next) {
         String selection = selectionBlocker(next);
+        if (selection.isEmpty() && next == Operation.REPLACE && formedReadOnly)
+            return projectorOr("native_common.preview.read_only", "只读预览");
         if (!selection.isEmpty() || targetReady) return selection;
         return targetReason.isEmpty() ? projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。")
             : HologramNativeUiText.reason(targetReason);
@@ -133,6 +161,7 @@ final class HologramNativeControllerState {
     }
 
     String statusCaption() {
+        if (stage == Stage.UNKNOWN && !reason.isEmpty()) return HologramNativeUiText.reason(reason);
         String status = switch (stage) {
             case CONTROLLER_ONLY -> projectorOr("native.ui.controller_only", "仅控制器");
             case UNFORMED -> projectorOr("native.ui.structure_incomplete", "结构未成型");
@@ -140,8 +169,10 @@ final class HologramNativeControllerState {
             default -> projectorOr("native.ui.reading_server_structure_state_14", "正在读取服务器结构状态");
         };
         if (!formedActionReason.isEmpty()) status += " · " + HologramNativeUiText.reason(formedActionReason);
-        if (action != Operation.DEMOLISH && !targetReason.isEmpty())
-            status += " · " + HologramNativeUiText.reason(targetReason);
+        if (action != Operation.DEMOLISH) {
+            if (formedReadOnly) status += " · " + projectorOr("native_common.preview.read_only", "只读预览");
+            else if (!targetReason.isEmpty()) status += " · " + HologramNativeUiText.reason(targetReason);
+        }
         if (!reason.isEmpty() && (stage != Stage.UNKNOWN
             || !projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。").equals(reason)))
             status += " · " + HologramNativeUiText.reason(reason);
@@ -157,6 +188,8 @@ final class HologramNativeControllerState {
         result.setInteger("nativeAction", action.uiIndex());
         result.setInteger("mode", legacyMode(action));
         result.setString("nativeStage", stage.name());
+        result.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, formedReadOnly);
+        result.setLong(HologramStockNativeWire.FORMATION_REVISION, formationRevision);
         result.setLong("nativeTargetRevision", targetRevision);
         result.setBoolean("nativeTargetReady", targetReady);
         result.setString("nativeObservationReason", reason);

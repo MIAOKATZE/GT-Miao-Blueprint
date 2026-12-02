@@ -29,9 +29,13 @@ def arguments():
     parser.add_argument("--scenario", choices=("forge-full", "center-full"))
     parser.add_argument("--formed-center-preview", action="store_true",
                         help="After the paid six-sector center forms, explicitly preview five sectors in the same world")
+    parser.add_argument("--formed-action", choices=("cold-baseline", "cold", "cold-one", "cold-unformed"),
+                        help="Open the same owned, reloaded center using a fresh projector")
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
     args = parser.parse_args()
-    if args.formed_center_preview and (args.scenario != "center-full" or not args.remote_linux or args.preview_only):
+    if args.formed_action and args.formed_center_preview:
+        parser.error("Select one formed-center scenario per run")
+    if (args.formed_center_preview or args.formed_action) and (args.scenario != "center-full" or not args.remote_linux or args.preview_only):
         parser.error("--formed-center-preview requires --remote-linux --scenario center-full paid construction")
     if args.preview_only and not args.scenario:
         parser.error("--preview-only requires a full --scenario")

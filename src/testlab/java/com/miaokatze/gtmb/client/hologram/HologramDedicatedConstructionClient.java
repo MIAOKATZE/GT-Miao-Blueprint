@@ -48,9 +48,8 @@ public final class HologramDedicatedConstructionClient {
     private static final String[] SOURCE_KEYS = { "materialMain", "materialContainers", "materialMe" };
     private static UUID completedRequest;
     private static long nativeCompleteAt;
-    private final HologramDedicatedPreviewSpec paidTarget = Boolean.getBoolean("gtmb.testlab.paidConstruction")
-        ? HologramDedicatedPreviewSpec.selected()
-        : null;
+    private final boolean integrated;
+    private final HologramDedicatedPreviewSpec paidTarget;
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long previousFrameAt, firstFrameAfterComplete;
     private JsonObject pendingPaidReceipt;
@@ -63,6 +62,7 @@ public final class HologramDedicatedConstructionClient {
     private HologramFourMachineWireAudit wire;
     private HologramColdOpenTiming coldOpen;
     private HologramDedicatedFormedCenterClient formedCenter;
+    private HologramDedicatedColdCenterClient coldCenter;
     private HologramScreen screen;
     private Path output;
     private int arm, phase, sourcePhase, begins, expectedSources;
@@ -73,9 +73,25 @@ public final class HologramDedicatedConstructionClient {
     private HologramFourMachineWireAudit.Begin begin;
     private String lastStatus;
 
+    private HologramDedicatedConstructionClient(boolean integrated) {
+        this.integrated = integrated;
+        connected = integrated;
+        paidTarget = integrated ? HologramDedicatedPreviewSpec.CENTER
+            : Boolean.getBoolean(HologramDedicatedConstructionProbe.PAID_CONSTRUCTION)
+                ? HologramDedicatedPreviewSpec.selected()
+                : null;
+    }
+
     public static void install() {
-        if (!Boolean.getBoolean(HologramDedicatedConstructionProbe.PROFILE)) return;
-        var fixture = new HologramDedicatedConstructionClient();
+        if (Boolean.getBoolean(HologramDedicatedConstructionProbe.PROFILE)) register(false);
+    }
+
+    static void installIntegrated() {
+        register(true);
+    }
+
+    private static void register(boolean integrated) {
+        var fixture = new HologramDedicatedConstructionClient(integrated);
         FMLCommonHandler.instance()
             .bus()
             .register(fixture);
@@ -84,14 +100,16 @@ public final class HologramDedicatedConstructionClient {
 
     private static boolean forgeEvents() {
         return HologramDedicatedConstructionProbe.sampleCount() > HologramDedicatedConstructionProbe.SAMPLE_COUNT
-            || Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW);
+            || Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)
+            || !HologramDedicatedConstructionProbe.FORMED_ACTION.isEmpty();
     }
 
     @SubscribeEvent
     public void formedCenterDraw(GuiScreenEvent.DrawScreenEvent.Post event) {
-        if (terminal || formedCenter == null) return;
+        if (terminal) return;
         try {
-            formedCenter.draw(event.gui);
+            if (coldCenter != null) coldCenter.draw(event.gui);
+            else if (formedCenter != null) formedCenter.draw(event.gui);
         } catch (Exception | LinkageError failure) {
             finish(failure);
         }
@@ -179,6 +197,8 @@ public final class HologramDedicatedConstructionClient {
                             .getAsBoolean()
                         && arm == HologramDedicatedConstructionProbe.sampleCount(),
                     "Exact server result or restoration missing " + result);
+                if (HologramDedicatedConstructionProbe.FORMED_ACTION.startsWith("cold"))
+                    require(coldCenter != null && coldCenter.published(), "Missing cold center observations");
                 if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW))
                     require(formedCenter != null && formedCenter.published(), "Missing formed center client preview");
                 finish(null);
@@ -186,7 +206,15 @@ public final class HologramDedicatedConstructionClient {
             }
             if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
             if (arm == HologramDedicatedConstructionProbe.sampleCount()) {
-                if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)) {
+                if (HologramDedicatedConstructionProbe.FORMED_ACTION.startsWith("cold")) {
+                    if (coldCenter == null) coldCenter = new HologramDedicatedColdCenterClient(
+                        mc,
+                        output,
+                        run,
+                        wire,
+                        HologramDedicatedConstructionProbe.FORMED_ACTION);
+                    coldCenter.advance();
+                } else if (Boolean.getBoolean(HologramDedicatedConstructionProbe.FORMED_CENTER_PREVIEW)) {
                     if (formedCenter == null)
                         formedCenter = new HologramDedicatedFormedCenterClient(mc, output, run, wire);
                     formedCenter.advance();
@@ -199,7 +227,7 @@ public final class HologramDedicatedConstructionClient {
                 return;
             }
             if ((phase != 3 || paidTarget == null) && ++waitTicks % 3 != 0) return;
-            if (wire == null) wire = new HologramFourMachineWireAudit(mc, false);
+            if (wire == null) wire = new HologramFourMachineWireAudit(mc, integrated);
             if (phase != 0 && mc.currentScreen == screen && screen.ui.tutorial.active()) {
                 status("structure tutorial");
                 if (visit.takeTutorialExit(screen, true))
@@ -547,10 +575,12 @@ public final class HologramDedicatedConstructionClient {
             var result = new JsonObject();
             result.addProperty("runId", run);
             result.addProperty("passed", failure == null);
+            result.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
             result.addProperty("verifiedSamples", arm);
             result.add("artifact", HologramDedicatedConstructionProbe.artifact());
             if (failure != null) result.addProperty("error", failure.toString());
             if (failure != null && wire != null) result.add("events", new Gson().toJsonTree(wire.snapshot()));
+            if (failure != null && coldCenter != null) result.add("coldOpen", coldCenter.diagnostics());
             if (failure != null && formedCenter != null) result.add("formedCenterPreview", formedCenter.diagnostics());
             HologramDedicatedConstructionProbe.write(output.resolve("client-result.json"), result);
         } catch (Exception problem) {
@@ -558,6 +588,12 @@ public final class HologramDedicatedConstructionClient {
             else failure = problem;
         }
         if (failure != null) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.error("Owned GTMB TCP client failed", failure);
+        if (integrated) {
+            FMLCommonHandler.instance()
+                .bus()
+                .unregister(this);
+            return; // The registered integrated owner verifies business restoration before leaving.
+        }
         // Preview completion runs inside ClientTickEvent. Let the main loop disconnect after its final frame.
         if (coldOpen == null && paidTarget == null && mc.theWorld != null) {
             mc.theWorld.sendQuittingDisconnectingPacket();

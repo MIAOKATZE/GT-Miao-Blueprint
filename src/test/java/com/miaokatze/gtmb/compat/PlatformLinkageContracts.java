@@ -166,6 +166,13 @@ public final class PlatformLinkageContracts {
             for (AbstractInsnNode instruction : method.instructions.toArray()) {
                 if (instruction instanceof MethodInsnNode) {
                     MethodInsnNode call = (MethodInsnNode) instruction;
+                    // Forge strips the S35 NBT getter on a dedicated server. Only the receiving hook may use it.
+                    if (source.name.endsWith("/MixinHologramControllerFormation")
+                        && call.owner.equals("net/minecraft/network/play/server/S35PacketUpdateTileEntity")
+                        && call.desc.equals("()Lnet/minecraft/nbt/NBTTagCompound;")
+                        && !method.desc.contains("Lnet/minecraft/network/play/server/S35PacketUpdateTileEntity;")) {
+                        failures.add(source.name + "." + method.name + " reads S35 NBT on its sending side");
+                    }
                     link(
                         source.name,
                         call.owner,

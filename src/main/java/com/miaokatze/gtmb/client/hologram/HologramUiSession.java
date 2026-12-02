@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import com.miaokatze.gtmb.client.hologram.HologramUiMemory.UiMemory;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 /** Internal session workflow; composed by the workstation, never part of the mod extension API. */
@@ -168,10 +169,13 @@ final class HologramUiSession {
         }
         boolean previousModelVisible = workbenchModelVisible();
         boolean nextModelVisible = HologramInputContext.allowsWorkbenchModel(next);
-        if (nextModelVisible) HologramRenderer.controllerDetailsPublished(state, next);
-        else if (previousModelVisible) ui.preview.suspendWorkbenchModel();
+        boolean previousUnverified = nativeStructureUnverified();
+        boolean nextUnverified = nativeStructureUnverified(next);
+        if (nextModelVisible && !nextUnverified) HologramRenderer.controllerDetailsPublished(state, next);
+        else if (previousModelVisible && !previousUnverified) ui.preview.suspendWorkbenchModel();
         state = next;
-        if (previousModelVisible != nextModelVisible) ui.shell.refreshTaskProgress();
+        if (previousModelVisible != nextModelVisible || previousUnverified != nextUnverified)
+            ui.shell.refreshTaskProgress();
         ui.textBoxes.acknowledge(next);
         if (materialReviewSequence >= 0 && revision() != materialReviewRevision) clearMaterialReviewAction();
         ui.library.acceptSourceSwitchProposal();
@@ -340,9 +344,18 @@ final class HologramUiSession {
     }
 
     boolean previewSelectionAvailable() {
-        if (!workbenchModelVisible()) return false;
+        if (!workbenchModelVisible() || nativeStructureUnverified()) return false;
         if (!state.data.getBoolean("localStandardController")) return editable();
         return !state.cells.isEmpty() && !state.data.getBoolean("targetClosed");
+    }
+
+    boolean nativeStructureUnverified() {
+        return nativeStructureUnverified(state);
+    }
+
+    private static boolean nativeStructureUnverified(HologramState snapshot) {
+        return snapshot.data.getBoolean("localStandardController")
+            && "UNKNOWN".equals(snapshot.data.getString("nativeStage"));
     }
 
     /** Whole native construction may use the sealed target before alternative choices are populated. */
@@ -435,6 +448,12 @@ final class HologramUiSession {
         if (this.state.data.getBoolean("targetClosed")) return projectorOr(
             "native.ui.controller_demolished_final_results_are_kept_right",
             "控制器已拆除；保留最终统计，重新右键新控制器开启任务。");
+        if (state.data.getBoolean("localStandardController")) {
+            if (state.data.getBoolean(HologramStockNativeWire.FORMED_READ_ONLY))
+                return projectorOr("native_common.preview.read_only", "只读预览");
+            String observation = state.data.getString("nativeObservationReason");
+            if (!observation.isEmpty()) return HologramNativeUiText.reason(observation);
+        }
         if (pendingTicket.sequence() >= 0)
             return projectorOr("native.ui.wait_for_the_server_response_before_continuing", "等待服务端回执后可操作。");
         if (this.state.data.getBoolean("capturePending"))
@@ -654,7 +673,8 @@ final class HologramUiSession {
     }
 
     HologramProgress modelTransportProgress() {
-        return workbenchModelVisible() ? HologramClientProgress.view("snapshot", "") : null;
+        return workbenchModelVisible() && !nativeStructureUnverified() ? HologramClientProgress.view("snapshot", "")
+            : null;
     }
 
     void transportRejected(NBTTagCompound event) {

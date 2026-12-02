@@ -903,13 +903,15 @@ final class HologramEditorShell {
     }
 
     void setDockExpanded(boolean expanded) {
-        if (inspectorOpen != expanded) {
-            inspectorPositioned = false;
-            if (inspectorBody != null) inspectorBody.setEnabled(false);
-        }
+        if (inspectorOpen != expanded) invalidateInspectorPosition();
         inspectorOpen = expanded;
         if (dock != null) dock.expanded(expanded && !inspectorFloating && !inspectorAutoOverlay);
         if (root != null) root.scheduleResize();
+    }
+
+    private void invalidateInspectorPosition() {
+        inspectorPositioned = false;
+        if (inspectorBody != null) inspectorBody.setEnabled(false);
     }
 
     private void toggleInspectorFloating() {
@@ -944,6 +946,7 @@ final class HologramEditorShell {
         boolean overlay = available - librarySpace - 184 < 180;
         if (inspectorAutoOverlay != overlay) {
             inspectorAutoOverlay = overlay;
+            if (inspectorOpen && !inspectorFloating) invalidateInspectorPosition();
             dock.expanded(inspectorOpen && !inspectorFloating && !overlay);
             root.scheduleResize();
         }
@@ -973,12 +976,16 @@ final class HologramEditorShell {
             int y = Math.max(0, Math.min(inspectorY, content.getArea().height - h));
             placeInspector(inspectorBody, x, y, w, h);
         } else if (inspectorAutoOverlay) {
-            int[] area = absoluteBounds(dock), origin = bounds(content);
-            if (origin == null) return;
-            int w = Math.min(184, Math.max(100, content.getArea().width - 24));
-            int librarySpace = ui.workspaces.blueprint() ? libraryDrawer.isExpanded() ? libraryWidth : 18 : 0;
-            int x = Math.max(0, content.getArea().width - librarySpace - w);
-            placeInspector(inspectorBody, x, area[1] - origin[1], w, area[3]);
+            if (launchers == null || !launchers.isValid()
+                || launchers.getPanel() != host
+                || !layoutAutomaticInspector(
+                    inspectorBody,
+                    dock.getArea(),
+                    launchers.getArea(),
+                    inspectorBody.getParent()
+                        .getArea(),
+                    dock.requiresResize() || launchers.requiresResize()))
+                return;
         } else if (!layoutDockedInspector(
             inspectorBody,
             dock.getArea(),
@@ -997,6 +1004,16 @@ final class HologramEditorShell {
         boolean resizePending) {
         if (!expanded || resizePending || slot.width < 100 || slot.height <= 0) return false;
         placeInspector(paper, slot.x - paperParent.x, slot.y - paperParent.y, slot.width, slot.height);
+        return true;
+    }
+
+    static boolean layoutAutomaticInspector(Flow paper, Area slot, Area launcherRail, Area paperParent,
+        boolean resizePending) {
+        int right = Math.min(paperParent.width, launcherRail.x - paperParent.x);
+        if (resizePending || launcherRail.width <= 0 || slot.height <= 0 || right < 100) return false;
+        // The paper draws above the workbench. Keep its hit area clear of the launcher rail.
+        int width = Math.min(184, right);
+        placeInspector(paper, right - width, slot.y - paperParent.y, width, slot.height);
         return true;
     }
 

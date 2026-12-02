@@ -13,12 +13,13 @@ import tectech.thing.CustomItemList;
 public enum HologramDedicatedPreviewSpec {
 
     FORGE("forge-full", "tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods", 7_561),
-    CENTER("center-full", "com.miaokatze.gtsr.common.machine.orecenter.MTEMineralIntegrationCenter", 160_544);
+    CENTER("center-full", "com.miaokatze.gtsr.common.machine.orecenter.MTEMineralIntegrationCenter",
+        oneSector() ? 46_947 : 160_544);
 
     public static final String ENABLED = "gtmb.testlab.previewOnly";
     public static final String SCENARIO = "gtmb.testlab.dedicatedScenario";
     public static final String SECTOR_CHANNEL = "ore_center_sectors";
-    public static final int CENTER_SECTORS = 6;
+    public static final int CENTER_SECTORS = oneSector() ? 1 : 6;
     public static final int CENTER_MAIN = 6;
 
     public final String scenario;
@@ -29,6 +30,10 @@ public enum HologramDedicatedPreviewSpec {
         this.scenario = scenario;
         this.controllerClass = controllerClass;
         this.expectedCells = expectedCells;
+    }
+
+    private static boolean oneSector() {
+        return "cold-one".equals(System.getProperty("gtmb.testlab.formedAction"));
     }
 
     public static HologramDedicatedPreviewSpec selected() {

@@ -10,6 +10,7 @@ import java.util.Set;
 
 import com.gtnewhorizon.gtnhmixins.ILateMixinLoader;
 import com.gtnewhorizon.gtnhmixins.LateMixin;
+import com.miaokatze.gtmb.testlab.GtmbIntegratedCenterScenario;
 
 import cpw.mods.fml.relauncher.FMLLaunchHandler;
 
@@ -22,6 +23,14 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
 
     public List<String> getMixins(Set<String> mods) {
         var mixins = new ArrayList<String>();
+        String integratedAction = GtmbIntegratedCenterScenario.action();
+        if (!integratedAction.isEmpty() && FMLLaunchHandler.side()
+            .isClient()) {
+            mixins.addAll(
+                Arrays.asList("MixinColdOpenFocus", "MixinPaidConstructionClient", "MixinPaidConstructionReply"));
+            if (integratedAction.startsWith("cold")) mixins.add("MixinDedicatedColdObservation");
+            return mixins;
+        }
         boolean dedicatedPreview = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("gtmb.testlab.previewOnly");
         String profile = System.getProperty("miaotest.host.profile", "");
@@ -34,8 +43,11 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 || profile.equals("ebf-demolition-preview")
                 || profile.equals("ebf-demolition-run")
                 || profile.equals("ebf-demolition-disconnect"));
+        boolean paidFormedAction = Boolean.getBoolean("gtmb.testlab.paidConstruction")
+            && !System.getProperty("gtmb.testlab.formedAction", "")
+                .isEmpty();
         boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview")
+            && (Boolean.getBoolean("gtmb.testlab.dedicatedFormedCenterPreview") || paidFormedAction)
             && System.getProperty("miaotest.host.runId") != null;
         if ((dedicatedPreview || formedEbfReopen || formedCenter) && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) {
@@ -59,6 +71,8 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 "MixinEbfDemolitionExecutionAudit",
                 "MixinEbfDemolitionSettlementAudit",
                 "MixinEbfDemolitionDeliveryAudit"));
+        if (Boolean.getBoolean("gtmb.testlab.paidConstruction") && System.getProperty("gtmb.testlab.formedAction", "")
+            .startsWith("cold")) mixins.add("MixinDedicatedColdObservation");
         if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
             mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
         if (("ebf-actions".equals(System.getProperty("miaotest.host.profile"))

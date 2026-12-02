@@ -29,6 +29,12 @@ public final class HologramStockNativeWire {
     public static final String FORMED_REPLACEMENT_SUPPORTED = "formedReplacementSupported";
     public static final String FORMED_HATCHES = "formedHatches";
     public static final String FORMED_ACTION_REASON = "formedActionReason";
+    public static final String FORMED_PIECES = "nativeFormedPieces";
+    public static final String FORMATION_REVISION = "nativeFormationRevision";
+    public static final String FORMED_READ_ONLY = "nativeFormedReadOnly";
+    static final int MAX_FORMED_PIECES = 4096;
+    // The 1 MiB observation also carries the compact array of registered hatches.
+    static final int FORMED_PIECE_BYTES = 128 * 1024;
     public static final String REPLACEMENT_CHOICES = "replacementChoices";
     public static final int MAX_EXPLICIT_CHOICES = 128;
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
@@ -580,6 +586,8 @@ public final class HologramStockNativeWire {
                 || data.getString("reason")
                     .length() > 192)
                 return null;
+            var settings = data.getCompoundTag("siteSettings");
+            if (!validFormationSettings(Stage.values()[stage], settings)) return null;
             observation = new ServerObservation(
                 data.getInteger("controller"),
                 data.getInteger("x"),
@@ -588,7 +596,7 @@ public final class HologramStockNativeWire {
                 Stage.values()[stage],
                 data.getLong("targetRevision"),
                 data.getString("reason"),
-                data.getCompoundTag("siteSettings"));
+                settings);
         }
         return new Reply(key, state, placed, reason, observation);
     }
@@ -608,6 +616,44 @@ public final class HologramStockNativeWire {
             || !tag.hasKey(INTENT, 4)) return null;
         var key = new Key(uuid(tag.getString(REQUEST)), tag.getLong(INTENT));
         return key.valid() ? key : null;
+    }
+
+    static boolean validFormationSettings(Stage stage, NBTTagCompound settings) {
+        if (settings.hasKey(FORMED_READ_ONLY) && (stage != Stage.FORMED || !exactBoolean(settings, FORMED_READ_ONLY)))
+            return false;
+        if (settings.hasKey(FORMATION_REVISION) && (stage != Stage.FORMED || !settings.hasKey(FORMATION_REVISION, 4)
+            || settings.getLong(FORMATION_REVISION) <= 0)) return false;
+        if (!settings.hasKey(FORMED_PIECES)) return true;
+        if (!settings.hasKey(FORMATION_REVISION, 4) || !settings.hasKey(FORMED_PIECES, 9)) return false;
+        var pieces = settings.getTagList(FORMED_PIECES, 10);
+        if (pieces.tagCount() == 0 || pieces.tagCount() > MAX_FORMED_PIECES) return false;
+        int bytes = 0;
+        var unique = new HashSet<NBTTagCompound>();
+        for (int i = 0; i < pieces.tagCount(); i++) {
+            var piece = pieces.getCompoundTagAt(i);
+            if (piece.func_150296_c()
+                .size() != 4 || !piece.hasKey("name", 8)
+                || !piece.hasKey("a", 3)
+                || !piece.hasKey("b", 3)
+                || !piece.hasKey("c", 3)) return false;
+            int weight = formedPieceWeight(
+                piece.getString("name"),
+                piece.getInteger("a"),
+                piece.getInteger("b"),
+                piece.getInteger("c"));
+            if (weight == 0 || (bytes += weight) > FORMED_PIECE_BYTES || !unique.add(piece)) return false;
+        }
+        return true;
+    }
+
+    static int formedPieceWeight(String name, int a, int b, int c) {
+        if (name.isEmpty() || name.length() > 256 || !formedAnchor(a) || !formedAnchor(b) || !formedAnchor(c)) return 0;
+        // Named NBT fields plus the worst-case modified UTF-8 length of the piece name.
+        return 40 + 3 * name.length();
+    }
+
+    private static boolean formedAnchor(int value) {
+        return value >= -4096 && value <= 4096;
     }
 
     private static boolean exactBoolean(NBTTagCompound tag, String key) {

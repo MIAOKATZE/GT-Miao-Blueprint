@@ -25,6 +25,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureElementChain;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 
 /** Compatibility boundary for capture/render consumers; generation belongs to the projector simulation. */
 public final class HologramNativeStructurePreview implements AutoCloseable {
@@ -72,6 +73,11 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
 
     void configure(net.minecraft.nbt.NBTTagCompound settings) {
         simulation.configure(settings);
+    }
+
+    void useFormedPieces(List<HologramFormedStructure.Piece> pieces,
+        Long2ObjectMap<HologramLocalControllerCapture.FormedHatch> hatches) throws IOException {
+        simulation.useFormedPieces(pieces, hatches);
     }
 
     static void piece(IStructureDefinition<?> definition, Object context, ItemStack signal, World world) {

@@ -1,9 +1,9 @@
 """Connect the GTMB construction fixture to its registered Linux server."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
+import importlib.util
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -45,7 +45,9 @@ def fixture_flags(run, output, job):
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
         flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
-    if job.get('formedCenterPreview'):
+    if job.get('formedAction'):
+        flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
+    elif job.get('formedCenterPreview'):
         flags.append('-Dgtmb.testlab.dedicatedFormedCenterPreview=true')
     return flags
 
@@ -98,31 +100,8 @@ def gtmb_profile_path():
     return host.unredirected(preparation.profiles.repo_path(MODULE) / 'tools/testlab/profile.py')
 
 
-def install_formed_center_profile(work, run, expected_sha256):
-    staged = host.unredirected(work / FORMED_CENTER_PROFILE_FILE)
-    payload = staged.read_bytes()
-    if sha256(payload).hexdigest() != expected_sha256:
-        raise ValueError('Staged Linux GTMB profile SHA-256 does not match the run manifest')
-    destination = gtmb_profile_path()
-    if not destination.is_relative_to(host.ROOT):
-        raise ValueError('Linux GTMB profile escaped the declared code root')
-    if not destination.exists():
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination = host.unredirected(destination)
-        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.gtmb-profile-', delete=False) as stream:
-            temporary = Path(stream.name)
-        try:
-            temporary.write_bytes(payload)
-            try:
-                os.link(temporary, destination)
-            except FileExistsError:
-                pass  # An independently deployed file must pass the same no-overwrite hash check below.
-        finally:
-            temporary.unlink()
-    if not destination.is_file() or host.sha(host.unredirected(destination)) != expected_sha256:
-        raise RuntimeError('A different Linux GTMB project profile already exists; it was preserved')
-
-    # Check the installed profile with the existing shared preparation module on an isolated run-owned fixture.
+def verify_formed_center_preparation(work, run):
+    # Check the staged profile with the existing shared preparation module on an isolated run-owned fixture.
     probe = Path(tempfile.mkdtemp(prefix='formed-config-preparation-probe-', dir=work))
     root, evidence = probe / 'instance', probe / 'evidence'
     nested, legacy = (root / path for path in FORMED_CENTER_GTSR_CONFIGS)
@@ -138,8 +117,40 @@ def install_formed_center_profile(work, run, expected_sha256):
             nested.write_bytes(b'changed by the mock runtime')
             legacy.write_bytes(b'created by the mock runtime')
         verify_server_gtsr_configs(root, entries)
-    return {'path': str(destination), 'sha256': expected_sha256,
-            'preparationSHA256': host.sha(host.unredirected(preparation.__file__)), 'preparationVerified': True}
+
+
+@contextmanager
+def use_formed_center_profile(work, run, expected_sha256, cleanup):
+    staged = host.unredirected(work / FORMED_CENTER_PROFILE_FILE)
+    if staged.parent != work or host.sha(staged) != expected_sha256:
+        raise ValueError('Staged Linux GTMB profile SHA-256 or ownership does not match the run manifest')
+    registered = gtmb_profile_path()
+    if not registered.is_relative_to(host.ROOT):
+        raise ValueError('Linux GTMB profile escaped the declared code root')
+    if registered.exists() and not registered.is_file():
+        raise ValueError('Registered Linux GTMB profile is not a file')
+    original_sha = host.sha(registered) if registered.is_file() else None
+    spec = importlib.util.spec_from_file_location('_gtmb_testlab_profile_' + run.replace('-', ''), staged)
+    if spec is None or spec.loader is None:
+        raise ValueError('Staged Linux GTMB profile cannot be loaded')
+    adapter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(adapter)
+    load = preparation.profiles.load
+
+    def run_profile(module, name='profile'):
+        return adapter if module == MODULE and name == 'profile' else load(module, name)
+
+    preparation.profiles.load = run_profile
+    try:
+        verify_formed_center_preparation(work, run)
+        yield {'path': str(staged), 'sha256': expected_sha256, 'scopedToRun': True,
+               'registeredProfileSHA256': original_sha, 'preparationVerified': True,
+               'preparationSHA256': host.sha(host.unredirected(preparation.__file__))}
+    finally:
+        preparation.profiles.load = load
+        current_sha = host.sha(registered) if registered.is_file() else None
+        cleanup['registeredGtmbProfileUnchanged'] = current_sha == original_sha and (
+            registered.is_file() or not registered.exists())
 
 
 def verify_preview(receipt, run, scenario, diagnostics):
@@ -173,15 +184,16 @@ def verify_preview(receipt, run, scenario, diagnostics):
     return sample
 
 
-def verify_paid(receipt, run, scenario):
+def verify_paid(receipt, run, scenario, action=None):
     samples = receipt['samples']
     if len(samples) != 1:
         raise ValueError('Expected one full paid construction')
     sample = samples[0]
     client = sample['client']
-    cells = FULL_CELLS[scenario] - 1
+    cells = (46947 if action == 'cold-one' else FULL_CELLS[scenario]) - 1
+    sectors = 1 if action == 'cold-one' else 6 if scenario == 'center-full' else 0
     if (sample['scenario'] != scenario or sample['sources'] != 'ae-only' or sample['restored'] is not True
-            or sample['nativeFormed'] is not True or sample['nativeSectors'] != (6 if scenario == 'center-full' else 0)
+            or sample['nativeFormed'] is not True or sample['nativeSectors'] != sectors
             or any(sample[k] != cells for k in ('targetCells', 'writes', 'deducted', 'forgePlaceEvents'))
             or not valid_run(client, run) or client['scenario'] != scenario or client['request'] != sample['request']
             or client['actor'] != client_qa.ACTOR_UUID or client['sources'] != 4 or client['begins'] != 1
@@ -200,6 +212,18 @@ def verify_paid(receipt, run, scenario):
             and 0 < sample['firstToLastNanos'] <= sample['serverBeginToCompleteSubmitNanos']
             and sample['serverLastPlaceToCompleteSubmitNanos'] >= 0):
         raise ValueError('Full construction server placement and submission boundaries differ')
+    return client
+
+
+def verify_formed_action(receipt, run, action):
+    observed = receipt['samples'][0]['coldOpen']
+    fixture, client = observed['setup'], observed['client']
+    if (fixture['action'] != action or client['action'] != action or not valid_run(client, run)
+            or fixture['actor'] != client_qa.ACTOR_UUID or client['actor'] != fixture['actor']
+            or client['anchor'] != fixture['anchor'] or not client['passed'] or not observed['observations']
+            or observed['acceptedJobs'] or fixture['reloadedNativeTile'] == (action == 'cold-unformed')
+            or (action != 'cold-unformed' and observed['readyAfterReloadNanos'] <= 0)):
+        raise ValueError('Cold opening, native state or actor mismatch')
     return client
 
 
@@ -299,6 +323,7 @@ def run_server(work, run):
     result = {'runId': run, 'startedAt': host.stamp(), 'status': 'FAIL', 'cleanup': {}}
     cleanup = result['cleanup']
     process = world = lock = None
+    profile_scope = ExitStack()
 
     def active():
         return process is not None and process.poll() is None
@@ -311,6 +336,8 @@ def run_server(work, run):
                 or job['scenario'] is not None and job['scenario'] not in FULL_CELLS
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
+                or job.get('formedAction') not in (None, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed')
+                or job.get('formedAction') and not job.get('formedCenterPreview')
                 or type(job.get('formedCenterPreview', False)) is not bool
                 or job.get('formedCenterPreview') and (job['scenario'] != 'center-full' or job['previewOnly']
                     or type(job.get('formedCenterProfileSHA256')) is not str
@@ -318,7 +345,8 @@ def run_server(work, run):
                 or host.sha(work / HELPER) != job['helperSHA256']):
             raise ValueError('Remote run, deadline or helper hash mismatch')
         if job.get('formedCenterPreview'):
-            result['formedCenterProfile'] = install_formed_center_profile(work, run, job['formedCenterProfileSHA256'])
+            result['formedCenterProfile'] = profile_scope.enter_context(
+                use_formed_center_profile(work, run, job['formedCenterProfileSHA256'], cleanup))
         instance = host.registered(host.REGISTRY, MODULE)
         root = instance['_path']
         baseline_world = host.server_world(instance)
@@ -400,8 +428,10 @@ def run_server(work, run):
                 if job['previewOnly']:
                     verify_preview(receipt, run, job['scenario'], job['meshDiagnostics'])
                 elif job['scenario']:
-                    verify_paid(receipt, run, job['scenario'])
-                    if job.get('formedCenterPreview'):
+                    verify_paid(receipt, run, job['scenario'], job.get('formedAction'))
+                    if job.get('formedAction'):
+                        verify_formed_action(receipt, run, job['formedAction'])
+                    elif job.get('formedCenterPreview'):
                         verify_formed_center_preview(receipt, run)
                 result['status'] = 'PASS'
             finally:
@@ -422,6 +452,14 @@ def run_server(work, run):
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         result['error'] = str(error)
     finally:
+        try:
+            profile_scope.close()
+            if result.get('formedCenterProfile') and cleanup.get('registeredGtmbProfileUnchanged') is not True:
+                raise RuntimeError('The registered Linux GTMB profile changed during the run')
+        except (OSError, RuntimeError, ValueError, KeyError) as error:
+            cleanup['registeredGtmbProfileError'] = str(error)
+            result['status'] = 'FAIL'
+            result.setdefault('error', str(error))
         if lock is not None:
             cleanup['leaseReleased'] = not lock.exists()
         result['finishedAt'] = host.stamp()
@@ -536,14 +574,14 @@ def run_client(args):
     job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-           'formedCenterPreview': args.formed_center_preview}
+           'formedCenterPreview': bool(args.formed_center_preview or args.formed_action), 'formedAction': args.formed_action}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
               'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
               'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-              'formedCenterPreview': args.formed_center_preview}
-    if args.formed_center_preview:
-        profile = gtmb_profile_path()
+              'formedCenterPreview': job['formedCenterPreview'], 'formedAction': args.formed_action}
+    if job['formedCenterPreview']:
+        profile = host.unredirected(Path(__file__).with_name('profile.py'))
         job['formedCenterProfileSHA256'] = host.sha(profile)
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
@@ -571,7 +609,7 @@ def run_client(args):
 
     try:
         remote.ssh(['mkdir', '-m', '700', '--', work])
-        if args.formed_center_preview:
+        if job['formedCenterPreview']:
             remote.upload(profile, work / FORMED_CENTER_PROFILE_FILE)
         stage_bundle(remote, work, args.bundle, MODULE)
         remote.upload(helper, work / HELPER)
@@ -587,10 +625,10 @@ def run_client(args):
                 or ready.get('instance') != str(remote.code / 'Testlab/instances/GTMB/服务端')
                 or not ready.get('identity', {}).get('pid')):
             raise ValueError('GTMB Linux server did not prove the registered instance and artifact')
-        if args.formed_center_preview:
+        if job['formedCenterPreview']:
             deployed = ready.get('formedCenterProfile', {})
             if (deployed.get('sha256') != job['formedCenterProfileSHA256']
-                    or deployed.get('preparationVerified') is not True):
+                    or deployed.get('preparationVerified') is not True or deployed.get('scopedToRun') is not True):
                 raise ValueError('Linux GTMB profile SHA-256 or shared preparation was not verified')
             report['linuxFormedCenterProfile'] = deployed
         with ExitStack() as stack:
@@ -651,9 +689,13 @@ def run_client(args):
                         or not screenshot.is_file()):
                     raise ValueError('Cold preview did not preserve the matching client receipt and complete frame')
             elif args.scenario:
-                if verify_paid(server_result, run, args.scenario) != host.read(output / 'client-0.json'):
+                if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
-                if args.formed_center_preview:
+                if args.formed_action:
+                    observed = verify_formed_action(server_result, run, args.formed_action)
+                    if observed != host.read(output / 'client-1.json'):
+                        raise ValueError('Cold center evidence differs across client and server')
+                elif args.formed_center_preview:
                     preview = verify_formed_center_preview(server_result, run)
                     images = {'defaultSixScreenshot': 'screenshots/gtmb-center-formed-six-default.png',
                               'screenshot': 'screenshots/gtmb-center-formed-six-to-five.png'}
@@ -682,18 +724,25 @@ def run_client(args):
                 fixture.publish(stop, work / stop.name)
                 final = fixture.wait('report.json', 120)
                 host.write(output / 'linux-server-receipt.json', final)
-                if args.formed_center_preview:
+                if job['formedCenterPreview']:
                     remote_cleanup = final.get('cleanup', {})
                     restored = remote_cleanup.get('gtsrConfigurationsRestored', {})
+                    if 'registeredGtmbProfileUnchanged' in remote_cleanup:
+                        cleanup['linuxRegisteredProfileUnchanged'] = remote_cleanup['registeredGtmbProfileUnchanged']
                     if 'gtsrConfigurationRecoveryState' in remote_cleanup:
                         cleanup['linuxGtsrConfigurationRecoveryState'] = remote_cleanup['gtsrConfigurationRecoveryState']
                     if set(restored) == set(FORMED_CENTER_GTSR_CONFIGS):
                         cleanup['linuxGtsrConfigurationsRestored'] = restored
                     if (final.get('status') == 'PASS'
                             and (final.get('formedCenterProfile') != report.get('linuxFormedCenterProfile')
-                                 or 'linuxGtsrConfigurationsRestored' not in cleanup)):
+                                 or 'linuxGtsrConfigurationsRestored' not in cleanup
+                                 or cleanup.get('linuxRegisteredProfileUnchanged') is not True)):
                         raise ValueError('Linux GTMB profile or exact GTSR configuration recovery proof is missing')
-                remote.download(fixture.server / 'server-console.log', output / 'server-console.log')
+                console = fixture.server / 'server-console.log'
+                if fixture.query(['test', '-f', console]).returncode == 0:
+                    remote.download(console, output / 'server-console.log')
+                elif final.get('status') == 'PASS':
+                    raise ValueError('Linux GTMB server console evidence is missing')
                 if (final.get('status') != 'PASS' or cleanup.get('clientForced') or not cleanup.get('clientLeaseReleased')
                         or not final.get('cleanup', {}).get('leaseReleased')
                         or not final.get('cleanup', {}).get('worldDeleted')):

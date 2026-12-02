@@ -78,6 +78,7 @@ final class HologramNativeProjectionWireRegression {
 
     static void run() {
         demolitionUsesTheServerFootprint();
+        formationRepliesAreBounded();
         materialChoicesBindOnlyPreparation();
         for (Operation operation : Arrays.asList(Operation.BUILD, Operation.REPLACE)) {
             var channels = new LinkedHashMap<String, Integer>();
@@ -255,6 +256,66 @@ final class HologramNativeProjectionWireRegression {
             1);
         SimpleAssert.that(!forged.valid(), "duplicate positions are rejected before any server work");
         blueprintLegacyModesRejected();
+    }
+
+    private static void formationRepliesAreBounded() {
+        var settings = new NBTTagCompound();
+        settings.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, true);
+        settings.setLong(HologramStockNativeWire.FORMATION_REVISION, 7);
+        var pieces = new NBTTagList();
+        pieces.appendTag(formedPiece("ring", -4096, 0, 5));
+        pieces.appendTag(formedPiece("ring", -4096, 0, 10));
+        settings.setTag(HologramStockNativeWire.FORMED_PIECES, pieces);
+        var reply = formationReply(Stage.FORMED, settings);
+        SimpleAssert.eq(
+            reply,
+            HologramStockNativeWire.readReply(HologramStockNativeWire.writeReply(reply)),
+            "distinct native anchors and their formation version round-trip together");
+
+        var falseStage = formationReply(Stage.UNFORMED, settings);
+        SimpleAssert.eq(
+            null,
+            HologramStockNativeWire.readReply(HologramStockNativeWire.writeReply(falseStage)),
+            "unformed replies cannot attach a formed structure");
+        pieces.appendTag(formedPiece("ring", -4096, 0, 10));
+        SimpleAssert.that(
+            !HologramStockNativeWire.validFormationSettings(Stage.FORMED, settings),
+            "repeated piece anchors cannot multiply the rendered shape");
+
+        var outOfRange = new NBTTagList();
+        outOfRange.appendTag(formedPiece("ring", 4097, 0, 5));
+        settings.setTag(HologramStockNativeWire.FORMED_PIECES, outOfRange);
+        SimpleAssert.that(
+            !HologramStockNativeWire.validFormationSettings(Stage.FORMED, settings),
+            "out-of-range native anchors cannot reach the renderer");
+
+        var oversized = new NBTTagList();
+        String wide = String.join("", Collections.nCopies(256, "墙"));
+        for (int i = 0; i < 163; i++) oversized.appendTag(formedPiece(wide, i, 0, 0));
+        settings.setTag(HologramStockNativeWire.FORMED_PIECES, oversized);
+        var tooBig = formationReply(Stage.FORMED, settings);
+        SimpleAssert.eq(
+            null,
+            HologramStockNativeWire.readReply(HologramStockNativeWire.writeReply(tooBig)),
+            "the piece budget also bounds modified UTF-8 bytes per observation");
+    }
+
+    private static Reply formationReply(Stage stage, NBTTagCompound settings) {
+        return new Reply(
+            new Key(UUID.randomUUID(), 1),
+            Phase.CAPABLE,
+            0,
+            "",
+            new ServerObservation(1000, 10, 80, -20, stage, 27, "", settings));
+    }
+
+    private static NBTTagCompound formedPiece(String name, int a, int b, int c) {
+        var piece = new NBTTagCompound();
+        piece.setString("name", name);
+        piece.setInteger("a", a);
+        piece.setInteger("b", b);
+        piece.setInteger("c", c);
+        return piece;
     }
 
     private static void materialChoicesBindOnlyPreparation() {

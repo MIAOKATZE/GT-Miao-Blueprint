@@ -32,6 +32,8 @@ public final class HologramControllerDetailsRegression {
 
     public static void run() {
         initialTargetConfiguration();
+        observedFormationGeometry();
+        verifiedObservationGate();
         NBTTagCompound target = new NBTTagCompound();
         target.setString("session", "controller");
         target.setString("generation", "read-1");
@@ -809,6 +811,7 @@ public final class HologramControllerDetailsRegression {
         preferences.setInteger("main", 1);
         preferences.setBoolean("materialMe", true);
         preferences.setInteger("scope", 2);
+        preferences.setBoolean("presetActive", true);
         var requestedChannels = new NBTTagCompound();
         requestedChannels.setInteger("selected", 3);
         preferences.setTag("channels", requestedChannels);
@@ -831,8 +834,9 @@ public final class HologramControllerDetailsRegression {
         var targetChannels = result.getCompoundTag("channels");
         SimpleAssert
             .eq(6, targetChannels.getInteger("ore_center_sectors"), "cached sectors initialize the target shape");
-        SimpleAssert
-            .eq(3, targetChannels.getInteger("selected"), "unsupplied cache fields keep user-selected settings");
+        SimpleAssert.that(
+            !targetChannels.hasKey("selected") && !result.getBoolean("presetActive"),
+            "the installed model starts from the complete native signal and excludes tool presets");
         SimpleAssert.eq(
             0,
             result.getTagList("nativeHatchChoices", 10)
@@ -843,6 +847,147 @@ public final class HologramControllerDetailsRegression {
         targetChannels.setInteger("ore_center_sectors", 2);
         SimpleAssert.eq(6, cachedChannels.getInteger("ore_center_sectors"), "player edits cannot change native cache");
         SimpleAssert.eq(1, preferences.getInteger("main"), "initial target creation keeps preferences immutable");
+
+        var localOnly = (NBTTagCompound) result.copy();
+        localOnly.setInteger("scope", 0);
+        localOnly.setBoolean("materialMe", false);
+        SimpleAssert.that(
+            HologramScreen.sameControllerTargetInput(localOnly, result),
+            "changing preferences has no effect on an ongoing target capture");
+        localOnly.getCompoundTag("channels")
+            .setInteger("ore_center_sectors", 4);
+        SimpleAssert.that(
+            !HologramScreen.sameControllerTargetInput(localOnly, result),
+            "a changed structural signal invalidates the pending draft target");
+    }
+
+    private static void observedFormationGeometry() {
+        var preferences = new NBTTagCompound();
+        preferences.setInteger("main", 1);
+        var toolChannels = new NBTTagCompound();
+        toolChannels.setInteger("ore_center_sectors", 1);
+        preferences.setTag("channels", toolChannels);
+        var formed = new NBTTagCompound();
+        formed.setLong(HologramStockNativeWire.FORMATION_REVISION, 20);
+        formed.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, true);
+        formed.setInteger("main", 6);
+        SimpleAssert
+            .that(!HologramScreen.hasFormedGeometry(formed), "partial native signals do not select a footprint");
+        var piece = new NBTTagCompound();
+        piece.setString("name", "observed-piece");
+        piece.setInteger("a", 3);
+        piece.setInteger("b", 4);
+        piece.setInteger("c", 5);
+        formed.setTag(HologramStockNativeWire.FORMED_PIECES, list(piece));
+        formed.setIntArray(HologramStockNativeWire.FORMED_HATCHES, new int[] { 1, 2, 3, 17, 4 });
+        var installed = HologramScreen.initialTargetConfiguration(preferences, formed);
+        SimpleAssert.that(HologramScreen.hasFormedGeometry(formed), "confirmed pieces allow an inexact read-only view");
+        SimpleAssert.eq(6, installed.getInteger("main"), "piece rendering uses the native material signal");
+        SimpleAssert.that(
+            !installed.getCompoundTag("channels")
+                .hasKey("ore_center_sectors") && !installed.hasKey(HologramStockNativeWire.FORMED_HATCHES),
+            "unrepresentable geometry and hatch display proof stay separate from the editable configuration");
+
+        var renewed = (NBTTagCompound) formed.copy();
+        renewed.setLong(HologramStockNativeWire.FORMATION_REVISION, 21);
+        SimpleAssert.that(
+            HologramScreen.sameFormedGeometry(formed, renewed) && HologramScreen.formedRevisionChanged(formed, renewed),
+            "a new proof invalidates confirmation while preserving equivalent model geometry");
+        renewed.setIntArray(HologramStockNativeWire.FORMED_HATCHES, new int[] { 1, 2, 3, 17, 5 });
+        SimpleAssert
+            .that(!HologramScreen.sameFormedGeometry(formed, renewed), "a changed registered hatch must redraw");
+        renewed.setIntArray(
+            HologramStockNativeWire.FORMED_HATCHES,
+            formed.getIntArray(HologramStockNativeWire.FORMED_HATCHES));
+        renewed.getTagList(HologramStockNativeWire.FORMED_PIECES, 10)
+            .getCompoundTagAt(0)
+            .setInteger("a", 4);
+        SimpleAssert.that(!HologramScreen.sameFormedGeometry(formed, renewed), "a changed piece offset must redraw");
+    }
+
+    private static void verifiedObservationGate() {
+        var state = new HologramNativeControllerState();
+        var pending = new HologramStockNativeWire.Confirmation(
+            new HologramStockNativeWire.Key(java.util.UUID.randomUUID(), 7),
+            0,
+            java.util.UUID.randomUUID(),
+            1,
+            64,
+            2,
+            2,
+            0,
+            32,
+            1,
+            false,
+            false,
+            0,
+            new HologramStockNativeWire.Projection(
+                1000,
+                HologramStockNativeWire.Operation.BUILD,
+                Collections.emptyMap(),
+                Collections.emptyList(),
+                0,
+                state.targetRevision()));
+        var unknown = new HologramStockNativeWire.ServerObservation(
+            1000,
+            1,
+            64,
+            2,
+            HologramStockNativeWire.Stage.UNKNOWN,
+            state.targetRevision(),
+            "Await native structure");
+        SimpleAssert.that(
+            HologramScreen.matchesObservation(pending, unknown) && state.observe(unknown)
+                && !state.hasVerifiedStage()
+                && !state.canPrepareBuild(),
+            "an authoritative unknown result cannot initialize a default build model");
+        var elsewhere = new HologramStockNativeWire.ServerObservation(
+            1000,
+            1,
+            64,
+            3,
+            HologramStockNativeWire.Stage.UNFORMED,
+            state.targetRevision(),
+            "");
+        SimpleAssert
+            .that(!HologramScreen.matchesObservation(pending, elsewhere), "another anchor cannot resolve the request");
+        var bare = new HologramStockNativeWire.ServerObservation(
+            1000,
+            1,
+            64,
+            2,
+            HologramStockNativeWire.Stage.UNFORMED,
+            state.targetRevision(),
+            "");
+        SimpleAssert.that(state.observe(bare) && state.canPrepareBuild(), "confirmed unformed still enters build");
+        state.targetChanged();
+        SimpleAssert.that(!state.observe(bare), "a retired target revision cannot publish a delayed observation");
+
+        var observed = new NBTTagCompound();
+        observed.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, true);
+        observed.setLong(HologramStockNativeWire.FORMATION_REVISION, 42);
+        var formed = new HologramStockNativeWire.ServerObservation(
+            1000,
+            1,
+            64,
+            2,
+            HologramStockNativeWire.Stage.FORMED,
+            state.targetRevision(),
+            "",
+            observed);
+        SimpleAssert
+            .that(state.observe(formed) && state.hasVerifiedStage(), "the actual formed footprint can be viewed");
+        state.targetReady();
+        SimpleAssert.that(
+            !state.blocker(HologramStockNativeWire.Operation.REPLACE)
+                .isEmpty() && state.select(HologramStockNativeWire.Operation.DEMOLISH)
+                && state.select(HologramStockNativeWire.Operation.REPLACE),
+            "read-only geometry blocks replacement submission and still permits returning from demolition");
+        SimpleAssert.eq(
+            42L,
+            state.metadata()
+                .getLong(HologramStockNativeWire.FORMATION_REVISION),
+            "UI metadata carries the latest native proof independently from the target revision");
     }
 
     private static NBTTagList list(NBTTagCompound row) {

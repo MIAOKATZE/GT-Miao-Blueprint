@@ -109,6 +109,9 @@ public final class HologramConfigurationPresetsRegression {
             "background restoration preserves explicit ULV");
         metadata.setInteger("nativeAction", Operation.REPLACE.uiIndex());
         stateField.set(ui.session, new HologramState(metadata));
+        SimpleAssert.that(!ui.config.targetEditingMode(), "replacement waits for the controller observation");
+        metadata.setString("nativeStage", "FORMED");
+        stateField.set(ui.session, new HologramState(metadata));
         SimpleAssert.that(
             ui.config.targetEditingMode() && !ui.config.presetEditingMode(),
             "replacement retains selected-block editing and leaves whole-machine presets in Build");
@@ -121,6 +124,7 @@ public final class HologramConfigurationPresetsRegression {
         SimpleAssert
             .that(!ui.config.basicPresetActionAvailable(), "available metadata cannot bypass missing owner identity");
         metadata.setInteger("nativeAction", Operation.BUILD.uiIndex());
+        metadata.setString("nativeStage", "UNFORMED");
         metadata.setBoolean("capturePending", true);
         stateField.set(ui.session, new HologramState(metadata));
         SimpleAssert.that(

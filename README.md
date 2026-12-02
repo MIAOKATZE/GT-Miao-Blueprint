@@ -81,7 +81,7 @@
 
 ## 01 · 从控制器开始，看清后再施工 / Project & inspect
 
-手持投影仪右击控制器即可打开结构预览。旋转模型或切换楼层，选中方块后调整外壳、仓室和朝向。建造前在材料页核对用量。
+手持投影仪右击控制器即可打开结构预览。旋转模型或切换楼层，选中方块后调整外壳、仓室和朝向。建造前在材料页核对用量。 刚载入世界时，保持工作台打开。控制器确认范围后，模型会自动显示实际扇区和已装仓室。
 
 在右侧「结构配置 → 来源与信道」的「范围」下面选择「建造」「替换」或「拆除」。未成型时选「建造」，可以在模型上选中外壳，打开该格候选并选择原结构允许的方块或仓室。
 
@@ -93,7 +93,7 @@
 
 GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选用大型蒸汽输入舱、无线蒸汽输入舱或普通蒸汽输入舱，也能识别兼容的蒸汽输入、输出总线。手动选择不会自动补齐这些专用舱；机器是否成型仍以原控制器的结构和仓数检查为准。
 
-*Right-click a controller and open **Structure configuration → Source and channels**. Below the scope, choose **Build** for an incomplete machine, or **Replace** or **Demolish** for a formed machine. Click a casing in the model to choose a block or hatch supported at that position. To replace a material tier, open the structure channels. Review the cost and recovered materials before confirming.*
+*Right-click a controller and open **Structure configuration → Source and channels**. Below the scope, choose **Build** for an incomplete machine, or **Replace** or **Demolish** for a formed machine. Click a casing in the model to choose a block or hatch supported at that position. To replace a material tier, open the structure channels. Review the cost and recovered materials before confirming. When you first load a world, leave the workbench open while the controller checks its structure. The model appears with the confirmed sectors and installed hatches.*
 
 *Choose **Demolish** to open the checklist. Check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. The workbench shows a reason if the controller cannot identify its complete structure.*
 
