@@ -247,6 +247,7 @@ final class HologramEditorGuide {
 
     String instruction() {
         if (ui.session.progress() != null) return projectorOr("native_common.guide.task", "任务正在进行；完成后继续编辑。");
+        if (!ui.session.workbenchModelVisible()) return "";
         if (!ui.session.editable()) return projectorOr("native_common.guide.wait", "等待当前操作完成，后台业务继续。");
         if (ui.review.confirmation()) return projectorOr("native_common.guide.review", "核对精确材料与缺口，再作最终确认。");
         if (ui.processing.processingFlow() != null)
@@ -267,6 +268,7 @@ final class HologramEditorGuide {
     }
 
     String keys() {
+        if (!ui.session.workbenchModelVisible()) return "";
         if (ui.review.confirmation()) return projectorOr("native_common.guide.review_keys", "Esc 返回编辑 · 确认沿用材料窗口按钮");
         if (ui.config.drawer() || ui.config.hatchDrawer() || ui.config.presetDrawer())
             return projectorOr("native_common.guide.dialog_keys", "Esc 关窗 · ? 完整说明");

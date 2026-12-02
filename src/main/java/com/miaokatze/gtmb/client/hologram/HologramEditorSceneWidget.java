@@ -31,7 +31,7 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
 
     @Override
     public boolean canHover() {
-        return true;
+        return ui.session.workbenchModelVisible();
     }
 
     @Override
@@ -39,23 +39,22 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
         return false;
     }
 
-    private ViewportCoordinates guiBounds() {
+    ViewportCoordinates openingBounds() {
+        if (!isValid() || getArea().width <= 0 || getArea().height <= 0) return null;
         TransformationMatrix matrix = LocatedWidget.of(this)
             .getTransformationMatrix();
         double x = matrix.transformX(0, 0), y = matrix.transformY(0, 0);
-        return new ViewportCoordinates(
-            x,
-            y,
-            matrix.transformX(getArea().width, 0) - x,
-            matrix.transformY(0, getArea().height) - y);
-    }
-
-    ViewportCoordinates openingBounds() {
-        return isValid() && getArea().width > 0 && getArea().height > 0 ? guiBounds() : null;
+        double width = matrix.transformX(getArea().width, 0) - x;
+        double height = matrix.transformY(0, getArea().height) - y;
+        return width > 0 && height > 0 ? new ViewportCoordinates(x, y, width, height) : null;
     }
 
     private HologramUiCanvas.NativeSceneSpace space() {
-        return ui.canvas.nativeSceneSpace(getArea().width, getArea().height, guiBounds());
+        return space(openingBounds());
+    }
+
+    private HologramUiCanvas.NativeSceneSpace space(ViewportCoordinates bounds) {
+        return ui.canvas.nativeSceneSpace(getArea().width, getArea().height, bounds);
     }
 
     void invalidatePresentation() {
@@ -81,11 +80,13 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
     }
 
     private boolean frameValid() {
-        if (!presented || presentedArea == null
+        if (!ui.session.workbenchModelVisible() || !presented
+            || presentedArea == null
             || presentedIdentity != snapshotIdentity()
             || ui.preview.sourcePreparing()) return false;
-        ViewportCoordinates current = guiBounds();
-        return current.x() == presentedArea.x() && current.y() == presentedArea.y()
+        ViewportCoordinates current = openingBounds();
+        return current != null && current.x() == presentedArea.x()
+            && current.y() == presentedArea.y()
             && current.width() == presentedArea.width()
             && current.height() == presentedArea.height();
     }
@@ -123,11 +124,13 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
     @Override
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> theme) {
         presented = false;
-        if (getArea().width <= 0 || getArea().height <= 0) {
+        if (!ui.session.workbenchModelVisible()) return;
+        ViewportCoordinates bounds = openingBounds();
+        if (bounds == null) {
             HologramRenderer.sceneClosed();
             return;
         }
-        try (HologramUiCanvas.NativeSceneSpace ignored = space()) {
+        try (HologramUiCanvas.NativeSceneSpace ignored = space(bounds)) {
             boolean waiting = ui.preview.sourcePreparing();
             if (!ui.session.isTutorial()) ui.preview.movePreviewCamera();
             ui.canvas.tooltip(null);
@@ -136,7 +139,7 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
                 .drawScene(context.getMouseX(), context.getMouseY());
             ui.canvas.incrementRenderGeneration(1, false);
             presentedIdentity = snapshotIdentity();
-            presentedArea = guiBounds();
+            presentedArea = bounds;
             presented = !waiting;
             ui.shell.presentationDrawn();
         }

@@ -7,6 +7,7 @@ import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.difference;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.inventoryCounts;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.readCounts;
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -36,9 +38,13 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.Display;
+import org.lwjgl.opengl.DisplayMode;
 
 import com.cleanroommc.modularui.api.widget.IWidget;
+import com.cleanroommc.modularui.widget.WidgetTree;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.cleanroommc.modularui.widgets.TextWidget;
 import com.google.gson.GsonBuilder;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.miaokatze.gtmb.hologram.HologramFourMachineSpec;
@@ -71,7 +77,15 @@ final class HologramNativeStructureActionsProbe {
         WAIT_FORMED,
         OPEN_FORMED,
         FORMED_ROW,
+        NARROW_COLLAPSE,
+        NARROW_OPEN_SELECTION,
+        NARROW_DRAW_SELECTION,
+        NARROW_RESTORED,
         SELECT_CASING,
+        OPEN_DEMOLITION_CANCEL,
+        REVIEW_DEMOLITION_CANCEL,
+        SWITCH_DEMOLITION_DESTINATION,
+        RETURN_REPLACEMENT,
         PICK_CANDIDATE,
         APPLY_CANDIDATE,
         REVIEW_REPLACEMENT,
@@ -89,6 +103,8 @@ final class HologramNativeStructureActionsProbe {
     private static final List<HologramFourMachineSpec> MACHINES = Arrays
         .asList(HologramFourMachineSpec.EBF, HologramFourMachineSpec.EXTRUDER);
     private static final String AIR = String.valueOf(Block.blockRegistry.getNameForObject(Blocks.air));
+    private static final String PROJECTION_TUTORIAL = "tutorial.v2.projection";
+    private static final int NARROW_GUI_WIDTH = 380, NARROW_GUI_HEIGHT = 240, NARROW_SCALE = 2;
     private static final long STEP_TIMEOUT = TimeUnit.SECONDS.toNanos(35);
     private static final double[][] FACE_POINTS = { { 0, 0, 0 }, { 0, .48, 0 }, { 0, -.48, 0 }, { .48, 0, 0 },
         { -.48, 0, 0 }, { 0, 0, .48 }, { 0, 0, -.48 } };
@@ -108,13 +124,22 @@ final class HologramNativeStructureActionsProbe {
     private HologramFourMachineWireAudit wire;
     private HologramScreen screen;
     private Step step = Step.OPEN_BARE;
-    private long entered = System.nanoTime(), frame, minFrame, confirmedRevision;
+    private long entered = System.nanoTime(), frame, minFrame, confirmedRevision, demolitionWorldDrawStart;
+    private long demolitionReadyFrame;
     private int machineIndex, disabledIndex, openingWireIndex, beginOrdinal;
-    private boolean tutorialExit, requestedCandidateRoles;
+    private int demolitionWireStart, demolitionFrames;
+    private int demolitionBeginsAtOpen, presentedDemolitionDestination;
+    private boolean tutorialExit, requestedCandidateRoles, demolitionResized, materialPresentedSinceOpen;
     private int[][] members;
-    private int[] chosenPosition;
+    private int[] chosenPosition, formerViewportPick;
     private int awaitingCandidatePage = -1;
     private NBTTagCompound before, dropOracle, formedPort;
+    private UUID inventoryPreviewRequest, alternatePreviewRequest;
+    private Properties tutorialRacePreferences;
+    private Object originalProjectionTutorial;
+    private DisplayMode originalDisplay;
+    private int originalDisplayWidth, originalDisplayHeight, originalGuiScale;
+    private boolean narrowRestoreRequested;
     private String capture;
 
     HologramNativeStructureActionsProbe(Path save, Path output, UUID actorId, Map<String, Object> parent) {
@@ -125,7 +150,7 @@ final class HologramNativeStructureActionsProbe {
         this.save = save;
         this.output = output;
         this.actorId = actorId;
-        report.put("schema", "gtmb-native-structure-actions-v1");
+        report.put("schema", "gtmb-native-structure-actions-v2");
         report.put("runId", System.getProperty("miaotest.host.runId"));
         report.put(
             "artifact",
@@ -182,10 +207,10 @@ final class HologramNativeStructureActionsProbe {
         if (wire == null) wire = new HologramFourMachineWireAudit(mc);
         if (screen != null && mc.currentScreen == screen) {
             if (screen.ui.tutorial.active()) {
-                if (!tutorialExit && frame > 0) {
-                    tutorialExit = true;
-                    escape();
-                }
+                require(
+                    tutorialRacePreferences == null,
+                    "Unread tutorial interrupted the early native demolition route");
+                if (!tutorialExit && frame > 0) tutorialExit = skipTutorial();
                 return false;
             }
             if (frame <= minFrame || capture != null) return false;
@@ -289,7 +314,56 @@ final class HologramNativeStructureActionsProbe {
                     "An ordinary controller open fetched the formed site snapshot before an action");
                 verifyRenderedFormedPort(mc);
                 if (!saveFrame(machine().key + "-formed-structure-actions")) return false;
+                if (machine() == HologramFourMachineSpec.EBF) {
+                    resizeForNarrowSelection(mc);
+                    advance(Step.NARROW_COLLAPSE);
+                    return false;
+                }
                 if (!click(ROW.get(1))) return false;
+                advance(Step.SELECT_CASING);
+            }
+            case NARROW_COLLAPSE -> {
+                verifyNarrowSize(mc);
+                if (ensureDock(3) && click("launcher.3")) advance(Step.NARROW_OPEN_SELECTION);
+            }
+            case NARROW_OPEN_SELECTION -> {
+                if (!screen.ui.shell.dockExpanded() && click("launcher.0")) advance(Step.NARROW_DRAW_SELECTION);
+            }
+            case NARROW_DRAW_SELECTION -> {
+                if (!screen.ui.shell.dockExpanded() || screen.ui.shell.dockPage() != 0) return false;
+                verifyNarrowSize(mc);
+                var panel = WidgetTree.findFirstWithName(
+                    screen.getScreen()
+                        .getMainPanel(),
+                    "editor_native_selection_list");
+                int[] bounds = screen.ui.shell.nativeWidgetBounds(panel);
+                if (bounds == null || !saveFrame("ebf-narrow-empty-selection")) return false;
+                require(screen.ui.session.selectedCell() == null, "The narrow page is not the empty selection view");
+                Map<String, Object> narrow = new LinkedHashMap<>();
+                narrow.put("frame", frame);
+                narrow.put("logicalGui", new int[] { screen.width, screen.height });
+                narrow.put("framebuffer", new int[] { mc.displayWidth, mc.displayHeight });
+                narrow.put("window", new int[] { Display.getWidth(), Display.getHeight() });
+                narrow.put("guiScale", mc.gameSettings.guiScale);
+                narrow.put("selectionPane", bounds);
+                narrow.put(
+                    "viewportRawWidth",
+                    screen.ui.shell.scene()
+                        .getArea().width);
+                narrow.put(
+                    "viewportRawHeight",
+                    screen.ui.shell.scene()
+                        .getArea().height);
+                narrow.put(
+                    "inspectorAutoOverlay",
+                    HologramTestLabUiDiagnostics.readDiagnosticField(screen.ui.shell, "inspectorAutoOverlay"));
+                results.put("ebfNarrowEmptySelection", narrow);
+                restoreNarrowSize(mc);
+                advance(Step.NARROW_RESTORED);
+            }
+            case NARROW_RESTORED -> {
+                require(mc.currentScreen == screen, "Restoring the larger window replaced the workbench");
+                if (!restoreNarrowSize(mc) || !rowReady("FORMED") || !click(ROW.get(1))) return false;
                 advance(Step.SELECT_CASING);
             }
             case SELECT_CASING -> {
@@ -297,6 +371,78 @@ final class HologramNativeStructureActionsProbe {
                     .action() != Operation.REPLACE || !modelDrawn()) return false;
                 require(!screen.ui.shell.hasModalPanel(), "Replace opened a modal before the player selected a casing");
                 if (!pickVisibleCasing()) return false;
+                advance(Step.OPEN_DEMOLITION_CANCEL);
+            }
+            case OPEN_DEMOLITION_CANCEL -> {
+                if (!selectedPositionMatches() || !ensureDock(3) || !modelDrawn()) return false;
+                if (machine() == HologramFourMachineSpec.EBF)
+                    results.putIfAbsent("ebfPickedAfterWideRestore", chosenPosition.clone());
+                if (audit == null) audit = fixture.request(() -> {
+                    fixture.watchWithSentinels(members, "CANCELED_DEMOLITION");
+                    return bodies.audit();
+                });
+                if (!audit.isDone() || !openDemolition()) return false;
+                before = audit.join();
+                audit = null;
+                beginOrdinal = wire.beginCount();
+                advance(Step.REVIEW_DEMOLITION_CANCEL);
+            }
+            case REVIEW_DEMOLITION_CANCEL -> {
+                var preview = readyInventoryDemolition();
+                if (preview == null) return false;
+                if (!demolitionResized) {
+                    input("vanilla-resize-demolition").put("display", new int[] { mc.displayWidth, mc.displayHeight });
+                    mc.resize(mc.displayWidth, mc.displayHeight);
+                    require(mc.currentScreen == screen, "Native resize replaced the demolition workbench");
+                    demolitionResized = true;
+                    minFrame = frame;
+                    return false;
+                }
+                if (!saveFrame(machine().key + "-demolition-inventory")) return false;
+                inventoryPreviewRequest = demolitionPrepare(0);
+                if (inventoryPreviewRequest == null || !click("control.1733")) return false;
+                advance(Step.SWITCH_DEMOLITION_DESTINATION);
+            }
+            case SWITCH_DEMOLITION_DESTINATION -> {
+                var preview = readyDemolition(screen.smokeDemolitionPreview(), 1);
+                if (preview == null) return false;
+                alternatePreviewRequest = demolitionPrepare(1);
+                if (alternatePreviewRequest == null) return false;
+                require(
+                    !inventoryPreviewRequest.equals(alternatePreviewRequest) && stoppedPreview(inventoryPreviewRequest),
+                    "Changing the native recovery destination kept the original confirmation active");
+                if (!saveFrame(machine().key + "-demolition-ae")) return false;
+                results.put(machine().key + "DemolitionBeforeCancel", preview.toString());
+                if (!click("control.1731")) return false;
+                advance(Step.RETURN_REPLACEMENT);
+            }
+            case RETURN_REPLACEMENT -> {
+                require(mc.currentScreen == screen, "Cancel replaced or closed the original workbench");
+                if (!targetReady("FORMED") || screen.ui.shell.hasModalPanel()
+                    || screen.nativeControllerState()
+                        .action() != Operation.REPLACE
+                    || !modelDrawn()) return false;
+                require(
+                    !screen.smokeDemolitionPreview()
+                        .getBoolean("ready") && stoppedPreview(alternatePreviewRequest)
+                        && wire.beginCount() == beginOrdinal,
+                    "Cancel retained a demolition confirmation or began construction");
+                require(selectedPositionMatches(), "Cancel lost the replacement casing selection");
+                int[] restoredPick = pickedSelection();
+                if (!saveFrame(machine().key + "-replacement-restored")) return false;
+                var after = auditWhenReady();
+                if (after == null || !settled(after)) return false;
+                verifyCanceledDemolition(after);
+                Map<String, Object> result = new LinkedHashMap<>();
+                result.put("suppressedFrames", demolitionFrames);
+                result.put("sameWorkbench", true);
+                result.put("resized", demolitionResized);
+                result.put("retiredInventoryPreview", inventoryPreviewRequest.toString());
+                result.put("retiredAePreview", alternatePreviewRequest.toString());
+                result.put("restoredPickedCell", chosenPosition.clone());
+                result.put("restoredViewportPoint", restoredPick);
+                result.put("worldWrites", 0);
+                results.put(machine().key + "DemolitionCancel", result);
                 advance(Step.PICK_CANDIDATE);
             }
             case PICK_CANDIDATE -> {
@@ -350,35 +496,35 @@ final class HologramNativeStructureActionsProbe {
                 advance(Step.REOPEN_FORMED);
             }
             case REOPEN_FORMED -> {
-                if (!closeEditor(mc) || !openController(mc)) return false;
+                if (!closeEditor(mc)) return false;
+                if (machine() == HologramFourMachineSpec.EBF && tutorialRacePreferences == null) armTutorialRace(mc);
+                if (!openController(mc)) return false;
                 advance(Step.DEMOLITION_ROW);
             }
             case DEMOLITION_ROW -> {
-                if (!rowReady("FORMED") || !click(ROW.get(2))) return false;
+                if (!ensureDock(3) || !"FORMED".equals(screen.ui.session.state().data.getString("nativeStage"))
+                    || !actionRowReady("FORMED")
+                    || !openDemolition()) return false;
                 advance(Step.REVIEW_DEMOLITION);
             }
             case REVIEW_DEMOLITION -> {
-                var preview = screen.smokeDemolitionPreview();
-                if (!preview.getBoolean("open") || !preview.getBoolean("ready") || !preview.getBoolean("canConfirm"))
-                    return false;
-                if (preview.getInteger("destination") != 0) {
-                    click("control.1732");
-                    return false;
+                var preview = readyInventoryDemolition();
+                if (preview == null) return false;
+                UUID prepared = demolitionPrepare(0);
+                if (prepared == null || !saveFrame(machine().key + "-demolition-confirm")) return false;
+                if (tutorialRacePreferences != null) {
+                    results.put("unreadTutorialDemolitionPrepare", prepared.toString());
+                    results.put("unreadTutorialDemolitionBlankFrames", demolitionFrames);
                 }
-                if (!saveFrame(machine().key + "-demolition-confirm")) return false;
-                int[][] reviewed = demolitionMembers(preview);
                 results.put(machine().key + "DemolitionPane", preview.toString());
-                audit = fixture.request(() -> {
-                    fixture.watchWithSentinels(members, "FORMED_DEMOLITION");
-                    dropOracle = fixture.expectedDrops(reviewed);
-                    return bodies.audit();
-                });
+                audit = fixture.request(bodies::demolitionBaseline);
                 advance(Step.CONFIRM_DEMOLITION);
             }
             case CONFIRM_DEMOLITION -> {
-                if (!audit.isDone()) return false;
+                if (!audit.isDone() || readyInventoryDemolition() == null) return false;
                 before = audit.join();
                 audit = null;
+                dropOracle = before.getCompoundTag("nativeDropOracle");
                 beginOrdinal = wire.beginCount();
                 confirmedRevision = screen.nativeControllerState()
                     .targetRevision();
@@ -386,11 +532,13 @@ final class HologramNativeStructureActionsProbe {
                 advance(Step.VERIFY_DEMOLITION);
             }
             case VERIFY_DEMOLITION -> {
+                requireNoDemolitionWorldDraws();
                 var terminal = complete(Operation.DEMOLISH);
                 if (terminal == null) return false;
                 var after = auditWhenReady();
                 if (after == null || !settled(after)) return false;
                 verifyDemolition(after, terminal);
+                restoreTutorialRace();
                 require(
                     wire.failure()
                         .isEmpty(),
@@ -436,6 +584,7 @@ final class HologramNativeStructureActionsProbe {
         }
         frame = minFrame = 0;
         tutorialExit = false;
+        materialPresentedSinceOpen = false;
         var event = input("vanilla-controller-right-click");
         event.put("position", at);
         event.put("side", side.name());
@@ -462,8 +611,93 @@ final class HologramNativeStructureActionsProbe {
         minFrame = frame;
     }
 
+    private void resizeForNarrowSelection(Minecraft mc) throws Exception {
+        originalDisplay = Display.getDisplayMode();
+        originalDisplayWidth = mc.displayWidth;
+        originalDisplayHeight = mc.displayHeight;
+        originalGuiScale = mc.gameSettings.guiScale;
+        int width = NARROW_GUI_WIDTH * NARROW_SCALE, height = NARROW_GUI_HEIGHT * NARROW_SCALE;
+        mc.gameSettings.guiScale = NARROW_SCALE;
+        Display.setDisplayMode(new DisplayMode(width, height));
+        mc.resize(width, height);
+        minFrame = frame;
+    }
+
+    private void verifyNarrowSize(Minecraft mc) {
+        var framebuffer = mc.getFramebuffer();
+        require(
+            mc.currentScreen == screen && screen.width == NARROW_GUI_WIDTH
+                && screen.height == NARROW_GUI_HEIGHT
+                && mc.gameSettings.guiScale == NARROW_SCALE
+                && framebuffer.framebufferWidth == mc.displayWidth
+                && framebuffer.framebufferHeight == mc.displayHeight
+                && Display.getWidth() == mc.displayWidth
+                && Display.getHeight() == mc.displayHeight,
+            "Expected the physical narrow window and 380x240 logical GUI");
+    }
+
+    private boolean restoreNarrowSize(Minecraft mc) throws Exception {
+        if (originalDisplay == null) return true;
+        if (!narrowRestoreRequested) {
+            mc.gameSettings.guiScale = originalGuiScale;
+            Display.setDisplayMode(originalDisplay);
+            mc.resize(originalDisplayWidth, originalDisplayHeight);
+            narrowRestoreRequested = true;
+            minFrame = frame;
+            return false;
+        }
+        if (mc.displayWidth != originalDisplayWidth || mc.displayHeight != originalDisplayHeight
+            || Display.getWidth() != originalDisplayWidth || Display.getHeight() != originalDisplayHeight
+            || mc.gameSettings.guiScale != originalGuiScale) return false;
+        originalDisplay = null;
+        results.put("ebfNarrowDisplayRestored", true);
+        results.put("ebfRestoredDisplay", new int[] { mc.displayWidth, mc.displayHeight, mc.gameSettings.guiScale });
+        return true;
+    }
+
+    /** Use the actual tutorial Skip control so this player is not prompted again on the next right-click. */
+    private boolean skipTutorial() throws ReflectiveOperationException {
+        Object overlay = HologramTestLabUiDiagnostics.readDiagnosticField(screen.ui.tutorial, "overlay");
+        if (overlay == null) return false;
+        IWidget[] navigation = (IWidget[]) HologramTestLabUiDiagnostics.readDiagnosticField(overlay, "navigation");
+        IWidget skip = navigation[2];
+        if (skip == null || screen.ui.shell.nativeWidgetBounds(skip) == null) return false;
+        require("tutorial.skip".equals(skip.getName()), "Unexpected native tutorial navigation target");
+        var witness = input(skip.getName());
+        witness.put(
+            "tutorial",
+            screen.ui.tutorial.diagnosticState()
+                .getString("topic"));
+        HologramMuiProbeInput.nativeAttachedWidget(screen, skip.getName(), skip, witness);
+        minFrame = frame;
+        return true;
+    }
+
+    /** Scope first-time tutorial eligibility to one owned workbench, without writing the preference file. */
+    private void armTutorialRace(Minecraft mc) throws ReflectiveOperationException {
+        var preferences = HologramEditorPreferences.get(mc.mcDataDir);
+        require(preferences.seen("projection"), "The previous workbench never dismissed the auto tutorial");
+        tutorialRacePreferences = (Properties) HologramTestLabUiDiagnostics.readDiagnosticField(preferences, "values");
+        originalProjectionTutorial = tutorialRacePreferences.remove(PROJECTION_TUTORIAL);
+        require(
+            originalProjectionTutorial != null && !preferences.seen("projection"),
+            "The private actor's projection tutorial is not eligible to appear");
+        results.put("unreadTutorialArmedBeforeRightClick", true);
+    }
+
+    private void restoreTutorialRace() {
+        if (tutorialRacePreferences == null) return;
+        if (originalProjectionTutorial != null)
+            tutorialRacePreferences.put(PROJECTION_TUTORIAL, originalProjectionTutorial);
+        tutorialRacePreferences = null;
+        results.put("unreadTutorialFixtureRestored", true);
+    }
+
     private boolean rowReady(String stage) throws Exception {
-        if (!targetReady(stage) || !modelDrawn() || !ensureDock(3)) return false;
+        return targetReady(stage) && modelDrawn() && ensureDock(3) && actionRowReady(stage);
+    }
+
+    private boolean actionRowReady(String stage) {
         List<int[]> row = new ArrayList<>();
         Object nativeParent = null;
         for (String name : ROW) {
@@ -739,16 +973,237 @@ final class HologramNativeStructureActionsProbe {
         return true;
     }
 
-    private int[][] demolitionMembers(NBTTagCompound preview) {
-        int[] offsets = preview.getIntArray(HologramStockNativeWire.DEMOLITION_OFFSETS), anchor = fixture.anchor();
-        require(offsets.length == 3 * members.length, "Demolition proof count differs from the native fixture body");
-        int[][] reviewed = new int[members.length][3];
-        for (int index = 0; index < reviewed.length; index++)
-            for (int axis = 0; axis < 3; axis++) reviewed[index][axis] = anchor[axis] + offsets[index * 3 + axis];
+    private boolean openDemolition() throws Exception {
+        if (screen.ui.shell.targetBounds(ROW.get(2)) == null) return false;
+        var state = screen.ui.session.state();
+        boolean drawn = modelDrawn();
+        formerViewportPick = step == Step.OPEN_DEMOLITION_CANCEL ? pickedSelection() : null;
+        demolitionWireStart = wire.eventCount();
+        demolitionBeginsAtOpen = wire.beginCount();
+        demolitionWorldDrawStart = HologramRenderer.worldDrawCalls();
+        demolitionFrames = 0;
+        demolitionReadyFrame = 0;
+        presentedDemolitionDestination = -1;
+        demolitionResized = false;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("frame", frame);
+        result.put("cells", state.cells.size());
+        result.put("capturePending", state.data.getBoolean("capturePending"));
+        result.put("targetReady", state.data.getBoolean("nativeTargetReady"));
+        result.put("modelDrawn", drawn);
+        result.put("materialPresentedSinceOpen", materialPresentedSinceOpen);
+        if (tutorialRacePreferences != null) require(
+            !materialPresentedSinceOpen && !drawn && !tutorialRacePreferences.containsKey(PROJECTION_TUTORIAL),
+            "Demolition must be clicked before the first model with the auto tutorial still unread");
+        results.put(machine().key + "/" + step + "/previousModel", result);
+        return click(ROW.get(2));
+    }
+
+    private int[] pickedSelection() {
+        var selected = screen.ui.session.selectedCell();
         require(
-            coordinates(reviewed).equals(coordinates(members)),
-            "Native demolition proof includes a different site");
-        return reviewed;
+            selected != null && screen.ui.shell.scene() instanceof HologramEditorSceneWidget,
+            "The real replacement selection or viewport is missing");
+        int[] point = visiblePoint(selected, (HologramEditorSceneWidget) screen.ui.shell.scene());
+        require(point != null, "The previously selected replacement cell is not visibly pickable");
+        int[] local = screen.ui.shell.sceneLocalPoint(point[0], point[1]);
+        require(
+            local != null && HologramRenderer.pick(local[0], local[1]) == selected.index,
+            "The replacement model does not pick the expected rendered cell");
+        return local;
+    }
+
+    private NBTTagCompound readyInventoryDemolition() throws Exception {
+        var preview = screen.smokeDemolitionPreview();
+        if (preview.getBoolean("open") && preview.getInteger("destination") != 0) {
+            click("control.1732");
+            return null;
+        }
+        return readyDemolition(preview, 0);
+    }
+
+    private NBTTagCompound readyDemolition(NBTTagCompound preview, int destination) {
+        require(wire.beginCount() == demolitionBeginsAtOpen, "A demolition preview submitted work before confirmation");
+        if (!preview.getBoolean("open") || !preview.getBoolean("ready")
+            || !preview.getBoolean("canConfirm")
+            || preview.getInteger("destination") != destination
+            || demolitionReadyFrame != frame
+            || presentedDemolitionDestination != destination
+            || screen.ui.shell.targetBounds("control.1730") == null) return null;
+        require(demolitionFrames > 0, "The actual demolition confirmation was never drawn with a blank viewport");
+        verifyDemolitionCounts(preview, destination);
+        return preview;
+    }
+
+    private void verifyDemolitionCounts(NBTTagCompound preview, int destination) {
+        int expected = machine() == HologramFourMachineSpec.EBF ? 34 : 87;
+        require(
+            members.length == expected
+                && preview.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == expected - 1
+                && preview.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                && preview.hasKey(HologramStockNativeWire.DEMOLITION_DESTINATION, 3)
+                && preview.getInteger(HologramStockNativeWire.DEMOLITION_DESTINATION) == destination,
+            "Demolition scope or recovery destination differs from the independently staged native body: " + preview);
+    }
+
+    private UUID demolitionPrepare(int destination) {
+        var events = wire.snapshot();
+        var prepares = events.stream()
+            .skip(demolitionWireStart)
+            .filter(
+                event -> Integer.valueOf(Command.PREPARE.ordinal())
+                    .equals(event.get("nativeCommand"))
+                    && Integer.valueOf(Operation.DEMOLISH.wireId())
+                        .equals(event.get("nativeOperation")))
+            .collect(Collectors.toList());
+        if (prepares.isEmpty()) return null;
+        var key = UUID.fromString(
+            (String) prepares.get(prepares.size() - 1)
+                .get("request"));
+        var reply = wire.latest(key);
+        if (reply == null || reply.phase() != Phase.CAPABLE || reply.observation() == null) return null;
+        var proof = reply.observation()
+            .siteSettings();
+        verifyDemolitionCounts(proof, destination);
+        boolean sentSiteSnapshot = events.stream()
+            .anyMatch(
+                event -> key.toString()
+                    .equals(event.get("request")) && Boolean.TRUE.equals(event.get("siteSnapshot")));
+        require(
+            !sentSiteSnapshot && proof.func_150296_c()
+                .equals(
+                    new LinkedHashSet<>(
+                        Arrays.asList(
+                            HologramStockNativeWire.DEMOLITION_BODY_COUNT,
+                            HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT,
+                            HologramStockNativeWire.DEMOLITION_DESTINATION))),
+            "Demolition sent additional client-side geometry data: " + proof);
+        return key;
+    }
+
+    private boolean stoppedPreview(UUID request) {
+        return wire.snapshot()
+            .stream()
+            .skip(demolitionWireStart)
+            .anyMatch(
+                event -> Integer.valueOf(Command.STOP.ordinal())
+                    .equals(event.get("nativeCommand"))
+                    && request.toString()
+                        .equals(event.get("request")));
+    }
+
+    private void requireNoDemolitionWorldDraws() {
+        require(
+            HologramRenderer.worldDrawCalls() == demolitionWorldDrawStart,
+            "The demolition route submitted a world projection");
+    }
+
+    private Map<String, Object> observeDemolitionFrame() {
+        var scene = screen.ui.shell.scene();
+        boolean editFrameReady = scene instanceof HologramEditorSceneWidget viewport && viewport.editFrameReady();
+        int x = formerViewportPick != null ? formerViewportPick[0] : scene == null ? 0 : scene.getArea().width / 2;
+        int y = formerViewportPick != null ? formerViewportPick[1] : scene == null ? 0 : scene.getArea().height / 2;
+        int picked = HologramRenderer.pick(x, y);
+        var material = HologramRenderer.editorMaterialPresentation();
+        var drawn = HologramRenderer.lessonInspection(screen.ui.session.state());
+        boolean interactive = screen.ui.preview.previewInteractive();
+        requireNoDemolitionWorldDraws();
+        require(
+            HologramRenderer.previewDisplayState() == null && material == null
+                && !drawn.getBoolean("snapshotPresented")
+                && drawn.getInteger("presentedVisibleCellCount") == 0
+                && picked < 0
+                && HologramRenderer.pickAdjacentVoxel(x, y) == null
+                && !editFrameReady
+                && !interactive,
+            "A naturally drawn demolition frame kept a model or an active viewport pick at " + x + ", " + y);
+        demolitionFrames++;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("frame", frame);
+        result.put("observedFrames", demolitionFrames);
+        result.put("renderedCells", drawn.getInteger("presentedVisibleCellCount"));
+        result.put("materialSubmittedCells", 0);
+        result.put("viewportPickedCell", picked);
+        result.put("testedPoint", new int[] { x, y });
+        result.put("editFrameReady", editFrameReady);
+        result.put("interactive", interactive);
+        return result;
+    }
+
+    /** Inspect the live MUI2 widgets and the observations consumed by their natural DrawPost frame. */
+    private Map<String, Object> observeReadyDemolition(NBTTagCompound preview) {
+        require(wire.beginCount() == demolitionBeginsAtOpen, "A drawn confirmation already submitted demolition");
+        int destination = preview.getInteger("destination");
+        verifyDemolitionCounts(preview, destination);
+        IWidget confirm = HologramMuiProbeInput.nativeVisibleWidget(screen, "control.1730");
+        require(
+            confirm != null && screen.ui.shell.targetBounds("control.1730") != null,
+            "The ready demolition frame is missing the actual enabled confirmation widget");
+        var scope = WidgetTree.findFirstWithName(confirm.getPanel(), "machine_demolition_scope", TextWidget.class);
+        String scopeText = visibleText(scope);
+        require(
+            projectorOr("native.demolition.scope", "机身 %1$s 格 · 控制器 %2$s 个", members.length - 1, 1).equals(scopeText),
+            "The actual demolition scope label did not present the authorized checklist: " + scopeText);
+
+        var main = screen.getScreen()
+            .getMainPanel();
+        var progress = WidgetTree
+            .findFirstWithName(main, "editor_native_task_progress", HologramEditorTaskProgress.class);
+        var observations = screen.ui.shell.nativeWidgetBounds(progress) == null
+            ? Collections.<HologramProgress>emptyList()
+            : progress.observations();
+        var sourceTransport = HologramClientProgress.view("snapshot", "");
+        require(
+            observations.stream()
+                .noneMatch(
+                    row -> "decode".equals(row.phase) || row.phase.startsWith("snapshot.")
+                        || row.operation.startsWith("snapshot:")
+                        || sourceTransport != null && row.operation.equals(sourceTransport.operation)),
+            "The top progress widget still presented the previous model snapshot");
+
+        var source = WidgetTree.findFirstWithName(main, "editor_native_structure_list");
+        String formed = projectorOr("native.ui.structure_formed", "结构已成型");
+        String statusText = WidgetTree.foreachChildWithResult(source, widget -> {
+            if (!(widget instanceof TextWidget<?>label)) return null;
+            String text = visibleText(label);
+            return text.startsWith(formed) ? text : null;
+        }, true);
+        String oldTargetReason = screen.ui.session.state().data.getString("nativeTargetReason");
+        require(
+            statusText != null
+                && !statusText.contains(projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。"))
+                && (oldTargetReason.isEmpty() || !statusText.contains(HologramNativeUiText.reason(oldTargetReason))),
+            "The structure sidebar still presented the previous model result: " + statusText);
+
+        String guide = visibleText(WidgetTree.findFirstWithName(main, "guide.instruction", TextWidget.class));
+        String keys = visibleText(WidgetTree.findFirstWithName(main, "guide.keys", TextWidget.class));
+        require(
+            guide.isEmpty() && keys.isEmpty(),
+            "The footer still presented model guidance: " + guide + " / " + keys);
+
+        demolitionReadyFrame = frame;
+        presentedDemolitionDestination = destination;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("frame", frame);
+        result.put("businessBeginsSinceOpening", wire.beginCount() - demolitionBeginsAtOpen);
+        result.put("destination", destination);
+        result.put("scopeLabel", scopeText);
+        result.put("sidebarStatus", statusText);
+        result.put(
+            "visibleProgressPhases",
+            observations.stream()
+                .map(row -> row.phase)
+                .collect(Collectors.toList()));
+        result.put("retainedSnapshotProgress", sourceTransport == null ? "" : sourceTransport.phase);
+        result.put("guideInstruction", guide);
+        result.put("guideKeys", keys);
+        return result;
+    }
+
+    private String visibleText(TextWidget<?> widget) {
+        return screen.ui.shell.nativeWidgetBounds(widget) == null ? ""
+            : widget.getKey()
+                .get();
     }
 
     private HologramStockNativeWire.Reply complete(Operation expected) {
@@ -811,10 +1266,25 @@ final class HologramNativeStructureActionsProbe {
         results.put(machine().key + "ReplacementWorld", after.toString());
     }
 
+    private void verifyCanceledDemolition(NBTTagCompound after) {
+        var current = actualCells(after);
+        var previous = actualCells(before);
+        require(
+            formed(after) && writePositions(after).isEmpty()
+                && previous.keySet()
+                    .equals(current.keySet())
+                && previous.entrySet()
+                    .stream()
+                    .allMatch(entry -> stable(entry.getValue()).equals(stable(current.get(entry.getKey()))))
+                && inventoryDelta(after).isEmpty(),
+            "Canceled demolition changed the actual structure or actor resources");
+        requireGroundUnchanged(after);
+    }
+
     private void verifyDemolition(NBTTagCompound after, HologramStockNativeWire.Reply terminal) {
         require(
             terminal.placed() == members.length && writePositions(after).equals(coordinates(members)),
-            "Actual demolition did not remove precisely the reviewed members");
+            "Actual demolition did not remove precisely the independently staged members");
         require(
             actualCells(after).values()
                 .stream()
@@ -829,8 +1299,20 @@ final class HologramNativeStructureActionsProbe {
                 + ", expected="
                 + expected);
         requireGroundUnchanged(after);
+        var writes = after.getCompoundTag("trace")
+            .getTagList("writes", 10);
+        var lastWrite = writes.getCompoundTagAt(writes.tagCount() - 1);
+        require(
+            Arrays.equals(lastWrite.getIntArray("position"), fixture.anchor()),
+            "The controller was not the final world write");
         results.put(machine().key + "DemolitionWorld", after.toString());
         results.put(machine().key + "DemolitionOracle", dropOracle.toString());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("actualRemoved", terminal.placed());
+        result.put("suppressedFrames", demolitionFrames);
+        result.put("worldProjectionDraws", HologramRenderer.worldDrawCalls() - demolitionWorldDrawStart);
+        result.put("controllerRemovedLast", true);
+        results.put(machine().key + "DemolitionExecution", result);
     }
 
     private Map<NBTTagCompound, Long> inventoryDelta(NBTTagCompound after) {
@@ -939,15 +1421,18 @@ final class HologramNativeStructureActionsProbe {
     void guiPost(GuiScreen gui, long sequence) throws Exception {
         if (gui != screen) return;
         frame = sequence;
-        var data = screen.ui.session.state().data;
+        var state = screen.ui.session.state();
+        var data = state.data;
+        var action = screen.nativeControllerState()
+            .action();
+        var material = HologramRenderer.editorMaterialPresentation();
+        if (material != null && material.state().identity == state.identity && material.submittedCells() > 0)
+            materialPresentedSinceOpen = true;
         Map<String, Object> observation = new LinkedHashMap<>();
         observation.put("stage", data.getString("nativeStage"));
         observation.put("ready", data.getBoolean("nativeTargetReady"));
-        observation.put(
-            "mode",
-            screen.nativeControllerState()
-                .action()
-                .name());
+        observation.put("mode", action.name());
+        observation.put("tutorialActive", screen.ui.tutorial.active());
         observation.put("selected", screen.ui.preview.selected());
         observation.put("dock", screen.ui.shell.dockPage());
         observation.put("modal", screen.ui.shell.tutorialModalIdentity());
@@ -956,6 +1441,20 @@ final class HologramNativeStructureActionsProbe {
         observation.put("targetReason", data.getString("nativeTargetReason"));
         observation.put("notice", screen.ui.session.notice());
         report.put("lastUi", observation);
+        var demolition = screen.smokeDemolitionPreview();
+        if (action == Operation.DEMOLISH || demolition.getBoolean("open")) {
+            observation.put("demolition", demolition.toString());
+            var presented = observeDemolitionFrame();
+            observation.put("demolitionViewport", presented);
+            results.put(machine().key + "/" + step + "/demolitionViewport", presented);
+            if (step != Step.VERIFY_DEMOLITION && demolition.getBoolean("open")
+                && demolition.getBoolean("ready")
+                && demolition.getBoolean("canConfirm")) {
+                var review = observeReadyDemolition(demolition);
+                observation.put("demolitionReview", review);
+                results.put(machine().key + "/" + step + "/demolitionReview", review);
+            }
+        }
         if (capture == null) return;
         Files.createDirectories(output.resolve("screenshots"));
         String name = capture + ".png";
@@ -969,6 +1468,8 @@ final class HologramNativeStructureActionsProbe {
         Map<String, Object> screenshot = new LinkedHashMap<>();
         screenshot.put("frame", frame);
         screenshot.put("file", "screenshots/" + name);
+        if (observation.containsKey("demolitionReview"))
+            screenshot.put("visibleDemolitionReview", observation.get("demolitionReview"));
         frames.put(capture, screenshot);
         capture = null;
     }
@@ -982,6 +1483,8 @@ final class HologramNativeStructureActionsProbe {
     }
 
     boolean finish(Minecraft mc) throws Exception {
+        restoreTutorialRace();
+        if (!restoreNarrowSize(mc)) return false;
         var context = HologramClientStockNative.context(mc);
         if (HologramClientStockNative.OWNER.pendingHere(context)) {
             HologramClientStockNative.OWNER.cancelHere(context, System.nanoTime());

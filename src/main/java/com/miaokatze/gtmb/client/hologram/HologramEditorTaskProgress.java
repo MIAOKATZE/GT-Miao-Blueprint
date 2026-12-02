@@ -41,7 +41,7 @@ final class HologramEditorTaskProgress extends Widget<HologramEditorTaskProgress
             if (!ui.session.controllerOpening()) {
                 add(HologramBackgroundTasks.progress());
                 add(HologramClientProgress.view("server", ui.session.state().session));
-                add(HologramClientProgress.view("snapshot", ""));
+                add(ui.session.modelTransportProgress());
                 add(HologramLibraryClient.INSTANCE.progress());
                 if (ui.workspaces.isCut()) add(cut.get());
                 add(ui.textBoxes.progress());

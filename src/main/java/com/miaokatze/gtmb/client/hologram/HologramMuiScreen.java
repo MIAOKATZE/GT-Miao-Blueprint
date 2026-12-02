@@ -87,6 +87,10 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
         deferredAction.offerNativeCommand(guardDeferredAction(action));
     }
 
+    final boolean allowsAutomaticPanel(boolean modalOpen) {
+        return deferredAction.allowsAutomaticPanel(modalOpen);
+    }
+
     final void deferEscapeAction(Runnable action) {
         deferredAction.offerEscape(guardDeferredAction(action));
     }

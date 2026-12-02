@@ -140,7 +140,8 @@ final class HologramNativeControllerState {
             default -> projectorOr("native.ui.reading_server_structure_state_14", "正在读取服务器结构状态");
         };
         if (!formedActionReason.isEmpty()) status += " · " + HologramNativeUiText.reason(formedActionReason);
-        if (!targetReason.isEmpty()) status += " · " + HologramNativeUiText.reason(targetReason);
+        if (action != Operation.DEMOLISH && !targetReason.isEmpty())
+            status += " · " + HologramNativeUiText.reason(targetReason);
         if (!reason.isEmpty() && (stage != Stage.UNKNOWN
             || !projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。").equals(reason)))
             status += " · " + HologramNativeUiText.reason(reason);

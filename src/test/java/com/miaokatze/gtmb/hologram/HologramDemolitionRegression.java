@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -68,6 +69,7 @@ public final class HologramDemolitionRegression {
     public static void run() {
         try {
             geometry();
+            nativePreviewConfirmation();
             Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
             field.setAccessible(true);
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
@@ -104,6 +106,28 @@ public final class HologramDemolitionRegression {
         } catch (Exception failure) {
             throw new AssertionError("area demolition", failure);
         }
+    }
+
+    private static void nativePreviewConfirmation() {
+        var body = new HologramFormedMember(11, 64, 20, null, Blocks.stone, 0, null, null, -1, -1, false);
+        var controller = new HologramFormedMember(10, 64, 20, null, Blocks.iron_block, 0, null, null, 1, 2, true);
+        var plan = new HologramNativeDemolitionPlan(Arrays.asList(body, controller), null);
+        for (int destination = 0; destination <= 2; destination++) {
+            var preview = plan.preview(destination);
+            SimpleAssert.that(
+                preview.func_150296_c()
+                    .size() == 3 && preview.hasKey(HologramStockNativeWire.DEMOLITION_BODY_COUNT, 3)
+                    && preview.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == 1
+                    && preview.hasKey(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT, 3)
+                    && preview.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                    && preview.hasKey(HologramStockNativeWire.DEMOLITION_DESTINATION, 3)
+                    && preview.getInteger(HologramStockNativeWire.DEMOLITION_DESTINATION) == destination,
+                "native demolition preview carries only the two counts and the confirmation destination");
+        }
+        SimpleAssert.that(
+            plan.members()
+                .get(1) == controller,
+            "the server retains the controller as the last member");
     }
 
     private static void geometry() throws IOException {

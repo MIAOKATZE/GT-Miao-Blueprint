@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import net.minecraft.nbt.NBTTagCompound;
+
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -14,6 +17,7 @@ public final class HologramInputContextRegression {
         HologramWorldTargetRegression.run();
         selectionHints();
         controllerProjectionContext();
+        formedWorkbenchModelContext();
         Object world = new Object(), item = new Object(), stack = new Object();
         HologramInputContext context = new HologramInputContext();
         HologramWorldFlow.UsePressFence fence = new HologramWorldFlow.UsePressFence();
@@ -98,6 +102,34 @@ public final class HologramInputContextRegression {
         SimpleAssert.that(
             HologramInputContext.worldProjection(new HologramState(data), false, false),
             "virtual blueprint placement still uses its existing placement-specific visibility gates");
+    }
+
+    private static void formedWorkbenchModelContext() {
+        var data = new NBTTagCompound();
+        data.setBoolean("localStandardController", true);
+        data.setString("nativeStage", "FORMED");
+        data.setBoolean("capturePending", true);
+        data.setInteger("nativeAction", Operation.DEMOLISH.uiIndex());
+        var removal = new HologramState(data);
+        SimpleAssert.that(
+            !HologramInputContext.allowsWorkbenchModel(removal) && !HologramInputContext.allowsWorldModel(removal),
+            "demolition suppresses both models even before the first workbench frame");
+        data.setInteger("job", 1);
+        SimpleAssert.that(
+            !HologramInputContext.allowsWorldModel(new HologramState(data)),
+            "accepting a formed demolition still has no world model");
+        data.setInteger("job", 0);
+        data.setInteger("nativeAction", Operation.REPLACE.uiIndex());
+        var replacement = new HologramState(data);
+        SimpleAssert.that(
+            HologramInputContext.allowsWorkbenchModel(replacement)
+                && !HologramInputContext.allowsWorldModel(replacement),
+            "returning to replacement restores only the workbench model");
+        data.setBoolean("localStandardController", false);
+        data.setInteger("mode", Operation.DEMOLISH.uiIndex());
+        SimpleAssert.that(
+            HologramInputContext.allowsWorkbenchModel(new HologramState(data)),
+            "legacy mode metadata does not suppress unrelated workbench models");
     }
 
     private static void selectionHints() {

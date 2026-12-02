@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
+
 /** Logical held-tool identity survives vanilla stack copies and server slot synchronization. */
 final class HologramInputContext {
 
@@ -22,7 +24,12 @@ final class HologramInputContext {
         return boundUuid == null || boundUuid.isEmpty() || boundUuid.equals(heldUuid);
     }
 
-    /** The world ghost is a building guide. The workbench still draws every controller mode. */
+    static boolean allowsWorkbenchModel(HologramState snapshot) {
+        return !snapshot.data.getBoolean("localStandardController")
+            || snapshot.data.getInteger("nativeAction") != Operation.DEMOLISH.uiIndex();
+    }
+
+    /** The world ghost is a building guide. */
     static boolean allowsWorldModel(HologramState snapshot) {
         if (snapshot.data.getBoolean("virtual")) return true;
         if (snapshot.data.getBoolean("controllerWorkbenchOnly")) return false;

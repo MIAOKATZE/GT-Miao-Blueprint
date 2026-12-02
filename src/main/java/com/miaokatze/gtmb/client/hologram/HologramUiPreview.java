@@ -182,6 +182,7 @@ final class HologramUiPreview {
     }
 
     void drawNativeScene(int mx, int my) {
+        if (!ui.session.workbenchModelVisible()) return;
         if (ui.library.browsePreviewActive()) {
             drawBrowsePreview(mx, my);
             return;
@@ -977,6 +978,7 @@ final class HologramUiPreview {
     }
 
     boolean previewFrameReady(int x, int y, int width, int height) {
+        if (!ui.session.workbenchModelVisible()) return false;
         boolean renderedEmpty = HologramRenderer.editor().showEmptyCells;
         return HologramRenderer.editor()
             .previewPresented(
@@ -1037,7 +1039,8 @@ final class HologramUiPreview {
     }
 
     private boolean previewContextOpen() {
-        return !ui.session.areaImporting() && ui.ae.aeReviewNavigation() == null
+        return ui.session.workbenchModelVisible() && !ui.session.areaImporting()
+            && ui.ae.aeReviewNavigation() == null
             && ui.ae.aeReview() == null
             && !ui.config.drawer()
             && !ui.position.positionDrawer()
@@ -1954,6 +1957,15 @@ final class HologramUiPreview {
         navigationButton = -1;
         browseDragging = false;
         cancelGeometryDrag();
+    }
+
+    void suspendWorkbenchModel() {
+        hovered = -1;
+        if (scene != null) scene.invalidatePresentation();
+        else {
+            releasePointerCapture();
+            HologramRenderer.sceneClosed();
+        }
     }
 
     private void cancelGeometryDrag() {

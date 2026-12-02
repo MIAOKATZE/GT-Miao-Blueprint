@@ -185,7 +185,7 @@ final class HologramEditorPropertiesPane {
                 () -> projectorOr("native.ui.inventory_materials", "背包选材"),
                 () -> ui.session.editable() && ui.config.targetEditingMode(),
                 () -> projectorOr("native.ui.select_a_real_item_sample_to_replace", "选择真实物品样本，替换全部所选格；不消耗物品。"))
-                    .expanded()
+                    .widthRelOffset(.5f, -1)
                     .onUpdateListener(w -> w.setEnabled(!ui.config.nativeController()), true));
         target.child(materialTarget);
         Flow preset = row().setEnabledIf(w -> !ui.config.nativeController() || ui.config.presetEditingMode());

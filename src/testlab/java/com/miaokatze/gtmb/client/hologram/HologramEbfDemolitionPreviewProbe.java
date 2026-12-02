@@ -436,23 +436,24 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
         require(
             Arrays.equals(origin, new int[] { result.x(), result.y(), result.z() }),
             "Demolition preview belongs to a different furnace");
-        var offsets = data.getIntArray(HologramStockNativeWire.DEMOLITION_OFFSETS);
         require(
-            data.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == 33
+            data.func_150296_c()
+                .size() == 3 && data.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == 33
                 && data.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
-                && data.hasKey(HologramStockNativeWire.DEMOLITION_DESTINATION, 3)
-                && offsets.length == 102,
-            "Wrong demolition preview counts or missing destination");
+                && data.hasKey(HologramStockNativeWire.DEMOLITION_DESTINATION, 3),
+            "The demolition reply must carry only the body count, controller count and destination");
+        int[][] members = HologramEbfDemolitionPreviewAudit.membersAt(origin);
+        require(
+            members.length == 34 && Arrays.equals(members[33], origin),
+            "Server did not retain the controller last");
         var actual = new LinkedHashSet<List<Integer>>();
-        for (int i = 0; i < offsets.length; i += 3) require(
-            actual.add(Arrays.asList(origin[0] + offsets[i], origin[1] + offsets[i + 1], origin[2] + offsets[i + 2])),
-            "Demolition preview repeated an actual coordinate");
+        for (int[] p : members)
+            require(actual.add(Arrays.asList(p[0], p[1], p[2])), "Server repeated a demolition member");
         var expected = new LinkedHashSet<List<Integer>>();
         for (int[] p : pair.memberPositions(neighbor)) expected.add(Arrays.asList(p[0], p[1], p[2]));
         require(
             actual.equals(expected),
             "Preview members differ from the independent fixture: " + actual + " / " + expected);
-        require(offsets[99] == 0 && offsets[100] == 0 && offsets[101] == 0, "Controller was not recorded last");
         require(
             HologramEbfDemolitionPreviewAudit.captures() == capturesBefore + 1,
             "Explicit preview did not perform exactly one member walk");
@@ -595,6 +596,20 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
     void guiPost(GuiScreen gui, long frame) throws Exception {
         if (gui != screen || initialPhase != 2 || step == Step.STAGING || step == Step.WAIT_FORMED) return;
         if (screen.ui.tutorial.active()) return;
+        if (step == Step.CHECK_PREVIEW) {
+            var confirmation = screen.smokeDemolitionPreview();
+            if (!previewDrawn && present(BACK) && confirmation.getBoolean("ready")) {
+                require(
+                    confirmation.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == 33
+                        && confirmation.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                        && HologramRenderer.previewDisplayState() == null
+                        && HologramRenderer.editorMaterialPresentation() == null,
+                    "Demolition confirmation did not draw the exact counts with a blank viewport");
+                captureScreen(neighbor ? "demolition-preview-south.png" : "demolition-preview-north.png", frame);
+                previewDrawn = true;
+            }
+            return;
+        }
         var display = HologramRenderer.previewDisplayState();
         if (display == null || display.identity != screen.ui.session.state().identity) return;
         var rendered = HologramRenderer.editor()
@@ -605,13 +620,6 @@ public final class HologramEbfDemolitionPreviewProbe implements AutoCloseable {
             captureScreen(neighbor ? "demolition-workbench-south.png" : "demolition-workbench-north.png", frame);
             workbenchCaptured = true;
         }
-        if (step != Step.CHECK_PREVIEW || previewDrawn
-            || !present(BACK)
-            || !screen.smokeDemolitionPreview()
-                .getBoolean("ready"))
-            return;
-        captureScreen(neighbor ? "demolition-preview-south.png" : "demolition-preview-north.png", frame);
-        previewDrawn = true;
     }
 
     private void captureScreen(String image, long frame) throws Exception {

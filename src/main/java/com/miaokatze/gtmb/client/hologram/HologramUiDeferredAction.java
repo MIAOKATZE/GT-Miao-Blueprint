@@ -22,6 +22,10 @@ final class HologramUiDeferredAction {
         tryOffer(action, true);
     }
 
+    boolean allowsAutomaticPanel(boolean modalOpen) {
+        return !modalOpen && !pendingNativeCommand;
+    }
+
     private boolean tryOffer(Runnable action, boolean nativeCommand) {
         if (dispatchingEscape) {
             // The current modal may itself ask to defer its close; never execute that inline or lose it to

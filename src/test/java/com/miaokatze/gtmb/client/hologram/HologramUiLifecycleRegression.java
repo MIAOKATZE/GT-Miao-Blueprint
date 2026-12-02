@@ -16,6 +16,9 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.PanelManager;
 import com.cleanroommc.modularui.screen.SecondaryPanel;
 import com.cleanroommc.modularui.widgets.Dialog;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 /** Input intent and real MUI2 handler/cache contracts; no Minecraft screen, font or GL initialization. */
@@ -26,6 +29,8 @@ public final class HologramUiLifecycleRegression {
     public static void run() {
         deferredIntent();
         deferredEscapePriority();
+        automaticTutorialWaitsForNativeButton();
+        demolitionOmitsModelProgress();
         dismissEmptyNetworkDrawer();
         try {
             libraryKeepsTheFirstHandler();
@@ -141,6 +146,93 @@ public final class HologramUiLifecycleRegression {
         queue.clear();
         queue.run(true);
         SimpleAssert.eq(4, calls.size(), "replacing or suspending the owning screen retires all intents");
+    }
+
+    private static void automaticTutorialWaitsForNativeButton() {
+        HologramUiDeferredAction queue = new HologramUiDeferredAction();
+        List<String> openReviews = new ArrayList<>();
+        SimpleAssert.that(queue.allowsAutomaticPanel(false), "an idle workbench may offer its automatic tutorial");
+        queue.offerNativeCommand(() -> openReviews.add("demolition"));
+        SimpleAssert.that(
+            openReviews.isEmpty() && !queue.allowsAutomaticPanel(false),
+            "capture becoming ready in the same tick must leave the player's accepted click first");
+        queue.run(true);
+        SimpleAssert.eq(Arrays.asList("demolition"), openReviews, "the next MUI update opens the clicked review");
+        SimpleAssert.that(
+            !queue.allowsAutomaticPanel(!openReviews.isEmpty()),
+            "the now-open confirmation remains ahead of the automatic tutorial");
+        openReviews.clear();
+        SimpleAssert
+            .that(queue.allowsAutomaticPanel(false), "closing the review restores automatic tutorial admission");
+        queue.offerNativeCommand(() -> openReviews.add("stale"));
+        queue.run(false);
+        SimpleAssert.that(
+            openReviews.isEmpty() && queue.allowsAutomaticPanel(false),
+            "retiring the screen removes the old click's automatic tutorial fence");
+    }
+
+    private static void demolitionOmitsModelProgress() {
+        final String session = "formed-review-progress", modelStatus = "Updating test model";
+        var nativeState = new HologramNativeControllerState();
+        nativeState.observe(new ServerObservation(1000, 0, 64, 0, Stage.FORMED, nativeState.targetRevision(), ""));
+        nativeState.targetFailed(modelStatus);
+        HologramClientProgress.clear();
+        try {
+            var decode = new NBTTagCompound();
+            decode.setString("scope", "snapshot");
+            decode.setString("session", session);
+            decode.setString("phase", "decode");
+            decode.setLong("done", 1);
+            decode.setLong("total", 1);
+            HologramClientProgress.receive(decode);
+            var replacement = formedReviewUi(nativeState, session);
+            var replacementProgress = replacement.session.modelTransportProgress();
+            SimpleAssert.that(
+                replacementProgress != null && "decode".equals(replacementProgress.phase),
+                "replacement can show model decoding");
+            SimpleAssert.that(
+                nativeState.statusCaption()
+                    .contains(modelStatus),
+                "replacement shows its target status");
+
+            SimpleAssert.that(nativeState.select(Operation.DEMOLISH), "formed controller can open demolition");
+            var demolition = formedReviewUi(nativeState, session);
+            SimpleAssert.eq(null, demolition.session.modelTransportProgress(), "demolition suppresses model decoding");
+            SimpleAssert.that(
+                !nativeState.statusCaption()
+                    .contains(modelStatus),
+                "demolition omits its paused model status");
+            SimpleAssert.that(
+                demolition.guide.instruction()
+                    .isEmpty()
+                    && demolition.guide.keys()
+                        .isEmpty(),
+                "demolition omits the generic model wait message and picking shortcuts");
+
+            var job = new NBTTagCompound();
+            job.setString("scope", "server");
+            job.setString("session", session);
+            job.setString("phase", "job");
+            job.setLong("done", 1);
+            job.setLong("total", 4);
+            HologramClientProgress.receive(job);
+            SimpleAssert.eq("job", demolition.session.progress().phase, "demolition preserves actual server progress");
+            SimpleAssert.that(
+                !demolition.guide.instruction()
+                    .isEmpty(),
+                "the real job still has a progress caption");
+        } finally {
+            HologramClientProgress.clear();
+        }
+    }
+
+    private static HologramUiModules formedReviewUi(HologramNativeControllerState nativeState, String session) {
+        var ui = new HologramUiModules(null);
+        var data = nativeState.metadata();
+        data.setString("session", session);
+        data.setBoolean("localStandardController", true);
+        ui.session.initializeIsolated(new HologramState(data), (operation, request) -> {});
+        return ui;
     }
 
     @SuppressWarnings("unchecked")

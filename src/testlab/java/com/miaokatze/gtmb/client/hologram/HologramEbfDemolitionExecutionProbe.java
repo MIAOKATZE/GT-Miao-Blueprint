@@ -244,8 +244,13 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
                         return false;
                     }
                 }
-                ordered = absolutePositions(preview.getIntArray(HologramStockNativeWire.DEMOLITION_OFFSETS));
+                require(
+                    preview.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == TOTAL - 1
+                        && preview.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                        && preview.getInteger(HologramStockNativeWire.DEMOLITION_DESTINATION) == scenario.destination,
+                    "Confirmation did not match the prepared demolition scope and recovery destination");
                 audit = fixture.request(() -> {
+                    ordered = nativeFixture.preparedMembers();
                     boolean sneaking = scenario == Scenario.SNEAKING_AE;
                     nativeFixture.sneaking(sneaking);
                     oracle = nativeFixture.oracle(ordered, scenario.removed, sneaking);
@@ -540,16 +545,6 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
         }
     }
 
-    private int[][] absolutePositions(int[] offsets) {
-        require(offsets.length == TOTAL * 3, "Expected 34 ordered native members");
-        int[] anchor = fixture.anchor();
-        int[][] result = new int[TOTAL][3];
-        for (int i = 0; i < TOTAL; i++)
-            for (int axis = 0; axis < 3; axis++) result[i][axis] = anchor[axis] + offsets[i * 3 + axis];
-        require(Arrays.equals(result[TOTAL - 1], anchor), "Native preview controller did not come last");
-        return result;
-    }
-
     private void verifyNoRefund(NBTTagCompound snapshot) {
         var old = before.getCompoundTag("resources");
         var cut = snapshot.getCompoundTag("resources");
@@ -693,12 +688,16 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
 
     void guiPost(GuiScreen gui) throws Exception {
         if (screen == null || gui != screen || screen.ui.tutorial.active()) return;
-        var displayed = HologramRenderer.previewDisplayState();
-        if (displayed == null || displayed.identity != screen.ui.session.state().identity) return;
-        var rendered = HologramRenderer.editor()
-            .lessonInspection(displayed);
-        if (!rendered.getBoolean("snapshotPresented") || rendered.getInteger("presentedVisibleCellCount") <= 0) return;
-        modelDrawn = true;
+        if (demolitionClickedAt == 0) {
+            if (modelDrawn) return;
+            var displayed = HologramRenderer.previewDisplayState();
+            if (displayed == null || displayed.identity != screen.ui.session.state().identity) return;
+            var rendered = HologramRenderer.editor()
+                .lessonInspection(displayed);
+            modelDrawn = rendered.getBoolean("snapshotPresented")
+                && rendered.getInteger("presentedVisibleCellCount") > 0;
+            return;
+        }
         var modal = screen.smokeDemolitionPreview();
         if (demolitionClickedAt != 0 && confirmableFrameAt == 0
             && modal.getBoolean("ready")
@@ -706,6 +705,12 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
             && present("control.1730")) confirmableFrameAt = System.nanoTime();
         if (previewDrawn || !modal.getBoolean("ready") || modal.getInteger("destination") != scenario.destination)
             return;
+        require(
+            modal.getInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT) == TOTAL - 1
+                && modal.getInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT) == 1
+                && HologramRenderer.previewDisplayState() == null
+                && HologramRenderer.editorMaterialPresentation() == null,
+            "Demolition confirmation did not draw the exact counts with a blank viewport");
         var mc = Minecraft.getMinecraft();
         String file = "ebf-execution-" + scenario.name()
             .toLowerCase(java.util.Locale.ROOT) + ".png";

@@ -140,6 +140,14 @@ public final class HologramNativeStructureActionsFixture {
         return snapshot;
     }
 
+    public NBTTagCompound demolitionBaseline() throws Exception {
+        fixture.watchWithSentinels(members, "FORMED_DEMOLITION");
+        NBTTagCompound nativeDrops = fixture.expectedDrops(members);
+        NBTTagCompound snapshot = audit();
+        snapshot.setTag("nativeDropOracle", nativeDrops);
+        return snapshot;
+    }
+
     public void closeBody() {
         furnace.close();
         if (bareController) {

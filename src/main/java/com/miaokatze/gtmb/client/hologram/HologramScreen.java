@@ -267,8 +267,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         return localControllerStandard() && centerRebuildSourceRevision > 0;
     }
 
-    void previewDemolition() {
-        if (!nativeActionSelectionBlocker(Operation.DEMOLISH).isEmpty() || ui.shell.hasModalPanel()) return;
+    private void openDemolitionReview() {
         if (demolitionDialog == null) {
             demolitionDialog = IPanelHandler.simple(
                 panel(),
@@ -285,18 +284,19 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     () -> demolitionDestination,
                     target -> deferNativeCommand(
                         () -> { if (demolitionDialog.isPanelOpen()) requestDemolition(target); }),
-                    this::retireDemolitionPreview,
+                    this::closeDemolitionReview,
                     () -> deferNativeCommand(this::confirmDemolition),
                     this::canConfirmDemolition,
                     ui.shell),
                 true);
         }
-        requestDemolition(ui.review.nativeRecoveryDestination());
         demolitionDialog.openPanel();
+        requestDemolition(ui.review.nativeRecoveryDestination());
     }
 
     private void requestDemolition(int destination) {
-        if (!localConfigurationCurrent(ui) || stockNativePending()
+        if (!localMaterialOwnerCurrent(ui) || nativeControllerState().action() != Operation.DEMOLISH
+            || stockNativePending()
             || demolitionRequest != null && destination == demolitionDestination) return;
         retireDemolitionPreview();
         demolitionDestination = destination;
@@ -374,13 +374,14 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     private boolean canConfirmDemolition() {
         return demolitionRequest != null && demolitionPreview != null
+            && nativeControllerState().action() == Operation.DEMOLISH
             && !stockNativePending()
             && demolitionDialog != null
             && demolitionDialog.isPanelOpen();
     }
 
     private void confirmDemolition() {
-        if (!canConfirmDemolition() || !localConfigurationCurrent(ui)) return;
+        if (!canConfirmDemolition() || !localMaterialOwnerCurrent(ui)) return;
         var preview = demolitionRequest;
         var client = minecraft();
         var context = HologramClientStockNative.context(client);
@@ -418,7 +419,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             && context.same(HologramClientStockNative.context(client));
         var owner = new HologramClientStockNative.Owner(
             this,
-            () -> visible.getAsBoolean() && localConfigurationCurrent(view) && site.current(client.theWorld),
+            () -> visible.getAsBoolean() && localMaterialOwnerCurrent(view) && site.current(client.theWorld),
             visible,
             message -> {
                 if (demolitionRequest == null && !stockNativePending()) demolitionPreview = null;
@@ -454,6 +455,15 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         demolitionPreview = null;
         if (request != null && minecraft().getNetHandler() == openingConnection)
             HologramNetwork.sendStockNativeControl(request.key(), Command.STOP);
+    }
+
+    private void closeDemolitionReview() {
+        retireDemolitionPreview();
+        if (nativeControllerState().action() != Operation.DEMOLISH || stockNativePending()) return;
+        deferNativeCommand(() -> {
+            if (!demolitionDialog.isPanelOpen() && nativeControllerState().action() == Operation.DEMOLISH)
+                selectNativeAction(Operation.REPLACE.uiIndex());
+        });
     }
 
     boolean canPreviewCenterRebuild() {
@@ -557,7 +567,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     String nativeActionSelectionBlocker(Operation action) {
-        if (!localConfigurationCurrent(ui))
+        if (!localMaterialOwnerCurrent(ui))
             return projectorOr("native.ui.the_controller_or_held_projector_changed_reopen", "控制器或手持投影仪已变化，请重新打开结构。");
         if (stockNativePending())
             return projectorOr("native.ui.waiting_for_the_current_construction_request_to", "正在等待当前施工请求结束。");
@@ -567,6 +577,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     boolean selectNativeAction(int index) {
         Operation operation = Operation.fromUiIndex(index);
         if (operation == null || !nativeActionSelectionBlocker(operation).isEmpty()) return false;
+        if (operation == Operation.DEMOLISH && ui.shell.hasModalPanel()) return false;
         boolean fromComparison = centerRebuildSelected;
         if (fromComparison) {
             if (centerRebuild != null) centerRebuild.close();
@@ -584,15 +595,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
             nativeControllerState().select(operation);
             nativeControllerState().targetChanged();
-            if (localControllerTarget != null) nativeControllerState().targetReady();
+            boolean prepareReplacement = operation == Operation.REPLACE && replacementRequested(nativeTargetSettings);
+            if (localControllerTarget != null && !prepareReplacement && operation != Operation.DEMOLISH)
+                nativeControllerState().targetReady();
             ui.review.closeLocalMaterials();
             HologramState shown = localControllerTarget == null ? ui.session.state() : localControllerTarget;
             updateState(
                 shown.withMetadata(mergeNativeTargetMetadata(localControllerPreferences(ui.session.state().data))));
-            if (operation == Operation.REPLACE && replacementRequested(nativeTargetSettings))
-                prepareStructureTarget(nativeTargetSettings, false);
+            if (operation != Operation.DEMOLISH && demolitionDialog != null && demolitionDialog.isPanelOpen())
+                demolitionDialog.closePanel();
+            if (prepareReplacement) prepareStructureTarget(nativeTargetSettings, false);
         }
-        if (operation == Operation.DEMOLISH) previewDemolition();
+        if (operation == Operation.DEMOLISH) openDemolitionReview();
         return true;
     }
 
@@ -712,7 +726,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     boolean receiveNativeObservation(com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply reply, Object from) {
         if (demolitionRequest != null && demolitionRequest.key()
             .equals(reply.key())) {
-            if (from == openingConnection && localConfigurationCurrent(ui)) receiveDemolitionPreview(reply);
+            if (from == openingConnection && localMaterialOwnerCurrent(ui)) receiveDemolitionPreview(reply);
             return true;
         }
         if (nativePreparationRequest != null && nativePreparationRequest.key()
@@ -1592,7 +1606,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     void advanceLocalController() {
         HologramClientStockNative.OWNER.tick(this, HologramClientStockNative.context(minecraft()), System.nanoTime());
-        if (!localControllerStandard()) return;
+        if (!localControllerStandard() || nativeControllerState().action() == Operation.DEMOLISH) return;
         if (localConfigurationCurrent(ui)) requestNativeObservation();
         if (!nativeTargetInitialized) return;
         if (localController == null) return;
@@ -2351,7 +2365,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         try (FieldGraph ignored = fieldGraph(ui)) {
             if (demolitionDialog != null && demolitionDialog.isPanelOpen()
                 && (!nativeControllerState().selectionBlocker(Operation.DEMOLISH)
-                    .isEmpty() || !localConfigurationCurrent(ui)))
+                    .isEmpty() || !localMaterialOwnerCurrent(ui)))
                 demolitionDialog.closePanel();
             ui.router.updateScreen();
             ui.shell.tick();

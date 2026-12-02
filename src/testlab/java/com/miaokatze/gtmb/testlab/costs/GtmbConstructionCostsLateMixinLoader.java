@@ -55,6 +55,7 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
         if (profile.equals("ebf-demolition-preview")) mixins.add("MixinEbfDemolitionPreviewAudit");
         if (profile.equals("ebf-demolition-run") || profile.equals("ebf-demolition-disconnect")) mixins.addAll(
             Arrays.asList(
+                "MixinEbfDemolitionPreviewAudit",
                 "MixinEbfDemolitionExecutionAudit",
                 "MixinEbfDemolitionSettlementAudit",
                 "MixinEbfDemolitionDeliveryAudit"));

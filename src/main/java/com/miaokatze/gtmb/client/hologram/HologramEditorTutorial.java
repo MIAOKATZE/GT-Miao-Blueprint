@@ -127,7 +127,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         String current = currentTopic();
         if (!current.equals(lastAutoTopic) && ready()
             && !ui.textBoxes.editorOpen()
-            && !ui.shell.hasModalPanel()
+            && ui.host.parent()
+                .allowsAutomaticPanel(ui.shell.hasModalPanel())
             && !preferences().seen(current)) begin(current, false);
     }
 

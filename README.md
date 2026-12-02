@@ -87,7 +87,7 @@
 
 **替换已装部件**时，右击已成型的控制器，选「替换」。模型会按控制器登记的型号和朝向显示现有仓室。点中模型上的外壳，选择要换上的部件。整组换材料可从「结构等级／信道」选择机器声明的档位。在材料页核对新料、旧料和格数，再确认替换。标准电力高炉换档需要 16 个新线圈。若线圈墙与邻炉共用，先分开再换。
 
-**拆除整机**时，选「拆除」，核对机器名称、控制器坐标和机身格数，再选回收位置并确认。控制器最后拆。共用部件也会拆掉，相邻机器可能失去成型。按住 Shift 右击可中途停止。拆完、停止或受阻时统一送出实际掉落。已成型机器的预览只在工作台中显示。若机器尚未提供完整的原生结构范围，工作台会显示原因。
+**拆除整机**时，点「拆除」直接打开清单，核对机器名称、控制器坐标和机身格数，选回收位置后确认。控制器最后拆。共用部件也会拆掉，相邻机器可能失去成型。按住 Shift 右击可中途停止。拆完、停止或受阻时统一送出实际掉落。已成型机器的预览只在工作台中显示。若机器尚未提供完整的原生结构范围，工作台会显示原因。
 
 **查看矿物加工集成中心的五扇区布局**时，用投影仪右击已成型的六扇区中心，等整机显示后点「预览改建」。按移除、新增或换材查看两套模板的差别。仓口明细显示控制器已绑定的型号、朝向和相对位置，未能定位的仓口另列数量。查看预览不会消耗材料或改动机器。
 
@@ -95,7 +95,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 *Right-click a controller and open **Structure configuration → Source and channels**. Below the scope, choose **Build** for an incomplete machine, or **Replace** or **Demolish** for a formed machine. Click a casing in the model to choose a block or hatch supported at that position. To replace a material tier, open the structure channels. Review the cost and recovered materials before confirming.*
 
-*To dismantle, check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. The workbench shows a reason if the controller cannot identify its complete structure.*
+*Choose **Demolish** to open the checklist. Check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. The workbench shows a reason if the controller cannot identify its complete structure.*
 
 *To compare a formed six-sector Mineral Processing Integration Center with its five-sector layout, open its full projection and choose **Preview rebuild**. Filter the template changes by removal, addition or material change. The port list shows the type, facing and relative position of each port the controller can identify. Previewing leaves the machine and your materials intact.*
 

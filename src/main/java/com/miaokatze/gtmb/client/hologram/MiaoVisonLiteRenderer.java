@@ -1082,6 +1082,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     }
 
     String hintAt(int mx, int my) {
+        if (presentedState == null || presentedFrame == null) return "";
         for (Map.Entry<String, double[][]> entry : hintBoxes.entrySet()) for (int[] edge : EDGES) {
             double[] a = entry.getValue()[edge[0]], b = entry.getValue()[edge[1]];
             if (HologramGizmo.distance(mx, my, a[0], a[1], b[0], b[1]) <= 5) return entry.getKey();
@@ -1090,6 +1091,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     }
 
     String pickStructure(int mx, int my) {
+        if (presentedState == null || presentedFrame == null) return "";
         String result = "";
         double best = 5;
         for (Map.Entry<String, double[][]> entry : structureBoxes.entrySet()) for (int[] edge : EDGES) {

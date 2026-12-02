@@ -166,8 +166,12 @@ final class HologramUiSession {
             libraryTaskPresetSequence = -1;
             libraryTaskSession = "";
         }
-        HologramRenderer.controllerDetailsPublished(state, next);
+        boolean previousModelVisible = workbenchModelVisible();
+        boolean nextModelVisible = HologramInputContext.allowsWorkbenchModel(next);
+        if (nextModelVisible) HologramRenderer.controllerDetailsPublished(state, next);
+        else if (previousModelVisible) ui.preview.suspendWorkbenchModel();
         state = next;
+        if (previousModelVisible != nextModelVisible) ui.shell.refreshTaskProgress();
         ui.textBoxes.acknowledge(next);
         if (materialReviewSequence >= 0 && revision() != materialReviewRevision) clearMaterialReviewAction();
         ui.library.acceptSourceSwitchProposal();
@@ -331,7 +335,12 @@ final class HologramUiSession {
         return state.data.getInteger(mode) == Operation.DEMOLISH.uiIndex();
     }
 
+    boolean workbenchModelVisible() {
+        return HologramInputContext.allowsWorkbenchModel(state);
+    }
+
     boolean previewSelectionAvailable() {
+        if (!workbenchModelVisible()) return false;
         if (!state.data.getBoolean("localStandardController")) return editable();
         return !state.cells.isEmpty() && !state.data.getBoolean("targetClosed");
     }
@@ -635,11 +644,17 @@ final class HologramUiSession {
         if (HologramBackgroundTasks.busy()) return HologramBackgroundTasks.progress();
         HologramProgress server = HologramClientProgress.view("server", state.session);
         if (server != null && !server.complete) return server;
-        HologramProgress transport = HologramClientProgress.view("snapshot", "");
-        if (pendingTicket.sequence() >= 0 && transport != null && !transport.complete) return transport;
+        if (pendingTicket.sequence() >= 0) {
+            HologramProgress transport = modelTransportProgress();
+            if (transport != null && !transport.complete) return transport;
+        }
         HologramProgress command = commandProgress.view(System.nanoTime());
         // A transport ACK is not a successful world operation. Its authoritative status wins immediately.
         return command != null && !command.complete ? command : null;
+    }
+
+    HologramProgress modelTransportProgress() {
+        return workbenchModelVisible() ? HologramClientProgress.view("snapshot", "") : null;
     }
 
     void transportRejected(NBTTagCompound event) {

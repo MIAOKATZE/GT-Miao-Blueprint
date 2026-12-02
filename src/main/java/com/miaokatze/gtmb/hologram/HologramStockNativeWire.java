@@ -37,7 +37,6 @@ public final class HologramStockNativeWire {
     public static final String DEMOLITION_BODY_COUNT = "demolitionBodyCount";
     public static final String DEMOLITION_CONTROLLER_COUNT = "demolitionControllerCount";
     public static final String DEMOLITION_DESTINATION = "demolitionDestination";
-    public static final String DEMOLITION_OFFSETS = "demolitionOffsets";
 
     public enum Command {
 

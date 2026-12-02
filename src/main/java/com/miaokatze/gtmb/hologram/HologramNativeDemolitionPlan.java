@@ -18,7 +18,6 @@ final class HologramNativeDemolitionPlan {
 
     static final int PREVIEW_LIFETIME_TICKS = 1200;
     static final String EXPIRED = "拆除清单已失效，请重新预览。";
-    private static final int SMALL_PREVIEW = 8192;
 
     private final List<HologramFormedMember> members;
     private final HologramFormedStructure.Layout layout;
@@ -59,17 +58,6 @@ final class HologramNativeDemolitionPlan {
         metadata.setInteger(HologramStockNativeWire.DEMOLITION_BODY_COUNT, members.size() - 1);
         metadata.setInteger(HologramStockNativeWire.DEMOLITION_CONTROLLER_COUNT, 1);
         metadata.setInteger(HologramStockNativeWire.DEMOLITION_DESTINATION, destination);
-        if (members.size() <= SMALL_PREVIEW) {
-            var origin = members.get(members.size() - 1);
-            int[] offsets = new int[members.size() * 3];
-            int next = 0;
-            for (var member : members) {
-                offsets[next++] = member.x() - origin.x();
-                offsets[next++] = member.y() - origin.y();
-                offsets[next++] = member.z() - origin.z();
-            }
-            metadata.setIntArray(HologramStockNativeWire.DEMOLITION_OFFSETS, offsets);
-        }
         return metadata;
     }
 }

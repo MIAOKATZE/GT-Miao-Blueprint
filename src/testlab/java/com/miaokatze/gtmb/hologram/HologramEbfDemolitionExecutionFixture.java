@@ -172,6 +172,16 @@ public final class HologramEbfDemolitionExecutionFixture {
         return result;
     }
 
+    public int[][] preparedMembers() {
+        int[][] ordered = HologramEbfDemolitionPreviewAudit.membersAt(fixture.anchor());
+        var placed = new LinkedHashSet<String>();
+        for (int[] p : body.positions()) placed.add(Arrays.toString(p));
+        require(ordered.length == placed.size(), "Server did not freeze the expected furnace member count");
+        for (int[] p : ordered)
+            require(placed.remove(Arrays.toString(p)), "Server prepared a duplicate or foreign furnace member");
+        return ordered;
+    }
+
     public NBTTagCompound oracle(int[][] ordered, int count, boolean sneaking) throws Exception {
         return fixture.expectedDrops(Arrays.copyOf(ordered, count), sneaking);
     }

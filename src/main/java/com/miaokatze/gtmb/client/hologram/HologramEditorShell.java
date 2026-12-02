@@ -165,7 +165,7 @@ final class HologramEditorShell {
                     .widthRel(1f)
                     .height(22));
         if (!deferHiddenPanes || structuresOpen) mountStructureList();
-        structureDrawer.setEnabledIf(w -> structuresOpen);
+        structureDrawer.setEnabledIf(w -> structuresOpen && ui.session.workbenchModelVisible());
         editBody.child(structureDrawer);
         scene = sceneOverride == null ? new HologramEditorSceneWidget(ui).sizeRel(1f) : sceneOverride;
         ParentWidget<?> viewport = new ParentWidget<>().name("editor_native_viewport")
@@ -177,19 +177,22 @@ final class HologramEditorShell {
         viewport.child(
             ui.tools.buildViewPresets()
                 .right(8)
-                .top(8));
+                .top(8)
+                .setEnabledIf(w -> ui.session.workbenchModelVisible()));
         viewport.child(
             HologramEditorNativeTheme.label(
                 () -> projectorOr("native_common.viewport_caption", "等距 · 正交   %s 格", ui.session.state().cells.size()),
                 0xffc6c7c1)
                 .name("editor_native_viewport_caption")
                 .pos(10, 10)
-                .size(140, 12));
+                .size(140, 12)
+                .setEnabledIf(w -> ui.session.workbenchModelVisible()));
         viewport.child(
             new ParentWidget<>().leftRel(.5f, 0, .5f)
                 .width(138)
                 .bottom(10)
                 .height(20)
+                .setEnabledIf(w -> ui.session.workbenchModelVisible())
                 .child(ui.tools.buildSelectedBar()));
         editBody.child(viewport);
         editBody.child(buildLaunchers());
@@ -686,7 +689,7 @@ final class HologramEditorShell {
     void tick() {
         if (root == null || paused || properties == null) return;
         if (footer != null) footer.setEnabled(!ui.workspaces.emptyProjection());
-        if (taskProgress != null) taskProgress.refresh();
+        refreshTaskProgress();
         boolean showingCut = ui.workspaces.isCut();
         cut.activate(showingCut);
         if (lastCut != showingCut) {
@@ -708,6 +711,10 @@ final class HologramEditorShell {
         legacy.refresh();
         identity.refresh();
         annotations.refresh();
+    }
+
+    void refreshTaskProgress() {
+        if (taskProgress != null) taskProgress.refresh();
     }
 
     ButtonWidget<?> nativeAction(int id, Supplier<String> label, BooleanSupplier enabled, Supplier<String> tooltip) {
