@@ -81,15 +81,17 @@
 
 ## 01 · 从控制器开始，看清后再施工 / Project & inspect
 
-手持投影仪右键打开工作台；**对准真实控制器可导入它的结构**。在三维预览里旋转、分层查看，选中方块后调整外壳、仓室或朝向，再选择建造、替换或拆除。预览让你先检查结构和目标，材料与现场条件则在施工确认中核对。
+手持投影仪右击控制器即可打开结构预览。旋转模型或切换楼层，选中方块后调整外壳、仓室和朝向。建造前在材料页核对用量。
+
+**给电力高炉换线圈**时，先等高炉完成当前配方，再右击已成型的控制器。这个操作支持 GT 标准加热线圈。点「替换线圈」，选目标档位，备齐 16 个新线圈后在材料页确认。旧线圈送到你选的回收位置。如果线圈墙还供另一台机器使用，请先把两台机器分开。
 
 GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选用大型蒸汽输入舱、无线蒸汽输入舱或普通蒸汽输入舱，也能识别兼容的蒸汽输入、输出总线。手动选择不会自动补齐这些专用舱；机器是否成型仍以原控制器的结构和仓数检查为准。
 
-*Import a structure from its real controller, inspect the 3D and layer views, then choose build, replace or dismantle.*
+*Right-click a controller to inspect its structure layer by layer. To change standard GT heating coils on a formed Electric Blast Furnace, wait for its recipe to finish, choose **Replace coils**, and bring 16 coils of the new tier. Separate any machines that share the coil wall first.*
 
 <p align="center">
   <a href="README/screenshots/20261025/projection-workspace.png"><img src="README/screenshots/20261025/projection-workspace.png" alt="固定控制器的投影工作区与属性工具栏 / Controller-anchored Projection workspace and property tools" width="800"></a><br>
-  <strong>右击控制器导入结构，调整仓室与目标，按需建造、替换或拆除。</strong><br>
+  <strong>在工作台中查看完整结构、调整仓室并核对施工目标。</strong><br>
   <em>Inspect the controller structure and adjust its targets before construction.</em>
 </p>
 

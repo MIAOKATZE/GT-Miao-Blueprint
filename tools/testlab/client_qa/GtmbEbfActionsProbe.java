@@ -24,6 +24,8 @@ import net.minecraftforge.common.MinecraftForge;
 
 /** Host-only event bridge to the existing testlab probe. It never calls or replaces production business methods. */
 public final class GtmbEbfActionsProbe {
+    public static final String EBF_REOPEN_PROFILE = "ebf-formed-reopen-timing";
+    public static final String EBF_SHARED_PROFILE = "ebf-shared-coils";
     private static GtmbEbfActionsProbe active;
     private final Object mc, server, delegate;
     private final Map<String, Object> parent = new LinkedHashMap<String, Object>();
@@ -40,7 +42,7 @@ public final class GtmbEbfActionsProbe {
 
     private GtmbEbfActionsProbe(Object minecraft, String run, Path output) throws Exception {
         String profile = System.getProperty("miaotest.host.profile");
-        if (!("ebf-actions".equals(profile) || "preview-performance".equals(profile)
+        if (!("ebf-actions".equals(profile) || ebfSlice(profile) || "preview-performance".equals(profile)
             || "center-construction-timing".equals(profile))
             || !Boolean.getBoolean("miaotest.host.environment")) throw new IllegalStateException("Exact host profile required");
         mc = minecraft;
@@ -53,8 +55,8 @@ public final class GtmbEbfActionsProbe {
             throw new IllegalStateException("Exact run-owned save marker required");
         // Selected only after this host-owned world logged in. No global launch flag changes other profiles.
         System.setProperty("gtmb.testlab.fourMachineRuntime", "true");
-        System.setProperty("gtmb.testlab.fourMachineSlice", "ebf-actions");
-        System.setProperty("gtmb.testlab.fourMachinePerformance", "true");
+        System.setProperty("gtmb.testlab.fourMachineSlice", ebfSlice(profile) ? profile : "ebf-actions");
+        System.setProperty("gtmb.testlab.fourMachinePerformance", Boolean.toString(!ebfSlice(profile)));
         // Measurements are selected by this exact host profile, never attached to all EBF or UI runs.
         System.setProperty("gtmb.testlab.previewMeasurement", Boolean.toString("preview-performance".equals(profile)));
         System.setProperty("gtmb.testlab.nativeSectionMesh",
@@ -64,6 +66,14 @@ public final class GtmbEbfActionsProbe {
         Constructor<?> create = probe.getDeclaredConstructor(Path.class, Path.class, UUID.class, Map.class);
         create.setAccessible(true);
         delegate = create.newInstance(save, output.toRealPath(), UUID.fromString(System.getProperty("miaotest.host.actorUuid")), parent);
+    }
+
+    public static boolean coilProfile(String profile) {
+        return "ebf-coil-replace".equals(profile) || "ebf-coil-replace-baseline".equals(profile);
+    }
+
+    public static boolean ebfSlice(String profile) {
+        return EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile) || coilProfile(profile);
     }
 
     private Object invoke(String name, Object... args) throws Exception {

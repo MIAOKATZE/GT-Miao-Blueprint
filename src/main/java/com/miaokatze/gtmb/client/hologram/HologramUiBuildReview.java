@@ -366,11 +366,9 @@ final class HologramUiBuildReview implements LocalView {
             || ui.session.localDocument() && ui.session.state().compactViewport != null)
             return ui.library.savedNativePlacementReady() ? projectorOr("stock.position_build", "定位并施工")
                 : projectorOr("stock.save_first", "请先保存蓝图");
-        if (ui.session.state().data.getBoolean("localStandardController"))
-            return HologramNativeControllerState.confirmationLabel(
-                ui.host.parent()
-                    .nativeControllerState()
-                    .action());
+        if (ui.session.state().data.getBoolean("localStandardController")) return ui.host.parent()
+            .nativeControllerState()
+            .confirmationLabel();
         return buildLabel(ui.session.state().data);
     }
 

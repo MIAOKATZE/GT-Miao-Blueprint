@@ -315,11 +315,17 @@ final class HologramUiSession {
     boolean editable() {
         if (state.data.getBoolean("localStandardController")) {
             HologramScreen root = ui.host == null ? null : ui.host.parent();
-            return editOwnerReady() && root != null
+            return !coilReplacement() && editOwnerReady()
+                && root != null
                 && root.localConfigurationCurrent(ui)
                 && state.data.getBoolean("nativeTargetReady");
         }
         return editOwnerReady() && !this.state.data.getBoolean("capturePending");
+    }
+
+    boolean coilReplacement() {
+        return state.data.getBoolean("localStandardController") && state.data.getInteger("nativeAction")
+            == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE.uiIndex();
     }
 
     /** Whole native construction may use the sealed target before alternative choices are populated. */

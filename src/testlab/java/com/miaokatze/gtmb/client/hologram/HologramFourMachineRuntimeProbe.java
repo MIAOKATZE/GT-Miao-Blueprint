@@ -7,11 +7,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
@@ -25,7 +29,9 @@ import net.minecraft.world.WorldServer;
 import org.lwjgl.input.Keyboard;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramEbfSharedCoilFixture;
 import com.miaokatze.gtmb.hologram.HologramFourMachineSpec;
 import com.miaokatze.gtmb.hologram.HologramFourMachineWorldAudit;
 import com.miaokatze.gtmb.hologram.HologramFourMachineWorldFixture;
@@ -33,7 +39,10 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.enums.HeatingCoilLevel;
 import gregtech.api.enums.ItemList;
+import gregtech.api.interfaces.IHeatingCoil;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
 
@@ -41,6 +50,7 @@ import gregtech.common.blocks.ItemMachines;
 final class HologramFourMachineRuntimeProbe {
 
     static final String FLAG = "gtmb.testlab.fourMachineRuntime";
+    private static final int COIL_COUNT = 16;
 
     static boolean enabled() {
         return Boolean.getBoolean(FLAG);
@@ -48,7 +58,9 @@ final class HologramFourMachineRuntimeProbe {
 
     private final Path save, output;
     private final UUID actorId;
-    private final boolean fullMatrix, ebfRepairSlice, ebfActionsSlice;
+    private final boolean fullMatrix, ebfRepairSlice, ebfActionsSlice, coilSlice, coilBaseline;
+    private final boolean formedReopenSlice;
+    private final boolean sharedCoilSlice;
     private final boolean survivalPreflight = Boolean.getBoolean("gtmb.testlab.survivalPreflight")
         && ("ebf-actions".equals(System.getProperty("miaotest.host.profile"))
             || "preview-performance".equals(System.getProperty("miaotest.host.profile")));
@@ -103,6 +115,23 @@ final class HologramFourMachineRuntimeProbe {
     private boolean initialStageAttempted, aeCycle;
     private int caseIndex, sourcePhase, editPhase, channelIndex;
     private int disabledActionIndex, disabledActionBegins;
+    private final Map<String, Target> coilTargets = new LinkedHashMap<>();
+    private NBTTagCompound coilChannels, coilOriginal;
+    private int coilTierWireStart;
+    private UUID coilTierRequest;
+    private List<Target> coilPreviewBaseline;
+    private ItemStack coilSupply, originalCoil;
+    private boolean coilShortageDisabled;
+    private int coilBeginsBefore;
+    private long nativeGuiFrame, coilModePressedFrame = -1, coilModePressedAt;
+    private long coilPreviousDrawNanos, coilRenderedRevision = -1;
+    private FormedReopen formedReopen;
+    private NBTTagCompound formedReopenBefore;
+    private int formedReopenBeginCount;
+    private boolean formedReopenAuditQueued;
+    private boolean openingFormedEbf, openedFormedEbf;
+    private volatile HologramEbfSharedCoilFixture sharedCoilFixture;
+    private HologramEbfSharedCoilProbe sharedCoilProbe;
     private int formedRefreshPhase = -1;
     private NBTTagCompound unchangedWorld, expectedDrops, conflictBefore;
     private Map<NBTTagCompound, Long> plannedDelta;
@@ -118,8 +147,17 @@ final class HologramFourMachineRuntimeProbe {
     HologramFourMachineRuntimeProbe(Path save, Path output, UUID actorId, Map<String, Object> parent) throws Exception {
         require(enabled() && Boolean.getBoolean("miaotest.host.environment"), "Exact isolated host opt-in required");
         String slice = System.getProperty("gtmb.testlab.fourMachineSlice", "ebf");
+        coilBaseline = "ebf-coil-replace-baseline".equals(slice);
+        coilSlice = coilBaseline || "ebf-coil-replace".equals(slice);
+        formedReopenSlice = "ebf-formed-reopen-timing".equals(slice);
+        sharedCoilSlice = "ebf-shared-coils".equals(slice);
         require(
-            "ebf".equals(slice) || "ebf-repair".equals(slice) || "ebf-actions".equals(slice) || "all".equals(slice),
+            formedReopenSlice || coilSlice
+                || sharedCoilSlice
+                || "ebf".equals(slice)
+                || "ebf-repair".equals(slice)
+                || "ebf-actions".equals(slice)
+                || "all".equals(slice),
             "Unknown bounded native action matrix");
         fullMatrix = "all".equals(slice);
         ebfRepairSlice = "ebf-repair".equals(slice);
@@ -134,12 +172,17 @@ final class HologramFourMachineRuntimeProbe {
         report.put("slice", slice);
         report.put(
             "scope",
-            fullMatrix ? "Four live native machine action matrix including NORTH/EAST, inventory and finite AE"
-                : ebfActionsSlice
-                    ? "One EBF: real GUI initialization, UNFORMED BUILD, native FORMED gate, unchanged REPLACE and FORMED DEMOLISH; other matrix NOT_RUN"
-                    : ebfRepairSlice
-                        ? "EBF damaged-body BUILD slice: explicit fixture clearing, real conflict BUILD rejection, natural UNFORMED to FORMED; remaining matrix NOT_RUN"
-                        : "EBF vertical slice: default BUILD and LV preset BUILD with explicit fixture clearing; remaining matrix NOT_RUN");
+            formedReopenSlice ? "Naturally formed LV EBF, real native right-click to complete workbench draw"
+                : coilSlice
+                    ? (coilBaseline ? "Formed EBF coil edit with the old native REPLACE capability disabled"
+                        : "One real formed EBF, only the 16 native coil positions, finite inventory and recovery")
+                    : fullMatrix
+                        ? "Four live native machine action matrix including NORTH/EAST, inventory and finite AE"
+                        : ebfActionsSlice
+                            ? "One EBF: real GUI initialization, UNFORMED BUILD, native FORMED gate, unchanged REPLACE and FORMED DEMOLISH; other matrix NOT_RUN"
+                            : ebfRepairSlice
+                                ? "EBF damaged-body BUILD slice: explicit fixture clearing, real conflict BUILD rejection, natural UNFORMED to FORMED; remaining matrix NOT_RUN"
+                                : "EBF vertical slice: default BUILD and LV preset BUILD with explicit fixture clearing; remaining matrix NOT_RUN");
         if (ebfRepairSlice) report.put(
             "remainingMatrix",
             "NOT_RUN: MV replacement, formed/unformed demolition, other machines/orientations, AE and preset-clear matrix; this EBF slice cannot satisfy four-machine acceptance");
@@ -170,6 +213,7 @@ final class HologramFourMachineRuntimeProbe {
         report.put("steps", steps);
         report.put("cleanupPending", true);
         report.put("input", "Real MUI widget events, normal stock PROBE/BEGIN wire, real non-OP survival actor");
+        if (sharedCoilSlice) report.put("scope", "Two naturally formed, idle EBFs with shared native coils");
         if (survivalPreflight) report.put("survivalPreflight", survivalEvidence);
         report.put("retainedBlueprintOutcome", "NOT_RUN");
         parent.put("fourMachineRuntime", report);
@@ -207,6 +251,7 @@ final class HologramFourMachineRuntimeProbe {
                 actorId,
                 output.resolve("four-machine-actor-recovery.snbt"));
             fixture.prepare(fullMatrix);
+            if (sharedCoilSlice) sharedCoilFixture = new HologramEbfSharedCoilFixture(world, actor, fixture);
         }
         fixture.tick(world);
         if (fixture.isClosed() || fixture.preparationBlocked()) return;
@@ -300,6 +345,11 @@ final class HologramFourMachineRuntimeProbe {
         if (pending != null) {
             pending.join();
             pending = null;
+        }
+        if (formedReopen != null) return measureFormedReopen();
+        if (openingFormedEbf) {
+            reopenFormedEbf(mc);
+            return false;
         }
         if (phase == 0) {
             int[] p = fixture.anchor();
@@ -396,7 +446,8 @@ final class HologramFourMachineRuntimeProbe {
                         !screen.nativeActionBlocker(action)
                             .isEmpty(),
                         "Controller-only non-build action enabled: " + action);
-                if (!survivalPreflight && !disabledActions()) return false;
+                if (!survivalPreflight && !coilSlice && !formedReopenSlice && !sharedCoilSlice && !disabledActions())
+                    return false;
                 target = freeze();
                 int hatchCount = 0, materials = 0;
                 for (Target cell : target) if (cell.item != null) materials++;
@@ -439,7 +490,7 @@ final class HologramFourMachineRuntimeProbe {
                     phase = 56;
                     return false;
                 }
-                if (ebfActionsSlice) {
+                if (ebfActionsSlice || coilSlice || formedReopenSlice || sharedCoilSlice) {
                     if (!present("control.94")) {
                         click("launcher.4");
                         return false;
@@ -563,9 +614,53 @@ final class HologramFourMachineRuntimeProbe {
                 if (pending == null) pending = fixture.request(this::audit);
                 if (!lastAudit.getCompoundTag("controller")
                     .getBoolean("naturalFormed")) return false;
-                if (!formedTargetReady()) return false;
                 compareWorld(lastAudit, target);
+                if (formedReopenSlice) {
+                    if (!formedLvCoilProof(lastAudit)) return false;
+                    record("preset-build-naturally-formed-world", lastAudit);
+                    formedReopenBefore = lastAudit;
+                    formedReopenBeginCount = wire.beginCount();
+                    pending = fixture.request(() -> {
+                        fixture.watchWithSentinels(points(target, true), "FORMED_EBF_REOPEN");
+                        return audit();
+                    });
+                    formedReopen = startFormedReopen(mc);
+                    since = System.nanoTime();
+                    return false;
+                }
+                if (coilSlice || sharedCoilSlice) {
+                    if (!openedFormedEbf) {
+                        previous = target;
+                        openingFormedEbf = true;
+                        return false;
+                    }
+                    if (!targetReady("FORMED")) return false;
+                    report.put("formedReopenObserved", true);
+                } else if (!formedTargetReady()) return false;
                 record("preset-build-naturally-formed-world", lastAudit);
+                if (sharedCoilSlice) {
+                    sharedCoilProbe = new HologramEbfSharedCoilProbe(
+                        fixture,
+                        sharedCoilFixture,
+                        wire,
+                        points(target, true),
+                        report);
+                    phase = 69;
+                    ticks = 0;
+                    since = System.nanoTime();
+                    return false;
+                }
+                if (coilSlice) {
+                    require(
+                        HeatingCoilLevel.LV.name()
+                            .equals(lastAudit.getString("nativeElectricBlastFurnaceCoilHeat")),
+                        "Native EBF did not form with LV coils");
+                    coilOriginal = lastAudit;
+                    phase = 60;
+                    ticks = 0;
+                    since = System.nanoTime();
+                    return false;
+                }
                 if (ebfActionsSlice) {
                     phase = 42;
                     ticks = 0;
@@ -1063,9 +1158,130 @@ final class HologramFourMachineRuntimeProbe {
                 ticks = 0;
                 since = System.nanoTime();
             }
+            case 60 -> {
+                if (!sources(true, false)) return false;
+                if (!targetReady("FORMED")) return false;
+                if (coilBaseline) coilPreviewBaseline = freeze();
+                coilChannels = (NBTTagCompound) screen.ui.session.state().data.getCompoundTag("channels")
+                    .copy();
+                require(
+                    coilChannels.getInteger("coil") <= 1,
+                    "Fresh formed EBF should use the native default LV channel");
+                coilChannels.setInteger("coil", 2);
+                next();
+            }
+            case 61 -> {
+                if (!changeCoilTarget()) return false;
+                target = verifiedCoilWorldTarget(freeze());
+                pending = fixture.request(() -> {
+                    fixture
+                        .watchWithSentinels(points(target, true), coilBaseline ? "BASELINE_REFUSAL" : "COIL_SHORTAGE");
+                    int funded = coilBaseline ? COIL_COUNT : COIL_COUNT - 1;
+                    before = fundCoils(funded, funded);
+                    NBTTagCompound live = audit();
+                    sameWorld(coilOriginal, live);
+                    plannedDelta = prepareDelta(previous, target);
+                    require(
+                        plannedDelta.equals(expectedCoilLedger()),
+                        "Native drop oracle disagreed with exact coil refund");
+                    return live;
+                });
+                next();
+            }
+            case 69 -> {
+                if (!sharedCoilProbe.advance(screen, this::present, this::click)) return false;
+                return finishCoils("ebfSharedCoilRefusalPassed");
+            }
+            case 62 -> {
+                if (coilBaseline) {
+                    if (!observeBaselineCoilRefusal()) return false;
+                } else if (!submit(HologramStockNativeWire.Operation.REPLACE)) return false;
+                next();
+            }
+            case 63 -> {
+                if (coilBaseline || coilShortageDisabled) {
+                    require(wire.beginCount() == coilBeginsBefore, "A disabled coil action issued a business BEGIN");
+                    require(!screen.stockNativePending(), "A disabled coil action started work");
+                    if (coilBaseline) {
+                        require(
+                            !screen.ui.review.materialDialogOpen() && screen.nativeControllerState()
+                                .action() == HologramStockNativeWire.Operation.BUILD,
+                            "The refused baseline command opened construction review or changed the operation");
+                        require(
+                            screen.ui.session.notice()
+                                .equals(report.get("coilBaselineRefusal")),
+                            "The native replacement shortcut did not show the production refusal");
+                    }
+                } else if (!coilShortageRefused()) return false;
+                report.put(
+                    coilBaseline ? "coilBaselineBeginCount" : "coilShortageBeginCount",
+                    coilBaseline || coilShortageDisabled ? 0 : 1);
+                pending = fixture.request(this::audit);
+                next();
+            }
+            case 64 -> {
+                verifyUnchangedCoilAttempt();
+                if (coilBaseline) return finishCoils("ebfCoilBaselineRefusalPassed");
+                editPhase = 0;
+                pending = fixture.request(() -> {
+                    before = fundCoils(1, COIL_COUNT);
+                    fixture.watchWithSentinels(points(target, true), "COIL_REPLACE");
+                    return before;
+                });
+                next();
+            }
+            case 65 -> {
+                if (submitPhase == 0 && !changeCoilTarget()) return false;
+                if (!submit(HologramStockNativeWire.Operation.REPLACE)) return false;
+                next();
+            }
+            case 66 -> {
+                if (!completed()) return false;
+                pending = fixture.request(this::audit);
+                next();
+            }
+            case 67 -> {
+                if (!lastAudit.getCompoundTag("controller")
+                    .getBoolean("naturalFormed")
+                    || !HeatingCoilLevel.MV.name()
+                        .equals(lastAudit.getString("nativeElectricBlastFurnaceCoilHeat"))) {
+                    pending = fixture.request(this::audit);
+                    return false;
+                }
+                verifyReplacedCoils();
+                return finishCoils("ebfCoilReplacementPassed");
+            }
             default -> throw new IllegalStateException("Unknown new runtime phase");
         }
         return false;
+    }
+
+    private boolean measureFormedReopen() throws Exception {
+        if (!formedReopenAuditQueued) {
+            if (!formedReopen.advance()) return false;
+            pending = fixture.request(this::audit);
+            formedReopenAuditQueued = true;
+            return false;
+        }
+        require(wire.beginCount() == formedReopenBeginCount, "Measured right click issued a business BEGIN");
+        requireStableCell(formedReopenBefore.getCompoundTag("controller"), lastAudit.getCompoundTag("controller"));
+        sameWorld(formedReopenBefore, lastAudit);
+        compareResources(
+            formedReopenBefore.getCompoundTag("resources"),
+            lastAudit.getCompoundTag("resources"),
+            java.util.Collections.emptyMap());
+        var trace = lastAudit.getCompoundTag("worldWrites");
+        require(
+            trace.getBoolean("complete") && trace.getTagList("writes", 10)
+                .tagCount() == 0,
+            "Measured right click wrote a watched world cell");
+        require(
+            lastAudit.getBoolean("nativeCoilRecoveryClear") && formedLvCoilProof(lastAudit),
+            "Measured right click altered native EBF formation or recovery");
+        report.put("ebfFormedReopenTiming", formedReopen.receipt());
+        report.put("formedReopenBusinessBegins", 0);
+        report.put("formedReopenWorldWrites", 0);
+        return finishCoils("ebfFormedReopenTimingPassed");
     }
 
     private void verifyCenterUi(Minecraft mc) throws Exception {
@@ -1304,6 +1520,426 @@ final class HologramFourMachineRuntimeProbe {
         }
     }
 
+    private void reopenFormedEbf(Minecraft mc) throws Exception {
+        if (mc.currentScreen == screen) {
+            HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+            return;
+        }
+        require(mc.currentScreen == null, "A competing GUI obscured the formed controller world click");
+        int[] p = fixture.anchor();
+        if (!(mc.theWorld.getTileEntity(p[0], p[1], p[2]) instanceof BaseMetaTileEntity base)
+            || base.getMetaTileID() != current().spec.controllerId
+            || base.getMetaTileEntity() == null) return;
+        require(
+            mc.thePlayer.inventory.currentItem == fixture.toolSlot() && mc.thePlayer.getHeldItem() != null
+                && mc.thePlayer.getHeldItem()
+                    .getItem() == ProjectorRegistry.projector,
+            "Owned projector is not held for the formed controller click");
+        var hit = mc.objectMouseOver;
+        HologramScreen reopened;
+        try {
+            reopened = HologramColdOpenTiming.nativeControllerClick(
+                mc,
+                p[0],
+                p[1],
+                p[2],
+                current().facing.getDirection()
+                    .ordinal(),
+                at -> {});
+        } finally {
+            mc.objectMouseOver = hit;
+        }
+        require(reopened != screen, "The native world click reused the previous controller screen");
+        screen = reopened;
+        screenVisit.open(screen, () -> {});
+        tutorialObservedActive = null;
+        openingFormedEbf = false;
+        openedFormedEbf = true;
+        record("formed-ebf-native-world-reopen", lastAudit.getCompoundTag("controller"));
+    }
+
+    private FormedReopen startFormedReopen(Minecraft mc) throws ReflectiveOperationException {
+        var type = Class.forName("com.miaokatze.gtmb.client.hologram.HologramFormedEbfReopenTiming");
+        return (FormedReopen) type
+            .getDeclaredConstructor(
+                Minecraft.class,
+                Path.class,
+                HologramScreen.class,
+                int[].class,
+                int.class,
+                int.class,
+                int.class)
+            .newInstance(
+                mc,
+                output,
+                screen,
+                fixture.anchor(),
+                current().facing.getDirection()
+                    .ordinal(),
+                fixture.toolSlot(),
+                current().spec.controllerId);
+    }
+
+    interface FormedReopen extends AutoCloseable {
+
+        boolean advance() throws Exception;
+
+        void guiPost(GuiScreen gui, long frame) throws Exception;
+
+        JsonObject receipt();
+
+        @Override
+        void close();
+    }
+
+    private boolean changeCoilTarget() throws Exception {
+        if (coilBaseline) return changeBaselineCoilTarget();
+        var state = screen.nativeControllerState();
+        if (coilModePressedFrame >= 0) {
+            var data = screen.ui.session.state().data;
+            boolean selected = state.action() == HologramStockNativeWire.Operation.REPLACE
+                && data.getInteger("nativeAction") == HologramStockNativeWire.Operation.REPLACE.uiIndex();
+            boolean channelsOpen = screen.ui.shell.hasModalPanel() && present("config.channels.close");
+            if (nativeGuiFrame <= coilModePressedFrame || !selected || !channelsOpen) {
+                require(
+                    System.nanoTime() - coilModePressedAt < 10_000_000_000L,
+                    "Enabled coil action was dispatched but did not select REPLACE and open Channels: action="
+                        + state.action()
+                        + ", channelsOpen="
+                        + channelsOpen
+                        + ", nativeStage="
+                        + data.getString("nativeStage")
+                        + ", status="
+                        + data.getString("status")
+                        + ", notice="
+                        + screen.ui.session.notice());
+                return false;
+            }
+            var evidence = new LinkedHashMap<String, Object>();
+            evidence.put("dispatchFrame", coilModePressedFrame);
+            evidence.put("observedFrame", nativeGuiFrame);
+            evidence.put(
+                "mode",
+                state.action()
+                    .name());
+            evidence.put("channelsOpen", true);
+            evidence.put("stage", data.getString("nativeStage"));
+            record("native-coil-action-selected", evidence);
+            coilModePressedFrame = -1;
+        }
+        if (state.action() != HologramStockNativeWire.Operation.REPLACE) {
+            if (!targetReady("FORMED")) return false;
+            if (!present("control.1721")) {
+                click("launcher.3");
+                return false;
+            }
+            var event = click("control.1721");
+            require(Boolean.TRUE.equals(event.get("widgetEnabled")), "The real coil action button was disabled");
+            // The native MUI screen consumes this command during its following update.
+            coilModePressedFrame = nativeGuiFrame;
+            coilModePressedAt = System.nanoTime();
+            return false;
+        }
+        if (editPhase == 0) {
+            if (readyCoilTarget() && !screen.ui.shell.hasModalPanel()) return true;
+            int slot = visibleCoilSlot(screen.ui.config.capabilities(), 4, row -> "coil".equals(row.getString("id")));
+            require(slot >= 0, "Native Channels did not expose the coil capability");
+            String row = "config.capability.row." + slot;
+            if (!present(row)) return false;
+            click(row);
+            editPhase++;
+            return false;
+        }
+        if (editPhase == 1) {
+            if (!"coil".equals(screen.ui.config.optionChannel())) return false;
+            var options = screen.ui.config.capability("coil")
+                .getTagList("options", 10);
+            int slot = visibleCoilSlot(options, 7, row -> row.getBoolean("present") && row.getInteger("value") == 2);
+            require(slot >= 0, "Native coil options did not expose channel value 2");
+            String row = "config.option.row." + slot;
+            if (!present(row)) return false;
+            coilTierWireStart = wire.snapshot()
+                .size();
+            coilTierRequest = null;
+            click(row);
+            editPhase++;
+            return false;
+        }
+        if (editPhase == 2 && !screen.ui.config.optionChannel()
+            .isEmpty()) return false;
+        return closeCoilChannels();
+    }
+
+    private int visibleCoilSlot(NBTTagList rows, int pageSize, Predicate<NBTTagCompound> desired) {
+        int offset = screen.ui.config.drawerOffset();
+        for (int slot = 0; slot < pageSize && offset + slot < rows.tagCount(); slot++)
+            if (desired.test(rows.getCompoundTagAt(offset + slot))) return slot;
+        return -1;
+    }
+
+    private boolean changeBaselineCoilTarget() throws Exception {
+        if (editPhase == 0) {
+            if (!present("control.60")) {
+                click("launcher.3");
+                return false;
+            }
+            click("control.60");
+            editPhase++;
+            return false;
+        }
+        if (editPhase == 1) {
+            if (!present("control.67")) return false;
+            screen.ui.config.channelNameField()
+                .setText("coil");
+            screen.ui.config.channelValueField()
+                .setText("2");
+            click("control.67");
+            editPhase++;
+            return false;
+        }
+        return closeCoilChannels();
+    }
+
+    private boolean closeCoilChannels() throws Exception {
+        if (editPhase == 2) {
+            if (coilBaseline) rejectFailedNativeTarget("EBF coil-only replacement");
+            else if (!coilTierPrepared()) return false;
+            if (!readyCoilTarget()) return false;
+            click("config.channels.close");
+            editPhase++;
+            return false;
+        }
+        return !screen.ui.shell.hasModalPanel();
+    }
+
+    private boolean coilTierPrepared() {
+        if (coilTierRequest == null) {
+            var events = wire.snapshot();
+            for (var event : events.subList(coilTierWireStart, events.size())) {
+                if (!"C2S".equals(event.get("direction"))
+                    || !Integer.valueOf(HologramStockNativeWire.Command.PREPARE.ordinal())
+                        .equals(event.get("nativeCommand")))
+                    continue;
+                require(coilTierRequest == null, "Selecting a coil tier issued duplicate PREPARE requests");
+                coilTierRequest = UUID.fromString((String) event.get("request"));
+            }
+        }
+        if (coilTierRequest == null) return false;
+        var reply = wire.latest(coilTierRequest);
+        if (reply == null) return false;
+        require(
+            reply.phase() == HologramStockNativeWire.Phase.CAPABLE,
+            "The server refused the selected coil tier: " + reply.phase() + " " + reply.reason());
+        return true;
+    }
+
+    private boolean readyCoilTarget() {
+        if (!targetReady("FORMED")) return false;
+        var channels = screen.ui.session.state().data.getCompoundTag("channels");
+        return coilBaseline ? coilChannels.equals(channels)
+            : channels.getInteger("coil") == 2 && screen.ui.session.state().cells.size() == COIL_COUNT;
+    }
+
+    private List<Target> verifiedCoilWorldTarget(List<Target> offered) {
+        Map<String, Target> published = new LinkedHashMap<>();
+        for (Target cell : offered) published.put(cell.key(), cell);
+        Map<String, Target> baseline = new LinkedHashMap<>();
+        if (coilBaseline) for (Target cell : coilPreviewBaseline) baseline.put(cell.key(), cell);
+        require(
+            published.size() == (coilBaseline ? baseline.size() : COIL_COUNT),
+            "Unexpected acceptance scope for the reviewed coil action");
+        List<Target> expectedWorld = new ArrayList<>(previous.size());
+        for (Target original : previous) {
+            Target cell = published.remove(original.key());
+            if (coilHeat(original) == HeatingCoilLevel.LV) {
+                require(
+                    cell != null && coilHeat(cell) == HeatingCoilLevel.MV && original.item != null && cell.item != null,
+                    "The original native LV coordinate did not become a material-backed MV coil: " + original.key());
+                if (coilSupply == null) {
+                    coilSupply = cell.item.copy();
+                    originalCoil = original.item.copy();
+                }
+                require(
+                    itemIdentity(coilSupply).equals(itemIdentity(cell.item))
+                        && itemIdentity(originalCoil).equals(itemIdentity(original.item)),
+                    "Inconsistent native coil items");
+                coilTargets.put(Arrays.toString(cell.position()), cell);
+                expectedWorld.add(cell);
+            } else {
+                Target unchanged = baseline.get(original.key());
+                require(
+                    coilBaseline
+                        ? cell != null && unchanged != null
+                            && unchanged.same(cell)
+                            && unchanged.display.equals(cell.display)
+                        : cell == null,
+                    "Coil planning included or changed a non-coil coordinate: " + original.key());
+                expectedWorld.add(original);
+            }
+        }
+        require(
+            published.isEmpty() && coilTargets.size() == COIL_COUNT,
+            "Expected exactly 16 persistent native coil coordinates");
+        record("coil-only-target-delta", new ArrayList<>(coilTargets.keySet()));
+        report.put("coilTargetCount", COIL_COUNT);
+        return expectedWorld;
+    }
+
+    private static HeatingCoilLevel coilHeat(Target cell) {
+        var block = net.minecraft.block.Block.getBlockFromName(cell.block);
+        return block instanceof IHeatingCoil coil ? coil.getCoilHeat(cell.meta) : HeatingCoilLevel.None;
+    }
+
+    private static NBTTagCompound itemIdentity(ItemStack item) {
+        return HologramFourMachineWorldAudit.identity(item);
+    }
+
+    private NBTTagCompound fundCoils(int supplied, int total) throws Exception {
+        ItemStack items = coilSupply.copy();
+        items.stackSize = supplied;
+        fixture.supply(java.util.Collections.singletonList(items), false);
+        NBTTagCompound resources = fixture.resources();
+        require(
+            inventoryCounts(resources).getOrDefault(itemIdentity(items), 0L) == total
+                && !resources.getBoolean("actorCreative")
+                && !resources.getBoolean("actorCanOp2"),
+            "Exact finite survival/non-OP coil inventory could not be proved: " + total);
+        return resources;
+    }
+
+    private Map<NBTTagCompound, Long> expectedCoilLedger() {
+        Map<NBTTagCompound, Long> expected = new LinkedHashMap<>();
+        expected.put(itemIdentity(coilSupply), -(long) COIL_COUNT);
+        expected.put(itemIdentity(originalCoil), (long) COIL_COUNT);
+        return expected;
+    }
+
+    private boolean observeBaselineCoilRefusal() {
+        var commands = screen.ui.tools.commands();
+        if (!commands.sceneAvailable() || screen.ui.shell.hasModalPanel()) return false;
+        var operation = HologramStockNativeWire.Operation.REPLACE;
+        String blocker = screen.nativeActionBlocker(operation);
+        require(
+            blocker.equals(HologramUiText.projectorOr("native.ui.construction_action_paused", "整机替换和拆除已暂停。")),
+            "Baseline did not expose the expected production capability refusal: " + blocker);
+        var binding = commands.get("modeReplace");
+        require(
+            binding != null && binding.key != Keyboard.KEY_NONE && binding.modifiers == 0,
+            "Baseline requires the native unmodified replacement shortcut");
+        require(!blocker.equals(screen.ui.session.notice()), "Expected a fresh refusal from the replacement shortcut");
+        coilBeginsBefore = wire.beginCount();
+        record("baseline-replace-shortcut", Keyboard.getKeyName(binding.key));
+        HologramMuiProbeInput.key(screen, (char) 0, binding.key);
+        require(
+            screen.nativeControllerState()
+                .action() == HologramStockNativeWire.Operation.BUILD,
+            "Disabled baseline action changed the live workbench operation");
+        report.put("coilBaselineRefusal", blocker);
+        return true;
+    }
+
+    private boolean coilMaterialQuote(int available) {
+        var frame = screen.ui.review.localFrame();
+        if (frame == null || !frame.ready()) return false;
+        var rows = frame.rows()
+            .getTagList("rows", 10);
+        for (int i = 0; i < rows.tagCount(); i++) {
+            var row = rows.getCompoundTagAt(i);
+            var item = com.miaokatze.gtmb.hologram.HologramMaterialQuote.readItem(row);
+            if (item == null || !itemIdentity(coilSupply).equals(itemIdentity(item))) continue;
+            if (!row.getBoolean("availableKnown") || row.getLong("available") != available) return false;
+            require(
+                Integer.toString(COIL_COUNT)
+                    .equals(HologramMaterialReview.amount(row, "required"))
+                    && Integer.toString(COIL_COUNT - available)
+                        .equals(HologramMaterialReview.amount(row, "missing")),
+                "Native material page did not quote the exact replacement coils: " + row);
+            record("native-coil-material-quote-" + available, row);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean coilShortageRefused() {
+        if (submittedBegin != null && submittedBegin.request.equals(performanceTerminal))
+            return finishBusinessObservation();
+        var reply = nativeTerminal();
+        if (reply == null) return false;
+        require(
+            (reply.phase() == HologramStockNativeWire.Phase.REFUSED
+                || reply.phase() == HologramStockNativeWire.Phase.STOPPED) && reply.placed() == 0
+                && reply.reason()
+                    .contains("材料来源不足"),
+            "One missing coil did not return an explicit zero-write server refusal: " + reply);
+        require(
+            wire.beginCount() == beginsBefore + 1 && (submittedBegin.sources & 7) == 1,
+            "Coil shortage did not exercise exactly one inventory-only BEGIN");
+        if (HologramClientStockNative.OWNER.pendingHere(HologramClientStockNative.context(Minecraft.getMinecraft())))
+            return false;
+        report.put("coilShortageRefusal", reply.toString());
+        performanceTerminal = submittedBegin.request;
+        return finishBusinessObservation();
+    }
+
+    private void verifyUnchangedCoilAttempt() {
+        sameWorld(coilOriginal, lastAudit);
+        requireStableCell(coilOriginal.getCompoundTag("controller"), lastAudit.getCompoundTag("controller"));
+        require(
+            HeatingCoilLevel.LV.name()
+                .equals(lastAudit.getString("nativeElectricBlastFurnaceCoilHeat")),
+            "Refused attempt changed native coil heat");
+        var trace = lastAudit.getCompoundTag("worldWrites");
+        require(
+            trace.getBoolean("complete") && trace.getTagList("writes", 10)
+                .tagCount() == 0,
+            "Refused coil operation changed a watched block or tile: " + trace);
+        require(lastAudit.getBoolean("nativeCoilRecoveryClear"), "Refused operation left unsettled native work");
+        compareResources(before, lastAudit.getCompoundTag("resources"), java.util.Collections.emptyMap());
+        record(coilBaseline ? "old-coil-capability-zero-writes" : "one-coil-short-zero-writes-and-debits", lastAudit);
+        report.put(coilBaseline ? "coilBaselineWorldWrites" : "coilShortageWorldWrites", 0);
+    }
+
+    private void verifyReplacedCoils() {
+        compareWorld(lastAudit, target);
+        sameWorldExcept(coilOriginal, lastAudit, coilTargets.keySet());
+        retainedTiles(coilOriginal, lastAudit);
+        requireStableCell(coilOriginal.getCompoundTag("controller"), lastAudit.getCompoundTag("controller"));
+        var trace = lastAudit.getCompoundTag("worldWrites");
+        require(trace.getBoolean("complete"), "Missing actual replacement write trace");
+        Set<String> installed = new LinkedHashSet<>();
+        var writes = trace.getTagList("writes", 10);
+        for (int i = 0; i < writes.tagCount(); i++) {
+            var write = writes.getCompoundTagAt(i);
+            String coordinate = Arrays.toString(write.getIntArray("position"));
+            Target cell = coilTargets.get(coordinate);
+            require(cell != null, "Coil operation wrote outside its exact coil positions: " + coordinate);
+            if (cell.block.equals(write.getString("block")) && cell.meta == write.getInteger("metadata"))
+                installed.add(coordinate);
+        }
+        require(
+            installed.equals(coilTargets.keySet()),
+            "The actual MV write coordinates differ from the 16 reviewed cells");
+        NBTTagCompound after = lastAudit.getCompoundTag("resources");
+        require(lastAudit.getBoolean("nativeCoilRecoveryClear"), "Replacement left unsettled native work");
+        compareResources(before, after, plannedDelta);
+        require(
+            difference(inventoryCounts(before), inventoryCounts(after)).equals(expectedCoilLedger()),
+            "The selected inventory did not pay 16 MV and receive 16 original LV coils");
+        record("sixteen-coils-written-refundable-and-natively-reformed", lastAudit);
+        report.put("coilActualReplacementCoordinates", new ArrayList<>(installed));
+        report.put("coilRecoveredCount", COIL_COUNT);
+        report.put("coilNativeFormedLevel", lastAudit.getString("nativeElectricBlastFurnaceCoilHeat"));
+    }
+
+    private boolean finishCoils(String resultKey) throws Exception {
+        report.put(resultKey, true);
+        report.put("wire", wire.snapshot());
+        done = true;
+        observationEvidence();
+        write();
+        return true;
+    }
+
     private NBTTagCompound audit() throws Exception {
         NBTTagCompound result = new NBTTagCompound();
         int[][] points = new int[target.size()][];
@@ -1312,10 +1948,27 @@ final class HologramFourMachineRuntimeProbe {
         result.setTag("cells", fixture.cells(points));
         result.setTag("resources", fixture.resources());
         result.setTag("controller", fixture.controller());
+        if (coilSlice || formedReopenSlice) {
+            result.setString("nativeElectricBlastFurnaceCoilHeat", fixture.electricBlastFurnaceCoilHeat());
+            result.setBoolean(
+                "nativeCoilRecoveryClear",
+                fixture.recoveryState()
+                    .getBoolean("clear"));
+        }
+        if (formedReopenSlice)
+            result.setInteger("nativeElectricBlastFurnaceCoilCount", fixture.electricBlastFurnaceRegisteredCoils());
         result.setTag("worldWrites", fixture.worldWrites());
         result.setTag("outsideFootprintSentinels", fixture.sentinels());
         lastAudit = result;
         return result;
+    }
+
+    private static boolean formedLvCoilProof(NBTTagCompound audit) {
+        var controller = audit.getCompoundTag("controller");
+        return controller.getBoolean("naturalFormed") && !controller.getBoolean("active")
+            && audit.getInteger("nativeElectricBlastFurnaceCoilCount") == COIL_COUNT
+            && HeatingCoilLevel.LV.name()
+                .equals(audit.getString("nativeElectricBlastFurnaceCoilHeat"));
     }
 
     private boolean targetReady(String stage) {
@@ -1339,6 +1992,17 @@ final class HologramFourMachineRuntimeProbe {
 
     private boolean submit(HologramStockNativeWire.Operation operation) throws Exception {
         if (submitPhase == 0) {
+            if (coilSlice && operation == HologramStockNativeWire.Operation.REPLACE
+                && screen.nativeControllerState()
+                    .action() == operation) {
+                require(
+                    screen.nativeActionBlocker(operation)
+                        .isEmpty(),
+                    "Prepared coil action cannot open review");
+                submittedBegin = null;
+                submitPhase++;
+                return false;
+            }
             if (!present("control." + (1720 + operation.uiIndex()))) {
                 click("launcher.3");
                 return false;
@@ -1379,7 +2043,22 @@ final class HologramFourMachineRuntimeProbe {
                 click("materials.control.252");
                 return false;
             }
-            if (!present("materials.control.55") || !screen.ui.review.materialControlEnabled(55)) return false;
+            if (!present("materials.control.55")) return false;
+            if (coilSlice && operation == HologramStockNativeWire.Operation.REPLACE
+                && !coilMaterialQuote(phase == 62 ? COIL_COUNT - 1 : COIL_COUNT)) return false;
+            if (!screen.ui.review.materialControlEnabled(55)) {
+                if (!coilSlice || phase != 62 || screen.ui.review.localSubmitAvailable()) return false;
+                String blocker = screen.ui.review.localSubmitBlocker();
+                require(
+                    !blocker.isEmpty() && screen.nativeActionBlocker(operation)
+                        .isEmpty() && !screen.stockNativePending(),
+                    "The short material pane did not expose an owned, settled refusal");
+                coilShortageDisabled = true;
+                coilBeginsBefore = wire.beginCount();
+                report.put("coilShortageRefusal", blocker);
+                submitPhase = 0;
+                return true;
+            }
             record("material-confirm-" + operation, screen.ui.review.materialDialogProbeState());
             beginsBefore = wire.beginCount();
             submittedOperation = operation.wireId();
@@ -1416,6 +2095,54 @@ final class HologramFourMachineRuntimeProbe {
     private boolean completed() {
         if (submittedBegin != null && submittedBegin.request.equals(performanceTerminal))
             return finishBusinessObservation();
+        var reply = nativeTerminal();
+        if (reply == null) return false;
+        record("native-terminal", reply.toString());
+        require(
+            reply.phase() == HologramStockNativeWire.Phase.COMPLETE,
+            "Actual native action did not complete: " + reply);
+        if (survivalPreflight) {
+            int expected = survivalSample == 0 ? materials(target).size() : 1;
+            require(
+                reply.placed() == expected,
+                "Survival preflight WRITE count differs: expected=" + expected + " actual=" + reply.placed());
+        } else if (ebfActionsSlice || coilSlice || formedReopenSlice && phase == 11) {
+            int solid = 0;
+            for (Target cell : target) if (cell.item != null) solid++;
+            int expectedPlaced = phase == 11 ? solid
+                : phase == 44 ? 0 : phase == 27 ? solid + 1 : phase == 66 ? COIL_COUNT : -1;
+            if (formedReopenSlice) require(expectedPlaced == 33, "Formed cold-open setup footprint changed");
+            require(
+                expectedPlaced >= 0 && reply.placed() == expectedPlaced,
+                "Actual native terminal write count differs: phase=" + phase
+                    + " expected="
+                    + expectedPlaced
+                    + " actual="
+                    + reply.placed());
+            record(
+                "native-terminal-write-accounting",
+                "placed=" + reply.placed()
+                    + "; expected="
+                    + expectedPlaced
+                    + "; unchanged targets independently checked against world and ledger");
+        }
+        require(
+            wire.beginCount() == submittedBegin.ordinal && submittedBegin.ordinal == beginsBefore + 1,
+            "Terminal did not correspond to exactly one real outbound business BEGIN");
+        if (aeOnlyBuild() && phase == 4 || aeRecoveryReplace() && phase == 23) require(
+            (submittedBegin.sources & 7) == 4,
+            "AE-only GUI selection did not enter actual business wire source mask");
+        if (aeRecoveryReplace() && (phase == 23 || phase == 34)) require(
+            submittedBegin.destination == 1,
+            "AE replacement recovery did not enter actual business wire destination");
+        if (coilSlice && phase == 66) require(
+            (submittedBegin.sources & 7) == 1 && submittedBegin.destination == 0,
+            "Coil replacement used the wrong material or recovery destination");
+        performanceTerminal = submittedBegin.request;
+        return finishBusinessObservation();
+    }
+
+    private HologramStockNativeWire.Reply nativeTerminal() {
         if (submittedBegin == null) {
             submittedBegin = wire.beginAfter(beginsBefore);
             if (submittedBegin != null) {
@@ -1451,50 +2178,15 @@ final class HologramFourMachineRuntimeProbe {
                     "Native submit produced no active Flow or terminal within 2s; notice=" + screen.ui.session.notice()
                         + "; material="
                         + screen.ui.review.materialDialogProbeState());
-            return false;
+            return null;
         }
-        record("native-terminal", reply.toString());
-        require(
-            reply.phase() == HologramStockNativeWire.Phase.COMPLETE,
-            "Actual native action did not complete: " + reply);
-        if (survivalPreflight) {
-            int expected = survivalSample == 0 ? materials(target).size() : 1;
-            require(
-                reply.placed() == expected,
-                "Survival preflight WRITE count differs: expected=" + expected + " actual=" + reply.placed());
-        } else if (ebfActionsSlice) {
-            int solid = 0;
-            for (Target cell : target) if (cell.item != null) solid++;
-            int expectedPlaced = phase == 11 ? solid : phase == 44 ? 0 : phase == 27 ? solid + 1 : -1;
-            require(
-                expectedPlaced >= 0 && reply.placed() == expectedPlaced,
-                "Actual native terminal write count differs: phase=" + phase
-                    + " expected="
-                    + expectedPlaced
-                    + " actual="
-                    + reply.placed());
-            record(
-                "native-terminal-write-accounting",
-                "placed=" + reply.placed()
-                    + "; expected="
-                    + expectedPlaced
-                    + "; unchanged targets independently checked against world and ledger");
-        }
-        require(
-            wire.beginCount() == submittedBegin.ordinal && submittedBegin.ordinal == beginsBefore + 1,
-            "Terminal did not correspond to exactly one real outbound business BEGIN");
-        if (aeOnlyBuild() && phase == 4 || aeRecoveryReplace() && phase == 23) require(
-            (submittedBegin.sources & 7) == 4,
-            "AE-only GUI selection did not enter actual business wire source mask");
-        if (aeRecoveryReplace() && (phase == 23 || phase == 34)) require(
-            submittedBegin.destination == 1,
-            "AE replacement recovery did not enter actual business wire destination");
-        performanceTerminal = submittedBegin.request;
-        return finishBusinessObservation();
+        return reply;
     }
 
     private boolean businessWaitPhase() {
-        return phase == 57 || phase == 58
+        return phase == 63 && !coilBaseline && !coilShortageDisabled || phase == 66
+            || phase == 57
+            || phase == 58
             || phase == 4
             || phase == 11
             || phase == 17
@@ -1532,7 +2224,9 @@ final class HologramFourMachineRuntimeProbe {
         require(
             reply != null && (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
                 || reply.phase() == HologramStockNativeWire.Phase.ACTIVE
-                || reply.phase() == HologramStockNativeWire.Phase.COMPLETE),
+                || reply.phase() == HologramStockNativeWire.Phase.COMPLETE
+                || phase == 63 && reply.phase() == HologramStockNativeWire.Phase.STOPPED
+                    && wire.admitted(begin.request)),
             "Screen closed without a matching admitted or completed real business reply");
         if (!submittedScreenClosed) {
             submittedScreenClosed = true;
@@ -1551,9 +2245,10 @@ final class HologramFourMachineRuntimeProbe {
             performanceCompleted = true;
         }
         Minecraft mc = Minecraft.getMinecraft();
-        require(
-            !HologramClientStockNative.OWNER.pendingHere(HologramClientStockNative.context(mc)),
-            "Matching COMPLETE left a live native business Flow");
+        boolean formedReopenSetup = formedReopenSlice && phase == 11;
+        boolean businessPending = HologramClientStockNative.OWNER.pendingHere(HologramClientStockNative.context(mc));
+        if ((coilSlice || formedReopenSetup) && businessPending) return false;
+        require(!businessPending, "Matching COMPLETE left a live native business Flow");
         if (submittedOperation == HologramStockNativeWire.Operation.DEMOLISH.wireId()) {
             require(mc.currentScreen == null, "Demolition retained or replaced its closed native machine screen");
             return true;
@@ -1582,10 +2277,12 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         require(mc.currentScreen == screen, "Native machine screen ownership changed after completed business");
-        if (businessReopened
-            && (!businessReopenedDrawn || !screen.ui.session.state().data.getBoolean("nativeTargetReady")
-                || screen.ui.session.state().data.getBoolean("capturePending")))
-            return false;
+        if (formedReopenSetup && !businessReopened) return false;
+        if (businessReopened && (!businessReopenedDrawn
+            || !formedReopenSetup && !screen.ui.session.state().data.getBoolean("nativeTargetReady")
+            || screen.ui.session.state().data.getBoolean("capturePending"))) return false;
+        if (formedReopenSetup)
+            record("formed-reopen-setup-screen-drawn", screen.ui.session.state().data.getBoolean("nativeTargetReady"));
         return true;
     }
 
@@ -1893,10 +2590,11 @@ final class HologramFourMachineRuntimeProbe {
         return screen.ui.shell.targetBounds(key) != null;
     }
 
-    private void click(String key) throws Exception {
+    private Map<String, Object> click(String key) throws Exception {
         Map<String, Object> event = new LinkedHashMap<>();
         HologramMuiProbeInput.nativeTarget(screen, key, event);
         record("input", event);
+        return event;
     }
 
     private void next() {
@@ -1917,6 +2615,10 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     void guiPost(GuiScreen gui, long frame) throws Exception {
+        if (formedReopen != null) {
+            formedReopen.guiPost(gui, frame);
+            return;
+        }
         if (firstFrameTiming != null) {
             firstFrameTiming.guiPost(gui);
             return;
@@ -1924,6 +2626,8 @@ final class HologramFourMachineRuntimeProbe {
         if (centerTiming != null) centerTiming.guiPost(gui);
         if (previewMeasurements != null) previewMeasurements.guiPost(gui, frame);
         if (gui != screen) return;
+        nativeGuiFrame = frame;
+        if (coilSlice && !coilBaseline) recordCoilFrame(frame);
         if (survivalPreflight && survivalMaterialOpened != 0 && survivalMaterialFirstFrame == 0) {
             var pane = screen.ui.review.materialDialogProbeState();
             if (pane.getBoolean("open") && pane.getLong("drawnFrames") > 0) {
@@ -1988,6 +2692,28 @@ final class HologramFourMachineRuntimeProbe {
         screenshot = null;
     }
 
+    private void recordCoilFrame(long frame) {
+        long previous = coilPreviousDrawNanos;
+        coilPreviousDrawNanos = System.nanoTime();
+        var target = screen.ui.session.state();
+        long revision = target.data.getLong("nativeTargetRevision");
+        if (revision == coilRenderedRevision || !target.data.getBoolean("nativeTargetReady")
+            || target.data.getInteger("coilReplacementCount") != COIL_COUNT) return;
+        var rendered = HologramRenderer.editorMaterialPresentation();
+        if (rendered == null || rendered.state() != target
+            || rendered.drawnAtNanos() <= previous
+            || !rendered.bodyMaterial()) return;
+        var evidence = new LinkedHashMap<String, Object>();
+        evidence.put("guiFrame", frame);
+        evidence.put("targetRevision", revision);
+        evidence.put("declaredCells", target.cells.size());
+        evidence.put("submittedCells", rendered.submittedCells());
+        evidence.put("complete", rendered.complete());
+        evidence.put("drawnAtNanos", rendered.drawnAtNanos());
+        record("first-rendered-coil-target-frame", evidence);
+        coilRenderedRevision = revision;
+    }
+
     /** Read-only capture after the normal attached modal graph has drawn. No extra phase, click or wait gate. */
     private void capturePanelFrame(String panel, String target, long frame) throws Exception {
         String key = imageName("panel-" + panel);
@@ -2021,6 +2747,7 @@ final class HologramFourMachineRuntimeProbe {
 
     boolean finish(Minecraft mc) throws Exception {
         if (restored) return true;
+        if (formedReopen != null) formedReopen.close();
         if (retainedBlueprint != null) return finishRetainedBlueprint(mc);
         if (firstFrameTiming != null) firstFrameTiming.close(mc);
         if (centerTiming != null && !centerTiming.close(mc)) return false;
@@ -2054,6 +2781,11 @@ final class HologramFourMachineRuntimeProbe {
                         .getBoolean("clear")) return fixture.restore();
                     centerNeighbor.close();
                     centerNeighbor = null;
+                }
+                if (sharedCoilFixture != null && fixture.recoveryState()
+                    .getBoolean("clear")) {
+                    sharedCoilFixture.restoreNeighbor();
+                    sharedCoilFixture = null;
                 }
                 return fixture.restore();
             });
@@ -2170,6 +2902,10 @@ final class HologramFourMachineRuntimeProbe {
                 && Boolean.TRUE.equals(report.get("presetRepairedAfterClear"))
                 || ebfRepairSlice && Boolean.TRUE.equals(report.get("ebfRepairSlicePassed"))
                 || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
+                || coilSlice && Boolean.TRUE
+                    .equals(report.get(coilBaseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed"))
+                || formedReopenSlice && Boolean.TRUE.equals(report.get("ebfFormedReopenTimingPassed"))
+                || sharedCoilSlice && Boolean.TRUE.equals(report.get("ebfSharedCoilRefusalPassed"))
                 || survivalPreflight && Boolean.TRUE.equals(report.get("survivalPreflightPassed"))
                 || Boolean.TRUE.equals(report.get("centerConstructionTimingPassed"))
                 || Boolean.TRUE.equals(report.get("firstFrameABPassed")))
@@ -2232,6 +2968,10 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     private boolean sources(boolean main) throws Exception {
+        return sources(main, true);
+    }
+
+    private boolean sources(boolean main, boolean ae) throws Exception {
         if (sourcePhase == 0) {
             if (!present("control.78")) {
                 click("launcher.4");
@@ -2243,7 +2983,7 @@ final class HologramFourMachineRuntimeProbe {
         }
         if (sourcePhase == 1) {
             if (!present("control.86")) return false;
-            if (!screen.ui.config.sourceEnabled("materialMe")) {
+            if (screen.ui.config.sourceEnabled("materialMe") != ae) {
                 click("control.86");
                 return false;
             }
@@ -2294,7 +3034,9 @@ final class HologramFourMachineRuntimeProbe {
             || phase == 35
             || phase == 41
             || phase == 45
-            || phase == 48;
+            || phase == 48
+            || phase == 64
+            || phase == 67;
     }
 
     private boolean disabledActions() throws Exception {
@@ -2308,6 +3050,13 @@ final class HologramFourMachineRuntimeProbe {
             "A grey controller-only action dispatched business work");
         if (disabledActionIndex >= 2) return true;
         String key = "control." + (1721 + disabledActionIndex);
+        disabledActionBegins = wire.beginCount();
+        clickDisabledAction(key);
+        disabledActionIndex++;
+        return false;
+    }
+
+    private void clickDisabledAction(String key) throws Exception {
         Object registry = HologramTestLabUiDiagnostics.readDiagnosticField(screen.ui.shell, "targets");
         Object registered = ((Map<?, ?>) registry).get(key);
         require(registered instanceof List, "Missing grey native action widget");
@@ -2324,9 +3073,7 @@ final class HologramFourMachineRuntimeProbe {
         java.lang.reflect.Method available = widget.getClass()
             .getDeclaredMethod("available");
         available.setAccessible(true);
-        require(
-            Boolean.FALSE.equals(available.invoke(widget)),
-            "Controller-only action is not actually grey/unavailable");
+        require(Boolean.FALSE.equals(available.invoke(widget)), "Native action is not actually grey/unavailable");
         int x = bounds[0] + bounds[2] / 2, y = bounds[1] + bounds[3] / 2;
         var nativeScreen = screen.getScreen();
         nativeScreen.getContext()
@@ -2336,7 +3083,6 @@ final class HologramFourMachineRuntimeProbe {
         for (var hovered : widget.getPanel()
             .getHovering()) if (hovered.getElement() == widget) hit = true;
         require(hit, "Grey action native hit test missed");
-        disabledActionBegins = wire.beginCount();
         boolean pre = nativeScreen.onMouseInputPre(0, true), handled = false;
         try {
             if (!pre) handled = nativeScreen.onMousePressed(0);
@@ -2351,8 +3097,6 @@ final class HologramFourMachineRuntimeProbe {
         input.put("pressPreConsumed", pre);
         input.put("pressHandled", handled);
         record("grey-action-native-input", input);
-        disabledActionIndex++;
-        return false;
     }
 
     private int glassSignal() {
@@ -2543,20 +3287,26 @@ final class HologramFourMachineRuntimeProbe {
     }
 
     private static void sameWorld(NBTTagCompound before, NBTTagCompound after) {
+        sameWorldExcept(before, after, java.util.Collections.emptySet());
+    }
+
+    private static void sameWorldExcept(NBTTagCompound before, NBTTagCompound after, Set<String> allowedChanges) {
         Map<String, NBTTagCompound> a = actualCells(before), b = actualCells(after);
         require(
             a.keySet()
                 .equals(b.keySet()),
             "Configuration changed actual footprint");
-        for (var entry : a.entrySet()) {
-            NBTTagCompound first = (NBTTagCompound) entry.getValue()
-                .copy(),
-                second = (NBTTagCompound) b.get(entry.getKey())
-                    .copy();
-            first.removeTag("worldTick");
-            second.removeTag("worldTick");
-            require(first.equals(second), "UI target planning wrote actual world at " + entry.getKey());
-        }
+        for (var entry : a.entrySet())
+            if (!allowedChanges.contains(entry.getKey())) requireStableCell(entry.getValue(), b.get(entry.getKey()));
+    }
+
+    private static void requireStableCell(NBTTagCompound before, NBTTagCompound after) {
+        NBTTagCompound first = (NBTTagCompound) before.copy(), second = (NBTTagCompound) after.copy();
+        first.removeTag("worldTick");
+        second.removeTag("worldTick");
+        require(
+            first.equals(second),
+            "Native operation changed an unrelated cell: " + Arrays.toString(before.getIntArray("position")));
     }
 
     private static void retainedTiles(NBTTagCompound before, NBTTagCompound after) {

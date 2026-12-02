@@ -240,8 +240,10 @@ final class HologramStockNativeServer {
             try {
                 if (request.confirmation()
                     .projection()
-                    .configuration()
-                    .getBoolean("readSiteSettings")) {
+                    .operation() == HologramStockNativeWire.Operation.BUILD && request.confirmation()
+                        .projection()
+                        .configuration()
+                        .getBoolean("readSiteSettings")) {
                     waiting.observation = HologramStockNativeEntry.beginObservation(ingress.submission());
                     preparing.put(endpoint.actor, waiting);
                     return advanceObservation(waiting, deadline);

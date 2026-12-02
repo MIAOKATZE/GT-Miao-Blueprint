@@ -10,8 +10,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.World;
 
@@ -85,6 +87,14 @@ final class HologramConstructionJobs {
         default boolean removalCurrent(Target cell) {
             return current();
         }
+
+        /** Compare the source reviewed for this request with the exact block about to be harvested. */
+        default boolean permitsRemoval(Target cell, Block block, int meta, TileEntity tile) {
+            return true;
+        }
+
+        /** The old block is gone, even if recovery or placement of its replacement subsequently fails. */
+        default void removed(Target cell) {}
 
         default void before(Target cell) throws IOException {}
 
@@ -269,6 +279,7 @@ final class HologramConstructionJobs {
         long activePrepayNanos;
         int executionSlices;
         long completed, satisfied, blocked;
+        private long removedBlocks, placedReplacements;
         int controllerCursor, retryCursor;
         private boolean prepaidReady;
         boolean prepared, ready, cancelled, executing, terminal, publishing, closing;
@@ -409,7 +420,9 @@ final class HologramConstructionJobs {
                         if (selectionOnly && (retrying || cell.air || cell.controller || !cell.prepared.simpleIdentity)
                             && !continueWithAuthority()) return;
                         var outcome = operate(cell);
-                        if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !retrying && !cell.controller) {
+                        if (outcome == HologramNativeConstruction.Outcome.OBSTRUCTED && !retrying
+                            && !cell.controller
+                            && source.operation() != Operation.REPLACE) {
                             retry.add(cell);
                             continue;
                         }
@@ -436,6 +449,11 @@ final class HologramConstructionJobs {
                             }
                             if (!current()) {
                                 finish(End.CANCELLED, "施工上下文已变化。");
+                                return;
+                            }
+                            if (source.operation() == Operation.REPLACE) {
+                                // Never break another old part after a protected removal or a failed replacement.
+                                finish(removedBlocks > 0 || completed > 0 ? End.PARTIAL : End.FAILED, "施工受阻，已提交结果保留。");
                                 return;
                             }
                             continue;
@@ -472,6 +490,8 @@ final class HologramConstructionJobs {
             if (!cell.air && operation != Operation.DEMOLISH && !source.canReplace()) return place(cell, world, true);
             boolean empty = world.getBlock(cell.x, cell.y, cell.z) == Blocks.air
                 && world.getTileEntity(cell.x, cell.y, cell.z) == null;
+            if (operation == Operation.REPLACE && empty && !source.permitsRemoval(cell, Blocks.air, 0, null))
+                throw new IOException("旧方块已经移动，改建已停止。");
             if (cell.air || operation == Operation.DEMOLISH) {
                 if (empty) return HologramNativeConstruction.Outcome.SATISFIED;
                 if (operation == Operation.BUILD) {
@@ -496,7 +516,10 @@ final class HologramConstructionJobs {
                 }
                 if (!remove(cell)) return HologramNativeConstruction.Outcome.FAILED;
             }
-            return place(cell, world, false);
+            var outcome = place(cell, world, false);
+            if (operation == Operation.REPLACE && outcome == HologramNativeConstruction.Outcome.PLACED)
+                placedReplacements++;
+            return outcome;
         }
 
         private HologramNativeConstruction.Outcome place(Target cell, World world, boolean retryOccupied) {
@@ -531,9 +554,14 @@ final class HologramConstructionJobs {
                     cell.y,
                     cell.z,
                     this::current,
-                    () -> !cancelled && !terminal && source.removalCurrent(cell));
+                    () -> !cancelled && !terminal && source.removalCurrent(cell),
+                    (block, meta, tile) -> source.permitsRemoval(cell, block, meta, tile));
             }
-            if (removal.removed) updates.removed(world, cell.x, cell.y, cell.z, wasMachine);
+            if (removal.removed) {
+                removedBlocks++;
+                source.removed(cell);
+                updates.removed(world, cell.x, cell.y, cell.z, wasMachine);
+            }
             recovery.recoverWorldAtPlayer(removal.drops, source.destination());
             recovery.flushRecovery();
             if (recovery.pendingWorldRecovery()) {
@@ -594,6 +622,10 @@ final class HologramConstructionJobs {
                     "result=" + end
                         + " placed="
                         + completed
+                        + " removed="
+                        + removedBlocks
+                        + " placedReplacements="
+                        + placedReplacements
                         + " matched="
                         + (satisfied + source.alreadySatisfied())
                         + " blocked="
@@ -618,7 +650,9 @@ final class HologramConstructionJobs {
                         satisfied + source.alreadySatisfied(),
                         blocked,
                         source.total(),
-                        end == End.COMPLETE && "施工完成。".equals(reason) ? "" : reason);
+                        end == End.COMPLETE && "施工完成。".equals(reason) ? "" : reason,
+                        removedBlocks,
+                        placedReplacements);
                 }
             }
         }

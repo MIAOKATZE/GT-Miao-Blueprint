@@ -16,10 +16,25 @@ import com.gtnewhorizon.structurelib.structure.IChannelDefinition;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.miaokatze.gtmb.api.StructureSources;
 
+import gregtech.common.misc.GTStructureChannels;
+
 /** Options read from captured channel declarations and explicit source contracts. */
 public final class HologramCapabilities {
 
     private HologramCapabilities() {}
+
+    /** Stock EBF replacement needs the full declared native tier list, regardless of captured hints or stock. */
+    public static NBTTagList formedEbfCoils(int selected, String label) {
+        var coil = new Row(GTStructureChannels.HEATING_COIL.get(), label, "material", selected, true);
+        for (int value = 1; value <= HologramCoilTiers.count(); value++) {
+            var level = HologramCoilTiers.level(value);
+            var material = HologramCoilTiers.material(level);
+            coil.option(value, material == null ? level.getName() : null, material);
+        }
+        var rows = new NBTTagList();
+        rows.appendTag(coil.toNBT(false));
+        return rows;
+    }
 
     public static Result describe(Object context, ItemStack trigger, HologramChannelTrace.Report report) {
         return describe(context, trigger, report, true);
@@ -208,6 +223,10 @@ public final class HologramCapabilities {
         }
 
         private NBTTagCompound toNBT() {
+            return toNBT(true);
+        }
+
+        private NBTTagCompound toNBT(boolean includeUnset) {
             NBTTagCompound row = new NBTTagCompound();
             row.setString("id", id);
             row.setString("label", label);
@@ -217,7 +236,7 @@ public final class HologramCapabilities {
             row.setInteger("current", "presence".equals(kind) ? explicit ? 1 : 0 : current);
             row.setInteger("operations", operations);
             NBTTagList values = new NBTTagList();
-            if (!"main".equals(id) && editable) {
+            if (includeUnset && !"main".equals(id) && editable) {
                 NBTTagCompound unset = new NBTTagCompound();
                 unset.setInteger("value", 0);
                 unset.setBoolean("present", false);

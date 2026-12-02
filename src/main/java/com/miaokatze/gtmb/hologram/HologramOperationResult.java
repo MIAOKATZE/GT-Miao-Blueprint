@@ -35,6 +35,11 @@ public final class HologramOperationResult {
 
     public void finish(EntityPlayer player, String outcome, long completed, long satisfied, long skipped, long total,
         String detail) {
+        finish(player, outcome, completed, satisfied, skipped, total, detail, -1, -1);
+    }
+
+    void finish(EntityPlayer player, String outcome, long completed, long satisfied, long skipped, long total,
+        String detail, long removed, long placed) {
         if (finished || player == null) return;
         finished = true;
         try {
@@ -49,6 +54,8 @@ public final class HologramOperationResult {
                 String.format(Locale.ROOT, "%.2f", Math.max(0, System.nanoTime() - started) / 1_000_000_000.0));
             if (detail != null && !detail.isEmpty())
                 summary = new ChatComponentTranslation("gtmb.hologram.result.detail", summary, reason(detail));
+            if ("replace".equals(operation) && removed >= 0) summary.appendText(" ")
+                .appendSibling(new ChatComponentTranslation("gtmb.hologram.result.replacement", removed, placed));
             player.addChatMessage(summary);
         } catch (RuntimeException unavailable) {
             // A terminal notification cannot change a committed operation or prevent its cleanup on disconnect.
@@ -56,7 +63,23 @@ public final class HologramOperationResult {
         }
     }
 
+    /** Wire refusals and the terminal receipt use the same translation. */
+    public static String coilReasonKey(String detail) {
+        return switch (detail) {
+            case "请重新打开投影仪，只选要换的线圈档位。" -> "native.coil.reselect";
+            case "请等高炉完成当前配方，再换线圈档位。" -> "native.coil.running";
+            case "这些线圈正在运行，请等使用它们的设备停机。" -> "native.coil.active";
+            case "两台高炉共用这些线圈。请先把两台高炉分开。" -> "native.coil.shared";
+            case "无法检查高炉周边的区块。请走近高炉后重试。" -> "native.coil.unloaded";
+            case "电力高炉的线圈已变化，请重新读取现场。" -> "native.coil.changed";
+            case "旧方块已经移动，改建已停止。" -> "native.coil.missing_old";
+            default -> "";
+        };
+    }
+
     private static net.minecraft.util.IChatComponent reason(String detail) {
+        String coilKey = coilReasonKey(detail);
+        if (!coilKey.isEmpty()) return new ChatComponentTranslation("gtmb.hologram.projector." + coilKey);
         if ("装饰抵用券不足，本格未施工。".equals(detail))
             return new ChatComponentTranslation("gtmb.hologram.projector.native.reason.construction.voucher_missing");
         // Decode historical receipts only; current actions require a freshly proved complete scope.

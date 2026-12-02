@@ -54,6 +54,8 @@ final class HologramNativeUiText {
 
     static String reason(String raw) {
         if (raw == null || raw.isEmpty()) return "";
+        String coilKey = com.miaokatze.gtmb.hologram.HologramOperationResult.coilReasonKey(raw);
+        if (!coilKey.isEmpty()) return projectorOr(coilKey, raw);
         if (raw.startsWith("NATIVE_SITE_"))
             return projectorOr("native.reason.site.unconfirmed", "原生流程未能确认完整现场，替换与拆除已停用（%1$s）。", raw);
         if (raw.startsWith("GT native persistence did not retain selected machineMode: ")) return projectorOr(

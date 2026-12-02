@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.LongConsumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.MovingObjectPosition;
@@ -76,8 +77,8 @@ public final class HologramColdOpenTiming {
             require(System.nanoTime() - start < 150_000_000_000L, "Complete native preview did not arrive");
             return false;
         }
-        writeGaps("BeforeModel", beforeModel);
-        writeGaps("AfterModel", afterModel);
+        writeGaps(receipt, "BeforeModel", beforeModel);
+        writeGaps(receipt, "AfterModel", afterModel);
         receipt.add("materialFrames", new Gson().toJsonTree(model.receipt(0, 0)));
         writeTrace();
         close();
@@ -163,7 +164,22 @@ public final class HologramColdOpenTiming {
         receipt.addProperty("clockAnchorEpochMillis", System.currentTimeMillis());
         receipt.addProperty("clockAnchorNanos", System.nanoTime());
 
-        int side = ForgeDirection.NORTH.ordinal();
+        screen = nativeControllerClick(mc, x, y, z, ForgeDirection.NORTH.ordinal(), at -> {
+            cpuStart = ManagementFactory.getThreadMXBean()
+                .getCurrentThreadCpuTime();
+            start = at;
+            model.start(at);
+        });
+        long returned = System.nanoTime();
+        receipt.addProperty("openedNanos", start);
+        receipt.addProperty("clickReturnNanos", returned - start);
+        receipt.addProperty("clickCpuNanos", cpuElapsed());
+        receipt.add("clickActivities", activities());
+    }
+
+    /** Both native scenarios use the same input path and scope its simulated private-desktop focus to the press. */
+    static HologramScreen nativeControllerClick(Minecraft mc, int x, int y, int z, int side, LongConsumer pressedAt)
+        throws ReflectiveOperationException {
         var hit = Vec3.createVectorHelper(x + .5, y + .5, z);
         mc.objectMouseOver = new MovingObjectPosition(x, y, z, side, hit);
         var event = new MouseEvent();
@@ -175,25 +191,19 @@ public final class HologramColdOpenTiming {
         pressed.setAccessible(true);
         mouseButton.setInt(event, button);
         pressed.setBoolean(event, true);
-        cpuStart = ManagementFactory.getThreadMXBean()
-            .getCurrentThreadCpuTime();
+        require(inputOwner == null, "A native controller click is already active");
         inputOwner = Thread.currentThread();
         try {
-            start = System.nanoTime();
-            model.start(start);
+            pressedAt.accept(System.nanoTime());
             MinecraftForge.EVENT_BUS.post(event);
             require(!event.isCanceled(), "Native right click was cancelled");
-            mc.playerController.onPlayerRightClick(mc.thePlayer, mc.theWorld, held, x, y, z, side, hit);
+            mc.playerController
+                .onPlayerRightClick(mc.thePlayer, mc.theWorld, mc.thePlayer.getHeldItem(), x, y, z, side, hit);
         } finally {
             inputOwner = null;
         }
-        long returned = System.nanoTime();
         require(mc.currentScreen instanceof HologramScreen, "Native click did not open the GTMB workbench");
-        screen = (HologramScreen) mc.currentScreen;
-        receipt.addProperty("openedNanos", start);
-        receipt.addProperty("clickReturnNanos", returned - start);
-        receipt.addProperty("clickCpuNanos", cpuElapsed());
-        receipt.add("clickActivities", activities());
+        return (HologramScreen) mc.currentScreen;
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -258,7 +268,7 @@ public final class HologramColdOpenTiming {
         receipt.addProperty("screenshot", relativeScreenshot);
     }
 
-    private void writeGaps(String phase, List<Long> gaps) {
+    static void writeGaps(JsonObject receipt, String phase, List<Long> gaps) {
         Collections.sort(gaps);
         int count = gaps.size();
         receipt.addProperty("guiGapCount" + phase, count);

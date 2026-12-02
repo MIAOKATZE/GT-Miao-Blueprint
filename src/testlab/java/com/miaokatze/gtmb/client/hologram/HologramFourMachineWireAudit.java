@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.hologram.HologramNetwork;
+import com.miaokatze.gtmb.hologram.HologramSnapshotPalette;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 import cpw.mods.fml.relauncher.Side;
@@ -138,10 +139,10 @@ final class HologramFourMachineWireAudit {
                 event.put("reason", reply.reason());
                 NBTTagCompound snapshot = reply.siteSnapshot();
                 event.put("siteSnapshot", snapshot != null);
-                if (snapshot != null) event.put(
-                    "siteCells",
-                    snapshot.getTagList("cells", 10)
-                        .tagCount());
+                if (snapshot != null) {
+                    event.put("siteCells", HologramSnapshotPalette.cellCount(snapshot));
+                    event.put("siteCompact", HologramSnapshotPalette.isCompact(snapshot));
+                }
                 event.put("nanoTime", System.nanoTime());
                 var observation = reply.observation();
                 if (observation != null) {
@@ -221,6 +222,16 @@ final class HologramFourMachineWireAudit {
     HologramStockNativeWire.Reply latest(UUID request) {
         synchronized (events) {
             return latest.get(request);
+        }
+    }
+
+    boolean admitted(UUID request) {
+        String id = request.toString();
+        synchronized (events) {
+            return events.stream()
+                .anyMatch(
+                    event -> id.equals(event.get("request"))
+                        && ("ACCEPTED".equals(event.get("phase")) || "ACTIVE".equals(event.get("phase"))));
         }
     }
 

@@ -828,7 +828,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 nativeTarget = HologramNativeTargetPlan.begin(controllerId, facing, trigger, settings);
                 if (targetOnly) {
                     if (compactTargetRevision > 0)
-                        compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision);
+                        compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision, x, y, z);
                     nativeTarget.collectFinalizedRows(this::appendFinalizedTarget);
                 }
             }

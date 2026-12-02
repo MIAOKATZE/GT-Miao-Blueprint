@@ -106,18 +106,19 @@ final class HologramUiConfiguration {
         ui.canvas.skin("panel", HologramUiCanvas.panelX, HologramUiCanvas.panelY, HologramScreenLayout.PANEL_WIDTH, 17);
         ui.canvas.text(projectorOr("native.ui.target_properties", "目标属性"), 286, 65, 220, 0xf5e4b9);
         boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
-        var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
-        for (var action : actions) ui.canvas.button(
+        var action = nativeController && ui.host.parent()
+            .coilReplacementAvailable() ? com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE
+                : com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD;
+        ui.canvas.button(
             nativeController ? 1720 + action.uiIndex() : 70,
-            284 + action.uiIndex() * 58,
+            284,
             80,
-            55,
+            action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE ? 95 : 55,
             17,
             (ui.session.state().data.getInteger(nativeController ? "nativeAction" : "mode") == action.uiIndex() ? "›"
                 : "") + HologramNativeControllerState.label(action),
             nativeController ? ui.host.parent()
-                .nativeActionBlocker(action)
+                .nativeActionSelectionBlocker(action)
                 .isEmpty() : ui.session.configurationEditable(),
             mx,
             my);
@@ -404,11 +405,9 @@ final class HologramUiConfiguration {
     }
 
     private String nativeControllerConfirmationLabel() {
-        if (ui.session.state().data.getBoolean("localStandardController") && ui.host != null)
-            return HologramNativeControllerState.confirmationLabel(
-                ui.host.parent()
-                    .nativeControllerState()
-                    .action());
+        if (ui.session.state().data.getBoolean("localStandardController") && ui.host != null) return ui.host.parent()
+            .nativeControllerState()
+            .confirmationLabel();
         return projectorOr("native.ui.confirm_build", "确认建造");
     }
 
@@ -1323,6 +1322,8 @@ final class HologramUiConfiguration {
 
     void chooseOption(NBTTagCompound cap, int index) {
         if (cap == null || !cap.getBoolean("editable")) return;
+        if (ui.session.coilReplacement() && !gregtech.common.misc.GTStructureChannels.HEATING_COIL.get()
+            .equals(cap.getString("id"))) return;
         boolean selectedCandidate = "hatchCandidate".equals(cap.getString("kind"));
         if (selectedCandidate ? !ui.session.selectedNativeEditable() : !ui.session.configurationEditable()) return;
         NBTTagList options = cap.getTagList("options", 10);
@@ -1416,7 +1417,7 @@ final class HologramUiConfiguration {
     }
 
     void applyRawChannel(String name, String raw) {
-        if (!ui.session.configurationEditable()) return;
+        if (!ui.session.configurationEditable() || ui.session.coilReplacement()) return;
         if (!name.matches("[a-z0-9_.-]{1,48}") || "_hatch_candidate".equals(name)) {
             ui.session.notice(projectorOr("native.ui.name_must_be_1_48_lowercase_letters", "name须为1–48位小写字母、数字、_、.或-"));
             return;
@@ -2094,13 +2095,14 @@ final class HologramUiConfiguration {
 
     private boolean presetActionAvailable() {
         NBTTagCompound state = ui.session.state().data;
-        if (state.getBoolean("localStandardController")) return ui.session.configurationEditable();
+        if (state.getBoolean("localStandardController"))
+            return !ui.session.coilReplacement() && ui.session.configurationEditable();
         return targetEditingMode() && !state.getBoolean("capturePending") && state.getBoolean("presetAvailable");
     }
 
     boolean targetEditingMode() {
-        return ui.session.state().data.getBoolean("localStandardController")
-            || ui.session.state().data.getInteger("mode") != 2;
+        return !ui.session.coilReplacement() && (ui.session.state().data.getBoolean("localStandardController")
+            || ui.session.state().data.getInteger("mode") != 2);
     }
 
     String nativeFacingLabel() {

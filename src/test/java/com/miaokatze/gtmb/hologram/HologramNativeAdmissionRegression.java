@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,25 +20,34 @@ import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.stats.StatBase;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.ChunkCoordIntPair;
+import net.minecraft.world.ChunkPosition;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.util.BlockSnapshot;
 
 import org.apache.commons.lang3.tuple.Pair;
 
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.StructureUtility;
+import com.miaokatze.gtmb.client.hologram.HologramEbfCoilClientWireCheck;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.mojang.authlib.GameProfile;
 
 import gregtech.api.GregTechAPI;
+import gregtech.api.enums.HeatingCoilLevel;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.common.blocks.BlockCasings5;
+import gregtech.common.data.GTCoilTracker;
 import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
 
 /** Actual native factories must remain constructible while unknown callbacks retain no placement authority. */
@@ -52,12 +62,12 @@ final class HologramNativeAdmissionRegression {
             nativeOutputContract();
             failedPlacementRollsBack();
             unknownAndDisplayOnly();
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("native construction declaration admission", failure);
         }
     }
 
-    private static void nativeFurnace() throws ReflectiveOperationException {
+    private static void nativeFurnace() throws ReflectiveOperationException, IOException {
         Block previousCasing = GregTechAPI.sBlockCasings1, previousCoil = GregTechAPI.sBlockCasings5;
         try {
             if (GregTechAPI.sBlockCasings1 == null) GregTechAPI.sBlockCasings1 = Blocks.wool;
@@ -121,10 +131,263 @@ final class HologramNativeAdmissionRegression {
                 .eq(null, HologramSourcePolicy.constructionFailure(session), "partial native EBF coil is admitted");
             SimpleAssert.eq(null, HologramSourcePolicy.targetFailure(session, coilCell, 0), "the exact coil is proved");
             place(session, coilCell, coilTarget);
+            formedCoilReplacement(furnace, coil);
         } finally {
             GregTechAPI.sBlockCasings1 = previousCasing;
             GregTechAPI.sBlockCasings5 = previousCoil;
         }
+    }
+
+    private static void formedCoilReplacement(MTEElectricBlastFurnace furnace, BlockCasings5 coil)
+        throws ReflectiveOperationException, IOException {
+        var world = (Scene) unsafe().allocateInstance(Scene.class);
+        world.placed = coil;
+        int x = 6, y = 64, z = 9;
+        var provider = World.class.getDeclaredField("provider");
+        provider.setAccessible(true);
+        provider.set(world, new WorldProviderSurface());
+        world.theChunkProviderServer = new ChunkProviderServer(world, null, null);
+        var chunk = new Chunk(world, 0, 0);
+        chunk.isChunkLoaded = true;
+        world.theChunkProviderServer.loadedChunkHashMap.add(ChunkCoordIntPair.chunkXZ2Int(0, 0), chunk);
+        var level = HeatingCoilLevel.LV;
+        furnace.setCoilLevel(level);
+        SimpleAssert.eq(0, HologramEbfCoilReplacement.formedSetting(furnace), "unformed EBF has no coil action");
+        furnace.mMachine = true;
+        SimpleAssert.eq(1, HologramEbfCoilReplacement.formedSetting(furnace), "scalar hint before any members exist");
+        var positions = seedCoilMembers(furnace, x, y, z);
+        var targetLevel = HeatingCoilLevel.MV;
+        var proof = HologramEbfCoilReplacement.capture(furnace, world, x, y, z, targetLevel);
+        var publication = proof.publish(1);
+        var wireRows = roundTripCoilTarget(publication, 1, x, y, z);
+        SimpleAssert.eq(
+            16,
+            publication.rows()
+                .size(),
+            "replacing coils publishes sixteen executable rows");
+        SimpleAssert.eq(48, publication.offsets().length, "the preview supplies sixteen offset triples");
+        for (int ordinal = 0; ordinal < wireRows.size(); ordinal++) {
+            var cell = publication.rows()
+                .get(ordinal);
+            SimpleAssert.that(
+                positions.remove(new HologramStructureCursor.Offset(cell.dx(), cell.dy(), cell.dz())),
+                "a published row is an exact native coil and appears only once");
+            SimpleAssert.eq(1, cell.metadata(), "the new coil is the selected native block metadata");
+            SimpleAssert.that(
+                wireRows.x(ordinal) == x + cell.dx() && wireRows.y(ordinal) == y + cell.dy()
+                    && wireRows.z(ordinal) == z + cell.dz(),
+                "the decoded row is at the same world cell as execution");
+            SimpleAssert.that(
+                !wireRows.descriptor(ordinal)
+                    .getBoolean("anchor"),
+                "no controller row enters the diff");
+        }
+        SimpleAssert.that(positions.isEmpty(), "every native coil has a replacement row");
+        var payment = publication.demand()
+            .maximumPayment(16);
+        SimpleAssert.eq(1, payment.size(), "replacement payment is one exact material group");
+        SimpleAssert.eq(16, payment.get(0).stackSize, "replacement demand covers the exact sixteen coils");
+        var summary = publication.demand()
+            .forOperation(HologramStockNativeWire.Operation.REPLACE);
+        SimpleAssert.eq(16, summary.exchanges(), "preview counts only changed coil cells");
+        SimpleAssert.eq(
+            16L,
+            summary.rows()
+                .stream()
+                .mapToLong(HologramNativeMaterialDelta.Row::recovered)
+                .sum(),
+            "preview counts the replaced coil item");
+        requireUnsharedCoils(furnace, world, chunk, proof, x, y, z);
+
+        var nothing = HologramEbfCoilReplacement.capture(furnace, world, x, y, z, level)
+            .publish(2);
+        SimpleAssert.eq(0, roundTripCoilTarget(nothing, 2, x, y, z).size(), "zero-change compact receipt round trips");
+        SimpleAssert.that(
+            nothing.rows()
+                .isEmpty() && nothing.offsets().length == 0
+                && nothing.demand()
+                    .forOperation(HologramStockNativeWire.Operation.REPLACE)
+                    .rows()
+                    .isEmpty(),
+            "retaining the original level publishes neither work nor materials");
+
+        var cell = publication.rows()
+            .get(0);
+        var write = new HologramConstructionJobs.Target(
+            x + cell.dx(),
+            y + cell.dy(),
+            z + cell.dz(),
+            null,
+            false,
+            false);
+        furnace.mMachine = false;
+        SimpleAssert.that(
+            proof.expectedOld(write, coil, 0, null) && !proof.expectedOld(write, coil, 1, null)
+                && !proof.expectedOld(write, Blocks.stone, 0, null),
+            "post-write authorization keeps each old coil exact even after native formation is lost");
+        furnace.mMachine = true;
+        long original = furnace.mCoils.getLong(0);
+        furnace.mCoils.set(0, furnace.mCoils.getLong(1));
+        refusesChangedCoils(proof);
+        furnace.mCoils.set(0, CoordinatePacker.pack(x, y, z));
+        refusesChangedCoils(proof);
+        furnace.mCoils.set(0, original);
+        world.unloaded = true;
+        refusesChangedCoils(proof);
+        world.unloaded = false;
+        world.metadata = 1;
+        refusesChangedCoils(proof);
+    }
+
+    private static HologramSnapshotPalette.CompactSource roundTripCoilTarget(
+        HologramEbfCoilReplacement.Publication target, long revision, int x, int y, int z)
+        throws IOException, ReflectiveOperationException {
+        var envelope = (NBTTagCompound) target.snapshot()
+            .copy();
+        var request = new HologramStockNativeWire.Key(UUID.randomUUID(), revision);
+        var settings = new NBTTagCompound();
+        settings.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, 1);
+        settings.setInteger(
+            HologramStockNativeWire.COIL_REPLACEMENT_COUNT,
+            target.rows()
+                .size());
+        settings.setIntArray(HologramStockNativeWire.COIL_REPLACEMENT_OFFSETS, target.offsets());
+        var observation = new HologramStockNativeWire.ServerObservation(
+            1,
+            x,
+            y,
+            z,
+            HologramStockNativeWire.Stage.FORMED,
+            revision,
+            "",
+            settings);
+        var reply = new HologramStockNativeWire.Reply(
+            request,
+            HologramStockNativeWire.Phase.CAPABLE,
+            0,
+            "",
+            observation);
+        envelope.setString(
+            "session",
+            request.request()
+                .toString());
+        envelope.setTag(HologramNetwork.NATIVE_SITE_REPLY, HologramStockNativeWire.writeReply(reply));
+        byte[] encoded = HologramSnapshotCodec.compressPacked(envelope);
+        SimpleAssert
+            .that(encoded.length < HologramSnapshotAssembly.CHUNK_BYTES, "the coil target fits one snapshot part");
+        var decoded = HologramSnapshotCodec.decode(encoded);
+        var received = HologramStockNativeWire.readReply(decoded.getCompoundTag(HologramNetwork.NATIVE_SITE_REPLY));
+        SimpleAssert.eq(reply, received, "the compact PREPARE payload carries its exact CAPABLE receipt");
+        SimpleAssert.that(
+            decoded.getInteger("x") == x && decoded.getInteger("y") == y && decoded.getInteger("z") == z,
+            "the decoded compact anchor matches the native request");
+        if (target.offsets().length != 0) HologramEbfCoilClientWireCheck.verify(decoded, received, 2);
+        var rows = HologramSnapshotPalette.compactSource(decoded);
+        SimpleAssert.eq(
+            target.rows()
+                .size(),
+            rows.size(),
+            "the compact payload has exactly the execution rows");
+
+        envelope.removeTag("x");
+        refusesMalformedCompactAnchor(envelope);
+        envelope.setString("x", Integer.toString(x));
+        refusesMalformedCompactAnchor(envelope);
+        var wrongAnchor = new NBTTagCompound();
+        wrongAnchor.setInteger("x", x + 1);
+        try {
+            new HologramNativeTargetSnapshot(revision, x, y, z).finish(
+                wrongAnchor,
+                target.demand()
+                    .forOperation(HologramStockNativeWire.Operation.REPLACE));
+            throw new AssertionError("target metadata overrode its captured anchor");
+        } catch (IllegalArgumentException rejected) {}
+        return rows;
+    }
+
+    private static void refusesMalformedCompactAnchor(NBTTagCompound envelope) throws IOException {
+        try {
+            HologramSnapshotCodec.compressPacked(envelope);
+            throw new AssertionError("the snapshot codec accepted a missing or mistyped compact anchor");
+        } catch (IOException rejected) {
+            if (!"snapshot compact anchor type".equals(rejected.getMessage())) throw rejected;
+        }
+    }
+
+    private static java.util.Set<HologramStructureCursor.Offset> seedCoilMembers(MTEElectricBlastFurnace furnace, int x,
+        int y, int z) {
+        furnace.mCoils.clear();
+        var elements = furnace.getStructureDefinition()
+            .getStructureFor("main");
+        var cursor = new HologramStructureCursor(elements, 1, 3, 0);
+        var positions = new java.util.HashSet<HologramStructureCursor.Offset>();
+        for (var element : elements) {
+            var offset = cursor.declarationOffset(furnace.getExtendedFacing());
+            if (offset != null && HologramCellPolicy.factory(element, "ofCoil", new java.util.IdentityHashMap<>(), 0)) {
+                positions.add(offset);
+                furnace.mCoils.add(CoordinatePacker.pack(x + offset.x(), y + offset.y(), z + offset.z()));
+            }
+        }
+        return positions;
+    }
+
+    private static void requireUnsharedCoils(MTEElectricBlastFurnace furnace, Scene world, Chunk chunk,
+        HologramEbfCoilReplacement proof, int x, int y, int z) throws ReflectiveOperationException, IOException {
+        var other = new MTEElectricBlastFurnace("native_admission_second_ebf");
+        other.mMachine = true;
+        other.setCoilLevel(HeatingCoilLevel.LV);
+        var tile = (BaseMetaTileEntity) unsafe().allocateInstance(BaseMetaTileEntity.class);
+        tile.setWorldObj(world);
+        other.setBaseMetaTileEntity(tile);
+        int[] step = new int[3];
+        furnace.getExtendedFacing()
+            .getWorldOffset(new int[] { 1, 0, 0 }, step);
+        var separated = new ChunkPosition(x + 3 * step[0], y + 3 * step[1], z + 3 * step[2]);
+        seedCoilMembers(other, separated.chunkPosX, separated.chunkPosY, separated.chunkPosZ);
+        chunk.chunkTileEntityMap.put(separated, tile);
+        proof.requireUnshared();
+        chunk.chunkTileEntityMap.remove(separated);
+
+        var shared = new ChunkPosition(x + 2 * step[0], y + 2 * step[1], z + 2 * step[2]);
+        seedCoilMembers(other, shared.chunkPosX, shared.chunkPosY, shared.chunkPosZ);
+        chunk.chunkTileEntityMap.put(shared, tile);
+        refuseSharedCoils(proof, "两台高炉共用这些线圈");
+        SimpleAssert.eq(0, world.writes, "the stopped wallsharing EBF is refused without a world write");
+        chunk.chunkTileEntityMap.remove(shared);
+
+        var lease = GTCoilTracker.activate(other, other.mCoils);
+        SimpleAssert.that(lease != null, "native running coil lease was installed");
+        try {
+            refuseSharedCoils(proof, "这些线圈正在运行");
+        } finally {
+            GTCoilTracker.deactivate(lease);
+        }
+        furnace.mMaxProgresstime = 20;
+        refuseSharedCoils(proof, "请等高炉完成当前配方");
+        furnace.mMaxProgresstime = 0;
+        chunk.isChunkLoaded = false;
+        refuseSharedCoils(proof, "无法检查高炉周边的区块");
+        chunk.isChunkLoaded = true;
+        proof.requireUnshared();
+    }
+
+    private static void refuseSharedCoils(HologramEbfCoilReplacement proof, String prefix) {
+        try {
+            proof.requireUnshared();
+            throw new AssertionError("the replacement proof accepted a coil sharing risk: " + prefix);
+        } catch (IOException rejected) {
+            SimpleAssert.that(
+                rejected.getMessage()
+                    .startsWith(prefix),
+                "coil sharing reason: " + rejected.getMessage());
+        }
+    }
+
+    private static void refusesChangedCoils(HologramEbfCoilReplacement proof) {
+        try {
+            proof.requireIntact();
+            throw new AssertionError("the replacement proof accepted a changed coil site");
+        } catch (IOException rejected) {}
     }
 
     private static void nativeTieredAndKnownChain() throws ReflectiveOperationException {
@@ -409,14 +672,14 @@ final class HologramNativeAdmissionRegression {
 
         Block placed;
         int metadata, writes;
-        boolean rewriteNextPlacement;
+        boolean rewriteNextPlacement, unloaded;
 
         private Scene() {
             super(null, null, "native-admission", 0, null, null);
         }
 
         public boolean blockExists(int x, int y, int z) {
-            return true;
+            return !unloaded;
         }
 
         public int getHeight() {

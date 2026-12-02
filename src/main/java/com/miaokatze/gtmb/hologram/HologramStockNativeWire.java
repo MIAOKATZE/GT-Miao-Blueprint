@@ -23,6 +23,9 @@ public final class HologramStockNativeWire {
     public static final String USE_DECORATION_VOUCHER = "useDecorationVoucher";
     public static final String SITE_DISPLAY_REVISION = "siteDisplayRevision";
     public static final String CACHED_FORMATION_PARAMETERS = "cachedFormationParameters";
+    public static final String FORMED_COIL_SETTING = "formedCoilSetting";
+    public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
+    public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
 
     public enum Command {
 

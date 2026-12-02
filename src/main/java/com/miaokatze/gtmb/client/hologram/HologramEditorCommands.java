@@ -389,7 +389,8 @@ final class HologramEditorCommands {
             var action = nativeOperation(name);
             if (action != null) return ui.host == null ? ui.session.editingReason()
                 : ui.host.parent()
-                    .nativeActionBlocker(action);
+                    .nativeActionSelectionBlocker(action);
+            if ("hatchPreset".equals(name) && ui.session.coilReplacement()) return ui.session.editingReason();
             if ("hatchPreset".equals(name) || "channels".equals(name) || "sources".equals(name))
                 return ui.session.configurationEditable() ? "" : ui.session.editingReason();
             if ("hatchFacing".equals(name))

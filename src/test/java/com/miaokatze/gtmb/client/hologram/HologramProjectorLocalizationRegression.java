@@ -107,6 +107,24 @@ public final class HologramProjectorLocalizationRegression {
                 HologramNativeControllerState.reviewLabel(operations[i]),
                 "native launcher uses a complete translated template");
         }
+        var furnace = new HologramNativeControllerState();
+        var coil = new net.minecraft.nbt.NBTTagCompound();
+        coil.setInteger(com.miaokatze.gtmb.hologram.HologramStockNativeWire.FORMED_COIL_SETTING, 1);
+        furnace.observe(
+            new com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation(
+                1,
+                0,
+                64,
+                0,
+                com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.FORMED,
+                furnace.targetRevision(),
+                "",
+                coil));
+        SimpleAssert.that(
+            furnace.select(com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE),
+            "formed furnace can select coil replacement");
+        SimpleAssert.eq("Confirm coil replacement", furnace.confirmationLabel(), "formed coil confirmation");
+        SimpleAssert.eq("Review coil materials", furnace.reviewLabel(), "formed coil materials");
         var state = new HologramNativeControllerState();
         state.targetReady();
         var stage = com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage.CONTROLLER_ONLY;

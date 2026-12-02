@@ -28,6 +28,7 @@ import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.common.blocks.ItemMachines;
+import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
 
 /**
  * Server-thread fixture administration and passive audits. Business construction/replacement/removal is never done
@@ -245,6 +246,23 @@ public final class HologramFourMachineWorldFixture {
         return HologramFourMachineWorldAudit.cell(world, x, y, z);
     }
 
+    public String electricBlastFurnaceCoilHeat() {
+        return electricBlastFurnace().getCoilLevel()
+            .name();
+    }
+
+    public int electricBlastFurnaceRegisteredCoils() {
+        var coils = electricBlastFurnace().mCoils;
+        return coils == null ? 0 : coils.size();
+    }
+
+    private MTEElectricBlastFurnace electricBlastFurnace() {
+        if (!(world.getTileEntity(x, y, z) instanceof BaseMetaTileEntity base)
+            || !(base.getMetaTileEntity() instanceof MTEElectricBlastFurnace furnace))
+            throw new IllegalStateException("Expected the live electric blast furnace");
+        return furnace;
+    }
+
     public NBTTagList sentinels() {
         NBTTagList result = new NBTTagList();
         for (int[] p : sentinels) {
@@ -258,6 +276,12 @@ public final class HologramFourMachineWorldFixture {
 
     public void watch(int[][] positions, String action) {
         writes.arm(positions, action);
+    }
+
+    public void watchWithSentinels(int[][] positions, String action) {
+        int[][] scope = java.util.Arrays.copyOf(positions, positions.length + sentinels.size());
+        for (int i = 0; i < sentinels.size(); i++) scope[positions.length + i] = sentinels.get(i);
+        watch(scope, action);
     }
 
     public NBTTagCompound worldWrites() {

@@ -4,9 +4,11 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+import static com.miaokatze.gtmb.hologram.HologramStockNativeWire.FORMED_COIL_SETTING;
 
 import net.minecraft.nbt.NBTTagCompound;
 
+import com.miaokatze.gtmb.hologram.HologramCoilTiers;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.ServerObservation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
@@ -18,6 +20,8 @@ final class HologramNativeControllerState {
     private long targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
     private boolean observed;
     private boolean targetReady;
+    private int formedCoilSetting;
+    private int coilReplacements;
     private Stage stage = Stage.UNKNOWN;
     private Operation action = Operation.BUILD;
     private String reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
@@ -31,9 +35,27 @@ final class HologramNativeControllerState {
         return action;
     }
 
+    int formedCoilSetting() {
+        return formedCoilSetting;
+    }
+
+    boolean canSelectCoilReplacement() {
+        return observed && stage == Stage.FORMED && formedCoilSetting > 0;
+    }
+
+    void coilTargetReady(int replacements) {
+        coilReplacements = replacements;
+        targetReady();
+    }
+
+    static String coilChooseTier() {
+        return projectorOr("native.coil.choose_other_tier", "请选择不同的线圈档位。");
+    }
+
     void targetChanged() {
         targetRevision = NEXT_TARGET_REVISION.incrementAndGet();
         targetReady = false;
+        coilReplacements = 0;
         targetReason = projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。");
     }
 
@@ -51,6 +73,8 @@ final class HologramNativeControllerState {
     void invalidateObservation() {
         observed = false;
         stage = Stage.UNKNOWN;
+        formedCoilSetting = 0;
+        action = Operation.BUILD;
         reason = projectorOr("native.ui.reading_server_structure_state", "正在读取服务器结构状态。");
     }
 
@@ -66,17 +90,25 @@ final class HologramNativeControllerState {
         observed = true;
         stage = observation.stage();
         reason = observation.reason();
+        var settings = observation.siteSettings();
+        int coilSetting = settings.hasKey(FORMED_COIL_SETTING, 3) ? settings.getInteger(FORMED_COIL_SETTING) : 0;
+        formedCoilSetting = stage == Stage.FORMED && validCoilSetting(coilSetting) ? coilSetting : 0;
         return true;
     }
 
+    static boolean validCoilSetting(int value) {
+        return HologramCoilTiers.valid(value);
+    }
+
     boolean select(Operation next) {
-        if (!blocker(next).isEmpty()) return false;
+        if (next == Operation.REPLACE ? !canSelectCoilReplacement() : !blocker(next).isEmpty()) return false;
         action = next;
         return true;
     }
 
     String blocker(Operation next) {
-        if (next != Operation.BUILD) return projectorOr("native.ui.construction_action_paused", "整机替换和拆除已暂停。");
+        boolean coil = next == Operation.REPLACE && action == next && canSelectCoilReplacement();
+        if (next != Operation.BUILD && !coil) return projectorOr("native.ui.construction_action_paused", "整机替换和拆除已暂停。");
         if (!targetReady)
             return targetReason.isEmpty() ? projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。")
                 : HologramNativeUiText.reason(targetReason);
@@ -84,6 +116,7 @@ final class HologramNativeControllerState {
             ? projectorOr("native.ui.server_structure_state_has_not_been_received", "尚未取得服务器结构状态。")
             : HologramNativeUiText.reason(reason);
         if (!reason.isEmpty()) return HologramNativeUiText.reason(reason);
+        if (coil) return coilReplacements == 16 ? "" : coilChooseTier();
         if (allowed(stage, next)) return "";
         return projectorOr("native.ui.formed_target_preview", "机器已成型，可查看目标。");
     }
@@ -110,6 +143,16 @@ final class HologramNativeControllerState {
 
     static String reviewLabel(Operation action) {
         return projectorOr("native.review_action", "核对并确认%1$s", label(action));
+    }
+
+    String confirmationLabel() {
+        return action == Operation.REPLACE && canSelectCoilReplacement() ? projectorOr("native.coil.confirm", "确认替换线圈")
+            : confirmationLabel(action);
+    }
+
+    String reviewLabel() {
+        return action == Operation.REPLACE && canSelectCoilReplacement() ? projectorOr("native.coil.review", "核对线圈材料")
+            : reviewLabel(action);
     }
 
     String statusCaption() {

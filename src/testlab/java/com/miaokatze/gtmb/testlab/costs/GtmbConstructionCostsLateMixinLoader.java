@@ -22,12 +22,18 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
 
     public List<String> getMixins(Set<String> mods) {
         var mixins = new ArrayList<String>();
-        if (Boolean.getBoolean("gtmb.testlab.dedicatedConstruction") && Boolean.getBoolean("gtmb.testlab.previewOnly")
-            && FMLLaunchHandler.side()
-                .isClient()
-            && System.getProperty("miaotest.host.runId") != null) {
+        boolean dedicatedPreview = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && Boolean.getBoolean("gtmb.testlab.previewOnly");
+        String profile = System.getProperty("miaotest.host.profile", "");
+        boolean formedEbfReopen = Boolean.getBoolean("miaotest.host.environment")
+            && (profile.equals("ebf-formed-reopen-timing") || profile.equals("ebf-coil-replace")
+                || profile.equals("ebf-coil-replace-baseline")
+                || profile.equals("ebf-shared-coils"));
+        if ((dedicatedPreview || formedEbfReopen) && FMLLaunchHandler.side()
+            .isClient() && System.getProperty("miaotest.host.runId") != null) {
             mixins.add("MixinColdOpenFocus");
-            if (Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics")) mixins.add("MixinColdOpenMeshDiagnostics");
+            if (dedicatedPreview && Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics"))
+                mixins.add("MixinColdOpenMeshDiagnostics");
         }
         if (Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("gtmb.testlab.paidConstruction")

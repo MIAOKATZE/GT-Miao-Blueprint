@@ -31,7 +31,7 @@ public final class GtmbEbfActionsController {
 
     public GtmbEbfActionsController(HostClientQa host) {
         this.host = host;
-        if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile)
+        if (!"gtmb".equals(host.module) || !("ebf-actions".equals(host.profile) || GtmbEbfActionsProbe.ebfSlice(host.profile)
             || "preview-performance".equals(host.profile) || "center-construction-timing".equals(host.profile)))
             throw new IllegalArgumentException("Explicit GTMB integrated profile required");
         firstFrameRecovery = Boolean.getBoolean("gtmb.testlab.firstFrameRecovery");
@@ -114,6 +114,23 @@ public final class GtmbEbfActionsController {
                     && report.get("centerConstructionTimingPassed").getAsBoolean()
                     && report.get("passed").getAsBoolean(),
                     "Physical structure and saved blueprint writes, preview frames and applicable client confirmation contract");
+            } else if (GtmbEbfActionsProbe.EBF_REOPEN_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("ebfFormedReopenTimingPassed")
+                    && report.get("ebfFormedReopenTimingPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Native world right-click and complete material draw on the same naturally formed EBF");
+            } else if (GtmbEbfActionsProbe.EBF_SHARED_PROFILE.equals(host.profile)) {
+                host.check(host.profile, report.has("ebfSharedCoilRefusalPassed")
+                    && report.get("ebfSharedCoilRefusalPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(),
+                    "Two formed idle EBFs share coils; native PREPARE refuses with both machines and resources intact");
+            } else if (GtmbEbfActionsProbe.coilProfile(host.profile)) {
+                boolean baseline = "ebf-coil-replace-baseline".equals(host.profile);
+                String proof = baseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed";
+                host.check(host.profile, report.has(proof) && report.get(proof).getAsBoolean()
+                    && report.get("passed").getAsBoolean(), baseline
+                        ? "Formed native coil edit and native shortcut refusal with zero business writes"
+                        : "15 coils refused without writes; 16 replaced exactly with recovery, preservation and native formation");
             } else if (("ebf-actions".equals(host.profile) || "preview-performance".equals(host.profile))
                 && Boolean.getBoolean("gtmb.testlab.survivalPreflight")) {
                 host.check("ebf.survival-preflight", report.has("survivalPreflightPassed")

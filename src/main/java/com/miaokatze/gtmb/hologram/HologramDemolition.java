@@ -222,13 +222,28 @@ public final class HologramDemolition {
     static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
         java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership)
         throws IOException {
+        return removeBlock(player, world, x, y, z, ownership, removedOwnership, null);
+    }
+
+    @FunctionalInterface
+    interface ExpectedMember {
+
+        boolean matches(Block block, int metadata, TileEntity tile);
+    }
+
+    static Removal removeBlock(EntityPlayerMP player, World world, int x, int y, int z,
+        java.util.function.BooleanSupplier ownership, java.util.function.BooleanSupplier removedOwnership,
+        ExpectedMember expected) throws IOException {
         boolean scoped = ownership != null;
         java.util.function.BooleanSupplier stillOwned = scoped ? ownership : () -> true;
-        if (!stillOwned.getAsBoolean()) return new Removal(false, Collections.emptyList(), null);
+        if (!stillOwned.getAsBoolean() || scoped && !world.blockExists(x, y, z))
+            return new Removal(false, Collections.emptyList(), null);
         HologramCapture.Cell cell = new HologramCapture.Cell(null, x, y, z);
         Block block = world.getBlock(x, y, z);
         int metadata = world.getBlockMetadata(x, y, z);
         TileEntity tile = world.getTileEntity(x, y, z);
+        if (expected != null && !expected.matches(block, metadata, tile))
+            return new Removal(false, Collections.emptyList(), null);
         // Permission and source identity are independent: callbacks before removal still require the exact source.
         java.util.function.BooleanSupplier sourceOwned = () -> stillOwned.getAsBoolean()
             && (!scoped || HologramWorldTransactions.sameWorldCell(world, cell, block, metadata, tile));

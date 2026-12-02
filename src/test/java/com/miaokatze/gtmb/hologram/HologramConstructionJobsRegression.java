@@ -81,6 +81,7 @@ public final class HologramConstructionJobsRegression {
                 SimpleAssert.that(
                     third.end == HologramConstructionJobs.End.CANCELLED && changed.finishes == 1,
                     "source invalidation terminates before any native operation");
+                refusedReplacement(unsafe);
                 updates(session);
                 HologramNativeSavedWorldRegression.withOfflineRegistries(() -> {
                     finalizedRows();
@@ -107,6 +108,44 @@ public final class HologramConstructionJobsRegression {
             }
         } catch (Exception failure) {
             throw new AssertionError("unified construction jobs", failure);
+        }
+    }
+
+    private static void refusedReplacement(sun.misc.Unsafe unsafe) throws ReflectiveOperationException, IOException {
+        var world = HologramPlacementFixtureWorld.create(unsafe);
+        var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "RefusedReplacement");
+        try {
+            world.seed(0, 64, 0, Blocks.bedrock, 0);
+            world.seed(1, 64, 0, Blocks.stone, 0);
+            world.arm();
+            var session = new HologramSession(player, 0, 64, 0, false, 1, false);
+            var targets = java.util.Arrays.asList(
+                new HologramConstructionJobs.Target(0, 64, 0, null, true, false),
+                new HologramConstructionJobs.Target(1, 64, 0, null, true, false));
+            var source = new Source(session, targets) {
+
+                @Override
+                public HologramStockNativeWire.Operation operation() {
+                    return HologramStockNativeWire.Operation.REPLACE;
+                }
+
+                @Override
+                public int destination() {
+                    return 0;
+                }
+            };
+            var job = HologramConstructionJobs.start(UUID.randomUUID(), 1, source);
+            HologramConstructionJobs.tick(Long.MAX_VALUE);
+            SimpleAssert.that(
+                job.end == HologramConstructionJobs.End.FAILED && job.blocked == 1
+                    && source.cursor == 1
+                    && world.writes()
+                        .isEmpty()
+                    && world.getBlock(1, 64, 0) == Blocks.stone,
+                "refused first removal in a replacement leaves all later old parts in place");
+        } finally {
+            player.playerNetServerHandler.netManager.channel()
+                .close();
         }
     }
 

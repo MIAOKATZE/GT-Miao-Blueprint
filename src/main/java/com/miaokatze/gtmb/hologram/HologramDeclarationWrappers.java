@@ -28,10 +28,8 @@ import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import gregtech.api.GregTechAPI;
 import gregtech.api.casing.Casings;
 import gregtech.api.casing.ICasing;
-import gregtech.api.enums.HeatingCoilLevel;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.HatchElementBuilder;
-import gregtech.common.blocks.BlockCasings5;
 import gtPlusPlus.core.material.Material;
 
 /** Exact reviewed wrappers; reading declarations never invokes controller callbacks. */
@@ -339,10 +337,11 @@ final class HologramDeclarationWrappers {
             }
             if (factory.getDeclaringClass() == GTStructureUtility.class && "ofCoil".equals(factory.getName())) {
                 if (GregTechAPI.sBlockCasings5 == null) return result;
-                for (int raw = 1; raw <= 14; raw++) {
-                    HeatingCoilLevel level = HeatingCoilLevel.getFromTier((byte) (raw - 1));
-                    result.add(new ItemStack(GregTechAPI.sBlockCasings5, 1, BlockCasings5.getMetaFromCoilHeat(level)));
-                }
+                for (int raw = 1; raw <= HologramCoilTiers.count(); raw++) result.add(
+                    new ItemStack(
+                        GregTechAPI.sBlockCasings5,
+                        1,
+                        HologramCoilTiers.metadata(HologramCoilTiers.level(raw))));
                 return result;
             }
         }

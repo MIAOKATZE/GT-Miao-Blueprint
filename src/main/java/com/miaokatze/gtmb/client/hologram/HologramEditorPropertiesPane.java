@@ -231,21 +231,28 @@ final class HologramEditorPropertiesPane {
         Flow modes = row();
         boolean nativeController = ui.session.state().data.getBoolean("localStandardController");
         var actions = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation[] {
-            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD };
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.BUILD,
+            com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE };
         for (var action : actions) {
+            boolean coil = action == com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation.REPLACE;
             modes.child(
                 action(
                     nativeController ? 1720 + action.uiIndex() : 70,
                     () -> (ui.session.state().data.getInteger(nativeController ? "nativeAction" : "mode")
-                        == action.uiIndex() ? "✓ " : "") + HologramNativeControllerState.label(action),
+                        == action.uiIndex() ? "✓ " : "")
+                        + (coil ? projectorOr("native.coil.replace", "替换线圈")
+                            : HologramNativeControllerState.label(action)),
                     () -> nativeController ? ui.host.parent()
-                        .nativeActionBlocker(action)
+                        .nativeActionSelectionBlocker(action)
                         .isEmpty() : ui.session.configurationEditable(),
                     () -> nativeController ? ui.host.parent()
-                        .nativeActionBlocker(action)
+                        .nativeActionSelectionBlocker(action)
                         : ui.session.configurationEditable()
                             ? projectorOr("native.ui.blueprints_build_only", "蓝图仅支持建造；施工须另行核对材料。")
-                            : ui.session.editingReason()).expanded());
+                            : ui.session.editingReason()).expanded()
+                                .setEnabledIf(
+                                    w -> coil == (nativeController && ui.host.parent()
+                                        .coilReplacementAvailable())));
         }
         source.child(modes);
         Flow structure = section();
@@ -442,10 +449,9 @@ final class HologramEditorPropertiesPane {
         NBTTagCompound state = ui.session.state().data;
         if (ui.session.state().nativeViewport != null)
             return projectorOr("native.ui.view_blueprint_materials", "查看蓝图材料");
-        if (state.getBoolean("localStandardController")) return HologramNativeControllerState.reviewLabel(
-            ui.host.parent()
-                .nativeControllerState()
-                .action());
+        if (state.getBoolean("localStandardController")) return ui.host.parent()
+            .nativeControllerState()
+            .reviewLabel();
         if (finishedWholeNativePlacement()) return HologramUiText.projectorOr("stock.view_materials", "查看材料");
         return ui.review.placementReviewActive() ? projectorOr("native.ui.continue_placement_review", "继续放置预检")
             : state.getBoolean("virtual") && !state.getBoolean("virtualPlacement")
@@ -523,6 +529,7 @@ final class HologramEditorPropertiesPane {
         if (ui.session.state().data.getBoolean("virtual")) return projectorOr(
             "native.ui.hatch_presets_apply_to_complete_real_structures",
             "仓室预设只用于完整实体结构；虚拟蓝图请逐格选择设备或编辑来源声明。");
+        if (ui.session.coilReplacement()) return ui.session.editingReason();
         if (!ui.config.targetEditingMode())
             return projectorOr("native.ui.hatch_presets_are_unavailable_in_demolition_mode", "拆除模式不能应用仓室预设。");
         if (!ui.session.state().data.getBoolean("supported"))

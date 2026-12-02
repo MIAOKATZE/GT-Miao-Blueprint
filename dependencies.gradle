@@ -37,7 +37,9 @@ dependencies {
     compileOnly rfg.deobf("curse.maven:neverenoughanimation-1062347:7664003-sources-7663978")
     testImplementation rfg.deobf("curse.maven:neverenoughanimation-1062347:7664003-sources-7663978")
     // Native MUI2 viewport/hover signatures; GTNHLib supplies these libraries in the target pack.
-    compileOnly("it.unimi.dsi:fastutil:8.5.18") { transitive = false }
+    def fastutil = "it.unimi.dsi:fastutil:8.5.18"
+    compileOnly(fastutil) { transitive = false }
+    testCompileOnly(fastutil) { transitive = false }
     compileOnly("org.joml:joml:1.10.8") { transitive = false }
     compileOnly("com.github.GTNewHorizons:NotEnoughItems:${packVersion("NotEnoughItems")}:dev") { transitive = false }
     compileOnly("net.industrial-craft:industrialcraft-2:2.2.828-experimental:api") { transitive = false }

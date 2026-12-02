@@ -45,6 +45,16 @@ final class HologramCutWorld {
 
     private HologramCutWorld() {}
 
+    static Chunk loadedNativeChunk(WorldServer world, LongHashMap index, int x, int z) {
+        Object value = index.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(x, z));
+        if (!(value instanceof Chunk chunk) || chunk.getClass() != Chunk.class
+            || !chunk.isChunkLoaded
+            || chunk.worldObj != world
+            || chunk.xPosition != x
+            || chunk.zPosition != z) return null;
+        return chunk;
+    }
+
     /** Original live objects are parked, never torn down, while Forge inspects a reversible installation. */
     static final class Edit {
 
@@ -93,13 +103,7 @@ final class HologramCutWorld {
         }
 
         private Chunk loadedChunk(int x, int z) {
-            Object value = loadedChunks.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(x, z));
-            if (!(value instanceof Chunk chunk) || chunk.getClass() != Chunk.class
-                || !chunk.isChunkLoaded
-                || chunk.worldObj != world
-                || chunk.xPosition != x
-                || chunk.zPosition != z) return null;
-            return chunk;
+            return loadedNativeChunk(world, loadedChunks, x, z);
         }
 
         private BoundChunk bindChunk(int x, int z) throws IOException {

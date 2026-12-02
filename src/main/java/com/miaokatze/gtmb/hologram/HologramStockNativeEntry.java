@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 /** Authenticated native-projector admission. Saved blueprint workspaces are borrowed and restored unchanged. */
 final class HologramStockNativeEntry {
@@ -115,8 +116,9 @@ final class HologramStockNativeEntry {
             || confirm.dimension() != endpoint.player.dimension) return Ingress.refused("原生操作的玩家、投影仪或维度已变化。");
         var intent = confirm.intent();
         if (!intent.valid() || !HologramWorkspace.currentActionEndpoint(endpoint)) return Ingress.refused("原生操作确认已失效。");
-        if (intent.projection()
-            .operation() != HologramStockNativeWire.Operation.BUILD)
+        if (!acceptedOperation(
+            intent.projection()
+                .operation()))
             return Ingress.refused(DESTRUCTIVE_OPERATION_PAUSED);
         var player = endpoint.player;
         if (player.isDead || !player.capabilities.allowEdit) return Ingress.refused("当前玩家没有施工权限。");
@@ -154,17 +156,18 @@ final class HologramStockNativeEntry {
         return new HologramNativeProjectionJob.Observation(submission);
     }
 
-    static void requireBuild(HologramStockNativeWire.Operation operation) throws IOException {
-        if (operation != HologramStockNativeWire.Operation.BUILD) throw new IOException(DESTRUCTIVE_OPERATION_PAUSED);
+    static boolean acceptedOperation(Operation operation) {
+        return operation == Operation.BUILD || operation == Operation.REPLACE;
     }
 
     static HologramStockNativeEntry begin(Submission submission, HologramNativeProjectionJob.PreparedTarget prepared)
         throws IOException {
         String refusal = submission == null ? "原生操作确认已失效。" : submission.refusal();
         if (refusal != null) throw new IOException(refusal);
-        requireBuild(
+        if (!acceptedOperation(
             submission.intent.projection()
-                .operation());
+                .operation()))
+            throw new IOException(DESTRUCTIVE_OPERATION_PAUSED);
         if (prepared == null) throw new IOException("当前原生目标尚未定稿或已变化。");
         var endpoint = submission.endpoint;
         if (HologramConstructionAuthority.competingWork(endpoint.player, true)) throw new IOException("已有施工或编辑任务。");

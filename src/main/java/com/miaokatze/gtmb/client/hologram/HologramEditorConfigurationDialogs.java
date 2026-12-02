@@ -183,7 +183,7 @@ final class HologramEditorConfigurationDialogs {
             .child(widget);
     }
 
-    private IWidget note(Supplier<String> text) {
+    private com.cleanroommc.modularui.widgets.TextWidget<?> note(Supplier<String> text) {
         return HologramEditorNativeTheme.label(text)
             .widthRel(1f)
             .height(28);
@@ -364,8 +364,9 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> projectorOr(
                     "native.ui.named_channel_lowercase_name_positive_integer_value",
-                    "手填具名信道：小写 name / 正整数 value")));
+                    "手填具名信道：小写 name / 正整数 value")).setEnabledIf(w -> !ui.session.coilReplacement()));
         Flow raw = row();
+        raw.setEnabledIf(w -> !ui.session.coilReplacement());
         raw.child(configurationField(ui.config.channelNameField()).expanded());
         raw.child(configurationField(ui.config.channelValueField()).width(76));
         content.child(raw);
@@ -374,8 +375,9 @@ final class HologramEditorConfigurationDialogs {
                 67,
                 () -> projectorOr("native.ui.add_update_named_channel", "添加 / 更新具名信道"),
                 ui.session::configurationEditable,
-                this::reason));
+                this::reason).setEnabledIf(w -> !ui.session.coilReplacement()));
         Flow main = row();
+        main.setEnabledIf(w -> !ui.session.coilReplacement());
         main.child(configurationField(ui.config.mainField()).expanded());
         main.child(
             action(
@@ -386,6 +388,7 @@ final class HologramEditorConfigurationDialogs {
                     .width(100));
         content.child(main);
         Flow toggles = row();
+        toggles.setEnabledIf(w -> !ui.session.coilReplacement());
         toggles.child(
             action(
                 33,
@@ -414,7 +417,7 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> projectorOr(
                     "native.ui.optional_hatch_positions_default_to_casings_mandatory",
-                    "默认可选仓位使用机壳；声明必需仓室始终保留。")));
+                    "默认可选仓位使用机壳；声明必需仓室始终保留。")).setEnabledIf(w -> !ui.session.coilReplacement()));
         ListWidget<IWidget, ?> semanticRules = new ListWidget<>().widthRel(1f)
             .height(84);
         for (int row = 0; row < 16; row++) {
@@ -506,7 +509,7 @@ final class HologramEditorConfigurationDialogs {
             .widthRel(1f)
             .height(55)
             .childPadding(4);
-        raw.setEnabledIf(w -> !"_hatch_candidate".equals(ui.config.optionChannel()));
+        raw.setEnabledIf(w -> !ui.session.coilReplacement() && !"_hatch_candidate".equals(ui.config.optionChannel()));
         raw.child(note(() -> projectorOr("native.ui.raw_positive_integer_values_outside_the_list", "原始正整数（允许列表之外的值）")));
         Flow input = row();
         TextFieldWidget value = configurationField(ui.config.optionValueField()).expanded();

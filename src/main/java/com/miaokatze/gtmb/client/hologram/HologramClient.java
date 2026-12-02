@@ -1695,9 +1695,11 @@ public final class HologramClient {
             return;
         }
         if (nbt.getBoolean("transportError")) {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (mc.currentScreen instanceof HologramScreen screen
+                && screen.receiveNativePreparationTransportError(nbt.getString("session"), mc.getNetHandler())) return;
             dismissControllerOpening(nbt.getLong("controllerOpenId"));
             pendingPositionLock.rejected(nbt);
-            Minecraft mc = Minecraft.getMinecraft();
             boolean taskFailed = HologramLibraryClient.INSTANCE.transportFailed(nbt)
                 || HologramBackgroundTasks.transportFailed(nbt);
             boolean presentationFailed = !taskFailed && mc.currentScreen instanceof HologramScreen screen

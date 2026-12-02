@@ -4,6 +4,9 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 
@@ -11,6 +14,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ChunkCoordinates;
@@ -20,6 +24,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.mojang.authlib.GameProfile;
 
+import gregtech.api.enums.HeatingCoilLevel;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
@@ -90,7 +95,7 @@ final class HologramNativeControllerAccessRegression {
             pendingObservationOwnership(unsafe);
             progressCadence();
             cachedFormationOnly(machine);
-            requiresBuild();
+            stockOperationScope(machine);
         } catch (ReflectiveOperationException | IOException failure) {
             throw new AssertionError("native controller business access fixture", failure);
         }
@@ -177,26 +182,126 @@ final class HologramNativeControllerAccessRegression {
         SimpleAssert.eq(1, machine.formationReads, "one null-visitor call is enough to read formation metadata");
     }
 
-    private static void requiresBuild() throws IOException {
+    private static void stockOperationScope(AccessMachine machine) throws IOException {
         var build = HologramStockNativeWire.Operation.BUILD;
-        HologramStockNativeEntry.requireBuild(build);
+        var replace = HologramStockNativeWire.Operation.REPLACE;
+        var demolish = HologramStockNativeWire.Operation.DEMOLISH;
+        SimpleAssert.that(
+            HologramStockNativeEntry.acceptedOperation(build) && HologramStockNativeEntry.acceptedOperation(replace)
+                && !HologramStockNativeEntry.acceptedOperation(demolish),
+            "stock intake recognizes only build and the specialized replacement action");
         SimpleAssert.that(
             HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.CONTROLLER_ONLY)
                 && HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.UNFORMED)
                 && !HologramNativeProjectionJob.allows(build, HologramStockNativeWire.Stage.FORMED),
             "a formed controller is viewable but cannot start a BUILD job");
-        for (var paused : new HologramStockNativeWire.Operation[] { HologramStockNativeWire.Operation.REPLACE,
-            HologramStockNativeWire.Operation.DEMOLISH }) {
-            SimpleAssert.that(
-                !HologramNativeProjectionJob.allows(paused, HologramStockNativeWire.Stage.FORMED),
-                "a formed controller cannot supply authorization for " + paused);
+        machine.mMachine = true;
+        SimpleAssert.that(
+            HologramEbfCoilReplacement.formedSetting(machine) == 0
+                && !HologramNativeProjectionJob.allows(replace, machine)
+                && !HologramNativeProjectionJob.allows(demolish, machine),
+            "a different formed machine gains no destructive authority from stock intake");
+        var channel = gregtech.common.misc.GTStructureChannels.HEATING_COIL.get();
+        var channels = Collections.singletonMap(channel, 3);
+        var request = new HologramStockNativeWire.Key(UUID.randomUUID(), 1);
+        var target = new HologramStockNativeWire.Projection(1, replace, channels, Collections.emptyList(), 0, 1);
+        SimpleAssert.eq(
+            gregtech.api.enums.HeatingCoilLevel.HV,
+            HologramEbfCoilReplacement.requestedLevel(
+                new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, target)),
+            "a wire coil setting uses the native one-based channel levels");
+        coilOptionMatchesProjectionAndCharge(request, channel, replace);
+        var hatch = new HologramStockNativeWire.HatchChoice(1, 0, 0, 1, -1);
+        var siteSettings = new NBTTagCompound();
+        siteSettings.setBoolean("readSiteSettings", true);
+        var extra = new HashMap<>(channels);
+        extra.put("glass", 3);
+        var invalid = Arrays.asList(
+            new HologramStockNativeWire.Projection(
+                1,
+                replace,
+                Collections.singletonMap(channel, 64),
+                Collections.emptyList(),
+                0,
+                1),
+            new HologramStockNativeWire.Projection(1, replace, extra, Collections.emptyList(), 0, 1),
+            new HologramStockNativeWire.Projection(1, replace, channels, Collections.singletonList(hatch), 0, 1),
+            target.withConfiguration(siteSettings));
+        for (var forged : invalid) {
             try {
-                HologramStockNativeEntry.requireBuild(paused);
-                throw new AssertionError("native stock accepted a paused operation " + paused);
-            } catch (IOException rejected) {
-                SimpleAssert.eq("整机替换和整机拆除暂不可用。", rejected.getMessage(), "shared denial reason");
-            }
+                HologramEbfCoilReplacement.requestedLevel(
+                    new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, forged));
+                throw new AssertionError("replacement preparation accepted an unrelated or invalid setting");
+            } catch (IOException rejected) {}
         }
+    }
+
+    private static void coilOptionMatchesProjectionAndCharge(HologramStockNativeWire.Key request, String channel,
+        HologramStockNativeWire.Operation replace) throws IOException {
+        var choices = HologramCapabilities.formedEbfCoils(1, "Coil tier")
+            .getCompoundTagAt(0)
+            .getTagList("options", 10);
+        int mvSignal = choices.getCompoundTagAt(1)
+            .getInteger("value");
+        var projection = new HologramStockNativeWire.Projection(
+            1,
+            replace,
+            Collections.singletonMap(channel, mvSignal),
+            Collections.emptyList(),
+            0,
+            1);
+        var candidate = HologramEbfCoilReplacement.requestedLevel(
+            new HologramStockNativeEntry.Intent(request, 0, 0, 0, 2, 0, 0, 1, false, false, 0, projection));
+        SimpleAssert.eq(HeatingCoilLevel.MV, candidate, "The native MV button selects the projected native coil tier");
+        int metadata = HologramCoilTiers.metadata(candidate);
+        SimpleAssert.eq(
+            HeatingCoilLevel.MV,
+            gregtech.common.blocks.BlockCasings5.getCoilHeatFromDamage(metadata),
+            "The server uses the exact native metadata belonging to that tier");
+        // The offline registry has no real GT coil block. Use registered metadata-bearing items to exercise the real
+        // projection and payment ledger, after proving the native setting and metadata independently above.
+        var carrier = Blocks.wool;
+        var old = HologramBlockIdentity.materialStack(carrier, HologramCoilTiers.metadata(HeatingCoilLevel.LV));
+        var next = HologramBlockIdentity.materialStack(carrier, metadata);
+        var row = new HologramNativeTargetPlan.Cell(
+            1,
+            0,
+            0,
+            carrier,
+            metadata,
+            next,
+            -1,
+            null,
+            null,
+            null,
+            null,
+            false);
+        var delta = new HologramNativeMaterialDelta.Builder();
+        delta.change(false, carrier, old, -1, HologramBlockIdentity.key(carrier, metadata), carrier, next, -1, 16);
+        for (int count = 0; count < 16; count++) delta.addExecutionMaterial(false, row.executionMaterial());
+        var recorded = delta.seal();
+        var quote = recorded.forOperation(replace);
+        SimpleAssert.that(
+            quote.exchanges() == 16 && quote.rows()
+                .stream()
+                .anyMatch(
+                    material -> material.sample()
+                        .isItemEqual(next) && material.required() == 16
+                        && material.recovered() == 0)
+                && quote.rows()
+                    .stream()
+                    .anyMatch(
+                        material -> material.sample()
+                            .isItemEqual(old) && material.required() == 0
+                            && material.recovered() == 16),
+            "The material review consumes sixteen of the projected tier and returns sixteen of the installed tier");
+        var payment = recorded.maximumPayment(16);
+        SimpleAssert.that(
+            payment != null && payment.size() == 1
+                && payment.get(0)
+                    .isItemEqual(next)
+                && payment.get(0).stackSize == 16,
+            "Payment uses the exact metadata and count of the projected coil row");
     }
 
     private static final class PrivateController extends BaseMetaTileEntity {

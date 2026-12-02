@@ -39,6 +39,7 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Confirmation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
@@ -81,7 +82,107 @@ public final class HologramStockNativeClientRegression {
 
     public static void run() throws ReflectiveOperationException {
         rememberedControllerOptions();
+        formedCoilSelectionRequiresReady();
+        formedCoilOptionsIgnoreEmptyDeclaration();
         runPanelFixture();
+    }
+
+    private static void formedCoilOptionsIgnoreEmptyDeclaration() {
+        String channel = gregtech.common.misc.GTStructureChannels.HEATING_COIL.get();
+        var declared = new NBTTagCompound();
+        declared.setString("id", channel);
+        declared.setString("kind", "declared");
+        declared.setBoolean("editable", true);
+        declared.setTag("options", new NBTTagList());
+        var old = new NBTTagList();
+        old.appendTag(declared);
+        var original = new NBTTagCompound();
+        original.setTag("capabilities", old);
+        var change = new NBTTagCompound();
+        change.setTag("capabilities", HologramScreen.coilCapabilities(1));
+        var current = new HologramState(original).withMetadata(change).data.getTagList("capabilities", 10)
+            .getCompoundTagAt(0);
+        SimpleAssert.eq(channel, current.getString("id"), "The formed furnace offers its native heating-coil channel");
+        SimpleAssert.eq(1, current.getInteger("current"), "The installed coil remains the selected tier");
+        SimpleAssert.that(current.getBoolean("editable") && current.getBoolean("explicit"), "The tier is selectable");
+        var options = current.getTagList("options", 10);
+        int tiers = gregtech.api.enums.HeatingCoilLevel.getMaxTier() + 1;
+        SimpleAssert.eq(tiers, options.tagCount(), "Every native coil tier is offered from an empty declaration");
+        for (int index = 0; index < tiers; index++) {
+            var option = options.getCompoundTagAt(index);
+            SimpleAssert.eq(index + 1, option.getInteger("value"), "Each visible choice sends its one-based tier");
+            SimpleAssert.that(
+                option.getBoolean("present") && !option.getString("label")
+                    .isEmpty(),
+                "The native option is labeled without requiring stock or a generic hint");
+        }
+        SimpleAssert.eq(
+            0,
+            declared.getTagList("options", 10)
+                .tagCount(),
+            "The detached declaration stays unchanged");
+    }
+
+    private static void formedCoilSelectionRequiresReady() {
+        var state = new HologramNativeControllerState();
+        var settings = new NBTTagCompound();
+        long revision = state.targetRevision();
+        state.observe(
+            new HologramStockNativeWire.ServerObservation(
+                1,
+                0,
+                0,
+                0,
+                HologramStockNativeWire.Stage.FORMED,
+                revision,
+                "",
+                settings));
+        SimpleAssert.that(!state.select(Operation.REPLACE), "ordinary formed controller has no coil action");
+        settings.setInteger(HologramStockNativeWire.FORMED_COIL_SETTING, 1);
+        state.observe(
+            new HologramStockNativeWire.ServerObservation(
+                1,
+                0,
+                0,
+                0,
+                HologramStockNativeWire.Stage.UNFORMED,
+                revision,
+                "",
+                settings));
+        SimpleAssert.that(!state.select(Operation.REPLACE), "unformed EBF cannot select replacement");
+        var formed = new HologramStockNativeWire.ServerObservation(
+            1,
+            0,
+            0,
+            0,
+            HologramStockNativeWire.Stage.FORMED,
+            revision,
+            "",
+            settings);
+        state.observe(formed);
+        SimpleAssert.that(state.select(Operation.REPLACE), "trusted formed coil setting admits replacement");
+        SimpleAssert.that(!state.select(Operation.DEMOLISH), "formed coil setting never admits demolition");
+        SimpleAssert.that(
+            !state.blocker(Operation.REPLACE)
+                .isEmpty(),
+            "selection does not admit confirmation");
+        state.targetChanged();
+        SimpleAssert.that(!state.observe(formed), "old target observation did not overwrite current revision");
+        state.coilTargetReady(0);
+        SimpleAssert.that(
+            !state.blocker(Operation.REPLACE)
+                .isEmpty(),
+            "same tier cannot be submitted");
+        state.coilTargetReady(16);
+        SimpleAssert.that(
+            state.blocker(Operation.REPLACE)
+                .isEmpty(),
+            "READY authorizes the exact coil count");
+        state.targetChanged();
+        SimpleAssert.that(
+            !state.blocker(Operation.REPLACE)
+                .isEmpty(),
+            "new tier invalidates the old READY");
     }
 
     private static void rememberedControllerOptions() {
@@ -310,7 +411,7 @@ public final class HologramStockNativeClientRegression {
             (reply, inbound) -> HologramClientStockNative.OWNER
                 .receive(reply, inbound, HologramClientStockNative.context(client), System.nanoTime()));
         try {
-            verifyPreparedDisplayHandoff(screen, ui, connection, displayed);
+            verifyPreparedDisplayHandoff(screen, ui, connection, displayed, recorded);
             verifyFormedTargetBrowse(ui, screen, displayed, recorded);
             SimpleAssert.that(
                 ui.preview.activateControl(26) && ui.review.localFrame() != null
@@ -441,7 +542,8 @@ public final class HologramStockNativeClientRegression {
     }
 
     private static void verifyPreparedDisplayHandoff(HologramScreen screen, HologramUiModules ui,
-        NetHandlerPlayClient connection, HologramState displayed) throws ReflectiveOperationException {
+        NetHandlerPlayClient connection, HologramState displayed, RecordingWire recorded)
+        throws ReflectiveOperationException {
         var nativeState = screen.nativeControllerState();
         var key = new Key(UUID.randomUUID(), 1);
         var projector = ui.host.minecraft().thePlayer.getHeldItem();
@@ -467,6 +569,51 @@ public final class HologramStockNativeClientRegression {
         SimpleAssert.that(
             !ui.session.state().data.getBoolean("nativeExecutionSupported"),
             "pending presentation cannot authorize placement");
+        var pendingView = ui.session.state();
+        var activeRequest = field(HologramScreen.class, "nativePreparationRequest");
+        var preparedKey = field(HologramScreen.class, "preparedNativeKey");
+        String transportSession = key.request()
+            .toString();
+        SimpleAssert.that(
+            !screen.receiveNativePreparationTransportError(
+                UUID.randomUUID()
+                    .toString(),
+                connection) && !screen.receiveNativePreparationTransportError(transportSession, new Object()),
+            "A different request or connection cannot cancel the current native preparation");
+        var obsolete = new HologramStockNativeWire.Projection(
+            236,
+            operation,
+            java.util.Collections.emptyMap(),
+            java.util.Collections.emptyList(),
+            0,
+            nativeState.targetRevision() + 1);
+        activeRequest
+            .set(screen, Confirmation.projection(key, 0, tool, 0, 64, 0, 2, 0, facing, 1, false, false, 7, obsolete));
+        SimpleAssert.that(
+            !screen.receiveNativePreparationTransportError(transportSession, connection)
+                && ui.session.state() == pendingView
+                && recorded.sent.isEmpty(),
+            "A preparation for a different target revision leaves the displayed workspace and transport unchanged");
+        activeRequest.set(screen, request);
+        SimpleAssert.that(
+            screen.receiveNativePreparationTransportError(transportSession, connection)
+                && activeRequest.get(screen) == null
+                && preparedKey.get(screen) == null,
+            "A failed current compact transfer retires its native prepare and registration");
+        SimpleAssert.that(
+            ui.session.state().cells == displayed.cells && !ui.session.state().data.getBoolean("nativeTargetReady")
+                && !screen.nativeActionBlocker(operation)
+                    .isEmpty(),
+            "The prior geometry stays visible with a retry blocker, with no construction authority");
+        SimpleAssert.that(
+            !screen.receiveNativePreparationTransportError(transportSession, connection) && recorded.sent.size() == 1
+                && command(recorded.sent.get(0)) == Command.STOP
+                && key.equals(key(recorded.sent.get(0))),
+            "Only the exact current failure sends one matching STOP");
+        recorded.sent.clear();
+        activeRequest.set(screen, request);
+        preparedKey.set(screen, key);
+        field(HologramUiSession.class, "state").set(ui.session, pendingView);
         var observation = new HologramStockNativeWire.ServerObservation(
             236,
             0,

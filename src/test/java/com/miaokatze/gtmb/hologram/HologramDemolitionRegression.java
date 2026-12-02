@@ -178,6 +178,20 @@ public final class HologramDemolitionRegression {
         HologramOperationResult.start("demolish", UUID.randomUUID())
             .finish(first, "cancelled", 1, 0, 0, 5);
         SimpleAssert.eq(2, first.receipts, "a distinct cancelled operation emits its own terminal receipt");
+        var interrupted = HologramOperationResult.start("replace", UUID.randomUUID());
+        interrupted.finish(first, "failed", 0, 0, 0, 16, "", 1, 0);
+        interrupted.finish(first, "failed", 0, 0, 0, 16, "", 0, 0);
+        SimpleAssert.eq(3, first.receipts, "interrupted replacement reports once");
+        var replacement = first.last.getSiblings()
+            .stream()
+            .filter(net.minecraft.util.ChatComponentTranslation.class::isInstance)
+            .map(net.minecraft.util.ChatComponentTranslation.class::cast)
+            .filter(part -> "gtmb.hologram.result.replacement".equals(part.getKey()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("missing count of removed and placed parts"));
+        SimpleAssert.that(
+            java.util.Arrays.equals(replacement.getFormatArgs(), new Object[] { 1L, 0L }),
+            "a harvested old part is reported even when the new part could not be placed");
     }
 
     private static Scene scene(sun.misc.Unsafe unsafe) throws Exception {
@@ -270,6 +284,23 @@ public final class HologramDemolitionRegression {
             !result.removed && result.drops.isEmpty() && world.block == Blocks.stone,
             "Forge cancellation retains original block and creates no drops");
         guard.cancel = false;
+        world.block = Blocks.chest;
+        world.metadata = 2;
+        TileEntityChest laterChest = new TileEntityChest();
+        world.tile = laterChest;
+        TileEntityChest reviewedChest = new TileEntityChest();
+        result = HologramDemolition.removeBlock(
+            player,
+            world,
+            0,
+            64,
+            0,
+            () -> true,
+            () -> true,
+            (block, meta, tile) -> block == Blocks.chest && meta == 2 && tile == reviewedChest);
+        SimpleAssert.that(
+            !result.removed && result.drops.isEmpty() && world.block == Blocks.chest && world.tile == laterChest,
+            "a different tile installed after review survives even when its block and metadata match");
     }
 
     private static void chest(Scene world, Player player) throws IOException {
@@ -922,6 +953,7 @@ public final class HologramDemolitionRegression {
 
         UUID actor;
         int receipts;
+        net.minecraft.util.IChatComponent last;
 
         private ReceiptPlayer() {
             super(null, null, null, null);
@@ -937,6 +969,7 @@ public final class HologramDemolitionRegression {
             SimpleAssert.that(
                 component instanceof net.minecraft.util.ChatComponentTranslation,
                 "terminal chat remains localized until it reaches the client");
+            last = component;
             receipts++;
         }
     }

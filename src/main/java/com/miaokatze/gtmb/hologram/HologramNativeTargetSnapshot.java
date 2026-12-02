@@ -17,9 +17,13 @@ final class HologramNativeTargetSnapshot {
     private final HologramSnapshotPalette.CompactBuilder compact;
     private final Map<Descriptor, Integer> palette = new HashMap<>();
 
-    HologramNativeTargetSnapshot(long revision) {
+    HologramNativeTargetSnapshot(long revision, int x, int y, int z) {
         this.revision = revision;
-        compact = new HologramSnapshotPalette.CompactBuilder(new NBTTagCompound(), 256, true);
+        var anchor = new NBTTagCompound();
+        anchor.setInteger("x", x);
+        anchor.setInteger("y", y);
+        anchor.setInteger("z", z);
+        compact = new HologramSnapshotPalette.CompactBuilder(anchor, 256, true);
     }
 
     void append(HologramControllerTarget.Cell cell) {
@@ -33,6 +37,11 @@ final class HologramNativeTargetSnapshot {
 
     NBTTagCompound finish(NBTTagCompound metadata, HologramNativeMaterialDelta.Summary summary) {
         NBTTagCompound result = compact.finish();
+        for (String axis : new String[] { "x", "y", "z" }) {
+            if (metadata.hasKey(axis)
+                && (!metadata.hasKey(axis, 3) || metadata.getInteger(axis) != result.getInteger(axis)))
+                throw new IllegalArgumentException("Target snapshot metadata disagrees with the captured anchor");
+        }
         for (Object name : metadata.func_150296_c()) {
             String key = (String) name;
             if (HologramSnapshotPalette.metadataKey(key) || "cells".equals(key))
