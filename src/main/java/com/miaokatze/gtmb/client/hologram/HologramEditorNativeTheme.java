@@ -138,6 +138,11 @@ public final class HologramEditorNativeTheme {
         return rowButton(text, null, action, YES, selected);
     }
 
+    static IDrawable rowFace(BooleanSupplier selected, boolean hover) {
+        return (context, x, y, width, height,
+            theme) -> drawRow(x, y, width, height, true, selected.getAsBoolean(), hover, Surface.ROW);
+    }
+
     /** Flat controls for visibility and disclosure. */
     static ButtonWidget<?> flatIconButton(String icon, Supplier<String> tooltip, Runnable action,
         BooleanSupplier enabled, BooleanSupplier selected) {

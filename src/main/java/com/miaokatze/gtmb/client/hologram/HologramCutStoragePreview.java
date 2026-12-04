@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
 
 /** The real browser uses only its accepted directory; the isolated local tutorial keeps its own raw renderer. */
 final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
@@ -55,8 +56,8 @@ final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
         if (state.selected()
             .isEmpty()) return "";
         HologramCutClient.ClipBounds bounds = HologramCutClient.INSTANCE.clipboardBounds(state.selected());
-        if (bounds == null) return "没有已确认的剪切范围。";
-        return bounds.sx + " × " + bounds.sy + " × " + bounds.sz + " · 仅显示范围，不下载完整结构。";
+        if (bounds == null) return text("unverified_bounds");
+        return format("bounds_only", bounds.sx, bounds.sy, bounds.sz);
     }
 
     void close() {
@@ -79,5 +80,9 @@ final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
 
     static String text(String key) {
         return HologramClient.text("cut.storage." + key, key);
+    }
+
+    static String format(String key, Object... args) {
+        return StatCollector.translateToLocalFormatted("gtmb.hologram.cut.storage." + key, args);
     }
 }

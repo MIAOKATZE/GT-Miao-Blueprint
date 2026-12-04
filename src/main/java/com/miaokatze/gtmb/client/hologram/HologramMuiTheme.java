@@ -3,13 +3,10 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
-import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.screen.ModularPanel;
@@ -89,15 +86,6 @@ final class HologramMuiTheme {
                 .asWidget()
                 .pos(12, 31)
                 .size(width - 24, 1));
-    }
-
-    static IDrawable row(BooleanSupplier selected, boolean hover) {
-        return (context, x, y, width, height, theme) -> {
-            boolean active = selected.getAsBoolean();
-            GuiDraw.drawRect(x, y, width, height, active ? 0xff665335 : hover ? 0xff65503a : 0xff4c3c2b);
-            GuiDraw.drawRect(x, y + height - 1, width, 1, active ? 0xffd2b17d : 0xff846747);
-            if (active) GuiDraw.drawRect(x, y, 2, height, TITLE);
-        };
     }
 
     static TextFieldWidget textField(StringValue value, int x, int y, int width, int height, int maxLength) {

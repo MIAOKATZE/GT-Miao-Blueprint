@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.List;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
@@ -133,8 +134,10 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
             .background(HologramEditorNativeTheme.PANEL);
         sidebar.child(
             HologramEditorNativeTheme.label(
-                () -> "私有剪切列表 · " + selection.entries()
-                    .size(),
+                () -> HologramCutStoragePreview.format(
+                    "count",
+                    selection.entries()
+                        .size()),
                 HologramEditorNativeTheme.TITLE)
                 .widthRel(1f)
                 .height(18));
@@ -190,44 +193,19 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
         }
         for (NBTTagCompound entry : selection.entries()) {
             String id = entry.getString("id");
+            BooleanSupplier selected = () -> selection.selected()
+                .equals(id);
             ButtonWidget<?> row = new ButtonWidget<>().height(embedded ? 28 : 36)
                 .widthRel(1f)
                 .marginBottom(embedded ? 3 : 4)
-                .background(
-                    embedded
-                        ? (context, x, y, width, height, theme) -> HologramEditorNativeTheme
-                            .background(
-                                true,
-                                selection.selected()
-                                    .equals(id),
-                                false,
-                                false)
-                            .draw(context, x, y, width, height, theme)
-                        : HologramMuiTheme.row(
-                            () -> selection.selected()
-                                .equals(id),
-                            false))
-                .hoverBackground(
-                    embedded
-                        ? (context, x, y, width, height, theme) -> HologramEditorNativeTheme
-                            .background(
-                                true,
-                                selection.selected()
-                                    .equals(id),
-                                true,
-                                false)
-                            .draw(context, x, y, width, height, theme)
-                        : HologramMuiTheme.row(
-                            () -> selection.selected()
-                                .equals(id),
-                            true))
+                .disableThemeBackground(true)
+                .disableHoverThemeBackground(true)
+                .background(HologramEditorNativeTheme.rowFace(selected, false))
+                .hoverBackground(HologramEditorNativeTheme.rowFace(selected, true))
                 .child(
                     IKey.dynamic(() -> rowText(entry))
-                        .color(
-                            () -> embedded ? HologramEditorTheme.BUTTON_TEXT
-                                : selection.selected()
-                                    .equals(id) ? HologramMuiTheme.TITLE : HologramMuiTheme.TEXT)
-                        .shadow(embedded)
+                        .color(HologramEditorTheme.PALETTE.textBody())
+                        .shadow(false)
                         .asWidget()
                         .textAlign(Alignment.CenterLeft)
                         .sizeRel(1f)
@@ -262,7 +240,6 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
             embedded ? list.getArea()
                 .w() - 16 : (panelWidth - 34) * 34 / 100 - 24);
         return trim("#" + entry.getLong("sequence") + "  " + entry.getString("name"), width) + "\n"
-            + (embedded ? "" : "\u00a77")
             + trim(details(entry), width);
     }
 

@@ -8,6 +8,7 @@ import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.layout.IViewportStack;
 import com.cleanroommc.modularui.api.widget.IWidget;
@@ -71,11 +72,17 @@ abstract class HologramAttachmentEditor extends HologramMuiScreen {
                     178,
                     20,
                     () -> deferAction(() -> attachmentUi.tutorial.startAttachmentLesson(picture)))
-                .tooltipBuilder(t -> t.addLine("观看独立教程，结束后返回此窗口并保留输入。"));
+                .tooltipBuilder(
+                    t -> t.addLine(StatCollector.translateToLocal("gtmb.hologram.picture_editor.tutorial_help")));
             panel.child(target("tutorial", lesson));
         }
         IWidget close = HologramEditorNativeTheme
-            .iconButton("close", () -> "返回工作区 · Esc / E", this::returnToWorkbench, () -> true, () -> false)
+            .iconButton(
+                "close",
+                () -> StatCollector.translateToLocal("gtmb.hologram.picture_editor.back_help"),
+                this::returnToWorkbench,
+                () -> true,
+                () -> false)
             .pos(editorWidth - 30, 7)
             .size(20);
         panel.child(target("close", close));

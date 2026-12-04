@@ -128,15 +128,19 @@ final class HologramEditorCutWorkspace {
             .widthRel(1f)
             .height(44)
             .childPadding(4);
-        actions.child(button("place", "放置所选", "world", this::canPlace, this::place).widthRel(1f));
+        actions.child(
+            button("place", HologramCutStoragePreview.text("place"), "world", this::canPlace, this::place)
+                .widthRel(1f));
         Flow secondary = Flow.row()
             .widthRel(1f)
             .height(18)
             .childPadding(3);
-        secondary.child(button("undo", "撤回原处", "undo", this::canAct, this::armUndo).expanded());
         secondary.child(
-            button("sync", "同步 / 重试", "reset-view", () -> active && !closed, this::refresh).expanded()
-                .tooltipBuilder(t -> t.addLine("同步剪切列表 / 重试预览")));
+            button("undo", HologramCutStoragePreview.text("undo"), "undo", this::canAct, this::armUndo).expanded());
+        secondary.child(
+            button("sync", HologramCutStoragePreview.text("sync"), "reset-view", () -> active && !closed, this::refresh)
+                .expanded()
+                .tooltipBuilder(t -> t.addLine(HologramCutStoragePreview.text("sync_help"))));
         actions.child(secondary);
         browser.addFooter(actions);
         Flow confirmation = HologramEditorNativeTheme.collapsingFlow(GuiAxis.Y)
@@ -147,7 +151,7 @@ final class HologramEditorCutWorkspace {
             .background(HologramEditorNativeTheme.PANEL)
             .setEnabledIf(w -> !confirmUndo.isEmpty());
         confirmation.child(
-            HologramEditorNativeTheme.label(() -> "确认撤回到原处？")
+            HologramEditorNativeTheme.label(() -> HologramCutClient.text("confirmUndo"))
                 .widthRel(1f)
                 .height(18));
         Flow confirmationActions = Flow.row()
@@ -155,12 +159,19 @@ final class HologramEditorCutWorkspace {
             .height(18)
             .childPadding(4);
         confirmationActions.child(
-            button("undo.confirm", "确认撤回", null, () -> canAct() && confirmUndo.equals(selection.selected()), () -> {
-                HologramCutClient.UndoProof proved = confirmUndoProof;
-                clearUndo();
-                if (!isolated && !ui.session.isTutorial() && active) client().requestStorageUndo(proved);
-            }).expanded());
-        confirmationActions.child(button("undo.cancel", "取消", "cancel", () -> true, this::clearUndo).expanded());
+            button(
+                "undo.confirm",
+                HologramCutStoragePreview.text("undo_confirm"),
+                null,
+                () -> canAct() && confirmUndo.equals(selection.selected()),
+                () -> {
+                    HologramCutClient.UndoProof proved = confirmUndoProof;
+                    clearUndo();
+                    if (!isolated && !ui.session.isTutorial() && active) client().requestStorageUndo(proved);
+                }).expanded());
+        confirmationActions.child(
+            button("undo.cancel", HologramCutStoragePreview.text("undo_cancel"), "cancel", () -> true, this::clearUndo)
+                .expanded());
         confirmation.child(confirmationActions);
         browser.addFooter(confirmation);
         captureInitialDirectory();

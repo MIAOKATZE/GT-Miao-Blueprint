@@ -60,7 +60,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
     private volatile boolean closed;
     private int page, palette, filter;
     private long generation, previewGeneration;
-    private String notice = tr("folder");
+    private String notice = "";
     private String previewSignature = "";
     private byte[] preview;
     private final HologramPictureTexture previewTexture = new HologramPictureTexture();
@@ -107,7 +107,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
     @Override
     protected void buildPanel() {
         int width = editorWidth(), height = editorHeight();
-        int catalogWidth = width < 480 ? 108 : 138, bodyY = 32, bodyHeight = height - 63;
+        int catalogWidth = width < 480 ? 124 : 138, bodyY = 32, bodyHeight = height - 63;
         int settingsX = catalogWidth + 13, settingsWidth = width - settingsX - 8;
         int rasterHeight = bodyHeight - 110;
         var skin = HologramEditorTheme.SKIN;
@@ -140,7 +140,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
     private ParentWidget<?> catalog(int width, int height) {
         ParentWidget<?> catalog = new ParentWidget<>().size(width, height)
             .background(HologramMuiTheme.PANEL);
-        int half = (width - 13) / 2;
+        int half = (width - 13) / 2, refreshX = 8 + half;
         catalog.child(
             HologramMuiTheme.label(() -> tr("files", files.size()), 7, 3, width - 14, 13, HologramMuiTheme.TITLE)
                 .tooltipBuilder(
@@ -149,7 +149,9 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                             .toString())));
         catalog.child(HologramMuiTheme.button(() -> tr("presets"), 5, 17, half, 16, this::openPresets));
         catalog.child(
-            target("refresh", HologramMuiTheme.button(() -> tr("refresh"), 8 + half, 17, half, 16, this::refresh)));
+            target(
+                "refresh",
+                HologramMuiTheme.button(() -> tr("refresh"), refreshX, 17, width - refreshX - 5, 16, this::refresh)));
         int rowHeight = (height - 55) / 9;
         for (int i = 0; i < 9; i++) {
             final int row = i;
@@ -219,13 +221,18 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
         field(dimensions, "thickness", middle, 28, column, () -> true);
         dimensions.child(HologramMuiTheme.label(() -> tr("palette"), right, 28, column, 11, HologramMuiTheme.MUTED));
         dimensions.child(
-            HologramMuiTheme.button(
-                () -> tr("palette" + palette),
-                right,
-                39,
-                column,
-                16,
-                () -> palette = (palette + 1) % HologramPictureBox.PALETTE_NAMES.length));
+            HologramMuiTheme
+                .button(
+                    () -> tr("palette" + palette),
+                    right,
+                    39,
+                    column,
+                    16,
+                    () -> palette = (palette + 1) % HologramPictureBox.PALETTE_NAMES.length)
+                .tooltipBuilder(
+                    tooltip -> tooltip.addLine(
+                        tr(palette == HologramPictureBox.DEFAULT_PALETTE ? "palette3_help" : "palette" + palette)))
+                .tooltipAutoUpdate(true));
         int half = (width - 4) / 2;
         dimensions.child(
             key(() -> tr("keepAspect"), this::toggleAspect, () -> keepAspect).pos(0, 61)
@@ -278,13 +285,13 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
     }
 
     private void addFooter(int width, int height) {
-        int w = width - 16, right = w - 4, acceptWidth = width < 480 ? 84 : 112;
+        int w = width - 16, right = w - 4, acceptWidth = width < 480 ? 98 : 112;
         StatusFooterDock footer = new StatusFooterDock(HologramEditorTheme.SKIN, "gtmb-picture-status")
             .message(() -> notice)
             .actionReserveWidth(acceptWidth + 64)
             .pos(8, height - 27)
             .size(w, 22);
-        footer.tooltipBuilder(t -> t.addLine(notice))
+        footer.tooltipBuilder(t -> { if (!notice.isEmpty()) t.addLine(notice); })
             .tooltipAutoUpdate(true);
         footer.child(
             HologramMuiTheme.button(() -> tr("back"), right - acceptWidth - 52, 3, 48, 16, this::returnToWorkbench));
@@ -346,7 +353,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                     page = 0;
                     loading = false;
                     if (source.source.length == 0 && !files.isEmpty()) load(files.get(0));
-                    else notice = names.isEmpty() ? tr("folder") : tr("choose", files.size());
+                    else notice = names.isEmpty() ? "" : tr("choose", files.size());
                 });
             } catch (Exception failure) {
                 failed(token, failure);

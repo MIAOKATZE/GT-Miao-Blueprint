@@ -131,7 +131,7 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
         })
             .pos(8, 6)
             .size(6));
-        panel.child(label(() -> tr("title"), 18, 3, width - 146, 14));
+        panel.child(label(() -> tr("title"), 18, 3, width - 168, 14));
         ParentWidget<?> styles = new ParentWidget<>().pos(INSET, styleY)
             .size(documentWidth, styleHeight);
         addStyles(styles, documentWidth, styleHeight, compact);
@@ -248,15 +248,15 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
     @Override
     protected void buildFloatingHeader(ModularPanel panel, boolean lessonEntry) {
         int width = editorWidth();
-        addTitleDrag(panel, width - (lessonEntry ? 116 : 23), 19);
+        addTitleDrag(panel, width - (lessonEntry ? 148 : 23), 19);
         if (lessonEntry) panel.child(
             target(
                 "tutorial",
                 button(
                     "tutorial",
-                    () -> tr("tutorial"),
-                    () -> deferAction(() -> ui.tutorial.startAttachmentLesson(false))).pos(width - 112, 2)
-                        .size(88, 15)
+                    () -> ui.tutorial.attachmentLessonLabel(false),
+                    () -> deferAction(() -> ui.tutorial.startAttachmentLesson(false))).pos(width - 144, 2)
+                        .size(120, 15)
                         .tooltipBuilder(tooltip -> tooltip.addLine(tr("tutorial_help")))));
         panel.child(
             target(
@@ -290,29 +290,38 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                     .size(fontWidth, height)));
         int x = fontWidth + GAP, remaining = width - fontWidth - GAP * 3;
         int boldWidth = remaining / 3, underlineWidth = remaining / 3;
-        if (!compact) {
-            int bold = styleTextWidth("B", "bold"), underline = styleTextWidth("U", "underline");
-            int preferred = bold + underline + styleTextWidth("↕", "vertical");
-            boldWidth = Math.max(46, remaining * bold / preferred);
+        int bold = styleCaptionWidth("bold"), underline = styleCaptionWidth("underline");
+        int preferred = bold + underline + styleCaptionWidth("vertical");
+        boolean captions = !compact && remaining >= preferred;
+        if (captions) {
+            boldWidth = remaining * bold / preferred;
             underlineWidth = remaining * underline / preferred;
         }
-        addStyle(row, "bold", "B", () -> text.bold, () -> text.bold = !text.bold, x, boldWidth, height);
+        addStyle(row, "bold", captions ? "" : "B", () -> text.bold, () -> text.bold = !text.bold, x, boldWidth, height);
         x += boldWidth + GAP;
         addStyle(
             row,
             "underline",
-            "U",
+            captions ? "" : "U",
             () -> text.underline,
             () -> text.underline = !text.underline,
             x,
             underlineWidth,
             height);
         x += underlineWidth + GAP;
-        addStyle(row, "vertical", "↕", () -> text.vertical, () -> text.vertical = !text.vertical, x, width - x, height);
+        addStyle(
+            row,
+            "vertical",
+            captions ? "" : "↕",
+            () -> text.vertical,
+            () -> text.vertical = !text.vertical,
+            x,
+            width - x,
+            height);
     }
 
-    private int styleTextWidth(String glyph, String key) {
-        return ui.host.minecraft().fontRenderer.getStringWidth(glyph + " " + tr(key)) + 14;
+    private int styleCaptionWidth(String key) {
+        return ui.host.minecraft().fontRenderer.getStringWidth(tr(key)) + 17;
     }
 
     private void addStyle(ParentWidget<?> row, String name, String glyph, BooleanSupplier selected, Runnable action,
@@ -324,7 +333,7 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                     skin,
                     "gtmb-text-" + name,
                     glyph,
-                    () -> tr(name),
+                    () -> glyph.isEmpty() ? tr(name) : "",
                     selected,
                     action).pos(x, 0)
                         .size(width, height)

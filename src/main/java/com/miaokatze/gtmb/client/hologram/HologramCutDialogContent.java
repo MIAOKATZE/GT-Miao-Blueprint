@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.client.hologram;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.IntValue;
@@ -81,16 +80,16 @@ final class HologramCutDialogContent {
                 default -> "confirmDemolitionInventory";
             };
             panel.child(
-                HologramMuiTheme
-                    .button(() -> text(key), 12 + target * 96, 167, 90, 22, () -> destination.setIntValue(target))
-                    .background(HologramMuiTheme.row(() -> destination.getIntValue() == target, false))
-                    .hoverBackground(HologramMuiTheme.row(() -> destination.getIntValue() == target, true))
-                    .overlay(
-                        IKey.dynamic(() -> (destination.getIntValue() == target ? "▶ " : "") + text(key))
-                            .color(
-                                () -> destination.getIntValue() == target ? HologramMuiTheme.TITLE
-                                    : HologramMuiTheme.TEXT)
-                            .shadow(false))
+                HologramEditorNativeTheme
+                    .button(
+                        () -> (destination.getIntValue() == target ? "▶ " : "") + text(key),
+                        null,
+                        () -> destination.setIntValue(target),
+                        () -> true,
+                        () -> destination.getIntValue() == target,
+                        false)
+                    .pos(12 + target * 96, 167)
+                    .size(90, 22)
                     .name(switch (target) {
                     case 1 -> "demolition_destination_ae";
                     case 2 -> "demolition_destination_backpack";

@@ -5,8 +5,6 @@ package com.miaokatze.gtmb.client.hologram;
 
 import org.lwjgl.input.Keyboard;
 
-import com.cleanroommc.modularui.api.drawable.IKey;
-
 /** Modal Shift switcher: all input stays in this screen until one release commits the choice. */
 final class HologramCutModeScreen extends HologramMuiScreen {
 
@@ -35,20 +33,16 @@ final class HologramCutModeScreen extends HologramMuiScreen {
             final String label = mode == HologramCutInput.Mode.CUT ? "mode"
                 : mode == HologramCutInput.Mode.DEMOLITION ? "demolition" : "blueprint";
             panel().child(
-                HologramMuiTheme
+                HologramEditorNativeTheme
                     .button(
                         () -> (choice.mode() == mode ? "▶ " : "") + HologramCutClient.text(label),
-                        12 + mode.ordinal() * 96,
-                        42,
-                        90,
-                        34,
-                        () -> {})
-                    .background(HologramMuiTheme.row(() -> choice.mode() == mode, false))
-                    .hoverBackground(HologramMuiTheme.row(() -> choice.mode() == mode, true))
-                    .overlay(
-                        IKey.dynamic(() -> (choice.mode() == mode ? "▶ " : "") + HologramCutClient.text(label))
-                            .color(() -> choice.mode() == mode ? HologramMuiTheme.TITLE : HologramMuiTheme.TEXT)
-                            .shadow(false))
+                        null,
+                        () -> {},
+                        () -> true,
+                        () -> choice.mode() == mode,
+                        false)
+                    .pos(12 + mode.ordinal() * 96, 42)
+                    .size(90, 34)
                     .name("cut_mode_" + mode.ordinal())
                     .onMousePressed(button -> {
                         if (button == 1 && HologramCutClient.shift()) choice.cycle();

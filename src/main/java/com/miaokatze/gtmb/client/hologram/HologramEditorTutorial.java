@@ -11,6 +11,7 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
+import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
@@ -166,7 +167,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
 
     String attachmentLessonLabel(boolean picture) {
         String topic = picture ? "picture" : "text";
-        return (preferences().seen(topic) ? "" : "首次使用：观看") + (picture ? "图片教程" : "文字教程");
+        String label = preferences().seen(topic) ? "tutorial" : "tutorial_first";
+        return StatCollector.translateToLocal("gtmb.hologram." + topic + "_editor." + label);
     }
 
     /** The explicit entry pauses the existing editor tree, preserving its ungenerated fields and draft. */
