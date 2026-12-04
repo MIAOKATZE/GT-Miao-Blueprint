@@ -3,49 +3,91 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.awt.Point;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
 
 import com.cleanroommc.modularui.api.widget.Interactable;
-import com.cleanroommc.modularui.drawable.GuiTextures;
+import com.cleanroommc.modularui.drawable.GuiDraw;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
+import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
+import com.cleanroommc.modularui.theme.WidgetThemeEntry;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.ObjectValue;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
-import com.cleanroommc.modularui.widgets.ColorPickerDialog;
+import com.cleanroommc.modularui.widget.ScrollWidget;
+import com.cleanroommc.modularui.widget.Widget;
+import com.cleanroommc.modularui.widget.scroll.HorizontalScrollData;
+import com.cleanroommc.modularui.widget.scroll.ScrollArea;
+import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
 import com.cleanroommc.modularui.widgets.textfield.TextEditorWidget;
+import com.miaokatze.gtmb.hologram.HologramPictureBox;
 import com.miaokatze.gtmb.hologram.HologramTextBox;
+import com.miaokatze.miaoui.core.UiBehaviors;
+import com.miaokatze.miaoui.skin.BuiltinSkins;
+import com.miaokatze.miaoui.skin.UiSkin;
+import com.miaokatze.miaoui.skin.V8Skins;
+import com.miaokatze.miaoui.widget.MiaoButton;
+import com.miaokatze.miaoui.widget.MiaoDraw;
+import com.miaokatze.miaoui.widget.MiaoNavigation.MiaoFolderTabs;
+
+import codegt.mui2.v7.modules.CompactStudioFrame;
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
 
 /** Multiline document input with two compact property sheets; changes remain local until placement confirmation. */
 final class HologramTextEditorScreen extends HologramAttachmentEditor {
 
     private static final String[] FONTS = { "minecraft", "miao", "fusion", "dejavu", "dejavu_serif" };
-    private static final String[] COLOR_NAMES = { "白", "橙", "品红", "淡蓝", "黄", "黄绿", "粉", "灰", "淡灰", "青", "紫", "蓝", "棕",
-        "绿", "红", "黑" };
     private static final int[] COLORS = { 0xf0f0f0, 0xf9801d, 0xc74ebd, 0x70b9da, 0xfed83d, 0x80c71f, 0xf38baa,
         0x474f52, 0x9d9d97, 0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21 };
-    private static final String[] FONT_NAMES = { "游戏字体 / 资源包", "Miao Wiki Pixel", "Fusion Pixel 完整版", "DejaVu Sans",
-        "DejaVu Serif" };
+    private static final int INSET = 8, GAP = 4;
+    private static final Pattern HEX_COLOR = Pattern.compile("[0-9A-Fa-f]{1,6}");
     private final HologramUiModules ui;
+    private final UiSkin.Context skin = new UiSkin.Context(V8Skins.of(BuiltinSkins.NEKO));
+    private final boolean editing;
     private HologramTextBox text;
     private final Map<String, StringValue> values = new LinkedHashMap<>();
     private final Document document;
-    private boolean materials;
-    private String notice = "确认后在工作区选择位置；再次确认才写入蓝图";
+    private boolean materials, expanded;
+    private String notice = "";
 
     HologramTextEditorScreen(HologramUiModules ui, HologramTextBox text) {
-        super(ui, "text", 590, 398);
+        super(ui, "text", studioWidth(ui.host.parent().width), studioHeight(ui));
         this.ui = ui;
         this.text = text;
+        NBTTagCompound selected = ui.textBoxes.selectedDefinition();
+        editing = selected != null && text.id.equals(selected.getString("id"));
         document = new Document(text.text);
         value("material", text.material);
         value("metadata", Integer.toString(text.metadata));
-        value("color", String.format(java.util.Locale.ROOT, "%06X", text.color));
+        value("color", hex(text.color));
+    }
+
+    private static int studioWidth(int width) {
+        return Math.max(340, Math.min(524, width - (width >= 560 ? 80 : 12)));
+    }
+
+    private static int studioHeight(HologramUiModules ui) {
+        int height = ui.host.parent().height;
+        if (ui.session.isTutorial()) height -= HologramEditorTutorialOverlay.RESERVED_HEIGHT;
+        return Math.max(220, Math.min(286, height - (height >= 330 ? 54 : 12)));
+    }
+
+    static String tr(String key) {
+        return StatCollector.translateToLocal("gtmb.hologram.text_editor." + key);
     }
 
     @Override
@@ -55,87 +97,300 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
 
     @Override
     protected void buildPanel() {
-        HologramMuiTheme.header(panel(), () -> headerTitle("文字转蓝图 · LittleTiles 文本框"), 590);
-        panel().child(
-            target("input", document).pos(14, 40)
-                .size(402, 82)
-                .background(HologramEditorTheme.INPUT)
-                .setTextColor(HologramEditorTheme.TEXT));
-        panel().child(
-            new FontPreview().pos(426, 40)
-                .size(150, 82)
-                .background(HologramMuiTheme.PANEL));
-        panel().child(target("font", HologramMuiTheme.button(this::fontName, 14, 130, 218, 20, this::cycleFont)));
-        panel().child(
-            HologramMuiTheme
-                .button(() -> (text.bold ? "✓ " : "") + "加粗", 240, 130, 76, 20, () -> text.bold = !text.bold));
-        panel().child(
-            HologramMuiTheme.button(
-                () -> (text.underline ? "✓ " : "") + "下划线",
-                324,
-                130,
-                76,
-                20,
-                () -> text.underline = !text.underline));
-        panel().child(
-            HologramMuiTheme.button(
-                () -> (text.vertical ? "✓ " : "") + "竖向排列",
-                408,
-                130,
-                76,
-                20,
-                () -> text.vertical = !text.vertical));
-        panel().child(
+        ModularPanel panel = panel();
+        skin.attachPanel(panel);
+        panel.disableThemeBackground(true)
+            .background(CompactStudioFrame.floatingBackdrop(skin));
+        int width = editorWidth();
+        int height = editorHeight();
+        int inner = width - INSET * 2;
+        boolean compact = width < 480 || height < 270;
+        int documentWidth = inner * 59 / 100, documentHeight = compact ? 54 : 84;
+        int stageY = 23, styleY = stageY + documentHeight + 3, styleHeight = 17;
+        int glyphX = INSET + documentWidth + GAP, glyphWidth = width - INSET - glyphX;
+        int tabY = styleY + styleHeight + GAP, tabHeight = 16, sheetY = tabY + tabHeight;
+        int footerY = height - 24, sheetHeight = footerY - sheetY - 6;
+
+        panel.child(MiaoDraw.canvas((context, w, h, theme) -> {
+            GuiDraw.drawRect(
+                0,
+                0,
+                w,
+                h,
+                skin.skin()
+                    .palette()
+                    .iconTintAccent());
+            GuiDraw.drawBorderInsideXYWH(
+                0,
+                0,
+                w,
+                h,
+                skin.skin()
+                    .palette()
+                    .textTitle());
+        })
+            .pos(8, 6)
+            .size(6));
+        panel.child(label(() -> tr("title"), 18, 3, width - 146, 14));
+        ParentWidget<?> styles = new ParentWidget<>().pos(INSET, styleY)
+            .size(documentWidth, styleHeight);
+        addStyles(styles, documentWidth, styleHeight, compact);
+        panel.child(styles);
+        panel.child(
+            CompactStudioFrame.sectionMat(skin, "gtmb-text-glyph-stage", null, null)
+                .pos(glyphX, stageY)
+                .size(glyphWidth, styleY + styleHeight - stageY));
+        panel.child(MiaoDraw.canvas((context, w, h, theme) -> {
+            V8ControlSurfaces.texture(skin, Surface.CARD)
+                .draw(context, 0, 0, w, h, theme);
+            UiBehaviors.drawFittedSingleLine(
+                tr("glyphs"),
+                4,
+                0,
+                w - 8,
+                h,
+                skin.skin()
+                    .palette()
+                    .textTitle(),
+                false,
+                Alignment.CenterLeft,
+                false);
+        })
+            .pos(glyphX + 4, stageY + 3)
+            .size(glyphWidth - 8, 12));
+        int previewWidth = glyphWidth - 8, previewHeight = styleY + styleHeight - stageY - 21;
+        GlyphViewport glyphs = new GlyphViewport(previewWidth, previewHeight);
+        panel.child(
             target(
-                "materials",
-                HologramMuiTheme
-                    .button(() -> materials ? "返回形态" : "颜色与材料", 492, 130, 84, 20, () -> materials = !materials)));
-        ParentWidget<?> shape = new ParentWidget<>().pos(14, 158)
-            .size(562, 170)
-            .setEnabledIf(w -> !materials);
-        field(shape, "pixelX", "像素宽度 / 16", text.pixelX, 0, 0);
-        field(shape, "pixelY", "像素高度 / 16", text.pixelY, 188, 0);
-        field(shape, "thickness", "厚度 / 16", text.thickness, 376, 0);
-        field(shape, "yaw", "Y 轴旋转 °", text.yaw, 0, 40);
-        field(shape, "pitch", "X 轴旋转 °", text.pitch, 188, 40);
-        field(shape, "roll", "Z 轴旋转 °", text.roll, 376, 40);
-        field(shape, "arc", "平面弧度 / 环形 °", text.arc, 0, 80);
-        field(shape, "bend", "空间弯曲 °", text.bend, 188, 80);
-        field(shape, "twist", "沿文字扭转 °", text.twist, 376, 80);
-        field(shape, "shear", "平面倾斜 %", text.shear, 0, 120);
-        shape.child(
-            HologramMuiTheme
-                .label(() -> "像素宽高 1–16，厚度 1–16；角度 ±360°。环形可设为 360°。", 188, 128, 374, 30, HologramMuiTheme.MUTED));
-        panel().child(shape);
-        ParentWidget<?> material = new ParentWidget<>().pos(14, 158)
-            .size(562, 170)
-            .setEnabledIf(w -> materials);
-        buildMaterials(material);
-        panel().child(material);
-        panel().child(
-            HologramMuiTheme.label(() -> notice, 14, 336, 562, 23, HologramMuiTheme.TITLE)
-                .tooltipBuilder(t -> t.addLine(notice))
-                .tooltipAutoUpdate(true));
-        panel().child(HologramMuiTheme.button(() -> "返回工作区", 14, 368, 160, 20, this::returnToWorkbench));
-        panel().child(HologramMuiTheme.button(() -> "字体预设", 180, 368, 124, 20, this::openPresets));
-        panel().child(
+                "glyphs",
+                glyphs.name("gtmb-text-glyphs")
+                    .pos(glyphX + 4, stageY + 16)));
+        Supplier<String> feedback = () -> feedback(glyphs.font.error);
+        panel.child(
+            HologramEditorNativeTheme.label(
+                feedback,
+                skin.skin()
+                    .palette()
+                    .statusError())
+                .name("gtmb-text-feedback")
+                .textAlign(Alignment.TopLeft)
+                .padding(5, 4)
+                .pos(glyphX + 4, stageY + 16)
+                .size(previewWidth, previewHeight)
+                .background(V8ControlSurfaces.texture(skin, Surface.INSET))
+                .setEnabledIf(
+                    widget -> !feedback.get()
+                        .isEmpty()));
+
+        MiaoFolderTabs tabs = new MiaoFolderTabs(skin, () -> materials ? 1 : 0, index -> materials = index == 1)
+            .addTab("gtmb-text-shape-tab", () -> tr("shape"), null)
+            .addTab("gtmb-text-sheet", () -> tr("materials"), null)
+            .pos(INSET, tabY)
+            .size(compact ? inner : 220, tabHeight)
+            .setEnabledIf(widget -> !expanded);
+        target(
+            "materials",
+            tabs.getChildren()
+                .get(1));
+        panel.child(tabs);
+        ParentWidget<?> sheet = new ParentWidget<>().pos(INSET, sheetY)
+            .size(inner, sheetHeight)
+            .background(V8ControlSurfaces.texture(skin, Surface.CARD))
+            .setEnabledIf(widget -> !expanded);
+        ParentWidget<?> shape = new ParentWidget<>().pos(5, 4)
+            .size(inner - 10, sheetHeight - 8)
+            .setEnabledIf(widget -> !materials);
+        ParentWidget<?> material = new ParentWidget<>().pos(5, 4)
+            .size(inner - 10, sheetHeight - 8)
+            .setEnabledIf(widget -> materials);
+        buildShape(shape, inner - 10, compact);
+        buildMaterials(material, inner - 10, sheetHeight - 8);
+        panel.child(
+            sheet.child(shape)
+                .child(material));
+        int footerWidth = (inner - GAP * 2) / 3;
+        panel.child(
+            button("back", () -> tr("back"), this::returnToWorkbench).pos(INSET, footerY)
+                .size(footerWidth, 18));
+        panel.child(
+            button("presets", () -> tr("presets"), this::openPresets).pos(INSET + footerWidth + GAP, footerY)
+                .size(footerWidth, 18));
+        panel.child(
             target(
                 "generate",
-                HologramMuiTheme.primaryButton(
-                    () -> ui.session.state().cells.isEmpty() ? "确认内容 · 生成文字" : "确认内容 · 选择放置位置",
-                    312,
-                    368,
-                    264,
-                    20,
-                    this::confirm)));
+                button("generate", this::generateLabel, this::confirm).variant(MiaoButton.Variant.SUCCESS)
+                    .pos(INSET + (footerWidth + GAP) * 2, footerY)
+                    .size(inner - (footerWidth + GAP) * 2, 18)));
+        // The narrow editor keeps one document and makes the lower controls yield while it expands.
+        V8ControlSurfaces.skinInput(skin, document);
+        document.setTextAlignment(Alignment.TopLeft)
+            .padding(5, 3);
+        int expandedHeight = Math.min(height - 76, 108);
+        panel.child(
+            target(
+                "input",
+                document.name("gtmb-text-document")
+                    .pos(INSET, stageY)
+                    .size(documentWidth, documentHeight)));
+        if (compact) panel.child(
+            target(
+                "expand",
+                button(
+                    "expand",
+                    () -> expanded ? "▴" : "▾",
+                    () -> toggleDocument(documentWidth, documentHeight, expandedHeight, styles, styleY))
+                        .pos(INSET + documentWidth - 16, stageY + 2)
+                        .size(14, 13)
+                        .tooltipBuilder(tooltip -> tooltip.addLine(tr(expanded ? "collapse" : "expand")))
+                        .tooltipAutoUpdate(true)));
     }
 
-    private void field(ParentWidget<?> panel, String key, String name, double initial, int x, int y) {
-        StringValue value = value(
-            key,
-            initial == Math.rint(initial) ? Long.toString((long) initial) : Double.toString(initial));
-        panel.child(HologramMuiTheme.label(() -> name, x, y, 180, 15, HologramMuiTheme.MUTED));
-        panel.child(target("field." + key, HologramMuiTheme.textField(value, x, y + 16, 180, 20, 10)));
+    @Override
+    protected void buildFloatingHeader(ModularPanel panel, boolean lessonEntry) {
+        int width = editorWidth();
+        addTitleDrag(panel, width - (lessonEntry ? 116 : 23), 19);
+        if (lessonEntry) panel.child(
+            target(
+                "tutorial",
+                button(
+                    "tutorial",
+                    () -> tr("tutorial"),
+                    () -> deferAction(() -> ui.tutorial.startAttachmentLesson(false))).pos(width - 112, 2)
+                        .size(88, 15)
+                        .tooltipBuilder(tooltip -> tooltip.addLine(tr("tutorial_help")))));
+        panel.child(
+            target(
+                "close",
+                button("close", () -> "", this::returnToWorkbench).variant(MiaoButton.Variant.TOOL_SQUARE)
+                    .icon("close")
+                    .pos(width - 20, 1)
+                    .size(16)
+                    .tooltipBuilder(tooltip -> tooltip.addLine(tr("back_help")))));
+    }
+
+    private void toggleDocument(int width, int collapsedHeight, int expandedHeight, ParentWidget<?> styles,
+        int styleY) {
+        boolean focused = document.isFocused();
+        document.retainCaret = focused;
+        expanded = !expanded;
+        document.size(width, expanded ? expandedHeight : collapsedHeight);
+        styles.pos(INSET, styleY + (expanded ? expandedHeight - collapsedHeight : 0));
+        panel().scheduleResize();
+        if (focused) deferAction(
+            () -> document.getContext()
+                .focus(LocatedWidget.of(document)));
+    }
+
+    private void addStyles(ParentWidget<?> row, int width, int height, boolean compact) {
+        int fontWidth = compact ? 96 : 108;
+        row.child(
+            target(
+                "font",
+                button("font", this::fontName, this::cycleFont).pos(0, 0)
+                    .size(fontWidth, height)));
+        int x = fontWidth + GAP, remaining = width - fontWidth - GAP * 3;
+        int boldWidth = remaining / 3, underlineWidth = remaining / 3;
+        if (!compact) {
+            int bold = styleTextWidth("B", "bold"), underline = styleTextWidth("U", "underline");
+            int preferred = bold + underline + styleTextWidth("↕", "vertical");
+            boldWidth = Math.max(46, remaining * bold / preferred);
+            underlineWidth = remaining * underline / preferred;
+        }
+        addStyle(row, "bold", "B", () -> text.bold, () -> text.bold = !text.bold, x, boldWidth, height);
+        x += boldWidth + GAP;
+        addStyle(
+            row,
+            "underline",
+            "U",
+            () -> text.underline,
+            () -> text.underline = !text.underline,
+            x,
+            underlineWidth,
+            height);
+        x += underlineWidth + GAP;
+        addStyle(row, "vertical", "↕", () -> text.vertical, () -> text.vertical = !text.vertical, x, width - x, height);
+    }
+
+    private int styleTextWidth(String glyph, String key) {
+        return ui.host.minecraft().fontRenderer.getStringWidth(glyph + " " + tr(key)) + 14;
+    }
+
+    private void addStyle(ParentWidget<?> row, String name, String glyph, BooleanSupplier selected, Runnable action,
+        int x, int width, int height) {
+        row.child(
+            target(
+                name,
+                new CompactStudioFrame.InlineStyleToggle(
+                    skin,
+                    "gtmb-text-" + name,
+                    glyph,
+                    () -> tr(name),
+                    selected,
+                    action).pos(x, 0)
+                        .size(width, height)
+                        .tooltipBuilder(tooltip -> tooltip.addLine(tr(name)))));
+    }
+
+    private void buildShape(ParentWidget<?> shape, int width, boolean compact) {
+        int column = (width + GAP) / 5;
+        int fieldWidth = column - GAP;
+        int row = compact ? 24 : 28;
+        shapeField(shape, "pixelX", text.pixelX, 0, 0, fieldWidth);
+        shapeField(shape, "pixelY", text.pixelY, column, 0, fieldWidth);
+        shapeField(shape, "thickness", text.thickness, column * 2, 0, fieldWidth);
+        shapeField(shape, "yaw", text.yaw, column * 3, 0, fieldWidth);
+        shapeField(shape, "pitch", text.pitch, column * 4, 0, fieldWidth);
+        shapeField(shape, "roll", text.roll, 0, row, fieldWidth);
+        shapeField(shape, "arc", text.arc, column, row, fieldWidth);
+        shapeField(shape, "bend", text.bend, column * 2, row, fieldWidth);
+        shapeField(shape, "twist", text.twist, column * 3, row, fieldWidth);
+        shapeField(shape, "shear", text.shear, column * 4, row, fieldWidth);
+        shape.child(label(() -> tr("shape_range"), 0, row * 2, width, 10));
+    }
+
+    private void shapeField(ParentWidget<?> parent, String key, double initial, int x, int y, int width) {
+        value(key, initial == Math.rint(initial) ? Long.toString((long) initial) : Double.toString(initial));
+        parent.child(label(() -> tr("shape." + key), x, y, width, 10));
+        field(parent, key, x, y + 10, width, 13, 10);
+    }
+
+    private void field(ParentWidget<?> parent, String key, int x, int y, int width, int height, int length) {
+        parent.child(
+            target(
+                "field." + key,
+                V8ControlSurfaces
+                    .skinInput(skin, HologramMuiTheme.textField(values.get(key), x, y, width, height, length))
+                    .name("gtmb-text-field-" + key)));
+    }
+
+    private Widget<?> label(Supplier<String> text, int x, int y, int width, int height) {
+        return MiaoDraw
+            .canvas(
+                (context, w, h, theme) -> UiBehaviors.drawFittedSingleLine(
+                    text.get(),
+                    0,
+                    0,
+                    w,
+                    h,
+                    skin.skin()
+                        .palette()
+                        .textTitle(),
+                    false,
+                    Alignment.CenterLeft,
+                    false))
+            .pos(x, y)
+            .size(width, height);
+    }
+
+    private MiaoButton button(String id, Supplier<String> label, Runnable action) {
+        return new MiaoButton(skin).name("gtmb-text-" + id)
+            .label(label)
+            .action(action);
+    }
+
+    private String generateLabel() {
+        if (editing) return tr("apply");
+        return tr(ui.session.state().cells.isEmpty() ? "generate" : "pick_position");
     }
 
     private StringValue value(String key, String initial) {
@@ -148,101 +403,170 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
         text.font = FONTS[(at + 1) % FONTS.length];
     }
 
-    private void buildMaterials(ParentWidget<?> material) {
-        ParentWidget<?> base = new ParentWidget<>().pos(0, 0)
-            .size(276, 170)
-            .background(HologramMuiTheme.PANEL);
-        ParentWidget<?> dye = new ParentWidget<>().pos(286, 0)
-            .size(276, 170)
-            .background(HologramMuiTheme.PANEL);
-        material.child(base)
-            .child(dye);
-        base.child(HologramMuiTheme.label(() -> "基础材质", 12, 8, 252, 16, HologramMuiTheme.TITLE));
-        base.child(
-            new MaterialSample(this::selectedMaterial, () -> openInventory()).pos(12, 29)
-                .size(24));
-        base.child(HologramMuiTheme.textField(values.get("material"), 44, 29, 180, 22, 192));
-        base.child(HologramMuiTheme.textField(values.get("metadata"), 230, 29, 34, 22, 5));
-        base.child(
-            HologramMuiTheme.button(
-                () -> "羊毛粘土",
-                12,
-                59,
-                76,
-                22,
-                () -> palette(com.miaokatze.gtmb.hologram.HologramPictureBox.WOOLEN_CLAY)));
-        base.child(
-            HologramMuiTheme.button(() -> "陶瓦", 94, 59, 60, 22, () -> palette("minecraft:stained_hardened_clay")));
-        base.child(HologramMuiTheme.button(() -> "羊毛", 160, 59, 50, 22, () -> palette("minecraft:wool")));
-        base.child(HologramMuiTheme.button(() -> "背包", 216, 59, 48, 22, this::openInventory));
-        for (int i = 0; i < 16; i++) {
-            final int meta = i;
-            base.child(
-                new MaterialSample(
-                    () -> variant(meta),
-                    () -> values.get("metadata")
-                        .setStringValue(Integer.toString(meta))).pos(12 + i % 8 * 31, 90 + i / 8 * 32)
-                            .size(26)
-                            .background((context, x, y, width, height, theme) -> {
-                                HologramMuiTheme.BUTTON.draw(context, x, y, width, height, theme);
-                                if (Integer.toString(meta)
-                                    .equals(
-                                        values.get("metadata")
-                                            .getStringValue()))
-                                    com.cleanroommc.modularui.drawable.GuiDraw
-                                        .drawRect(x + 2, y + height - 2, width - 4, 1, HologramMuiTheme.TITLE);
-                            })
-                            .tooltipBuilder(t -> t.addLine(COLOR_NAMES[meta] + " · 材质色 " + meta))
-                            .setEnabledIf(w -> coloredMaterial()));
+    private void buildMaterials(ParentWidget<?> sheet, int width, int height) {
+        int baseWidth = (width - GAP) * 56 / 100, dyeX = baseWidth + GAP, dyeWidth = width - dyeX;
+        MaterialSample baseSample = sampleWidget(this::selectedMaterial, this::openInventory, () -> false);
+        sheet.child(
+            label(() -> tr(baseSample.getStackForRecipeViewer() == null ? "base_empty" : "base"), 0, 0, baseWidth, 10));
+        sheet.child(label(() -> tr("dye"), dyeX, 0, dyeWidth - 20, 10));
+        sheet.child(
+            MiaoDraw.canvas((context, w, h, theme) -> drawDye(0, 0, w, h, tint()))
+                .pos(width - 16, 1)
+                .size(16, 8));
+        int inputY = 10, inputHeight = 15, paletteY = 27, paletteHeight = 14;
+        sheet.child(
+            target(
+                "sample",
+                baseSample.name("gtmb-text-sample")
+                    .pos(0, inputY)
+                    .size(inputHeight)));
+        field(sheet, "material", 19, inputY, baseWidth - 46, inputHeight, 192);
+        field(sheet, "metadata", baseWidth - 24, inputY, 24, inputHeight, 5);
+        field(sheet, "color", dyeX, inputY, dyeWidth - 49, inputHeight, 6);
+        sheet.child(
+            button("color-reset", () -> tr("no_dye"), () -> setField("color", "FFFFFF")).pos(width - 45, inputY)
+                .size(45, inputHeight));
+        int clay = paletteTextWidth("woolen_clay"), tile = paletteTextWidth("terracotta"),
+            wool = paletteTextWidth("wool");
+        int available = baseWidth - GAP * 3, total = clay + tile + wool + paletteTextWidth("bag");
+        int clayWidth = available * clay / total, tileWidth = available * tile / total,
+            woolWidth = available * wool / total;
+        addPalette(sheet, "woolen_clay", HologramPictureBox.WOOLEN_CLAY, 0, paletteY, clayWidth, paletteHeight);
+        addPalette(
+            sheet,
+            "terracotta",
+            "minecraft:stained_hardened_clay",
+            clayWidth + GAP,
+            paletteY,
+            tileWidth,
+            paletteHeight);
+        addPalette(
+            sheet,
+            "wool",
+            "minecraft:wool",
+            clayWidth + tileWidth + GAP * 2,
+            paletteY,
+            woolWidth,
+            paletteHeight);
+        int bagX = clayWidth + tileWidth + woolWidth + GAP * 3;
+        sheet.child(
+            target(
+                "material.inventory",
+                button("material-inventory", () -> tr("bag"), this::openInventory).pos(bagX, paletteY)
+                    .size(baseWidth - bagX, paletteHeight)));
+        sheet.child(
+            target(
+                "color.picker",
+                button("color-picker", () -> tr("color_picker"), this::openColorPicker).pos(dyeX, paletteY)
+                    .size(dyeWidth, paletteHeight)));
+        int gridY = 43, cellHeight = Math.max(9, Math.min(16, (height - gridY - 4) / 2));
+        for (int index = 0; index < COLORS.length; index++) {
+            int metadata = index, column = index % 8;
+            String variant = Integer.toString(metadata);
+            int y = gridY + index / 8 * (cellHeight + 2);
+            int base = column * baseWidth / 8, dye = column * dyeWidth / 8;
+            BooleanSupplier selected = () -> variant.equals(
+                values.get("metadata")
+                    .getStringValue());
+            MaterialSample item = sampleWidget(() -> variant(metadata), () -> setField("metadata", variant), selected);
+            item.name("gtmb-text-metadata-" + metadata)
+                .pos(base, y)
+                .size((column + 1) * baseWidth / 8 - base - 2, cellHeight)
+                .setEnabledIf(widget -> coloredMaterial())
+                .tooltipBuilder(
+                    tooltip -> tooltip.addLine(tr("color." + metadata) + " · " + tr("variant") + " " + variant));
+            item.overlay((context, x, top, w, h, theme) -> {
+                if (item.getStackForRecipeViewer() == null) UiBehaviors.drawFittedSingleLine(
+                    variant,
+                    x,
+                    top,
+                    w,
+                    h,
+                    skin.skin()
+                        .palette()
+                        .textTitle(),
+                    false,
+                    Alignment.Center,
+                    false);
+                if (selected.getAsBoolean()) GuiDraw.drawBorderInsideXYWH(
+                    x + 1,
+                    top + 1,
+                    w - 2,
+                    h - 2,
+                    skin.skin()
+                        .palette()
+                        .iconTintAccent());
+            });
+            sheet.child(target("metadata." + metadata, item));
+            MiaoButton dyeKey = button("dye-" + index, () -> "", () -> setField("color", hex(COLORS[metadata])))
+                .selectedIf(
+                    () -> Integer.valueOf(COLORS[metadata])
+                        .equals(draftTint()))
+                .pos(dyeX + dye, y)
+                .size((column + 1) * dyeWidth / 8 - dye - 2, cellHeight);
+            dyeKey.overlay((context, x, top, w, h, theme) -> drawDye(x + 3, top + 3, w - 6, h - 6, COLORS[metadata]));
+            dyeKey.tooltipBuilder(tooltip -> tooltip.addLine(tr("color." + metadata) + " · #" + hex(COLORS[metadata])));
+            sheet.child(target("dye." + metadata, dyeKey));
         }
-        base.child(
-            HologramMuiTheme.label(() -> "点击背包槽位选择方块", 12, 113, 252, 30, HologramMuiTheme.MUTED)
-                .setEnabledIf(w -> !coloredMaterial()));
-        dye.child(HologramMuiTheme.label(() -> "瓷砖染色", 12, 8, 252, 16, HologramMuiTheme.TITLE));
-        dye.child(
-            new ParentWidget<>().pos(12, 29)
-                .size(30, 22)
-                .background(
-                    (context, x, y, width, height, theme) -> com.cleanroommc.modularui.drawable.GuiDraw
-                        .drawRect(x, y, width, height, 0xff000000 | tint())));
-        dye.child(HologramMuiTheme.textField(values.get("color"), 50, 29, 112, 22, 6));
-        dye.child(
-            HologramMuiTheme.button(
-                () -> "原材色",
-                172,
-                29,
-                92,
-                22,
-                () -> values.get("color")
-                    .setStringValue("FFFFFF")));
-        dye.child(HologramMuiTheme.button(() -> "调色器 · RGB / HSV", 12, 59, 252, 24, this::openColorPicker));
-        for (int i = 0; i < 16; i++) {
-            final int color = i;
-            dye.child(
-                HologramMuiTheme.button(
-                    () -> "",
-                    12 + i % 8 * 31,
-                    92 + i / 8 * 32,
-                    26,
-                    26,
-                    () -> values.get("color")
-                        .setStringValue(String.format(java.util.Locale.ROOT, "%06X", COLORS[color])))
-                    .background(colorChip(color, false))
-                    .hoverBackground(colorChip(color, true))
-                    .tooltipBuilder(t -> t.addLine(COLOR_NAMES[color] + " · 染色")));
-        }
+        sheet.child(label(() -> tr("sample_help"), 0, gridY, baseWidth, 12).setEnabledIf(widget -> !coloredMaterial()));
+    }
+
+    private int paletteTextWidth(String key) {
+        return ui.host.minecraft().fontRenderer.getStringWidth(tr(key)) + 12;
+    }
+
+    private void drawDye(int x, int y, int width, int height, int color) {
+        GuiDraw.drawRect(x, y, width, height, 0xff000000 | color);
+        GuiDraw.drawBorderInsideXYWH(
+            x,
+            y,
+            width,
+            height,
+            skin.skin()
+                .palette()
+                .textTitle());
+    }
+
+    private void addPalette(ParentWidget<?> parent, String id, String material, int x, int y, int width, int height) {
+        parent.child(
+            target(
+                "material." + id,
+                button("material-" + id, () -> tr(id), () -> setField("material", material))
+                    .selectedIf(
+                        () -> material.equals(
+                            values.get("material")
+                                .getStringValue()))
+                    .pos(x, y)
+                    .size(width, height)));
+    }
+
+    private void setField(String key, String value) {
+        values.get(key)
+            .setStringValue(value);
+    }
+
+    static String hex(int color) {
+        return String.format(Locale.ROOT, "%06X", color & 0xffffff);
+    }
+
+    private MaterialSample sampleWidget(Supplier<ItemStack> stack, Runnable action, BooleanSupplier selected) {
+        MaterialSample material = new MaterialSample(stack, action);
+        material.disableHoverBackground()
+            .background(
+                (context, x, y, w, h, theme) -> V8ControlSurfaces
+                    .texture(
+                        skin,
+                        selected.getAsBoolean() ? Surface.SLOT_SELECTED
+                            : material.isHovering() ? Surface.SLOT_HOVER : Surface.SLOT)
+                    .draw(context, x, y, w, h, theme));
+        return material;
     }
 
     private boolean coloredMaterial() {
         String material = values.get("material")
             .getStringValue();
         return "minecraft:wool".equals(material) || "minecraft:stained_hardened_clay".equals(material)
-            || com.miaokatze.gtmb.hologram.HologramPictureBox.WOOLEN_CLAY.equals(material);
-    }
-
-    private void palette(String material) {
-        values.get("material")
-            .setStringValue(material);
+            || HologramPictureBox.WOOLEN_CLAY.equals(material);
     }
 
     private ItemStack selectedMaterial() {
@@ -251,7 +575,7 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                 values.get("material")
                     .getStringValue());
             return block == null || block == net.minecraft.init.Blocks.air ? null
-                : new ItemStack(block, 1, (int) number("metadata"));
+                : new ItemStack(block, 1, integerField("metadata"));
         } catch (RuntimeException invalidDraft) {
             return null;
         }
@@ -263,15 +587,21 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
         return stack;
     }
 
+    private Integer draftTint() {
+        String value = values.get("color")
+            .getStringValue();
+        return HEX_COLOR.matcher(value)
+            .matches() ? Integer.parseInt(value, 16) : null;
+    }
+
     private int tint() {
-        try {
-            return Integer.parseInt(
-                values.get("color")
-                    .getStringValue(),
-                16) & 0xffffff;
-        } catch (NumberFormatException incomplete) {
-            return text.color;
-        }
+        Integer color = draftTint();
+        return color == null ? text.color & 0xffffff : color;
+    }
+
+    private String feedback(String glyphError) {
+        if (draftTint() == null) return tr("error.color");
+        return glyphError.isEmpty() ? notice : glyphError;
     }
 
     private int previewColor() {
@@ -282,61 +612,43 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
             tint());
     }
 
-    private com.cleanroommc.modularui.api.drawable.IDrawable colorChip(int color, boolean hover) {
-        return (context, x, y, width, height, theme) -> {
-            (hover ? HologramMuiTheme.PRESSED : HologramMuiTheme.BUTTON).draw(context, x, y, width, height, theme);
-            com.cleanroommc.modularui.drawable.GuiDraw
-                .drawRect(x + 3, y + 3, width - 6, height - 6, 0xff000000 | COLORS[color]);
-            if (COLORS[color] == tint()) com.cleanroommc.modularui.drawable.GuiDraw
-                .drawRect(x + 2, y + height - 2, width - 4, 1, HologramMuiTheme.TITLE);
-        };
-    }
-
     private void openColorPicker() {
         openDialog(
             "gtmb_text_color",
-            (parent, player) -> new ColorPickerDialog(
-                "gtmb_text_color",
-                color -> values.get("color")
-                    .setStringValue(String.format(java.util.Locale.ROOT, "%06X", color & 0xffffff)),
+            (parent, player) -> new HologramTextColorPicker(
+                this,
+                skin,
                 0xff000000 | tint(),
-                false) {
-
-                @Override
-                public void transform(com.cleanroommc.modularui.api.layout.IViewportStack stack) {
-                    HologramAttachmentPopup.fit(this, stack);
-                }
-
-                @Override
-                public boolean shouldAnimate() {
-                    return false;
-                }
-            }.background(HologramMuiTheme.CLOTH));
+                color -> setField("color", hex(color))));
     }
 
     @Override
     protected void onMuiActionFailure(RuntimeException failure) {
-        notice = failure.getMessage() == null ? "文字编辑操作失败，请重试" : failure.getMessage();
+        notice = tr("error.action");
     }
 
     private void openInventory() {
         openDialog("gtmb_text_material_inventory", (parent, player) -> {
             Dialog<ItemStack> inventory = new HologramAttachmentPopup<>("gtmb_text_material_inventory", this::sample);
+            inventory.themeOverride(
+                skin.skin()
+                    .themeId());
             inventory.size(202, 166)
-                .background(HologramMuiTheme.CLOTH);
-            HologramMuiTheme.header(inventory, () -> "背包 · 选择材质", 202);
+                .background(CompactStudioFrame.attachedBackdrop(skin));
+            inventory.child(label(() -> tr("sample_help"), 12, 3, 178, 14));
             for (int i = 0; i < 36; i++) {
                 final int slot = i < 27 ? i + 9 : i - 27;
-                inventory.child(new MaterialSample(() -> player.inventory.mainInventory[slot], () -> {
+                inventory.child(sampleWidget(() -> player.inventory.mainInventory[slot], () -> {
                     ItemStack stack = player.inventory.mainInventory[slot];
                     if (stack != null
                         && net.minecraft.block.Block.getBlockFromItem(stack.getItem()) != net.minecraft.init.Blocks.air)
                         inventory.closeWith(stack.copy());
-                }).pos(20 + i % 9 * 18, i < 27 ? 42 + i / 9 * 18 : 104)
-                    .size(18)
-                    .background(i < 27 ? GuiTextures.SLOT_ITEM_PLAYER : GuiTextures.SLOT_ITEM_HOTBAR));
+                }, () -> false).pos(20 + i % 9 * 18, i < 27 ? 37 + i / 9 * 18 : 99)
+                    .size(18));
             }
-            inventory.child(HologramMuiTheme.button(() -> "返回材质设置", 20, 136, 162, 20, inventory::closeIfOpen));
+            inventory.child(
+                button("inventory-back", () -> tr("materials"), inventory::closeIfOpen).pos(20, 136)
+                    .size(162, 18));
             return inventory;
         });
     }
@@ -349,7 +661,6 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
         MaterialSample(java.util.function.Supplier<ItemStack> supplier, Runnable select) {
             this.select = select;
             item(new ObjectValue.Dynamic<>(ItemStack.class, supplier, ignored -> {}));
-            background(GuiTextures.SLOT_ITEM);
             tooltipBuilder(t -> {
                 ItemStack stack = supplier.get();
                 if (stack != null) t.addLine(stack.getDisplayName());
@@ -375,13 +686,12 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
     private String fontName() {
         int at = java.util.Arrays.asList(FONTS)
             .indexOf(text.font);
-        return FONT_NAMES[Math.max(0, at)];
+        return tr("font." + FONTS[Math.max(0, at)]);
     }
 
     private double previewPixel(String key) {
         try {
-            double value = number(key);
-            return Double.isFinite(value) ? Math.max(1, Math.min(16, value)) : 1;
+            return Math.max(1, Math.min(16, integerField(key)));
         } catch (RuntimeException incomplete) {
             return 1;
         }
@@ -393,12 +703,19 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                 .getStringValue());
     }
 
+    private int integerField(String key) {
+        return (int) number(key);
+    }
+
     private void confirm() {
+        notice = "";
+        Integer color = draftTint();
+        if (color == null) return;
         try {
             text.text = document.content();
-            text.pixelX = (int) number("pixelX");
-            text.pixelY = (int) number("pixelY");
-            text.thickness = (int) number("thickness");
+            text.pixelX = integerField("pixelX");
+            text.pixelY = integerField("pixelY");
+            text.thickness = integerField("thickness");
             text.yaw = number("yaw");
             text.pitch = number("pitch");
             text.roll = number("roll");
@@ -408,11 +725,8 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
             text.shear = number("shear");
             text.material = values.get("material")
                 .getStringValue();
-            text.metadata = (int) number("metadata");
-            text.color = Integer.parseInt(
-                values.get("color")
-                    .getStringValue(),
-                16);
+            text.metadata = integerField("metadata");
+            text.color = color;
             HologramTextRasterizer.rasterize(text);
             HologramAttachmentPresetDialogs.confirm(
                 this,
@@ -420,8 +734,12 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                 com.miaokatze.gtmb.hologram.HologramAttachmentPresets.settings(text),
                 this::place);
 
+        } catch (HologramTextRasterizer.GlyphFailure failure) {
+            notice = failure.getMessage();
+        } catch (NumberFormatException failure) {
+            notice = tr("error.number");
         } catch (Exception failure) {
-            notice = failure.getMessage() == null ? "文字参数无效" : failure.getMessage();
+            notice = tr("error.shape");
         }
     }
 
@@ -430,7 +748,7 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
             ui.textBoxes.begin(text);
             returnToWorkbench();
         } catch (java.io.IOException failure) {
-            notice = failure.getMessage();
+            notice = tr("error.shape");
         }
     }
 
@@ -449,8 +767,8 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                 values.get("material")
                     .setStringValue(text.material);
                 values.get("color")
-                    .setStringValue(String.format(java.util.Locale.ROOT, "%06X", text.color));
-                notice = "已应用字体处理预设；文字内容与位置保留";
+                    .setStringValue(hex(text.color));
+                notice = tr("preset_applied");
             } catch (java.io.IOException failure) {
                 throw new IllegalArgumentException(failure.getMessage(), failure);
             }
@@ -481,6 +799,8 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
 
     private static final class Document extends TextEditorWidget {
 
+        private boolean retainCaret;
+
         Document(String text) {
             handler.setMaxLines(8);
             handler.setMaxCharacters(512);
@@ -488,24 +808,88 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                 .addAll(java.util.Arrays.asList(text.split("\n", -1)));
         }
 
+        @Override
+        public void onRemoveFocus(ModularGuiContext context) {
+            if (!retainCaret) {
+                super.onRemoveFocus(context);
+                return;
+            }
+            retainCaret = false;
+            Point head = new Point(handler.getMainCursor()), tail = new Point(handler.getOffsetCursor());
+            super.onRemoveFocus(context);
+            handler.setMainCursor(head, false);
+            handler.setOffsetCursor(tail);
+        }
+
         String content() {
             return handler.getTextAsString();
         }
     }
 
-    /** Cache glyph work on text/font changes; rendering batches the small preview into one draw. */
-    private final class FontPreview extends com.cleanroommc.modularui.widget.Widget<FontPreview> {
+    private final class GlyphViewport extends ScrollWidget<GlyphViewport> {
 
-        private String signature = "", error = "";
-        private HologramTextBox mask;
+        private static final int BAR = 5;
+        private final int viewWidth, viewHeight;
+        private final FontPreview font = new FontPreview(this);
+        private int ink;
+
+        GlyphViewport(int width, int height) {
+            super(new VerticalScrollData(false, BAR));
+            viewWidth = width;
+            viewHeight = height;
+            ScrollArea scroll = getScrollArea();
+            scroll.setScrollDataX(new HorizontalScrollData(false, BAR));
+            scroll.getScrollX()
+                .texture(V8ControlSurfaces.texture(skin, Surface.SCROLLBAR_THUMB))
+                .setScrollSpeed(18);
+            scroll.getScrollY()
+                .texture(V8ControlSurfaces.texture(skin, Surface.SCROLLBAR_THUMB))
+                .setScrollSpeed(18);
+            size(width, height);
+            child(
+                font.pos(0, 0)
+                    .size(width, height));
+            tooltipBuilder(
+                tooltip -> {
+                    if (scroll.isScrollBarXActive() || scroll.isScrollBarYActive())
+                        tooltip.addLine(tr("preview_scroll"));
+                }).tooltipAutoUpdate(true);
+        }
 
         @Override
-        public void draw(com.cleanroommc.modularui.screen.viewport.ModularGuiContext context,
-            com.cleanroommc.modularui.theme.WidgetThemeEntry<?> theme) {
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> theme) {
+            font.prepare();
+            if (font.mask == null) {
+                V8ControlSurfaces.texture(skin, Surface.INSET)
+                    .draw(context, 0, 0, viewWidth, viewHeight, theme.getTheme());
+                return;
+            }
+            ink = previewColor();
+            int brightness = ((ink >> 16 & 255) * 299 + (ink >> 8 & 255) * 587 + (ink & 255) * 114) / 1000;
+            GuiDraw.drawRect(0, 0, viewWidth, viewHeight, brightness >= 145 ? 0xff382b20 : 0xffe6d3a7);
+        }
+    }
+
+    /** The production glyph mask is shared by the fitted view and the native scroll viewport. */
+    private final class FontPreview extends Widget<FontPreview> {
+
+        private static final int PAD = 3;
+        private final GlyphViewport viewport;
+        private String signature = "", error = "";
+        private HologramTextBox mask;
+        private double sx, sy, pixelX, pixelY;
+
+        FontPreview(GlyphViewport viewport) {
+            this.viewport = viewport;
+        }
+
+        void prepare() {
             String content = document.content();
             String current = content + '\u0000' + text.font + text.bold + text.underline + text.vertical;
-            if (!signature.equals(current)) {
+            boolean changed = !signature.equals(current);
+            if (changed) {
                 signature = current;
+                if (notice.equals(error)) notice = "";
                 error = "";
                 mask = null;
                 try {
@@ -517,33 +901,68 @@ final class HologramTextEditorScreen extends HologramAttachmentEditor {
                     candidate.vertical = text.vertical;
                     HologramTextRasterizer.rasterize(candidate);
                     mask = candidate;
+                } catch (HologramTextRasterizer.GlyphFailure failure) {
+                    error = failure.getMessage();
                 } catch (Exception failure) {
-                    error = failure.getMessage() == null ? "字形不可用" : failure.getMessage();
+                    error = tr("error.glyph");
                 }
             }
-            net.minecraft.client.gui.FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-            font.drawString("字形预览", 6, 5, HologramEditorTheme.TITLE);
-            if (mask == null) {
-                font.drawString(font.trimStringToWidth(error, 138), 6, 26, HologramEditorTheme.MUTED);
-                return;
+            double pixelWidth = previewPixel("pixelX"), pixelHeight = previewPixel("pixelY");
+            if (!changed && pixelWidth == pixelX && pixelHeight == pixelY) return;
+            pixelX = pixelWidth;
+            pixelY = pixelHeight;
+            resizePreview();
+        }
+
+        private void resizePreview() {
+            int viewWidth = viewport.viewWidth, viewHeight = viewport.viewHeight;
+            int width = viewWidth, height = viewHeight;
+            if (mask != null) {
+                double fullWidth = mask.width * pixelX, fullHeight = mask.height * pixelY;
+                double fit = Math
+                    .min(3, Math.min((viewWidth - PAD * 2) / fullWidth, (viewHeight - PAD * 2) / fullHeight));
+                double scale = Math.max(fit, 1 / Math.min(pixelX, pixelY));
+                sx = scale * pixelX;
+                sy = scale * pixelY;
+                width = (int) Math.ceil(mask.width * sx) + PAD * 2;
+                height = (int) Math.ceil(mask.height * sy) + PAD * 2;
             }
-            double pixelX = previewPixel("pixelX"), pixelY = previewPixel("pixelY");
-            double scale = Math.min(3, Math.min(138d / (mask.width * pixelX), 57d / (mask.height * pixelY)));
-            double sx = scale * pixelX, sy = scale * pixelY;
-            double left = (150 - mask.width * sx) / 2, top = 20 + (57 - mask.height * sy) / 2;
+            ScrollArea scroll = viewport.getScrollArea();
+            boolean vertical = height > viewHeight;
+            boolean horizontal = width > viewWidth - (vertical ? GlyphViewport.BAR : 0);
+            vertical |= height > viewHeight - (horizontal ? GlyphViewport.BAR : 0);
+            int visibleWidth = viewWidth - (vertical ? GlyphViewport.BAR : 0);
+            int visibleHeight = viewHeight - (horizontal ? GlyphViewport.BAR : 0);
+            scroll.getScrollX()
+                .setScrollSize(horizontal ? width : 0);
+            scroll.getScrollY()
+                .setScrollSize(vertical ? height : 0);
+            scroll.getScrollX()
+                .clamp(scroll);
+            scroll.getScrollY()
+                .clamp(scroll);
+            pos(Math.max(0, (visibleWidth - width) / 2), Math.max(0, (visibleHeight - height) / 2)).size(width, height);
+            viewport.scheduleResize();
+        }
+
+        @Override
+        public void draw(ModularGuiContext context, WidgetThemeEntry<?> theme) {
+            if (mask == null) return;
+            int cutX = viewport.getScrollX() - getArea().rx - PAD;
+            int cutY = viewport.getScrollY() - getArea().ry - PAD;
+            int startX = Math.max(0, (int) Math.floor(cutX / sx));
+            int startY = Math.max(0, (int) Math.floor(cutY / sy));
+            int endX = Math.min(mask.width, (int) Math.ceil((cutX + viewport.viewWidth) / sx));
+            int endY = Math.min(mask.height, (int) Math.ceil((cutY + viewport.viewHeight) / sy));
             org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
             try {
-                int tint = previewColor();
-                int brightness = ((tint >> 16 & 255) * 299 + (tint >> 8 & 255) * 587 + (tint & 255) * 114) / 1000;
-                com.cleanroommc.modularui.drawable.GuiDraw
-                    .drawRect(4, 20, 142, 57, brightness >= 145 ? 0xff382b20 : 0xffe6d3a7);
                 org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_TEXTURE_2D);
                 org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_DEPTH_TEST);
                 net.minecraft.client.renderer.Tessellator buffer = net.minecraft.client.renderer.Tessellator.instance;
                 buffer.startDrawingQuads();
-                buffer.setColorOpaque_I(tint);
-                for (int y = 0; y < mask.height; y++) for (int x = 0; x < mask.width; x++) if (mask.pixel(x, y)) {
-                    double xx = left + x * sx, yy = top + y * sy;
+                buffer.setColorOpaque_I(viewport.ink);
+                for (int y = startY; y < endY; y++) for (int x = startX; x < endX; x++) if (mask.pixel(x, y)) {
+                    double xx = PAD + x * sx, yy = PAD + y * sy;
                     buffer.addVertex(xx, yy + sy, 0);
                     buffer.addVertex(xx + sx, yy + sy, 0);
                     buffer.addVertex(xx + sx, yy, 0);

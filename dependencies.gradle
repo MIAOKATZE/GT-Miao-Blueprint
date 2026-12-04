@@ -83,7 +83,7 @@ dependencies {
 
 // Use the matching sibling build for local Core integration before trying the published coordinate.
 dependencies {
-    def coreVersion = providers.gradleProperty("miaokatzeCoreVersion").getOrElse("0.2.32")
+    def coreVersion = providers.gradleProperty("miaokatzeCoreVersion").getOrElse("0.2.34")
     def coreDevJar = providers.gradleProperty("miaokatzeCoreDevJar").orNull
     def siblingDevJar = file("../MIAOKATZE-Core/build/libs/miaokatzecore-v${coreVersion}-dev.jar")
     if (coreDevJar != null) {

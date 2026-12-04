@@ -48,31 +48,7 @@ abstract class HologramAttachmentEditor extends HologramMuiScreen {
                 try {
                     buildPanel();
                     if (restoreState != null) restoreEditorState(restoreState);
-                    boolean lessonEntry = !attachmentUi.session.isTutorial();
-                    int titleWidth = lessonEntry ? editorWidth - 218 : editorWidth - 36;
-                    floating.child(
-                        new TitleDrag().pos(0, 0)
-                            .size(titleWidth, 32));
-                    if (lessonEntry) {
-                        boolean picture = kind.equals("picture");
-                        IWidget lesson = HologramMuiTheme
-                            .button(
-                                () -> attachmentUi.tutorial.attachmentLessonLabel(picture),
-                                editorWidth - 214,
-                                7,
-                                178,
-                                20,
-                                () -> deferAction(() -> attachmentUi.tutorial.startAttachmentLesson(picture)))
-                            .tooltipBuilder(t -> t.addLine("观看独立教程，结束后返回此窗口并保留输入。"));
-                        floating.child(lesson);
-                        target("tutorial", lesson);
-                    }
-                    IWidget close = HologramEditorNativeTheme
-                        .iconButton("close", () -> "返回工作区 · Esc / E", this::returnToWorkbench, () -> true, () -> false)
-                        .pos(editorWidth - 30, 7)
-                        .size(20);
-                    floating.child(close);
-                    target("close", close);
+                    buildFloatingHeader(floating, !attachmentUi.session.isTutorial());
                     target("panel", floating);
                     floating.onCloseAction(this::retire);
                     return floating;
@@ -81,6 +57,42 @@ abstract class HologramAttachmentEditor extends HologramMuiScreen {
                     throw failure;
                 }
             }, this::admitted);
+    }
+
+    protected void buildFloatingHeader(ModularPanel panel, boolean lessonEntry) {
+        addTitleDrag(panel, lessonEntry ? editorWidth - 218 : editorWidth - 36, 32);
+        if (lessonEntry) {
+            boolean picture = kind.equals("picture");
+            IWidget lesson = HologramMuiTheme
+                .button(
+                    () -> attachmentUi.tutorial.attachmentLessonLabel(picture),
+                    editorWidth - 214,
+                    7,
+                    178,
+                    20,
+                    () -> deferAction(() -> attachmentUi.tutorial.startAttachmentLesson(picture)))
+                .tooltipBuilder(t -> t.addLine("观看独立教程，结束后返回此窗口并保留输入。"));
+            panel.child(target("tutorial", lesson));
+        }
+        IWidget close = HologramEditorNativeTheme
+            .iconButton("close", () -> "返回工作区 · Esc / E", this::returnToWorkbench, () -> true, () -> false)
+            .pos(editorWidth - 30, 7)
+            .size(20);
+        panel.child(target("close", close));
+    }
+
+    protected final void addTitleDrag(ModularPanel panel, int width, int height) {
+        panel.child(
+            new TitleDrag().pos(0, 0)
+                .size(width, height));
+    }
+
+    protected final int editorWidth() {
+        return editorWidth;
+    }
+
+    protected final int editorHeight() {
+        return editorHeight;
     }
 
     private boolean admitted() {

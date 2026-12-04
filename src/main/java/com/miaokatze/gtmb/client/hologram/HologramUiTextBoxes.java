@@ -132,17 +132,24 @@ final class HologramUiTextBoxes {
     }
 
     String label(boolean picture) {
-        String noun = picture ? "图片" : "文字";
-        if (active(picture) && localJob != null) return "生成" + noun + "…";
+        if (active(picture) && localJob != null)
+            return picture ? "生成图片…" : HologramTextEditorScreen.tr("workspace.generate");
         if (active(picture) && pending) {
             String transfer = com.miaokatze.gtmb.hologram.HologramAttachmentUpload.clientProgress();
             NBTTagCompound progress = ui.session.state().data.getCompoundTag("textPlacementAck");
             return !transfer.isEmpty() ? transfer
-                : progress.getBoolean("pending") ? "处理 " + progress.getLong("done") + "/" + progress.getLong("total")
-                    : "校验" + noun + "…";
+                : progress.getBoolean("pending")
+                    ? (picture ? "处理 " : HologramTextEditorScreen.tr("workspace.validate") + " ")
+                        + progress.getLong("done")
+                        + "/"
+                        + progress.getLong("total")
+                    : picture ? "校验图片…" : HologramTextEditorScreen.tr("workspace.validate");
         }
-        return active(picture) ? pending ? "校验" + noun + "…" : chosen ? "确认放置" : "请选择" + noun + "位置"
-            : selectedDefinition(picture) != null ? picture ? "编辑图片" : "编辑内容" : picture ? "添加图片" : "文字转蓝图";
+        if (!picture) {
+            if (active(false)) return HologramTextEditorScreen.tr(chosen ? "workspace.confirm" : "workspace.pick");
+            return HologramTextEditorScreen.tr(selectedDefinition(false) != null ? "workspace.edit" : "title");
+        }
+        return active(true) ? chosen ? "确认放置" : "请选择图片位置" : selectedDefinition(true) != null ? "编辑图片" : "添加图片";
     }
 
     void activate() {
@@ -355,7 +362,9 @@ final class HologramUiTextBoxes {
             activate();
             return;
         }
-        ui.session.notice("点击工作区按视角选位；R 整体旋转，Alt+R 竖转；小键盘调整位置，拖轴或彩色小面移动，再确认放置");
+        ui.session.notice(
+            value.picture == null ? HologramTextEditorScreen.tr("workspace.position_help")
+                : "点击工作区按视角选位；R 整体旋转，Alt+R 竖转；小键盘调整位置，拖轴或彩色小面移动，再确认放置");
     }
 
     NBTTagCompound selectedDefinition() {
@@ -474,8 +483,14 @@ final class HologramUiTextBoxes {
         if (draft == null) return;
         if (localJob != null) {
             if (!localJob.done) {
+                String count = localJob.completed + "/" + localJob.total;
                 ui.canvas.text(
-                    "后台生成" + draft.noun() + " " + localJob.completed + "/" + localJob.total + " · Esc 取消",
+                    draft.picture == null
+                        ? HologramTextEditorScreen.tr("workspace.generate") + " "
+                            + count
+                            + " · "
+                            + HologramTextEditorScreen.tr("workspace.esc_cancel")
+                        : "后台生成图片 " + count + " · Esc 取消",
                     38,
                     245,
                     390,
@@ -485,7 +500,8 @@ final class HologramUiTextBoxes {
             com.miaokatze.gtmb.hologram.HologramAttachmentGeometry.Job ready = localJob;
             localJob = null;
             if (ready.failure != null) {
-                ui.session.notice(ready.failure.getMessage());
+                ui.session.notice(
+                    draft.picture == null ? HologramTextEditorScreen.tr("error.shape") : ready.failure.getMessage());
                 reset();
                 return;
             }
@@ -505,7 +521,8 @@ final class HologramUiTextBoxes {
         }
         if (!chosen) {
             ui.canvas.text(
-                "请先点击工作区选择" + draft.noun() + "位置 · R 旋转 / Alt+R 竖转 · Esc 取消",
+                draft.picture == null ? HologramTextEditorScreen.tr("workspace.choosing")
+                    : "请先点击工作区选择图片位置 · R 旋转 / Alt+R 竖转 · Esc 取消",
                 38,
                 245,
                 390,

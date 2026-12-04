@@ -14,14 +14,16 @@ EBF_DEMOLITION_PREVIEW_CASE = 'ebf-demolition-preview'
 EBF_DEMOLITION_EXECUTION_CASE = 'ebf-demolition-run'
 EBF_DEMOLITION_DISCONNECT_CASE = 'ebf-demolition-disconnect'
 NATIVE_STRUCTURE_ACTIONS_CASE = 'native-structure-actions'
+TEXT_EDITOR_CASE = 'text-editor-v8'
 CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
-                NATIVE_STRUCTURE_ACTIONS_CASE,
+                NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE,
                 'preview-performance',
                 'center-construction-timing')
 CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
+                  'tools/testlab/client_qa/GtmbTextEditorController.java',
                   'tools/testlab/client_qa/GtmbEbfActionsController.java',
                   'tools/testlab/client_qa/GtmbEbfActionsProbe.java')
 CLIENT_JVM = ('-Dmiaotest.host.observer=miaotest.host.GtmbClientObservations',)
@@ -34,6 +36,9 @@ def client_mode(args, config, preparing, blockers):
 
 
 def client_details(mode):
+    if mode == TEXT_EDITOR_CASE:
+        return {'topology': 'native-integrated-blueprint-text-editor', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbTextEditorController'}
     if mode == NATIVE_STRUCTURE_ACTIONS_CASE:
         return {'topology': 'native-integrated-world-structure-configuration', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}

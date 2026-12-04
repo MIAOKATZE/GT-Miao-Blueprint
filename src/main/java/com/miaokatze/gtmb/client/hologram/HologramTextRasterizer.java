@@ -26,9 +26,20 @@ final class HologramTextRasterizer {
 
     private HologramTextRasterizer() {}
 
+    static final class GlyphFailure extends IOException {
+
+        GlyphFailure(String key) {
+            this(key, null);
+        }
+
+        GlyphFailure(String key, Throwable cause) {
+            super(HologramTextEditorScreen.tr("error." + key), cause);
+        }
+    }
+
     static void rasterize(HologramTextBox text) throws IOException {
         if (text.text.length() > 512 || text.text.trim()
-            .isEmpty()) throw new IOException("请输入 1–512 字符的文字");
+            .isEmpty()) throw new GlyphFailure("text_length");
         text.layoutVersion = 1;
         BufferedImage image = "minecraft".equals(text.font) ? minecraft(text) : openFont(text);
         text.width = image.getWidth();
@@ -70,8 +81,7 @@ final class HologramTextRasterizer {
         } finally {
             g.dispose();
         }
-        if (width > 1024 || (long) lines.length * lineHeight > (text.vertical ? 1024 : 128)
-            || (long) width * lines.length * lineHeight > 131072) throw new IOException("文字过宽或行数过多，请分成多个文本框");
+        requireGlyphBounds(width, lines.length * lineHeight, text.vertical);
         BufferedImage result = new BufferedImage(width, lines.length * lineHeight, BufferedImage.TYPE_INT_ARGB);
         g = result.createGraphics();
         try {
@@ -105,15 +115,15 @@ final class HologramTextRasterizer {
             case "fusion" -> "fusion-pixel.otf";
             case "dejavu" -> "DejaVuSans.ttf";
             case "dejavu_serif" -> "DejaVuSerif.ttf";
-            default -> throw new IOException("未知字体");
+            default -> throw new GlyphFailure("font_unknown");
         };
         try (InputStream input = HologramTextRasterizer.class.getResourceAsStream("/assets/gtmb/fonts/" + file)) {
-            if (input == null) throw new IOException("缺少字体资源：" + file);
+            if (input == null) throw new GlyphFailure("font_missing");
             Font value = Font.createFont(Font.TRUETYPE_FONT, input);
             FONTS.put(id, value);
             return value;
         } catch (java.awt.FontFormatException invalid) {
-            throw new IOException("字体资源格式错误", invalid);
+            throw new GlyphFailure("font_invalid", invalid);
         }
     }
 
@@ -126,13 +136,17 @@ final class HologramTextRasterizer {
         }
     }
 
+    private static void requireGlyphBounds(int width, int height, boolean vertical) throws GlyphFailure {
+        if (height > (vertical ? 1024 : 128)) throw new GlyphFailure("text_height");
+        if (width > 1024 || (long) width * height > 131072) throw new GlyphFailure("text_area");
+    }
+
     private static BufferedImage minecraft(HologramTextBox text) throws IOException {
         Minecraft mc = Minecraft.getMinecraft();
         String[] lines = text.lines();
         int width = 1;
         for (String line : lines) width = Math.max(width, mc.fontRenderer.getStringWidth(line) * 2 + 3);
-        if (width > 1024 || (long) lines.length * 18 > (text.vertical ? 1024 : 128)
-            || (long) width * lines.length * 18 > 131072) throw new IOException("文字过宽或行数过多，请分成多个文本框");
+        requireGlyphBounds(width, lines.length * 18, text.vertical);
         BufferedImage result = new BufferedImage(width, lines.length * 18, BufferedImage.TYPE_INT_ARGB);
         BufferedImage ascii = image("textures/font/ascii.png");
         Map<Integer, BufferedImage> pages = new HashMap<>();
