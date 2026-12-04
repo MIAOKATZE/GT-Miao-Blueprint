@@ -129,7 +129,7 @@ final class HologramEditorNativeTools {
     IWidget buildToolRail() {
         Flow rail = HologramEditorNativeTheme.collapsingFlow(GuiAxis.Y)
             .name("editor_native_tool_rail")
-            .width(104)
+            .width(railWidth())
             .heightRel(1f)
             .padding(2, 4)
             .childPadding(4)
@@ -184,12 +184,19 @@ final class HologramEditorNativeTools {
         })
             .widthRel(1f)
             .height(HologramEditorNativeTheme.ICON_BUTTON);
-        collapse.overlay((context, x, y, width, height, theme) -> {
+        collapse.overlay(HologramEditorNativeTheme.light((context, x, y, width, height, theme) -> {
             String icon = railLabels() ? "collapse-left" : "collapse-right";
-            int px = x + (width - 12) / 2, py = y + (height - 12) / 2;
-            HologramEditorIcons.draw(icon, px, py, 12, true, true, false, collapse.isHovering());
-            HologramEditorIcons.drawGlint(icon, px, py, 12, railAccent());
-        });
+            int size = HologramEditorNativeTheme.ICON_SIZE;
+            HologramEditorIcons.draw(
+                icon,
+                x + (width - size) / 2,
+                y + (height - size) / 2,
+                size,
+                false,
+                true,
+                false,
+                collapse.isHovering());
+        }, this::railAccent, () -> true));
         rail.child(collapse);
         toolRail = rail;
         ui.shell.registerTarget("rail.left", rail);

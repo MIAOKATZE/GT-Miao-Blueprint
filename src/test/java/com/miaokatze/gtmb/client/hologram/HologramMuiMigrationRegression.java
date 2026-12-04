@@ -31,22 +31,21 @@ public final class HologramMuiMigrationRegression {
 
     public static void run() {
         semanticNativeGuidance();
+        var surfaces = HologramEditorTheme.SKIN.skin()
+            .surfaces();
         SimpleAssert.eq(
-            "gtmb:textures/gui/editor/kraft/paper.png",
-            HologramMuiTheme.PANEL.location.toString(),
-            "native panels bind the editor paper surface");
-        SimpleAssert.eq(
-            "gtmb:textures/gui/editor/kraft/paper.png",
-            HologramMuiTheme.CLOTH.location.toString(),
-            "the shared panel surface uses the editor paper resource");
-        SimpleAssert.eq(
-            "gtmb:textures/gui/editor/kraft/button.png",
-            HologramMuiTheme.BUTTON.location.toString(),
-            "native button policy uses the editor pixel texture");
-        SimpleAssert.eq(
-            "gtmb:textures/gui/editor/kraft/button-hover.png",
-            HologramMuiTheme.PRESSED.location.toString(),
-            "the compatibility hover token uses the actual editor hover texture");
+            surfaces.panelTile().location,
+            HologramMuiTheme.PANEL.location,
+            "canvas and native panels share the Core cat surface");
+        SimpleAssert.that(
+            HologramMuiTheme.CLOTH == HologramMuiTheme.PANEL,
+            "independent and embedded panels use the same background");
+        SimpleAssert.that(
+            HologramMuiTheme.BUTTON == surfaces.buttonNormal(),
+            "normal native canvas actions use the shared skin");
+        SimpleAssert.that(
+            HologramMuiTheme.PRESSED == surfaces.buttonHover(),
+            "canvas hover controls use the shared hover face");
         ButtonWidget<?> button = HologramMuiTheme.button(() -> "test", 0, 0, 100, 20, () -> {});
         TextFieldWidget field = HologramMuiTheme.textField(new StringValue("draft"), 0, 0, 100, 20, 64);
         SimpleAssert.that(
@@ -54,8 +53,9 @@ public final class HologramMuiMigrationRegression {
                 && button.getBackground() != button.getHoverBackground(),
             "actual native buttons have separate normal and hover render policies");
         SimpleAssert.that(
-            field.getBackground() == HologramEditorTheme.INPUT,
-            "actual native text fields bind the paper input surface");
+            field.getBackground() != null
+                && calls("HologramMuiTheme", "codegt/mui2/v7/modules/V8ControlSurfaces", "skinInput") == 1,
+            "actual native text fields bind the Core input, focus and read-only faces");
         SimpleAssert.that(
             HologramMuiTheme.panel("test", 100, 100)
                 .getBackground() == HologramMuiTheme.CLOTH,
@@ -194,9 +194,28 @@ public final class HologramMuiMigrationRegression {
         }
         SimpleAssert.eq(4, paperSemantics.size(), "warning, suggestion, information and next remain distinct on paper");
         SimpleAssert.that(HologramUiAccent.BORDER_WIDTH >= 2, "semantic guidance covers a visible two-pixel edge");
+        SimpleAssert.eq(
+            1,
+            calls("HologramMuiCanvasScreen$NativeButton", BASE + "HologramEditorNativeTheme", "light"),
+            "fallback controls use the Core backlight adapter");
+        SimpleAssert.eq(
+            1,
+            calls("HologramEditorNativeTheme", "codegt/mui2/v7/modules/OptionalActionLight", "around"),
+            "native backlights decorate the same button overlay");
+        SimpleAssert.eq(
+            1,
+            calls("HologramEditorNativeTheme$PaperButton", "codegt/mui2/v7/modules/PixelActionMark", "overlay"),
+            "native commands keep their authored glyph in the shared surround");
+        SimpleAssert.eq(
+            1,
+            calls("HologramMuiTheme", "codegt/mui2/v7/modules/DomainIconButton", "skinNative"),
+            "production modal buttons reuse the shared state faces");
+    }
+
+    private static int calls(String type, String expectedOwner, String expectedMethod) {
+        int[] count = { 0 };
         try {
-            int[] calls = new int[6];
-            reader(BASE + "HologramMuiCanvasScreen$NativeButton").accept(new ClassVisitor(9 << 16) {
+            reader(BASE + type).accept(new ClassVisitor(9 << 16) {
 
                 @Override
                 public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
@@ -204,57 +223,15 @@ public final class HologramMuiMigrationRegression {
 
                         @Override
                         public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
-                            if (owner.equals(BASE + "HologramMuiTheme") && name.equals("guidanceBackground"))
-                                calls[0]++;
-                            if (owner.equals(BASE + "HologramUiAccent") && name.equals("textColor")) calls[1]++;
+                            if (owner.equals(expectedOwner) && name.equals(expectedMethod)) count[0]++;
                         }
                     };
                 }
             }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            reader(BASE + "HologramMuiTheme").accept(new ClassVisitor(9 << 16) {
-
-                @Override
-                public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
-                    boolean guidance = n.startsWith("lambda$guidanceBackground");
-                    boolean nativeButton = n.startsWith("lambda$button");
-                    if (!guidance && !nativeButton) return null;
-                    return new MethodVisitor(9 << 16) {
-
-                        @Override
-                        public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
-                            if (owner.equals(BASE + "HologramEditorTheme") && name.equals("drawGuidanceFrame"))
-                                calls[2]++;
-                            if (owner.equals(BASE + "HologramEditorTheme") && name.equals("button"))
-                                calls[guidance ? 3 : 4]++;
-                        }
-                    };
-                }
-            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            reader(BASE + "HologramEditorTheme").accept(new ClassVisitor(9 << 16) {
-
-                @Override
-                public MethodVisitor visitMethod(int a, String n, String d, String s, String[] e) {
-                    if (!n.equals("drawGuidanceFrame")) return null;
-                    return new MethodVisitor(9 << 16) {
-
-                        @Override
-                        public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
-                            if (owner.equals("com/cleanroommc/modularui/drawable/GuiDraw") && name.equals("drawRect"))
-                                calls[5]++;
-                        }
-                    };
-                }
-            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            SimpleAssert.eq(2, calls[0], "actual native normal and hover backgrounds both bind the semantic frame");
-            SimpleAssert.eq(1, calls[1], "actual native overlay reads the semantic text color");
-            SimpleAssert.eq(1, calls[2], "actual guidance backgrounds delegate to the editor pixel frame renderer");
-            SimpleAssert.eq(1, calls[3], "guidance surfaces use the enabled and hover-aware editor button policy");
-            SimpleAssert.eq(2, calls[4], "actual native normal and hover renderers both use the editor button policy");
-            SimpleAssert
-                .that(calls[5] >= 4, "the actual pixel guidance renderer retains edge drawing for all four sides");
         } catch (IOException failure) {
-            throw new AssertionError("Cannot inspect native guidance rendering", failure);
+            throw new AssertionError("Cannot inspect " + type, failure);
         }
+        return count[0];
     }
 
     private static void inspect(String type, Set<String> inspected) throws IOException {

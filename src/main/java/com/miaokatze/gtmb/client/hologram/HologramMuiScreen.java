@@ -36,6 +36,7 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
 
     private static ProjectorScreen createScreen(String name, int width, int height) {
         ProjectorScreen screen = new ProjectorScreen(new ProjectorPanel(name, width, height));
+        HologramEditorNativeTheme.apply(screen);
         // MUI2 2.3.92 GuiManager.openScreen installs UISettings before constructing its wrapper.
         // Its client-only path always creates the stock wrapper and ignores UISettings.customGui,
         // so this custom wrapper performs that same real configuration step exactly once here.

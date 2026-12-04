@@ -8,24 +8,15 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import net.minecraftforge.common.MinecraftForge;
-
 import com.cleanroommc.modularui.api.GuiAxis;
 import com.cleanroommc.modularui.api.IThemeApi;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.IWidget;
-import com.cleanroommc.modularui.drawable.DrawableSerialization;
-import com.cleanroommc.modularui.drawable.DrawableStack;
 import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.Rectangle;
 import com.cleanroommc.modularui.drawable.UITexture;
-import com.cleanroommc.modularui.drawable.text.TextRenderer;
 import com.cleanroommc.modularui.screen.ModularScreen;
-import com.cleanroommc.modularui.theme.ReloadThemeEvent;
-import com.cleanroommc.modularui.theme.SelectableTheme;
-import com.cleanroommc.modularui.theme.TextFieldTheme;
-import com.cleanroommc.modularui.theme.ThemeBuilder;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
@@ -34,156 +25,59 @@ import com.cleanroommc.modularui.widgets.PagedWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
+import com.miaokatze.miaoui.core.UiBehaviors;
+import com.miaokatze.miaoui.core.UiClock;
 
-import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import codegt.mui2.v7.modules.DomainIconButton.KeyTone;
+import codegt.mui2.v7.modules.OptionalActionLight;
+import codegt.mui2.v7.modules.PixelActionMark;
+import codegt.mui2.v7.modules.V8ControlSurfaces;
 
-/** Native controls using the blueprint-studio HTML's original R3 kraft artwork. */
+/** Applies the shared V9 cat skin to GTMB's retained workspace controls. */
 public final class HologramEditorNativeTheme {
 
-    static final String ID = "gtmb:editor_paper";
+    static final String ID = HologramEditorTheme.SKIN.skin()
+        .themeId();
     static final int TEXT = HologramEditorTheme.TEXT, TITLE = HologramEditorTheme.TITLE,
         MUTED = HologramEditorTheme.MUTED;
-    static final int DARK_TEXT = HologramEditorTheme.BUTTON_TEXT, DISABLED_TEXT = 0xffdbccb1;
+    static final int DARK_TEXT = HologramEditorTheme.BUTTON_TEXT;
     static final int ICON_SIZE = HologramEditorIcons.DISPLAY_SIZE, ICON_BUTTON = 16, TEXT_BUTTON_HEIGHT = 18,
         PRIMARY_BUTTON_HEIGHT = 22, TOOL_RAIL_WIDTH = 20;
 
-    // MUI 2.3.92 recurses when serializing unregistered tiled/adaptable textures. Register the final objects first;
-    // ThemeBuilder then serializes stable IDs, whose registry entries retain the actual tiling and nine-slice metadata.
-    static final UITexture PAPER = UITexture.builder()
-        .location("gtmb", "gui/editor/kraft/paper")
-        .tiled(32, 32)
-        .nonOpaque()
-        .build()
-        .withColorOverride(0xffffffff)
-        .register("gtmb:editor/kraft/paper");
-    private static final UITexture FRAME = texture("panel", 16, 3);
-    static final IDrawable PANEL = new DrawableStack(PAPER, FRAME);
-    static final UITexture INPUT = texture("input", 12, 2), INPUT_FOCUS = INPUT;
-    static final UITexture BUTTON = texture("button", 12, 2), HOVER = texture("button-hover", 12, 2);
-    static final UITexture SELECTED = texture("button-pressed", 12, 2),
-        SELECTED_HOVER = texture("button-selected-hover", 12, 2);
-    static final UITexture DISABLED = texture("button-disabled", 12, 2);
-    static final UITexture PRIMARY = SELECTED, PRIMARY_HOVER = SELECTED_HOVER;
-    static final UITexture SCROLLBAR = texture("scrollbar", 12, 2);
-    static final IDrawable SCRIM = new Rectangle().color(0x4026292b);
-    static final IDrawable DIVIDER = new Rectangle().color(0xffa78b63);
+    static final UITexture PAPER = HologramEditorTheme.PAPER;
+    static final IDrawable PANEL = HologramEditorTheme.SKIN.skin()
+        .surfaces()
+        .panelBackground();
+    static final UITexture INPUT = HologramEditorTheme.INPUT;
+    static final IDrawable SCRIM = new Rectangle().color(HologramEditorTheme.PALETTE.scrim());
+    static final IDrawable DIVIDER = new Rectangle().color(HologramEditorTheme.PALETTE.divider());
     private static final BooleanSupplier YES = () -> true, NO = () -> false;
-    private static final ThemeBuilder<?> DEFINITION = definition();
-    private static boolean installed;
+    private static final PixelActionMark ACTION_MARK = new PixelActionMark(HologramEditorTheme.SKIN);
 
     private HologramEditorNativeTheme() {}
 
-    /**
-     * Install during client preInit, before MUI's resource/theme reload. Never reload all themes when opening a screen.
-     */
+    /** The workbench can register the production theme without starting Forge's Core client proxy. */
     public static void install() {
-        if (installed) return;
-        installed = true;
-        MinecraftForge.EVENT_BUS.register(new HologramEditorNativeTheme());
-        register();
-    }
-
-    @SubscribeEvent
-    public void reload(ReloadThemeEvent.Pre event) {
-        register();
-    }
-
-    private static void register() {
-        IThemeApi.get()
-            .registerTheme(DEFINITION);
+        if (IThemeApi.get()
+            .getJavaDefaultThemes(ID)
+            .isEmpty())
+            HologramEditorTheme.SKIN.skin()
+                .registerMuiTheme();
     }
 
     static void apply(ModularScreen screen) {
         screen.useTheme(ID);
-    }
-
-    private static UITexture texture(String name, int size, int border) {
-        return UITexture.builder()
-            .location("gtmb", "gui/editor/kraft/" + name)
-            .imageSize(size, size)
-            .adaptable(border)
-            .nonOpaque()
-            .build()
-            .withColorOverride(0xffffffff)
-            .register("gtmb:editor/kraft/" + name);
-    }
-
-    private static ThemeBuilder<?> definition() {
-        ThemeBuilder<?> theme = new ThemeBuilder<>(ID).defaultColor(0xffffffff)
-            .defaultHoverColor(0xffffffff)
-            .defaultIconColor(0xffffffff)
-            .defaultIconHoverColor(0xffffffff)
-            .defaultTextColor(TEXT)
-            .defaultTextHoverColor(TEXT)
-            .defaultTextShadow(false)
-            .defaultTextHoverShadow(false)
-            .defaultBackground(IDrawable.NONE)
-            .background(IThemeApi.BUTTON, BUTTON)
-            .hoverBackground(IThemeApi.BUTTON, HOVER)
-            .textColor(IThemeApi.BUTTON, DARK_TEXT)
-            .textHoverColor(IThemeApi.BUTTON, DARK_TEXT)
-            .textShadow(IThemeApi.BUTTON, true)
-            .textHoverShadow(IThemeApi.BUTTON, true)
-            .background(IThemeApi.CLOSE_BUTTON, BUTTON)
-            .hoverBackground(IThemeApi.CLOSE_BUTTON, HOVER)
-            .textColor(IThemeApi.CLOSE_BUTTON, DARK_TEXT)
-            .textHoverColor(IThemeApi.CLOSE_BUTTON, DARK_TEXT)
-            .background(IThemeApi.SCROLLBAR, SCROLLBAR)
-            .widgetTheme(
-                IThemeApi.TOGGLE_BUTTON,
-                new SelectableTheme.Builder<>().background(BUTTON)
-                    .selectedBackground(SELECTED)
-                    .color(0xffffffff)
-                    .selectedColor(0xffffffff)
-                    .textColor(DARK_TEXT)
-                    .selectedTextColor(DARK_TEXT)
-                    .iconColor(0xffffffff)
-                    .selectedIconColor(0xffffffff))
-            .widgetThemeHover(
-                IThemeApi.TOGGLE_BUTTON,
-                new SelectableTheme.Builder<>().background(HOVER)
-                    .selectedBackground(SELECTED_HOVER)
-                    .color(0xffffffff)
-                    .selectedColor(0xffffffff)
-                    .textColor(DARK_TEXT)
-                    .selectedTextColor(DARK_TEXT)
-                    .iconColor(0xffffffff)
-                    .selectedIconColor(0xffffffff))
-            .widgetTheme(
-                IThemeApi.TEXT_FIELD,
-                new TextFieldTheme.Builder<>().background(INPUT)
-                    .color(0xffffffff)
-                    .textColor(TEXT)
-                    .hintColor(MUTED)
-                    .markedColor(0xffb5cdb0));
-        // The 2.3.92 stack serializer serializes children by concrete type. Supply typed texture references explicitly
-        // so the theme parser restores both the tiled paper and its adaptable frame, instead of empty child drawables.
-        JsonArray panelLayers = new JsonArray();
-        panelLayers.add(DrawableSerialization.serialize(PAPER));
-        panelLayers.add(DrawableSerialization.serialize(FRAME));
-        JsonObject panel = new JsonObject();
-        panel.add(IThemeApi.BACKGROUND, panelLayers);
-        theme.getJson()
-            .add(IThemeApi.PANEL.getFullName(), panel);
-        // MUI 2.3.92's selectedTextShadow builder takes int; its JSON property is nevertheless boolean.
-        theme.getJson()
-            .getAsJsonObject(IThemeApi.TOGGLE_BUTTON.getFullName())
-            .addProperty(IThemeApi.SELECTED_TEXT_SHADOW, true);
-        theme.getJson()
-            .getAsJsonObject(IThemeApi.TOGGLE_BUTTON.getFullName() + IThemeApi.HOVER_SUFFIX)
-            .addProperty(IThemeApi.SELECTED_TEXT_SHADOW, true);
-        theme.textShadow(IThemeApi.TOGGLE_BUTTON, true)
-            .textHoverShadow(IThemeApi.TOGGLE_BUTTON, true);
-        return theme;
+        screen.getMainPanel()
+            .themeOverride(ID);
     }
 
     static UITexture background(boolean enabled, boolean selected, boolean hover, boolean primary) {
-        if (!enabled) return DISABLED;
-        if (primary) return hover ? PRIMARY_HOVER : PRIMARY;
-        if (selected) return hover ? SELECTED_HOVER : SELECTED;
-        return hover ? HOVER : BUTTON;
+        if (primary && enabled && !selected) {
+            var surfaces = HologramEditorTheme.SKIN.skin()
+                .surfaces();
+            return hover ? surfaces.buttonPrimaryHover() : surfaces.buttonPrimary();
+        }
+        return HologramEditorTheme.button(enabled, selected, hover);
     }
 
     static TextWidget<?> label(Supplier<String> text) {
@@ -234,7 +128,7 @@ public final class HologramEditorNativeTheme {
         return new PaperButton(tooltip, icon, action, enabled, selected, false, true);
     }
 
-    /** HTML tree/library row: paper shows through the wash; selection uses a warm gold inset. */
+    /** Compact selectable row for tags, structures and library entries. */
     static ButtonWidget<?> rowButton(Supplier<String> text, String icon, Runnable action, BooleanSupplier enabled,
         BooleanSupplier selected) {
         return new PaperButton(text, icon, action, enabled, selected, false, false, Surface.ROW);
@@ -244,7 +138,7 @@ public final class HologramEditorNativeTheme {
         return rowButton(text, null, action, YES, selected);
     }
 
-    /** HTML flat controls, for visibility/disclosure glyphs placed on paper. */
+    /** Flat controls for visibility and disclosure. */
     static ButtonWidget<?> flatIconButton(String icon, Supplier<String> tooltip, Runnable action,
         BooleanSupplier enabled, BooleanSupplier selected) {
         return new PaperButton(tooltip, icon, action, enabled, selected, false, true, Surface.FLAT);
@@ -254,7 +148,7 @@ public final class HologramEditorNativeTheme {
         return new PageButton(index, controller).overlay(
             IKey.dynamic(text)
                 .color(DARK_TEXT)
-                .shadow(true))
+                .shadow(false))
             .hoverBackgroundOverlay((IDrawable[]) null)
             .disableHoverThemeBackground(false)
             .tooltipBuilder(
@@ -267,22 +161,10 @@ public final class HologramEditorNativeTheme {
 
     static TextFieldWidget textField(StringValue value, int maxLength) {
         TextFieldWidget field = new TextFieldWidget();
-        return field.background((context, x, y, width, height, theme) -> {
-            INPUT.draw(context, x, y, width, height, theme);
-            if (field.isFocused()) drawInputFocus(x, y, width, height);
-        })
-            .disableHoverBackground()
+        return V8ControlSurfaces.skinInput(HologramEditorTheme.SKIN, field)
             .value(value)
-            .setTextColor(TEXT)
-            .hintColor(MUTED)
-            .setMarkedColor(0xffb5cdb0)
             .setMaxLength(maxLength)
             .autoUpdateOnChange(true);
-    }
-
-    private static void drawInputFocus(int x, int y, int width, int height) {
-        // HTML :focus-visible outline, kept inside the field so it cannot bleed into an adjacent control.
-        GuiDraw.drawBorderInsideXYWH(x, y, width, height, 0xffb57a24);
     }
 
     private enum Surface {
@@ -291,35 +173,30 @@ public final class HologramEditorNativeTheme {
         FLAT
     }
 
-    private static void drawPaperControl(int x, int y, int width, int height, boolean enabled, boolean selected,
-        boolean hover, Surface surface) {
+    private static void drawRow(int x, int y, int width, int height, boolean enabled, boolean selected, boolean hover,
+        Surface surface) {
+        var palette = HologramEditorTheme.PALETTE;
         if (surface == Surface.FLAT) {
-            if (enabled && (hover || selected)) GuiDraw.drawRect(x, y, width, height, 0x339b773e);
+            if (enabled && (hover || selected)) GuiDraw.drawRect(x, y, width, height, palette.rowHover());
             return;
         }
-        // These are the HTML .tree-row/.library-item colors; no extra paper texture is stretched into the row.
-        int wash = selected ? 0x8cf9df9d : hover && enabled ? 0x40fff6d8 : 0x1af1deb3;
-        int border = selected ? 0xff6c471b : hover && enabled ? 0xff8e683d : 0xffa98b60;
-        GuiDraw.drawRect(x, y, width, height, wash);
-        GuiDraw.drawBorderInsideXYWH(x, y, width, height, border);
+        int color = selected ? palette.rowSelected() : hover && enabled ? palette.rowHover() : palette.rowNormal();
+        GuiDraw.drawRect(x, y, width, height, color);
+        GuiDraw.drawBorderInsideXYWH(x, y, width, height, palette.rowBorder());
     }
 
-    /** Append once while constructing a widget; keep its existing label/icon overlay and never serialize the effect. */
+    /** Paint the original action's optional backlight while leaving input and hit areas intact. */
+    static IDrawable light(IDrawable content, IntSupplier signal, BooleanSupplier enabled) {
+        return new OptionalActionLight(HologramEditorTheme.SKIN, DARK_TEXT, UiClock::nowMs)
+            .around(content, () -> enabled.getAsBoolean() ? signal.getAsInt() : 0, HologramUiAccent::color);
+    }
+
     static ButtonWidget<?> guided(ButtonWidget<?> button, IntSupplier accent, BooleanSupplier enabled) {
-        if (button instanceof PaperButton) {
-            ((PaperButton) button).accent = () -> enabled.getAsBoolean() ? accent.getAsInt() : 0;
+        if (button instanceof PaperButton paper) {
+            paper.accent = () -> enabled.getAsBoolean() ? accent.getAsInt() : 0;
             return button;
         }
-        button.overlay(
-            button.getOverlay(),
-            (context, x, y, width, height, theme) -> HologramEditorTheme.drawGuidanceFrame(
-                x,
-                y,
-                width,
-                height,
-                accent.getAsInt(),
-                enabled.getAsBoolean() && (!(button instanceof PaperButton) || ((PaperButton) button).available())));
-        return button;
+        return button.overlay(light(button.getOverlay(), accent, enabled));
     }
 
     private static final class PaperButton extends ButtonWidget<PaperButton> {
@@ -337,77 +214,58 @@ public final class HologramEditorNativeTheme {
         PaperButton(Supplier<String> text, String icon, Runnable action, BooleanSupplier enabled,
             BooleanSupplier selected, boolean primary, boolean iconOnly, Surface surface) {
             available = enabled;
-            background((context, x, y, width, height, theme) -> {
-                if (surface == Surface.BUTTON)
-                    HologramEditorNativeTheme.background(available(), selected.getAsBoolean(), false, primary)
-                        .draw(context, x, y, width, height, theme);
-                else drawPaperControl(x, y, width, height, available(), selected.getAsBoolean(), false, surface);
-            });
-            hoverBackground((context, x, y, width, height, theme) -> {
-                if (surface == Surface.BUTTON)
-                    HologramEditorNativeTheme.background(available(), selected.getAsBoolean(), true, primary)
-                        .draw(context, x, y, width, height, theme);
-                else drawPaperControl(x, y, width, height, available(), selected.getAsBoolean(), true, surface);
-            });
-            boolean dark = surface == Surface.BUTTON;
-            // Button captions stay on one line. Fit only the lettering, preserving the authored icon and layout.
-            TextRenderer captionRenderer = new TextRenderer();
+            disableThemeBackground(true);
+            disableHoverThemeBackground(true);
+            if (surface == Surface.BUTTON) {
+                IDrawable face = V8ControlSurfaces.buttonFace(
+                    HologramEditorTheme.SKIN,
+                    this,
+                    this::available,
+                    selected,
+                    primary ? KeyTone.PRIMARY : KeyTone.STANDARD);
+                background(face);
+                hoverBackground(face);
+            } else {
+                background(
+                    (context, x, y, width, height, theme) -> {
+                        drawRow(x, y, width, height, available(), selected.getAsBoolean(), false, surface);
+                    });
+                hoverBackground(
+                    (context, x, y, width, height, theme) -> {
+                        drawRow(x, y, width, height, available(), selected.getAsBoolean(), true, surface);
+                    });
+            }
             IDrawable lettering = (context, x, y, width, height, theme) -> {
-                if (width <= 0 || height <= 0) return;
-                String caption = text.get()
-                    .replace('\n', ' ')
-                    .replace('\r', ' ');
-                int textWidth = TextRenderer.getFontRenderer()
-                    .getStringWidth(caption);
-                float fit = Math.min(1f, Math.max(1, width - 2) / (float) Math.max(1, textWidth + (dark ? 1 : 0)));
-                fit = Math.min(fit, height / (float) TextRenderer.getFontRenderer().FONT_HEIGHT);
-                captionRenderer
-                    .setAlignment(surface == Surface.ROW ? Alignment.CenterLeft : Alignment.Center, width, height);
-                captionRenderer.setColor(!available() ? dark ? DISABLED_TEXT : MUTED : dark ? DARK_TEXT : TEXT);
-                captionRenderer.setShadow(dark);
-                captionRenderer.setScale(fit);
-                captionRenderer.setPos(x, y);
-                captionRenderer.drawSimple(caption);
+                var palette = HologramEditorTheme.PALETTE;
+                boolean onPrimary = primary && available() && !selected.getAsBoolean();
+                int ink = !available() ? palette.textDisabled()
+                    : onPrimary ? palette.textOnPrimary() : surface == Surface.ROW ? palette.textBody() : DARK_TEXT;
+                int inset = surface == Surface.ROW ? 4 : 2;
+                UiBehaviors.drawFittedSingleLine(
+                    text.get(),
+                    x + inset,
+                    y,
+                    width - 2 * inset,
+                    height,
+                    ink,
+                    onPrimary,
+                    surface == Surface.ROW ? Alignment.CenterLeft : Alignment.Center,
+                    false);
             };
-            overlay((context, x, y, width, height, theme) -> {
-                boolean hasIcon = HologramEditorIcons.contains(icon);
-                // The atlas is authored on a 12 GUI pixel grid. Keep ordinary glyphs at their native size,
-                // including primary actions, so tighter button padding never introduces fractional scaling.
-                int size = ICON_SIZE;
-                boolean compact = expandedLabel == null ? iconOnly : !expandedLabel.getAsBoolean();
-                int iconX = compact ? x + (width - size) / 2 : x + 4;
-                int iconY = y + (height - size) / 2;
-                if (hasIcon && compact) {
-                    HologramEditorIcons.draw(
-                        icon,
-                        x + (width - size) / 2,
-                        y + (height - size) / 2,
-                        size,
-                        dark,
-                        available(),
-                        selected.getAsBoolean(),
-                        isHovering());
-                } else if (hasIcon && (height >= 18 || expandedLabel != null) && width >= 60) {
-                    HologramEditorIcons.draw(
-                        icon,
-                        x + 4,
-                        y + (height - size) / 2,
-                        size,
-                        dark,
-                        available(),
-                        selected.getAsBoolean(),
-                        isHovering());
-                    lettering.draw(context, x + size + 8, y, width - size - 12, height, theme);
-                } else {
-                    int inset = surface == Surface.ROW ? 5 : 0;
-                    lettering.draw(context, x + inset, y, width - inset * 2, height, theme);
-                }
-                if (hasIcon && (compact || (height >= 18 || expandedLabel != null) && width >= 60) && available())
-                    HologramEditorIcons.drawGlint(icon, iconX, iconY, size, accent.getAsInt());
-                // PaperButton owns its overlay, so guided() stores the accent here instead of appending one.
-                // Keep the full perimeter visible even when the glyph alone would hide the next action.
-                HologramEditorTheme.drawGuidanceFrame(x, y, width, height, accent.getAsInt(), available());
-            });
+            if (HologramEditorIcons.contains(icon)) {
+                IDrawable glyph = (context, x, y, width, height, theme) -> HologramEditorIcons.draw(
+                    icon,
+                    x,
+                    y,
+                    width,
+                    !ACTION_MARK.isLightSurface(),
+                    available(),
+                    selected.getAsBoolean(),
+                    isHovering());
+                lettering = ACTION_MARK
+                    .overlay(glyph, lettering, () -> expandedLabel == null ? !iconOnly : expandedLabel.getAsBoolean());
+            }
+            overlay(light(lettering, () -> accent.getAsInt(), this::available));
             tooltipBuilder(
                 t -> t.addLine(
                     IKey.str(text.get())

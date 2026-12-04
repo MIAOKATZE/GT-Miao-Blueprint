@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.client.hologram;
 import org.lwjgl.input.Keyboard;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
-import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.layout.IViewportStack;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.Dialog;
@@ -75,30 +74,24 @@ final class HologramSaveGuidanceDialog {
             HologramMuiTheme
                 .label(() -> text("next", "选中模型后，打开右侧“属性”继续编辑。"), 18, 157, 392, 18, HologramUiAccent.SUGGESTION));
         panel.child(
-            HologramMuiTheme.button(
-                () -> HologramUiText.localized("gtmb.hologram.website.share", "前往蓝图站浏览与分享 ↗"),
-                18,
-                184,
-                392,
-                23,
-                () -> {
-                    dismiss(false);
-                    openWebsite.run();
-                })
-                .background(HologramMuiTheme.guidanceBackground(false, () -> HologramUiAccent.WEBSITE, () -> true))
-                .hoverBackground(HologramMuiTheme.guidanceBackground(true, () -> HologramUiAccent.WEBSITE, () -> true))
-                .overlay(
-                    IKey.dynamic(() -> HologramUiText.localized("gtmb.hologram.website.share", "前往蓝图站浏览与分享 ↗"))
-                        .color(HologramUiAccent.WEBSITE)
-                        .shadow(false)));
+            HologramEditorNativeTheme.guided(
+                HologramMuiTheme.button(
+                    () -> HologramUiText.localized("gtmb.hologram.website.share", "前往蓝图站浏览与分享 ↗"),
+                    18,
+                    184,
+                    392,
+                    23,
+                    () -> {
+                        dismiss(false);
+                        openWebsite.run();
+                    }),
+                () -> HologramUiAccent.WEBSITE,
+                () -> true));
         panel.child(
-            HologramMuiTheme.button(() -> text("acknowledge", "知道了"), 18, 218, 190, 23, () -> dismiss(false))
-                .background(HologramMuiTheme.guidanceBackground(false, () -> HologramUiAccent.NEXT, () -> true))
-                .hoverBackground(HologramMuiTheme.guidanceBackground(true, () -> HologramUiAccent.NEXT, () -> true))
-                .overlay(
-                    IKey.dynamic(() -> text("acknowledge", "知道了"))
-                        .color(HologramUiAccent.NEXT)
-                        .shadow(false)));
+            HologramEditorNativeTheme.guided(
+                HologramMuiTheme.button(() -> text("acknowledge", "知道了"), 18, 218, 190, 23, () -> dismiss(false)),
+                () -> HologramUiAccent.NEXT,
+                () -> true));
         panel.child(HologramMuiTheme.button(() -> text("suppress", "不再显示"), 220, 218, 190, 23, () -> dismiss(true)));
         return panel;
     }

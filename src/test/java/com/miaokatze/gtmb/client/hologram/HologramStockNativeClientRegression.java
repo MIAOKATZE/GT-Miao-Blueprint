@@ -28,7 +28,6 @@ import net.minecraft.network.INetHandler;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
-import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
@@ -799,16 +798,12 @@ public final class HologramStockNativeClientRegression {
         SimpleAssert.that(
             !enabled.containsKey(248),
             "real native material footer no longer mounts an old compatibility button");
-        ButtonWidget<?> submit = null;
-        for (var child : panel.getChildren()) {
-            if (child instanceof ButtonWidget<?>button && button.getOverlay() instanceof IKey label
-                && label.get()
-                    .equals(ui.review.localSubmitLabel())) {
-                SimpleAssert.that(submit == null, "exactly one actual material widget has the current submit label");
-                submit = button;
-            }
-        }
-        SimpleAssert.that(submit != null, "default SUBMIT is a real footer widget, not a direct test action");
+        var controls = (Map<?, ?>) field(HologramMaterialConfirmationDialog.class, "controlWidgets").get(dialog);
+        ButtonWidget<?> submit = (ButtonWidget<?>) controls.get(55);
+        SimpleAssert.that(
+            submit != null && panel.getChildren()
+                .contains(submit),
+            "default SUBMIT is a real footer widget in the production panel");
         submit.playClickSound(false);
         submit.onUpdate(); // Apply the production widget's live enabled predicate before the headless callback.
         SimpleAssert

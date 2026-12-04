@@ -30,6 +30,9 @@ import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
+
 /** Server-authorized drafts; native MUI widgets and NEI ghost samples never move real inventory. */
 final class HologramVoucherScreen extends ModularScreen {
 
@@ -52,6 +55,7 @@ final class HologramVoucherScreen extends ModularScreen {
 
     HologramVoucherScreen(NBTTagCompound state) {
         super("gtmb", new VoucherPanel());
+        HologramEditorNativeTheme.apply(this);
         receive(state);
         build();
     }
@@ -326,7 +330,7 @@ final class HologramVoucherScreen extends ModularScreen {
                     ItemStack.class,
                     () -> index < 0 ? sample : Minecraft.getMinecraft().thePlayer.inventory.mainInventory[index],
                     ignored -> {}));
-            background(HologramMuiTheme.PANEL);
+            background(V8ControlSurfaces.texture(HologramEditorTheme.SKIN, Surface.SLOT));
         }
 
         @Override

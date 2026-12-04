@@ -621,7 +621,7 @@ public final class HologramMaterialReviewRegression {
             SimpleAssert.that(!recovery.isEnabled(), "placement has no visible empty recovery button");
             SimpleAssert.eq(
                 HologramEditorTheme.TEXT,
-                HologramMaterialConfirmationDialog.materialButtonInk(0, false),
+                HologramMaterialConfirmationDialog.materialButtonInk(false),
                 "disabled action on this pale panel uses dark ink");
             SimpleAssert.that(
                 dialog.consumeKey(org.lwjgl.input.Keyboard.KEY_RETURN) && actions.isEmpty(),

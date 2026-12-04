@@ -32,6 +32,10 @@ import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.miaokatze.miaokatzecore.api.ui.CanvasTransform;
 
+import codegt.mui2.v7.modules.CompactStudioFrame;
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
+
 /**
  * Advanced domain bodies retained inside independent native modal panels during the layout migration.
  * Each panel owns its buttons and draft fields. The main scene never paints these bodies.
@@ -240,7 +244,7 @@ final class HologramEditorLegacyDialogs {
             setDisablePanelsBelow(true);
             setCloseOnOutOfBoundsClick(false);
             setDraggable(false);
-            background(HologramEditorTheme.PANEL);
+            background(CompactStudioFrame.attachedBackdrop(HologramEditorTheme.SKIN));
             heading = HologramMuiTheme.label(() -> domain.title, 10, 8, domain.width, 16, HologramEditorTheme.TITLE);
             child(heading);
             content.pos(0, 0)
@@ -359,6 +363,9 @@ final class HologramEditorLegacyDialogs {
                 getScrollArea().setScrollDataX(horizontal);
                 getScrollArea().setScrollDataY(vertical);
                 showScrollShadows(false);
+                IDrawable thumb = V8ControlSurfaces.texture(HologramEditorTheme.SKIN, Surface.SCROLLBAR_THUMB);
+                horizontal.texture(thumb);
+                vertical.texture(thumb);
             }
 
             private boolean overflow() {
@@ -407,7 +414,8 @@ final class HologramEditorLegacyDialogs {
                 GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
                 try (var graph = owner.fieldGraph(ui);
                     var mount = owner.legacyFieldMount(fields);
-                    HologramUiCanvas.Space ignored = ui.canvas.space(space)) {
+                    HologramUiCanvas.Space canvas = ui.canvas.space(space)) {
+                    canvas.useDialogInk();
                     ui.canvas.controls()
                         .clear();
                     ui.canvas.tooltip(null);
@@ -467,6 +475,7 @@ final class HologramEditorLegacyDialogs {
                     if (!"preparing".equals(domain.id) && !"ae".equals(domain.id) && !"identity".equals(domain.id))
                         ui.shell.registerTarget("modal.close", widget);
                 }
+                HologramEditorNativeTheme.guided(widget, () -> accent, () -> enabled && visible && !label.isEmpty());
                 normalBackground = widget.getBackground();
                 hoverBackground = widget.getHoverBackground();
                 // Item slots are painted by their domain body. Their native hit target must not cover the item.
@@ -479,7 +488,6 @@ final class HologramEditorLegacyDialogs {
                 if (!label.isEmpty()) {
                     IDrawable background = hover ? hoverBackground : normalBackground;
                     if (background != null) background.draw(context, x, y, w, h, theme);
-                    HologramEditorTheme.drawGuidanceFrame(x, y, w, h, accent, enabled);
                 } else if (hover || selected) {
                     int color = enabled ? 0xffd8b779 : 0xff786956;
                     GuiDraw.drawRect(x, y, w, 1, color);

@@ -66,7 +66,7 @@ final class HologramUiAnnotations {
     }
 
     void drawPromptEditor(int mx, int my) {
-        drawRect(50, 77, 428, 268, 0xff172f36);
+        ui.canvas.skin("panel", 50, 77, 378, 191);
         ui.canvas.text(
             "提示词与施工排除 · 已选 " + ui.preview.selection()
                 .size() + " 格",
@@ -257,7 +257,7 @@ final class HologramUiAnnotations {
     }
 
     void drawVersions(int mx, int my) {
-        drawRect(50, 58, 428, 279, 0xff172f36);
+        ui.canvas.skin("panel", 50, 58, 378, 221);
         ui.canvas.text("蓝图来源与 Mod 版本", 62, 68, 354, 0xf5e4b9);
         ui.canvas.text("缺失 红 · 过时 橙 · 超前 青", 62, 85, 354, 0x94afb4);
         if (ui.session.state().data.getBoolean("sourceMissing")) {

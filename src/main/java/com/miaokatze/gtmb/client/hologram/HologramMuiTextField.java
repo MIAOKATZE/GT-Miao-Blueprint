@@ -7,6 +7,8 @@ import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 import com.miaokatze.miaokatzecore.api.ui.CanvasTransform;
 
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+
 /** Workflow-facing draft adapter; editing, selection, clipboard and focus belong to MUI2. */
 final class HologramMuiTextField {
 
@@ -70,7 +72,7 @@ final class HologramMuiTextField {
     private NativeField materializeWidget() {
         if (field != null) return field;
         field = new NativeField();
-        field.background(HologramEditorTheme.INPUT)
+        V8ControlSurfaces.skinInput(HologramEditorTheme.SKIN, field)
             .setTextColor(editable ? HologramEditorTheme.TEXT : HologramEditorTheme.MUTED)
             .hintColor(HologramEditorTheme.MUTED)
             .setMarkedColor(0xffc4a36b)

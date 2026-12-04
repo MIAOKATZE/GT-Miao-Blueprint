@@ -11,32 +11,32 @@ import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.drawable.UITexture;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
+import com.miaokatze.miaoui.skin.BuiltinSkins;
+import com.miaokatze.miaoui.skin.UiSkin;
+import com.miaokatze.miaoui.skin.V8Skins;
 
-/** Client presentation only. Paper ink and dark-surface lettering deliberately have separate palettes. */
+/** Shared V9 cat skin and the ink tokens used by GTMB's specialized canvas. */
 final class HologramEditorTheme {
 
-    static final int TEXT = 0xff33271b, TITLE = 0xff684017, MUTED = 0xff59422d, ERROR = 0xff7c261f;
-    static final int BUTTON_TEXT = 0xffffe7b9, BUTTON_MUTED = 0xffdbccb1;
-    static final int PAPER_WARNING = ERROR, PAPER_SUGGESTION = 0xff144d51, PAPER_INFORMATION = 0xff244c78;
-    static final int PAPER_NEXT = 0xff254b2b, PAPER_WEBSITE = 0xff674018;
+    static final UiSkin.Context SKIN = new UiSkin.Context(V8Skins.of(BuiltinSkins.NEKO));
+    static final UiSkin.UiPalette PALETTE = SKIN.skin()
+        .palette();
+    private static final UiSkin.UiSurfaces SURFACES = SKIN.skin()
+        .surfaces();
 
-    static final UITexture PAPER = pixel(
-        UITexture.builder()
-            .location("gtmb", "gui/editor/kraft/paper")
-            .tiled(32, 32)
-            .nonOpaque()
-            .build());
-    static final UITexture PANEL_FRAME = texture("kraft/panel", 16, 16, 3);
-    static final UITexture PANEL = new PaperSurface();
-    static final UITexture CLOTH = PANEL;
-    static final UITexture BUTTON = texture("kraft/button", 12, 12, 2);
-    static final UITexture HOVER = texture("kraft/button-hover", 12, 12, 2);
-    static final UITexture PRESSED = texture("kraft/button-pressed", 12, 12, 2);
-    static final UITexture SELECTED_HOVER = texture("kraft/button-selected-hover", 12, 12, 2);
-    static final UITexture DISABLED = texture("kraft/button-disabled", 12, 12, 2);
-    static final UITexture INPUT = texture("kraft/input", 12, 12, 2);
-    static final UITexture SLOT = texture("kraft/slot", 12, 12, 2);
-    static final UITexture SCROLLBAR = texture("kraft/scrollbar", 12, 12, 2);
+    static final int TEXT = PALETTE.textBody(), TITLE = PALETTE.textTitle(), MUTED = PALETTE.textMuted(),
+        ERROR = PALETTE.statusError(), BUTTON_TEXT = PALETTE.textOnButton();
+    static final int PAPER_WARNING = ERROR, PAPER_SUGGESTION = 0xff144d51, PAPER_INFORMATION = PALETTE.statusInfo();
+    static final int PAPER_NEXT = PALETTE.statusOnline(), PAPER_WEBSITE = PALETTE.textAccent();
+
+    static final UITexture PAPER = SURFACES.panelTile();
+    static final UITexture PANEL = new CanvasPanelSurface();
+    static final UITexture BUTTON = SURFACES.buttonNormal();
+    static final UITexture HOVER = SURFACES.buttonHover();
+    static final UITexture PRESSED = SURFACES.buttonSelected();
+    static final UITexture SELECTED_HOVER = SURFACES.buttonSelectedHover();
+    static final UITexture DISABLED = SURFACES.buttonDisabled();
+    static final UITexture INPUT = SURFACES.input();
 
     private HologramEditorTheme() {}
 
@@ -169,9 +169,10 @@ final class HologramEditorTheme {
         }
     }
 
-    private static final class PaperSurface extends UITexture {
+    /** The existing canvas also draws some frames at fractional coordinates. */
+    private static final class CanvasPanelSurface extends UITexture {
 
-        PaperSurface() {
+        CanvasPanelSurface() {
             super(PAPER.location, 0, 0, 1, 1, null);
         }
 
@@ -183,7 +184,8 @@ final class HologramEditorTheme {
         @Override
         public void draw(float x, float y, float width, float height) {
             PAPER.draw(x, y, width, height);
-            PANEL_FRAME.draw(x, y, width, height);
+            SURFACES.panelFrame()
+                .draw(x, y, width, height);
         }
     }
 }

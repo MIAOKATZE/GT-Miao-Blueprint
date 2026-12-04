@@ -156,7 +156,7 @@ final class HologramUiNbtEditor {
 
     void drawNbtEditor(int mx, int my) {
         if (!available()) return;
-        drawRect(50, 58, 548, 304, 0xff172f36);
+        ui.canvas.skin("panel", 50, 58, 498, 246);
         ui.canvas.text(
             this.nbtPlacement ? "本次放置的 NBT 匹配条目"
                 : this.nbtCellScope ? "所选 " + ui.preview.selection()

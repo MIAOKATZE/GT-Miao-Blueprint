@@ -34,7 +34,7 @@ final class HologramUiPosition {
 
     void drawPosition(int mx, int my) {
         ui.canvas.tooltip(null);
-        drawRect(157, 59, 405, 257, 0xff172f36);
+        ui.canvas.skin("panel", 157, 59, 248, 198);
         ui.canvas.text("添加位置 · 相对控制器", 166, 67, 228, 0xf5e4b9);
         ui.canvas.button(77, 375, 62, 23, 17, "×", true, mx, my);
         ui.canvas.text("世界轴偏移 X / Y / Z（−64～64）", 166, 91, 230, 0x94afb4);

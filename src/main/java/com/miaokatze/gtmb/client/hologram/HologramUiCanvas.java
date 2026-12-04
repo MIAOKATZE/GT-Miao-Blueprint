@@ -70,7 +70,7 @@ final class HologramUiCanvas {
     private int rootMouseX, rootMouseY;
     private final List<double[]> paperHeaders = new ArrayList<>();
 
-    private boolean nativeScene, sceneLabel;
+    private boolean nativeScene, sceneLabel, dialogInk;
     private ViewportCoordinates nativeViewport, nativeGuiViewport;
 
     boolean nativeScene() {
@@ -155,6 +155,7 @@ final class HologramUiCanvas {
 
     void text(String value, int x, int y, int w, int color) {
         if (nativeScene && !sceneLabel) return;
+        if (dialogInk) color = HologramEditorTheme.textColor(color, false);
         double rootX = drawingSpace.toScreenX(x), rootY = drawingSpace.toScreenY(y + 4);
         for (int i = paperHeaders.size() - 1; i >= 0; i--) {
             double[] header = paperHeaders.get(i);
@@ -799,10 +800,12 @@ final class HologramUiCanvas {
 
         private final CanvasTransform previous;
         private final PointerSpace pointer;
+        private final boolean previousDialogInk;
         private boolean closed;
 
         Space(CanvasTransform transform) {
             previous = drawingSpace;
+            previousDialogInk = dialogInk;
             pointer = new PointerSpace(transform);
             GL11.glPushMatrix();
             GL11.glTranslated(previous.toLocalX(transform.toScreenX(0)), previous.toLocalY(transform.toScreenY(0)), 0);
@@ -813,11 +816,16 @@ final class HologramUiCanvas {
                 .nativeFieldTransform(transform);
         }
 
+        void useDialogInk() {
+            dialogInk = true;
+        }
+
         @Override
         public void close() {
             if (closed) return;
             closed = true;
             GL11.glPopMatrix();
+            dialogInk = previousDialogInk;
             drawingSpace = previous;
             pointer.close();
             ui.host.parent()

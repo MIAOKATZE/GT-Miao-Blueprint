@@ -945,11 +945,17 @@ final class HologramMaterialConfirmationDialog {
         enabledControls.put(id, enabled);
         controlAccents.put(id, accent);
         ButtonWidget<?> result = HologramMuiTheme.button(text, x, y, width, 23, action)
-            .background(HologramMuiTheme.guidanceBackground(false, accent, enabled))
-            .hoverBackground(HologramMuiTheme.guidanceBackground(true, accent, enabled))
+            .background(
+                (context, px, py, w, h, theme) -> HologramEditorNativeTheme
+                    .background(enabled.getAsBoolean(), false, false, false)
+                    .draw(context, px, py, w, h, theme))
+            .hoverBackground(
+                (context, px, py, w, h, theme) -> HologramEditorNativeTheme
+                    .background(enabled.getAsBoolean(), false, true, false)
+                    .draw(context, px, py, w, h, theme))
             .overlay(
                 IKey.dynamic(text)
-                    .color(() -> materialButtonInk(accent.getAsInt(), enabled.getAsBoolean()))
+                    .color(() -> materialButtonInk(enabled.getAsBoolean()))
                     .shadow(false))
             .tooltipBuilder(t -> {
                 String reason = unavailableReason(id);
@@ -958,14 +964,15 @@ final class HologramMaterialConfirmationDialog {
             .tooltipAutoUpdate(true)
             // Keep the grey local confirm target explainable on click; the guarded callback cannot dispatch.
             .setEnabledIf(widget -> local && id == 55 || enabled.getAsBoolean());
+        HologramEditorNativeTheme.guided(result, accent, enabled);
         controlWidgets.put(id, result);
         if (ui != null && lessonClose == null) ui.shell.registerTarget("materials.control." + id, result);
         return result;
     }
 
-    static int materialButtonInk(int accent, boolean enabled) {
+    static int materialButtonInk(boolean enabled) {
         // The disabled button texture is pale on this paper panel; its text still needs dark ink.
-        return enabled ? HologramUiAccent.textColor(accent, true) : HologramEditorTheme.TEXT;
+        return enabled ? HologramEditorTheme.BUTTON_TEXT : HologramEditorTheme.TEXT;
     }
 
     private int getHoveredRow() {

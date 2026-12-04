@@ -67,7 +67,7 @@ final class HologramUiNetworkBindings {
         ui.canvas.controls()
             .clear();
         ui.canvas.tooltip(null);
-        drawRect(35, 50, 645, 299, 0xfc172f36);
+        ui.canvas.skin("panel", 35, 50, 610, 249);
         boolean terminalBinding = ui.session.state().data.getCompoundTag("networkBindings")
             .getBoolean("terminalBinding");
         ui.canvas.text(terminalBinding ? "量子网络类群 · 逐组绑定" : "量子网络类群 · 保留原网络", 50, 64, 570, 0xffe59b);

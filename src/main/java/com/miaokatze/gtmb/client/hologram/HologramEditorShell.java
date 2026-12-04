@@ -367,7 +367,7 @@ final class HologramEditorShell {
     private IWidget buildLaunchers() {
         launchers = HologramEditorNativeTheme.collapsingFlow(GuiAxis.Y)
             .name("editor_native_panel_launchers")
-            .width(116)
+            .width(HologramEditorNativeTheme.TOOL_RAIL_WIDTH)
             .heightRel(1f)
             .padding(2, 4)
             .childPadding(4)
@@ -404,16 +404,23 @@ final class HologramEditorShell {
         })
             .widthRel(1f)
             .height(18);
-        collapse.overlay((context, x, y, width, height, theme) -> {
+        collapse.overlay(HologramEditorNativeTheme.light((context, x, y, width, height, theme) -> {
             String icon = launcherLabels() ? "collapse-right" : "collapse-left";
-            int px = x + (width - HologramEditorNativeTheme.ICON_SIZE) / 2;
-            int py = y + (height - HologramEditorNativeTheme.ICON_SIZE) / 2;
-            HologramEditorIcons.draw(icon, px, py, 12, true, true, false, collapse.isHovering());
+            int size = HologramEditorNativeTheme.ICON_SIZE;
+            HologramEditorIcons.draw(
+                icon,
+                x + (width - size) / 2,
+                y + (height - size) / 2,
+                size,
+                false,
+                true,
+                false,
+                collapse.isHovering());
+        }, () -> {
             int accent = 0;
             for (int index : indices) if (launcherAvailable(index)) accent = strongerAccent(accent, pageAccent(index));
-            HologramEditorIcons.drawGlint(icon, px, py, 12, accent);
-            HologramEditorTheme.drawGuidanceFrame(x, y, width, height, accent, true);
-        });
+            return accent;
+        }, () -> true));
         launchers.child(collapse);
         registerTarget("rail.right", launchers);
         registerTarget("rail.right.toggle", collapse);

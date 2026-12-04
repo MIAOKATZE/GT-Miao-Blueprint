@@ -11,17 +11,26 @@ import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.StatCollector;
 
 import org.lwjgl.opengl.GL11;
 
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widget.ParentWidget;
+import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.miaokatze.gtmb.hologram.HologramPictureBox;
 import com.miaokatze.gtmb.hologram.HologramTextBox;
+import com.miaokatze.miaoui.core.UiBehaviors;
+
+import codegt.mui2.v7.modules.CompactStudioFrame;
+import codegt.mui2.v7.modules.StatusFooterDock;
 
 /** Local image catalog and material-pixel proof sheet, sharing the existing attachment placement intent. */
 final class HologramPictureEditorScreen extends HologramAttachmentEditor {
@@ -51,14 +60,14 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
     private volatile boolean closed;
     private int page, palette, filter;
     private long generation, previewGeneration;
-    private String notice = "将图片放入 MiaoBlueprintPicture，点击列表读取；滤镜仅改变本地草稿";
+    private String notice = tr("folder");
     private String previewSignature = "";
     private byte[] preview;
     private final HologramPictureTexture previewTexture = new HologramPictureTexture();
     private HologramPictureBox previewPicture;
 
     HologramPictureEditorScreen(HologramUiModules ui, HologramTextBox value) {
-        super(ui, "picture", 620, 454);
+        super(ui, "picture", studioWidth(ui.host.parent().width), studioHeight(ui));
         this.ui = ui;
         tutorial = ui.session.isTutorial();
         tutorialFilename = tutorial ? ui.session.state().data.getString("tutorialPictureFilename") : "";
@@ -85,170 +94,215 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
         return ui.textBoxes.retainEditor(next);
     }
 
+    private static int studioWidth(int width) {
+        return Math.max(340, Math.min(528, width - (width >= 560 ? 80 : 12)));
+    }
+
+    private static int studioHeight(HologramUiModules ui) {
+        int available = ui.host.parent().height;
+        if (ui.session.isTutorial()) available -= HologramEditorTutorialOverlay.RESERVED_HEIGHT;
+        return Math.max(226, Math.min(286, available - (available >= 330 ? 54 : 12)));
+    }
+
     @Override
     protected void buildPanel() {
-        HologramMuiTheme.header(panel(), () -> headerTitle("添加图片 · LittleTiles 像素画"), 620);
+        int width = editorWidth(), height = editorHeight();
+        int catalogWidth = width < 480 ? 108 : 138, bodyY = 32, bodyHeight = height - 63;
+        int settingsX = catalogWidth + 13, settingsWidth = width - settingsX - 8;
+        int rasterHeight = bodyHeight - 110;
+        var skin = HologramEditorTheme.SKIN;
+        panel().disableThemeBackground(true)
+            .background(CompactStudioFrame.floatingBackdrop(skin));
         panel().child(
-            HologramMuiTheme.label(() -> ".minecraft / MiaoBlueprintPicture", 14, 40, 450, 18, HologramMuiTheme.MUTED)
+            HologramMuiTheme.label(() -> headerTitle(tr("title")), 9, 5, width - 46, 14, HologramMuiTheme.TITLE));
+        panel().child(catalog(catalogWidth, bodyHeight).pos(8, bodyY));
+        panel().child(
+            new PixelPreview().name("gtmb-picture-raster")
+                .pos(settingsX, bodyY)
+                .size(settingsWidth, rasterHeight)
+                .background(HologramMuiTheme.PANEL));
+        int tabsY = bodyY + rasterHeight + 3, half = (settingsWidth - 3) / 2;
+        panel().child(
+            target(
+                "dimensions",
+                key(() -> tr("dimensions"), () -> filters = false, () -> !filters).pos(settingsX, tabsY)
+                    .size(half, 17)));
+        panel().child(
+            target(
+                "filters",
+                key(() -> tr("filters"), () -> filters = true, () -> filters).pos(settingsX + half + 3, tabsY)
+                    .size(settingsWidth - half - 3, 17)));
+        addProperties(settingsX, tabsY + 20, settingsWidth);
+        addFooter(width, height);
+        refresh();
+    }
+
+    private ParentWidget<?> catalog(int width, int height) {
+        ParentWidget<?> catalog = new ParentWidget<>().size(width, height)
+            .background(HologramMuiTheme.PANEL);
+        int half = (width - 13) / 2;
+        catalog.child(
+            HologramMuiTheme.label(() -> tr("files", files.size()), 7, 3, width - 14, 13, HologramMuiTheme.TITLE)
                 .tooltipBuilder(
                     t -> t.addLine(
                         folder.toAbsolutePath()
                             .toString())));
-        panel().child(HologramMuiTheme.button(() -> "图片预设", 344, 38, 128, 22, this::openPresets));
-        panel().child(target("refresh", HologramMuiTheme.button(() -> "刷新图片", 480, 38, 126, 22, this::refresh)));
-        ParentWidget<?> catalog = new ParentWidget<>().pos(14, 66)
-            .size(178, 278)
-            .background(HologramMuiTheme.PANEL);
-        catalog.child(HologramMuiTheme.label(() -> "本地图片 · " + files.size(), 10, 8, 158, 16, HologramMuiTheme.TITLE));
+        catalog.child(HologramMuiTheme.button(() -> tr("presets"), 5, 17, half, 16, this::openPresets));
+        catalog.child(
+            target("refresh", HologramMuiTheme.button(() -> tr("refresh"), 8 + half, 17, half, 16, this::refresh)));
+        int rowHeight = (height - 55) / 9;
         for (int i = 0; i < 9; i++) {
             final int row = i;
-            ParentWidget<?> fileRow = new ParentWidget<>().pos(8, 30 + i * 24)
-                .size(162, 22)
-                .setEnabledIf(w -> page * 9 + row < files.size());
-            fileRow.child(
+            ButtonWidget<?> file = HologramEditorNativeTheme.rowButton(
+                () -> filename(row),
+                null,
+                () -> load(filename(row)),
+                () -> !loading,
+                () -> source.filename.equals(filename(row)));
+            ParentWidget<?> rowPanel = new ParentWidget<>().pos(5, 36 + i * rowHeight)
+                .size(width - 10, rowHeight)
+                .setEnabledIf(w -> !filename(row).isEmpty());
+            rowPanel.child(
                 target(
                     "file." + row,
-                    HologramMuiTheme.button(() -> filename(row), 0, 0, 162, 22, () -> load(filename(row))))
-                        .setEnabledIf(w -> !loading)
-                        .tooltipBuilder(t -> t.addLine(filename(row)))
-                        .tooltipAutoUpdate(true));
-            catalog.child(fileRow);
+                    file.sizeRel(1f)
+                        .tooltipBuilder(t -> t.addLine(filename(row)))));
+            catalog.child(rowPanel);
         }
-        catalog.child(HologramMuiTheme.button(() -> "‹", 8, 250, 38, 20, () -> page = Math.max(0, page - 1)));
         catalog.child(
-            HologramMuiTheme.label(
-                () -> (page + 1) + " / " + Math.max(1, (files.size() + 8) / 9),
-                50,
-                250,
-                78,
-                20,
-                HologramMuiTheme.MUTED));
+            HologramMuiTheme.label(() -> tr("folder"), 7, 38, width - 14, height - 62, HologramMuiTheme.MUTED)
+                .textAlign(Alignment.TopLeft)
+                .setEnabledIf(w -> files.isEmpty()));
+        int y = height - 19;
+        catalog.child(HologramMuiTheme.button(() -> "‹", 5, y, 18, 15, () -> page = Math.max(0, page - 1)));
+        catalog.child(
+            HologramMuiTheme
+                .label(
+                    () -> (page + 1) + " / " + Math.max(1, (files.size() + 8) / 9),
+                    25,
+                    y,
+                    width - 50,
+                    15,
+                    HologramMuiTheme.MUTED)
+                .textAlign(Alignment.Center));
         catalog.child(
             HologramMuiTheme.button(
                 () -> "›",
-                132,
-                250,
-                38,
-                20,
+                width - 23,
+                y,
+                18,
+                15,
                 () -> page = Math.min(Math.max(0, (files.size() - 1) / 9), page + 1)));
-        panel().child(catalog);
-        panel().child(
-            HologramMuiTheme
-                .label(() -> "PNG / JPG / BMP / GIF 首帧\n蓝图中整体编辑；导出为普通小瓷砖。", 18, 354, 170, 44, HologramMuiTheme.MUTED));
-        panel().child(
-            new PixelPreview().pos(204, 66)
-                .size(402, 162)
-                .background(HologramMuiTheme.PANEL));
-        panel().child(
-            target(
-                "dimensions",
-                HologramMuiTheme
-                    .button(() -> (!filters ? "● " : "") + "尺寸与材料", 204, 236, 198, 22, () -> filters = false)));
-        panel().child(
-            target(
-                "filters",
-                HologramMuiTheme
-                    .button(() -> (filters ? "● " : "") + "滤镜与抠图", 408, 236, 198, 22, () -> filters = true)));
-        ParentWidget<?> dimensions = new ParentWidget<>().pos(204, 264)
-            .size(402, 134)
+        return catalog;
+    }
+
+    private ButtonWidget<?> key(Supplier<String> label, Runnable action, BooleanSupplier selected) {
+        return HologramEditorNativeTheme.button(label, null, action, () -> true, selected, false);
+    }
+
+    private void addProperties(int x, int y, int width) {
+        int column = (width - 10) / 3;
+        int middle = column + 5, right = 2 * middle;
+        ParentWidget<?> dimensions = new ParentWidget<>().pos(x, y)
+            .size(width, 88)
             .setEnabledIf(w -> !filters);
-        field(dimensions, "shortSide", "短边像素 · 默认 64", 0, 0, () -> keepAspect);
-        field(dimensions, "width", "横向像素", 136, 0, () -> !keepAspect);
-        field(dimensions, "height", "竖向像素", 272, 0, () -> !keepAspect);
+        field(dimensions, "shortSide", 0, 0, column, () -> keepAspect);
+        field(dimensions, "width", middle, 0, column, () -> !keepAspect);
+        field(dimensions, "height", right, 0, column, () -> !keepAspect);
         dimensions.child(
-            HologramMuiTheme.label(
-                () -> values.get("width")
-                    .getStringValue() + " px",
-                136,
-                16,
-                130,
-                20,
-                HologramMuiTheme.TEXT)
+            HologramMuiTheme.label(() -> axis("width"), middle, 11, column, 16, HologramMuiTheme.MUTED)
                 .setEnabledIf(w -> keepAspect));
         dimensions.child(
-            HologramMuiTheme.label(
-                () -> values.get("height")
-                    .getStringValue() + " px",
-                272,
-                16,
-                130,
-                20,
-                HologramMuiTheme.TEXT)
+            HologramMuiTheme.label(() -> axis("height"), right, 11, column, 16, HologramMuiTheme.MUTED)
                 .setEnabledIf(w -> keepAspect));
-        field(dimensions, "pixel", "像素大小 · 1/16 格", 0, 42, () -> true);
-        field(dimensions, "thickness", "图片厚度 · 1–64", 136, 42, () -> true);
-        dimensions.child(HologramMuiTheme.label(() -> "固定材料组合", 272, 42, 130, 15, HologramMuiTheme.MUTED));
+        field(dimensions, "pixel", 0, 28, column, () -> true);
+        field(dimensions, "thickness", middle, 28, column, () -> true);
+        dimensions.child(HologramMuiTheme.label(() -> tr("palette"), right, 28, column, 11, HologramMuiTheme.MUTED));
         dimensions.child(
             HologramMuiTheme.button(
-                () -> HologramPictureBox.PALETTE_NAMES[palette],
-                272,
-                58,
-                130,
-                20,
+                () -> tr("palette" + palette),
+                right,
+                39,
+                column,
+                16,
                 () -> palette = (palette + 1) % HologramPictureBox.PALETTE_NAMES.length));
+        int half = (width - 4) / 2;
         dimensions.child(
-            HologramMuiTheme.button(() -> (keepAspect ? "✓ " : "") + "保持纵横比", 0, 88, 198, 22, this::toggleAspect));
+            key(() -> tr("keepAspect"), this::toggleAspect, () -> keepAspect).pos(0, 61)
+                .size(half, 17));
         dimensions.child(
-            HologramMuiTheme.button(() -> (dither ? "✓ " : "") + "颜色抖动", 204, 88, 198, 22, () -> dither = !dither));
-        dimensions.child(
-            HologramMuiTheme
-                .label(() -> "最大 1024×1024；像素 1–16，超过 16 须为 16 倍数（≤1024）。", 0, 116, 402, 16, HologramMuiTheme.MUTED));
+            key(() -> tr("dither"), () -> dither = !dither, () -> dither).pos(half + 4, 61)
+                .size(half, 17));
         panel().child(dimensions);
-        ParentWidget<?> effects = new ParentWidget<>().pos(204, 264)
-            .size(402, 134)
+
+        ParentWidget<?> effects = new ParentWidget<>().pos(x, y)
+            .size(width, 88)
             .setEnabledIf(w -> filters);
-        field(effects, "brightness", "亮度 −100…100", 0, 0, () -> true);
-        field(effects, "contrast", "对比度 −100…100", 136, 0, () -> true);
-        field(effects, "saturation", "饱和度 0…200", 272, 0, () -> true);
+        field(effects, "brightness", 0, 0, column, () -> true);
+        field(effects, "contrast", middle, 0, column, () -> true);
+        field(effects, "saturation", right, 0, column, () -> true);
         effects.child(
             target(
                 "filter",
                 HologramMuiTheme.button(
-                    () -> "滤镜 · " + HologramPictureBox.FILTER_NAMES[filter],
+                    () -> tr("filter", tr("filter" + filter)),
                     0,
-                    44,
-                    266,
-                    24,
+                    34,
+                    half,
+                    17,
                     () -> filter = (filter + 1) % HologramPictureBox.FILTER_NAMES.length)));
         effects.child(
             target(
                 "removeBackground",
-                HologramMuiTheme.button(
-                    () -> (removeBackground ? "✓ " : "") + "自动抠图",
-                    272,
-                    44,
-                    130,
-                    24,
-                    () -> removeBackground = !removeBackground)));
-        field(effects, "tolerance", "背景色容差 0…64", 0, 80, () -> removeBackground);
+                key(() -> tr("removeBackground"), () -> removeBackground = !removeBackground, () -> removeBackground)
+                    .pos(half + 4, 34)
+                    .size(half, 17)));
+        field(effects, "tolerance", 0, 55, half, () -> removeBackground);
         effects.child(
-            HologramMuiTheme
-                .label(() -> "仅去除从边缘连通的主背景色；\n透明像素不生成，内部同色区域保留。", 142, 82, 260, 42, HologramMuiTheme.MUTED));
+            HologramMuiTheme.label(() -> tr("cutoutHint"), half + 4, 55, half, 28, HologramMuiTheme.MUTED)
+                .textAlign(Alignment.TopLeft));
         panel().child(effects);
-        panel().child(
-            HologramMuiTheme.label(() -> notice, 14, 404, 592, 20, HologramMuiTheme.TITLE)
-                .tooltipBuilder(t -> t.addLine(notice))
-                .tooltipAutoUpdate(true));
-        panel().child(HologramMuiTheme.button(() -> "返回工作区", 14, 430, 160, 20, this::returnToWorkbench));
-        panel().child(
+    }
+
+    private void field(ParentWidget<?> panel, String key, int x, int y, int width, BooleanSupplier enabled) {
+        panel.child(HologramMuiTheme.label(() -> tr(key), x, y, width, 11, HologramMuiTheme.MUTED));
+        panel.child(
+            target("field." + key, HologramMuiTheme.textField(values.get(key), x, y + 11, width, 16, 6))
+                .setEnabledIf(w -> enabled.getAsBoolean()));
+    }
+
+    private String axis(String key) {
+        if (previewPicture == null) return values.get(key)
+            .getStringValue() + " px";
+        return ("width".equals(key) ? previewPicture.width : previewPicture.height) + " px";
+    }
+
+    private void addFooter(int width, int height) {
+        int w = width - 16, right = w - 4, acceptWidth = width < 480 ? 84 : 112;
+        StatusFooterDock footer = new StatusFooterDock(HologramEditorTheme.SKIN, "gtmb-picture-status")
+            .message(() -> notice)
+            .actionReserveWidth(acceptWidth + 64)
+            .pos(8, height - 27)
+            .size(w, 22);
+        footer.tooltipBuilder(t -> t.addLine(notice))
+            .tooltipAutoUpdate(true);
+        footer.child(
+            HologramMuiTheme.button(() -> tr("back"), right - acceptWidth - 52, 3, 48, 16, this::returnToWorkbench));
+        footer.child(
             target(
                 "generate",
                 HologramMuiTheme.primaryButton(
-                    () -> loading ? "正在转换…" : ui.session.state().cells.isEmpty() ? "确认图片 · 生成像素画" : "确认图片 · 选择放置位置",
-                    342,
-                    430,
-                    264,
-                    20,
+                    () -> loading ? tr("loading") : ui.session.state().cells.isEmpty() ? tr("create") : tr("place"),
+                    right - acceptWidth,
+                    3,
+                    acceptWidth,
+                    16,
                     this::confirm)));
-        refresh();
+        panel().child(footer);
     }
 
-    private void field(ParentWidget<?> target, String key, String label, int x, int y,
-        java.util.function.BooleanSupplier enabled) {
-        target.child(HologramMuiTheme.label(() -> label, x, y, 130, 15, HologramMuiTheme.MUTED));
-        target.child(
-            target("field." + key, HologramMuiTheme.textField(values.get(key), x, y + 16, 130, 20, 6))
-                .setEnabledIf(w -> enabled.getAsBoolean()));
+    private static String tr(String key, Object... args) {
+        return StatCollector.translateToLocalFormatted("gtmb.hologram.picture_editor." + key, args);
     }
 
     private void value(String key, int initial) {
@@ -292,7 +346,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                     page = 0;
                     loading = false;
                     if (source.source.length == 0 && !files.isEmpty()) load(files.get(0));
-                    else notice = names.isEmpty() ? "目录已创建，请放入图片后点击刷新" : "读取到 " + files.size() + " 张图片；点击名称转换";
+                    else notice = names.isEmpty() ? tr("folder") : tr("choose", files.size());
                 });
             } catch (Exception failure) {
                 failed(token, failure);
@@ -306,7 +360,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
         loading = true;
         long token = ++generation;
         ++previewGeneration;
-        notice = "正在读取 " + filename + "…";
+        notice = tr("reading", filename);
         worker.getQueue()
             .clear();
         worker.execute(() -> {
@@ -317,7 +371,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                     source = image;
                     loading = false;
                     previewSignature = "";
-                    notice = "已读取 " + filename + "；原图仅提供比例，按像素参数重新生成";
+                    notice = tr("loaded", filename);
                 });
             } catch (Exception failure) {
                 failed(token, failure);
@@ -412,7 +466,7 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                 for (int i = 0; i < keys.length; i++) values.get(keys[i])
                     .setStringValue(Integer.toString(numbers[i]));
                 previewSignature = "";
-                notice = "已应用图片处理预设；原图与位置保留";
+                notice = tr("presetApplied");
             } catch (java.io.IOException failure) {
                 throw new IllegalArgumentException(failure.getMessage(), failure);
             }
@@ -539,24 +593,41 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                 }
             }
             net.minecraft.client.gui.FontRenderer font = Minecraft.getMinecraft().fontRenderer;
-            String title = previewPicture == null ? "材料像素预览"
-                : "材料像素预览 · " + previewPicture.width + " × " + previewPicture.height;
+            String title = previewPicture == null ? tr("preview")
+                : tr("previewSize", previewPicture.width, previewPicture.height);
             font.drawString(title, 8, 6, HologramEditorTheme.TITLE);
+            int viewWidth = getArea().width - 16;
+            int viewHeight = getArea().height - 24;
+            if (source.source.length == 0) {
+                HologramEditorTheme.INPUT.draw(context, 8, 18, viewWidth, viewHeight, theme.getTheme());
+                UiBehaviors.drawFittedSingleLine(
+                    tr("previewEmpty"),
+                    12,
+                    18,
+                    viewWidth - 8,
+                    viewHeight,
+                    HologramEditorTheme.MUTED,
+                    false,
+                    Alignment.Center,
+                    false);
+                return;
+            }
             GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
             try {
                 GL11.glDisable(GL11.GL_TEXTURE_2D);
                 GL11.glDisable(GL11.GL_DEPTH_TEST);
                 Tessellator t = Tessellator.instance;
                 t.startDrawingQuads();
-                for (int y = 24; y < 154; y += 10) for (int x = 8; x < 394; x += 10) {
+                for (int y = 18; y < viewHeight + 18; y += 10) for (int x = 8; x < viewWidth + 8; x += 10) {
                     t.setColorOpaque_I(((x / 10 + y / 10) & 1) == 0 ? 0x35414a : 0x253039);
-                    quad(t, x, y, Math.min(10, 394 - x), Math.min(10, 154 - y));
+                    quad(t, x, y, Math.min(10, 8 + viewWidth - x), Math.min(10, 18 + viewHeight - y));
                 }
                 t.draw();
                 if (preview != null && previewPicture != null) {
-                    double scale = Math.min(386d / previewPicture.width, 130d / previewPicture.height);
-                    double left = (402 - previewPicture.width * scale) / 2,
-                        top = 24 + (130 - previewPicture.height * scale) / 2;
+                    double scale = Math
+                        .min(viewWidth / (double) previewPicture.width, viewHeight / (double) previewPicture.height);
+                    double left = 8 + (viewWidth - previewPicture.width * scale) / 2,
+                        top = 18 + (viewHeight - previewPicture.height * scale) / 2;
                     double width = previewPicture.width * scale, height = previewPicture.height * scale;
                     previewTexture.update(previewPicture, preview);
                     previewTexture.bind();

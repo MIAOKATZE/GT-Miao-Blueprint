@@ -7,6 +7,9 @@ import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.util.StatCollector;
 
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
+
 /** One compact style for panels; HUDs use the same factual summary without taking another row of buttons. */
 final class HologramProgressView {
 
@@ -119,15 +122,26 @@ final class HologramProgressView {
                 ++drawSerial));
         if (barHeight < 1) return;
         int top = y + font.FONT_HEIGHT + 3;
-        Gui.drawRect(x, top, x + width, top + barHeight, 0xff16303b);
+        var skin = HologramEditorTheme.SKIN;
+        var palette = HologramEditorTheme.PALETTE;
         if (value.percent() >= 0) {
-            int fill = width * value.percent() / 100;
-            Gui.drawRect(x, top, x + fill, top + barHeight, value.percent() == 100 ? 0xff82d6aa : 0xff81dce9);
+            int fill = value.percent() == 100 ? palette.statusOnline() : palette.progressA();
+            V8ControlSurfaces
+                .progressBar(skin, x, top, width, barHeight, value.percent() / 100f, fill, palette.progressB());
         } else {
-            int segment = Math.min(width, Math.max(8, width / 5)), travel = width - segment;
+            V8ControlSurfaces.texture(skin, Surface.PROGRESS_TRACK)
+                .draw((float) x, top, width, barHeight);
+            int innerWidth = Math.max(0, width - 4);
+            int segment = Math.min(innerWidth, Math.max(8, innerWidth / 5)), travel = innerWidth - segment;
             long position = travel == 0 ? 0 : Math.max(0, now - value.startedAt) / 10000000L % (travel * 2L);
             int offset = (int) (position > travel ? travel * 2L - position : position);
-            Gui.drawRect(x + offset, top, x + offset + segment, top + barHeight, 0xff81dce9);
+            int inset = barHeight >= 6 ? 2 : 1;
+            Gui.drawRect(
+                x + 2 + offset,
+                top + inset,
+                x + 2 + offset + segment,
+                top + barHeight - inset,
+                palette.progressA());
         }
     }
 }

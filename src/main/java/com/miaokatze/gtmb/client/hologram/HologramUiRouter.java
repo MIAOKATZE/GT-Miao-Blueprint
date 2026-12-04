@@ -4,7 +4,6 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.client.hologram.HologramUiCanvas.*;
-import static net.minecraft.client.gui.Gui.drawRect;
 
 import net.minecraft.nbt.NBTTagCompound;
 
@@ -116,7 +115,7 @@ final class HologramUiRouter {
         boolean importing = ui.session.areaImporting();
         boolean validating = ui.session.state().data.getBoolean("placementValidating");
         ui.canvas.text(validating ? "正在核对放置位置与材料" : importing ? "正在导入框选区域" : "正在准备蓝图快照", 142, 13, 360, 0xf5e4b9);
-        drawRect(30, 62, 650, 282, 0xff172f36);
+        ui.canvas.skin("panel", 30, 62, 620, 220);
         ui.canvas
             .text(validating ? "放置校验 · 完成后显示材料核算" : importing ? "正在导入区域 · 请稍候" : "正在读取蓝图 · 请稍候", 50, 78, 580, 0xffe59b);
         String stage = ui.session.state().data.getString("areaImportStage");
@@ -134,7 +133,7 @@ final class HologramUiRouter {
             false,
             System.nanoTime());
         ui.canvas.text(HologramProgressView.phase(progress.phase), 50, 105, 580, 0x8bdddf);
-        HologramProgressView.draw(ui.host.font(), progress, 50, 165, 580, 9);
+        HologramProgressView.draw(ui.host.font(), progress, 50, 165, 580, 9, false);
         ui.canvas.text(HologramProgressView.detail(progress), 50, 192, 580, 0x8bdddf);
         ui.canvas.text(ui.session.state().data.getString("status"), 50, 204, 580, 0xe5c28d);
         ui.canvas.button(

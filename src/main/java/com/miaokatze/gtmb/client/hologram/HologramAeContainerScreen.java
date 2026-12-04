@@ -35,6 +35,9 @@ import com.cleanroommc.modularui.widgets.ItemDisplayWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
+
 /** Native client MUI2 marker editor. Display widgets never register real inventory slots. */
 public final class HologramAeContainerScreen extends ModularScreen {
 
@@ -61,6 +64,7 @@ public final class HologramAeContainerScreen extends ModularScreen {
 
     HologramAeContainerScreen(HologramScreen editor, NBTTagCompound snapshot) {
         super("gtmb", HologramMuiTheme.panel("ae_markers", 256, 238));
+        HologramEditorNativeTheme.apply(this);
         this.editor = editor;
         model = new HologramAePreviewModel(snapshot);
         regroup();
@@ -179,7 +183,7 @@ public final class HologramAeContainerScreen extends ModularScreen {
             ItemDisplayWidget sample = new SampleWidget(column);
             sample.item(new ObjectValue.Dynamic<>(ItemStack.class, () -> backpackSample(column), ignored -> {}))
                 .displayAmount(true)
-                .background(HologramMuiTheme.PANEL)
+                .background(V8ControlSurfaces.texture(HologramEditorTheme.SKIN, Surface.SLOT))
                 .pos(11 + i * 24, 189)
                 .size(18);
             samples.add(sample);
@@ -510,7 +514,7 @@ public final class HologramAeContainerScreen extends ModularScreen {
 
         MarkerWidget(int cell) {
             this.cell = cell;
-            size(18).background(HologramMuiTheme.PANEL)
+            size(18).background(V8ControlSurfaces.texture(HologramEditorTheme.SKIN, Surface.SLOT))
                 .displayAmount(true);
             item(new ObjectValue.Dynamic<>(ItemStack.class, () -> {
                 int index = visibleIndex(cell);

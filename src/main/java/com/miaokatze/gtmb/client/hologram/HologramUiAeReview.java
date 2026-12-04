@@ -120,7 +120,7 @@ final class HologramUiAeReview {
         GL11.glDepthMask(true);
         GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
-        drawRect(30, 42, 650, 302, 0xfc172f36);
+        ui.canvas.skin("panel", 30, 42, 620, 260);
         ui.canvas.text(this.aeReview.review ? "蓝图保存综合告知 · " + this.aeReview.name : "蓝图综合提示", 42, 49, 598, 0xffe59b);
         boolean identityOnly = !this.aeReview.issues.isEmpty() && this.aeReview.issues.stream()
             .allMatch(issue -> issue.code.startsWith("identity."));
@@ -477,7 +477,7 @@ final class HologramUiAeReview {
         ui.canvas.controls()
             .clear();
         ui.canvas.tooltip(null);
-        drawRect(90, 96, 590, 248, 0xfc172f36);
+        ui.canvas.skin("panel", 90, 96, 500, 152);
         ui.canvas.text("正在定位相关蓝图结构…", 110, 114, 460, 0xffe59b);
         ui.canvas.text("结构：" + this.aeReviewNavigation.structureId, 110, 139, 460, 0x8bdddf);
         ui.canvas.text("切换完成后，将自动定位到对应方块。", 110, 161, 460, 0xa9d6cf);

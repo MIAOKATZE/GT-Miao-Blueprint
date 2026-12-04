@@ -7,9 +7,9 @@ import net.minecraft.client.Minecraft;
 
 import org.lwjgl.input.Keyboard;
 
-import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
-import com.cleanroommc.modularui.theme.WidgetThemeEntry;
-import com.cleanroommc.modularui.widget.Widget;
+import codegt.mui2.v7.modules.ConsequenceTelemetryBar;
+import codegt.mui2.v7.modules.HeroReadoutCard;
+import codegt.mui2.v7.modules.InspectorPropertyGrid;
 
 /** Opens on the confirming click, before any server validation or native preview work. */
 final class HologramPlacementLoadingScreen extends HologramMuiScreen {
@@ -39,36 +39,70 @@ final class HologramPlacementLoadingScreen extends HologramMuiScreen {
 
     @Override
     protected void buildPanel() {
-        HologramMuiTheme.header(panel(), () -> HologramUiText.projector("library.placement_title"), 430);
-        panel().child(HologramMuiTheme.label(this::placementStatus, 14, 42, 402, 32, HologramMuiTheme.TEXT));
+        var skin = HologramEditorTheme.SKIN;
         panel().child(
-            new Progress().pos(14, 82)
-                .size(402, 38));
+            new ConsequenceTelemetryBar(skin, "placement-phase").primaryTag(() -> text("title"))
+                .consequence(this::placementStatus)
+                .detailTooltip(this::placementStatus)
+                .pos(12, 8)
+                .size(406, 26));
         panel().child(
-            HologramMuiTheme.button(
-                () -> HologramUiText.projector(
-                    HologramBackgroundTasks.ownedPlacementContinuing(owned) ? "library.placement_background"
-                        : "library.placement_return"),
-                112,
-                128,
-                206,
-                20,
+            new HeroReadoutCard(skin, "placement-progress-bar").title(() -> text("progress"))
+                .currentText(this::percent)
+                .ratio(this::fraction)
+                .hoverSummary(this::placementStatus)
+                .pos(12, 42)
+                .size(150, 70));
+        InspectorPropertyGrid readings = new InspectorPropertyGrid(skin, "placement-quantities")
+            .addRow(() -> text("count"), this::amount)
+            .addRow(() -> text("time"), this::elapsed);
+        panel().child(
+            readings.pos(168, 42)
+                .size(250, 70));
+        panel().child(
+            HologramMuiTheme.primaryButton(
+                () -> text(HologramBackgroundTasks.ownedPlacementContinuing(owned) ? "background" : "return"),
+                214,
+                126,
+                204,
+                24,
                 () -> {
                     HologramBackgroundTasks.leaveOwnedPlacement(owned);
                     Minecraft.getMinecraft()
                         .displayGuiScreen(null);
-                }));
+                })
+                .name("placement-background"));
     }
 
-    private final class Progress extends Widget<Progress> {
+    private HologramProgress progress() {
+        return HologramBackgroundTasks.ownedPlacementView(owned);
+    }
 
-        @Override
-        public void draw(ModularGuiContext context, WidgetThemeEntry<?> theme) {
-            HologramProgress progress = HologramBackgroundTasks.ownedPlacementView(owned);
-            if (progress == null) return;
-            HologramProgressView.draw(Minecraft.getMinecraft().fontRenderer, progress, 0, 0, 402, 7, false);
-            Minecraft.getMinecraft().fontRenderer
-                .drawString(HologramProgressView.detail(progress), 0, 26, HologramEditorTheme.MUTED);
-        }
+    private double fraction() {
+        HologramProgress value = progress();
+        return value == null || value.percent() < 0 ? Double.NaN : value.percent() / 100d;
+    }
+
+    private String percent() {
+        HologramProgress value = progress();
+        return value == null || value.percent() < 0 ? "—" : value.percent() + "%";
+    }
+
+    private String amount() {
+        HologramProgress value = progress();
+        if (value == null) return "—";
+        String detail = HologramProgressView.detail(value);
+        if (!detail.isEmpty()) return detail;
+        if (value.done <= 0) return "—";
+        return value.done + " " + HologramProgressView.phase("unit." + value.unit);
+    }
+
+    private String elapsed() {
+        HologramProgress value = progress();
+        return value == null ? "—" : value.elapsedSeconds(System.nanoTime()) + " s";
+    }
+
+    private static String text(String suffix) {
+        return HologramUiText.projector("library.placement_" + suffix);
     }
 }

@@ -13,15 +13,19 @@ import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
-import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.api.layout.IViewportStack;
 import com.cleanroommc.modularui.api.widget.Interactable;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.Widget;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.miaokatze.miaokatzecore.api.ui.CanvasTransform;
+import com.miaokatze.miaoui.core.UiBehaviors;
+
+import codegt.mui2.v7.modules.DomainIconButton;
+import codegt.mui2.v7.modules.DomainIconButton.KeyTone;
 
 /** Native control layer above the projector's specialized scene renderer. */
 abstract class HologramMuiCanvasScreen extends HologramMuiScreen {
@@ -365,28 +369,39 @@ abstract class HologramMuiCanvasScreen extends HologramMuiScreen {
         private final ButtonWidget<?> widget;
 
         NativeButton(int id) {
-            widget = new ButtonWidget<>().name("projector_control_" + id)
-                .background(HologramMuiTheme.guidanceBackground(false, () -> accent, () -> enabled, () -> selected))
-                .hoverBackground(HologramMuiTheme.guidanceBackground(true, () -> accent, () -> enabled, () -> selected))
-                .overlay(
-                    IKey.dynamic(() -> iconOnly ? "" : text)
-                        .color(() -> HologramUiAccent.textColor(accent, enabled))
-                        .shadow(false),
-                    (context, x, y, width, height, theme) -> {
-                        if (icon != null && iconOnly) {
-                            int size = height >= 24 && width >= 24 ? 24 : 12;
-                            HologramEditorIcons.draw(
-                                icon,
-                                Math.round(x + (width - size) / 2),
-                                Math.round(y + (height - size) / 2),
-                                size,
-                                true,
-                                enabled,
-                                selected,
-                                hovering());
-                        }
-                        if (voucherRibbon) HologramVoucherRibbon.draw(x, y, width, height);
-                    })
+            widget = new ButtonWidget<>().name("projector_control_" + id);
+            DomainIconButton.skinNative(
+                HologramEditorTheme.SKIN,
+                widget,
+                () -> text,
+                () -> enabled,
+                () -> selected,
+                KeyTone.STANDARD);
+            widget.overlay(HologramEditorNativeTheme.light((context, x, y, width, height, theme) -> {
+                if (iconOnly) {
+                    int size = height >= 24 && width >= 24 ? 24 : HologramEditorIcons.DISPLAY_SIZE;
+                    HologramEditorIcons.draw(
+                        icon,
+                        x + (width - size) / 2,
+                        y + (height - size) / 2,
+                        size,
+                        false,
+                        enabled,
+                        selected,
+                        hovering());
+                } else {
+                    UiBehaviors.drawFittedSingleLine(
+                        text,
+                        x + 2,
+                        y,
+                        width - 4,
+                        height,
+                        enabled ? HologramEditorTheme.BUTTON_TEXT : HologramEditorTheme.PALETTE.textDisabled(),
+                        false,
+                        Alignment.Center);
+                }
+                if (voucherRibbon) HologramVoucherRibbon.draw(x, y, width, height);
+            }, () -> accent, () -> enabled))
                 .tooltipBuilder(tooltip -> {
                     if (sceneTooltip) return;
                     String help = nativeTooltip(id, enabled);

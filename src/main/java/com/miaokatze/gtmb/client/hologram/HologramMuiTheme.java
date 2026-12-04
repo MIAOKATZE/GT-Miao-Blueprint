@@ -4,11 +4,8 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.util.function.BooleanSupplier;
-import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-
-import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.drawable.IKey;
@@ -22,13 +19,17 @@ import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
 
-/** Paper controls use dark ink; legacy custom dark rows keep the original light text tokens. */
+import codegt.mui2.v7.modules.DomainIconButton;
+import codegt.mui2.v7.modules.DomainIconButton.KeyTone;
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+
+/** Shared controls for standalone and embedded GTMB panels. */
 final class HologramMuiTheme {
 
     static final int TEXT = 0xffedf1eb, TITLE = 0xffefcb8a, MUTED = 0xff9bacb3, ERROR = 0xffff9891;
 
     static final UITexture PANEL = HologramEditorTheme.PANEL;
-    static final UITexture CLOTH = HologramEditorTheme.CLOTH;
+    static final UITexture CLOTH = PANEL;
     static final UITexture BUTTON = HologramEditorTheme.BUTTON;
     static final UITexture PRESSED = HologramEditorTheme.HOVER;
     private static final UITexture CAT = UITexture.builder()
@@ -57,50 +58,24 @@ final class HologramMuiTheme {
     }
 
     static ButtonWidget<?> button(Supplier<String> text, int x, int y, int width, int height, Runnable action) {
+        return button(text, x, y, width, height, action, KeyTone.STANDARD);
+    }
+
+    static ButtonWidget<?> primaryButton(Supplier<String> text, int x, int y, int width, int height, Runnable action) {
+        return button(text, x, y, width, height, action, KeyTone.PRIMARY);
+    }
+
+    private static ButtonWidget<?> button(Supplier<String> text, int x, int y, int width, int height, Runnable action,
+        KeyTone tone) {
         ProjectorButton result = new ProjectorButton();
+        DomainIconButton.skinNative(HologramEditorTheme.SKIN, result, text, () -> result.active, null, tone);
         return result.pos(x, y)
             .size(width, height)
-            .background(
-                (context, px, py, pw, ph, theme) -> HologramEditorTheme.button(result.active, result.primary, false)
-                    .draw(context, px, py, pw, ph, theme))
-            .hoverBackground(
-                (context, px, py, pw, ph, theme) -> HologramEditorTheme.button(result.active, result.primary, true)
-                    .draw(context, px, py, pw, ph, theme))
-            .overlay(
-                IKey.dynamic(text)
-                    .color(() -> result.active ? TEXT : MUTED)
-                    .shadow(false))
             .onMousePressed(button -> {
                 if (button != 0 || !result.active) return false;
                 action.run();
                 return true;
             });
-    }
-
-    static ButtonWidget<?> primaryButton(Supplier<String> text, int x, int y, int width, int height, Runnable action) {
-        ProjectorButton result = (ProjectorButton) button(text, x, y, width, height, action);
-        result.primary = true;
-        return result;
-    }
-
-    /** Sample render time only, preserving each action's semantic color as a pixel breathing edge. */
-    static IDrawable guidanceBackground(boolean hover, IntSupplier accent, BooleanSupplier enabled) {
-        return guidanceBackground(hover, accent, enabled, () -> false);
-    }
-
-    static IDrawable guidanceBackground(boolean hover, IntSupplier accent, BooleanSupplier enabled,
-        BooleanSupplier selected) {
-        return (context, x, y, width, height, theme) -> {
-            GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
-            try {
-                boolean active = enabled.getAsBoolean();
-                HologramEditorTheme.button(active, selected.getAsBoolean(), hover)
-                    .draw(context, x, y, width, height, theme);
-                HologramEditorTheme.drawGuidanceFrame(x, y, width, height, accent.getAsInt(), active);
-            } finally {
-                GL11.glPopAttrib();
-            }
-        };
     }
 
     static void header(ModularPanel panel, Supplier<String> title, int width) {
@@ -110,7 +85,7 @@ final class HologramMuiTheme {
                 .size(16));
         panel.child(label(title, 36, 9, width - 48, 18, TITLE));
         panel.child(
-            new Rectangle().color(0xffa1845b)
+            new Rectangle().color(HologramEditorTheme.PALETTE.divider())
                 .asWidget()
                 .pos(12, 31)
                 .size(width - 24, 1));
@@ -126,13 +101,10 @@ final class HologramMuiTheme {
     }
 
     static TextFieldWidget textField(StringValue value, int x, int y, int width, int height, int maxLength) {
-        return new TextFieldWidget().pos(x, y)
+        return V8ControlSurfaces.skinInput(HologramEditorTheme.SKIN, new TextFieldWidget())
+            .pos(x, y)
             .size(width, height)
-            .background(HologramEditorTheme.INPUT)
             .value(value)
-            .setTextColor(HologramEditorTheme.TEXT)
-            .hintColor(HologramEditorTheme.MUTED)
-            .setMarkedColor(0xffc4a36b)
             .setMaxLength(maxLength)
             .autoUpdateOnChange(true);
     }
@@ -140,7 +112,7 @@ final class HologramMuiTheme {
     /** MUI's enabled flag also hides a widget; unavailable actions remain visible in this theme. */
     private static final class ProjectorButton extends ButtonWidget<ProjectorButton> {
 
-        private boolean active = true, primary;
+        private boolean active = true;
 
         @Override
         public ProjectorButton setEnabledIf(Predicate<ProjectorButton> condition) {
