@@ -184,5 +184,153 @@ public final class HologramCutStoragePreviewRegression {
         SimpleAssert.that(
             HologramCutClient.ClipBounds.read(safe) == null,
             "wrongly typed sequence cannot arm bounds-only placement");
+        modelRequests(received, bounds, endpoint);
+    }
+
+    private static void modelRequests(NBTTagCompound directory, HologramCutClient.ClipBounds first, UUID endpoint) {
+        HologramCutModelRequest requests = new HologramCutModelRequest();
+        NBTTagCompound old = requests.select(first, endpoint, 0);
+        SimpleAssert.that(
+            "previewModel".equals(old.getString("action")) && old.getLong("entrySequence") == first.sequence
+                && endpoint.equals(HologramCutProtocol.boundsProof(old)),
+            "model reads bind the same clipboard row and connection proof as the accepted directory");
+        SimpleAssert
+            .that(requests.select(first, endpoint, 0) == null, "entering placement shares the browser's pending read");
+
+        NBTTagCompound other = (NBTTagCompound) directory.copy();
+        other.setString(
+            "id",
+            UUID.randomUUID()
+                .toString());
+        other.setLong("sequence", 73);
+        HologramCutClient.ClipBounds second = HologramCutClient.ClipBounds.read(other);
+        NBTTagCompound current = requests.select(second, endpoint, 0);
+        requests.receive(modelReply(old, first), second, endpoint, 0);
+        SimpleAssert
+            .that(requests.model(first.id) == null && requests.model(second.id) == null, "late old row stays hidden");
+
+        NBTTagCompound appearance = modelReply(current, second);
+        requests.receive(appearance, second, UUID.randomUUID(), 0);
+        SimpleAssert.that(requests.model(second.id) == null, "a replaced connection proof rejects the in-flight reply");
+        NBTTagCompound wrongExtent = (NBTTagCompound) appearance.copy();
+        wrongExtent.setInteger("sizeZ", second.sz + 1);
+        requests.receive(wrongExtent, second, endpoint, 0);
+        SimpleAssert.that(requests.model(second.id) == null, "appearance dimensions must bind the exact directory row");
+        requests.receive(appearance, second, endpoint, 0);
+        HologramCutModel model = requests.model(second.id);
+        SimpleAssert.that(model != null && model.cellCount() == 1, "the matching reply prepares a drawable model");
+        SimpleAssert
+            .that(requests.select(second, endpoint, 0) == null, "both cameras share the accepted model without a read");
+        appearance.getIntArray("positions")[0] = 0;
+        SimpleAssert.eq(5, model.position(0), "network arrays do not own the visible model");
+
+        for (Transform pose : new Transform[] { new Transform(1, 0, 0, 0), new Transform(0, 1, 0, 3),
+            new Transform(0, 0, 0, 7) }) {
+            int[] base = pose.point(1, 1, 2, model.sx, model.sy, model.sz);
+            int[] opposite = pose.vector(model.sx, model.sy, model.sz);
+            int[] translation = model.cornerOffset(pose);
+            int[] corner = pose.vector(1, 1, 2);
+            for (int axis = 0; axis < 3; axis++) SimpleAssert.eq(
+                base[axis],
+                corner[axis] + translation[axis] - (opposite[axis] < 0 ? 1 : 0),
+                "the rotated or mirrored model aligns to the discrete placement cell");
+        }
+        SimpleAssert.that(requests.model(second.id) == model, "local poses retain the same model instance");
+
+        NBTTagCompound unexpected = modelReply(current, second);
+        unexpected.setTag("cells", new NBTTagList());
+        SimpleAssert
+            .that(HologramCutModel.decode(unexpected) == null, "the appearance root cannot carry raw cut cells");
+        unexpected = modelReply(current, second);
+        unexpected.getTagList("palette", 10)
+            .getCompoundTagAt(0)
+            .setTag("tile", new NBTTagCompound());
+        SimpleAssert.that(HologramCutModel.decode(unexpected) == null, "palette entries cannot carry native tile data");
+        unexpected = modelReply(current, second);
+        unexpected.setIntArray("positions", new int[] { 5, 5 });
+        unexpected.setIntArray("materials", new int[] { 0, 0 });
+        SimpleAssert
+            .that(HologramCutModel.decode(unexpected) == null, "duplicate occupied coordinates fail validation");
+
+        requests.retain(null, endpoint);
+        requests.receive(modelReply(current, second), second, endpoint, 0);
+        SimpleAssert.that(requests.model(second.id) == null, "a consumed row cannot be revived by its reply");
+        current = requests.select(second, endpoint, 0);
+        NBTTagCompound rejected = new NBTTagCompound();
+        rejected.setString("requestId", current.getString("requestId"));
+        rejected.setBoolean("success", false);
+        SimpleAssert.that(
+            requests.reject(rejected, 100) && requests.select(second, endpoint, 0) == null,
+            "a failed visual read falls back without resending");
+        requests.retry(second.id);
+        NBTTagCompound busy = requests.select(second, endpoint, 0);
+        SimpleAssert.that(busy != null, "an explicit retry starts a fresh read");
+        rejected.setString("requestId", busy.getString("requestId"));
+        rejected.setString("code", "preview_busy");
+        SimpleAssert.that(
+            requests.reject(rejected, 100) && !requests.retryDue(300_000_099L),
+            "the busy fallback waits past the peer cooldown");
+        SimpleAssert.that(
+            requests.retryBusy(null, endpoint, 300_000_100L) == null && requests.retryDue(300_000_100L),
+            "a temporarily focused modal preserves the retry for the current row");
+        NBTTagCompound automatic = requests.retryBusy(second, endpoint, 300_000_101L);
+        SimpleAssert.that(
+            automatic != null && !automatic.getString("requestId")
+                .equals(busy.getString("requestId")),
+            "only the current row is retried with a new request");
+        rejected.setString("requestId", automatic.getString("requestId"));
+        SimpleAssert.that(
+            requests.reject(rejected, 300_000_101L) && !requests.retryDue(2_000_000_000L),
+            "a second busy reply does not restart the retry");
+        requests.retry(second.id);
+        busy = requests.select(second, endpoint, 0);
+        rejected.setString("requestId", busy.getString("requestId"));
+        requests.reject(rejected, 100);
+        requests.select(first, endpoint, 0);
+        SimpleAssert.that(
+            requests.retryBusy(second, endpoint, 2_000_000_000L) == null,
+            "a new selected row cancels the earlier deferred retry");
+        requests.clear();
+        SimpleAssert.that(requests.model(second.id) == null, "disconnect clears both the model and its pending read");
+
+        long start = 1000;
+        long deadline = start + HologramCutModelRequest.REPLY_TIMEOUT_NS;
+        NBTTagCompound expired = requests.select(second, endpoint, start);
+        requests.expire(deadline - 1);
+        SimpleAssert.that(!requests.timedOut(second.id), "an in-flight model has its full thirty-second budget");
+        requests.receive(modelReply(expired, second), second, endpoint, deadline);
+        SimpleAssert.that(
+            requests.timedOut(second.id) && requests.model(second.id) == null
+                && requests.select(second, endpoint, deadline) == null,
+            "a deadline-expired reply cannot install geometry or cause an automatic resend");
+        requests.retry(second.id);
+        NBTTagCompound refreshed = requests.select(second, endpoint, deadline + 1);
+        SimpleAssert.that(
+            refreshed != null && !refreshed.getString("requestId")
+                .equals(expired.getString("requestId")) && endpoint.equals(HologramCutProtocol.boundsProof(refreshed)),
+            "manual retry after timeout sends a new request with the same current proof");
+        requests.receive(modelReply(expired, second), second, endpoint, deadline + 2);
+        SimpleAssert.that(requests.model(second.id) == null, "the retired request cannot replace the manual retry");
+        requests.receive(modelReply(refreshed, second), second, endpoint, deadline + 3);
+        SimpleAssert.that(requests.model(second.id) != null, "the fresh reply restores the same row's model");
+    }
+
+    private static NBTTagCompound modelReply(NBTTagCompound request, HologramCutClient.ClipBounds bounds) {
+        NBTTagCompound reply = new NBTTagCompound();
+        reply.setString("requestId", request.getString("requestId"));
+        reply.setString("id", bounds.id);
+        reply.setLong("entrySequence", bounds.sequence);
+        reply.setInteger("sizeX", bounds.sx);
+        reply.setInteger("sizeY", bounds.sy);
+        reply.setInteger("sizeZ", bounds.sz);
+        NBTTagCompound material = new NBTTagCompound();
+        material.setString("block", "minecraft:stone");
+        material.setInteger("meta", 0);
+        NBTTagList palette = new NBTTagList();
+        palette.appendTag(material);
+        reply.setTag("palette", palette);
+        reply.setIntArray("positions", new int[] { 5 });
+        reply.setIntArray("materials", new int[] { 0 });
+        return reply;
     }
 }

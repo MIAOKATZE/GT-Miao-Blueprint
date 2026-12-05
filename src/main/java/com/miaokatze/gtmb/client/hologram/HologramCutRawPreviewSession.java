@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.client.hologram;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.FloatBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -42,6 +43,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 
+import com.miaokatze.gtmb.api.CutTransforms.Transform;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteDisplayList;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteSession;
@@ -65,6 +67,8 @@ final class HologramCutRawPreviewSession {
     private final Map<String, Region> RESIDENT = new LinkedHashMap<>(16, .75f, true);
     private final Map<String, String> FAILURES = new LinkedHashMap<>();
     private NBTTagCompound source;
+    private HologramCutModel model;
+    private ModelPose modelPose;
     private HologramCutRawPreviewWorld world;
     private String digest = "";
     private long generation, frames, staticAttempts, staticRendered, tesrAttempts, tesrRendered;
@@ -96,8 +100,22 @@ final class HologramCutRawPreviewSession {
         digest = digest(source);
         generation++;
         world = new HologramCutRawPreviewWorld(source, (cell, error) -> fail(cell, "tile", error));
+        indexWorld();
+    }
+
+    void updateModel(HologramCutModel next) {
+        if (next == model && source == null) return;
+        release();
+        if (next == null) return;
+        model = next;
+        generation++;
+        world = new HologramCutRawPreviewWorld(next, (cell, error) -> fail(cell, "tile", error));
+        indexWorld();
+    }
+
+    private void indexWorld() {
         for (HologramCutRawPreviewWorld.Cell cell : world.cells.values()) {
-            if (cell.raw.hasKey("tile", 10)) tilePayloads++;
+            if (cell.raw != null && cell.raw.hasKey("tile", 10)) tilePayloads++;
             if (cell.block == Blocks.air) continue;
             nonAir++;
             String key = HologramCutRawPreviewWorld
@@ -111,53 +129,70 @@ final class HologramCutRawPreviewSession {
                     cell.z / REGION_SIZE * REGION_SIZE));
             region.cells.add(cell);
             if (cell.block == null)
-                fail(cell, "registry", new IllegalStateException("Missing block " + cell.raw.getString("block")));
+                fail(cell, "registry", new IllegalStateException("Missing block " + cell.blockKey()));
         }
     }
 
     /** World anchor coordinates, with the normal RenderWorldLast view transform already installed by Minecraft. */
     public void render(double anchorX, double anchorY, double anchorZ, float partialTicks) {
+        render(anchorX, anchorY, anchorZ, null, partialTicks);
+    }
+
+    boolean render(double anchorX, double anchorY, double anchorZ, Transform pose, float partialTicks) {
         if (lite.contextChanged()) reload();
-        if (world == null) return;
+        if (world == null) return false;
         Minecraft mc = Minecraft.getMinecraft();
         Entity camera = mc.renderViewEntity;
-        if (camera == null) return;
+        if (camera == null) return false;
         double cx = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * partialTicks;
         double cy = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partialTicks;
         double cz = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTicks;
         Frustrum frustum = new Frustrum();
         frustum.setPosition(cx, cy, cz);
+        ModelPose transformed = null;
+        if (model != null && pose != null) {
+            if (modelPose == null || modelPose.pose != pose) modelPose = new ModelPose(model, pose);
+            transformed = modelPose;
+        }
         List<Region> visible = new ArrayList<>();
         Set<String> pinned = new HashSet<>();
-        for (Region region : REGIONS.values()) if (frustum.isBoundingBoxInFrustum(
-            AxisAlignedBB.getBoundingBox(
-                anchorX + region.x,
-                anchorY + region.y,
-                anchorZ + region.z,
-                anchorX + region.x + REGION_SIZE,
-                anchorY + region.y + REGION_SIZE,
-                anchorZ + region.z + REGION_SIZE))) {
-                    visible.add(region);
-                    pinned.add(region.key);
-                }
-        renderRegions(visible, pinned, anchorX - cx, anchorY - cy, anchorZ - cz, partialTicks);
+        for (Region region : REGIONS.values()) {
+            double x = anchorX + (transformed == null ? region.x : transformed.minimum(0, region));
+            double y = anchorY + (transformed == null ? region.y : transformed.minimum(1, region));
+            double z = anchorZ + (transformed == null ? region.z : transformed.minimum(2, region));
+            if (frustum.isBoundingBoxInFrustum(
+                AxisAlignedBB.getBoundingBox(x, y, z, x + REGION_SIZE, y + REGION_SIZE, z + REGION_SIZE))) {
+                visible.add(region);
+                pinned.add(region.key);
+            }
+        }
+        return renderRegions(visible, pinned, anchorX - cx, anchorY - cy, anchorZ - cz, transformed, partialTicks);
     }
 
     /** Local camera supplied by a GUI framebuffer; shares the exact native world ghost renderer. */
-    void renderLocal(float partialTicks) {
+    boolean renderLocal(float partialTicks) {
         if (lite.contextChanged()) reload();
-        if (world == null) return;
-        renderRegions(new ArrayList<>(REGIONS.values()), new HashSet<>(REGIONS.keySet()), 0, 0, 0, partialTicks);
+        if (world == null) return false;
+        return renderRegions(
+            new ArrayList<>(REGIONS.values()),
+            new HashSet<>(REGIONS.keySet()),
+            0,
+            0,
+            0,
+            null,
+            partialTicks);
     }
 
     void reload() {
         NBTTagCompound retained = source;
+        HologramCutModel retainedModel = model;
         release();
         if (retained != null) update(retained);
+        else if (retainedModel != null) updateModel(retainedModel);
     }
 
-    private void renderRegions(List<Region> visible, Set<String> pinned, double dx, double dy, double dz,
-        float partialTicks) {
+    private boolean renderRegions(List<Region> visible, Set<String> pinned, double dx, double dy, double dz,
+        ModelPose transformed, float partialTicks) {
         Minecraft mc = Minecraft.getMinecraft();
         MiaoVisonLiteRenderScope.StateWitness witness = CHECK_RENDER_STATE ? new MiaoVisonLiteRenderScope.StateWitness()
             : null;
@@ -168,10 +203,11 @@ final class HologramCutRawPreviewSession {
         try {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glTranslated(dx, dy, dz);
+            if (transformed != null) GL11.glMultMatrix(transformed.matrix);
             if (witness != null) frame.prepareReadback();
             if (!ghost.begin()) {
                 outlines(visible, frame);
-                return;
+                return false;
             }
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
@@ -204,7 +240,7 @@ final class HologramCutRawPreviewSession {
                     renderTile(cell, partialTicks);
                 }
             }
-            java.nio.IntBuffer viewport = BufferUtils.createIntBuffer(4);
+            java.nio.IntBuffer viewport = BufferUtils.createIntBuffer(16);
             GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
             try {
                 ghost.composite(frame);
@@ -214,6 +250,7 @@ final class HologramCutRawPreviewSession {
             }
             outlines(visible, frame);
             ghost.finishFrame();
+            return true;
         } catch (Throwable failure) {
             requireRecoverable(failure);
             ghostFailure = failure.getClass()
@@ -221,6 +258,7 @@ final class HologramCutRawPreviewSession {
                 + String.valueOf(failure.getMessage());
             ghost.bindDestination();
             outlines(visible, frame);
+            return false;
         } finally {
             frame.close();
             if (witness != null) {
@@ -287,7 +325,7 @@ final class HologramCutRawPreviewSession {
         try {
             TileEntity tile = world.getTileEntity(cell.x, cell.y, cell.z);
             tesr = tile == null ? null : TileEntityRendererDispatcher.instance.getSpecialRenderer(tile);
-            cableContext = HologramAeNativeRender.cableContext(block, tile);
+            if (tile != null) cableContext = HologramAeNativeRender.cableContext(block, tile);
             tessState = new MiaoVisonLiteRenderScope.ClientTessState(Tessellator.instance);
             prepareBlockTexture();
             list = MiaoVisonLiteDisplayList.allocate();
@@ -297,8 +335,15 @@ final class HologramCutRawPreviewSession {
             RenderBlocks renderer = new RenderBlocks(world);
             renderer.enableAO = false;
             renderer.renderAllFaces = false;
+            boolean simpleShell = cell.appearance != null && tile == null
+                && (block.hasTileEntity(cell.meta) || block.getRenderType() < 0 || handler(block) != null);
+            if (simpleShell) {
+                renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
+                var icon = block.getIcon(0, cell.meta);
+                renderer.setOverrideBlockTexture(icon == null ? Blocks.stone.getIcon(0, 0) : icon);
+            }
             for (int pass = 0; pass < 2; pass++) {
-                if (!block.canRenderInPass(pass)) continue;
+                if (simpleShell ? pass != block.getRenderBlockPass() : !block.canRenderInPass(pass)) continue;
                 WORLD_PASS.setInt(null, pass);
                 ForgeHooksClient.setRenderPass(pass);
                 Tessellator tess = Tessellator.instance;
@@ -307,16 +352,20 @@ final class HologramCutRawPreviewSession {
                 tess.setBrightness(0xf000f0);
                 tess.setColorOpaque_F(1, 1, 1);
                 staticAttempts++;
-                ISimpleBlockRenderingHandler handler = handler(block);
-                if (handler == null) renderer.renderBlockByRenderType(block, cell.x, cell.y, cell.z);
-                else handler.renderWorldBlock(world, cell.x, cell.y, cell.z, block, block.getRenderType(), renderer);
+                if (simpleShell) renderer.renderStandardBlock(block, cell.x, cell.y, cell.z);
+                else {
+                    ISimpleBlockRenderingHandler handler = handler(block);
+                    if (handler == null) renderer.renderBlockByRenderType(block, cell.x, cell.y, cell.z);
+                    else handler
+                        .renderWorldBlock(world, cell.x, cell.y, cell.z, block, block.getRenderType(), renderer);
+                }
                 vertices += VERTICES.getInt(tess);
                 tess.draw();
             }
             list.finish();
             opened = false;
             if (vertices != 0) staticRendered++;
-            if (vertices == 0 && tesr == null && block.getRenderType() < 0) {
+            if (vertices == 0 && tesr == null && block.getRenderType() < 0 && !simpleShell) {
                 cell.staticFailed = true;
                 fail(cell, "static", new IllegalStateException("No native block geometry or TESR"));
             }
@@ -484,7 +533,7 @@ final class HologramCutRawPreviewSession {
         FAILURES.put(
             position + " " + stage,
             position + " ["
-                + cell.raw.getString("block")
+                + cell.blockKey()
                 + "] "
                 + stage
                 + ": "
@@ -528,7 +577,7 @@ final class HologramCutRawPreviewSession {
         int loaded = 0, parts = 0, lists = 0;
         if (world != null) for (HologramCutRawPreviewWorld.Cell cell : world.cells.values()) if (cell.tile != null) {
             loaded++;
-            if ("savedMultipart".equals(
+            if (cell.raw != null && "savedMultipart".equals(
                 cell.raw.getCompoundTag("tile")
                     .getString("id")))
                 try {
@@ -586,8 +635,10 @@ final class HologramCutRawPreviewSession {
             return out;
         }
         out.setBoolean("present", true);
-        out.setTag("sourceCell", cell.raw.copy());
-        out.setString("sourceCellSha256", digest(cell.raw));
+        if (cell.raw != null) {
+            out.setTag("sourceCell", cell.raw.copy());
+            out.setString("sourceCellSha256", digest(cell.raw));
+        }
         out.setBoolean("factoryInputCaptured", cell.factoryPayload != null);
         if (cell.factoryPayload != null) {
             out.setTag("factoryPayload", cell.factoryPayload.copy());
@@ -675,11 +726,39 @@ final class HologramCutRawPreviewSession {
         if (world != null) world.release();
         world = null;
         source = null;
+        model = null;
+        modelPose = null;
         digest = "";
         nonAir = tilePayloads = pending = 0;
         frames = staticAttempts = staticRendered = tesrAttempts = tesrRendered = 0;
         textureChecks = textureMismatches = 0;
         observedActiveTexture = observedClientTexture = observedTexture = expectedTexture = observedMatrixMode = 0;
+    }
+
+    private static final class ModelPose {
+
+        private final Transform pose;
+        private final int[] axes, offset;
+        private final FloatBuffer matrix = BufferUtils.createFloatBuffer(16);
+
+        private ModelPose(HologramCutModel model, Transform pose) {
+            this.pose = pose;
+            axes = pose.matrix();
+            offset = model.cornerOffset(pose);
+            matrix
+                .put(
+                    new float[] { axes[0], axes[3], axes[6], 0, axes[1], axes[4], axes[7], 0, axes[2], axes[5], axes[8],
+                        0, offset[0], offset[1], offset[2], 1 })
+                .flip();
+        }
+
+        private int minimum(int axis, Region region) {
+            int row = axis * 3, half = REGION_SIZE / 2;
+            return offset[axis] + axes[row] * (region.x + half)
+                + axes[row + 1] * (region.y + half)
+                + axes[row + 2] * (region.z + half)
+                - half;
+        }
     }
 
     private static final class Region {

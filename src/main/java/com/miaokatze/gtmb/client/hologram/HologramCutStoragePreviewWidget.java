@@ -67,7 +67,10 @@ final class HologramCutStoragePreviewWidget extends Widget<HologramCutStoragePre
     @Override
     public void draw(ModularGuiContext context, WidgetThemeEntry<?> widgetTheme) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (preview.renderer() == null || preview.raw() == null) {
+        HologramCutModel model = preview.model();
+        HologramCutRawPreviewSession renderer = preview.renderer();
+        NBTTagCompound raw = model == null ? preview.raw() : null;
+        if (renderer == null || (model == null && raw == null)) {
             String message = preview.notice();
             if (message.isEmpty()) message = HologramCutStoragePreview.text("choose");
             mc.fontRenderer.drawSplitString(message, 7, 8, Math.max(20, getArea().w() - 14), 0xffddcfa8);
@@ -107,8 +110,10 @@ final class HologramCutStoragePreviewWidget extends Widget<HologramCutStoragePre
             GL11.glClearDepth(1);
             GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
             GL11.glViewport(left, mc.displayHeight - bottom, w, h);
-            NBTTagCompound raw = preview.raw();
-            double x = raw.getInteger("sizeX"), y = raw.getInteger("sizeY"), z = raw.getInteger("sizeZ");
+            if (model != null) renderer.updateModel(model);
+            double x = model == null ? raw.getInteger("sizeX") : model.sx;
+            double y = model == null ? raw.getInteger("sizeY") : model.sy;
+            double z = model == null ? raw.getInteger("sizeZ") : model.sz;
             double radius = Math.max(1, Math.sqrt(x * x + y * y + z * z) / 2);
             double aspect = w / (double) h;
             double span = radius * 1.15 / Math.min(1, aspect) / zoom;
@@ -120,9 +125,8 @@ final class HologramCutStoragePreviewWidget extends Widget<HologramCutStoragePre
             GL11.glRotatef(pitch, 1, 0, 0);
             GL11.glRotatef(yaw, 0, 1, 0);
             GL11.glTranslated(-x / 2, -y / 2, -z / 2);
-            preview.renderer()
-                .renderLocal(context.getPartialTicks());
-            failure = "";
+            failure = renderer.renderLocal(context.getPartialTicks()) ? ""
+                : HologramCutStoragePreview.text("framebuffer");
         } catch (RuntimeException error) {
             failure = HologramCutStoragePreview.text("unavailable") + " "
                 + error.getClass()

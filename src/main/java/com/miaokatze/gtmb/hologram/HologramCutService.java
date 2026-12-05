@@ -33,6 +33,8 @@ import com.miaokatze.gtmb.util.ServerTaskScheduler;
 public final class HologramCutService {
 
     private static final HologramRequestGate queued = new HologramRequestGate(8, 128);
+    private static final HologramRequestGate previewQueued = new HologramRequestGate(1, 4);
+    private static final long PREVIEW_INTERVAL_NANOS = 250_000_000L;
     private static final java.util.Map<UUID, DemolitionConnection> demolitionRequests = new java.util.HashMap<>();
     private static MinecraftServer recoveredServer;
 
@@ -54,10 +56,21 @@ public final class HologramCutService {
 
         final HologramWorkspace.ActionEndpoint endpoint;
         final UUID token = UUID.randomUUID();
+        final java.util.Map<String, Long> previewEntries = new java.util.HashMap<>();
         String lastOperation = "";
+        long previousPreview;
 
         CutCapability(HologramWorkspace.ActionEndpoint endpoint) {
             this.endpoint = endpoint;
+        }
+
+        void observeEntries(NBTTagList entries) {
+            previewEntries.clear();
+            for (int i = 0; i < entries.tagCount(); i++) {
+                NBTTagCompound entry = entries.getCompoundTagAt(i);
+                if (HologramCutEntry.canonicalId(entry.getString("id")) && entry.getLong("sequence") > 0)
+                    previewEntries.put(entry.getString("id"), entry.getLong("sequence"));
+            }
         }
     }
 
@@ -74,7 +87,7 @@ public final class HologramCutService {
         return fresh;
     }
 
-    /** Captured before any native or permission callback for one exact new clipboard write. */
+    /** Captured before native or permission callbacks for an exact clipboard action. */
     private static final class CutPermit {
 
         final EntityPlayerMP player;
@@ -84,19 +97,24 @@ public final class HologramCutService {
         final InventoryPlayer inventory;
         final ItemStack[] backing;
         final PlayerCapabilities permissions;
-        final boolean initiallyAllowed;
+        final boolean write, initiallyAllowed;
         final ItemStack tool;
         final Item item;
 
         CutPermit(EntityPlayerMP player, HologramWorkspace.ActionEndpoint endpoint, WorldServer world) {
+            this(player, endpoint, world, true);
+        }
+
+        CutPermit(EntityPlayerMP player, HologramWorkspace.ActionEndpoint endpoint, WorldServer world, boolean write) {
             this.player = player;
             this.endpoint = endpoint;
             this.world = world;
+            this.write = write;
             dimension = player.dimension;
             inventory = player.inventory;
             backing = inventory == null ? null : inventory.mainInventory;
             permissions = player.capabilities;
-            initiallyAllowed = permissions != null && permissions.allowEdit
+            initiallyAllowed = permissions != null && (!write || permissions.allowEdit)
                 && !player.isDead
                 && player.worldObj == world;
             slot = inventory == null ? -1 : inventory.currentItem;
@@ -116,7 +134,7 @@ public final class HologramCutService {
                 && backing[slot] == tool
                 && permissions != null
                 && player.capabilities == permissions
-                && permissions.allowEdit
+                && (!write || permissions.allowEdit)
                 && (endpoint == null || HologramWorkspace.cutActionCurrentPure(endpoint));
         }
 
@@ -164,6 +182,7 @@ public final class HologramCutService {
 
     public static void clear() {
         queued.clear();
+        previewQueued.clear();
         demolitionRequests.clear();
         boundsPeers.clear();
         recoveredServer = null;
@@ -180,20 +199,31 @@ public final class HologramCutService {
     static void receive(HologramWorkspace.ActionEndpoint endpoint, NBTTagCompound request) {
         if (endpoint == null || request == null || !HologramCutEntry.canonicalId(request.getString("requestId")))
             return;
-        HologramRequestGate.Lease lease = queued.acquire(endpoint.player);
+        boolean preview = HologramCutProtocol.MODEL_PREVIEW_ACTION.equals(request.getString("action"));
+        HologramRequestGate.Lease lease = (preview ? previewQueued : queued).acquire(endpoint.player);
         if (lease == null) {
             // No deferred, unscoped response on saturated ingress. The client reconciles by request ID.
             HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.ACTION_REJECTED, 1);
             return;
         }
-        NBTTagCompound copy = (NBTTagCompound) request.copy();
+        boolean malformedPreview = preview && !validModelRequest(request);
+        NBTTagCompound copy = malformedPreview ? reply(request) : (NBTTagCompound) request.copy();
         // Capture (never adopt) the holder seen by the same authenticated queued request.
-        CutPermit ingress = writesClipboard(copy.getString("action")) && endpoint.world instanceof WorldServer world
-            ? new CutPermit(endpoint.player, endpoint, world)
-            : null;
+        CutPermit ingress = (preview || writesClipboard(copy.getString("action")))
+            && endpoint.world instanceof WorldServer world ? new CutPermit(endpoint.player, endpoint, world, !preview)
+                : null;
         ServerTaskScheduler.scheduleServerTask(() -> {
             try {
                 if (!lease.active() || !HologramWorkspace.currentActionEndpoint(endpoint)) return;
+                if (preview) {
+                    if (malformedPreview) refuseModelPreview(
+                        endpoint,
+                        copy.getString("requestId"),
+                        "preview_invalid",
+                        "剪切预览请求无效，请同步暂存后重试。");
+                    else publishModelPreview(endpoint, copy, ingress);
+                    return;
+                }
                 EntityPlayerMP player = endpoint.player;
                 String action = copy.getString("action");
                 boolean demolitionControl = "demolitionStatus".equals(action) || "demolitionCancel".equals(action);
@@ -221,6 +251,65 @@ public final class HologramCutService {
                 lease.close();
             }
         });
+    }
+
+    private static boolean validModelRequest(NBTTagCompound request) {
+        return request.func_150296_c()
+            .size() == 6 && HologramCutEntry.canonicalId(request.getString("id"))
+            && request.hasKey("entrySequence", 4)
+            && request.getLong("entrySequence") > 0
+            && HologramCutProtocol.boundsProof(request) != null;
+    }
+
+    private static void publishModelPreview(HologramWorkspace.ActionEndpoint endpoint, NBTTagCompound request,
+        CutPermit permit) {
+        String requestId = request.getString("requestId");
+        CutCapability capability = boundsPeer(endpoint, false);
+        if (permit == null || capability == null
+            || !capability.token.equals(HologramCutProtocol.boundsProof(request))) {
+            refuseModelPreview(endpoint, requestId, "preview_context", "请在原维度持有投影仪并同步暂存后重试。");
+            return;
+        }
+        try {
+            permit.require();
+            String id = request.getString("id");
+            long sequence = request.getLong("entrySequence");
+            if (capability.previewEntries.getOrDefault(id, 0L) != sequence) {
+                refuseModelPreview(endpoint, requestId, "preview_entry_changed", "剪切条目已变化，请同步暂存后重试。");
+                return;
+            }
+            long now = System.nanoTime();
+            if (capability.previousPreview != 0 && now - capability.previousPreview < PREVIEW_INTERVAL_NANOS
+                || !HologramCutPreviewTransfers.available(endpoint)) {
+                refuseModelPreview(endpoint, requestId, "preview_busy", "剪切预览繁忙，请稍后重试。");
+                return;
+            }
+            capability.previousPreview = now;
+            HologramCutStorage storage = new HologramCutStorage(saveRoot(), endpoint.actor);
+            permit.require();
+            if (!HologramCutPreviewTransfers.offer(
+                endpoint,
+                storage,
+                requestId,
+                id,
+                sequence,
+                () -> permit.currentPure() && boundsPeers.get(endpoint.actor) == capability
+                    && capability.previewEntries.getOrDefault(id, 0L) == sequence))
+                refuseModelPreview(endpoint, requestId, "preview_busy", "剪切预览繁忙，请稍后重试。");
+        } catch (IOException | RuntimeException invalid) {
+            refuseModelPreview(endpoint, requestId, "preview_unavailable", "此剪切模型无法预览，暂存已保留。");
+        }
+    }
+
+    static void refuseModelPreview(HologramWorkspace.ActionEndpoint endpoint, String requestId, String code,
+        String message) {
+        NBTTagCompound response = new NBTTagCompound();
+        response.setString("action", "state");
+        response.setString("requestId", requestId);
+        response.setBoolean("success", false);
+        response.setString("code", code);
+        response.setString("message", message);
+        HologramNetwork.sendCutState(endpoint, response);
     }
 
     private static NBTTagCompound reply(NBTTagCompound request) {
@@ -369,11 +458,17 @@ public final class HologramCutService {
                 scopedRefusal = HologramWorkspace.legacyConstructionRefusal(player);
                 if (scopedRefusal != null) return rejectScopedMutation(response, scopedRefusal);
                 if (!HologramWorkspace.currentActionEndpoint(endpoint)) return response;
+                HologramCutPreviewTransfers.cancel(endpoint);
                 recover(storage, state); // Validates actor, phase, nonce and shape from the existing durable receipt.
             }
             if (list) {
                 CutCapability proof = capability == null ? boundsPeer(endpoint, true) : capability;
-                if (proof != null) HologramCutProtocol.writeBoundsProof(response, proof.token);
+                if (proof != null) {
+                    HologramCutProtocol.writeBoundsProof(response, proof.token);
+                    // Use a field already admitted by older clients' closed metadata decoder.
+                    response.setString("code", HologramCutProtocol.MODEL_PREVIEW_AVAILABLE);
+                    capability = proof;
+                }
                 response.setString("message", "剪切暂存已同步");
                 if (!reconcile.isEmpty()) reportRequestResult(response, state, reconcile);
             } else if (write) {
@@ -384,6 +479,7 @@ public final class HologramCutService {
                     WorldServer editWorld = editableWorld(player);
                     CutPermit permit = ingress == null ? new CutPermit(player, null, editWorld) : ingress;
                     permit.require();
+                    if (endpoint != null) HologramCutPreviewTransfers.cancel(endpoint);
                     // Leave enough tombstone capacity for every queued entry to be placed or undone.
                     if ("cut".equals(action) && state.getTagList("requests", 10)
                         .tagCount() >= 65536 - HologramCutProtocol.MAX_ENTRIES) throw new IOException("剪切请求记录已达安全上限");
@@ -491,6 +587,7 @@ public final class HologramCutService {
             if (response.getString("code")
                 .isEmpty()) response.setString("code", "ok");
             directory(response, state);
+            if (capability != null) capability.observeEntries(response.getTagList("entries", 10));
         } catch (Exception failure) {
             response.setBoolean("success", false);
             response.setString("code", failureCode);
@@ -796,7 +893,7 @@ public final class HologramCutService {
         response.setBoolean("requestCompleted", seen(state, id));
     }
 
-    private static NBTTagCompound find(NBTTagCompound state, String id) {
+    static NBTTagCompound find(NBTTagCompound state, String id) {
         NBTTagList entries = state.getTagList("entries", 10);
         if (id.isEmpty() && entries.tagCount() > 0) return entries.getCompoundTagAt(0);
         for (int i = 0; i < entries.tagCount(); i++) if (id.equals(

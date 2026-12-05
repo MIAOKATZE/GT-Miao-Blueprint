@@ -73,6 +73,10 @@ final class HologramEditorCutWorkspace {
                 return live == null ? null : live.renderer();
             }
 
+            public HologramCutModel model() {
+                return live == null ? null : live.model();
+            }
+
             public NBTTagCompound raw() {
                 return live == null ? null : live.raw();
             }
@@ -246,6 +250,7 @@ final class HologramEditorCutWorkspace {
     void activate(boolean value) {
         if (closed) return;
         active = value;
+        if (live != null) live.visible(value);
         if (!value || isolated) return;
         if (live == null) {
             live = new HologramCutStoragePreview();

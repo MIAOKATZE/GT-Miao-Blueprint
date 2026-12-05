@@ -13,11 +13,13 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.INetHandler;
 
 import com.miaokatze.gtmb.util.ServerTaskScheduler;
 
@@ -59,6 +61,20 @@ public final class HologramNetwork {
             return thread;
         });
     private static final Map<UUID, CutOutbox> cutOutgoing = new LinkedHashMap<>();
+    private static HologramSnapshotAssembly cutPreviewAssembly = new HologramSnapshotAssembly();
+    private static long cutPreviewGeneration, cutPreviewSequence = -1;
+    private static BiConsumer<NBTTagCompound, INetHandler> cutPreviewReceiver;
+    private static final java.util.concurrent.ThreadPoolExecutor cutPreviewDecoder = new java.util.concurrent.ThreadPoolExecutor(
+        1,
+        1,
+        0,
+        TimeUnit.MILLISECONDS,
+        new java.util.concurrent.ArrayBlockingQueue<>(1),
+        task -> {
+            Thread thread = new Thread(task, "GTMB cut model decoder");
+            thread.setDaemon(true);
+            return thread;
+        });
     private static final int MAX_BYTES = 1048576;
     private static final AtomicLong snapshotSequence = new AtomicLong();
     private static final Map<UUID, Outbox> outgoing = new LinkedHashMap<>();
@@ -104,6 +120,7 @@ public final class HologramNetwork {
         HologramSnapshotEncoding.clear();
         HologramSnapshotPreparation.clear();
         cutOutgoing.clear();
+        HologramCutPreviewTransfers.clear();
         HologramBusyReplies.clear();
     }
 
@@ -150,6 +167,7 @@ public final class HologramNetwork {
             HologramAttachmentUpload.Ack.class,
             9,
             Side.CLIENT);
+        channel.registerMessage(CutPreviewFragmentHandler.class, CutPreviewFragment.class, 10, Side.CLIENT);
         HologramAttachmentUpload.init(channel);
         HologramLibraryFacade.init();
         FMLCommonHandler.instance()
@@ -409,8 +427,24 @@ public final class HologramNetwork {
             cutClientGeneration.incrementAndGet();
             cutDecoder.getQueue()
                 .clear();
+            resetCutPreviewInput();
             HologramRuntimeMetrics.gauge(HologramRuntimeMetrics.Counter.CUT_DECODER_DEPTH, 0);
         }
+    }
+
+    public static void setCutPreviewReceiver(BiConsumer<NBTTagCompound, INetHandler> value) {
+        synchronized (cutTransportLock) {
+            cutPreviewReceiver = value;
+            resetCutPreviewInput();
+        }
+    }
+
+    private static void resetCutPreviewInput() {
+        cutPreviewGeneration++;
+        cutPreviewSequence = -1;
+        cutPreviewAssembly = new HologramSnapshotAssembly();
+        cutPreviewDecoder.getQueue()
+            .clear();
     }
 
     public static void clearAttachmentClientTransport() {
@@ -424,6 +458,7 @@ public final class HologramNetwork {
             cutClientGeneration.incrementAndGet();
             cutDecoder.getQueue()
                 .clear();
+            resetCutPreviewInput();
             HologramRuntimeMetrics.gauge(HologramRuntimeMetrics.Counter.CUT_DECODER_DEPTH, 0);
         }
     }
@@ -545,7 +580,11 @@ public final class HologramNetwork {
 
         NBTTagCompound decodeReply() throws IOException {
             if (!admitted()) throw new IOException("No admitted Cut metadata frame");
-            return HologramCutReplyCodec.decode(bytes);
+            NBTTagCompound state = HologramCutReplyCodec.decode(bytes);
+            if (state.getBoolean("success") && HologramCutProtocol.boundsProof(state) != null
+                && HologramCutProtocol.MODEL_PREVIEW_AVAILABLE.equals(state.getString("code")))
+                state.setBoolean("cutModelPreview", true);
+            return state;
         }
 
         public void fromBytes(ByteBuf buf) {
@@ -601,6 +640,7 @@ public final class HologramNetwork {
                     cutClientGeneration.incrementAndGet();
                     cutDecoder.getQueue()
                         .clear();
+                    resetCutPreviewInput();
                 }
                 if (message.sequence <= cutReplySequence) return null;
                 cutReplySequence = message.sequence;
@@ -638,6 +678,97 @@ public final class HologramNetwork {
                     HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.CUT_DECODER_REJECTED, 1);
                     com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Cut metadata decoder queue is full", full);
                 }
+            }
+            return null;
+        }
+    }
+
+    public static final class CutPreviewFragment implements IMessage {
+
+        private long sequence;
+        private int total, index;
+        private byte[] bytes;
+
+        public CutPreviewFragment() {}
+
+        CutPreviewFragment(long sequence, int total, int index, byte[] bytes) {
+            if (!fits(sequence, total, index, bytes.length)) throw new IllegalArgumentException("Cut model frame");
+            this.sequence = sequence;
+            this.total = total;
+            this.index = index;
+            this.bytes = bytes;
+        }
+
+        static boolean fits(long sequence, int total, int index, int length) {
+            return sequence > 0 && total > 0
+                && total <= HologramCutPreviewModel.MAX_BYTES
+                && index >= 0
+                && index <= (total - 1) / HologramSnapshotAssembly.CHUNK_BYTES
+                && length == Math
+                    .min(HologramSnapshotAssembly.CHUNK_BYTES, total - index * HologramSnapshotAssembly.CHUNK_BYTES);
+        }
+
+        @Override
+        public void fromBytes(ByteBuf buf) {
+            bytes = null;
+            if (buf.readableBytes() >= 20) {
+                sequence = buf.readLong();
+                total = buf.readInt();
+                index = buf.readInt();
+                int length = buf.readInt();
+                if (length == buf.readableBytes() && fits(sequence, total, index, length)) {
+                    bytes = new byte[length];
+                    buf.readBytes(bytes);
+                    return;
+                }
+            }
+            buf.skipBytes(buf.readableBytes());
+        }
+
+        @Override
+        public void toBytes(ByteBuf buf) {
+            if (bytes == null) throw new IllegalStateException("No admitted Cut model frame");
+            buf.writeLong(sequence);
+            buf.writeInt(total);
+            buf.writeInt(index);
+            buf.writeInt(bytes.length);
+            buf.writeBytes(bytes);
+        }
+    }
+
+    public static final class CutPreviewFragmentHandler implements IMessageHandler<CutPreviewFragment, IMessage> {
+
+        @Override
+        public IMessage onMessage(CutPreviewFragment message, MessageContext context) {
+            synchronized (cutTransportLock) {
+                INetHandler inbound = context.netHandler;
+                BiConsumer<NBTTagCompound, INetHandler> current = cutPreviewReceiver;
+                if (message.bytes == null || inbound == null
+                    || inbound != cutInbound
+                    || current == null
+                    || message.sequence < cutPreviewSequence) return null;
+                if (message.sequence > cutPreviewSequence) {
+                    if (message.index != 0) return null;
+                    cutPreviewSequence = message.sequence;
+                }
+                byte[] complete = cutPreviewAssembly
+                    .accept(message.sequence, message.total, message.index, message.bytes, System.nanoTime());
+                if (complete == null) return null;
+                long generation = cutPreviewGeneration;
+                cutPreviewDecoder.getQueue()
+                    .clear();
+                cutPreviewDecoder.execute(() -> {
+                    try {
+                        NBTTagCompound model = HologramCutPreviewModel.decode(complete);
+                        synchronized (cutTransportLock) {
+                            if (generation == cutPreviewGeneration && message.sequence == cutPreviewSequence
+                                && inbound == cutInbound
+                                && current == cutPreviewReceiver) current.accept(model, inbound);
+                        }
+                    } catch (IOException | RuntimeException invalid) {
+                        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Cut model preview rejected", invalid);
+                    }
+                });
             }
             return null;
         }
@@ -1230,7 +1361,11 @@ public final class HologramNetwork {
 
         @SubscribeEvent
         public void clientTick(TickEvent.ClientTickEvent event) {
-            if (event.phase == TickEvent.Phase.END) HologramAttachmentUpload.clientTick();
+            if (event.phase != TickEvent.Phase.END) return;
+            HologramAttachmentUpload.clientTick();
+            synchronized (cutTransportLock) {
+                cutPreviewAssembly.expire(System.nanoTime());
+            }
         }
 
         @SubscribeEvent
@@ -1271,6 +1406,7 @@ public final class HologramNetwork {
                 box.snapshots.removeFirst();
                 if (box.snapshots.isEmpty()) cuts.remove();
             }
+            HologramCutPreviewTransfers.tick(channel);
             // Rotate only the initial file-like hydration queues; normal interaction snapshots retain their FIFO.
             java.util.List<Outbox> initial = new java.util.ArrayList<>();
             for (Outbox box : outgoing.values()) {

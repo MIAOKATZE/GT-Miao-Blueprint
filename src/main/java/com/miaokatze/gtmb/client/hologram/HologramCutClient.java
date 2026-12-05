@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiIngameMenu;
@@ -15,6 +16,7 @@ import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.network.INetHandler;
 import net.minecraft.util.ChatComponentText;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.MouseEvent;
@@ -44,6 +46,9 @@ final class HologramCutClient {
     private final HologramWorldFlow.KeyEdge rotateKey = new HologramWorldFlow.KeyEdge();
     private Object world, connection, actor;
     private UUID boundsCapability;
+    private final HologramCutModelRequest modelRequest = new HologramCutModelRequest();
+    private boolean modelPreviewSupported;
+    private HologramCutRawPreviewSession worldModelRenderer;
     private String pendingRecovery = "", pendingRecoveryOp = "";
     private int dimension;
     private boolean loaded, directoryUnavailable, rightDown;
@@ -67,15 +72,18 @@ final class HologramCutClient {
     private HologramCutClient() {}
 
     void install() {
-        HologramNetwork.setCutReceiver((nbt, inbound) -> {
-            Minecraft minecraft = Minecraft.getMinecraft();
-            Object receivedWorld = minecraft.theWorld, connection = minecraft.getNetHandler();
-            Object receivedActor = minecraft.thePlayer;
-            if (receivedWorld == null || receivedActor == null || connection == null || inbound != connection) return;
-            minecraft.func_152344_a(() -> {
-                if (receivedWorld == minecraft.theWorld && connection == minecraft.getNetHandler()
-                    && receivedActor == minecraft.thePlayer) receive(nbt);
-            });
+        HologramNetwork.setCutReceiver((nbt, inbound) -> dispatch(nbt, inbound, this::receive));
+        HologramNetwork.setCutPreviewReceiver((nbt, inbound) -> dispatch(nbt, inbound, this::receiveModel));
+    }
+
+    private static void dispatch(NBTTagCompound nbt, INetHandler inbound, Consumer<NBTTagCompound> receiver) {
+        Minecraft minecraft = Minecraft.getMinecraft();
+        Object receivedWorld = minecraft.theWorld, connection = minecraft.getNetHandler();
+        Object receivedActor = minecraft.thePlayer;
+        if (receivedWorld == null || receivedActor == null || connection == null || inbound != connection) return;
+        minecraft.func_152344_a(() -> {
+            if (receivedWorld == minecraft.theWorld && connection == minecraft.getNetHandler()
+                && receivedActor == minecraft.thePlayer) receiver.accept(nbt);
         });
     }
 
@@ -161,6 +169,7 @@ final class HologramCutClient {
             connection = mc.getNetHandler();
             actor = mc.thePlayer;
             boundsCapability = null;
+            modelPreviewSupported = false;
             pendingRecovery = "";
             pendingRecoveryOp = "";
             dimension = mc.thePlayer == null ? 0 : mc.thePlayer.dimension;
@@ -228,6 +237,7 @@ final class HologramCutClient {
         }
         selectionInput.tick(selection, cameraReady && selecting() && held() && !busy() && !blueprintBusy());
         lockedNudge();
+        advanceModelRequest(System.nanoTime());
     }
 
     private void pollDemolition(long now) {
@@ -691,6 +701,7 @@ final class HologramCutClient {
         locked = null;
         nudgeContext++;
         if (stage == HologramCutInput.Stage.LOCKED) stage = HologramCutInput.Stage.MOVING;
+        if (placingModel()) requestModel(id);
     }
 
     void cycle(int delta) {
@@ -723,6 +734,7 @@ final class HologramCutClient {
         stage = HologramCutInput.Stage.MOVING;
         locked = null;
         lockedBounds = null;
+        requestModel(selected);
         mc().displayGuiScreen(null);
         status.show(text("moving"));
     }
@@ -894,7 +906,7 @@ final class HologramCutClient {
         mc().displayGuiScreen(
             new HologramCutConfirmScreen(
                 text("confirmPaste"),
-                "这里只显示范围。服务器会在放置前核对实际方块与权限。 " + coordinates(at) + " | " + poseSummary(),
+                "服务器会在放置前核对实际方块与权限。 " + coordinates(at) + " | " + poseSummary(),
                 () -> submitPaste(bounds, at, placementPose, proof),
                 this::cancel));
     }
@@ -981,6 +993,11 @@ final class HologramCutClient {
     }
 
     void cancel() {
+        modelRequest.clear();
+        if (worldModelRenderer != null) {
+            worldModelRenderer.release();
+            worldModelRenderer = null;
+        }
         continuous.exit();
         requests.exitActivity();
         operationProgress.clear();
@@ -1050,7 +1067,7 @@ final class HologramCutClient {
 
     private void receive(NBTTagCompound n) {
         if (!currentPeer()) return;
-        if (HologramCutStoragePreview.receive(n)) return;
+        if (modelRequest.reject(n, System.nanoTime()) || HologramCutStoragePreview.receive(n)) return;
         HologramCutRequests.Request reply = requests.acknowledge(n.getString("requestId"));
         if (reply == null) return; // old world/connection ACK cannot revive a preview
         String op = reply.action;
@@ -1060,7 +1077,11 @@ final class HologramCutClient {
         }
         boolean recoveryPending = "recovery_pending".equals(n.getString("code"));
         boolean acceptedDirectory = n.getBoolean("success") && n.hasKey("entries", 9) && !recoveryPending;
-        if ("list".equals(op) && acceptedDirectory) boundsCapability = acceptedBoundsProof(op, true, n);
+        if ("list".equals(op) && acceptedDirectory) {
+            boundsCapability = acceptedBoundsProof(op, true, n);
+            modelPreviewSupported = boundsCapability != null && ("model_preview_available".equals(n.getString("code"))
+                || n.hasKey("cutModelPreview", 1) && n.getBoolean("cutModelPreview"));
+        }
         if ("bounds_protocol_required".equals(n.getString("code"))) boundsCapability = null;
         if (recoveryPending && reply.writesWorld() && boundsCapability != null) {
             pendingRecovery = reply.id;
@@ -1133,9 +1154,67 @@ final class HologramCutClient {
         if (n.getBoolean("success") && requests.currentActivity(reply) && ("paste".equals(op) || "undo".equals(op)))
             cancel();
         if ("cut".equals(op)) finishCut(reply.id, n.getBoolean("success"));
+        if (acceptedDirectory) {
+            modelRequest.retain(clipboardBounds(modelRequest.selectedId()), boundsCapability);
+            if (!modelPreviewSupported) modelRequest.clear();
+            String storageSelection = HologramCutStoragePreview.selectedModelEntry();
+            if (!storageSelection.isEmpty()) requestModel(storageSelection);
+            else if (placingModel()) requestModel(selected);
+        }
         if (!"list".equals(op) && !"preview".equals(op)
             && (!"cut".equals(op) || !n.getBoolean("success"))
             && mc().thePlayer != null) mc().thePlayer.addChatMessage(new ChatComponentText(status()));
+    }
+
+    private boolean placingModel() {
+        return stage == HologramCutInput.Stage.MOVING || stage == HologramCutInput.Stage.LOCKED;
+    }
+
+    void requestModel(String id) {
+        if (!canRequestModel()) return;
+        NBTTagCompound packet = modelRequest.select(clipboardBounds(id), boundsCapability, System.nanoTime());
+        if (packet != null) HologramNetwork.sendCutAction(packet);
+    }
+
+    private boolean canRequestModel() {
+        return modelPreviewSupported && held() && currentPeer() && !busy();
+    }
+
+    private void advanceModelRequest(long now) {
+        modelRequest.expire(now);
+        if (!modelRequest.retryDue(now)) return;
+        String id = HologramCutStoragePreview.selectedModelEntry();
+        if (id.isEmpty() && placingModel() && HologramClient.worldInputFocused()) id = selected;
+        ClipBounds row = canRequestModel() ? clipboardBounds(id) : null;
+        NBTTagCompound packet = modelRequest.retryBusy(row, boundsCapability, now);
+        if (packet != null) HologramNetwork.sendCutAction(packet);
+    }
+
+    void retryModel(String id) {
+        modelRequest.retry(id);
+        requestModel(id);
+    }
+
+    void closeStorageModel(String id) {
+        if (placingModel()) {
+            if (!selected.equals(id)) requestModel(selected);
+        } else if (modelRequest.selectedId()
+            .equals(id)) modelRequest.clear();
+    }
+
+    private void receiveModel(NBTTagCompound reply) {
+        if (!modelPreviewSupported || !currentPeer() || !held()) return;
+        modelRequest.receive(reply, clipboardBounds(modelRequest.selectedId()), boundsCapability, System.nanoTime());
+    }
+
+    boolean modelTimedOut(String id) {
+        return modelPreviewSupported && currentPeer() && modelRequest.timedOut(id);
+    }
+
+    HologramCutModel model(String id) {
+        if (!modelPreviewSupported || !currentPeer() || !held() || cutUnavailable()) return null;
+        HologramCutModel model = modelRequest.model(id);
+        return model != null && model.cellCount() > 0 ? model : null;
     }
 
     private void receiveDemolition(NBTTagCompound n, HologramCutRequests.Request reply) {
@@ -1246,7 +1325,7 @@ final class HologramCutClient {
             lines.add(poseSummary());
             if (!HologramIsometricCamera.INSTANCE.active())
                 lines.add("R: Y +90 | Ctrl+R: X +90 | Alt+R: " + text("transform"));
-            lines.add("仅显示范围；确认后由服务器核对实际方块与权限。");
+            if (model(selected) == null) lines.add("仅显示范围；确认后由服务器核对实际方块与权限。");
         }
         if (!status().isEmpty() && !lines.contains(status())) lines.add(status());
         HologramProgress progress = progress(false);
@@ -1263,6 +1342,12 @@ final class HologramCutClient {
             ClipBounds bounds = clipboardBounds(selected);
             int[] box = bounds == null ? null : bounds.boxAt(pose, anchor());
             if (box != null) {
+                HologramCutModel model = model(selected);
+                if (model != null) {
+                    if (worldModelRenderer == null) worldModelRenderer = HologramCutRawPreview.newSession();
+                    worldModelRenderer.updateModel(model);
+                    if (worldModelRenderer.render(box[0], box[1], box[2], pose, ticks)) return true;
+                } else if (worldModelRenderer != null) worldModelRenderer.updateModel(null);
                 NBTTagCompound data = new NBTTagCompound();
                 data.setIntArray("areaPoints", box);
                 HologramAreaOverlay.render(new HologramState(data), ticks, null);

@@ -25,6 +25,8 @@ import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraft.world.storage.SaveHandlerMP;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import gregtech.api.GregTechAPI;
+
 /** Local raw cut cells, never a registered dimension, ticking world, or wrapper around the live client world. */
 final class HologramCutRawPreviewWorld extends World {
 
@@ -34,7 +36,7 @@ final class HologramCutRawPreviewWorld extends World {
     private boolean released;
     private boolean loadingTile;
 
-    HologramCutRawPreviewWorld(NBTTagCompound entry, BiConsumer<Cell, Throwable> failure) {
+    private HologramCutRawPreviewWorld(BiConsumer<Cell, Throwable> failure) {
         super(
             new SaveHandlerMP(),
             "GTMB raw cut preview",
@@ -43,9 +45,22 @@ final class HologramCutRawPreviewWorld extends World {
             new Profiler());
         isRemote = true;
         this.failure = failure;
+    }
+
+    HologramCutRawPreviewWorld(NBTTagCompound entry, BiConsumer<Cell, Throwable> failure) {
+        this(failure);
         NBTTagList rows = entry.getTagList("cells", 10);
         for (int i = 0; i < rows.tagCount(); i++) {
             Cell cell = new Cell(rows.getCompoundTagAt(i));
+            cells.put(key(cell.x, cell.y, cell.z), cell);
+        }
+    }
+
+    HologramCutRawPreviewWorld(HologramCutModel model, BiConsumer<Cell, Throwable> failure) {
+        this(failure);
+        for (int i = 0; i < model.cellCount(); i++) {
+            int packed = model.position(i), layer = packed / model.sx;
+            Cell cell = new Cell(model.appearance(i), packed % model.sx, layer / model.sz, layer % model.sz);
             cells.put(key(cell.x, cell.y, cell.z), cell);
         }
     }
@@ -93,11 +108,33 @@ final class HologramCutRawPreviewWorld extends World {
         if (loadingTile) return cell == null || cell.loading ? null : cell.tile;
         if (released || cell == null || cell.attempted || cell.loading) return cell == null ? null : cell.tile;
         if (cell.block == null || cell.block == Blocks.air) return null;
-        if (!cell.raw.hasKey("tile", 10) && !cell.block.hasTileEntity(cell.meta)) return null;
+        if (cell.appearance != null) {
+            int id = cell.appearance.machineId();
+            if (id <= 0 || cell.block != GregTechAPI.sBlockMachines
+                || id >= GregTechAPI.METATILEENTITIES.length
+                || GregTechAPI.METATILEENTITIES[id] == null) return null;
+        } else if (!cell.raw.hasKey("tile", 10) && !cell.block.hasTileEntity(cell.meta)) return null;
         cell.loading = true;
         loadingTile = true;
         try {
-            cell.tile = HologramCutRawPreviewFactory.create(this, cell);
+            if (cell.appearance == null) {
+                cell.tile = HologramCutRawPreviewFactory.create(this, cell);
+            } else {
+                HologramCutModel.Appearance appearance = cell.appearance;
+                NBTTagCompound visual = new NBTTagCompound();
+                visual.setInteger("color", appearance.color());
+                visual.setInteger("connections", appearance.connections());
+                cell.tile = HologramNativeTiles.createGtVisual(
+                    cell.block,
+                    cell.meta,
+                    appearance.machineId(),
+                    appearance.facing(),
+                    visual,
+                    this,
+                    x,
+                    y,
+                    z);
+            }
             if (cell.tile == null) throw new IllegalStateException("Native tile factory returned null");
         } catch (Throwable invalid) {
             if (invalid instanceof VirtualMachineError) throw (VirtualMachineError) invalid;
@@ -225,6 +262,7 @@ final class HologramCutRawPreviewWorld extends World {
         final NBTTagCompound raw;
         final int x, y, z, meta;
         final Block block;
+        final HologramCutModel.Appearance appearance;
         TileEntity tile;
         NBTTagCompound factoryPayload;
         NBTTagList partReaderInputs;
@@ -240,6 +278,21 @@ final class HologramCutRawPreviewWorld extends World {
             z = raw.getInteger("z");
             meta = raw.getInteger("meta");
             block = Block.getBlockFromName(raw.getString("block"));
+            appearance = null;
+        }
+
+        Cell(HologramCutModel.Appearance appearance, int x, int y, int z) {
+            this.appearance = appearance;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            block = appearance.block();
+            meta = appearance.meta();
+            raw = null;
+        }
+
+        String blockKey() {
+            return appearance == null ? raw.getString("block") : appearance.key();
         }
     }
 }

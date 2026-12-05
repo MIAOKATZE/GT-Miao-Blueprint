@@ -14,6 +14,8 @@ import net.minecraft.nbt.NBTTagCompound;
 public final class HologramCutProtocol {
 
     public static final int VERSION = 1; // Existing frame format.
+    public static final String MODEL_PREVIEW_ACTION = "previewModel";
+    public static final String MODEL_PREVIEW_AVAILABLE = "model_preview_available";
     private static final String BOUNDS_PROTOCOL = "cutBoundsProtocol";
     private static final String BOUNDS_TOKEN = "cutBoundsToken";
     private static final int BOUNDS_VERSION = 1;

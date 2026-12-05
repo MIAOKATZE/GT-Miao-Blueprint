@@ -6,13 +6,17 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.UUID;
 
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
+import gregtech.api.GregTechAPI;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
@@ -25,6 +29,7 @@ public final class HologramCutRegression {
         try {
             compositeSelection();
             boundedReplies();
+            appearanceModels();
             NBTTagCompound floating = new NBTTagCompound();
             floating.setFloat("nativeFloat", Float.NaN);
             floating.setDouble("nativeDouble", Double.NaN);
@@ -312,6 +317,120 @@ public final class HologramCutRegression {
         } catch (IOException failure) {
             throw new AssertionError("cut clipboard persistence", failure);
         }
+    }
+
+    private static void appearanceModels() throws IOException {
+        String requestId = UUID.randomUUID()
+            .toString();
+        NBTTagCompound entry = new NBTTagCompound();
+        entry.setString(
+            "id",
+            UUID.randomUUID()
+                .toString());
+        entry.setLong("sequence", 9);
+        entry.setInteger("sizeX", 4);
+        entry.setInteger("sizeY", 2);
+        entry.setInteger("sizeZ", 1);
+        entry.setInteger("selectionVersion", 1);
+        entry.setInteger("selectedCells", 4);
+        entry.setInteger("x", 700);
+        entry.setInteger("dimension", -1);
+        NBTTagList cells = new NBTTagList();
+        cells.appendTag(appearanceCell("minecraft:stone", 0, 0));
+        cells.appendTag(appearanceCell("minecraft:air", 1, 0));
+        cells.appendTag(appearanceCell("minecraft:stone", 0, 1));
+        NBTTagCompound machine = appearanceCell("minecraft:iron_block", 3, 1);
+        machine.setInteger("meta", 65535);
+        NBTTagCompound tile = new NBTTagCompound();
+        tile.setString("id", "BaseMetaPipeEntity");
+        tile.setInteger("mID", 15551);
+        tile.setShort("mFacing", (short) 4);
+        tile.setByte("mColor", (byte) 16);
+        tile.setByte("mConnections", (byte) 0x85);
+        tile.setString("owner", "retained exclusively on server");
+        tile.setTag("inventory", new NBTTagList());
+        tile.setInteger("program", 127);
+        machine.setTag("tile", tile);
+        cells.appendTag(machine);
+        entry.setTag("cells", cells);
+        NBTTagCompound original = (NBTTagCompound) entry.copy();
+        Block originalMachines = GregTechAPI.sBlockMachines;
+        NBTTagCompound model;
+        try {
+            GregTechAPI.sBlockMachines = Blocks.iron_block;
+            model = HologramCutPreviewModel.create(requestId, entry);
+            byte[] encoded = HologramCutPreviewModel.encode(model, () -> true);
+            SimpleAssert
+                .that(model.equals(HologramCutPreviewModel.decode(encoded)), "visual clipboard codec roundtrip");
+            NBTTagCompound painted = model.getTagList("palette", 10)
+                .getCompoundTagAt(1);
+            SimpleAssert.that(
+                model.func_150296_c()
+                    .size() == 9 && Arrays.equals(model.getIntArray("positions"), new int[] { 0, 4, 7 })
+                    && Arrays.equals(model.getIntArray("materials"), new int[] { 0, 0, 1 })
+                    && painted.func_150296_c()
+                        .size() == 6
+                    && painted.getInteger("mId") == 15551
+                    && painted.getInteger("facing") == 4
+                    && painted.getInteger("color") == 15
+                    && painted.getInteger("connections") == 5
+                    && entry.equals(original),
+                "projection keeps sparse positions and basic GT appearance while leaving private input intact");
+            painted.setTag("tile", tile.copy());
+            rejected(() -> HologramCutPreviewModel.encode(model, () -> true), "raw palette payload is never sent");
+            byte[] invalid = HologramSnapshotCodec.compress(model);
+            rejected(() -> HologramCutPreviewModel.decode(invalid), "raw palette payload is never delivered");
+            painted.removeTag("tile");
+        } finally {
+            GregTechAPI.sBlockMachines = originalMachines;
+        }
+
+        NBTTagList air = new NBTTagList();
+        air.appendTag(appearanceCell("minecraft:air", 1, 0));
+        entry.setTag("cells", air);
+        entry.setInteger("selectedCells", 1);
+        NBTTagCompound empty = HologramCutPreviewModel.create(requestId, entry);
+        SimpleAssert.that(
+            empty.getInteger("sizeX") == 4 && empty.getTagList("palette", 10)
+                .tagCount() == 0
+                && empty.getIntArray("positions").length == 0
+                && empty.getIntArray("materials").length == 0,
+            "all-air model still describes its full selection bounds");
+
+        NBTTagList palette = new NBTTagList();
+        NBTTagCompound stone = new NBTTagCompound();
+        stone.setString("block", "minecraft:stone");
+        stone.setInteger("meta", 0);
+        palette.appendTag(stone);
+        empty.setTag("palette", palette);
+        for (String dimension : new String[] { "sizeX", "sizeY", "sizeZ" }) empty.setInteger(dimension, 64);
+        int[] positions = new int[HologramCutProtocol.MAX_CELLS];
+        for (int i = 0; i < positions.length; i++) positions[i] = i;
+        empty.setIntArray("positions", positions);
+        empty.setIntArray("materials", new int[positions.length]);
+        byte[] encoded = HologramCutPreviewModel.encode(empty, () -> true);
+        SimpleAssert
+            .that(empty.equals(HologramCutPreviewModel.decode(encoded)), "full legal cut volume fits the visual codec");
+        positions[1] = 0;
+        empty.setIntArray("positions", positions);
+        rejected(() -> HologramCutPreviewModel.encode(empty, () -> true), "duplicate position is rejected");
+        int chunk = HologramSnapshotAssembly.CHUNK_BYTES;
+        SimpleAssert.that(
+            HologramNetwork.CutPreviewFragment.fits(1, chunk + 1, 0, chunk)
+                && HologramNetwork.CutPreviewFragment.fits(1, chunk + 1, 1, 1)
+                && !HologramNetwork.CutPreviewFragment.fits(1, chunk + 1, 0, chunk - 1)
+                && !HologramNetwork.CutPreviewFragment.fits(1, HologramCutPreviewModel.MAX_BYTES + 1, 0, chunk),
+            "model packet admission checks exact part sizes and the independent transfer budget");
+    }
+
+    private static NBTTagCompound appearanceCell(String block, int x, int y) {
+        NBTTagCompound result = new NBTTagCompound();
+        result.setString("block", block);
+        result.setInteger("meta", 0);
+        result.setInteger("x", x);
+        result.setInteger("y", y);
+        result.setInteger("z", 0);
+        return result;
     }
 
     private static void boundedReplies() throws IOException {

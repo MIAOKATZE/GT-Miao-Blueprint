@@ -13,6 +13,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import net.minecraft.block.Block;
@@ -173,6 +176,7 @@ public final class HologramCutProtectionRegression {
                         .toPath(),
                     owner);
                 UUID proof = endpointCapability(world, player, guard, storage, capture);
+                modelPreviewRefusals(world, player, storage, capture);
                 proof = staleBreakAndHolder(world, player, guard, storage, capture, proof);
                 lateLoadedSlotReplacement(world, player, guard, storage, capture, proof);
                 proof = permissionsAndRollback(world, player, guard, storage, capture, proof);
@@ -304,6 +308,95 @@ public final class HologramCutProtectionRegression {
         UUID current = HologramCutProtocol.boundsProof(wireReply(player, request("list"), capture));
         SimpleAssert.that(current != null && !current.equals(old), "fresh genuine LIST negotiates a new generation");
         return current;
+    }
+
+    private static void modelPreviewRefusals(Scene world, Actor player, HologramCutStorage storage, CutCapture capture)
+        throws Exception {
+        NBTTagCompound original = storage.load();
+        try {
+            NBTTagCompound state = (NBTTagCompound) original.copy();
+            NBTTagCompound entry = new NBTTagCompound();
+            String id = UUID.randomUUID()
+                .toString();
+            entry.setString("id", id);
+            entry.setLong("sequence", 41);
+            state.getTagList("entries", 10)
+                .appendTag(entry);
+            storage.save(state);
+            NBTTagCompound directory = wireReply(player, request("list"), capture);
+            UUID proof = HologramCutProtocol.boundsProof(directory);
+            SimpleAssert.that(
+                proof != null && directory.getBoolean("cutModelPreview")
+                    && HologramCutProtocol.MODEL_PREVIEW_AVAILABLE.equals(directory.getString("code")),
+                "the old metadata frame carries a compatible model capability marker");
+
+            NBTTagCompound preview = request(HologramCutProtocol.MODEL_PREVIEW_ACTION);
+            preview.setString("id", id);
+            preview.setLong("entrySequence", 41);
+            HologramCutProtocol.writeBoundsProof(preview, UUID.randomUUID());
+            int reads = world.saveReads;
+            SimpleAssert.eq(
+                "preview_context",
+                wireReply(player, preview, capture).getString("code"),
+                "an unproved model request is rejected");
+            HologramCutProtocol.writeBoundsProof(preview, proof);
+            preview.setLong("entrySequence", 40);
+            SimpleAssert.eq(
+                "preview_entry_changed",
+                wireReply(player, preview, capture).getString("code"),
+                "an unseen entry version is rejected");
+            preview.setLong("entrySequence", 41);
+            preview.setTag("tile", new NBTTagCompound());
+            SimpleAssert.eq(
+                "preview_invalid",
+                wireReply(player, preview, capture).getString("code"),
+                "the model action admits no supplied raw data");
+            SimpleAssert.eq(reads, world.saveReads, "unproved or malformed requests never open clipboard storage");
+
+            state.setTag("pending", new NBTTagCompound());
+            storage.save(state);
+            Path file = world.save.getWorldDirectory()
+                .toPath()
+                .resolve("gtmb-cut")
+                .resolve(player.getUniqueID() + ".nbt");
+            byte[] held = Files.readAllBytes(file);
+            preview.removeTag("tile");
+            Field encoder = HologramCutPreviewTransfers.class.getDeclaredField("encoder");
+            encoder.setAccessible(true);
+            ExecutorService worker = (ExecutorService) encoder.get(null);
+            CountDownLatch release = new CountDownLatch(1);
+            worker.submit(() -> release.await(10, TimeUnit.SECONDS));
+            int parts = capture.parts;
+            boolean allowEdit = player.capabilities.allowEdit;
+            player.capabilities.allowEdit = false;
+            try {
+                enqueueCut(player, preview);
+                cutTaskTick();
+                cutTransportTick();
+                SimpleAssert.eq(parts, capture.parts, "a paused model worker leaves the server tick free to return");
+                release.countDown();
+                worker.submit(() -> {})
+                    .get(10, TimeUnit.SECONDS);
+                // The preview pump queues the refusal after the normal metadata pump has already run.
+                cutTransportTick();
+                cutTransportTick();
+            } finally {
+                release.countDown();
+                player.capabilities.allowEdit = allowEdit;
+            }
+            NBTTagCompound unavailable = capture.reply;
+            SimpleAssert.that(
+                capture.parts == parts + 1 && preview.getString("requestId")
+                    .equals(unavailable.getString("requestId"))
+                    && "preview_recovery_pending".equals(unavailable.getString("code"))
+                    && !unavailable.getBoolean("success")
+                    && !unavailable.hasKey("entries")
+                    && Arrays.equals(held, Files.readAllBytes(file)),
+                "read-only mode reaches async journal admission without editing or publishing pending content");
+        } finally {
+            storage.save(original);
+        }
+        wireReply(player, request("list"), capture);
     }
 
     private static UUID staleBreakAndHolder(Scene world, Actor player, Guard guard, HologramCutStorage storage,

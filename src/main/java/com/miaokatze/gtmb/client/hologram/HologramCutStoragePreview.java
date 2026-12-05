@@ -7,11 +7,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 
-/** The real browser uses only its accepted directory; the isolated local tutorial keeps its own raw renderer. */
+/** The live browser draws the scoped appearance model for its accepted directory row. */
 final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
 
     private static HologramCutStoragePreview active;
     final HologramCutStoragePreviewState state = new HologramCutStoragePreviewState();
+    private HologramCutRawPreviewSession renderer;
+    private boolean visible = true;
     private final Object world = Minecraft.getMinecraft().theWorld;
     private final Object connection = Minecraft.getMinecraft()
         .getNetHandler();
@@ -22,7 +24,21 @@ final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
     }
 
     void select(String id) {
-        state.select(id);
+        String previous = state.selected();
+        if (!state.select(id)) return;
+        releaseRenderer();
+        if (id.isEmpty()) HologramCutClient.INSTANCE.closeStorageModel(previous);
+        else if (visible) HologramCutClient.INSTANCE.requestModel(id);
+    }
+
+    void visible(boolean value) {
+        if (visible == value) return;
+        visible = value;
+        if (value) HologramCutClient.INSTANCE.requestModel(state.selected());
+        else {
+            releaseRenderer();
+            HologramCutClient.INSTANCE.closeStorageModel(state.selected());
+        }
     }
 
     void tick(boolean ignoredMayRequest) {
@@ -38,10 +54,21 @@ final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
 
     void retry() {
         state.retry();
+        HologramCutClient.INSTANCE.retryModel(state.selected());
+    }
+
+    @Override
+    public HologramCutModel model() {
+        return active == this && visible ? HologramCutClient.INSTANCE.model(state.selected()) : null;
     }
 
     public HologramCutRawPreviewSession renderer() {
-        return null;
+        if (model() == null) {
+            releaseRenderer();
+            return null;
+        }
+        if (renderer == null) renderer = HologramCutRawPreview.newSession();
+        return renderer;
     }
 
     public NBTTagCompound raw() {
@@ -57,12 +84,29 @@ final class HologramCutStoragePreview implements HologramCutStoragePreviewView {
             .isEmpty()) return "";
         HologramCutClient.ClipBounds bounds = HologramCutClient.INSTANCE.clipboardBounds(state.selected());
         if (bounds == null) return text("unverified_bounds");
+        if (model() != null) return bounds.sx + " × " + bounds.sy + " × " + bounds.sz;
+        if (HologramCutClient.INSTANCE.modelTimedOut(state.selected())) return text("timeout");
         return format("bounds_only", bounds.sx, bounds.sy, bounds.sz);
     }
 
     void close() {
+        String id = state.selected();
         state.close();
-        if (active == this) active = null;
+        releaseRenderer();
+        if (active == this) {
+            active = null;
+            HologramCutClient.INSTANCE.closeStorageModel(id);
+        }
+    }
+
+    private void releaseRenderer() {
+        if (renderer == null) return;
+        renderer.release();
+        renderer = null;
+    }
+
+    static String selectedModelEntry() {
+        return active == null || !active.visible ? "" : active.state.selected();
     }
 
     static void invalidate() {
