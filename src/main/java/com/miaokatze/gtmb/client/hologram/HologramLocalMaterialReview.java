@@ -175,8 +175,13 @@ final class HologramLocalMaterialReview {
         if (sourceSettings().containers || sourceSettings().me) {
             local = (NBTTagCompound) visible.copy();
             var rows = local.getTagList("rows", 10);
-            for (int i = 0; i < rows.tagCount(); i++) rows.getCompoundTagAt(i)
-                .setBoolean("availableKnown", false);
+            for (int i = 0; i < rows.tagCount(); i++) {
+                var row = rows.getCompoundTagAt(i);
+                // An exact count that covers demand bounds the shortfall even while other sources are unknown.
+                if (row.getBoolean("availableKnown") && "0".equals(row.getString("missingExact")))
+                    row.setBoolean("localInventoryCoversDemand", true);
+                row.setBoolean("availableKnown", false);
+            }
         }
         return stock.overlay(local);
     }

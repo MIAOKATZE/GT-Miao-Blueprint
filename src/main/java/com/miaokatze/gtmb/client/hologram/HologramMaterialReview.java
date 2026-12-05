@@ -119,7 +119,9 @@ final class HologramMaterialReview {
             boolean stockUnknown = local && !data.getBoolean("availableKnown");
             available = stockUnknown ? projectorOr("native.ui.unknown", "未知")
                 : data.getBoolean("unlimited") ? "∞" : amount(data, "available");
-            missing = stockUnknown ? projectorOr("native.ui.unknown", "未知") : amount(data, "missing");
+            missing = stockUnknown && !data.getBoolean("localInventoryCoversDemand")
+                ? projectorOr("native.ui.unknown", "未知")
+                : amount(data, "missing");
             shortage = !stockUnknown && !"0".equals(missing) && !missing.isEmpty();
             unit = HologramNativeUiText.unit(data.getString("unit"));
             // Numeric registry IDs are not portable across installations. Never fall back to an unrelated item.

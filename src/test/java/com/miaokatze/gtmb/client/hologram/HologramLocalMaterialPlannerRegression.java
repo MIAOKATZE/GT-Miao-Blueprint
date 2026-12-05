@@ -31,6 +31,7 @@ public final class HologramLocalMaterialPlannerRegression {
             "Unselected voucher advertises eligibility without discounting stock");
         capturedNativeMaterials();
         privateCompactPricing();
+        mixedSourceShortfall();
         HologramState repeated = state(123_369, 0);
         NBTTagCompound config = configuration();
         HologramLocalMaterialReview review = new HologramLocalMaterialReview(repeated, config);
@@ -129,6 +130,38 @@ public final class HologramLocalMaterialPlannerRegression {
             mixed.tick(stock, 0);
             SimpleAssert.that(!mixed.current(repeated, 0), "a closed pane cannot regain ownership");
         }
+    }
+
+    private static void mixedSourceShortfall() {
+        NBTTagCompound config = configuration();
+        config.setBoolean("materialMe", true);
+        HologramLocalMaterialReview review = new HologramLocalMaterialReview(state(2, 0), config);
+        HologramMaterialReview model = new HologramMaterialReview();
+        String unknown = HologramUiText.projectorOr("native.ui.unknown", "未知");
+        ItemStack[] backpack = { new ItemStack(Blocks.stone, 32), new ItemStack(Blocks.stone, 2), null };
+
+        review.refresh(backpack, 0);
+        model.updateLocal(review.visible());
+        SimpleAssert.eq("2", model.row(0).required, "mixed-source review requires two items");
+        SimpleAssert.eq(unknown, model.row(0).available, "complete stock waits for the other sources");
+        SimpleAssert.eq("0", model.row(0).missing, "known backpack stock covers the demand");
+
+        backpack[2] = new ItemStack(Blocks.dirt);
+        review.refresh(backpack, 0);
+        review.refreshSources();
+        model.updateLocal(review.visible());
+        SimpleAssert.eq("0", model.row(0).missing, "refreshes retain the exact covered shortfall");
+
+        backpack[1].stackSize = 1;
+        review.refresh(backpack, 0);
+        model.updateLocal(review.visible());
+        SimpleAssert.eq(unknown, model.row(0).missing, "a real deficit waits for the other sources");
+
+        review.refresh(null, 0);
+        model.updateLocal(review.visible());
+        SimpleAssert.eq(unknown, model.row(0).available, "unobserved inventory stays unknown");
+        SimpleAssert.eq(unknown, model.row(0).missing, "unobserved inventory cannot prove coverage");
+        review.close();
     }
 
     private static void capturedNativeMaterials() {
