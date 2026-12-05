@@ -18,6 +18,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintEdits;
@@ -132,6 +133,40 @@ public final class HologramNativeBlueprintDraft {
 
     HologramPresets.Preset header() {
         return header;
+    }
+
+    NativeBlueprintEdits replaceMaterials(int[] ranks, HologramLocalBlueprintDocument.MaterialEdit edit,
+        java.util.function.BooleanSupplier current) throws IOException {
+        return revision.replaceMaterials(ranks, (descriptor, wrapper) -> {
+            var cell = cell(descriptor, wrapper, false);
+            if ("templateController".equals(cell.structureRole)) throw new IOException("控制器始终受保护");
+            for (String id : cell.memberships()) {
+                var structure = HologramBlueprintData.blueprintSource(header, id);
+                if (structure != null && structure.textBoxNbt != null && !structure.textBoxNbt.isEmpty())
+                    throw new IOException("文字或图片对象不能换材");
+            }
+            boolean excluded = cell.excluded;
+            Block oldBlock = cell.block();
+            JsonObject delta = new JsonObject();
+            if (edit.applyTo(cell)) {
+                var tile = payloads.get(
+                    revision.source(),
+                    revision.source()
+                        .payloadRef(wrapper, "tileNbt"));
+                if (HologramBlockTransformLittleTiles.needsNeighbours(oldBlock, tile))
+                    throw new IOException("不能单独更换跨格小方块的材料");
+                delta.addProperty("block", cell.block);
+                delta.addProperty("metadata", cell.metadata);
+                delta.addProperty("item", cell.item);
+                delta.addProperty("damage", cell.damage);
+                delta.addProperty("count", cell.count);
+                delta.addProperty("facing", cell.facing);
+                delta.add("tileNbt", JsonNull.INSTANCE);
+                delta.add("itemNbt", JsonNull.INSTANCE);
+            }
+            if (excluded) delta.addProperty("excluded", cell.excluded);
+            return delta;
+        }, current);
     }
 
     NativeBlueprintEdits rotateCells(int[] ranks, boolean vertical, java.util.function.BooleanSupplier current)

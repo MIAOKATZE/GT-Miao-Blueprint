@@ -293,15 +293,8 @@ public final class NativeBlueprintMigration {
             syntax.addProperty("negativeZeroMask", negative);
             JsonObject w = wrap(extra, Arrays.asList("/tileNbt", "/itemNbt"));
             if (mask != 7 || negative != 0) w.add("coordinateSource", syntax);
-            byte kind = (byte) (e.has("block") && e.get("block")
-                .isJsonPrimitive()
-                && e.getAsJsonPrimitive("block")
-                    .isString()
-                && e.get("block")
-                    .getAsString()
-                    .equals("minecraft:air") ? 1 : 0);
             byte[] j = NativeBlueprintJson.encode(e), eb = new byte[j.length + 1];
-            eb[0] = kind;
+            eb[0] = elementKind(e);
             System.arraycopy(j, 0, eb, 1, j.length);
             Key ek = new Key(eb), wk = new Key(NativeBlueprintJson.encode(w));
             ek = intern(elementIds, ek);
@@ -657,14 +650,18 @@ public final class NativeBlueprintMigration {
             max[2] = Math.max(max[2], z);
         }
 
-        GeometryAtom turned(long descriptor, JsonObject old, JsonObject delta) throws IOException {
+        GeometryAtom edited(long descriptor, JsonObject old, JsonObject delta, boolean preserveCoordinateSource)
+            throws IOException {
             JsonObject w = NativeBlueprintJson.copy(old);
-            w.remove("coordinateSource");
+            if (!preserveCoordinateSource) w.remove("coordinateSource");
             JsonObject e = edits.source()
                 .element(NativeBlueprintSpatialView.element(descriptor));
-            if (delta.has("metadata")) e.add("metadata", delta.get("metadata"));
-            if (delta.has("facing")) w.getAsJsonObject("fields")
-                .add("facing", delta.get("facing"));
+            JsonObject fields = w.getAsJsonObject("fields");
+            for (var field : delta.entrySet()) {
+                String key = field.getKey();
+                if (ELEMENT.contains(key)) e.add(key, field.getValue());
+                else if ("facing".equals(key) || "excluded".equals(key)) fields.add(key, field.getValue());
+            }
             if (delta.has("tileNbt") || delta.has("itemNbt")) {
                 TreeMap<String, Integer> pointers = new TreeMap<>();
                 if (w.has("nbt")) for (var r : w.getAsJsonArray("nbt")) {
@@ -676,8 +673,7 @@ public final class NativeBlueprintMigration {
                             .getAsInt());
                 }
                 for (String field : new String[] { "tileNbt", "itemNbt" }) if (delta.has(field)) {
-                    w.getAsJsonObject("fields")
-                        .remove(field);
+                    fields.remove(field);
                     pointers.remove("/" + field);
                     JsonElement encoded = delta.get(field);
                     if (encoded != null && !encoded.isJsonNull()
@@ -697,8 +693,7 @@ public final class NativeBlueprintMigration {
                             newPayloads.put(k, id);
                         }
                         pointers.put("/" + field, id);
-                    } else if (encoded != null) w.getAsJsonObject("fields")
-                        .add(field, encoded);
+                    } else if (encoded != null) fields.add(field, encoded);
                 }
                 w.remove("nbt");
                 if (!pointers.isEmpty()) {
@@ -714,8 +709,7 @@ public final class NativeBlueprintMigration {
             }
             byte[] json = NativeBlueprintJson.encode(e), element = new byte[json.length + 1];
             System.arraycopy(json, 0, element, 1, json.length);
-            element[0] = edits.source()
-                .encodedElement(NativeBlueprintSpatialView.element(descriptor))[0];
+            element[0] = elementKind(e);
             return new GeometryAtom(
                 intern(elements, new Key(element)),
                 intern(extras, new Key(NativeBlueprintJson.encode(w))));
@@ -773,6 +767,14 @@ public final class NativeBlueprintMigration {
             pair.getAsJsonArray()
                 .get(1)
                 .getAsInt());
+    }
+
+    private static byte elementKind(JsonObject element) {
+        JsonElement block = element.get("block");
+        return (byte) (block != null && block.isJsonPrimitive()
+            && block.getAsJsonPrimitive()
+                .isString()
+            && "minecraft:air".equals(block.getAsString()) ? 1 : 0);
     }
 
     private static boolean mechanic(String key, boolean compact) {

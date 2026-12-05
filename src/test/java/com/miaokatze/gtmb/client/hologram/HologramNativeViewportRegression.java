@@ -13,13 +13,21 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument.LocalSaveIntent;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs;
+import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage;
+import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction;
+import com.miaokatze.gtmb.hologram.HologramNativeSavedWorldRegression;
+import com.miaokatze.gtmb.hologram.HologramProjectedMainPolicy;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintCodecRegression;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 
@@ -748,6 +756,7 @@ public final class HologramNativeViewportRegression {
         var earlier = new HologramClientLibrary(root.resolve("earlier"));
         var later = new HologramClientLibrary(root.resolve("later"));
         try {
+            exerciseSavedBatchReplacement(root.resolve("batch-materials"));
             // Same logical ID and quantities are deliberately insufficient as a geometry/revision witness.
             var a = nativeRevision(earlier, 4);
             try {
@@ -980,6 +989,204 @@ public final class HologramNativeViewportRegression {
                     Files.deleteIfExists(path);
             }
         }
+    }
+
+    private static void exerciseSavedBatchReplacement(Path root) throws Exception {
+        var library = new HologramClientLibrary(root);
+        Files.createDirectories(library.directory());
+        var author = UUID.fromString(UUID_TEXT);
+        var options = new NBTTagCompound();
+        options.setString("name", "Saved multi-cell material edit");
+        byte[] cover = NativeBlueprintCodecRegression.png();
+        var snapshot = new NBTTagCompound();
+        var cells = new NBTTagList();
+        cells.appendTag(materialCaptureRow(-1, new ItemStack(Blocks.stone), false));
+        cells.appendTag(materialCaptureRow(1, new ItemStack(Blocks.stone), false));
+        cells.appendTag(materialCaptureRow(2, new ItemStack(Blocks.wool, 1, 11), false));
+        cells.appendTag(materialCaptureRow(3, new ItemStack(Blocks.gold_block), true));
+        snapshot.setTag("cells", cells);
+
+        NativeBlueprintPairStore.Receipt original;
+        var capture = HologramLocalBlueprintInputs.controller(snapshot);
+        try (var first = HologramLocalBlueprintWorkspace
+            .prepareNewNativeCapture(capture, options, "Fixture", author, ID, () -> true)) {
+            original = HologramLocalBlueprintWorkspace.publishNewNativeCapture(library, first, ID, cover, () -> true);
+        }
+        check(
+            original.source.getFileName()
+                .toString()
+                .endsWith(".gtnb"),
+            "first save publishes a native file");
+        var previousVersion = NativeBlueprintPairStore.watchForAdmission(original);
+
+        NativeBlueprintPairStore.Receipt saved;
+        var editor = open(new HologramClientLibrary(root), ID);
+        try {
+            var before = editor.nativeDraft();
+            var view = HologramLocalBlueprintWorkspace.nativeView(
+                editor.nativeEditorMetadata(),
+                before,
+                new HologramNativeViewport.Index(before.space(), () -> true),
+                null);
+            int first = view.regions.at(-1, 0, 0).index, second = view.regions.at(1, 0, 0).index;
+            int protectedRank = view.regions.at(3, 0, 0).index;
+            var selection = new HologramSelection();
+            selection.click(first, false);
+            selection.selectRelated(view, false);
+            check(
+                selection.indices().length == 2 && selection.contains(first) && selection.contains(second),
+                "T selects both saved stones and leaves the adjacent wool variant and protected cell out");
+            long revision = editor.revision();
+            var replace = new NBTTagCompound();
+            replace.setLong("planRevision", revision);
+            replace.setInteger("selected", first);
+            replace.setInteger("index", first);
+            replace.setIntArray("selectedIndices", selection.indices());
+            replace.setInteger("scope", 2);
+            replace.setInteger("inventorySlot", 2);
+            replace.setTag("expectedSample", new ItemStack(Blocks.wool, 1, 14).writeToNBT(new NBTTagCompound()));
+
+            var rejected = (NBTTagCompound) replace.copy();
+            rejected.setIntArray("selectedIndices", new int[] { first, protectedRank });
+            try {
+                editor.apply("customPin", rejected);
+                throw new AssertionError("mixed replacement modified a protected controller cell");
+            } catch (java.io.IOException expected) {
+                check(
+                    editor.nativeDraft() == before && editor.revision() == revision && !editor.dirty(),
+                    "a failed batch leaves the eligible cell and entire saved revision intact");
+            }
+
+            check(editor.apply("customPin", replace), "native inventory replacement uses the selected ranks");
+            var after = editor.nativeDraft();
+            check(editor.dirty() && editor.revision() == revision + 1, "both changes are one editor revision");
+            editor.apply("editUndo", new NBTTagCompound());
+            check(editor.nativeDraft() == before && !editor.dirty(), "one undo restores both original stones");
+            editor.apply("editRedo", new NBTTagCompound());
+            check(editor.nativeDraft() == after && editor.dirty(), "one redo restores both material edits");
+
+            var frozen = editor.nativeSaveRevision(options, "Fixture", author, ID, LocalSaveIntent.SAVE_CURRENT);
+            saved = HologramLocalBlueprintWorkspace
+                .saveNativePair(library, frozen, cover, ID, LocalSaveIntent.SAVE_CURRENT, original, () -> true);
+            editor.nativeSaved(editor.revision(), frozen, ID, saved);
+            check(
+                !editor.dirty() && !saved.physicalHash.equals(original.physicalHash) && !previousVersion.getAsBoolean(),
+                "saving the same library entry publishes new physical bytes and retires the old admission");
+        } finally {
+            editor.closeNative();
+        }
+
+        var cold = new HologramClientLibrary(root).readPrivateEditorSource(ID);
+        check(NativeBlueprintPairStore.sameReceipt(cold.nativePair(), saved), "cold reopen selects the saved receipt");
+        try (var definition = cold.openNative()) {
+            var view = HologramLibraryClient.nativeDisplayModel(definition, ID, saved, () -> true);
+            var first = view.regions.at(-1, 0, 0);
+            var second = view.regions.at(1, 0, 0);
+            var neighbor = view.regions.at(2, 0, 0);
+            var protectedCell = view.regions.at(3, 0, 0);
+            check(
+                definition.revision()
+                    .equals(saved.physicalHash) && first.wantMeta == 14
+                    && second.wantMeta == 14
+                    && first.wantId.equals("minecraft:wool")
+                    && second.wantId.equals(first.wantId)
+                    && neighbor.wantId.equals(first.wantId)
+                    && neighbor.wantMeta == 11
+                    && protectedCell.anchor
+                    && protectedCell.excluded
+                    && protectedCell.wantId.equals("minecraft:gold_block")
+                    && view.regions.at(0, 0, 0) == null,
+                "both saved edits, the adjacent variant, protected cell and sparse gap survive reopening");
+            var placement = HologramLocalPlacement.displayForPlacement(view, 0);
+            var review = new HologramLibraryMaterialReviewScreen.CapturedDescription(placement, null);
+            var bill = review.frame(() -> new ItemStack[36], 0);
+            check(
+                bill.ready() && bill.rows()
+                    .getTagList("rows", 10)
+                    .tagCount() == 2
+                    && hasItemRequirement(bill.rows(), new ItemStack(Blocks.wool, 1, 14), "2")
+                    && hasItemRequirement(bill.rows(), new ItemStack(Blocks.wool, 1, 11), "1"),
+                "formal placement review bills exactly two new wool blocks and one untouched variant, ready="
+                    + bill.ready()
+                    + ", rows="
+                    + bill.rows());
+            placeSavedBatch(placement, saved);
+        }
+    }
+
+    private static NBTTagCompound materialCaptureRow(int x, ItemStack material, boolean anchor) {
+        var row = new NBTTagCompound();
+        row.setInteger("dx", x);
+        row.setString("wantId", Block.blockRegistry.getNameForObject(Block.getBlockFromItem(material.getItem())));
+        row.setInteger("wantMeta", material.getItemDamage());
+        row.setTag("targetStack", material.writeToNBT(new NBTTagCompound()));
+        row.setBoolean("anchor", anchor);
+        row.setBoolean("excluded", anchor);
+        return row;
+    }
+
+    private static void placeSavedBatch(HologramState placement, NativeBlueprintPairStore.Receipt receipt)
+        throws Exception {
+        var version = NativeBlueprintPairStore.watchForAdmission(receipt);
+        var prepared = placement.nativeViewport.placement;
+        check(prepared != null, "saved placement source is prepared: " + placement.nativeViewport.placementFailure);
+        var source = placement.nativeViewport.geometry.definition()
+            .frame();
+        HologramNativeSavedWorldRegression.withConnectedWorld(4, server -> {
+            var player = server.nativeActor();
+            var inventory = player.inventory.mainInventory;
+            inventory[2] = new ItemStack(Blocks.wool, 3, 14);
+            inventory[3] = new ItemStack(Blocks.wool, 2, 11);
+            int[] origin = { 8, 64, 8 };
+            var held = player.getHeldItem();
+            held.getTagCompound()
+                .setString("gtitHologramToolId", new UUID(40, 50).toString());
+            var attempt = new HologramNativeLocalConstruction.Attempt(1);
+            server.arm();
+            try {
+                HologramNativeLocalConstruction.submit(
+                    attempt,
+                    prepared.bound(version),
+                    () -> player,
+                    HologramLibraryClient.projectorId(held),
+                    player.dimension,
+                    origin,
+                    new int[0],
+                    HologramProjectedMainPolicy.savedPlacementKey(HologramMaterials.read(held), false),
+                    false);
+                for (int tick = 0; tick < 32
+                    && (attempt.result().phase == HologramNativeLocalConstruction.Phase.PREPARING
+                        || attempt.result().phase == HologramNativeLocalConstruction.Phase.EXECUTING); tick++) {
+                    server.stepNative();
+                }
+                var result = attempt.result();
+                check(
+                    result.phase == HologramNativeLocalConstruction.Phase.COMPLETE && result.placed == 3,
+                    "formal execution places the reopened revision: " + result.phase
+                        + ", placed="
+                        + result.placed
+                        + "/"
+                        + result.total
+                        + ", detail="
+                        + result.detail);
+                int x = origin[0] - source.anchorX, y = origin[1] - source.anchorY, z = origin[2] - source.anchorZ;
+                check(
+                    server.at(x - 1, y, z, Blocks.wool) && player.worldObj.getBlockMetadata(x - 1, y, z) == 14
+                        && server.at(x + 1, y, z, Blocks.wool)
+                        && player.worldObj.getBlockMetadata(x + 1, y, z) == 14
+                        && server.at(x + 2, y, z, Blocks.wool)
+                        && player.worldObj.getBlockMetadata(x + 2, y, z) == 11
+                        && server.at(x + 3, y, z, Blocks.air)
+                        && server.at(x, y, z, Blocks.air)
+                        && inventory[2].stackSize == 1
+                        && inventory[3].stackSize == 1
+                        && server.stock() == 4
+                        && !server.pendingPayment(),
+                    "real placement writes and debits exactly the saved materials and leaves excluded positions empty");
+            } finally {
+                HologramNativeLocalConstruction.stopServer();
+            }
+        });
     }
 
     private static HologramLocalBlueprintDocument nativeRevision(HologramClientLibrary lib, int x) throws Exception {
@@ -1325,6 +1532,17 @@ public final class HologramNativeViewportRegression {
             list.getCompoundTagAt(i)
                 .getString("requiredExact")))
             return true;
+        return false;
+    }
+
+    private static boolean hasItemRequirement(NBTTagCompound bill, ItemStack item, String amount) {
+        var rows = bill.getTagList("rows", 10);
+        for (int index = 0; index < rows.tagCount(); index++) {
+            var row = rows.getCompoundTagAt(index);
+            ItemStack sample = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
+            if (sample != null && item.isItemEqual(sample) && amount.equals(row.getString("requiredExact")))
+                return true;
+        }
         return false;
     }
 

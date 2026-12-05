@@ -95,6 +95,31 @@ public final class HologramLocalBlueprintDocument {
     private record AnnotationChange(long revision, int index, String prompt, boolean excluded) {}
 
     @Desugar
+    record MaterialEdit(ItemStack sample, int choice, boolean restore) {
+
+        static MaterialEdit read(String op, NBTTagCompound request) {
+            if ("restoreCell".equals(op) || "clearPin".equals(op)) return new MaterialEdit(null, -1, true);
+            ItemStack sample = request.hasKey("expectedSample", 10)
+                ? ItemStack.loadItemStackFromNBT(request.getCompoundTag("expectedSample"))
+                : null;
+            int choice = "pin".equals(op) && request.hasKey("choice", 3) ? request.getInteger("choice") : -1;
+            return new MaterialEdit(sample, choice, false);
+        }
+
+        boolean applyTo(Cell cell) throws IOException {
+            ItemStack target = sample;
+            if (restore) {
+                target = cell.defaultStack();
+                if (target == null) throw new IOException("所选蓝图格没有可恢复的默认外壳");
+            } else
+                if (target == null && cell.allowedTargets != null && choice >= 0 && choice < cell.allowedTargets.size())
+                    target = cell.allowedTargets.get(choice)
+                        .stack();
+            return replaceMaterial(cell, target);
+        }
+    }
+
+    @Desugar
     private record Position(int x, int y, int z) {
 
         static Position of(Cell cell) {
@@ -379,6 +404,7 @@ public final class HologramLocalBlueprintDocument {
         }
         NativeBlueprintEdits edits = nativeDraft.revision();
         NativeBlueprintEdits.Clip pendingClip = null;
+        int[] materialRanks = null;
         if ("editCopy".equals(op)) {
             nativeClipboard = edits.copy(indices(request));
             retireUnusedNativeSources();
@@ -401,38 +427,46 @@ public final class HologramLocalBlueprintDocument {
             edits = edits.annotate(ranks, null, true);
         } else if ("rotateCell".equals(op)) {
             edits = nativeDraft.rotateCells(indices(request), request.getBoolean("vertical"), current);
-        } else if ("rotateBlueprint".equals(op)) {
-            edits = nativeDraft.rotate(current);
-        } else if ("editPaste".equals(op)) {
-            edits = edits.paste(nativeClipboard, primary(request), current);
-        } else if ("editMove".equals(op) || "editDelete".equals(op)) {
-            boolean del = "editDelete".equals(op);
-            int dx = del ? 0 : offset(request, "dx"), dy = del ? 0 : offset(request, "dy"),
-                dz = del ? 0 : offset(request, "dz");
-            if (!del && dx == 0 && dy == 0 && dz == 0) return true;
-            edits = edits.moveOrDelete(indices(request), dx, dy, dz, !del && request.getBoolean("copy"), del, current);
-        } else if ("editCellFlags".equals(op) || "editHintArea".equals(op)) {
-            int[] ranks = request.getIntArray("indices");
-            if (ranks.length == 0) ranks = request.getIntArray("selectedIndices");
-            if (ranks.length == 0)
-                ranks = new int[] { request.hasKey("selected", 3) ? request.getInteger("selected") : selected };
-            if (ranks.length > HologramCapture.LIMIT) throw new IOException("选择数量超过上限");
-            if (request.hasKey("structureId", 8) && !activeStructure.equals(request.getString("structureId")))
-                throw new IOException("结构选择已变化");
-            for (int rank : ranks) {
-                if (rank < 0 || rank >= viewCellCount()) throw new IOException("无效的位置选择");
-                if (!activeStructure.isEmpty() && !nativeDraft.cell(rank)
-                    .belongsTo(activeStructure)) throw new IOException("选择不属于当前结构");
-            }
-            boolean region = "editHintArea".equals(op);
-            if (region) edits = edits.hintArea(ranks, HologramSessionPolicy.boundedPrompt(request.getString("prompt")));
-            if (!region || request.hasKey("excluded", 1)) edits = edits.annotate(
-                ranks,
-                !region && request.hasKey("prompt", 8)
-                    ? HologramSessionPolicy.boundedPrompt(request.getString("prompt"))
-                    : null,
-                request.hasKey("excluded", 1) ? Boolean.valueOf(request.getBoolean("excluded")) : null);
-        } else throw new IOException("此原生蓝图编辑操作尚未接入，已保留原件：" + op);
+        } else if ("pin".equals(op) || "customPin".equals(op)
+            || "sourcePin".equals(op)
+            || "restoreCell".equals(op)
+            || "clearPin".equals(op)) {
+                materialRanks = indices(request);
+                edits = nativeDraft.replaceMaterials(materialRanks, MaterialEdit.read(op, request), current);
+            } else if ("rotateBlueprint".equals(op)) {
+                edits = nativeDraft.rotate(current);
+            } else if ("editPaste".equals(op)) {
+                edits = edits.paste(nativeClipboard, primary(request), current);
+            } else if ("editMove".equals(op) || "editDelete".equals(op)) {
+                boolean del = "editDelete".equals(op);
+                int dx = del ? 0 : offset(request, "dx"), dy = del ? 0 : offset(request, "dy"),
+                    dz = del ? 0 : offset(request, "dz");
+                if (!del && dx == 0 && dy == 0 && dz == 0) return true;
+                edits = edits
+                    .moveOrDelete(indices(request), dx, dy, dz, !del && request.getBoolean("copy"), del, current);
+            } else if ("editCellFlags".equals(op) || "editHintArea".equals(op)) {
+                int[] ranks = request.getIntArray("indices");
+                if (ranks.length == 0) ranks = request.getIntArray("selectedIndices");
+                if (ranks.length == 0)
+                    ranks = new int[] { request.hasKey("selected", 3) ? request.getInteger("selected") : selected };
+                if (ranks.length > HologramCapture.LIMIT) throw new IOException("选择数量超过上限");
+                if (request.hasKey("structureId", 8) && !activeStructure.equals(request.getString("structureId")))
+                    throw new IOException("结构选择已变化");
+                for (int rank : ranks) {
+                    if (rank < 0 || rank >= viewCellCount()) throw new IOException("无效的位置选择");
+                    if (!activeStructure.isEmpty() && !nativeDraft.cell(rank)
+                        .belongsTo(activeStructure)) throw new IOException("选择不属于当前结构");
+                }
+                boolean region = "editHintArea".equals(op);
+                if (region)
+                    edits = edits.hintArea(ranks, HologramSessionPolicy.boundedPrompt(request.getString("prompt")));
+                if (!region || request.hasKey("excluded", 1)) edits = edits.annotate(
+                    ranks,
+                    !region && request.hasKey("prompt", 8)
+                        ? HologramSessionPolicy.boundedPrompt(request.getString("prompt"))
+                        : null,
+                    request.hasKey("excluded", 1) ? Boolean.valueOf(request.getBoolean("excluded")) : null);
+            } else throw new IOException("此原生蓝图编辑操作尚未接入，已保留原件：" + op);
         if (edits == nativeDraft.revision()) return true;
         HologramNativeBlueprintDraft next;
         try {
@@ -446,7 +480,8 @@ public final class HologramLocalBlueprintDocument {
         }
         if (!ownedNativeSources.containsKey(edits.source())) ownedNativeSources.put(edits.source(), null);
         if (pendingClip != null) nativeClipboard = pendingClip;
-        if (edits.source() != nativeDraft.revision()
+        if (materialRanks != null) setSelection(materialRanks[0], materialRanks);
+        else if (edits.source() != nativeDraft.revision()
             .source()) setSelection(-1, new int[0]);
         nativeUndo.push(nativeDraft);
         if (nativeUndo.size() > HISTORY_LIMIT) nativeUndo.removeLast();
@@ -1293,32 +1328,10 @@ public final class HologramLocalBlueprintDocument {
                 addPosition(next, request);
                 message = "位置已添加";
             }
-            case "restoreCell", "clearPin" -> {
+            case "restoreCell", "clearPin", "pin", "customPin", "sourcePin" -> {
                 affected = indices(request);
-                for (int index : affected) {
-                    Cell cell = editableCell(next, index);
-                    ItemStack material = cell.defaultStack();
-                    if (material == null) throw new IOException("所选蓝图格没有可恢复的默认外壳");
-                    replaceMaterial(cell, material);
-                }
-            }
-            case "pin", "customPin", "sourcePin" -> {
-                affected = indices(request);
-                int choice = request.hasKey("choice", 3) ? request.getInteger("choice") : -1;
-                ItemStack sample = request.hasKey("expectedSample", 10)
-                    ? ItemStack.loadItemStackFromNBT(request.getCompoundTag("expectedSample"))
-                    : null;
-                for (int index : affected) {
-                    Cell cell = editableCell(next, index);
-                    ItemStack target = sample;
-                    if (target == null && "pin".equals(op)
-                        && cell.allowedTargets != null
-                        && choice >= 0
-                        && choice < cell.allowedTargets.size())
-                        target = cell.allowedTargets.get(choice)
-                            .stack();
-                    replaceMaterial(cell, target);
-                }
+                MaterialEdit material = MaterialEdit.read(op, request);
+                for (int index : affected) material.applyTo(editableCell(next, index));
             }
             case "rotateBlueprint" -> {
                 next.cells.replaceAll(this::copyCell);
@@ -1803,7 +1816,7 @@ public final class HologramLocalBlueprintDocument {
         draft.cells.add(cell);
     }
 
-    private static void replaceMaterial(Cell cell, ItemStack target) throws IOException {
+    private static boolean replaceMaterial(Cell cell, ItemStack target) throws IOException {
         if (target == null || HologramRecovery.hasSeal(target)) throw new IOException("请先选择可放置的普通方块或设备");
         Block block = Block.getBlockFromItem(target.getItem());
         if (block == null || block == Blocks.air) throw new IOException("样本没有可放置方块");
@@ -1812,7 +1825,7 @@ public final class HologramLocalBlueprintDocument {
         String item = String.valueOf(Item.itemRegistry.getNameForObject(target.getItem()));
         if (item.equals(cell.item) && cell.damage == target.getItemDamage()) {
             cell.excluded = false;
-            return;
+            return false;
         }
         cell.item = item;
         cell.block = String.valueOf(Block.blockRegistry.getNameForObject(block));
@@ -1824,6 +1837,7 @@ public final class HologramLocalBlueprintDocument {
         cell.tileNbt = null;
         cell.facing = -1;
         cell.excluded = false;
+        return true;
     }
 
     static void rotateCell(Cell cell, boolean vertical) throws IOException {

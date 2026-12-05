@@ -275,12 +275,7 @@ public final class NativeBlueprintEdits {
 
     private void protect(NativeBlueprintSpatialView.Point p) throws IOException {
         JsonObject fields = wrapper(p.ordinal, p.descriptor).getAsJsonObject("fields");
-        need(
-            !fields.has("controller") || fields.get("controller")
-                .isJsonNull()
-                || !fields.get("controller")
-                    .getAsBoolean(),
-            "控制器始终受保护");
+        protectController(fields);
         need(
             !fields.has("structureId") || fields.get("structureId")
                 .isJsonNull()
@@ -294,6 +289,11 @@ public final class NativeBlueprintEdits {
                 || fields.getAsJsonArray("structureIds")
                     .size() == 0,
             "所选格关联结构附件，不能只改动几何");
+    }
+
+    private static void protectController(JsonObject fields) throws IOException {
+        JsonElement controller = fields.get("controller");
+        need(controller == null || controller.isJsonNull() || !controller.getAsBoolean(), "控制器始终受保护");
     }
 
     private static int plus(int coordinate, long delta) throws IOException {
@@ -398,6 +398,56 @@ public final class NativeBlueprintEdits {
         JsonObject delta(long descriptor, JsonObject wrapper, int x, int y, int z) throws IOException;
     }
 
+    @FunctionalInterface
+    public interface MaterialChange {
+
+        JsonObject delta(long descriptor, JsonObject wrapper) throws IOException;
+    }
+
+    @FunctionalInterface
+    private interface SelectedAtom {
+
+        NativeBlueprintMigration.GeometryAtom get(NativeBlueprintMigration.GeometryRows sink, int rank, long descriptor,
+            int x, int y, int z) throws IOException;
+    }
+
+    /** Validate the complete selection before compiling the changed descriptors at their existing positions. */
+    public NativeBlueprintEdits replaceMaterials(int[] ranks, MaterialChange transform,
+        java.util.function.BooleanSupplier current) throws IOException {
+        need(source.allowsGeometryMutation(), "原生源含未知语义，不修改原件");
+        BitSet selected = new BitSet();
+        Map<Long, JsonObject> shared = new HashMap<>();
+        Map<Integer, JsonObject> overrides = new HashMap<>();
+        for (int rank : ranks) {
+            need(current.getAsBoolean(), "原生编辑已取消");
+            var point = source.spatial()
+                .atOrdinal(rank);
+            long descriptor = point.descriptor;
+            boolean override = changed(rank);
+            JsonObject delta = override ? overrides.get(rank) : shared.get(descriptor);
+            if (delta == null) {
+                JsonObject fields = wrapper(rank, descriptor);
+                protectController(fields.getAsJsonObject("fields"));
+                delta = transform.delta(descriptor, fields);
+                if (override) overrides.put(rank, delta);
+                else shared.put(descriptor, delta);
+            }
+            if (!delta.entrySet()
+                .isEmpty()) selected.set(rank);
+        }
+        if (selected.isEmpty()) return this;
+        Map<Long, NativeBlueprintMigration.GeometryAtom> atoms = new HashMap<>();
+        return rewriteSelectedCells(selected, (sink, rank, descriptor, x, y, z) -> {
+            if (changed(rank)) return sink.edited(descriptor, wrapper(rank, descriptor), overrides.get(rank), true);
+            var atom = atoms.get(descriptor);
+            if (atom == null) {
+                atom = sink.edited(descriptor, wrapper(rank, descriptor), shared.get(descriptor), true);
+                atoms.put(descriptor, atom);
+            }
+            return atom;
+        }, current);
+    }
+
     /** Reuse the native element/payload interner. Rotate only the selected descriptors, without moving positions. */
     public NativeBlueprintEdits rotateCells(int[] ranks, Rotation transform, java.util.function.BooleanSupplier current)
         throws IOException {
@@ -427,6 +477,17 @@ public final class NativeBlueprintEdits {
         if (changed < 0) return this;
         int firstChanged = changed;
         JsonObject firstDelta = changedDelta;
+        return rewriteSelectedCells(selected, (sink, ordinal, descriptor, x, y, z) -> {
+            if (ordinal < firstChanged) return null;
+            var w = wrapper(ordinal, descriptor);
+            var delta = ordinal == firstChanged ? firstDelta : transform.delta(descriptor, w, x, y, z);
+            return delta.entrySet()
+                .isEmpty() ? null : sink.edited(descriptor, w, delta, false);
+        }, current);
+    }
+
+    private NativeBlueprintEdits rewriteSelectedCells(BitSet selected, SelectedAtom transform,
+        java.util.function.BooleanSupplier current) throws IOException {
         var f = source.frame();
         return transientEdits(
             NativeBlueprintMigration.editGeometry(
@@ -438,15 +499,9 @@ public final class NativeBlueprintEdits {
                             int ordinal = rank + i;
                             long pos = start + i;
                             int x = (int) (f.minX + pos % f.sizeX), z = (int) (f.minZ + pos / f.sizeX);
-                            if (ordinal < firstChanged || !selected.get(ordinal)) {
-                                sink.add(x, y, z, this, descriptor, ordinal, false);
-                                continue;
-                            }
-                            var w = wrapper(ordinal, descriptor);
-                            var delta = ordinal == firstChanged ? firstDelta : transform.delta(descriptor, w, x, y, z);
-                            if (delta.entrySet()
-                                .isEmpty()) sink.add(x, y, z, this, descriptor, ordinal, false);
-                            else sink.addAtom(x, y, z, sink.turned(descriptor, w, delta));
+                            var atom = selected.get(ordinal) ? transform.get(sink, ordinal, descriptor, x, y, z) : null;
+                            if (atom == null) sink.add(x, y, z, this, descriptor, ordinal, false);
+                            else sink.addAtom(x, y, z, atom);
                         }
                     }),
                 current),
@@ -473,7 +528,7 @@ public final class NativeBlueprintEdits {
                         var atom = override ? null : sink.turnedAtoms.get(descriptor);
                         if (atom == null) {
                             JsonObject w = wrapper(ordinal, descriptor);
-                            atom = sink.turned(descriptor, w, transform.delta(descriptor, w, x, y, z));
+                            atom = sink.edited(descriptor, w, transform.delta(descriptor, w, x, y, z), false);
                             if (!override && transform.shareShape(descriptor, w))
                                 sink.turnedAtoms.put(descriptor, atom);
                         }
