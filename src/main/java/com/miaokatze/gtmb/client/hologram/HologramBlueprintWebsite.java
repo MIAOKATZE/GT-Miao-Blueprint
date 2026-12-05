@@ -20,6 +20,7 @@ import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.miaokatze.gtmb.common.util.BlueprintWebsite;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.miaoui.client.V9TextInk;
 import com.miaokatze.miaoui.core.UiBehaviors;
 import com.miaokatze.miaoui.template.MiaoTemplates;
 
@@ -123,6 +124,11 @@ final class HologramBlueprintWebsite {
 
         @Override
         public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+            // This vanilla screen draws its own V9 controls outside the ModularUI panel painter.
+            V9TextInk.withWeight("zh_CN".equals(mc.gameSettings.language), () -> drawConfirmation(mouseX, mouseY));
+        }
+
+        private void drawConfirmation(int mouseX, int mouseY) {
             int w = panelWidth(), h = panelHeight();
             int x = (width - w) / 2, y = (height - h) / 2;
             var skin = HologramEditorTheme.SKIN;
