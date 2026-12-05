@@ -668,8 +668,7 @@ final class HologramProjectorProbe {
                         boolean raw = element == null && material(p) != null;
                         // A raw custom constructor has no StructureLib element. Placement is only a proposal;
                         // the native replay and exact-result validation below must retain it.
-                        boolean valid = raw
-                            ? hatch(wanted) && (rawSeeds.containsKey(p) || row.getBoolean("siteNativeAccepted"))
+                        boolean valid = raw ? rawSeeds.containsKey(p) || row.getBoolean("siteNativeAccepted")
                             : element != null
                                 && accepts(element, p, wanted, row.hasKey("facing", 3) ? row.getInteger("facing") : -1);
                         if (!valid) throw new IOException("所选仓室未被该位置的原生建造流程接受。");
@@ -739,6 +738,7 @@ final class HologramProjectorProbe {
 
     private static ItemStack pinnedStack(NBTTagCompound row) throws IOException {
         ItemStack wanted = new ItemStack(gregtech.api.GregTechAPI.sBlockMachines, 1, row.getInteger("id"));
+        if (!hatch(wanted)) throw new IOException("所选型号不是已登记的原生仓室。");
         if (!row.hasKey("item", 10)) return wanted;
         ItemStack saved = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
         if (saved == null || saved.getItem() != wanted.getItem() || saved.getItemDamage() != wanted.getItemDamage())

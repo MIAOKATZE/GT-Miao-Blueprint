@@ -50,12 +50,12 @@ public abstract class MixinHologramHatchPolicy {
 
     @Inject(method = "hatchId(I)Lgregtech/api/util/HatchElementBuilder;", at = @At("RETURN"))
     private void gtmb$singleId(int id, CallbackInfoReturnable<HatchElementBuilder<?>> callback) {
-        HologramHatchPolicy.singleId(this, id);
+        HologramHatchPolicy.hatchIds(this, id);
     }
 
     @Inject(method = "hatchIds([I)Lgregtech/api/util/HatchElementBuilder;", at = @At("RETURN"))
     private void gtmb$ids(int[] ids, CallbackInfoReturnable<HatchElementBuilder<?>> callback) {
-        HologramHatchPolicy.singleId(this, ids.length == 1 ? ids[0] : -1);
+        HologramHatchPolicy.hatchIds(this, ids);
     }
 
     @Inject(

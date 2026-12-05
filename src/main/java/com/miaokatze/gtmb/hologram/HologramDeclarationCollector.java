@@ -25,17 +25,20 @@ final class HologramDeclarationCollector {
     private final IdentityHashMap<IStructureElement<?>, Map<Triple<Object, Integer, ExactKey>, HologramDeclarationCandidates>> candidates = new IdentityHashMap<>();
     private final IdentityHashMap<IStructureElement<?>, Boolean> pure = new IdentityHashMap<>();
     private int size;
+    private long hatchIdsGeneration = HologramHatchPolicy.hatchIdsGeneration();
     private HologramDeclarationAdapters.Bindings bindings = new HologramDeclarationAdapters.Bindings();
 
     void clear() {
         candidates.clear();
         pure.clear();
         size = 0;
+        hatchIdsGeneration = HologramHatchPolicy.hatchIdsGeneration();
         bindings = new HologramDeclarationAdapters.Bindings();
     }
 
     boolean invalidateIfStale() {
-        if (bindings.validityFailure() == null) return false;
+        if (hatchIdsGeneration == HologramHatchPolicy.hatchIdsGeneration() && bindings.validityFailure() == null)
+            return false;
         clear();
         return true;
     }

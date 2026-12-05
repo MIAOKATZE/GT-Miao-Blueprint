@@ -27,6 +27,7 @@ import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.util.GTStructureUtility;
 import gregtech.api.util.HatchElementBuilder;
 
@@ -124,9 +125,9 @@ final class HologramDeclarationCandidates {
             }
             String name = factory.getName();
             if (factory.getDeclaringClass() == HatchElementBuilder.class && "build".equals(name)) {
-                int steamId = HologramHatchPolicy.manualSteamId(element, context);
-                if (steamId >= 0) {
-                    collectManualSteamHatch(steamId, placement);
+                int[] ids = HologramHatchPolicy.manualHatchIds(element);
+                if (ids.length != 0) {
+                    for (int id : ids) collectManualHatch(id, placement);
                     return;
                 }
                 Predicate<ItemStack> declared = HologramHatchPolicy.predicate(element, context, trigger);
@@ -240,15 +241,14 @@ final class HologramDeclarationCandidates {
         collectHatches(declared, true);
     }
 
-    void collectManualSteamHatch(int id, boolean placement) {
-        if (id < 0 || id >= GregTechAPI.METATILEENTITIES.length) return;
-        IMetaTileEntity hatch = GregTechAPI.METATILEENTITIES[id];
-        if (hatch == null) return;
+    private void collectManualHatch(int id, boolean placement) {
+        if (id < 0 || id >= GregTechAPI.METATILEENTITIES.length
+            || !(GregTechAPI.METATILEENTITIES[id] instanceof MTEHatch hatch)) return;
         ItemStack sample = hatch.getStackForm(1);
         if (sample == null || sample.getItemDamage() != id || HologramCellPolicy.hatchTier(sample) == Integer.MAX_VALUE)
             return;
         add(sample, false);
-        // No automatic placement grant: the factory carries a controller list quota.
+        // Finite native item identities support explicit selection; automatic placement owns its own quota.
         if (placement) manualHatches.add(sample.copy());
     }
 

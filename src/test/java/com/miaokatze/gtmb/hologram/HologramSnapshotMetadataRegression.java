@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.lang.reflect.Field;
+import java.util.Arrays;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
@@ -24,6 +25,10 @@ import com.mojang.authlib.GameProfile;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.HatchElement;
+import gregtech.api.interfaces.ITexture;
+import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.implementations.MTEBasicHull;
+import gregtech.api.metatileentity.implementations.MTEHatchOutput;
 import gregtech.api.util.HatchElementBuilder;
 
 /** Compares complete field/NBT semantics with the original metadata writer using actual budget boundaries. */
@@ -229,7 +234,8 @@ final class HologramSnapshotMetadataRegression {
                 source.result.cells.get(0).allowedTargets.size(),
                 "both declared hatches and the casing remain editable candidates");
             hatchCacheBoundaries(builder, hatch, chain, signal, first, second, gson);
-            steamWoodcutterDeclarations(builder, first);
+            nativeIdDeclarations(unsafe, signal, first, second);
+            nativeSteamBusDeclaration();
             System.out.println(
                 "Snapshot 512 native hatch-chain rows registryReads uncached=" + uncachedReads
                     + " shared="
@@ -247,49 +253,76 @@ final class HologramSnapshotMetadataRegression {
             .hint(1);
     }
 
+    private static void nativeIdDeclarations(sun.misc.Unsafe unsafe, ItemStack signal, CountingMuffler muffler,
+        CountingMuffler unrelated) throws ReflectiveOperationException {
+        int outputId = 32004, hullId = 32005;
+        var output = new MTEHatchOutput("metadata_output_hatch", 1, new String[0], new ITexture[0][][]);
+        var base = new BaseMetaTileEntity();
+        output.setBaseMetaTileEntity(base);
+        base.setMetaTileID((short) outputId);
+        GregTechAPI.METATILEENTITIES[outputId] = output;
+        GregTechAPI.METATILEENTITIES[hullId] = (MTEBasicHull) unsafe.allocateInstance(MTEBasicHull.class);
+        ItemStack mufflerStack = muffler.getStackForm(1), outputStack = output.getStackForm(1);
+        ItemStack hullStack = new ItemStack(GregTechAPI.sBlockMachines, 1, hullId);
+        int unrelatedReads = unrelated.reads;
+        HatchElementBuilder<Object> builder = hatchBuilder();
+        int[] ids = { outputId, muffler.id, hullId, outputId };
+        builder.hatchIds(ids)
+            .shouldReject(context -> { throw new AssertionError("metadata ran a native quota"); });
+        HologramHatchPolicy.hatchIds(builder, ids);
+        HologramHatchPolicy.automaticReject(builder);
+        var element = builder.build();
+        HologramHatchPolicy.built(builder, element);
+        ids[0] = unrelated.id;
+
+        var predicate = HologramHatchPolicy.predicate(element, null, signal);
+        SimpleAssert.that(
+            predicate != null && predicate.test(mufflerStack)
+                && predicate.test(outputStack)
+                && !predicate.test(hullStack)
+                && !predicate.test(new ItemStack(GregTechAPI.sBlockMachines, 1, unrelated.id)),
+            "the explicit native rule accepts different registered hatch types, not hulls or unlisted hatches");
+        var collector = new HologramDeclarationCollector();
+        HologramDeclarationCandidates direct = collector.collect(element, null, null, 0, 64, 0, "", signal, null);
+        SimpleAssert.that(
+            direct.complete && direct.stacks.size() == 2
+                && direct.allows(outputStack, false)
+                && direct.allows(mufflerStack, false)
+                && !direct.allows(hullStack, false)
+                && !direct.allows(outputStack, true)
+                && !direct.allows(mufflerStack, true),
+            "exact native declaration offers both hatches for manual choice while preserving automatic quota");
+        SimpleAssert
+            .eq(unrelatedReads, unrelated.reads, "finite ID declarations never scan unrelated registry entries");
+
+        builder.hatchItemFilterAnd(context -> { throw new AssertionError("metadata ran a custom filter"); });
+        HologramHatchPolicy
+            .andFunction(builder, ignored -> { throw new AssertionError("metadata ran a custom filter"); });
+        SimpleAssert.that(
+            collector.invalidateIfStale() && HologramHatchPolicy.manualHatchIds(element).length == 0
+                && HologramHatchPolicy.predicate(element, null, signal) == null,
+            "a mutated native builder invalidates the existing element's explicit candidate proof");
+        HologramDeclarationCandidates unknown = collector.collect(element, null, null, 0, 64, 0, "", signal, null);
+        SimpleAssert
+            .that(!unknown.complete && unknown.stacks.isEmpty(), "custom callbacks stay outside declaration reads");
+
+        builder.hatchId(muffler.id);
+        HologramHatchPolicy.hatchIds(builder, muffler.id);
+        var single = builder.build();
+        HologramHatchPolicy.built(builder, single);
+        SimpleAssert.that(
+            Arrays.equals(new int[] { muffler.id }, HologramHatchPolicy.manualHatchIds(single))
+                && HologramHatchPolicy.manualHatchIds(element).length == 0,
+            "a new single-ID leaf gets its own proof without restoring a stale leaf");
+    }
+
     @SuppressWarnings({ "unchecked", "rawtypes" })
-    private static void steamWoodcutterDeclarations(HatchElementBuilder<Object> nativeBuilder, CountingMuffler fixture)
-        throws Exception {
-        Object captured = new Object();
-        String owner = "com.science.gtnl.common.machine.multiblock.steam.SteamWoodcutter";
-        for (int id : new int[] { 22518, 22576, 31040, 42 }) {
-            IStructureElement<?> element = nativeBuilder.build();
-            HologramHatchPolicy.singleId(captured, id);
-            HologramHatchPolicy.automaticReject(captured);
-            HologramHatchPolicy.built(captured, element);
-            SimpleAssert.eq(
-                id == 42 ? -1 : id,
-                HologramHatchPolicy.manualSteamId(element, owner),
-                "only the three reviewed, explicitly declared steam IDs survive an automatic quota");
-            SimpleAssert.eq(
-                -1,
-                HologramHatchPolicy.manualSteamId(element, "other.Controller"),
-                "the same builder grants no manual hatch to a different machine");
-        }
-        HologramHatchPolicy.singleId(captured, 22518);
-        HologramHatchPolicy.andFunction(captured, ignored -> { throw new AssertionError("foreign callback"); });
-        IStructureElement<?> unknown = nativeBuilder.build();
-        HologramHatchPolicy.built(captured, unknown);
-        SimpleAssert.eq(-1, HologramHatchPolicy.manualSteamId(unknown, owner), "a replaced or narrowed ID is unknown");
+    private static void nativeSteamBusDeclaration() throws ReflectiveOperationException {
         Class bases = Class.forName(
             "gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.base.MTESteamMultiBlockBase$SteamHatchElement");
         for (String role : new String[] { "InputBus_Steam", "OutputBus_Steam" }) SimpleAssert.that(
             HologramHatchPolicy.reviewedSteamBus((gregtech.api.interfaces.IHatchElement<?>) Enum.valueOf(bases, role)),
             "native GT++ steam bus declaration remains readable inside a mixed atLeast: " + role);
-        fixture.fail = false;
-        fixture.id = 22518;
-        GregTechAPI.METATILEENTITIES[fixture.id] = fixture;
-        ItemStack stack = fixture.getStackForm(1);
-        HologramDeclarationCandidates direct = new HologramDeclarationCandidates();
-        direct.collectManualSteamHatch(fixture.id, true);
-        SimpleAssert.that(
-            direct.allows(stack, false) && !direct.allows(stack, true),
-            "a real registered MTE item can be pinned but never auto-filled from a conditional steam branch");
-        HologramDeclarationCandidates advisory = new HologramDeclarationCandidates();
-        advisory.collectManualSteamHatch(fixture.id, false);
-        SimpleAssert.that(
-            advisory.stacks.size() == 1 && !advisory.allows(stack, false),
-            "an advisory shell cannot grant construction authority to the same hatch");
     }
 
     private static void hatchCacheBoundaries(HatchElementBuilder<Object> builder, IStructureElement<Object> hatch,

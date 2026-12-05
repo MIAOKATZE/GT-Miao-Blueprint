@@ -8,6 +8,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -34,8 +35,9 @@ import gregtech.common.blocks.ItemMachines;
 public final class HologramHatchPolicy {
 
     private static final Method MATCHES_HATCH = findMatchesHatch();
-    private static final Map<Object, Integer> SINGLE_IDS = new WeakHashMap<>();
-    private static final Map<IStructureElement<?>, Integer> ELEMENT_SINGLE_IDS = new WeakHashMap<>();
+    private static final int[] NO_IDS = {};
+    private static final Map<Object, HatchIds> BUILDER_IDS = new WeakHashMap<>();
+    private static final Map<IStructureElement<?>, NativeBrowse> ELEMENT_IDS = new WeakHashMap<>();
     private static final Map<Object, BiFunction<Object, ItemStack, Predicate<ItemStack>>> BUILDERS = new WeakHashMap<>();
     private static final Map<IStructureElement<?>, BiFunction<Object, ItemStack, Predicate<ItemStack>>> ELEMENTS = new WeakHashMap<>();
     private static final Map<Object, Predicate<ItemStack>> STRUCTURAL_BUILDERS = new WeakHashMap<>();
@@ -52,6 +54,17 @@ public final class HologramHatchPolicy {
     private static final Map<Object, Object> SINGLE_ROLE_BROWSE_BUILDERS = new WeakHashMap<>();
     private static final Map<IStructureElement<?>, NativeBrowse> SINGLE_ROLE_BROWSE_ELEMENTS = new WeakHashMap<>();
     private static long automaticGeneration;
+    private static volatile long hatchIdsGeneration;
+
+    private static final class HatchIds {
+
+        final int[] values;
+        boolean built;
+
+        HatchIds(int[] values) {
+            this.values = values;
+        }
+    }
 
     private static final class NativeBrowse {
 
@@ -301,7 +314,7 @@ public final class HologramHatchPolicy {
         boolean sharedBlacklist) {
         if (NATIVE_BROWSE_BUILDERS.containsKey(builder) || SINGLE_ROLE_BROWSE_BUILDERS.containsKey(builder))
             automaticGeneration++;
-        SINGLE_IDS.remove(builder);
+        invalidateIds(builder);
         COLD_BUILDERS.remove(builder);
         NATIVE_BROWSE_BUILDERS.remove(builder);
         SINGLE_ROLE_BROWSE_BUILDERS.remove(builder);
@@ -397,7 +410,7 @@ public final class HologramHatchPolicy {
     }
 
     public static synchronized void reset(Object builder) {
-        SINGLE_IDS.remove(builder);
+        invalidateIds(builder);
         STRUCTURAL_BUILDERS.remove(builder);
         automaticReject(builder);
     }
@@ -414,10 +427,24 @@ public final class HologramHatchPolicy {
         SINGLE_ROLE_BROWSE_BUILDERS.remove(builder);
     }
 
-    public static synchronized void singleId(Object builder, int id) {
+    public static synchronized void hatchIds(Object builder, int... ids) {
         reset(builder);
-        // Fixed upstream machines in the reviewed SteamWoodcutter 'B' branches.
-        if (id == 22518 || id == 22576 || id == 31040) SINGLE_IDS.put(builder, id);
+        BUILDER_IDS.put(
+            builder,
+            new HatchIds(
+                Arrays.stream(ids)
+                    .distinct()
+                    .sorted()
+                    .toArray()));
+    }
+
+    private static void invalidateIds(Object builder) {
+        HatchIds ids = BUILDER_IDS.remove(builder);
+        if (ids != null && ids.built) hatchIdsGeneration++;
+    }
+
+    static long hatchIdsGeneration() {
+        return hatchIdsGeneration;
     }
 
     static boolean reviewedSteamBus(IHatchElement<?> element) {
@@ -455,19 +482,17 @@ public final class HologramHatchPolicy {
                 .equals("gregtech.common.tileentities.machines.multi.MTECokeOven$CokeHatchElement");
     }
 
-    static synchronized int manualSteamId(IStructureElement<?> element, Object context) {
-        return context != null && context.getClass()
-            .getClassLoader() == IHatchElement.class.getClassLoader() ? manualSteamId(
-                element,
-                context.getClass()
-                    .getName())
-                : -1;
+    static synchronized int[] manualHatchIds(IStructureElement<?> element) {
+        int[] ids = currentIds(element);
+        return ids.length == 0 ? NO_IDS : ids.clone();
     }
 
-    static synchronized int manualSteamId(IStructureElement<?> element, String controller) {
-        return "com.science.gtnl.common.machine.multiblock.steam.SteamWoodcutter".equals(controller)
-            ? ELEMENT_SINGLE_IDS.getOrDefault(element, -1)
-            : -1;
+    private static int[] currentIds(IStructureElement<?> element) {
+        NativeBrowse declaration = ELEMENT_IDS.get(element);
+        if (declaration == null) return NO_IDS;
+        // The native element closes over a mutable builder, including its live item filter.
+        HatchIds ids = BUILDER_IDS.get(declaration.builder.get());
+        return ids == declaration.declaration ? ids.values : NO_IDS;
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -483,7 +508,7 @@ public final class HologramHatchPolicy {
     private static void invalidateAdditionalFilter(Object builder) {
         // GT's structural check calls the native adder only. Additional item filters govern automatic funding
         // and candidate queries, and are never invoked for the already selected model's structural proof.
-        SINGLE_IDS.remove(builder);
+        invalidateIds(builder);
         if (NATIVE_BROWSE_BUILDERS.containsKey(builder) || SINGLE_ROLE_BROWSE_BUILDERS.containsKey(builder))
             automaticGeneration++;
         BUILDERS.remove(builder);
@@ -493,10 +518,13 @@ public final class HologramHatchPolicy {
     }
 
     public static synchronized void built(Object builder, IStructureElement<?> element) {
-        if (element != null && SINGLE_IDS.containsKey(builder))
-            ELEMENT_SINGLE_IDS.put(element, SINGLE_IDS.get(builder));
-        BiFunction<Object, ItemStack, Predicate<ItemStack>> rule = BUILDERS.get(builder);
         if (element == null) return;
+        HatchIds ids = BUILDER_IDS.get(builder);
+        if (ids != null) {
+            ids.built = true;
+            ELEMENT_IDS.put(element, new NativeBrowse(builder, ids));
+        } else ELEMENT_IDS.remove(element);
+        BiFunction<Object, ItemStack, Predicate<ItemStack>> rule = BUILDERS.get(builder);
         if (rule != null) ELEMENTS.put(element, rule);
         else ELEMENTS.remove(element);
         Predicate<ItemStack> structural = STRUCTURAL_BUILDERS.get(builder);
@@ -550,9 +578,9 @@ public final class HologramHatchPolicy {
 
     public static synchronized Predicate<ItemStack> predicate(IStructureElement<?> element, Object context,
         ItemStack trigger) {
-        int id = manualSteamId(element, context);
-        if (id >= 0)
-            return stack -> stack != null && stack.getItem() instanceof ItemMachines && stack.getItemDamage() == id;
+        int[] ids = currentIds(element);
+        if (ids.length != 0) return stack -> HologramCellPolicy.hatchTier(stack) != Integer.MAX_VALUE
+            && Arrays.binarySearch(ids, stack.getItemDamage()) >= 0;
         BiFunction<Object, ItemStack, Predicate<ItemStack>> rule = ELEMENTS.get(element);
         return rule == null ? null : rule.apply(context, trigger);
     }
