@@ -250,7 +250,7 @@ public final class HologramCutService {
         if (HologramDemolitionProtocol.handles(request.getString("action"))) return executeDemolition(player, request);
         HologramCutStorage storage = null;
         NBTTagCompound state = null;
-        String loggedAction = "unvalidated", phase = "admission";
+        String loggedAction = "unvalidated", phase = "admission", failureCode = "failed";
         try {
             if (HologramDemolition.active(player)) throw new IOException("拆除正在进行，请等待完成或按 Esc 取消");
             for (Object key : request.func_150296_c()) {
@@ -425,8 +425,13 @@ public final class HologramCutService {
                             var pose = com.miaokatze.gtmb.api.CutTransforms.Transform.read(request);
                             entry = HologramCutTransforms.applyForPlacement(entry, pose, x, y, z);
                             permit.require();
-                            if (!pose.identity() && entry.getTagList("transformUnknown", 8)
-                                .tagCount() > 0) throw new IOException("此旋转或镜像含未验证的方块方向；未放置，暂存仍保留。");
+                            NBTTagList unknownDirections = entry.getTagList("transformUnknown", 8);
+                            if (!pose.identity() && unknownDirections.tagCount() > 0) {
+                                failureCode = "unsupported_transform";
+                                throw new IOException(
+                                    unknownDirections.getStringTagAt(0) + " 暂不支持这次旋转或镜像。暂存已保留。"
+                                        + "按 Ctrl+Shift+右键打开剪切列表并同步，再恢复原始姿态后放置，或选「撤销剪切」恢复原位。");
+                            }
                         }
                         HologramCutEntry.bounds(
                             x,
@@ -488,7 +493,7 @@ public final class HologramCutService {
             directory(response, state);
         } catch (Exception failure) {
             response.setBoolean("success", false);
-            response.setString("code", "failed");
+            response.setString("code", failureCode);
             response.setString("message", failure.getMessage() == null ? "剪切操作失败，原件记录已保留" : failure.getMessage());
             // Never expose an entry that might still exist in its original world or a partially placed target.
             if (storage != null) try {

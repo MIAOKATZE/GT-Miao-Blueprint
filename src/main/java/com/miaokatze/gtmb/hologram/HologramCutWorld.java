@@ -323,8 +323,14 @@ final class HologramCutWorld {
                 fence.require();
                 candidates.add(candidate);
             }
-            for (TileEntity candidate : candidates) {
-                candidateStates.add(tileState(candidate));
+            for (int i = 0; i < candidates.size(); i++) {
+                try {
+                    candidateStates.add(tileState(candidates.get(i)));
+                } catch (RuntimeException | LinkageError failure) {
+                    String block = cells.getCompoundTagAt(i)
+                        .getString("block");
+                    throw new IOException("无法读取暂存方块 " + block + " 的完整状态。暂存已保留，请联系管理员查看日志。", failure);
+                }
                 fence.require();
             }
             verifyOriginal();

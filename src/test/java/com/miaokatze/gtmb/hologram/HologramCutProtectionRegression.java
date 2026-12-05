@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
@@ -176,6 +177,7 @@ public final class HologramCutProtectionRegression {
                 lateLoadedSlotReplacement(world, player, guard, storage, capture, proof);
                 proof = permissionsAndRollback(world, player, guard, storage, capture, proof);
                 knownVanillaPose(world, player, guard, storage, capture, proof);
+                recoverablePlacementRefusals(world, player, guard, storage, capture, proof);
                 guard.expectedContents = 4;
                 try {
                     compoundJournal(world, player, guard, storage, capture, proof);
@@ -800,6 +802,94 @@ public final class HologramCutProtectionRegression {
             "only the admitted pose consumes its untouched source row");
     }
 
+    private static void recoverablePlacementRefusals(Scene world, Actor player, Guard guard, HologramCutStorage storage,
+        CutCapture capture, UUID proof) throws Exception {
+        int sourceX = 80, targetX = 84;
+        world.put(sourceX, 200, 0, Blocks.glass, 0);
+        chest(world, sourceX + 1, Items.emerald, 3);
+        world.put(targetX, 200, 0, Blocks.stone, 0);
+        ObservedChest target = chest(world, targetX + 1, Items.diamond, 9);
+        NBTTagCompound cut = denseCut(sourceX, sourceX + 1);
+        HologramCutProtocol.writeBoundsProof(cut, proof);
+        NBTTagCompound captured = wireReply(player, cut, capture);
+        SimpleAssert.that(captured.getBoolean("success"), "mixed source is captured through the real cut request");
+
+        NBTTagCompound row = captured.getTagList("entries", 10)
+            .getCompoundTagAt(0);
+        NBTTagCompound paste = request("paste");
+        paste.setString("id", row.getString("id"));
+        paste.setLong("entrySequence", row.getLong("sequence"));
+        paste.setInteger("originX", targetX);
+        paste.setInteger("originY", 200);
+        paste.setInteger("originZ", 0);
+        HologramCutProtocol.writeBoundsProof(paste, proof);
+        new com.miaokatze.gtmb.api.CutTransforms.Transform(0, 0, 0, 4).write(paste);
+
+        NBTTagCompound before = storage.load();
+        int breaks = guard.breaks, places = guard.places;
+        NBTTagCompound refused = wireReply(player, paste, capture);
+        String notice = refused.getString("message");
+        SimpleAssert.that(
+            !refused.getBoolean("success") && "unsupported_transform".equals(refused.getString("code"))
+                && notice.contains("minecraft:glass")
+                && notice.contains("撤销剪切"),
+            "unknown mirror reports the affected block and the normal undo action");
+        SimpleAssert.that(
+            before.equals(storage.load()) && guard.breaks == breaks && guard.places == places,
+            "unknown mirror is rejected before permission events or changes to the clipboard and nonce history");
+
+        new com.miaokatze.gtmb.api.CutTransforms.Transform(0, 0, 0, 0).write(paste);
+        int[] failedSnapshots = { 0 };
+        ObservedChest.beforeWrite = tile -> {
+            if (tile.xCoord != targetX + 1 || tile == target) return;
+            SimpleAssert.that(
+                world.getTileEntity(targetX + 1, 200, 0) == target && !world.loadedTileEntityList.contains(tile)
+                    && tile.validations == 0,
+                "snapshot failure comes from a detached candidate before native validation");
+            if (failedSnapshots[0]++ == 0) throw new java.util.NoSuchElementException("fixture detached host");
+            throw new LinkageError("fixture unavailable native serializer");
+        };
+        try {
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                NBTTagCompound failed = wireReply(player, paste, capture);
+                SimpleAssert.that(
+                    !failed.getBoolean("success") && "failed".equals(failed.getString("code"))
+                        && failed.getString("message")
+                            .contains("minecraft:chest")
+                        && failedSnapshots[0] == attempt,
+                    "native snapshot failure returns an actionable reply");
+                SimpleAssert.that(
+                    before.equals(storage.load()) && guard.places == places
+                        && world.getBlock(targetX, 200, 0) == Blocks.stone
+                        && world.getTileEntity(targetX + 1, 200, 0) == target
+                        && world.getBlockMetadata(targetX + 1, 200, 0) == 3
+                        && target.getStackInSlot(0)
+                            .getItem() == Items.diamond
+                        && target.getStackInSlot(0).stackSize == 9
+                        && world.loadedTileEntityList.contains(target),
+                    "failed pre-install snapshot leaves the destination, clipboard, pending state and nonces intact");
+            }
+        } finally {
+            ObservedChest.beforeWrite = null;
+        }
+
+        NBTTagCompound synced = wireReply(player, request("list"), capture);
+        UUID syncedProof = HologramCutProtocol.boundsProof(synced);
+        SimpleAssert.that(synced.getBoolean("success") && syncedProof != null, "normal list sync remains available");
+        NBTTagCompound undo = request("undo");
+        undo.setString("id", row.getString("id"));
+        undo.setLong("entrySequence", row.getLong("sequence"));
+        HologramCutProtocol.writeBoundsProof(undo, syncedProof);
+        NBTTagCompound restored = wireReply(player, undo, capture);
+        SimpleAssert.that(
+            restored.getBoolean("success") && restored.getTagList("entries", 10)
+                .tagCount() == 0
+                && world.getBlock(sourceX, 200, 0) == Blocks.glass
+                && world.getBlockMetadata(sourceX + 1, 200, 0) == 3
+                && ((ObservedChest) world.getTileEntity(sourceX + 1, 200, 0)).getStackInSlot(0).stackSize == 3,
+            "ordinary undo restores source geometry, facing and inventory and consumes its retained row");
+    }
+
     private static NBTTagCompound denseCut(int min, int max) {
         NBTTagCompound cut = request("cut");
         cut.setInteger("x1", min);
@@ -1306,7 +1396,15 @@ public final class HologramCutProtectionRegression {
 
     public static final class ObservedChest extends TileEntityChest {
 
+        private static Consumer<ObservedChest> beforeWrite;
+
         int invalidations, validations;
+
+        @Override
+        public void writeToNBT(NBTTagCompound tag) {
+            if (beforeWrite != null) beforeWrite.accept(this);
+            super.writeToNBT(tag);
+        }
 
         @Override
         public void invalidate() {
@@ -1382,11 +1480,16 @@ public final class HologramCutProtectionRegression {
                         placed.placedBlock,
                         "event reports the truly installed candidate block");
                     ObservedChest tile = (ObservedChest) world.getTileEntity(placed.x, placed.y, placed.z);
-                    SimpleAssert.eq(
-                        expectedContents,
-                        tile.getStackInSlot(0).stackSize,
-                        "permission callback sees full native source inventory");
-                    SimpleAssert.eq(0, tile.validations, "candidate has not received native validate before approval");
+                    if (placed.placedBlock == Blocks.glass) {
+                        SimpleAssert.that(tile == null, "glass is staged without a block entity");
+                    } else {
+                        SimpleAssert.eq(
+                            expectedContents,
+                            tile.getStackInSlot(0).stackSize,
+                            "permission callback sees full native source inventory");
+                        SimpleAssert
+                            .eq(0, tile.validations, "candidate has not received native validate before approval");
+                    }
                     sawCandidate = true;
                     HologramCutStorage storage = new HologramCutStorage(
                         world.save.getWorldDirectory()
