@@ -79,6 +79,8 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
 
     protected abstract void buildPanel();
 
+    protected void resizePanel(int width, int height) {}
+
     /** The next MUI tick runs after input's panel/manager doSafe scopes have returned. */
     void deferAction(Runnable action) {
         deferredAction.offer(guardDeferredAction(action));
@@ -189,6 +191,7 @@ abstract class HologramMuiScreen extends GuiScreenWrapper {
         public void onResize(int width, int height) {
             long started = owner.startLocalWorkbenchMetric();
             try {
+                owner.resizePanel(width, height);
                 super.onResize(width, height);
             } finally {
                 HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.WORKBENCH_MUI_RESIZE, started);

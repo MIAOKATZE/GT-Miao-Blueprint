@@ -136,18 +136,6 @@ final class HologramEditorLegacyDialogs {
             ui.bindings::consumeBindingsKey,
             null);
         domain(
-            "processing",
-            "蓝图处理",
-            234,
-            28,
-            48,
-            622,
-            256,
-            () -> ui.processing.processingFlow() != null,
-            ui.processing::drawProcessingFlow,
-            ui.processing::consumeProcessingKey,
-            ui.processing::consumeProcessingWheel);
-        domain(
             "preparing",
             "蓝图准备",
             193,

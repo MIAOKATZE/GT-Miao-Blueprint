@@ -20,6 +20,9 @@ final class HologramCutConfirmScreen extends HologramMuiScreen {
     private final Object world, connection;
     private final int dimension, slot;
     private final IntValue demolitionDestination;
+    private final int[] demolitionBounds;
+    private int demolitionWidth;
+    private boolean demolitionWide;
     private boolean finished;
 
     HologramCutConfirmScreen(String title, String detail, Runnable confirm, Runnable cancel) {
@@ -28,30 +31,32 @@ final class HologramCutConfirmScreen extends HologramMuiScreen {
 
     HologramCutConfirmScreen(String title, String detail, Runnable confirm, Runnable cancel,
         Runnable confirmWithoutPrompt) {
-        this(title, detail, confirm, cancel, confirmWithoutPrompt, null);
+        this(title, detail, confirm, cancel, confirmWithoutPrompt, null, null);
     }
 
-    static HologramCutConfirmScreen demolition(String range, int selectedDestination, IntConsumer confirm,
+    static HologramCutConfirmScreen demolition(int[] bounds, int selectedDestination, IntConsumer confirm,
         Runnable cancel) {
         IntValue destination = new IntValue(selectedDestination);
         return new HologramCutConfirmScreen(
-            HologramCutClient.text("confirmDemolition"),
-            range,
+            null,
+            null,
             () -> confirm.accept(destination.getIntValue()),
             cancel,
             null,
-            destination);
+            destination,
+            bounds.clone());
     }
 
     private HologramCutConfirmScreen(String title, String detail, Runnable confirm, Runnable cancel,
-        Runnable confirmWithoutPrompt, IntValue demolitionDestination) {
-        super("cut_confirm", 306, demolitionDestination != null ? 286 : 154);
+        Runnable confirmWithoutPrompt, IntValue demolitionDestination, int[] demolitionBounds) {
+        super("cut_confirm", 306, 154);
         this.title = title;
         this.detail = detail;
         this.confirm = confirm;
         this.cancel = cancel;
         this.confirmWithoutPrompt = confirmWithoutPrompt;
         this.demolitionDestination = demolitionDestination;
+        this.demolitionBounds = demolitionBounds;
         Minecraft minecraft = Minecraft.getMinecraft();
         world = minecraft.theWorld;
         connection = minecraft.getNetHandler();
@@ -61,10 +66,22 @@ final class HologramCutConfirmScreen extends HologramMuiScreen {
 
     @Override
     protected void buildPanel() {
-        if (demolitionDestination != null) HologramCutDialogContent
-            .demolitionConfirmation(panel(), () -> title, () -> detail, demolitionDestination, this::finish);
+        if (demolitionBounds != null) resizePanel(width > 0 ? width : 380, height);
         else HologramCutDialogContent
             .confirmation(panel(), () -> title, () -> detail, confirmWithoutPrompt != null, this::finish);
+    }
+
+    @Override
+    protected void resizePanel(int width, int height) {
+        if (demolitionBounds == null) return;
+        boolean wide = width >= 490;
+        int fittedWidth = Math.min(width - 16, 465);
+        if (fittedWidth == demolitionWidth && wide == demolitionWide) return;
+        demolitionWidth = fittedWidth;
+        demolitionWide = wide;
+        panel().removeAll();
+        HologramCutDialogContent
+            .demolitionConfirmation(panel(), fittedWidth, wide, demolitionBounds, demolitionDestination, this::finish);
     }
 
     private void finish(boolean accepted, boolean skipPrompt) {

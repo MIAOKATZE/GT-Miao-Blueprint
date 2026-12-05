@@ -62,6 +62,11 @@ final class HologramMuiTheme {
         return button(text, x, y, width, height, action, KeyTone.PRIMARY);
     }
 
+    static ButtonWidget<?> destructiveButton(Supplier<String> text, int x, int y, int width, int height,
+        Runnable action) {
+        return button(text, x, y, width, height, action, KeyTone.DESTRUCTIVE);
+    }
+
     private static ButtonWidget<?> button(Supplier<String> text, int x, int y, int width, int height, Runnable action,
         KeyTone tone) {
         ProjectorButton result = new ProjectorButton();

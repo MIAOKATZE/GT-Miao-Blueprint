@@ -81,7 +81,7 @@ final class HologramUiProcessing {
             && (this.processingFlow.stage != 4 || this.processingFlow.resourceChoicesReady(resourceReview()));
     }
 
-    private NBTTagList resourceReview() {
+    NBTTagList resourceReview() {
         NBTTagCompound data = ui.session.state().data;
         if (data.hasKey("resourceReview", 9)) return data.getTagList("resourceReview", 10);
         if (data.hasKey("resourceBlockers", 9)) return data.getTagList("resourceBlockers", 10);
@@ -90,7 +90,7 @@ final class HologramUiProcessing {
             : processing.getTagList("resourceBlockers", 10);
     }
 
-    private NBTTagCompound resourceReport() {
+    NBTTagCompound resourceReport() {
         NBTTagCompound data = ui.session.state().data;
         return data.hasKey("resourceReview", 9) || data.hasKey("resourceBlockers", 9) ? data : processingState();
     }
@@ -145,356 +145,6 @@ final class HologramUiProcessing {
         return ui.session.state().data.hasKey(alias) ? ui.session.state().data.getTagList(alias, type)
             : ui.processing.processingState()
                 .getTagList(key, type);
-    }
-
-    void drawProcessingFlow(int mx, int my) {
-        if (this.processingFlow == null) return;
-        HologramEditorTheme.PANEL.draw(28, 48, 622, 256);
-        if (processingResultReview) {
-            drawProcessingResult(mx, my);
-            return;
-        }
-        int stage = this.processingFlow.stage;
-        NBTTagCompound policy = this.processingFlow.values();
-        ui.canvas.text(
-            HologramUiText.localized("gtmb.hologram.processing.title", "蓝图处理") + " · "
-                + (stage + 1)
-                + "/6 · "
-                + HologramUiText.localized(
-                    "gtmb.hologram.processing." + HologramProcessingFlow.STAGES[stage],
-                    new String[] { "流程预设", "去标识等级", "量子网络", "坐标关系", "全局 NBT", "自动提示词" }[stage]),
-            42,
-            58,
-            590,
-            HologramEditorTheme.TITLE);
-        ui.canvas.button(
-            232,
-            42,
-            76,
-            126,
-            17,
-            "倾向自用" + ("self".equals(policy.getString("tendency")) ? this.processingFlow.explicitChoice() ? " ✓" : "（默认）"
-                : ""),
-            true,
-            mx,
-            my);
-        ui.canvas.button(
-            233,
-            174,
-            76,
-            126,
-            17,
-            "倾向分享"
-                + ("share".equals(policy.getString("tendency")) ? this.processingFlow.explicitChoice() ? " ✓" : "（推荐）"
-                    : ""),
-            true,
-            mx,
-            my);
-        ui.canvas.text(
-            !this.processingFlow.chosen() ? "默认仅作推荐；请点击倾向或本步选项确认"
-                : !this.processingFlow.explicitChoice() ? "本阶段无必选内容；可点击下一步" : "已明确选择；点击下一步继续核对",
-            312,
-            81,
-            318,
-            HologramEditorTheme.MUTED);
-        if (stage == 0) {
-            ui.canvas.text("选择已保存的流程，或明确不使用预设；应用后仍逐步核对", 42, 103, 588, HologramEditorTheme.TEXT);
-            ui.canvas.button(
-                235,
-                42,
-                123,
-                588,
-                18,
-                this.processingFlow.chosen() ? "✓ 不使用其它流程预设 / 继续当前选择" : "不使用流程预设",
-                true,
-                mx,
-                my);
-            NBTTagList presets = ui.session.state().data.getTagList("processingPresets", 10);
-            for (int i = this.processingFlow.offset; i
-                < Math.min(presets.tagCount(), this.processingFlow.offset + 3); i++)
-                ui.canvas.button(
-                    70000 + i,
-                    42,
-                    145 + (i - this.processingFlow.offset) * 22,
-                    588,
-                    19,
-                    presets.getCompoundTagAt(i)
-                        .getString("name"),
-                    true,
-                    mx,
-                    my);
-            if (presets.tagCount() == 0)
-                ui.canvas.text("暂无流程预设；完成一次处理后可保存供下次复用", 42, 154, 588, HologramEditorTheme.MUTED);
-            this.processingPresetField.drawTextBox();
-            ui.canvas.button(
-                293,
-                342,
-                220,
-                91,
-                18,
-                "新建流程",
-                ui.processing.processingReady() && ui.session.editable(),
-                mx,
-                my);
-            ui.canvas.button(
-                294,
-                439,
-                220,
-                91,
-                18,
-                "更新所选",
-                ui.processing.processingReady() && ui.session.editable() && !this.selectedProcessingPreset.isEmpty(),
-                mx,
-                my);
-            ui.canvas.button(
-                295,
-                536,
-                220,
-                94,
-                18,
-                "删除所选",
-                ui.session.editable() && !this.selectedProcessingPreset.isEmpty(),
-                mx,
-                my);
-        } else if (stage == 1) {
-            ui.canvas.text("等级 0 保留原身份，1 清理已登记网络身份；更高等级逐步清理位置等字段", 42, 103, 588, HologramEditorTheme.TEXT);
-            int minimum = Math.max(
-                0,
-                Math.min(
-                    10,
-                    ui.processing.processingState()
-                        .getInteger("minimumLevel")));
-            for (int level = 0; level <= 10; level++) ui.canvas.button(
-                240 + level,
-                42 + level * 53,
-                126,
-                49,
-                21,
-                (policy.getInteger("deidentificationLevel") == level ? "✓ " : "") + level,
-                level >= minimum,
-                mx,
-                my);
-            ui.canvas.text(
-                new String[] { "保留原身份", "清理登记网络身份", "同时清理登记位置与维度", "同时清理登记频率与频道", "同时清理登记安全标识", "同时清理登记代理与链接",
-                    "同时清理登记多方块屏幕关联", "同时清理运行缓存与历史采样", "同时清理界面标签状态", "同时清理停机状态", "同时清理活动与采样时间状态" }[Math
-                        .max(0, Math.min(10, policy.getInteger("deidentificationLevel")))],
-                42,
-                163,
-                588,
-                HologramEditorTheme.TEXT);
-            ui.canvas.text("按已登记设备字段逐级处理；已清除的数据无法恢复", 42, 210, 588, HologramEditorTheme.MUTED);
-            ui.canvas.text("当前最低等级 " + minimum + "；只有点击等级才确认本步骤", 42, 185, 588, HologramEditorTheme.MUTED);
-        } else if (stage == 2) {
-            ui.canvas.text("自用保留原网络；分享使用终端改绑。节点分类可选，不设置时默认所有节点一组。", 42, 103, 588, HologramEditorTheme.TEXT);
-            ui.canvas.button(
-                262,
-                42,
-                121,
-                588,
-                22,
-                ("preserve".equals(policy.getString("quantum")) ? "✓ " : "") + "自用：保留原量子绑定（仅原存档、原网络位置与维度有效）",
-                true,
-                mx,
-                my);
-            ui.canvas.button(
-                260,
-                42,
-                149,
-                588,
-                22,
-                ("rebind".equals(policy.getString("quantum")) ? "✓ " : "") + "分享：去除源网络锚定，逐类群选择已绑定目标网络的量子终端",
-                true,
-                mx,
-                my);
-            ui.canvas.button(
-                261,
-                42,
-                177,
-                588,
-                22,
-                ("clear".equals(policy.getString("quantum")) ? "✓ " : "") + "完全清除分组，放置为未绑定节点",
-                true,
-                mx,
-                my);
-            ui.canvas.button(
-                263,
-                42,
-                208,
-                588,
-                23,
-                ui.processing.quantumGroupsConfirmed() ? "量子节点网络分类 · 可选，编辑已有分类" : "量子节点网络分类 · 可选，默认一组直接继续",
-                ui.session.editable() && ui.processing.processingState()
-                    .getTagList("quantumNodes", 10)
-                    .tagCount() > 0,
-                mx,
-                my);
-            ui.canvas.text("可直接下一步；需要多个网络时再分类，自定义分类必须完整分配后保存。", 42, 235, 588, HologramEditorTheme.MUTED);
-        } else if (stage == 3) {
-            ui.canvas.text("每项坐标可清除、保留绝对位置、或随蓝图相对移动", 42, 103, 588, HologramEditorTheme.TEXT);
-            if (mx >= 42 && mx < 630 && my >= 100 && my < 140) ui.canvas.tooltip(
-                ui.host.font()
-                    .listFormattedStringToWidth(
-                        "推荐规则：内部关系随蓝图相对移动；外部关系在自用时保留绝对位置，分享时清除。相对只保存映射，清除留下待设置标记。只有已登记且审阅的关系字段按该选择处理，其它设备配置、库存和资产仍精确核对。",
-                        430));
-            String[] defaults = { "auto", "clear", "absolute", "relative" },
-                defaultNames = { "推荐规则", "清除", "绝对位置", "相对蓝图" };
-            String[] modes = { "clear", "absolute", "relative" }, names = { "清除", "绝对位置", "相对蓝图" };
-            for (int i = 0; i < 4; i++) ui.canvas.button(
-                270 + i,
-                42 + i * 148,
-                120,
-                142,
-                18,
-                (defaults[i].equals(policy.getString("coordinateDefault")) ? "✓ " : "") + "默认：" + defaultNames[i],
-                true,
-                mx,
-                my);
-            NBTTagList relations = ui.processing.processingList("relations", 10);
-            for (int i = this.processingFlow.offset; i
-                < Math.min(relations.tagCount(), this.processingFlow.offset + 4); i++) {
-                NBTTagCompound relation = relations.getCompoundTagAt(i);
-                int y = 146 + (i - this.processingFlow.offset) * 27;
-                String location = "(" + relation.getInteger(
-                    "targetX") + ", " + relation.getInteger("targetY") + ", " + relation.getInteger("targetZ") + ")";
-                ui.canvas.text(
-                    relation.getString("label") + " · "
-                        + (relation.getBoolean("internal") ? "蓝图内 " : "蓝图外 ")
-                        + location,
-                    42,
-                    y + 5,
-                    270,
-                    HologramEditorTheme.TEXT);
-                if (mx >= 42 && mx < 312 && my >= y && my < y + 22) ui.canvas.tooltip(
-                    ui.host.font()
-                        .listFormattedStringToWidth(
-                            relation.getString("label") + "：目标维度 "
-                                + relation.getInteger("targetDimension")
-                                + "，坐标 "
-                                + location
-                                + "。"
-                                + (relation.getBoolean("internal") ? "目标位于蓝图内，推荐随蓝图移动和旋转校准。"
-                                    : "目标位于蓝图外，请选择保留绝对位置、校准相对位置或清除后重设。"),
-                            430));
-                for (int mode = 0; mode < 3; mode++) ui.canvas.button(
-                    71000 + i * 3 + mode,
-                    316 + mode * 106,
-                    y,
-                    102,
-                    22,
-                    (modes[mode].equals(ui.processing.coordinateDisplayMode(relation)) ? "✓ " : "") + names[mode],
-                    true,
-                    mx,
-                    my);
-                if (mx >= 316 && mx < 418
-                    && my >= y
-                    && my < y + 22
-                    && !relation.getString("clearDetail")
-                        .isEmpty())
-                    ui.canvas.tooltip(
-                        ui.host.font()
-                            .listFormattedStringToWidth(relation.getString("clearDetail"), 430));
-            }
-            if (relations.tagCount() == 0)
-                ui.canvas.text("没有已登记坐标关系；请选择默认方式确认本步骤", 42, 155, 588, HologramEditorTheme.MUTED);
-        } else if (stage == 4) {
-            boolean budgetExceeded = resourceReport().getBoolean("resourceReviewTruncated");
-            ui.canvas.text(
-                budgetExceeded
-                    ? "报告超过 8192 项预算（共 " + resourceReport().getLong("resourceReviewTotal") + " 项）；尚未完整列出，请先在根条目中明确移除相关项"
-                    : processingResourcesView ? "逐格核对资源路径（滚轮翻页）；保留需准确核算，移除只清理该格的该路径"
-                        : "忽略根条目会清除所有方块的同名 NBT；精确处理请打开资源路径",
-                42,
-                103,
-                588,
-                budgetExceeded ? 0xff5952 : HologramEditorTheme.TEXT);
-            ui.canvas.button(280, 42, 122, 186, 18, "保留普通 NBT 根条目", true, mx, my);
-            ui.canvas.button(281, 240, 122, 186, 18, "确认当前忽略清单", true, mx, my);
-            ui.canvas.button(
-                298,
-                438,
-                122,
-                192,
-                18,
-                processingResourcesView
-                    ? "根条目 · 资源 " + Math.min(processingFlow.offset + 1, resourceReview().tagCount())
-                        + "–"
-                        + Math.min(processingFlow.offset + 4, resourceReview().tagCount())
-                        + "/"
-                        + resourceReview().tagCount()
-                    : "精确资源路径 · " + resourceReview().tagCount() + (budgetExceeded ? "（未完整）" : ""),
-                true,
-                mx,
-                my);
-            if (processingResourcesView) drawResourceReview(mx, my);
-            else {
-                NBTTagList keys = ui.processing.processingList("nbtKeys", 8);
-                for (int i = this.processingFlow.offset; i
-                    < Math.min(keys.tagCount(), this.processingFlow.offset + 5); i++) {
-                    String key = keys.getStringTagAt(i);
-                    ui.canvas.button(
-                        72000 + i,
-                        42,
-                        147 + (i - this.processingFlow.offset) * 20,
-                        588,
-                        17,
-                        (this.processingFlow.contains("ignoredNbtKeys", key) ? "忽略 × " : "保留 ✓ ") + key,
-                        true,
-                        mx,
-                        my);
-                    if (mx >= 42 && mx < 630
-                        && my >= 147 + (i - this.processingFlow.offset) * 20
-                        && my < 164 + (i - this.processingFlow.offset) * 20)
-                        ui.canvas.tooltip(
-                            ui.host.font()
-                                .listFormattedStringToWidth(
-                                    key + "：" + HologramUiText.nbtMeaning(key) + " 忽略后不会保存这一根条目；资源与身份保护仍由服务端复核。",
-                                    430));
-                }
-                if (mx >= 42 && mx < 630 && my >= 103 && my < 140) ui.canvas.tooltip(
-                    ui.host.font()
-                        .listFormattedStringToWidth(
-                            "NBT 包含设备配置、网络身份、库存、流体与能量。忽略某根条目会从所有匹配方块移除该项；身份保护和资源校验仍由服务端执行。方块级忽略路径在后续 NBT 编辑中设置。",
-                            430));
-            }
-        } else {
-            ui.canvas.text("自动提示补充已登记配置问题，不改写您已有的提示词", 42, 103, 588, HologramEditorTheme.TEXT);
-            String[] values = { "light", "full", "none" }, names = { "轻度 · 关键绑定与放置提醒", "完整 · 全部已登记问题说明", "不自动添加提示词" };
-            for (int i = 0; i < 3; i++) ui.canvas.button(
-                290 + i,
-                42,
-                126 + i * 33,
-                588,
-                25,
-                (values[i].equals(policy.getString("autoHints")) ? "✓ " : "") + names[i],
-                true,
-                mx,
-                my);
-            ui.canvas.button(140, 42, 230, 588, 17, "保存蓝图 · 完成处理并经服务器校验后开放", false, mx, my);
-        }
-        ui.canvas.button(
-            296,
-            42,
-            249,
-            588,
-            18,
-            this.processingFlow.fullReview() ? "✓ 完整六步核对 · 点击改为按内容处理" : "手动完整六步核对 · 点击从第一步开始",
-            ui.session.editable(),
-            mx,
-            my);
-        ui.canvas.button(230, 42, 274, 126, 20, "上一步", stage > 0, mx, my);
-        ui.canvas.button(234, 174, 274, 126, 20, "取消", true, mx, my);
-        ui.canvas.button(
-            231,
-            312,
-            274,
-            318,
-            20,
-            stage == 5 ? "完成处理 · 等待服务器校验"
-                : stage == 4 && !processingFlow.resourceChoicesReady(resourceReview()) ? "请先选择每项资源路径的处理方式"
-                    : this.processingFlow.optional() ? "下一步 · 本步可跳过" : "下一步",
-            ui.session.editable() && ui.processing.processingChoiceReady(),
-            mx,
-            my);
     }
 
     boolean activateProcessing(int id) {
@@ -674,23 +324,6 @@ final class HologramUiProcessing {
         processingBlueprintField.setText(name);
     }
 
-    private void drawProcessingResult(int mx, int my) {
-        ui.canvas.text("蓝图处理已完成 · 服务器校验通过", 42, 61, 588, HologramEditorTheme.TITLE);
-        ui.canvas.text("下一步：保存这份蓝图，供蓝图库、分享与放置使用。", 42, 89, 588, HologramEditorTheme.TEXT);
-        ui.canvas.text("蓝图名称", 42, 110, 588, HologramEditorTheme.MUTED);
-        processingBlueprintField.drawTextBox();
-        boolean ready = ui.session.editable() && processingReady() && !ui.session.state().cells.isEmpty();
-        ui.canvas.button(140, 42, 155, 288, 25, "保存蓝图", ready, mx, my);
-        ui.canvas.button(132, 342, 155, 288, 25, "另存为新蓝图", ready, mx, my);
-        ui.canvas.text("处理流程预设只复用身份、网络、坐标、NBT 与提示的处理选择。", 42, 198, 588, HologramEditorTheme.MUTED);
-        processingPresetField.drawTextBox();
-        ui.canvas.button(293, 342, 220, 91, 18, "保存流程", ready, mx, my);
-        ui.canvas.button(294, 439, 220, 91, 18, "更新所选", ready && !selectedProcessingPreset.isEmpty(), mx, my);
-        ui.canvas.button(295, 536, 220, 94, 18, "删除所选", ready && !selectedProcessingPreset.isEmpty(), mx, my);
-        ui.canvas.button(234, 342, 274, 288, 20, "返回蓝图编辑", true, mx, my);
-        ui.canvas.text(ui.library.blueprintSaveState(), 42, 279, 288, HologramEditorTheme.MUTED);
-    }
-
     int guidanceAccent(int id) {
         if (processingResultReview) return id == 140 ? HologramUiAccent.NEXT : 0;
         return processingFlow == null ? 0 : processingFlow.guidanceAccent(id);
@@ -712,54 +345,6 @@ final class HologramUiProcessing {
         processingFlow = null;
         processingResultReview = false;
         return false;
-    }
-
-    private void drawResourceReview(int mx, int my) {
-        NBTTagList resources = resourceReview();
-        processingFlow.offset = Math.max(0, Math.min(processingFlow.offset, Math.max(0, resources.tagCount() - 4)));
-        for (int i = processingFlow.offset; i < Math.min(resources.tagCount(), processingFlow.offset + 4); i++) {
-            NBTTagCompound resource = resources.getCompoundTagAt(i);
-            int y = 147 + (i - processingFlow.offset) * 25;
-            String location = resource.getInteger("x") + ","
-                + resource.getInteger("y")
-                + ","
-                + resource.getInteger("z");
-            String decision = processingFlow.resourceDecision(resource);
-            ui.canvas
-                .text("原图格 " + location + " · " + resource.getString("path"), 42, y + 4, 279, HologramEditorTheme.TEXT);
-            String[] actions = { "remove", "preserve", "migrate" }, names = { "移除该路径", "完全保留", "迁移格式" };
-            if (resource.getBoolean("canCancelPreserve")) {
-                actions[2] = "cancel";
-                names[2] = "取消保留";
-            }
-            for (int action = 0; action < 3; action++) ui.canvas.button(
-                73000 + i * 3 + action,
-                324 + action * 103,
-                y,
-                100,
-                20,
-                (actions[action].equals(decision) ? "✓ " : "") + names[action],
-                action == 0 || resource.getBoolean(
-                    action == 1 ? "canPreserve"
-                        : resource.getBoolean("canCancelPreserve") ? "canCancelPreserve" : "canMigrate"),
-                mx,
-                my);
-            if (mx >= 42 && mx < 630 && my >= y && my < y + 20) ui.canvas.tooltip(
-                ui.host.font()
-                    .listFormattedStringToWidth(
-                        "原图格 " + location
-                            + "（蓝图局部坐标） · "
-                            + resource.getString("scope")
-                            + " · "
-                            + resource.getString("path")
-                            + "："
-                            + resource.getString("message")
-                            + (resource.getBoolean("canFullPreserve") ? "。此路径可完整解析：完全保留原值，建造消耗对应的精确物品和流体；物品内部数据随整件付费。"
-                                : "。此路径含无法解析或无法完整计费的信息，不能保存；请选择移除该路径后继续。"),
-                        430));
-        }
-        if (resources.tagCount() == 0)
-            ui.canvas.text("当前没有待核对的资源路径；可切回普通 NBT 根条目。", 42, 154, 588, HologramEditorTheme.MUTED);
     }
 
     String coordinateDisplayMode(NBTTagCompound relation) {
@@ -935,6 +520,22 @@ final class HologramUiProcessing {
 
     HologramProcessingFlow processingFlow() {
         return this.processingFlow;
+    }
+
+    boolean resultReview() {
+        return processingResultReview;
+    }
+
+    boolean resourcesView() {
+        return processingResourcesView;
+    }
+
+    String selectedProcessingPreset() {
+        return selectedProcessingPreset;
+    }
+
+    HologramMuiTextField processingBlueprintField() {
+        return processingBlueprintField;
     }
 
     HologramMuiTextField processingPresetField() {

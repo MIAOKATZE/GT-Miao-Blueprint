@@ -4,19 +4,29 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.net.URI;
+import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiConfirmOpenLink;
+import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiYesNoCallback;
 import net.minecraft.client.resources.I18n;
 
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.GL11;
 
+import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.miaokatze.gtmb.common.util.BlueprintWebsite;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 import com.miaokatze.miaoui.core.UiBehaviors;
+import com.miaokatze.miaoui.template.MiaoTemplates;
+
+import codegt.mui2.v7.modules.ConsequenceTelemetryBar;
+import codegt.mui2.v7.modules.V7ModuleSkinAssets;
+import codegt.mui2.v7.modules.V8ControlSurfaces;
+import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
 
 /** Client navigation only. Called by explicit website buttons, never by saves or screen initialization. */
 final class HologramBlueprintWebsite {
@@ -24,23 +34,27 @@ final class HologramBlueprintWebsite {
     private HologramBlueprintWebsite() {}
 
     static void open(HologramScreen parent) {
+        open(parent, HologramBlueprintWebsite::browse, GuiScreen::setClipboardString);
+    }
+
+    static void open(HologramScreen parent, Consumer<String> browse, Consumer<String> clipboard) {
         Minecraft minecraft = Minecraft.getMinecraft();
         if (minecraft.currentScreen != parent || parent.ui.session.pendingSequence() >= 0
             || HologramBackgroundTasks.busy()
             || HologramLibraryClient.INSTANCE.busy()) return;
         if (!minecraft.gameSettings.chatLinksPrompt) {
-            browse();
+            browse.accept(BlueprintWebsite.URL);
             return;
         }
         GuiYesNoCallback callback = (confirmed, id) -> {
             if (id != 0) return;
-            if (confirmed) browse();
+            if (confirmed) browse.accept(BlueprintWebsite.URL);
             // Mark only the actual return; unrelated initialization must still follow its ordinary path.
             parent.resumeAfterWebsiteConfirmation();
             minecraft.displayGuiScreen(parent);
         };
         // MUI2 keeps its panel stack across a non-null vanilla screen. Resume without a library refresh.
-        minecraft.displayGuiScreen(new WebsiteConfirmation(callback));
+        minecraft.displayGuiScreen(new WebsiteConfirmation(callback, clipboard));
     }
 
     /** Exercise the real vanilla No-button callback in client smoke checks without opening a browser. */
@@ -53,14 +67,20 @@ final class HologramBlueprintWebsite {
     private static final class WebsiteConfirmation extends GuiConfirmOpenLink {
 
         private final GuiYesNoCallback callback;
+        private final Consumer<String> clipboard;
+        private final ConsequenceTelemetryBar address = new ConsequenceTelemetryBar(
+            HologramEditorTheme.SKIN,
+            "website-address").primaryTag(() -> I18n.format("gtmb.hologram.website.address"))
+                .consequence(() -> BlueprintWebsite.URL);
 
-        WebsiteConfirmation(GuiYesNoCallback callback) {
+        WebsiteConfirmation(GuiYesNoCallback callback, Consumer<String> clipboard) {
             super(callback, BlueprintWebsite.URL, 0, false);
             this.callback = callback;
+            this.clipboard = clipboard;
         }
 
         private boolean narrow() {
-            return width < 470;
+            return width < 480;
         }
 
         private int panelWidth() {
@@ -75,7 +95,7 @@ final class HologramBlueprintWebsite {
         public void initGui() {
             int w = panelWidth();
             int left = (width - w) / 2 + 8;
-            int y = (height + panelHeight()) / 2 - 29;
+            int y = (height + panelHeight()) / 2 - 28;
             int row = w - 16;
             int half = (row - 4) / 2;
             int copyWidth = narrow() ? row : row * 2 / 5;
@@ -86,52 +106,59 @@ final class HologramBlueprintWebsite {
                     0,
                     left + (narrow() ? half + 4 : copyWidth + backWidth + 8),
                     y,
-                    backWidth,
+                    narrow() ? row - half - 4 : row - copyWidth - backWidth - 8,
                     21,
                     confirmButtonText));
             buttonList.add(new GuiButton(2, left, narrow() ? y - 25 : y, copyWidth, 21, I18n.format("chat.copy")));
             buttonList
                 .add(new GuiButton(1, narrow() ? left : left + copyWidth + 4, y, backWidth, 21, cancelButtonText));
+            address.getArea()
+                .setSize(row, 28);
+        }
+
+        @Override
+        public void copyLinkToClipboard() {
+            clipboard.accept(BlueprintWebsite.URL);
         }
 
         @Override
         public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-            drawDefaultBackground();
             int w = panelWidth(), h = panelHeight();
             int x = (width - w) / 2, y = (height - h) / 2;
+            var skin = HologramEditorTheme.SKIN;
+            var colors = V7ModuleSkinAssets.tokens(skin);
             var palette = HologramEditorTheme.PALETTE;
-            HologramEditorTheme.PANEL.draw((float) x, y, w, h);
-            HologramEditorTheme.INPUT.draw((float) x + 8, y + 25, w - 16, 20);
+            V8ControlSurfaces.texture(skin, Surface.PANEL_BODY)
+                .draw(0f, 0f, width, height);
+            MiaoTemplates.drawThemedPanelChrome(null, skin.skin(), x, y, w, h, true, null);
+            V8ControlSurfaces.drawAnimatedEarPair(null, skin.skin(), x + 6, x + w - 20, y - 6);
+            GuiDraw.drawRect(x + 6, y + 19, w - 12, 1, colors.divider);
             UiBehaviors.drawFittedSingleLine(
                 field_146351_f,
-                x + 8,
-                y + 5,
-                w - 16,
-                16,
-                palette.textTitle(),
-                false,
-                Alignment.CenterLeft,
-                false);
-            UiBehaviors.drawFittedSingleLine(
-                BlueprintWebsite.URL,
-                x + 13,
-                y + 25,
-                w - 26,
-                20,
-                palette.textBody(),
-                false,
-                Alignment.CenterLeft,
-                false);
-            UiBehaviors.drawFittedSingleLine(
-                I18n.format("chat.link.warning"),
-                x + 8,
-                y + 48,
+                x + 9,
+                y + 3,
                 w - 16,
                 15,
-                palette.statusWarn(),
+                colors.textPrimary,
                 false,
-                Alignment.CenterLeft,
-                false);
+                Alignment.CenterLeft);
+            // Reuse the Core address readout inside the vanilla confirmation's coordinate space.
+            GL11.glPushMatrix();
+            try {
+                GL11.glTranslatef(x + 8, y + 24, 0);
+                address.draw(null, null);
+            } finally {
+                GL11.glPopMatrix();
+            }
+            UiBehaviors.drawFittedSingleLine(
+                I18n.format("chat.link.warning"),
+                x + 10,
+                y + 56,
+                w - 20,
+                narrow() ? 24 : 26,
+                colors.textPrimary,
+                false,
+                Alignment.CenterLeft);
             for (Object element : buttonList) {
                 GuiButton button = (GuiButton) element;
                 if (!button.visible) continue;
@@ -166,16 +193,16 @@ final class HologramBlueprintWebsite {
         }
     }
 
-    private static void browse() {
+    private static void browse(String url) {
         try {
             // Same Desktop browsing path as Minecraft 1.7.10 GuiChat, after the player's explicit action.
             Class<?> desktopClass = Class.forName("java.awt.Desktop");
             Object desktop = desktopClass.getMethod("getDesktop")
                 .invoke(null);
             desktopClass.getMethod("browse", URI.class)
-                .invoke(desktop, URI.create(BlueprintWebsite.URL));
+                .invoke(desktop, URI.create(url));
         } catch (Exception failure) {
-            GTMiaoBlueprint.LOG.warn("Could not open blueprint website: " + BlueprintWebsite.URL, failure);
+            GTMiaoBlueprint.LOG.warn("Could not open blueprint website: " + url, failure);
         }
     }
 }

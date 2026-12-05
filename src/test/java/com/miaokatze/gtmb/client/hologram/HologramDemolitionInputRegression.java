@@ -17,9 +17,9 @@ import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
-import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.value.IntValue;
+import com.cleanroommc.modularui.widget.WidgetTree;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramAreaSelection;
@@ -271,12 +271,11 @@ public final class HologramDemolitionInputRegression {
             SimpleAssert.eq(0, destination.getIntValue(), "a new demolition session defaults to inventory");
             ModularPanel cancelled = destinationPanel(local, chosen, destination, submit, cancellations);
             SimpleAssert.eq(
-                5L,
-                cancelled.getChildren()
-                    .stream()
-                    .filter(ButtonWidget.class::isInstance)
-                    .count(),
-                "confirmation offers inventory, AE, backpack, cancel and confirm without a feet destination");
+                3,
+                WidgetTree.findFirstWithName(cancelled, "demolition_destinations")
+                    .getChildren()
+                    .size(),
+                "confirmation offers inventory, AE and backpack");
             press(cancelled, "demolition_destination_ae", 0);
             SimpleAssert.eq(1, destination.getIntValue(), "the actual AE button changes only the local draft");
             SimpleAssert.that(recorder.messages.isEmpty(), "choosing AE cannot submit demolition");
@@ -349,7 +348,7 @@ public final class HologramDemolitionInputRegression {
         IntValue destination, Method submit, int[] cancellations) {
         ModularPanel panel = new ModularPanel("demolition_destination_request");
         HologramCutDialogContent
-            .demolitionConfirmation(panel, () -> "demolition", () -> "bounds", destination, (accepted, skip) -> {
+            .demolitionConfirmation(panel, 364, false, chosen.points(), destination, (accepted, skip) -> {
                 if (!accepted) {
                     cancellations[0]++;
                     return;
@@ -364,12 +363,9 @@ public final class HologramDemolitionInputRegression {
     }
 
     private static void press(ModularPanel panel, String name, int mouseButton) {
-        for (IWidget widget : panel.getChildren()) if (name.equals(widget.getName())) {
-            ((ButtonWidget<?>) widget).playClickSound(false)
-                .onMousePressed(mouseButton);
-            return;
-        }
-        throw new AssertionError("missing native confirmation button: " + name);
+        WidgetTree.findFirstWithName(panel, name, ButtonWidget.class)
+            .playClickSound(false)
+            .onMousePressed(mouseButton);
     }
 
     private static final class RecordingChannel extends SimpleNetworkWrapper {

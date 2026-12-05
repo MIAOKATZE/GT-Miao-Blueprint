@@ -474,15 +474,9 @@ final class HologramCutClient {
             status.show(invalid.getMessage());
             return;
         }
-        String from = coordinates(new int[] { bounds[0], bounds[1], bounds[2] });
-        String to = coordinates(new int[] { bounds[3], bounds[4], bounds[5] });
         if (demolitionMode) {
-            String range = text("confirmDemolitionRange") + "\n"
-                + String.format(java.util.Locale.ROOT, text("confirmDemolitionFrom"), from)
-                + "\n"
-                + String.format(java.util.Locale.ROOT, text("confirmDemolitionTo"), to);
             demolitionConfirmation = HologramCutConfirmScreen.demolition(
-                range,
+                bounds,
                 demolitionDestination,
                 destination -> submitDemolition(chosen, destination),
                 () -> demolitionConfirmation = null);
@@ -491,6 +485,8 @@ final class HologramCutClient {
         }
         ToolProof proof = captureTool();
         if (proof == null) return;
+        String from = coordinates(new int[] { bounds[0], bounds[1], bounds[2] });
+        String to = coordinates(new int[] { bounds[3], bounds[4], bounds[5] });
         String detail = text("confirmCutDetail") + " " + from + " → " + to;
         if (skipNamePrompt) mc().displayGuiScreen(
             new HologramCutConfirmScreen(

@@ -53,6 +53,7 @@ final class HologramEditorShell {
     private HologramEditorLibraryPane library;
     private HologramEditorBlueprintSettingsPane settings;
     private HologramEditorLegacyDialogs legacy;
+    private HologramProcessingDialog processing;
     private HologramEditorIdentityDialog identity;
     private HologramEditorAnnotationOverlay annotations;
     private HologramEditorStructurePane structures;
@@ -117,6 +118,7 @@ final class HologramEditorShell {
         library = new HologramEditorLibraryPane(ui);
         settings = new HologramEditorBlueprintSettingsPane(ui);
         legacy = new HologramEditorLegacyDialogs(ui);
+        processing = new HologramProcessingDialog(ui);
         identity = new HologramEditorIdentityDialog(ui);
         annotations = new HologramEditorAnnotationOverlay(ui);
         root = Flow.column()
@@ -718,6 +720,7 @@ final class HologramEditorShell {
         library.refresh();
         settings.refresh();
         legacy.refresh();
+        processing.refresh();
         identity.refresh();
         annotations.refresh();
     }
@@ -784,9 +787,24 @@ final class HologramEditorShell {
         registerControl(id, widget, () -> "", () -> true);
     }
 
+    void unregisterControl(int id, IWidget widget) {
+        controls.computeIfPresent(id, (key, entries) -> {
+            entries.removeIf(entry -> entry.widget == widget);
+            return entries.isEmpty() ? null : entries;
+        });
+        unregisterTarget("control." + id, widget);
+    }
+
     void registerTarget(String key, IWidget widget) {
         List<IWidget> list = targets.computeIfAbsent(key, k -> new ArrayList<>());
         if (!list.contains(widget)) list.add(widget);
+    }
+
+    void unregisterTarget(String key, IWidget widget) {
+        targets.computeIfPresent(key, (name, list) -> {
+            list.remove(widget);
+            return list.isEmpty() ? null : list;
+        });
     }
 
     TextFieldWidget adoptField(HologramMuiTextField field) {
