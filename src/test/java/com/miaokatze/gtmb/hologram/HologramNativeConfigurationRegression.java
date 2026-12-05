@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.UUID;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -17,18 +18,26 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.Fluid;
+import net.minecraftforge.fluids.FluidRegistry;
+import net.minecraftforge.fluids.FluidStack;
 
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
+import gregtech.GTMod;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.IDataCopyable;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
+import gregtech.api.util.GTClientPreference;
+import gregtech.common.GTProxy;
 import gregtech.common.blocks.ItemMachines;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchReservoir;
 
 /** Exact native feature/copy contracts. No instance launch, live network or paid-placement claim. */
 public final class HologramNativeConfigurationRegression {
@@ -267,11 +276,98 @@ public final class HologramNativeConfigurationRegression {
                 GregTechAPI.METATILEENTITIES[ID] = controller;
                 gregtech.api.enums.Textures.BlockIcons.casingTexturePages = textures;
             }
+            generatedFluidContracts(sample, (sun.misc.Unsafe) singleton.get(null));
             geometryContracts(sample, (EntityPlayerMP) player);
             nativeItemContracts(sample);
         } finally {
             GregTechAPI.sBlockMachines = oldBlock;
             GregTechAPI.METATILEENTITIES[ID] = oldMachine;
+        }
+    }
+
+    private static void generatedFluidContracts(ItemStack sample, sun.misc.Unsafe unsafe)
+        throws IOException, InstantiationException {
+        IMetaTileEntity original = GregTechAPI.METATILEENTITIES[ID];
+        GTProxy previousProxy = GTMod.proxy;
+        try {
+            GTMod.proxy = (GTProxy) unsafe.allocateInstance(OfflineHatchProxy.class);
+            GregTechAPI.METATILEENTITIES[ID] = new MTEHatchReservoir("gtmb.test.reservoir", 0, new String[0], null);
+            NBTTagCompound water = generatorState(FluidRegistry.WATER, 64000);
+            NBTTagCompound projected = HologramExecutionEligibility
+                .gtState((NBTTagCompound) water.copy(), sample, true, true);
+            SimpleAssert.that(
+                !projected.hasKey("mFluid") && !projected.hasKey("mProgresstime")
+                    && !projected.hasKey("mMaxProgresstime"),
+                "a new native reservoir starts empty with its own timer");
+            SimpleAssert.eq(
+                water.getCompoundTag("mFluid"),
+                HologramNativeConfiguration.strip(water)
+                    .getCompoundTag("mFluid"),
+                "the exact state keeps the original liquid");
+            NBTTagCompound empty = generatorState(FluidRegistry.WATER, 0);
+            empty.setTag("mFluid", new NBTTagCompound());
+            HologramExecutionEligibility.gtState(empty, sample, true, true);
+            reject(
+                () -> HologramExecutionEligibility.gtState(generatorState(FluidRegistry.LAVA, 1), sample, true, true),
+                "different fluid in a self-filling reservoir");
+            reject(
+                () -> HologramExecutionEligibility
+                    .gtState(generatorState(FluidRegistry.WATER, Integer.MAX_VALUE), sample, true, true),
+                "generated buffer over native capacity");
+            NBTTagCompound malformed = generatorState(FluidRegistry.WATER, 1);
+            malformed.getCompoundTag("mFluid")
+                .setLong("Amount", 1);
+            reject(
+                () -> HologramExecutionEligibility.gtState(malformed, sample, true, true),
+                "non-native generated stack encoding");
+
+            GregTechAPI.METATILEENTITIES[ID] = new OtherFluidGenerator();
+            NBTTagCompound lava = HologramExecutionEligibility
+                .gtState(generatorState(FluidRegistry.LAVA, 1000), sample, true, true);
+            SimpleAssert.that(!lava.hasKey("mFluid"), "the generator's declaration supplies the fluid identity");
+
+            GregTechAPI.METATILEENTITIES[ID] = original;
+            NBTTagCompound stored = identity();
+            stored.setTag("mFluid", water.getCompoundTag("mFluid"));
+            reject(
+                () -> HologramExecutionEligibility.gtState(stored, sample, true, true),
+                "unverified tank contents on a non-generator");
+        } finally {
+            GregTechAPI.METATILEENTITIES[ID] = original;
+            GTMod.proxy = previousProxy;
+        }
+    }
+
+    private static NBTTagCompound generatorState(Fluid fluid, int amount) {
+        NBTTagCompound state = identity();
+        state.setTag("mFluid", new FluidStack(fluid, amount).writeToNBT(new NBTTagCompound()));
+        state.setInteger("mProgresstime", 7);
+        state.setInteger("mMaxProgresstime", 100);
+        return state;
+    }
+
+    private static final class OtherFluidGenerator extends MTEHatchReservoir {
+
+        OtherFluidGenerator() {
+            super("gtmb.test.other_fluid_generator", 0, new String[0], null);
+        }
+
+        @Override
+        public Fluid getFluidToGenerate() {
+            return FluidRegistry.LAVA;
+        }
+
+        @Override
+        public MetaTileEntity newMetaEntity(IGregTechTileEntity tile) {
+            return new OtherFluidGenerator();
+        }
+    }
+
+    private static final class OfflineHatchProxy extends GTProxy {
+
+        @Override
+        public GTClientPreference getClientPreference(UUID player) {
+            return null;
         }
     }
 

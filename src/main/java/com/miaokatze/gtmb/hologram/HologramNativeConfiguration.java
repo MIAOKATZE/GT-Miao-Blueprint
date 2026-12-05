@@ -15,6 +15,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraftforge.fluids.FluidStack;
 
 import gregtech.api.enums.Textures;
 import gregtech.api.enums.VoidingMode;
@@ -27,6 +28,7 @@ import gregtech.api.interfaces.tileentity.IVoidable;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.common.blocks.ItemMachines;
+import gtPlusPlus.xmod.gregtech.api.metatileentity.implementations.MTEHatchFluidGenerator;
 
 /** Portable native configuration, separate from world persistence and from paid retained contents. */
 final class HologramNativeConfiguration {
@@ -117,6 +119,7 @@ final class HologramNativeConfiguration {
         if (payload == null) return;
         IMetaTileEntity machine = ItemMachines.getMetaTileEntity(sample);
         if (machine == null) throw new IOException("Unregistered GT configuration target");
+        if (machine instanceof MTEHatchFluidGenerator generator) projectGeneratedFluid(payload, generator);
         NBTTagCompound config = payload.hasKey(TAG) ? envelope(payload, sample.getItemDamage())
             : header(sample.getItemDamage());
         NBTTagCompound settings = config.getCompoundTag("settings");
@@ -184,6 +187,33 @@ final class HologramNativeConfiguration {
         validate(payload, sample);
         if (settings.hasKey("machineMode"))
             HologramGtNativeItemState.verifyMode(sample, settings.getInteger("machineMode"));
+    }
+
+    private static void projectGeneratedFluid(NBTTagCompound payload, MTEHatchFluidGenerator generator)
+        throws IOException {
+        if (payload.hasKey("mFluid")) {
+            typed(payload, "mFluid", 10);
+            NBTTagCompound stored = payload.getCompoundTag("mFluid");
+            if (!stored.hasNoTags()) {
+                FluidStack fluid = FluidStack.loadFluidStackFromNBT(stored);
+                if (fluid == null || fluid.amount < 0
+                    || fluid.tag != null
+                    || !stored.equals(fluid.writeToNBT(new NBTTagCompound())))
+                    throw new IOException("Invalid GT generated fluid state");
+                try {
+                    if (fluid.getFluid() != generator.getFluidToGenerate() || fluid.amount > generator.getCapacity())
+                        throw new IOException("GT fluid state does not match the native generator");
+                } catch (RuntimeException | LinkageError unavailable) {
+                    throw new IOException("GT generated fluid cannot be determined before placement", unavailable);
+                }
+            }
+        }
+        if (payload.hasKey("mProgresstime")) typed(payload, "mProgresstime", 3);
+        if (payload.hasKey("mMaxProgresstime")) typed(payload, "mMaxProgresstime", 3);
+        // A freshly placed generator supplies its own fluid and starts with its native timer.
+        payload.removeTag("mFluid");
+        payload.removeTag("mProgresstime");
+        payload.removeTag("mMaxProgresstime");
     }
 
     static void validate(NBTTagCompound payload, ItemStack sample) throws IOException {
