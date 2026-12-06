@@ -27,6 +27,7 @@ import org.lwjgl.input.Keyboard;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.miaokatze.gtmb.hologram.HologramDedicatedAssemblyProbe;
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
 import com.miaokatze.gtmb.hologram.HologramDedicatedPreviewSpec;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
@@ -64,6 +65,7 @@ public final class HologramDedicatedConstructionClient {
     private HologramDedicatedColdCenterClient coldCenter;
     private HologramDedicatedTopologyClient topology;
     private HologramCarriedControllerClient carried;
+    private HologramDedicatedAssemblyClient assembly;
     private HologramDedicatedCenterDemolitionClient demolition;
     private HologramScreen screen;
     private Path output;
@@ -128,6 +130,13 @@ public final class HologramDedicatedConstructionClient {
 
     @SubscribeEvent
     public void frame(TickEvent.RenderTickEvent event) {
+        if (!terminal && assembly != null && event.phase == TickEvent.Phase.END) {
+            try {
+                assembly.frame();
+            } catch (Exception | LinkageError failure) {
+                finish(failure);
+            }
+        }
         if (!terminal && carried != null && event.phase == TickEvent.Phase.END) carried.frame();
         if (terminal || paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0) return;
         if (pendingPaidReceipt != null) {
@@ -167,12 +176,14 @@ public final class HologramDedicatedConstructionClient {
             if (Files.exists(output.resolve("stop.json"))) throw new IllegalStateException("Owned host requested stop");
             if (!connected) {
                 if ((paidTarget != null || HologramDedicatedConstructionProbe.carried()
+                    || HologramDedicatedAssemblyProbe.enabled()
                     || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) && !RecipeRegistration.isComplete())
                     return;
                 if (mc.currentScreen == null || !(mc.currentScreen instanceof GuiMainMenu || mc.currentScreen.getClass()
                     .getName()
                     .equals("lumien.custommainmenu.gui.GuiCustom"))) return;
-                if (HologramDedicatedConstructionProbe.carried() && ++mainMenuTicks < 120) return;
+                if ((HologramDedicatedConstructionProbe.carried() || HologramDedicatedAssemblyProbe.enabled())
+                    && ++mainMenuTicks < 120) return;
                 require(mc.theWorld == null && !mc.isIntegratedServerRunning(), "Existing client world");
                 var port = Integer.getInteger("miaotest.host.port");
                 require(port != null && port > 1024 && port <= 65535, "Owned local TCP port required");
@@ -189,7 +200,8 @@ public final class HologramDedicatedConstructionClient {
                 connected = true;
                 return;
             }
-            if (mc.currentScreen instanceof GuiDisconnected && HologramDedicatedConstructionProbe.carried()
+            if (mc.currentScreen instanceof GuiDisconnected
+                && (HologramDedicatedConstructionProbe.carried() || HologramDedicatedAssemblyProbe.enabled())
                 && connectionAttempts == 1
                 && carried == null
                 && mc.theWorld == null
@@ -232,6 +244,11 @@ public final class HologramDedicatedConstructionClient {
                 return;
             }
             if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
+            if (HologramDedicatedAssemblyProbe.enabled()) {
+                if (assembly == null) assembly = new HologramDedicatedAssemblyClient(mc, output, run);
+                if (assembly.advance() && HologramDedicatedAssemblyProbe.area()) arm = 1;
+                if (HologramDedicatedAssemblyProbe.area()) return;
+            }
             if (HologramDedicatedConstructionProbe.carried()) {
                 if (carried == null) carried = new HologramCarriedControllerClient(mc, output, run);
                 if (arm == 0 && carried.advance()) arm++;
@@ -608,6 +625,7 @@ public final class HologramDedicatedConstructionClient {
 
     private void finish(Throwable failure) {
         terminal = true;
+        if (assembly != null) assembly.close();
         if (forgeEvents()) MinecraftForge.EVENT_BUS.unregister(this);
         if (coldOpen != null) try {
             coldOpen.close();

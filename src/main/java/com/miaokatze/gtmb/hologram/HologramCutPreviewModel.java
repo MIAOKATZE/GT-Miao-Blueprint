@@ -34,6 +34,25 @@ final class HologramCutPreviewModel {
 
     private HologramCutPreviewModel() {}
 
+    static HologramAssemblyWire.Cell appearance(int x, int y, int z, NBTTagCompound cell) {
+        String name = cell.getString("block");
+        Block block = Block.getBlockFromName(name);
+        VisualBlock v = VisualBlock.from(name, block, cell.getInteger("meta"), cell);
+        boolean hatch = v.id > 0 && v.id < GregTechAPI.METATILEENTITIES.length
+            && GregTechAPI.METATILEENTITIES[v.id] instanceof gregtech.api.metatileentity.implementations.MTEHatch;
+        return new HologramAssemblyWire.Cell(
+            x,
+            y,
+            z,
+            Math.max(0, Block.getIdFromBlock(block)),
+            v.meta,
+            v.id == ABSENT ? 0 : v.id,
+            v.facing == ABSENT ? -1 : v.facing,
+            v.color == ABSENT ? -1 : v.color,
+            v.connections == ABSENT ? -1 : v.connections,
+            hatch ? HologramAssemblyEffects.hatchTexture(cell.getCompoundTag("tile")) : -1);
+    }
+
     static NBTTagCompound create(String requestId, NBTTagCompound entry) throws IOException {
         HologramCutEntry.validate(entry);
         int sx = entry.getInteger("sizeX"), sy = entry.getInteger("sizeY"), sz = entry.getInteger("sizeZ");

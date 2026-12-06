@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.hologram;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+
+import net.minecraftforge.common.util.ForgeDirection;
+
+import com.miaokatze.gtmb.hologram.HologramAssemblyLayout.Change;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+
+public final class HologramAssemblyWireRegression {
+
+    private static final UUID JOB = UUID.fromString("00000000-0000-4000-8000-abcdef012345");
+
+    public static void main(String[] args) {
+        com.miaokatze.gtmb.client.hologram.HologramAssemblyClientRegression.run();
+        for (int count : new int[] { 1, 4612, 4613, 7441, 160544 }) {
+            List<Change> changes = shape(count, false);
+            List<Frame> frames = build(changes, ForgeDirection.SOUTH);
+            int groups = (count + 4611) / 4612;
+            int[] sizes = new int[groups];
+            Set<Cell> unique = new HashSet<>();
+            Set<String> parts = new HashSet<>();
+            for (Frame f : frames) {
+                check(
+                    f.groups() == groups && f.motion() == Motion.DROP && f.operation() == Operation.BLUEPRINT,
+                    "identity");
+                check(
+                    f.cells()
+                        .size() <= 512
+                        && !f.cells()
+                            .isEmpty(),
+                    "bounded pages");
+                check(
+                    f.startTick() == f.group() * 33L && f.contactTick() - f.startTick() == 28
+                        && f.endTick() - f.contactTick() == 56,
+                    "drop clock");
+                check(parts.add(f.group() + "/" + f.chunkX() + "/" + f.chunkZ() + "/" + f.part()), "unique page");
+                roundTrip(f);
+                for (Cell c : f.cells()) {
+                    check(c.x() >> 4 == f.chunkX() && c.z() >> 4 == f.chunkZ(), "watched chunk only");
+                    check(
+                        f.bounds()
+                            .contains(c.x(), c.y(), c.z()) && unique.add(c),
+                        "spatial bounds and no duplicate cells");
+                    sizes[f.group()]++;
+                }
+            }
+            for (int i = 0; i < groups; i++)
+                check(sizes[i] == count / groups + (i < count % groups ? 1 : 0), "balanced modules");
+            check(unique.size() == count, "all changes covered");
+            if (count == 7441) {
+                Map<Integer, Integer> original = membership(frames, false);
+                Collections.shuffle(changes, new Random(191));
+                check(original.equals(membership(build(changes, ForgeDirection.SOUTH), false)), "input order");
+                check(
+                    original.equals(membership(build(shape(count, true), ForgeDirection.EAST), true)),
+                    "local facing");
+            }
+            System.out.println(count + " cells, " + groups + " modules, " + frames.size() + " network pages");
+        }
+        Cell old = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63), added = new Cell(-1, 42, 31, 8, 10, 0, -1, -1, -1);
+        List<Frame> replaced = HologramAssemblyLayout
+            .build(JOB, -9, Operation.REPLACE, ForgeDirection.SOUTH, Collections.singleton(new Change(old, added)));
+        check(
+            replaced.size() == 2 && replaced.get(0)
+                .motion() == Motion.CRUSH
+                && replaced.get(1)
+                    .motion() == Motion.DROP,
+            "old then new");
+        Frame removed = replaced.get(0);
+        check(
+            removed.endTick() == removed.contactTick() + 40 && removed.contactTick() == removed.startTick() + 47
+                && replaced.get(1)
+                    .startTick() == removed.startTick() + 50,
+            "replacement clocks");
+        check(
+            removed.cells()
+                .get(0)
+                .equals(old)
+                && replaced.get(1)
+                    .cells()
+                    .get(0)
+                    .equals(added),
+            "both appearances");
+        var partial = HologramAssemblyLayout
+            .build(JOB, -9, Operation.REPLACE, ForgeDirection.SOUTH, Collections.singleton(new Change(old, old.air())));
+        check(
+            partial.size() == 1 && partial.get(0)
+                .motion() == Motion.CRUSH,
+            "removed only");
+        check(build(Collections.emptyList(), ForgeDirection.SOUTH).isEmpty(), "empty");
+        roundTrip(removed);
+        var oldSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 187);
+        var newSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 14763);
+        check(!oldSkin.equals(newSkin), "skin-only change survives net-change coalescing");
+        var skinChange = HologramAssemblyLayout.build(
+            JOB,
+            0,
+            Operation.REPLACE,
+            ForgeDirection.SOUTH,
+            Collections.singleton(new Change(oldSkin, newSkin)));
+        roundTrip(skinChange.get(0));
+        roundTrip(skinChange.get(1));
+        ByteBuf maskBuf = Unpooled.buffer();
+        var mask = new HologramAssemblyWire.Mask(JOB, -1, 731, -1, 1, false, Arrays.asList(old, old.air()));
+        new HologramAssemblyWire.MaskPacket(mask).toBytes(maskBuf);
+        var maskReply = new HologramAssemblyWire.MaskPacket();
+        maskReply.fromBytes(maskBuf);
+        check(mask.equals(maskReply.value), "mask round trip");
+        maskBuf.release();
+        List<Cell> emptyArea = new ArrayList<>(512);
+        for (int i = 0; i < 512; i++) emptyArea.add(new Cell(i & 15, i >>> 8, i >>> 4 & 15, 0, 0, 0, -1, -1, -1));
+        var compact = Unpooled.buffer();
+        new HologramAssemblyWire.MaskPacket(new HologramAssemblyWire.Mask(JOB, 0, 0, 0, 0, false, emptyArea))
+            .toBytes(compact);
+        check(compact.readableBytes() < 1080, "shared appearance for 512 empty cells");
+        compact.release();
+        ByteBuf invalid = Unpooled.buffer();
+        new HologramAssemblyWire.FramePacket(removed).toBytes(invalid);
+        invalid.writeByte(0);
+        try {
+            new HologramAssemblyWire.FramePacket().fromBytes(invalid);
+            throw new AssertionError("trailing data");
+        } catch (IllegalArgumentException rejected) {
+            check(
+                rejected.getMessage()
+                    .contains("cells"),
+                "framing rejection");
+        } finally {
+            invalid.release();
+        }
+    }
+
+    private static List<Change> shape(int count, boolean east) {
+        List<Change> cells = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int x = i % 64 - 36, z = (i / 64) % 32 - 18, y = i / 2048;
+            var c = new Cell(east ? z : x, y, east ? -x : z, 5, i & 15, 0, -1, -1, -1);
+            cells.add(new Change(c.air(), c));
+        }
+        return cells;
+    }
+
+    private static List<Frame> build(List<Change> rows, ForgeDirection front) {
+        return HologramAssemblyLayout.build(JOB, -1, Operation.BLUEPRINT, front, rows);
+    }
+
+    private static Map<Integer, Integer> membership(List<Frame> frames, boolean east) {
+        Map<Integer, Integer> result = new HashMap<>();
+        for (Frame f : frames) for (Cell c : f.cells()) {
+            int x = east ? -c.z() : c.x(), z = east ? c.x() : c.z();
+            result.put(x + 36 + (z + 18) * 64 + c.y() * 2048, f.group());
+        }
+        return result;
+    }
+
+    private static void roundTrip(Frame frame) {
+        var bytes = Unpooled.buffer();
+        new HologramAssemblyWire.FramePacket(frame).toBytes(bytes);
+        check(bytes.readableBytes() <= 7800, "wire bound");
+        var decoded = new HologramAssemblyWire.FramePacket();
+        decoded.fromBytes(bytes);
+        check(frame.equals(decoded.value) && !bytes.isReadable(), "wire round trip");
+        bytes.release();
+    }
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+    }
+}

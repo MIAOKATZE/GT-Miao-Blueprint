@@ -105,6 +105,7 @@ public final class HologramNetwork {
     }
 
     static void clearServerQueues() {
+        HologramAssemblyEffects.clear();
         stockNativeServer.reset();
         HologramNativePresetStock.reset();
         HologramMaterialStockWire.reset();
@@ -150,6 +151,8 @@ public final class HologramNetwork {
         if (channel != null) return;
         channel = NetworkRegistry.INSTANCE.newSimpleChannel("gtmb_hologram");
         HologramPrivateNativeWire.register(channel);
+        HologramAssemblyWire.register(channel);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(new HologramAssemblyEffects());
         channel.registerMessage(ServerHandler.class, Action.class, 0, Side.SERVER);
         channel.registerMessage(ClientHandler.class, State.class, 1, Side.CLIENT);
         channel.registerMessage(FragmentHandler.class, Fragment.class, 2, Side.CLIENT);
@@ -1376,6 +1379,7 @@ public final class HologramNetwork {
             if (event.phase != TickEvent.Phase.END) return;
             long started = HologramRuntimeMetrics.start();
             try {
+                HologramAssemblyEffects.tick();
                 HologramBusyReplies.flush();
                 tickTransfers();
             } finally {

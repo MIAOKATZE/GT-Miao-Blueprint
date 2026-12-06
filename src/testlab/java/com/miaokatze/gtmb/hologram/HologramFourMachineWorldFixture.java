@@ -395,16 +395,19 @@ public final class HologramFourMachineWorldFixture {
     }
 
     void standAtController(int[] anchor, ForgeDirection facing) {
+        standAt(anchor[0] + facing.offsetX * 4, anchor[1], anchor[2] + facing.offsetZ * 4);
+    }
+
+    void standAt(int standX, int standY, int standZ) {
         for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
         actorFloor.clear();
-        int standX = anchor[0] + facing.offsetX * 4, standZ = anchor[2] + facing.offsetZ * 4;
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-            int[] p = { standX + dx, anchor[1] - 1, standZ + dz };
+            int[] p = { standX + dx, standY - 1, standZ + dz };
             require(world.isAirBlock(p[0], p[1], p[2]), "Owned standing platform is not empty");
             actorFloor.add(p);
             world.setBlock(p[0], p[1], p[2], Blocks.stone, 0, 3);
         }
-        actor.setPositionAndUpdate(standX + .5, anchor[1], standZ + .5);
+        actor.setPositionAndUpdate(standX + .5, standY, standZ + .5);
     }
 
     /** Once per explicit test phase. Items go through real slots or the native AE monitor, never a result field. */

@@ -14,7 +14,7 @@ import com.miaokatze.gtmb.testlab.GtmbIntegratedCenterScenario;
 import cpw.mods.fml.relauncher.FMLLaunchHandler;
 import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 
-/** Early Testlab-only registration for vanilla World before the addon late-mixin phase. */
+/** Testlab-only registration before vanilla world and sound classes can load. */
 @IFMLLoadingPlugin.MCVersion("1.7.10")
 public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
@@ -25,6 +25,11 @@ public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingP
 
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
+        if (FMLLaunchHandler.side()
+            .isClient() && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && System.getProperty("miaotest.host.runId") != null
+            && System.getProperty("gtmb.testlab.assembly") != null)
+            return Collections.singletonList("MixinDedicatedAssemblySound");
         if (GtmbIntegratedCenterScenario.isDemolition(GtmbIntegratedCenterScenario.action()) && FMLLaunchHandler.side()
             .isClient()) return Collections.singletonList("MixinFormedCenterWorldWrites");
         boolean demolition = Boolean.getBoolean("gtmb.testlab.paidConstruction")

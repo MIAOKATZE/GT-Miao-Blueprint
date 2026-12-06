@@ -1,0 +1,618 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+package com.miaokatze.gtmb.client.hologram;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.github.bsideup.jabel.Desugar;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
+
+/** Sparse integer-cuboid counterpart of the workbench exterior, wake and floor-route profiles. */
+final class HologramAssemblyGeometry {
+
+    static final int[] DX = { -1, 1, 0, 0, 0, 0 }, DZ = { 0, 0, -1, 1, 0, 0 }, DY = { 0, 0, 0, 0, -1, 1 };
+    static final double EPS = .0001;
+
+    @Desugar
+    record BlockPos(int x, int y, int z) {
+
+        BlockPos next(int side) {
+            return new BlockPos(x + DX[side], y + DY[side], z + DZ[side]);
+        }
+    }
+
+    @Desugar
+    record P(double x, double y, double z) {
+
+        P add(double dx, double dy, double dz) {
+            return new P(x + dx, y + dy, z + dz);
+        }
+
+        P plus(P o) {
+            return add(o.x, o.y, o.z);
+        }
+
+        P minus(P o) {
+            return add(-o.x, -o.y, -o.z);
+        }
+
+        P mul(double k) {
+            return new P(x * k, y * k, z * k);
+        }
+
+        P mix(P b, double t) {
+            return add((b.x - x) * t, (b.y - y) * t, (b.z - z) * t);
+        }
+
+        P cross(P b) {
+            return new P(y * b.z - z * b.y, z * b.x - x * b.z, x * b.y - y * b.x);
+        }
+
+        double dot(P b) {
+            return x * b.x + y * b.y + z * b.z;
+        }
+
+        double length() {
+            return Math.sqrt(dot(this));
+        }
+
+        P unit() {
+            double n = length();
+            return n < 1e-9 ? new P(1, 0, 0) : mul(1 / n);
+        }
+
+        double distance(P p) {
+            return minus(p).length();
+        }
+    }
+
+    @Desugar
+    record Wall(int side, double plane, double lo, double hi, int cap, int neighbor, int seed) {
+
+        P point(double t, double y) {
+            return side < 2 ? new P(plane, y, lo + (hi - lo) * t) : new P(lo + (hi - lo) * t, y, plane);
+        }
+    }
+
+    static final int AIR = Integer.MIN_VALUE;
+
+    static final class Path {
+
+        final List<P> points;
+        final double[] station;
+        final double length, reach;
+        final int seed, route, branch;
+        final boolean roof;
+        double delay, transit, gauge;
+        P[] plateSides;
+
+        Path(List<P> points, double reach, int seed, int route, int branch, boolean roof) {
+            this.points = points;
+            this.reach = reach;
+            this.seed = seed;
+            this.route = route;
+            this.branch = branch;
+            this.roof = roof;
+            station = new double[points.size()];
+            for (int i = 1; i < station.length; i++) station[i] = station[i - 1] + points.get(i)
+                .distance(points.get(i - 1));
+            length = station[station.length - 1];
+        }
+    }
+
+    private static final Comparator<BlockPos> ORDER = Comparator.comparingInt(BlockPos::x)
+        .thenComparingInt(BlockPos::z)
+        .thenComparingInt(BlockPos::y);
+    final List<Wall> walls = new ArrayList<>(), rim = new ArrayList<>();
+    final List<Path> arcs = new ArrayList<>(), floor = new ArrayList<>();
+    final List<Path> runoff = new ArrayList<>();
+    final List<P> feet = new ArrayList<>();
+
+    @Desugar
+    record Electrode(P pole, P foot, int side) {}
+
+    final List<Electrode> electrodes = new ArrayList<>();
+    final int seed, roof, volume;
+    private final Frame frame;
+    private final HologramAssemblyField.Occupied scene;
+    private final Set<BlockPos> solids;
+    private final Map<Long, Integer> caps = new HashMap<>();
+
+    HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene) {
+        this.frame = frame;
+        this.scene = scene;
+        solids = cells;
+        seed = frame.job()
+            .hashCode() + 317
+            + frame.group() * 197;
+        roof = frame.overallMaxY() + 1 - frame.minY();
+        volume = cells.size();
+        List<BlockPos> ordered = new ArrayList<>(cells);
+        ordered.sort(ORDER);
+        for (BlockPos p : ordered) caps.merge(column(p.x, p.z), p.y + 1, Math::max);
+        Set<Long> sky = new HashSet<>();
+        for (BlockPos p : ordered) {
+            long key = column(p.x, p.z);
+            if (caps.get(key) != p.y + 1) continue;
+            boolean exposed = true;
+            for (int y = p.y + 1; y < roof; y++) if (occupied(p.x, y, p.z)) {
+                exposed = false;
+                break;
+            }
+            if (exposed) sky.add(key);
+        }
+        buildWake(ordered, sky);
+        List<List<BlockPos>> components = new ArrayList<>();
+        Set<BlockPos> left = new HashSet<>(cells);
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        for (BlockPos start : ordered) if (left.remove(start)) {
+            List<BlockPos> region = new ArrayList<>();
+            queue.add(start);
+            while (!queue.isEmpty()) {
+                BlockPos p = queue.remove();
+                region.add(p);
+                for (int s = 0; s < 6; s++) {
+                    BlockPos q = p.next(s);
+                    if (left.remove(q)) queue.add(q);
+                }
+            }
+            components.add(region);
+        }
+        components.sort(
+            Comparator.<List<BlockPos>>comparingInt(List::size)
+                .reversed());
+        int built = 0;
+        for (List<BlockPos> region : components) {
+            if (built == 8) break;
+            built += buildRegion(region, sky, built, 8 - built);
+        }
+        buildRunoff();
+        for (Path p : floor) cachePlateSides(p);
+        for (Path p : runoff) cachePlateSides(p);
+    }
+
+    private static long column(int x, int z) {
+        return ((long) x << 32) | (z & 0xffffffffL);
+    }
+
+    private boolean occupied(int x, int y, int z) {
+        return solids.contains(new BlockPos(x, y, z)) || scene.at(x + frame.minX(), y + frame.minY(), z + frame.minZ());
+    }
+
+    private void buildWake(List<BlockPos> ordered, Set<Long> sky) {
+        // The native fragments are unit cubes. Equal neighbouring column tops merge into one interior slit strip.
+        List<Wall> interiors = new ArrayList<>();
+        for (BlockPos p : ordered) {
+            long key = column(p.x, p.z);
+            if (!sky.contains(key) || p.y + 1 != caps.get(key)) continue;
+            for (int s = 0; s < 4; s++) {
+                int x = p.x + DX[s], z = p.z + DZ[s];
+                int neighbor = caps.getOrDefault(column(x, z), AIR);
+                if (neighbor == p.y + 1 || (neighbor == AIR && occupied(x, p.y, z))) continue;
+                int plane = s < 2 ? p.x + (s % 2) : p.z + (s % 2), along = s < 2 ? p.z : p.x;
+                Wall w = new Wall(s, plane, along, along + 1, p.y + 1, neighbor, wallSeed(plane, along, s));
+                walls.add(w);
+                if (neighbor == AIR) rim.add(w);
+            }
+            interiors.add(new Wall(3, p.z + .5, p.x, p.x + 1, p.y + 1, AIR, 2048 + wallSeed(p.z, p.x, 3)));
+        }
+        interiors.sort(
+            Comparator.comparingDouble(Wall::plane)
+                .thenComparingDouble(Wall::lo));
+        Wall run = null;
+        for (Wall w : interiors) {
+            if (run != null && run.plane == w.plane && run.hi == w.lo && run.cap == w.cap)
+                run = new Wall(3, run.plane, run.lo, w.hi, run.cap, AIR, run.seed);
+            else {
+                if (run != null) walls.add(run);
+                run = w;
+            }
+        }
+        if (run != null) walls.add(run);
+    }
+
+    private int wallSeed(int plane, int along, int side) {
+        int base = side < 2 ? frame.minX() : frame.minZ(), tangent = side < 2 ? frame.minZ() : frame.minX();
+        int h = ((plane + base) * 16 * 0x9e3779b1) ^ ((along + tangent) * 0x85ebca77);
+        return ((h ^ (h >>> 16)) & 255) * 4 + side;
+    }
+
+    static double clamp(double v) {
+        return Math.max(0, Math.min(1, v));
+    }
+
+    static double noise(int seed, int i) {
+        int h = (seed + 17) * 0x85ebca6b ^ (i + 31) * 0xc2b2ae35;
+        h = (h ^ (h >>> 16)) * 0x7feb352d;
+        return Integer.toUnsignedLong(h ^ (h >>> 15)) * 0x1.0p-32;
+    }
+
+    private static P port(BlockPos p, int s, double y) {
+        return new P(p.x + .5 + DX[s] * (.5 + EPS), y, p.z + .5 + DZ[s] * (.5 + EPS));
+    }
+
+    private static P out(P p, int s, double radial, double along, double dy) {
+        return p.add(DX[s] * radial + DZ[s] * along, dy, DZ[s] * radial - DX[s] * along);
+    }
+
+    private int buildRegion(List<BlockPos> region, Set<Long> sky, int index, int available) {
+        int x0 = Integer.MAX_VALUE, z0 = x0, y0 = x0, x1 = Integer.MIN_VALUE, y1 = x1, z1 = x1;
+        List<BlockPos> roofs = new ArrayList<>();
+        for (BlockPos p : region) {
+            x0 = Math.min(x0, p.x);
+            z0 = Math.min(z0, p.z);
+            y0 = Math.min(y0, p.y);
+            x1 = Math.max(x1, p.x + 1);
+            z1 = Math.max(z1, p.z + 1);
+            y1 = Math.max(y1, p.y + 1);
+            if (sky.contains(column(p.x, p.z)) && caps.get(column(p.x, p.z)) == p.y + 1) roofs.add(p);
+        }
+        if (roofs.isEmpty()) return 0;
+        double bulk = Math.cbrt(region.size()), longAxis = Math.max(x1 - x0, z1 - z0),
+            shortAxis = Math.min(x1 - x0, z1 - z0);
+        double slender = Math.max(0, Math.log(longAxis / Math.max(shortAxis, bulk)) / Math.log(2));
+        int budget = Math
+            .min(available, Math.max(1, (int) Math.ceil(Math.pow(bulk / 5.3, 1.15) + .74 * slender - .29)));
+        double reach = Math
+            .min(6, Math.max(.20, .15 * Math.min(longAxis, 2 * bulk) + .09 * Math.min(y1 - y0, longAxis * 1.8)));
+        List<P> chosen = new ArrayList<>();
+        Set<Integer> sides = new HashSet<>();
+        for (int i = 0; i < budget; i++) {
+            int id = index + i, salt = seed + 97 * id;
+            BlockPos tile = null;
+            int side = 0;
+            double rank = -Double.MAX_VALUE;
+            for (BlockPos p : roofs) for (int s = 0; s < 4; s++) {
+                if (occupied(p.x + DX[s], p.y, p.z + DZ[s])) continue;
+                P pole = port(p, s, p.y + .78);
+                double space = chosen.stream()
+                    .mapToDouble(pole::distance)
+                    .min()
+                    .orElse(1e9);
+                if (space < reach * 1.10) continue;
+                double edge = s == 0 ? p.x - x0 : s == 1 ? x1 - 1 - p.x : s == 2 ? p.z - z0 : z1 - 1 - p.z;
+                double score = (pole.y - y0) / (y1 - y0) - edge / Math.max(1, reach)
+                    + Math.min(1.8, space / reach)
+                    - (sides.contains(s) ? 1.55 : 0)
+                    + .03 * noise(salt, p.hashCode() * 4 + s);
+                if (score > rank) {
+                    rank = score;
+                    tile = p;
+                    side = s;
+                }
+            }
+            if (tile == null) {
+                // A deck surrounded by taller adjacent groups can have only a sky-visible top.
+                for (BlockPos p : roofs) {
+                    P top = new P(p.x + .5, p.y + 1, p.z + .5);
+                    double d = chosen.stream()
+                        .mapToDouble(top::distance)
+                        .min()
+                        .orElse(1e9);
+                    if (d > rank && d >= reach * 1.2) {
+                        tile = p;
+                        rank = d;
+                    }
+                }
+                if (tile == null) break;
+            }
+            P pole = port(tile, side, tile.y + .78), top = new P(tile.x + .5, tile.y + 1 + EPS, tile.z + .5);
+            P foot = null;
+            double best = Double.MAX_VALUE;
+            if (y0 + frame.minY() == frame.overallMinY()) for (BlockPos p : region) {
+                if (p.y != y0 || occupied(p.x + DX[side], p.y, p.z + DZ[side])) continue;
+                P f = out(port(p, side, y0 + .013), side, .12, 0, 0);
+                double distance = f.distance(pole);
+                if (distance < best) {
+                    best = distance;
+                    foot = f;
+                }
+            }
+            double turn = noise(salt, 2) < .5 ? -1 : 1;
+            int before = arcs.size();
+            if (foot != null) {
+                double high = pole.y - foot.y;
+                P rimPoint = out(pole, side, .72 * reach, 0, 0);
+                P wing = out(pole, side, 1.42 * reach, .62 * turn * reach, -.35 * high);
+                P knee = out(pole.mix(foot, .52), side, .53 * reach, .24 * turn * reach, -.08 * high);
+                P ankle = out(foot, side, 1.06 * reach, -.41 * turn * reach, .20 * high);
+                P toe = out(foot, side, .31 * reach, 0, .042);
+                if (addArc(reach, salt, id, 0, false, pole, rimPoint, wing, knee, ankle, toe, foot)) {
+                    addArc(
+                        reach * .72,
+                        salt + 311,
+                        id,
+                        1,
+                        false,
+                        wing,
+                        out(wing, side, .06 * reach, .96 * turn * reach, -.08 * high),
+                        out(wing, side, .46 * reach, .96 * turn * reach, -.25 * high));
+                    roofBridge(top, rimPoint, side, reach, salt + 653, id);
+                    buildFloor(foot, side, reach, turn, salt, id, x1 - x0, z1 - z0);
+                    feet.add(foot);
+                    electrodes.add(new Electrode(pole, foot, side));
+                }
+            }
+            if (before == arcs.size()) {
+                // Stay on a real tile when the group has a roof and no grounded shoe.
+                P end = top.add(.37 * DZ[side], 0, .37 * DX[side]);
+                double span = 0;
+                for (BlockPos p : roofs) {
+                    P q = new P(p.x + .5, p.y + 1 + EPS, p.z + .5);
+                    double d = q.distance(top);
+                    if (d < 2.6 * reach && d > span) {
+                        end = q;
+                        span = d;
+                    }
+                }
+                roofBridge(top, end, side, reach, salt, id);
+            }
+            chosen.add(pole);
+            sides.add(side);
+        }
+        return chosen.size();
+    }
+
+    private void roofBridge(P a, P b, int side, double reach, int salt, int id) {
+        double high = Math.max(a.y, b.y), offset = Math.min(reach * .39, a.distance(b) * .23);
+        P ridge = out(a.mix(b, .46), side, 0, offset, 0);
+        for (P sample : new P[] { a, ridge, b }) {
+            int cap = caps.getOrDefault(column((int) Math.floor(sample.x), (int) Math.floor(sample.z)), AIR);
+            high = Math.max(high, cap);
+        }
+        if (high - a.y > reach * 2 + .35) return;
+        ridge = new P(ridge.x, high + reach * .21, ridge.z);
+        if (addArc(
+            reach,
+            salt,
+            id,
+            0,
+            true,
+            a,
+            new P(a.x, high + reach * .32, a.z),
+            ridge,
+            new P(b.x, high + reach * .42, b.z),
+            b)) addArc(reach * .65, salt + 168, id, 1, true, ridge, out(ridge, side, 0, .88 * reach, .17 * reach));
+    }
+
+    private boolean addArc(double reach, int salt, int route, int branch, boolean roof, P... guide) {
+        List<P> points = new ArrayList<>();
+        points.add(guide[0]);
+        for (int k = 1; k < guide.length; k++) {
+            P a = guide[k - 1], b = guide[k];
+            double length = a.distance(b);
+            if (!clear(a, b)) return false;
+            int count = Math.min(24, (int) Math.ceil(length / (.20 + .155 * reach)));
+            double jitter = Math.min(reach * .18, length * .15);
+            for (int j = 1; j < count; j++) {
+                int key = 103 * k + 7 * j;
+                P p = a.mix(b, (j - .28 + .56 * noise(salt, key)) / count)
+                    .add(
+                        jitter * (2 * noise(salt, key + 1) - 1),
+                        jitter * (2 * noise(salt, key + 2) - 1),
+                        jitter * (2 * noise(salt, key + 3) - 1));
+                if (p.y >= 0 && clear(points.get(points.size() - 1), p) && clear(p, b)) points.add(p);
+            }
+            if (length > EPS) points.add(b);
+        }
+        if (points.size() < 2) return false;
+        arcs.add(new Path(points, reach, salt, route, branch, roof));
+        return true;
+    }
+
+    /** Exact grid traversal, biased into the open interval so a conductor can start on the casing. */
+    private boolean clear(P a, P b) {
+        return clear(a, b, this::occupied);
+    }
+
+    static boolean clear(P a, P b, HologramAssemblyField.Occupied occupied) {
+        P delta = b.minus(a);
+        double len = delta.length();
+        if (len < 4 * EPS) return true;
+        P start = a.plus(delta.mul(EPS / len)), end = b.minus(delta.mul(EPS / len));
+        int x = (int) Math.floor(start.x), y = (int) Math.floor(start.y), z = (int) Math.floor(start.z);
+        int ex = (int) Math.floor(end.x), ey = (int) Math.floor(end.y), ez = (int) Math.floor(end.z);
+        int sx = Double.compare(delta.x, 0), sy = Double.compare(delta.y, 0), sz = Double.compare(delta.z, 0);
+        double ux = sx == 0 ? Double.POSITIVE_INFINITY : 1 / Math.abs(delta.x);
+        double uy = sy == 0 ? Double.POSITIVE_INFINITY : 1 / Math.abs(delta.y);
+        double uz = sz == 0 ? Double.POSITIVE_INFINITY : 1 / Math.abs(delta.z);
+        double tx = sx == 0 ? ux : Math.abs(x + (sx > 0 ? 1 : 0) - start.x) * ux;
+        double ty = sy == 0 ? uy : Math.abs(y + (sy > 0 ? 1 : 0) - start.y) * uy;
+        double tz = sz == 0 ? uz : Math.abs(z + (sz > 0 ? 1 : 0) - start.z) * uz;
+        while (true) {
+            if (occupied.at(x, y, z)) return false;
+            if (x == ex && y == ey && z == ez) return true;
+            double t = Math.min(
+                x == ex ? Double.POSITIVE_INFINITY : tx,
+                Math.min(y == ey ? Double.POSITIVE_INFINITY : ty, z == ez ? Double.POSITIVE_INFINITY : tz));
+            if (x != ex && tx <= t) {
+                x += sx;
+                tx += ux;
+            }
+            if (y != ey && ty <= t) {
+                y += sy;
+                ty += uy;
+            }
+            if (z != ez && tz <= t) {
+                z += sz;
+                tz += uz;
+            }
+        }
+    }
+
+    private void buildFloor(P shoe, int side, double reach, double turn, int salt, int id, double width, double depth) {
+        double span = Math.max(2, Math.min(18, (side < 2 ? depth : width) * .57));
+        for (int attempt = 0; attempt < 4; attempt++) {
+            double d = (attempt / 2 + 1) * Math.max(1.1, .78 * reach), along = turn * (attempt % 2 == 0 ? 1 : -1);
+            P a = out(shoe, side, d, along * span, 0), b = out(shoe, side, d * 1.32, along * .31 * span, 0);
+            P knee = out(shoe, side, .32, 0, 0);
+            if (!clear(a, b) || !clear(b, knee) || !clear(knee, shoe)) continue;
+            List<P> knots = new ArrayList<>();
+            Collections.addAll(knots, a, b, knee, shoe);
+            if (frame.motion() == com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion.CRUSH)
+                Collections.reverse(knots);
+            Path main = metalTrace(knots, salt, id, 0);
+            floor.add(main);
+            for (int f = 0; f < 2; f++) {
+                int j = 1;
+                while (j + 1 < main.station.length && main.station[j] < (f == 0 ? .34 : .64) * main.length) j++;
+                P p = main.points.get(j), dir = p.minus(main.points.get(j - 1))
+                    .unit();
+                double r = Math.min(3, .12 * main.length), sign = f == 0 ? 1 : -1;
+                List<P> branch = new ArrayList<>();
+                branch.add(p);
+                for (double[] turnPoint : new double[][] { { .32, .33 }, { .55, .31 }, { .89, .70 } }) branch.add(
+                    p.add(
+                        r * (dir.x * turnPoint[0] - dir.z * turnPoint[1] * sign),
+                        0,
+                        r * (dir.z * turnPoint[0] + dir.x * turnPoint[1] * sign)));
+                if (clear(p, branch.get(1)) && clear(branch.get(1), branch.get(2))
+                    && clear(branch.get(2), branch.get(3))) {
+                    Path line = metalTrace(branch, salt + j, id, 1);
+                    line.delay = main.station[j] / (main.length / 24);
+                    floor.add(line);
+                }
+            }
+            break;
+        }
+    }
+
+    private Path metalTrace(List<P> guide, int salt, int id, int branch) {
+        List<P> points = new ArrayList<>();
+        points.add(guide.get(0));
+        double station = 0;
+        for (int i = 1; i < guide.size(); i++) {
+            P a = guide.get(i - 1), b = guide.get(i), dir = b.minus(a)
+                .unit();
+            int n = Math.max(1, (int) Math.ceil(a.distance(b) / .32));
+            for (int j = 1; j <= n; j++) {
+                P p = a.mix(b, (double) j / n);
+                if (j < n) {
+                    double tooth = .095 * Math.sin(1.91 * station + .39 * salt)
+                        + .061 * Math.sin(7.1 * station + .73 * salt)
+                        + .035 * Math.sin(31.7 * j + 11.6 * i + salt);
+                    P q = p.add(-dir.z * tooth, 0, dir.x * tooth);
+                    q = Math.abs(dir.x) > Math.abs(dir.z) ? q.add(0, 0, .45 * (Math.round(p.z) - p.z))
+                        : q.add(.45 * (Math.round(p.x) - p.x), 0, 0);
+                    if (clear(points.get(points.size() - 1), q) && clear(q, a.mix(b, (j + 1.0) / n))) p = q;
+                }
+                station += points.get(points.size() - 1)
+                    .distance(p);
+                points.add(p);
+            }
+        }
+        return new Path(points, 1, salt, id, branch, false);
+    }
+
+    private static void cachePlateSides(Path p) {
+        p.plateSides = new P[p.points.size()];
+        for (int i = 0; i < p.plateSides.length; i++) {
+            P a = p.points.get(Math.max(0, i - 1)), b = p.points.get(Math.min(p.points.size() - 1, i + 1));
+            p.plateSides[i] = new P(a.z - b.z, 0, b.x - a.x).unit();
+        }
+    }
+
+    private void buildRunoff() {
+        if (electrodes.isEmpty()) return;
+        // Original dev10 etched floor channels, in block units along the genuine shoe's tangent and normal.
+        double size = Math.min(1.14, Math.cbrt(volume / 1230.));
+        Electrode first = electrodes.get(0);
+        runoff(
+            first,
+            size,
+            0,
+            8,
+            1,
+            seed,
+            new double[][] { { 0, 0 }, { -.0625, .625 }, { .0625, 1 }, { .1875, 1.3125 }, { 0, 1.9375 },
+                { .0625, 2.75 }, { -.0625, 3.0625 }, { .125, 3.6875 }, { 0, 4.5625 }, { .125, 4.9375 },
+                { .4375, 5.0625 }, { .125, 5.5625 }, { 0, 6 }, { .3125, 6.0625 }, { .1875, 6.5 }, { .125, 7.0625 },
+                { .0625, 7.5 }, { .4375, 7.9375 }, { .125, 8.0625 }, { .3125, 8.625 }, { .3125, 9.0625 },
+                { .5625, 9.5625 } });
+        runoff(
+            first,
+            size,
+            7.7,
+            27,
+            .93,
+            seed + 401,
+            new double[][] { { .5625, 9.5625 }, { .52, 10.5 }, { .95, 11.03 }, { .91, 12.8 }, { .07, 13.94 },
+                { -.12, 15.07 }, { -.96, 16.01 }, { -1.09, 18.8 }, { -2.01, 19.84 }, { -2.03, 21.9 },
+                { -3.76, 23.90 } });
+        if (electrodes.size() < 2) return;
+        Electrode west = electrodes.get(1), east = electrodes.get(electrodes.size() / 2);
+        runoff(
+            west,
+            size,
+            4.4,
+            32,
+            1.06,
+            seed + 489,
+            new double[][] { { 0, 0 }, { -.80, .08 }, { -1.03, .93 }, { -2.15, .98 }, { -3.45, 1.06 }, { -4.18, 1.91 },
+                { -6.04, 2.02 }, { -7.61, 1.94 }, { -8.16, 2.89 }, { -10.94, 3.02 }, { -12.05, 3.95 }, { -14.79, 4.05 },
+                { -16.08, 3.93 }, { -17.03, 4.91 }, { -19.80, 5.03 }, { -21.28, 4.76 } });
+        runoff(
+            east,
+            size,
+            7.3,
+            28,
+            .98,
+            seed + 713,
+            new double[][] { { 0, 0 }, { .76, .08 }, { .98, .76 }, { 1.85, 1.01 }, { 1.98, 2.98 }, { 2.44, 3.39 },
+                { 2.57, 4.90 }, { 2.92, 5.13 }, { 2.86, 6.01 }, { 2.08, 6.99 }, { 2.17, 7.61 }, { 2.73, 8.05 },
+                { 2.55, 8.39 }, { 2.86, 8.89 } });
+        runoff(
+            first,
+            size,
+            10.4,
+            16.8,
+            .87,
+            seed + 611,
+            new double[][] { { .125, 7.0625 }, { -.63, 7.11 }, { -1.01, 7.48 }, { -1.96, 7.29 }, { -2.29, 7.86 },
+                { -3.94, 7.75 }, { -4.18, 8.31 }, { -6.47, 8.56 } });
+    }
+
+    private void runoff(Electrode shoe, double size, double delay, double transit, double gauge, int salt,
+        double[][] knots) {
+        List<P> points = new ArrayList<>();
+        for (double[] k : knots) {
+            P p = out(shoe.foot, shoe.side, size * k[1], size * k[0], 0);
+            if (points.isEmpty()) {
+                if (occupied((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z))) return;
+                points.add(p);
+            } else {
+                P a = points.get(points.size() - 1);
+                if (!clear(a, p)) break;
+                channel(points, a, p, salt, points.size() * 181, 5);
+            }
+        }
+        if (points.size() < 2) return;
+        Path path = new Path(points, size, salt, 0, 0, false);
+        path.delay = delay;
+        path.transit = transit;
+        path.gauge = gauge;
+        runoff.add(path);
+    }
+
+    private void channel(List<P> out, P a, P b, int salt, int key, int depth) {
+        double span = a.distance(b);
+        if (depth == 0 || span < .13) {
+            if (span > .003) out.add(b);
+            return;
+        }
+        P center = a.mix(b, .36 + .27 * noise(salt, key));
+        double shift = Math.min(.31, span * .18);
+        P m = center.add(shift * (2 * noise(salt, key + 1) - 1), 0, shift * (2 * noise(salt, key + 3) - 1));
+        if (!clear(a, m) || !clear(m, b)) m = center;
+        channel(out, a, m, salt, key + 17, depth - 1);
+        channel(out, m, b, salt, key + 59, depth - 1);
+    }
+}

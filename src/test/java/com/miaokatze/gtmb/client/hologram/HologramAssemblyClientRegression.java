@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+package com.miaokatze.gtmb.client.hologram;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.BlockPos;
+import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.Path;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Bounds;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
+import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+
+public final class HologramAssemblyClientRegression {
+
+    private static void check(boolean yes, String message) {
+        if (!yes) throw new AssertionError(message);
+    }
+
+    public static void run() {
+        exteriorGeometry();
+        double near = HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .05, 4612, 8);
+        check(
+            near > .5 && HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .05, 4612, 48) == near / 4,
+            "impact recoil attenuates with distance");
+        check(
+            HologramAssemblyAnimation.cameraImpulse(Motion.CRUSH, 0, 4612, 12) == .94
+                && HologramAssemblyAnimation.cameraImpulse(Motion.CRUSH, .28, 4612, 12) == 0
+                && HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .46, 4612, 12) == 0,
+            "pressure and delivery impulses settle on their original clocks");
+        for (Motion motion : Motion.values()) {
+            int travel = motion == Motion.DROP ? 28 : 8;
+            check(HologramAssemblyAnimation.lift(-travel, motion) == 108.625, "release height " + motion);
+            double previous = Double.MAX_VALUE;
+            for (int frame = -travel * 4; frame <= 0; frame++) {
+                double h = HologramAssemblyAnimation.lift(frame / 4., motion);
+                check(h <= previous && 16 * h == Math.rint(16 * h), "quantized vertical flight " + motion);
+                previous = h;
+            }
+            check(previous == 0 && HologramAssemblyAnimation.lift(12, motion) == 0, "contact");
+        }
+        check(HologramAssemblyAnimation.remaining(-1, Motion.CRUSH) == 1, "pre-pressure");
+        check(HologramAssemblyAnimation.remaining(1, Motion.CRUSH) > 0, "second tick retains a base");
+        check(HologramAssemblyAnimation.remaining(2, Motion.CRUSH) == 0, "clear at second tick");
+        check(HologramAssemblyAnimation.remaining(8, Motion.DROP) == 1, "dropped machine remains whole");
+
+        HologramAssemblyMask.clear();
+        int[] pivot = { 80, 20, -36 };
+        var pose = new HologramPreviewPose().turn(false)
+            .turn(true);
+        var transformed = new MiaoVisonLiteRenderer.WorldTransform(-124, 66, 80, pose, pivot);
+        int[] at = pose.apply(1, 3, -2);
+        HologramAssemblyField.Occupied single = (px, py, pz) -> px == -124 + at[0] && py == 66 + at[1]
+            && pz == 80 + at[2];
+        check(
+            HologramWorldMesh.overlaps(transformed, 81, 23, -38, single),
+            "turned locked projection masks the paid position");
+        check(!HologramWorldMesh.overlaps(transformed, 80, 23, -38, single), "adjacent occupied ghost stays visible");
+        var shifted = new MiaoVisonLiteRenderer.WorldTransform(-123, 66, 80, pose, pivot);
+        check(
+            !HologramWorldMesh.overlaps(shifted, 81, 23, -38, single),
+            "moving the ghost releases its previous overlap");
+        var plain = new MiaoVisonLiteRenderer.WorldTransform(-140, 30, 11, null, pivot);
+        check(
+            HologramWorldMesh.overlaps(plain, 10, 33, -2, (a, b, c) -> a == -130 && b == 63 && c == 9),
+            "world translation for unturned blueprints");
+        int x = -29_999_999, y = 255, z = 29_999_998;
+        AtomicInteger updates = new AtomicInteger();
+        HologramAssemblyMask.Invalidate invalid = (x1, y1, z1, x2, y2, z2) -> {
+            check(x1 <= x && x2 >= x && y1 <= y && y2 >= y && z1 <= z && z2 >= z, "invalidate actual section");
+            updates.incrementAndGet();
+        };
+        HologramAssemblyMask.change(x, y, z, 1);
+        HologramAssemblyMask.change(x, y, z, 1);
+        check(!HologramAssemblyMask.hidden(x, y, z), "chunk workers read the previous immutable snapshot");
+        HologramAssemblyMask.publish(invalid);
+        check(updates.get() == 1 && HologramAssemblyMask.hidden(x, y, z), "two phases share one hidden block");
+        check(
+            !HologramAssemblyMask.hidden(x, y - 1, z) && !HologramAssemblyMask.hidden(x + 16, y, z),
+            "neighbor visibility");
+        HologramAssemblyMask.change(x, y, z, -1);
+        HologramAssemblyMask.publish(invalid);
+        check(updates.get() == 1 && HologramAssemblyMask.hidden(x, y, z), "handoff retains replacement mask");
+        HologramAssemblyMask.change(x, y, z, -1);
+        HologramAssemblyMask.publish(invalid);
+        check(updates.get() == 2 && !HologramAssemblyMask.hidden(x, y, z), "last phase hands terrain back");
+        HologramAssemblyMask.clear();
+    }
+
+    private static Frame frame(Bounds bounds, Bounds overall) {
+        return new Frame(
+            new UUID(321, 101),
+            0,
+            Operation.CUT,
+            0,
+            1,
+            Motion.CRUSH,
+            0,
+            41,
+            81,
+            bounds,
+            overall,
+            bounds.minX() >> 4,
+            bounds.minZ() >> 4,
+            0,
+            Collections.emptyList());
+    }
+
+    private static void exteriorGeometry() {
+        Bounds bounds = new Bounds(-18, 42, -9, -14, 46, -5);
+        Frame frame = frame(bounds, bounds);
+        List<BlockPos> west = new ArrayList<>(), east = new ArrayList<>();
+        // The closed shell spans the boundary between two watched chunks at world x = -16.
+        for (int x = 0; x < 5; x++) for (int y = 0; y < 5; y++) for (int z = 0; z < 5; z++) {
+            if (x == 0 || x == 4 || y == 0 || y == 4 || z == 0 || z == 4)
+                (x < 2 ? west : east).add(new BlockPos(x, y, z));
+        }
+        Set<BlockPos> first = new LinkedHashSet<>(west), second = new LinkedHashSet<>(east);
+        first.addAll(east);
+        second.addAll(west);
+        HologramAssemblyField.Occupied air = (x, y, z) -> false;
+        HologramAssemblyGeometry a = new HologramAssemblyGeometry(frame, first, air);
+        HologramAssemblyGeometry b = new HologramAssemblyGeometry(frame, second, air);
+        check(!a.arcs.isEmpty() && !a.electrodes.isEmpty() && !a.walls.isEmpty(), "closed shell has a live exterior");
+        check(
+            a.walls.stream()
+                .allMatch(w -> w.cap() == 5),
+            "sealed cavity has no internal wake faces");
+        HologramAssemblyField.Occupied cavity = (x, y, z) -> x > 0 && x < 4 && y > 0 && y < 4 && z > 0 && z < 4;
+        for (Path path : a.arcs) for (int i = 1; i < path.points.size(); i++) {
+            check(
+                HologramAssemblyGeometry.clear(path.points.get(i - 1), path.points.get(i), cavity),
+                "exterior arc segment crosses a sealed cavity");
+        }
+        for (var electrode : a.electrodes) {
+            var foot = electrode.foot();
+            int x = (int) Math.floor(foot.x() - .25 * HologramAssemblyGeometry.DX[electrode.side()]);
+            int z = (int) Math.floor(foot.z() - .25 * HologramAssemblyGeometry.DZ[electrode.side()]);
+            check(Math.floor(foot.y()) == 0 && first.contains(new BlockPos(x, 0, z)), "shoe touches a real sole");
+        }
+        check(a.feet.equals(b.feet) && a.electrodes.equals(b.electrodes), "chunk order changed the grounding");
+        check(a.arcs.size() == b.arcs.size(), "chunk order changed exterior path count");
+        for (int i = 0; i < a.arcs.size(); i++) {
+            Path left = a.arcs.get(i), right = b.arcs.get(i);
+            check(
+                left.points.equals(right.points) && left.roof == right.roof
+                    && left.branch == right.branch
+                    && left.seed == right.seed
+                    && left.route == right.route,
+                "chunk order changed exterior path " + i);
+        }
+
+        Bounds deck = new Bounds(-18, 47, -9, -7, 47, -9);
+        Frame raised = frame(deck, new Bounds(-18, 42, -9, -7, 50, -9));
+        Set<BlockPos> tiles = new LinkedHashSet<>();
+        for (int x = 0; x < 12; x++) tiles.add(new BlockPos(x, 0, 0));
+        // A different section covers the first five columns while this section hangs above the common floor.
+        var floating = new HologramAssemblyGeometry(
+            raised,
+            tiles,
+            (x, y, z) -> x >= -18 && x < -13 && z == -9 && y == 50);
+        check(floating.feet.isEmpty() && floating.floor.isEmpty(), "suspended deck must not acquire a shoe");
+        check(
+            !floating.arcs.isEmpty() && floating.arcs.stream()
+                .allMatch(p -> p.roof),
+            "deck only energizes its roof");
+        check(
+            floating.arcs.stream()
+                .anyMatch(p -> p.branch == 0),
+            "exposed deck has a primary conductor");
+        for (Path path : floating.arcs) if (path.branch == 0) {
+            var root = path.points.get(0);
+            check(root.x() >= 5 && root.x() < 12 && root.y() >= 1, "deck conductor starts on a sky-exposed tile");
+        }
+    }
+}

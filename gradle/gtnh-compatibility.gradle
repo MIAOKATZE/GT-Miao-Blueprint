@@ -41,9 +41,12 @@ abstract class GTNHLinkageArguments implements CommandLineArgumentProvider {
     @Classpath
     abstract ConfigurableFileCollection getPlatformApis()
 
+    @Classpath
+    abstract ConfigurableFileCollection getAngelicaRelease()
+
     @Override
     Iterable<String> asArguments() {
-        return [label.get(), productionClasses.asPath, platformApis.asPath]
+        return [label.get(), productionClasses.asPath, platformApis.asPath, angelicaRelease.singleFile.absolutePath]
     }
 }
 
@@ -96,6 +99,11 @@ def profiles = compatibilityMatrix.collectEntries { pack, versions ->
     }
     def muiNormal = configurations.detachedConfiguration(dependencies.create("com.github.GTNewHorizons:ModularUI2:${versions.ModularUI2}"))
     muiNormal.transitive = false
+    // Angelica publishes its dev jar as runtimeElements and the actual pack jar as reobfElements.
+    def angelicaNormal = configurations.detachedConfiguration(dependencies.create("com.github.GTNewHorizons:Angelica:${versions.Angelica}"))
+    def obfuscation = configurations.compileClasspath.attributes.keySet().find { it.name == 'com.gtnewhorizons.retrofuturagradle.obfuscation' }
+    angelicaNormal.attributes.attribute(obfuscation, objects.named(obfuscation.type, 'srg'))
+    angelicaNormal.transitive = false
     linkageTasks.add(tasks.register('verifyGTNH' + profile.version.replace('.', '') + 'GuiAbi', JavaExec) {
         group = 'verification'
         dependsOn('reobfJar', 'compileTestJava')
@@ -118,6 +126,7 @@ def profiles = compatibilityMatrix.collectEntries { pack, versions ->
         arguments.label.set(profile.version)
         arguments.productionClasses.from(sourceSets.main.output.classesDirs, sourceSets.mixin.output.classesDirs)
         arguments.platformApis.from(graph)
+        arguments.angelicaRelease.from(angelicaNormal)
         argumentProviders.add(arguments)
         maxHeapSize = '2g'
     })

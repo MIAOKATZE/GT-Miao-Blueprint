@@ -6,6 +6,6 @@
   "target": "@env(DEFAULT)",
   "compatibilityLevel": "JAVA_8",
   "mixins": ["hologram.MixinHologramConstructionSounds"],
-  "client": [],
+  "client": ["hologram.MixinAssemblyRenderBlocks", "hologram.MixinAssemblyChunkCache", "hologram.MixinAssemblyTileRenderer", "hologram.MixinAssemblyCamera"],
   "server": []
 }

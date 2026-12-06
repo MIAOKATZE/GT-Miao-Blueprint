@@ -68,6 +68,7 @@ public final class HologramDedicatedConstructionProbe {
     private static final String[] SOURCE_NAMES = { "main-only", "backpack-only", "ae-only", "backpack-and-ae",
         "backpack-and-ae-cancelled-after-first" };
     private static HologramDedicatedConstructionProbe live;
+    private final HologramDedicatedAssemblyProbe assembly;
     private final Path output;
     private final boolean integrated;
     private final String run;
@@ -87,6 +88,7 @@ public final class HologramDedicatedConstructionProbe {
     private int placementEvents;
     private long publications, publishNanos;
     private boolean staged, finished, cancellationIssued;
+    private boolean finishPending, paidCompletionPending;
     private final JsonObject carriedReceipt = new JsonObject();
     private HologramNativeTargetPlan carriedReference;
     private long carriedSecurityStarted;
@@ -141,6 +143,8 @@ public final class HologramDedicatedConstructionProbe {
                     read(save.resolve(".miaotest-host-owner.json")).get("runId")
                         .getAsString()),
             "Exact owned test save required");
+        assembly = HologramDedicatedAssemblyProbe.enabled() ? new HologramDedicatedAssemblyProbe(output, run, actorId)
+            : null;
     }
 
     public static void install() throws Exception {
@@ -202,7 +206,8 @@ public final class HologramDedicatedConstructionProbe {
         if (!GtmbIntegratedCenterScenario.action()
             .isEmpty() || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)
             || Boolean.getBoolean(PAID_CONSTRUCTION)
-            || carried()) return 1;
+            || carried()
+            || HologramDedicatedAssemblyProbe.area()) return 1;
         return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
     }
 
@@ -292,6 +297,15 @@ public final class HologramDedicatedConstructionProbe {
                 actor = current;
                 world = server.worldServerForDimension(0);
                 require(actor.worldObj == world, "Actor is outside owned overworld");
+                if (assembly != null) assembly.attach(world, actor);
+            }
+            if (finishPending) {
+                finishReport();
+                return;
+            }
+            if (assembly != null && HologramDedicatedAssemblyProbe.area()) {
+                if (assembly.advanceArea()) finishReport();
+                return;
             }
             if (carried()) {
                 carriedTick();
@@ -322,6 +336,16 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("passed", false);
         report.add("samples", samples);
         if (carried()) report.add("carriedController", carriedReceipt);
+        boolean assemblyRestored = true;
+        if (assembly != null) {
+            try {
+                assembly.close();
+            } catch (Exception | LinkageError restoring) {
+                assemblyRestored = false;
+                failure.addSuppressed(restoring);
+            }
+            report.add("assembly", assembly.diagnostics());
+        }
         if (carriedReference != null) {
             carriedReference.close();
             carriedReference = null;
@@ -369,7 +393,7 @@ public final class HologramDedicatedConstructionProbe {
             failure.addSuppressed(restoring);
         }
         report.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
-        report.addProperty("restored", restored && demolitionRestored && topologyRestored);
+        report.addProperty("restored", restored && demolitionRestored && topologyRestored && assemblyRestored);
         report.addProperty("error", failure.toString());
         try {
             write(output.resolve("server-result.json"), report);
@@ -597,6 +621,7 @@ public final class HologramDedicatedConstructionProbe {
                 .getAsInt() == placed,
             "Client did not see all formed blocks");
         carriedReceipt.add("client", clientReceipt);
+        if (assembly != null && !assembly.replayCarried()) return;
         if (carriedSecurityStarted == 0) carriedSecurityStarted = world.getTotalWorldTime();
         require(world.getTotalWorldTime() - carriedSecurityStarted < 400, "Native security station did not activate");
         var permissions = fixture.protectDisk();
@@ -897,6 +922,10 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void confirmPaidFormation() throws Exception {
+        if (paidCompletionPending) {
+            completePaidFixture();
+            return;
+        }
         if (topology != null) {
             if (topology.advance()) {
                 paidSample.add("formedTopologyEdits", topology.evidence());
@@ -994,6 +1023,10 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void completePaidFixture() throws Exception {
+        if (assembly != null && (!assembly.settledPaid(paidRequest) || !assembly.replayFormed())) {
+            paidCompletionPending = true;
+            return;
+        }
         var restored = fixture.restore();
         require(
             !restored.getBoolean("cleanupPending") && restored.getBoolean("inventoryAndSlotRestored")
@@ -1301,6 +1334,10 @@ public final class HologramDedicatedConstructionProbe {
     }
 
     private void finishReport() throws Exception {
+        if (assembly != null && !assembly.receiptReady()) {
+            finishPending = true;
+            return;
+        }
         var result = new JsonObject();
         result.addProperty("runId", run);
         result.addProperty("actor", actorId.toString());
@@ -1308,6 +1345,10 @@ public final class HologramDedicatedConstructionProbe {
         result.addProperty("restored", true);
         result.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
         result.add("samples", samples);
+        if (assembly != null) {
+            assembly.close();
+            result.add("assembly", assembly.diagnostics());
+        }
         result.add("artifact", artifact());
         write(output.resolve("server-result.json"), result);
         finished = true;

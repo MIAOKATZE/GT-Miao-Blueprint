@@ -864,15 +864,30 @@ public final class HologramCutService {
         NBTTagCompound candidate = approved ? entry : pending.getCompoundTag("candidate");
         NBTTagCompound changes = HologramCutWorld
             .recoveryChanges(world, before, candidate, x, y, z, approved && air, !approved);
-        if (changes != null) HologramCutWorld.apply(world, changes, x, y, z, air);
-        HologramCutWorld.saveAndVerify(world, entry, x, y, z, air);
-        NBTTagCompound completed = (NBTTagCompound) state.copy();
-        String consumeId = approved ? pending.getString("consumeId") : "";
-        if (!consumeId.isEmpty()) remove(completed, consumeId);
-        completed.removeTag("pending");
-        storage.save(completed);
-        if (!consumeId.isEmpty()) remove(state, consumeId);
-        state.removeTag("pending");
+        // Raw installation may run native tile initialization and description callbacks before it saves.
+        // Keep the previous appearance throughout that window, without predicting a successful move.
+        var visual = approved
+            ? HologramAssemblyEffects
+                .prepareClipboard(world, pending.getCompoundTag("authorization"), before, changes, x, y, z, air)
+            : null;
+        boolean durable = false;
+        try {
+            if (changes != null) HologramCutWorld.apply(world, changes, x, y, z, air);
+            HologramCutWorld.saveAndVerify(world, entry, x, y, z, air);
+            NBTTagCompound completed = (NBTTagCompound) state.copy();
+            String consumeId = approved ? pending.getString("consumeId") : "";
+            if (!consumeId.isEmpty()) remove(completed, consumeId);
+            completed.removeTag("pending");
+            storage.save(completed);
+            durable = true;
+            if (!consumeId.isEmpty()) remove(state, consumeId);
+            state.removeTag("pending");
+        } finally {
+            if (visual != null) {
+                if (durable) visual.finish();
+                else visual.abort();
+            }
+        }
         if (approved) HologramCutWorld.notifyCommitted(world, entry, x, y, z, air);
     }
 

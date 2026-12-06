@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -36,6 +37,10 @@ final class HologramWorldMesh implements AutoCloseable {
     private final Map<HologramRegionCache.Key, Map<Integer, Problem>> problems = new HashMap<>();
     private final Map<HologramRegionCache.Key, double[]> sectionBounds = new HashMap<>();
     private final Set<HologramRegionCache.Key> dirty = new HashSet<>();
+    private final Map<HologramRegionCache.Key, BitSet> assemblyHidden = new HashMap<>();
+    private HologramRenderGeometry maskedGeometry;
+    private MiaoVisonLiteRenderer.WorldTransform maskedPose;
+    private long maskedRevision;
     private int[] anchor;
     private int drawnLists;
     private long generation;
@@ -64,6 +69,7 @@ final class HologramWorldMesh implements AutoCloseable {
             pose,
             local == null ? new int[3] : local.pivot());
         prepare(next, client.theWorld, nextLayer, position);
+        updateAssemblyVisibility();
         if (!dirty.isEmpty()) {
             dirty.forEach(problems::remove);
             mesh.invalidate(dirty, geometry);
@@ -166,6 +172,8 @@ final class HologramWorldMesh implements AutoCloseable {
 
     boolean include(int ordinal, int x, int y, int z, HologramState.Cell cell) {
         HologramRegionCache.Key section = section(x, y, z);
+        BitSet hidden = assemblyHidden.get(section);
+        if (hidden != null && hidden.get(HologramAssemblyMask.index(x, y, z))) return false;
         Map<Integer, Problem> previous = problems.get(section);
         if (previous != null && previous.remove(ordinal) != null && previous.isEmpty()) problems.remove(section);
         if (!cell.anchor && layer != Integer.MAX_VALUE && y - state.data.getInteger("y") != layer) return false;
@@ -199,6 +207,48 @@ final class HologramWorldMesh implements AutoCloseable {
             }
         }
         return bounds;
+    }
+
+    /** The projector may have its own detached geometry at the worksite. Remove only coincident occupied cells. */
+    private void updateAssemblyVisibility() {
+        long revision = HologramAssemblyAnimation.projectionRevision();
+        if (revision == 0) {
+            if (!assemblyHidden.isEmpty()) {
+                dirty.addAll(assemblyHidden.keySet());
+                assemblyHidden.clear();
+            }
+            maskedRevision = 0;
+            maskedGeometry = null;
+            maskedPose = null;
+            return;
+        }
+        if (maskedRevision == revision && geometry == maskedGeometry && transform == maskedPose) return;
+        maskedRevision = revision;
+        maskedPose = transform;
+        maskedGeometry = geometry;
+        var next = new HashMap<HologramRegionCache.Key, BitSet>();
+        for (var key : geometry.sections()) {
+            double[] b = sectionBounds.computeIfAbsent(key, this::bounds);
+            if (!HologramAssemblyAnimation.previewColumn((int) b[0], (int) b[2], (int) b[3] - 1, (int) b[5] - 1))
+                continue;
+            BitSet bits = new BitSet();
+            geometry.visit(key, 0, geometry.sectionSize(key), (i, x, y, z, cell) -> {
+                if (overlaps(transform, x, y, z, HologramAssemblyAnimation::previewCell))
+                    bits.set(HologramAssemblyMask.index(x, y, z));
+            });
+            if (!bits.isEmpty()) next.put(key, bits);
+        }
+        assemblyHidden.forEach((key, bits) -> { if (!bits.equals(next.get(key))) dirty.add(key); });
+        next.forEach((key, bits) -> { if (!bits.equals(assemblyHidden.get(key))) dirty.add(key); });
+        assemblyHidden.clear();
+        assemblyHidden.putAll(next);
+    }
+
+    static boolean overlaps(MiaoVisonLiteRenderer.WorldTransform transform, int x, int y, int z,
+        HologramAssemblyField.Occupied occupied) {
+        if (transform.pose == null) return occupied.at(x + transform.x, y + transform.y, z + transform.z);
+        int[] p = transform.pose.apply(x - transform.pivot[0], y - transform.pivot[1], z - transform.pivot[2]);
+        return occupied.at(p[0] + transform.x, p[1] + transform.y, p[2] + transform.z);
     }
 
     private void drawProblems(HologramNativeMesh.SectionFilter visible) {
@@ -297,6 +347,10 @@ final class HologramWorldMesh implements AutoCloseable {
         mesh = null;
         state = null;
         geometry = null;
+        maskedGeometry = null;
+        maskedPose = null;
+        maskedRevision = 0;
+        assemblyHidden.clear();
         world = null;
         transform = null;
         problems.clear();

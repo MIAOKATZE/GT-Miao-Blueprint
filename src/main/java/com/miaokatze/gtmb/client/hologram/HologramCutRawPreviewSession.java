@@ -166,7 +166,27 @@ final class HologramCutRawPreviewSession {
                 pinned.add(region.key);
             }
         }
-        return renderRegions(visible, pinned, anchorX - cx, anchorY - cy, anchorZ - cz, transformed, partialTicks);
+        HologramAssemblyField.Occupied hidden = null;
+        if (HologramAssemblyAnimation.projectionRevision() != 0) {
+            int ax = (int) Math.floor(anchorX), ay = (int) Math.floor(anchorY), az = (int) Math.floor(anchorZ);
+            if (model != null && pose != null) {
+                int[] size = pose.size(model.sx, model.sy, model.sz);
+                if (HologramAssemblyAnimation.previewColumn(ax, az, ax + size[0] - 1, az + size[2] - 1))
+                    hidden = (x, y, z) -> {
+                        int[] p = pose.point(x, y, z, model.sx, model.sy, model.sz);
+                        return HologramAssemblyAnimation.previewCell(ax + p[0], ay + p[1], az + p[2]);
+                    };
+            } else hidden = (x, y, z) -> HologramAssemblyAnimation.previewCell(ax + x, ay + y, az + z);
+        }
+        return renderRegions(
+            visible,
+            pinned,
+            anchorX - cx,
+            anchorY - cy,
+            anchorZ - cz,
+            transformed,
+            partialTicks,
+            hidden);
     }
 
     /** Local camera supplied by a GUI framebuffer; shares the exact native world ghost renderer. */
@@ -180,7 +200,8 @@ final class HologramCutRawPreviewSession {
             0,
             0,
             null,
-            partialTicks);
+            partialTicks,
+            null);
     }
 
     void reload() {
@@ -192,7 +213,7 @@ final class HologramCutRawPreviewSession {
     }
 
     private boolean renderRegions(List<Region> visible, Set<String> pinned, double dx, double dy, double dz,
-        ModelPose transformed, float partialTicks) {
+        ModelPose transformed, float partialTicks, HologramAssemblyField.Occupied hidden) {
         Minecraft mc = Minecraft.getMinecraft();
         MiaoVisonLiteRenderScope.StateWitness witness = CHECK_RENDER_STATE ? new MiaoVisonLiteRenderScope.StateWitness()
             : null;
@@ -206,7 +227,7 @@ final class HologramCutRawPreviewSession {
             if (transformed != null) GL11.glMultMatrix(transformed.matrix);
             if (witness != null) frame.prepareReadback();
             if (!ghost.begin()) {
-                outlines(visible, frame);
+                outlines(visible, frame, hidden);
                 return false;
             }
             GL11.glEnable(GL11.GL_DEPTH_TEST);
@@ -227,6 +248,7 @@ final class HologramCutRawPreviewSession {
             for (Region region : visible) {
                 touch(region, pinned);
                 for (HologramCutRawPreviewWorld.Cell cell : region.cells) {
+                    if (hidden != null && hidden.at(cell.x, cell.y, cell.z)) continue;
                     Model model = region.models.get(cell);
                     if (model == null && budget-- > 0) {
                         model = compile(cell);
@@ -248,7 +270,7 @@ final class HologramCutRawPreviewSession {
                 // The ghost composite covers its whole FBO; GUI cell edges still use the caller's camera viewport.
                 GL11.glViewport(viewport.get(0), viewport.get(1), viewport.get(2), viewport.get(3));
             }
-            outlines(visible, frame);
+            outlines(visible, frame, hidden);
             ghost.finishFrame();
             return true;
         } catch (Throwable failure) {
@@ -257,7 +279,7 @@ final class HologramCutRawPreviewSession {
                 .getSimpleName() + ": "
                 + String.valueOf(failure.getMessage());
             ghost.bindDestination();
-            outlines(visible, frame);
+            outlines(visible, frame, hidden);
             return false;
         } finally {
             frame.close();
@@ -269,7 +291,7 @@ final class HologramCutRawPreviewSession {
     }
 
     /** Only established per-cell failures survive normal rendering, FBO unavailability and recovery alike. */
-    private void outlines(List<Region> visible, MiaoVisonLiteRenderScope scope) {
+    private void outlines(List<Region> visible, MiaoVisonLiteRenderScope scope, HologramAssemblyField.Occupied hidden) {
         scope.useProgram(0);
         scope.cleanTextureUnits();
         OpenGlHelper.setClientActiveTexture(OpenGlHelper.defaultTexUnit);
@@ -288,6 +310,7 @@ final class HologramCutRawPreviewSession {
         GL11.glColor4f(1, .1f, 1, .8f);
         GL11.glBegin(GL11.GL_LINES);
         for (Region region : visible) for (HologramCutRawPreviewWorld.Cell cell : region.cells) {
+            if (hidden != null && hidden.at(cell.x, cell.y, cell.z)) continue;
             if (emitProblemOutline(cell, GL11::glVertex3d) != 0) outlineCells++;
         }
         GL11.glEnd();

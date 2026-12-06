@@ -1,0 +1,50 @@
+{
+  "assembly.charge0": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/charge0"
+    ]
+  },
+  "assembly.charge1": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/charge1"
+    ]
+  },
+  "assembly.charge2": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/charge2"
+    ]
+  },
+  "assembly.charge3": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/charge3"
+    ]
+  },
+  "assembly.impact0": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/impact0"
+    ]
+  },
+  "assembly.impact1": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/impact1"
+    ]
+  },
+  "assembly.impact2": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/impact2"
+    ]
+  },
+  "assembly.impact3": {
+    "category": "block",
+    "sounds": [
+      "gtmb:assembly/impact3"
+    ]
+  }
+}

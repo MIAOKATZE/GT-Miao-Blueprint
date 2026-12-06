@@ -566,6 +566,8 @@ final class HologramNativeConstruction {
     /** Only containers are reused; native snapshots and evidence still belong to exactly one placement. */
     static final class PlacementScratch {
 
+        HologramAssemblyEffects.Site animation;
+
         private final ArrayList<BlockSnapshot> snapshots = new ArrayList<>(1);
         private final ArrayList<Candidate> candidates = new ArrayList<>(1);
     }
@@ -766,6 +768,18 @@ final class HologramNativeConstruction {
             transaction.commit();
             if (decorationQuote != null) session.decorLedger.commit(decorationQuote);
             if (voucher && !creative) session.jobVoucherConsumed = true;
+            if (scratch.animation != null) try {
+                for (int i = 0; i < candidates.size(); i++) {
+                    var c = candidates.get(i);
+                    var old = snapshots.get(i);
+                    var before = HologramAssemblyEffects.visual(c.x, c.y, c.z, old.getReplacedBlock(), old.meta, null);
+                    scratch.animation
+                        .changed(before, HologramAssemblyEffects.visual(c.x, c.y, c.z, c.block, c.metadata, c.tile));
+                }
+            } catch (RuntimeException | LinkageError unavailableVisual) {
+                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                    .debug("Committed appearance unavailable", unavailableVisual);
+            }
             return Outcome.PLACED;
         } catch (IOException | RuntimeException | LinkageError failure) {
             if (transaction.commitStarted() || transaction.uncertain()

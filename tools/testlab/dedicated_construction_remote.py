@@ -33,6 +33,7 @@ SERVER_FILE = re.compile(r'server-(?:[0-9]+|result)\.json')
 CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
 FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
 CARRIED = 'carried-controller-ebf'
+ASSEMBLY_AREA = 'assembly-area'
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
 FORMED_DEMOLITION_ACTIONS = ('creative-baseline', 'creative-demolish', 'survival-demolish')
@@ -49,10 +50,12 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
-        if job['scenario'] != CARRIED:
+        if job['scenario'] not in (CARRIED, ASSEMBLY_AREA):
             flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
+    if job.get('assembly') in ('on', 'off'):
+        flags.append('-Dgtmb.testlab.assembly=' + job['assembly'])
     return flags
 
 
@@ -60,13 +63,26 @@ def valid_run(value, run):
     return value.get('runId') == run
 
 
-def server_configs(root, detailed=True, formed_action=False):
+def animation_config(root, mode):
+    path = host.unredirected(root / 'config/gtmb-animation.cfg')
+    return {'path': str(path), 'module': MODULE, 'category': 'construction',
+            'properties': {'enabled': ('B', 'true' if mode == 'on' else 'false')},
+            'originalSHA256': host.sha(path) if path.is_file() else None}
+
+
+def protect_gtsr(job):
+    return bool(job['formedAction'] or job.get('protectGtsr'))
+
+
+def server_configs(root, detailed=True, formed_action=False, assembly=None):
     for filename, category, setting in (('gtmb-testlab.cfg', 'testlab', 'enabled'),
                                         ('gtmb-diagnostics.cfg', 'diagnostics', 'detailedCheckpoints')):
         path = host.unredirected(root / 'config' / filename)
         yield {'path': str(path), 'module': MODULE, 'category': category,
                'properties': {setting: ('B', 'true' if setting == 'enabled' or detailed else 'false')},
                'originalSHA256': host.sha(path) if path.is_file() else None}
+    if assembly in ('on', 'off'):
+        yield animation_config(root, assembly)
     if formed_action:
         for name in FORMED_CENTER_GTSR_CONFIGS:
             path = host.unredirected(root / name)
@@ -222,6 +238,73 @@ def carried_server_readiness(remote):
     if ready['leased'] or ready['recovery']:
         raise RuntimeError('Registered GTMB Linux server is occupied or awaiting recovery')
     return ready
+
+
+def verify_assembly(receipt, client, mode, output=None):
+    witnessed = receipt['assembly']
+    enabled = mode == 'on'
+    if (witnessed['runId'] != client['runId'] or witnessed['client'] != client
+            or witnessed['animationEnabled'] is not enabled or client['animationEnabled'] is not enabled
+            or not witnessed['watcherRestored'] or client['frames'] <= 0):
+        raise ValueError('Assembly witness did not match the actual client, config and recovery')
+    operations = {row['operation'] for row in witnessed['actions']}
+    if operations and (operations != {'BLUEPRINT', 'CUT', 'PASTE', 'AREA_DEMOLISH'} or not witnessed['cancelIssued']):
+        raise ValueError('Production did not complete all area actions and the cancellation arm')
+    jobs = {row['job']: row for row in witnessed['jobs']}
+    sounds = client['sounds']
+    if not enabled:
+        if (jobs or sounds or any(client[key] for key in (
+                'effectFrames', 'fieldFrames', 'postFrames', 'receivedUniqueParts', 'receivedDuplicateParts'))
+                or any(witnessed[key] for key in ('actorMaskPackets', 'actorMaskPayloadBytes', 'secondMaskPackets'))):
+            raise ValueError('Animation-off still sent or rendered an effect')
+        return
+    if (not jobs or client['effectFrames'] <= 0 or client['activeGroupPeak'] <= 0
+            or client['receivedUniqueParts'] <= 0 or client['fieldFrames'] <= 0 or client['postFrames'] <= 0):
+        raise ValueError('Animation-on did not render the actual incoming part, world field and post effect')
+    if output is not None:
+        console_log = (output / 'client-console.log').read_text(encoding='utf-8', errors='replace')
+        if re.search(r'Could not load assembly impact shaders|Unable to load construction impact shader'
+                     r'|(?:assembly-impact|impact-post)\.(?:vert|frag):.*\berror\b', console_log, re.I):
+            raise ValueError('The running Windows client reported an assembly shader compile or link failure')
+    if any(row['actorPackets'] != row['actorUniqueParts'] for row in jobs.values()):
+        raise ValueError('Production duplicated an original visual part for the real client')
+    roles = {'operator', 'observer-replay'} if any(row['replay'] for row in jobs.values()) else {'operator'}
+    for role in roles:
+        if not all(any(event['role'] == role and event['registered']
+                       and re.fullmatch(r'assembly\.' + sound + '[0-3]', event['asset'])
+                       for event in sounds) for sound in ('charge', 'impact')):
+            raise ValueError('The live SoundHandler did not receive both registered cues for ' + role)
+    for shot in client['screenshots']:
+        row = jobs.get(shot['job'])
+        if (not row or row['operation'] != shot['operation'] or row['replay'] != (shot['role'] == 'observer-replay')
+                or row['replay'] and shot['heldItem']):
+            raise ValueError('Assembly frame did not match its outgoing job and camera role')
+        path = Path(shot['image'])
+        if (len(path.parts) != 2 or path.parts[0] != 'screenshots' or not path.name.startswith('assembly-')
+                or path.suffix != '.png' or output is not None and not (output / path).is_file()):
+            raise ValueError('The real game frame was not preserved')
+    if operations:
+        if (not witnessed['watcherLeftAndReentered'] or not witnessed['differentDimensionRejected']
+                or not witnessed['duplicateWireInjected'] or client['receivedDuplicateParts'] != 1):
+            raise ValueError('Area watcher or exact retransmission evidence failed')
+        for proof in witnessed['actions']:
+            matching = [row for row in jobs.values() if row['operation'] == proof['operation'] and not row['replay']]
+            if len(matching) != 1 or matching[0]['actorCells'] != proof['changedCells']:
+                raise ValueError('Area world and exact outgoing appearance counts differ')
+    for operation in {row['operation'] for row in jobs.values() if row['replay']}:
+        operator = [shot for shot in client['screenshots'] if shot['role'] == 'operator' and shot['operation'] == operation]
+        observer = [shot for shot in client['screenshots'] if shot['role'] == 'observer-replay' and shot['operation'] == operation]
+        if not operator or not observer or any(
+                abs(operator[0]['camera'][key] - observer[0]['camera'][key]) > .001
+                for key in ('x', 'y', 'z', 'yaw', 'pitch')):
+            raise ValueError('Operator and observer did not preserve the same live camera for ' + operation)
+        if operations:
+            for role_shots in (operator, observer):
+                phases = {shot['phase'] for shot in role_shots}
+                if 'contact' not in phases or not phases.intersection(('field-afterglow', 'settling')):
+                    raise ValueError('Missing actual contact/post or field-only frame for ' + operation)
+                if operation in ('BLUEPRINT', 'PASTE') and 'pre-contact' not in phases:
+                    raise ValueError('Missing visible falling geometry before contact for ' + operation)
 
 
 def verify_paid(receipt, run, scenario, action=None):
@@ -681,18 +764,22 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED)
-                or job['scenario'] == CARRIED and job['previewOnly']
+                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, ASSEMBLY_AREA)
+                or job.get('assembly') not in (None, 'on', 'off', 'baseline')
+                or type(job.get('protectGtsr', False)) is not bool
+                or job.get('assembly') and (not job['scenario'] or job['previewOnly'])
+                or job['scenario'] == ASSEMBLY_AREA and job.get('assembly') not in ('on', 'off')
+                or job['scenario'] in (CARRIED, ASSEMBLY_AREA) and job['previewOnly']
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or 'formedAction' not in job or job['formedAction'] not in (
                     None, *FORMED_TOPOLOGY_ACTIONS, 'cold-baseline', 'cold', 'cold-one', 'cold-unformed', *FORMED_DEMOLITION_ACTIONS)
-                or job['formedAction'] and (job['scenario'] != 'center-full' or job['previewOnly']
-                    or type(job.get('formedCenterProfileSHA256')) is not str
+                or job['formedAction'] and (job['scenario'] != 'center-full' or job['previewOnly'])
+                or protect_gtsr(job) and (type(job.get('formedCenterProfileSHA256')) is not str
                     or not re.fullmatch(r'[0-9a-f]{64}', job.get('formedCenterProfileSHA256', '')))
                 or host.sha(work / HELPER) != job['helperSHA256']):
             raise ValueError('Remote run, deadline or helper hash mismatch')
-        if job['formedAction']:
+        if protect_gtsr(job):
             result['formedCenterProfile'] = profile_scope.enter_context(
                 use_formed_center_profile(work, run, job['formedCenterProfileSHA256'], cleanup))
         instance = host.registered(host.REGISTRY, MODULE)
@@ -713,7 +800,7 @@ def run_server(work, run):
                 if stop_requested(work, run):
                     raise RuntimeError('Owned server cancelled before startup')
                 detailed = job['scenario'] is None or job['meshDiagnostics'] or job['formedAction'] in FORMED_TOPOLOGY_ACTIONS
-                config_entries = list(server_configs(root, detailed, bool(job['formedAction'])))
+                config_entries = list(server_configs(root, detailed, protect_gtsr(job), job.get('assembly')))
                 world = client_qa.create_world(root, run)
                 with ExitStack() as stack:
                     stack.enter_context(preparation.prepared(root, config_entries, run, output, active))
@@ -746,7 +833,7 @@ def run_server(work, run):
                         raise RuntimeError('Owned Linux GTMB server failed to initialize')
                     ready = {'runId': run, 'port': port, 'identity': owner['child'],
                              'instance': str(root), 'candidateSHA256': candidate['sha256']}
-                    if job['formedAction']:
+                    if protect_gtsr(job):
                         ready['formedCenterProfile'] = result['formedCenterProfile']
                     host.write(output / 'ready.json', ready)
                     until = time.monotonic() + job['timeout']
@@ -754,7 +841,7 @@ def run_server(work, run):
                         time.sleep(.4)
                     if not active() or not stop_requested(work, run):
                         raise RuntimeError('Owned Linux GTMB server exited or its client deadline expired')
-                if job['formedAction']:
+                if protect_gtsr(job):
                     report_server_gtsr_recovery(cleanup, root, config_entries, output)
                     if 'gtsrConfigurationsRestored' not in cleanup:
                         raise RuntimeError('Linux GTSR configuration recovery proof is missing')
@@ -776,13 +863,15 @@ def run_server(work, run):
                     raise RuntimeError('Linux GTMB business or artifact assertions failed')
                 if job['previewOnly']:
                     verify_preview(receipt, run, job['scenario'], job['meshDiagnostics'])
-                elif job['scenario']:
+                elif job['scenario'] and job['scenario'] != ASSEMBLY_AREA:
                     verify_paid(receipt, run, job['scenario'], job.get('formedAction'))
                     if job.get('formedAction'):
                         verify_formed_action(receipt, run, job['formedAction'])
+                if job.get('assembly') in ('on', 'off'):
+                    verify_assembly(receipt, host.read(output / 'client-90.json'), job['assembly'])
                 result['status'] = 'PASS'
             finally:
-                if (job['formedAction'] and config_entries is not None
+                if (protect_gtsr(job) and config_entries is not None
                         and 'gtsrConfigurationsRestored' not in cleanup):
                     try:
                         report_server_gtsr_recovery(cleanup, root, config_entries, output)
@@ -918,6 +1007,12 @@ def run_client(args):
             classes = set(archive.namelist())
             if args.scenario == CARRIED and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
                 raise ValueError('Selected Testlab JAR lacks the carried controller client fixture')
+            if args.assembly in ('on', 'off') and not {
+                    'com/miaokatze/gtmb/hologram/HologramDedicatedAssemblyProbe.class',
+                    'com/miaokatze/gtmb/client/hologram/HologramDedicatedAssemblyClient.class',
+                    'com/miaokatze/gtmb/testlab/world/mixin/MixinDedicatedAssemblySound.class',
+            }.issubset(classes):
+                raise ValueError('Selected Testlab JAR lacks the dedicated assembly witnesses')
             if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in classes:
                 raise ValueError('Selected Testlab JAR does not include the full paid construction fixture')
             if args.formed_action in FORMED_TOPOLOGY_ACTIONS:
@@ -941,19 +1036,20 @@ def run_client(args):
     job = {'runId': run, 'timeout': args.timeout, 'helperSHA256': helper_sha256,
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-           'formedAction': args.formed_action}
+           'formedAction': args.formed_action, 'assembly': args.assembly,
+           'protectGtsr': bool(args.assembly and any(row['modId'] == 'gtsr' for row in artifacts))}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
               'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
               'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
-              'formedAction': args.formed_action}
-    if job['formedAction']:
+              'formedAction': args.formed_action, 'assembly': args.assembly}
+    if protect_gtsr(job):
         profile = host.unredirected(Path(__file__).with_name('profile.py'))
         job['formedCenterProfileSHA256'] = host.sha(profile)
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
         report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
-    if args.scenario == CARRIED:
+    if args.scenario in (CARRIED, ASSEMBLY_AREA) or args.assembly:
         report['windowsAvailableMiB'] = host.require_memory() // 1048576
         report['linuxReadiness'] = carried_server_readiness(remote)
     if not args.execute:
@@ -979,7 +1075,7 @@ def run_client(args):
 
     try:
         remote.ssh(['mkdir', '-m', '700', '--', work])
-        if job['formedAction']:
+        if protect_gtsr(job):
             remote.upload(profile, work / FORMED_CENTER_PROFILE_FILE)
         stage_bundle(remote, work, args.bundle, MODULE)
         remote.upload(helper, work / HELPER)
@@ -995,7 +1091,7 @@ def run_client(args):
                 or ready.get('instance') != str(remote.code / 'Testlab/instances/GTMB/服务端')
                 or not ready.get('identity', {}).get('pid')):
             raise ValueError('GTMB Linux server did not prove the registered instance and artifact')
-        if job['formedAction']:
+        if protect_gtsr(job):
             deployed = ready.get('formedCenterProfile', {})
             if (deployed.get('sha256') != job['formedCenterProfileSHA256']
                     or deployed.get('preparationVerified') is not True or deployed.get('scopedToRun') is not True):
@@ -1006,13 +1102,17 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
-            if args.scenario == CARRIED:
+            if args.scenario in (CARRIED, ASSEMBLY_AREA) or args.assembly:
                 splash = root / 'config/Betterloadingscreen/betterloadingscreen.cfg'
                 if splash.is_file():
                     configs.append(dict(path=str(splash), module=MODULE, category='general',
                                         properties={'threadedRendering': ('B', 'false')},
                                         originalSHA256=host.sha(splash),
                                         reason='Avoid the confirmed BLS and Angelica shared-context startup deadlock'))
+            if args.assembly in ('on', 'off'):
+                configs.append(animation_config(root, args.assembly))
+            if protect_gtsr(job):
+                configs.extend(list(server_configs(root, formed_action=True))[-len(FORMED_CENTER_GTSR_CONFIGS):])
             if args.scenario:
                 original = b'\n'.join(line for line in original.splitlines() if line.partition(b':')[0] != b'maxFps')
                 original += b'\nmaxFps:30\n'
@@ -1068,7 +1168,7 @@ def run_client(args):
                 if (sample != host.read(output / 'client-0.json') or sample['screenshot'] != screenshot.relative_to(output).as_posix()
                         or not screenshot.is_file()):
                     raise ValueError('Cold preview did not preserve the matching client receipt and complete frame')
-            elif args.scenario:
+            elif args.scenario and args.scenario != ASSEMBLY_AREA:
                 if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
                 if args.scenario == CARRIED and not (output / 'screenshots/carried-formed.png').is_file():
@@ -1088,6 +1188,8 @@ def run_client(args):
                         image = 'screenshots/gtmb-center-demolition-confirm.png'
                         if observed['confirmationFrame'] != image or not (output / image).is_file():
                             raise ValueError('The real formed demolition confirmation frame is missing')
+            if args.assembly in ('on', 'off'):
+                verify_assembly(server_result, host.read(output / 'client-90.json'), args.assembly, output)
         report['status'] = 'PASS'
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
@@ -1117,7 +1219,7 @@ def run_client(args):
                     late_result = fixture.read('server-result.json')
                     if late_result is not None:
                         host.write(output / 'server-result.json', late_result)
-                if job['formedAction']:
+                if protect_gtsr(job):
                     remote_cleanup = final.get('cleanup', {})
                     restored = remote_cleanup.get('gtsrConfigurationsRestored', {})
                     if 'registeredGtmbProfileUnchanged' in remote_cleanup:

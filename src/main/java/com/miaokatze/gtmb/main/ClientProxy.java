@@ -33,6 +33,7 @@ public final class ClientProxy extends CommonProxy {
         super.init();
         com.miaokatze.gtmb.hologram.HologramNativeStructurePreview.install();
         HologramClient.install();
+        com.miaokatze.gtmb.client.hologram.HologramAssemblyAnimation.install();
         com.miaokatze.gtmb.client.hologram.HologramClientRemoteNativePlacement.install();
         com.miaokatze.gtmb.client.hologram.HologramClientStockNative.install();
         OptionalTestLab.call("com.miaokatze.gtmb.client.hologram.HologramNativeRasterSmoke", "installObserver");

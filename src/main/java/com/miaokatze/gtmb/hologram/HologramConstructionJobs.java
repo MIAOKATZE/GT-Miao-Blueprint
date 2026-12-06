@@ -302,6 +302,7 @@ final class HologramConstructionJobs {
         final World initialWorld;
         final HologramMachineUpdateBatch.Updates updates = new HologramMachineUpdateBatch.Updates();
         final HologramNativeConstruction.PlacementScratch placementScratch = new HologramNativeConstruction.PlacementScratch();
+        final HologramAssemblyEffects.Site animation;
         final java.util.function.BooleanSupplier placementAuthority = this::current;
         final java.util.function.BooleanSupplier resolutionAuthority = this::continueWithAuthority;
         final HologramOperationResult result;
@@ -343,6 +344,20 @@ final class HologramConstructionJobs {
                 : null;
             diagnosticId = request.getLeastSignificantBits();
             startedAt = source.startedAt();
+            var visualOperation = switch (source.operation()) {
+                case BUILD -> session.virtual && session.selectionController == null
+                    ? HologramAssemblyWire.Operation.BLUEPRINT
+                    : HologramAssemblyWire.Operation.STRUCTURE;
+                case DEMOLISH -> wholeMachineDemolition ? HologramAssemblyWire.Operation.STRUCTURE_DEMOLISH
+                    : HologramAssemblyWire.Operation.AREA_DEMOLISH;
+                case REPLACE -> HologramAssemblyWire.Operation.REPLACE;
+            };
+            var facings = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.VALUES;
+            var front = session.facing >= 0 && session.facing < facings.length ? facings[session.facing].getDirection()
+                : net.minecraftforge.common.util.ForgeDirection.SOUTH;
+            animation = HologramAssemblyEffects
+                .begin(initialWorld, player.getUniqueID(), request, visualOperation, front);
+            placementScratch.animation = animation;
             result = HologramOperationResult.start(
                 source.operation()
                     .name()
@@ -572,6 +587,7 @@ final class HologramConstructionJobs {
             } finally {
                 if (requestedStop != null && !terminal) finish(requestedStop, stopDetail);
                 executing = false;
+                if (animation != null) animation.flush();
                 if (terminal) publishTerminal(deadline);
                 else source.progress(this);
             }
@@ -642,6 +658,7 @@ final class HologramConstructionJobs {
             if (!empty && HologramNativeConstruction.matches(session, cell.prepared, cell.x, cell.y, cell.z))
                 return HologramNativeConstruction.Outcome.SATISFIED;
             if (!empty && HologramNativeConstruction.synchronizable(session, cell.prepared, cell.x, cell.y, cell.z)) {
+                var before = animation == null ? null : HologramAssemblyEffects.read(world, cell.x, cell.y, cell.z);
                 boolean changed = HologramNativeConstruction.synchronize(
                     session,
                     cell.prepared,
@@ -651,6 +668,8 @@ final class HologramConstructionJobs {
                     placementAuthority,
                     afterMutation(cell));
                 if (changed) updates.changed(world, cell.x, cell.y, cell.z);
+                if (changed && before != null)
+                    animation.changed(before, HologramAssemblyEffects.read(world, cell.x, cell.y, cell.z));
                 return changed ? HologramNativeConstruction.Outcome.PLACED : HologramNativeConstruction.Outcome.FAILED;
             }
             if (!empty) {
@@ -703,6 +722,7 @@ final class HologramConstructionJobs {
                 if (recovery.recoveryBacklogged()) throw new IOException("回收队列尚未交付。");
             }
             HologramDemolition.Removal removal;
+            HologramAssemblyWire.Cell[] original = animation == null ? null : new HologramAssemblyWire.Cell[1];
             try (var selected = new BoundTool(player, session.slot)) {
                 removal = HologramDemolition.removeBlock(
                     player,
@@ -712,12 +732,21 @@ final class HologramConstructionJobs {
                     cell.z,
                     this::current,
                     () -> ownsWork() && source.removalCurrent(cell) && ownsWork(),
-                    (block, meta, tile) -> source.permitsRemoval(cell, block, meta, tile),
+                    (block, meta, tile) -> {
+                        if (!source.permitsRemoval(cell, block, meta, tile)) return false;
+                        if (original != null && original[0] == null)
+                            original[0] = HologramAssemblyEffects.visual(cell.x, cell.y, cell.z, block, meta, tile);
+                        return true;
+                    },
                     wholeMachineDemolition,
                     formedAction);
             }
             if (formedAction) holdDrops(removal.drops);
             if (removal.removed) {
+                if (original != null && original[0] != null
+                    && world.blockExists(cell.x, cell.y, cell.z)
+                    && world.getBlock(cell.x, cell.y, cell.z) == Blocks.air)
+                    animation.changed(original[0], original[0].air());
                 removedBlocks++;
                 source.removed(cell);
                 updates.removed(world, cell.x, cell.y, cell.z, wasMachine);
@@ -826,6 +855,10 @@ final class HologramConstructionJobs {
                 }
             }
             JOBS.remove(player.getUniqueID(), this);
+            if (animation != null) {
+                if (closing) animation.abort();
+                else animation.finish();
+            }
             if (!closing && prepaid != null && !prepaid.settled()) {
                 var successor = HologramWorkspace.actionPlayer(player.getUniqueID());
                 if (successor != null && successor != player) HologramLifecycle.recoverPrepaid(successor);

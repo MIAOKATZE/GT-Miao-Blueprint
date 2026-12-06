@@ -8,6 +8,7 @@ import org.apache.logging.log4j.Logger;
 
 import com.miaokatze.gtmb.Tags;
 import com.miaokatze.gtmb.hologram.HologramAeCraftingOrders;
+import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.gtmb.hologram.HologramCommand;
 import com.miaokatze.gtmb.hologram.HologramLibraryCommand;
 import com.miaokatze.gtmb.hologram.HologramLibraryFacade;
@@ -42,6 +43,7 @@ public final class GTMiaoBlueprint {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
+        HologramAnimationConfig.configure(event.getModConfigurationDirectory());
         HologramStockActionTrace.configure(event.getModConfigurationDirectory());
         com.miaokatze.gtmb.main.OptionalTestLab
             .call("com.miaokatze.gtmb.testlab.TestLab", "preInit", event.getModConfigurationDirectory());

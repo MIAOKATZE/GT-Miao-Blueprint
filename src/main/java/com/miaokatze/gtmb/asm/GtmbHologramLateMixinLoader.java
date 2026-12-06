@@ -21,6 +21,13 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
     }
 
     public List<String> getMixins(Set<String> mods) {
+        return forEnvironment(
+            FMLLaunchHandler.side()
+                .isClient(),
+            mods);
+    }
+
+    public static List<String> forEnvironment(boolean client, Set<String> mods) {
         var mixins = new ArrayList<>(
             Arrays.asList(
                 "hologram.MixinHologramBuildPiece",
@@ -37,8 +44,8 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
                 "hologram.MixinHologramRecoveryFrames",
                 "hologram.MixinHologramMachineUpdateBatch",
                 "hologram.MixinHologramHatchPolicy"));
-        if (FMLLaunchHandler.side()
-            .isClient() && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");
+        if (client && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");
+        if (client && mods.contains("angelica")) mixins.add("hologram.MixinAssemblyWorldSlice");
         return mixins;
     }
 }

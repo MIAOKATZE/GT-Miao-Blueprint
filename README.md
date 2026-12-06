@@ -10,13 +10,13 @@
   <img alt="Minecraft 1.7.10" src="https://img.shields.io/badge/Minecraft-1.7.10-blue.svg">
   <img alt="Forge 10.13.4.1614" src="https://img.shields.io/badge/Forge-10.13.4.1614-blue.svg">
   <img alt="GTMB latest release" src="https://img.shields.io/github/v/release/MIAOKATZE/GT-Miao-Blueprint?label=GTMB&amp;color=green">
-  <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH2.9.0 正式版" src="https://img.shields.io/badge/GTNH-2.9.0-blue.svg"></a>
+  <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH 2.9.2" src="https://img.shields.io/badge/GTNH-2.9.2-blue.svg"></a>
   <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases"><img alt="Releases" src="https://img.shields.io/badge/Downloads-Releases-green.svg"></a>
 </p>
 
 | 前置 / Requirement | 版本 / Version |
 | --- | --- |
-| GTNH | 2.9.0 |
+| GTNH | 2.9.2 |
 | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 1.0.3 或更新版本 / 1.0.3 or later |
 
 客户端和服务端均须手动安装 Core 1.0.3 或更新版本的普通 JAR。
@@ -240,6 +240,12 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 ## 04 · 把蓝图带回世界，锁定后再确认 / Position in the world
 
+施工时，操作者和附近玩家都能看到机器从高处落位。剪切和拆除会在原位置蓄压，随后方块消散。替换时，每段先压掉旧件，再落入新件。临界纠缠奇点稳定装置大小的施工一次完成。超过 4612 个实际变更格时，按格数均分，依次施工。
+
+如需关闭动画，在 `config/gtmb-animation.cfg` 的 `construction` 区把 `B:enabled` 改为 `false`，重启后生效。只改客户端会关闭自己看到和听到的效果。服主也可以在服务端关闭全服效果。
+
+*You and nearby players can see construction, removal and replacement. Up to 4,612 changed blocks move as one module. Larger jobs split into equally sized modules. During replacement, each original is crushed before its replacement drops into place. Set `B:enabled=false` under `construction` in `config/gtmb-animation.cfg` and restart to disable the effects locally or across the server.*
+
 从蓝图库点击「放置所选蓝图」，在真实环境中检查占地与高度。预览可贴合命中表面，也可悬空；**普通视角下右键立即固定当前位置，边框由绿色切为青色；等距视角改用左键**。调整位置与姿态后，普通视角再右键打开材料确认，等距视角用左键；Esc 取消。
 
 蓝图库浏览使用独立的客户端显示数据。预览区域中的大图可先显示 PNG 或首批方块，再逐步补齐；现有页脚按阶段显示进度，依赖数据的操作在数据就绪后开放，小图不强制等待 PNG。点击「放置所选蓝图」后，先只按内容哈希查找玩家可信缓存和服务器蓝图库；命中时直接复用，不打包或上传整份蓝图。未命中时才打包，并在蓝图库界面底部显示上传与校验进度，完成后进入世界预览。移动、旋转与微调只更新本地预览，不上传蓝图或发起服务器校验，锁定后仍可旋转。服务器蓝图的显示副本按版本缓存在本次连接中；完整下载才取得原件。
@@ -382,10 +388,10 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 
 | 项目 / Requirement | 版本或说明 / Version or notes |
 | --- | --- |
-| **目标整包 / Target pack** | **GTNH 2.9.0 正式版**；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
+| **目标整包 / Target pack** | **GTNH 2.9.2**；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
 | **游戏与加载器 / Game & loader** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装位置 / Install on** | **客户端与服务端均需安装 / Both client and server** |
-| **必需依赖 / Required mods** | **MIAOKATZE Core 1.0.3 或更新版本**；另需目标整包中的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 **2.3.94-1.7.10**。 |
+| **必需依赖 / Required mods** | **MIAOKATZE Core 1.0.3 或更新版本**；另需目标整包中的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 **2.3.97-1.7.10**。 |
 | **可选模组 / Optional mod** | **GTIT**；兼容版本可提供猫猫机兑换。 / Compatible versions add the vending-machine exchange. |
 | **下载 / Download** | [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) |
 
@@ -433,4 +439,4 @@ This arrangement applies from **v0.3.21**. The two licenses cover different mate
 
 源自 / Origin: GT-Interesting-Thing · 现独立维护为 / Independently maintained as GTMB · 开发记录 / Development notes: [GT-Miao-Blueprint-plan](https://github.com/MIAOKATZE/GT-Miao-Blueprint-plan).
 
-兼容平台：GTNH2.9.0 正式版。
+本版在 GTNH 2.9.2 实测。GTNH 2.9.0 和 2.9.1 已通过静态兼容检查。

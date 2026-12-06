@@ -3,8 +3,12 @@ package com.miaokatze.gtmb.compat;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -25,12 +29,23 @@ import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.miaokatze.gtmb.asm.GtmbHologramLateMixinLoader;
+
 /** Checks actual modern GTMB bytecode against each original dev API; never initializes game classes. */
 public final class PlatformLinkageContracts {
 
     private final Map<String, ClassNode> platform = new HashMap<>();
     private final List<String> failures = new ArrayList<>();
-    private int references, selectors, mixins, targets;
+    private final Set<String> compiledMixins = new HashSet<>();
+    private final Set<String> terrainSelectors = new HashSet<>();
+    private int references, selectors, targets;
+
+    private static final String SLICE = "com/gtnewhorizons/angelica/rendering/celeritas/world/WorldSlice";
+    private static final String MESHER = "com/gtnewhorizons/angelica/rendering/celeritas/AngelicaChunkBuilderMeshingTask";
+    private static final String LOOKUP = "(III)Lnet/minecraft/block/Block;";
+    private static final String TERRAIN_HOOK = "hologram.MixinAssemblyWorldSlice";
 
     public static void main(String[] args) throws Exception {
         PlatformLinkageContracts contract = new PlatformLinkageContracts();
@@ -47,7 +62,7 @@ public final class PlatformLinkageContracts {
                     if (!entry.getName()
                         .endsWith(".class")) continue;
                     try (InputStream in = jar.getInputStream(entry)) {
-                        ClassNode type = read(in);
+                        ClassNode type = read(in, ClassReader.SKIP_CODE);
                         contract.platform.put(type.name, type);
                     }
                 }
@@ -60,20 +75,24 @@ public final class PlatformLinkageContracts {
                     p -> p.toString()
                         .endsWith(".class"))::iterator) {
                     try (InputStream in = Files.newInputStream(path)) {
-                        contract.check(read(in));
+                        contract.check(read(in, 0));
                     }
                 }
             }
         }
+        contract.checkRegistrations();
+        contract.checkTerrainRenderer(new File(args[3]));
         if (!contract.failures.isEmpty()) throw new AssertionError(String.join("\n", contract.failures));
-        // Includes GT formation and successful piece tracking, StructureLib, world sound and optional Chisel hooks.
-        if (contract.references < 100 || contract.selectors < 25 || contract.mixins != 16 || contract.targets < 3)
+        // The original 16 hooks plus the five client assembly hooks must all survive packaging.
+        if (contract.references < 100 || contract.selectors < 25
+            || contract.compiledMixins.size() < 21
+            || contract.targets < 3)
             throw new AssertionError(
                 "Incomplete platform coverage: references=" + contract.references
                     + ", selectors="
                     + contract.selectors
                     + ", mixins="
-                    + contract.mixins
+                    + contract.compiledMixins.size()
                     + ", targets="
                     + contract.targets);
         System.out.println(
@@ -83,16 +102,90 @@ public final class PlatformLinkageContracts {
                 + " external member links and "
                 + contract.selectors
                 + " Mixin selectors, "
-                + contract.mixins
+                + contract.compiledMixins.size()
                 + " Mixin classes and "
                 + contract.targets
                 + " injection target members verified; no game/GL execution");
     }
 
-    private static ClassNode read(InputStream in) throws Exception {
+    private static ClassNode read(InputStream in, int flags) throws Exception {
         ClassNode node = new ClassNode();
-        new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        new ClassReader(in).accept(node, flags | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return node;
+    }
+
+    private void checkRegistrations() throws Exception {
+        Set<String> registered = new HashSet<>();
+        Set<String> optional = new HashSet<>(Arrays.asList("chisel", "angelica"));
+        for (String name : Arrays.asList("mixins.gtmb.json", "mixins.gtmb.hologram.json")) {
+            try (InputStream in = getClass().getClassLoader()
+                .getResourceAsStream(name)) {
+                if (in == null) throw new AssertionError("Mixin config missing: " + name);
+                JsonObject config = new JsonParser().parse(new InputStreamReader(in, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+                String prefix = config.get("package")
+                    .getAsString()
+                    .replace('.', '/') + "/";
+                for (String side : Arrays.asList("mixins", "client", "server")) if (config.has(side)) {
+                    for (var mixin : config.getAsJsonArray(side)) {
+                        String relative = mixin.getAsString();
+                        if (relative.equals(TERRAIN_HOOK))
+                            failures.add("Optional Angelica hook must be selected by the late loader");
+                        registered.add(prefix + relative.replace('.', '/'));
+                    }
+                }
+                if (name.equals("mixins.gtmb.hologram.json"))
+                    for (String relative : GtmbHologramLateMixinLoader.forEnvironment(true, optional))
+                        registered.add(prefix + relative.replace('.', '/'));
+            }
+        }
+        if (!GtmbHologramLateMixinLoader.forEnvironment(true, optional)
+            .contains(TERRAIN_HOOK) || GtmbHologramLateMixinLoader.forEnvironment(false, optional)
+                .contains(TERRAIN_HOOK)
+            || GtmbHologramLateMixinLoader.forEnvironment(true, Collections.emptySet())
+                .contains(TERRAIN_HOOK))
+            failures.add("Angelica terrain hook was not gated by both client side and installed mod");
+        Set<String> unregistered = new HashSet<>(compiledMixins);
+        unregistered.removeAll(registered);
+        registered.removeAll(compiledMixins);
+        if (!registered.isEmpty() || !unregistered.isEmpty()) failures.add(
+            "Mixin registration differs from compiled bytecode: missing=" + registered + ", unused=" + unregistered);
+    }
+
+    /** Check the actual declaring override in each namespace and the worker call that reaches it. */
+    private void checkTerrainRenderer(File normal) throws Exception {
+        Set<String> aliases = new HashSet<>(Arrays.asList("getBlock" + LOOKUP, "func_147439_a" + LOOKUP));
+        if (!terrainSelectors.equals(aliases)) failures.add("WorldSlice selector pair changed: " + terrainSelectors);
+        checkTerrainOverride(platform.get(SLICE), "getBlock");
+        try (JarFile jar = new JarFile(normal)) {
+            checkTerrainOverride(entry(jar, SLICE + ".class"), "func_147439_a");
+            for (String path : Arrays.asList(MESHER + ".class", "META-INF/versions/17/" + MESHER + ".class")) {
+                ClassNode worker = entry(jar, path);
+                boolean terrainRead = false;
+                for (MethodNode method : worker.methods)
+                    if ("execute".equals(method.name)) for (AbstractInsnNode op : method.instructions.toArray())
+                        if (op instanceof MethodInsnNode call && "net/minecraft/world/IBlockAccess".equals(call.owner)
+                            && "func_147439_a".equals(call.name)
+                            && LOOKUP.equals(call.desc)) terrainRead = true;
+                if (!terrainRead) failures.add(normal.getName() + ": no terrain block lookup in " + path + " execute");
+            }
+        }
+    }
+
+    private static ClassNode entry(JarFile jar, String path) throws Exception {
+        var entry = jar.getJarEntry(path);
+        if (entry == null) throw new AssertionError(jar.getName() + ": class missing " + path);
+        try (InputStream in = jar.getInputStream(entry)) {
+            return read(in, 0);
+        }
+    }
+
+    private void checkTerrainOverride(ClassNode slice, String name) {
+        if (slice != null) for (MethodNode method : slice.methods) if (method.name.equals(name)
+            && method.desc.equals(LOOKUP)
+            && (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_PUBLIC)) == Opcodes.ACC_PUBLIC)
+            return;
+        failures.add("Missing public WorldSlice override " + name + LOOKUP);
     }
 
     private static boolean owned(String owner) {
@@ -125,7 +218,7 @@ public final class PlatformLinkageContracts {
         if (node != null || owned(name)) return node;
         try (InputStream in = getClass().getClassLoader()
             .getResourceAsStream(name + ".class")) {
-            return in == null ? null : read(in);
+            return in == null ? null : read(in, ClassReader.SKIP_CODE);
         } catch (Exception e) {
             throw new AssertionError(name, e);
         }
@@ -209,7 +302,7 @@ public final class PlatformLinkageContracts {
                         ? ((org.objectweb.asm.Type) value).getInternalName()
                         : value.toString()
                             .replace('.', '/');
-                    mixins++;
+                    compiledMixins.add(source.name);
                     if (type(owner) == null) failures.add(source.name + " Mixin class missing: " + owner);
                     for (MethodNode method : source.methods) {
                         checkSelectors(source.name, owner, method.visibleAnnotations);
@@ -246,6 +339,9 @@ public final class PlatformLinkageContracts {
                     int descriptor = selector.indexOf('(');
                     String name = descriptor < 0 ? selector : selector.substring(0, descriptor);
                     String desc = descriptor < 0 ? null : selector.substring(descriptor);
+                    if (owner.equals(SLICE)
+                        && annotation.desc.equals("Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;"))
+                        terrainSelectors.add(selector);
                     // stable_12 mcp-srg.srg: these dual-name selectors intentionally support both namespaces.
                     // Only normalize a known alias when its exact MCP sibling is present in this annotation.
                     if ("func_145841_b".equals(name) && alternatives.contains("writeToNBT")) name = "writeToNBT";
@@ -253,6 +349,8 @@ public final class PlatformLinkageContracts {
                     if ("func_149749_a".equals(name) && alternatives.contains("breakBlock")) name = "breakBlock";
                     if ("func_145842_c".equals(name) && alternatives.contains("receiveClientEvent(II)Z"))
                         name = "receiveClientEvent";
+                    if (owner.equals(SLICE) && selector.equals("func_147439_a" + LOOKUP)
+                        && alternatives.contains("getBlock" + LOOKUP)) name = "getBlock";
                     selectors++;
                     if (member(owner, name, desc, false, new HashSet<>()) == null)
                         failures.add(source + " Mixin selector missing: " + owner + "." + selector);
