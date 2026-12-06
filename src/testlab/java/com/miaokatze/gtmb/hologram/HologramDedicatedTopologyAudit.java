@@ -22,6 +22,8 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
 import com.github.bsideup.jabel.Desugar;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
@@ -387,6 +389,24 @@ public final class HologramDedicatedTopologyAudit implements AutoCloseable {
         result.addProperty("firstWriteNanos", firstWrite);
         result.addProperty("lastWriteNanos", lastWrite);
         result.addProperty("prepaidObservedNanos", beforeFirstOperation);
+        if (HologramDedicatedAssemblyProbe.enabled()
+            && "shape-tower".equals(HologramDedicatedConstructionProbe.formedAction())) {
+            result.add("removedAppearances", appearances(removed, source));
+            result.add("installedAppearances", appearances(installed, target));
+        }
+        return result;
+    }
+
+    private static JsonArray appearances(LongOpenHashSet positions, Long2ObjectMap<Member> reference) {
+        var result = new JsonArray();
+        var gson = new Gson();
+        for (long key : positions) {
+            Member value = reference.get(key);
+            result.add(
+                gson.toJsonTree(
+                    new int[] { x(key), y(key), z(key), Block.getIdFromBlock(value.block()), value.metadata(),
+                        Math.max(0, value.model()) }));
+        }
         return result;
     }
 

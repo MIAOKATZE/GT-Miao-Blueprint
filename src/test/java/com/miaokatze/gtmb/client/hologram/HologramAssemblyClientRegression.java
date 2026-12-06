@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.BlockPos;
 import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.Path;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Bounds;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
@@ -25,6 +26,7 @@ public final class HologramAssemblyClientRegression {
     }
 
     public static void run() {
+        landingHandoff();
         exteriorGeometry();
         double near = HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .05, 4612, 8);
         check(
@@ -92,6 +94,33 @@ public final class HologramAssemblyClientRegression {
         HologramAssemblyMask.publish(invalid);
         check(updates.get() == 2 && !HologramAssemblyMask.hidden(x, y, z), "last phase hands terrain back");
         HologramAssemblyMask.clear();
+    }
+
+    private static void landingHandoff() {
+        Cell low = new Cell(-17, 15, 33, 1, 0, 0, -1, -1, -1);
+        Cell high = new Cell(-17, 16, 33, 1, 0, 0, -1, -1, -1);
+        long masked = HologramAssemblyLanding.buildSerial();
+        try (var first = new HologramAssemblyLanding(java.util.Arrays.asList(low, high))) {
+            long firstBuild = HologramAssemblyLanding.buildSerial();
+            try (var next = new HologramAssemblyLanding(Collections.singletonList(low))) {
+                HologramAssemblyLanding.uploaded(masked, -32, 0, 32);
+                check(first.pending() == 3, "an older worker uploaded the still-masked mesh");
+                HologramAssemblyLanding.uploaded(firstBuild, -32, 0, 32);
+                check(first.pending() == 2 && next.pending() == 1, "overlapping releases wait for their own build");
+                HologramAssemblyLanding.realTile(low.x(), low.y(), low.z());
+                check(!next.needsTile(low.x(), low.y(), low.z()), "native TESR already drew this frame");
+                HologramAssemblyLanding.beginRenderTick();
+                check(next.needsTile(low.x(), low.y(), low.z()), "TESR dispatch only acknowledges the current frame");
+                HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial(), -32, 0, 32);
+                check(next.pending() == 0, "latest release acknowledged");
+            }
+            HologramAssemblyLanding.uploaded(firstBuild, -32, 16, 32);
+            check(first.pending() == 0, "vertical sections hand off independently");
+        }
+        try (var reloaded = new HologramAssemblyLanding(Collections.singletonList(high))) {
+            HologramAssemblyLanding.uploaded(masked, -32, 16, 32);
+            check(reloaded.pending() == 2, "an upload from a previous world must not acknowledge a new ticket");
+        }
     }
 
     private static Frame frame(Bounds bounds, Bounds overall) {

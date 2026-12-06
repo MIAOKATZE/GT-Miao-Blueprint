@@ -19,6 +19,7 @@ import net.minecraft.client.resources.IReloadableResourceManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.INetHandler;
 import net.minecraft.world.World;
+import net.minecraftforge.client.event.RenderWorldEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
@@ -52,7 +53,7 @@ public final class HologramAssemblyAnimation {
     public record View(UUID job, Operation operation, Motion motion, int group, long startTick, long contactTick,
         long endTick, double ageTicks, int pieces, int cells, int drawnBatches, double lift, double remaining,
         long sequence, int activeGroups, long receivedParts, boolean postApplied, int fieldFaces, int standbyFaces,
-        int wakeFaces, int floorFaces) {}
+        int wakeFaces, int floorFaces, int landedBatches, int terrainReadyParts) {}
 
     @Desugar
     private record ChunkJob(UUID job, int x, int z) {}
@@ -69,6 +70,7 @@ public final class HologramAssemblyAnimation {
     private final Map<GroupId, Group> groups = new LinkedHashMap<>();
     private final Map<GroupId, SoundCue> soundCues = new HashMap<>();
     private final Map<UUID, Shape> shapes = new HashMap<>();
+    private final List<Piece> finishing = new ArrayList<>();
     private final DoubleBuffer clip = BufferUtils.createDoubleBuffer(4);
     private World world;
     private long sequence, received, duplicates;
@@ -319,23 +321,55 @@ public final class HologramAssemblyAnimation {
             } else {
                 if (!group.released && now >= group.releaseTick()) {
                     for (Piece p : group.parts.values()) {
+                        if (p.covered && group.header.motion() == Motion.DROP)
+                            p.landing = new HologramAssemblyLanding(p.cells);
                         p.cover(false);
                         if (group.header.motion() == Motion.CRUSH) group.members(p, false);
                     }
                     group.released = true;
-                    invalidate(group.header.job());
+                    // A settled DROP stays in Shape, which occupied() consults before the terrain mask.
+                    if (group.header.motion() == Motion.CRUSH) invalidate(group.header.job());
+                    else projectionRevision++;
                 }
                 group.sounds(now);
             }
         }
         discardFinishedShapes();
+        finishing.removeIf(p -> {
+            if (p.landing.pending() != 0 && now < p.releaseBy) return false;
+            p.close();
+            return true;
+        });
         HologramAssemblyMask.publish(world::markBlockRangeForRenderUpdate);
+    }
+
+    @SubscribeEvent
+    public void renderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) HologramAssemblyLanding.beginRenderTick();
+    }
+
+    /** Vanilla's synchronous section display list is complete before this frame's terrain pass. */
+    @SubscribeEvent
+    public void sectionCompiled(RenderWorldEvent.Post event) {
+        if (world != null && Minecraft.getMinecraft()
+            .func_152345_ab())
+            HologramAssemblyLanding.uploaded(
+                HologramAssemblyLanding.buildSerial(),
+                event.renderer.posX,
+                event.renderer.posY,
+                event.renderer.posZ);
     }
 
     @SubscribeEvent
     public void unload(ChunkEvent.Unload event) {
         if (event.world != world) return;
         int x = event.getChunk().xPosition, z = event.getChunk().zPosition;
+        finishing.removeIf(p -> {
+            Cell c = p.cells.get(0);
+            if (c.x() >> 4 != x || c.z() >> 4 != z) return false;
+            p.close();
+            return true;
+        });
         holds.entrySet()
             .removeIf(e -> {
                 if (e.getKey().x != x || e.getKey().z != z) return false;
@@ -380,6 +414,10 @@ public final class HologramAssemblyAnimation {
             p.mesh.close();
             p.mesh = new HologramAssemblyMesh(p.cells);
         }
+        for (Piece p : finishing) {
+            p.mesh.close();
+            p.mesh = new HologramAssemblyMesh(p.cells);
+        }
         HologramAssemblyPost.reload();
         HologramAssemblyFieldDraw.reload();
     }
@@ -387,6 +425,8 @@ public final class HologramAssemblyAnimation {
     private void clear(World next) {
         for (Hold h : holds.values()) h.close();
         for (Group g : groups.values()) g.close(false);
+        for (Piece p : finishing) p.close();
+        finishing.clear();
         if (world != null && world == Minecraft.getMinecraft().theWorld)
             HologramAssemblyMask.publish(world::markBlockRangeForRenderUpdate);
         HologramAssemblyMask.clear();
@@ -420,7 +460,7 @@ public final class HologramAssemblyAnimation {
     public void draw(RenderWorldLastEvent event) {
         if (world == null || world != Minecraft.getMinecraft().theWorld
             || !HologramAnimationConfig.enabled()
-            || groups.isEmpty() && holds.isEmpty()) return;
+            || groups.isEmpty() && holds.isEmpty() && finishing.isEmpty()) return;
         Minecraft client = Minecraft.getMinecraft();
         Entity eye = client.renderViewEntity;
         if (eye == null) return;
@@ -444,6 +484,7 @@ public final class HologramAssemblyAnimation {
             GL11.glPushMatrix();
             try {
                 for (Hold h : holds.values()) h.draw(x, y, z, pt, deadline, frustum);
+                for (Piece p : finishing) p.drawLanding(world, x, y, z, pt, deadline, frustum);
                 for (Group g : groups.values()) {
                     Frame f = g.header;
                     double age = now - f.contactTick();
@@ -500,7 +541,9 @@ public final class HologramAssemblyAnimation {
                     sample.fieldFaces,
                     sample.shape.lastStandby,
                     sample.field.wakeFaces(),
-                    sample.field.floorFaces());
+                    sample.field.floorFaces(),
+                    sample.landedBatches,
+                    sample.terrainReadyParts);
             }
         }
     }
@@ -512,7 +555,7 @@ public final class HologramAssemblyAnimation {
         final Shape shape;
         final Map<PartId, Piece> parts = new LinkedHashMap<>();
         final SoundCue sound;
-        int cellCount, fieldFaces;
+        int cellCount, fieldFaces, landedBatches, terrainReadyParts;
         boolean released;
 
         Group(Frame header) {
@@ -551,7 +594,20 @@ public final class HologramAssemblyAnimation {
 
         int drawNative(double age, double x, double y, double z, float pt, long deadline, Frustrum frustum) {
             boolean drop = header.motion() == Motion.DROP;
-            if (age >= (drop ? 0 : 2)) return 0;
+            landedBatches = terrainReadyParts = 0;
+            if (drop && age >= 0) {
+                for (Piece p : parts.values()) {
+                    if (p.landing != null) {
+                        landedBatches += p.drawLanding(world, x, y, z, pt, deadline, frustum);
+                        if (p.landing.pending() == 0) terrainReadyParts++;
+                    } else if (p.covered && p.mesh.visible(frustum, 0)) {
+                        p.mesh.prepare(deadline);
+                        landedBatches += p.mesh.draw(x, y, z, pt);
+                    }
+                }
+                return landedBatches;
+            }
+            if (!drop && age >= 2) return 0;
             // All queued withdrawals keep their original shell until their own pressure wave reaches them.
             if (drop && age < -28) {
                 if (age >= -48) for (Piece p : parts.values()) p.mesh.prepare(deadline);
@@ -596,7 +652,10 @@ public final class HologramAssemblyAnimation {
         void close(boolean landed) {
             for (Piece p : parts.values()) {
                 if (!landed || header.motion() != Motion.DROP) members(p, false);
-                p.close();
+                if (landed && p.landing != null && p.landing.pending() != 0) {
+                    p.releaseBy = header.endTick() + 1200;
+                    finishing.add(p);
+                } else p.close();
             }
             if (header.motion() == Motion.DROP) shape.drops.remove(header);
             parts.clear();
@@ -669,6 +728,8 @@ public final class HologramAssemblyAnimation {
 
         final List<Cell> cells;
         HologramAssemblyMesh mesh;
+        HologramAssemblyLanding landing;
+        long releaseBy;
         boolean covered, member;
 
         Piece(List<Cell> cells) {
@@ -684,7 +745,17 @@ public final class HologramAssemblyAnimation {
 
         void close() {
             cover(false);
+            if (landing != null) landing.close();
             mesh.close();
+        }
+
+        int drawLanding(World world, double x, double y, double z, float pt, long deadline, Frustrum frustum) {
+            int pending = landing.pending();
+            if (pending == 0 || !mesh.visible(frustum, 0)) return 0;
+            int sections = landing.drawable(world, cells, pending);
+            if (sections == 0) return 0;
+            mesh.prepare(deadline);
+            return mesh.draw(x, y, z, pt, sections, landing);
         }
     }
 

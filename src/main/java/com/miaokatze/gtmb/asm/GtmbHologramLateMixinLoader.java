@@ -45,7 +45,11 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
                 "hologram.MixinHologramMachineUpdateBatch",
                 "hologram.MixinHologramHatchPolicy"));
         if (client && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");
-        if (client && mods.contains("angelica")) mixins.add("hologram.MixinAssemblyWorldSlice");
+        if (client && mods.contains("angelica")) {
+            mixins.add("hologram.MixinAssemblyWorldSlice");
+            mixins.add("hologram.MixinAssemblyMeshingTask");
+            mixins.add("hologram.MixinAssemblySectionUpload");
+        }
         return mixins;
     }
 }

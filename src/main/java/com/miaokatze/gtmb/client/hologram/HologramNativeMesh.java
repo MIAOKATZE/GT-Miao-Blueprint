@@ -594,10 +594,15 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     void drawDynamic(int pass, float partialTicks, SectionFilter visible) {
+        drawDynamic(pass, partialTicks, visible, tile -> true);
+    }
+
+    void drawDynamic(int pass, float partialTicks, SectionFilter visible,
+        java.util.function.Predicate<TileEntity> renderTile) {
         requireOwner();
         TileEntityRendererDispatcher dispatcher = TileEntityRendererDispatcher.instance;
         for (Section section : dynamicSections) for (TileEntity tile : section.dynamic.values()) {
-            if (!visible.visible(section.key)) continue;
+            if (!visible.visible(section.key) || !renderTile.test(tile)) continue;
             if (failures.containsKey(key(tile.xCoord, tile.yCoord, tile.zCoord))) continue;
             net.minecraft.world.World oldWorld = dispatcher.field_147550_f;
             net.minecraft.entity.EntityLivingBase oldCamera = dispatcher.field_147551_g;

@@ -23,6 +23,7 @@ import net.minecraft.util.ScreenShotHelper;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 import com.miaokatze.gtmb.hologram.HologramDedicatedAssemblyProbe;
 
 /** Samples the actual world frame after the renderer and correlates its job with the outgoing wire. */
@@ -41,6 +42,7 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long sequence, previousFrame, frames, observedFrames, maximumParts;
     private long fieldFrames, postFrames, wakeFrames, floorFrames;
+    private long areaLandingFrames, areaLandingGapFrames;
     private int activePeak, settleTicks, cameraTicks;
     private String role = "operator";
     private boolean areaReady, replayReady, done;
@@ -106,6 +108,8 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         receipt.addProperty("postFrames", postFrames);
         receipt.addProperty("wakeFrames", wakeFrames);
         receipt.addProperty("floorFrames", floorFrames);
+        receipt.addProperty("areaLandingFrames", areaLandingFrames);
+        receipt.addProperty("areaLandingGapFrames", areaLandingGapFrames);
         receipt.addProperty("activeGroupPeak", activePeak);
         receipt.addProperty("receivedPartsPeak", maximumParts);
         receipt.addProperty("receivedUniqueParts", HologramAssemblyAnimation.receivedParts());
@@ -148,9 +152,21 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         maximumParts = Math.max(maximumParts, view.receivedParts());
         if (performanceOnly) return;
         double age = view.ageTicks();
+        boolean areaLanding = HologramDedicatedAssemblyProbe.area() && view.motion() == Motion.DROP
+            && age >= 0
+            && age <= 4;
+        boolean landingGap = false;
+        if (areaLanding) {
+            areaLandingFrames++;
+            landingGap = view.landedBatches() == 0 && view.terrainReadyParts() == 0;
+            if (landingGap) areaLandingGapFrames++;
+        }
         String phase;
         if (age < -3) phase = "approach";
+        else if (age >= -1.6 && age <= -.2 && view.motion() == Motion.DROP && view.drawnBatches() > 0)
+            phase = "low-approach";
         else if (age < 0 && view.drawnBatches() > 0) phase = "pre-contact";
+        else if (landingGap) phase = "contact-gap";
         else if (age >= 0 && age <= 4 && view.postApplied()) phase = "contact";
         else if (age > 4 && view.drawnBatches() == 0 && (view.wakeFaces() > 0 || view.floorFaces() > 0))
             phase = age >= 20 ? "settling" : "field-afterglow";
@@ -196,6 +212,9 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         shot.addProperty("ageTicks", view.ageTicks());
         shot.addProperty("cells", view.cells());
         shot.addProperty("drawnBatches", view.drawnBatches());
+        shot.addProperty("lift", view.lift());
+        shot.addProperty("landedBatches", view.landedBatches());
+        shot.addProperty("terrainReadyParts", view.terrainReadyParts());
         shot.addProperty("postApplied", view.postApplied());
         shot.addProperty("fieldFaces", view.fieldFaces());
         shot.addProperty("standbyFaces", view.standbyFaces());

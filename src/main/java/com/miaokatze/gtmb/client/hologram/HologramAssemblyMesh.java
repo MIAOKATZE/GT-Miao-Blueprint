@@ -102,26 +102,44 @@ final class HologramAssemblyMesh implements AutoCloseable {
     }
 
     int draw(double x, double y, double z, float partialTicks) {
+        return draw(x, y, z, partialTicks, -1, null);
+    }
+
+    int draw(double x, double y, double z, float partialTicks, int sections, HologramAssemblyLanding landing) {
         if (mesh == null) return 0;
         GL11.glPushMatrix();
+        if (landing != null) GL11.glPushAttrib(GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT);
         try {
+            if (landing != null) {
+                // If a real face is already in this frame's depth buffer, leave its material and lighting intact.
+                boolean reversed = GL11.glGetInteger(GL11.GL_DEPTH_FUNC) == GL11.GL_GEQUAL
+                    || GL11.glGetInteger(GL11.GL_DEPTH_FUNC) == GL11.GL_GREATER;
+                GL11.glDepthFunc(reversed ? GL11.GL_GREATER : GL11.GL_LESS);
+                GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+                GL11.glPolygonOffset(0, reversed ? -4 : 4);
+            }
             GL11.glTranslated(ox - x, -y, oz - z);
-            return drawLocal(x - ox, y, z - oz, partialTicks);
+            return drawLocal(x - ox, y, z - oz, partialTicks, sections, landing);
         } finally {
+            if (landing != null) GL11.glPopAttrib();
             GL11.glPopMatrix();
         }
     }
 
-    private int drawLocal(double x, double y, double z, float partialTicks) {
+    private int drawLocal(double x, double y, double z, float partialTicks, int sections,
+        HologramAssemblyLanding landing) {
+        HologramNativeMesh.SectionFilter visible = key -> (sections & 1 << key.y) != 0;
+        java.util.function.Predicate<net.minecraft.tileentity.TileEntity> tile = t -> landing == null
+            || landing.needsTile(t.xCoord + ox, t.yCoord, t.zCoord + oz);
         GL11.glDepthMask(true);
         GL11.glDisable(GL11.GL_BLEND);
-        int count = mesh.draw(0, x, y, z);
-        mesh.drawDynamic(0, partialTicks);
+        int count = mesh.draw(0, x, y, z, visible);
+        mesh.drawDynamic(0, partialTicks, visible, tile);
         GL11.glDepthMask(false);
         GL11.glEnable(GL11.GL_BLEND);
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        count += mesh.draw(1, x, y, z);
-        mesh.drawDynamic(1, partialTicks);
+        count += mesh.draw(1, x, y, z, visible);
+        mesh.drawDynamic(1, partialTicks, visible, tile);
         GL11.glDepthMask(true);
         return count;
     }

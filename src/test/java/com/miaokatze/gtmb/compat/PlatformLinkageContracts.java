@@ -45,7 +45,12 @@ public final class PlatformLinkageContracts {
     private static final String SLICE = "com/gtnewhorizons/angelica/rendering/celeritas/world/WorldSlice";
     private static final String MESHER = "com/gtnewhorizons/angelica/rendering/celeritas/AngelicaChunkBuilderMeshingTask";
     private static final String LOOKUP = "(III)Lnet/minecraft/block/Block;";
-    private static final String TERRAIN_HOOK = "hologram.MixinAssemblyWorldSlice";
+    private static final List<String> TERRAIN_HOOKS = Arrays.asList(
+        "hologram.MixinAssemblyWorldSlice",
+        "hologram.MixinAssemblyMeshingTask",
+        "hologram.MixinAssemblySectionUpload");
+    private static final String CELERITAS = "com/gtnewhorizons/angelica/rendering/celeritas/";
+    private static final String CHUNKS = "org/embeddedt/embeddium/impl/render/chunk/";
 
     public static void main(String[] args) throws Exception {
         PlatformLinkageContracts contract = new PlatformLinkageContracts();
@@ -83,9 +88,9 @@ public final class PlatformLinkageContracts {
         contract.checkRegistrations();
         contract.checkTerrainRenderer(new File(args[3]));
         if (!contract.failures.isEmpty()) throw new AssertionError(String.join("\n", contract.failures));
-        // The original 16 hooks plus the five client assembly hooks must all survive packaging.
+        // The original 16 hooks plus all seven client assembly hooks must survive packaging.
         if (contract.references < 100 || contract.selectors < 25
-            || contract.compiledMixins.size() < 21
+            || contract.compiledMixins.size() < 23
             || contract.targets < 3)
             throw new AssertionError(
                 "Incomplete platform coverage: references=" + contract.references
@@ -129,7 +134,7 @@ public final class PlatformLinkageContracts {
                 for (String side : Arrays.asList("mixins", "client", "server")) if (config.has(side)) {
                     for (var mixin : config.getAsJsonArray(side)) {
                         String relative = mixin.getAsString();
-                        if (relative.equals(TERRAIN_HOOK))
+                        if (TERRAIN_HOOKS.contains(relative))
                             failures.add("Optional Angelica hook must be selected by the late loader");
                         registered.add(prefix + relative.replace('.', '/'));
                     }
@@ -139,12 +144,12 @@ public final class PlatformLinkageContracts {
                         registered.add(prefix + relative.replace('.', '/'));
             }
         }
-        if (!GtmbHologramLateMixinLoader.forEnvironment(true, optional)
-            .contains(TERRAIN_HOOK) || GtmbHologramLateMixinLoader.forEnvironment(false, optional)
-                .contains(TERRAIN_HOOK)
+        for (String hook : TERRAIN_HOOKS) if (!GtmbHologramLateMixinLoader.forEnvironment(true, optional)
+            .contains(hook) || GtmbHologramLateMixinLoader.forEnvironment(false, optional)
+                .contains(hook)
             || GtmbHologramLateMixinLoader.forEnvironment(true, Collections.emptySet())
-                .contains(TERRAIN_HOOK))
-            failures.add("Angelica terrain hook was not gated by both client side and installed mod");
+                .contains(hook))
+            failures.add(hook + " was not gated by both client side and installed mod");
         Set<String> unregistered = new HashSet<>(compiledMixins);
         unregistered.removeAll(registered);
         registered.removeAll(compiledMixins);
@@ -159,6 +164,7 @@ public final class PlatformLinkageContracts {
         checkTerrainOverride(platform.get(SLICE), "getBlock");
         try (JarFile jar = new JarFile(normal)) {
             checkTerrainOverride(entry(jar, SLICE + ".class"), "func_147439_a");
+            checkLandingUpload(jar);
             for (String path : Arrays.asList(MESHER + ".class", "META-INF/versions/17/" + MESHER + ".class")) {
                 ClassNode worker = entry(jar, path);
                 boolean terrainRead = false;
@@ -170,6 +176,42 @@ public final class PlatformLinkageContracts {
                 if (!terrainRead) failures.add(normal.getName() + ": no terrain block lookup in " + path + " execute");
             }
         }
+    }
+
+    private void checkLandingUpload(JarFile jar) throws Exception {
+        for (String root : Arrays.asList("", "META-INF/versions/17/")) {
+            ClassNode worker = entry(jar, root + MESHER + ".class");
+            String data = CELERITAS + "AngelicaBuiltRenderSectionData";
+            String signature = "(L" + CHUNKS
+                + "compile/ChunkBuildBuffers;L"
+                + data
+                + ";III)L"
+                + CHUNKS
+                + "compile/ChunkBuildOutput;";
+            if (worker.methods.stream()
+                .noneMatch(m -> m.name.equals("finalizeSection") && m.desc.equals(signature)))
+                failures.add(jar.getName() + " missing exact mesh finalizer in " + root + MESHER);
+            ClassNode manager = entry(jar, root + CHUNKS + "RenderSectionManager.class");
+            boolean ordered = false;
+            for (MethodNode method : manager.methods) if (method.name.equals("processChunkBuildResults")) {
+                boolean uploaded = false;
+                for (AbstractInsnNode op : method.instructions.toArray()) if (op instanceof MethodInsnNode call) {
+                    if (call.owner.equals(CHUNKS + "region/RenderRegionManager") && call.name.equals("uploadMeshes"))
+                        uploaded = true;
+                    if (call.owner.equals(manager.name) && call.name.equals("updateSectionInfo") && uploaded)
+                        ordered = true;
+                }
+            }
+            if (!ordered) failures.add(jar.getName() + " missing mesh upload before section publication in " + root);
+        }
+        ClassNode renderer = entry(jar, CELERITAS + "AngelicaRenderSectionManager.class");
+        boolean receipt = false;
+        for (MethodNode m : renderer.methods)
+            if (m.name.equals("updateSectionInfo")) for (AbstractInsnNode op : m.instructions.toArray())
+                if (op instanceof MethodInsnNode call && call.owner.equals(CELERITAS + "AngelicaBuiltRenderSectionData")
+                    && call.name.equals("applySectionBuilt")
+                    && call.desc.equals("()V")) receipt = true;
+        if (!receipt) failures.add(jar.getName() + " does not publish the uploaded build's own section data");
     }
 
     private static ClassNode entry(JarFile jar, String path) throws Exception {

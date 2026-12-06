@@ -6,7 +6,6 @@ import static com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.rea
 import static com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.require;
 import static com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.write;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,19 +38,22 @@ import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.ChunkWatchEvent;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Mask;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
 import com.mojang.authlib.GameProfile;
 
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
-import cpw.mods.fml.common.network.simpleimpl.IMessage;
-import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
+import cpw.mods.fml.common.network.handshake.NetworkDispatcher;
 import cpw.mods.fml.relauncher.ReflectionHelper;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.embedded.EmbeddedChannel;
 
 /** Dedicated-only wire and world witnesses. The fixture uses the same production workers and edit journal. */
 public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
@@ -73,12 +75,12 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
     private EntityPlayerMP actor;
     private FakePlayer second;
     private HologramFourMachineWorldFixture areaFixture;
-    private Field channel;
-    private SimpleNetworkWrapper originalChannel;
+    private EmbeddedChannel secondTransport;
     private List<EntityPlayerMP> watched;
     private int watchX, watchZ;
     private int x, y, z, step, breakEvents, originalReplaySlot = -1;
-    private long stepAt, replayAt, formedCompleteAt;
+    private long stepAt, replayAt, replayDeadline, formedCompleteAt;
+    private UUID replayJob;
     private int replayIndex;
     private boolean cancelIssued, replaying, closed, duplicateInjected, watcherRecovered, wrongDimensionRejected;
     private boolean replayWaitingForChunks;
@@ -118,23 +120,19 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         HologramAssemblyWire.observeMasks(this::masked);
         if (area()) MinecraftForge.EVENT_BUS.register(this);
         if (!expected() || !area() && !HologramDedicatedConstructionProbe.carried() && formedOperation == null) return;
-        // Discard only the fake identity's outgoing FML packets. Live play packets still use the registered channel.
-        channel = HologramAssemblyWire.class.getDeclaredField("channel");
-        channel.setAccessible(true);
-        originalChannel = (SimpleNetworkWrapper) channel.get(null);
-        require(originalChannel != null, "Registered visual channel unavailable");
-        channel.set(null, new SimpleNetworkWrapper("gtmb_testlab_fx") {
-
-            @Override
-            public void sendTo(IMessage message, EntityPlayerMP recipient) {
-                if (recipient != second) originalChannel.sendTo(message, recipient);
-            }
-        });
+        require(HologramAssemblyWire.registered(), "Registered visual channel unavailable");
         second = FakePlayerFactory.get(world, new GameProfile(secondId, "GTMBFxWitness"));
-        second.playerNetServerHandler = new NetHandlerPlayServer(
-            MinecraftServer.getServer(),
-            new NetworkManager(false),
-            second) {
+        second.setPosition(actor.posX + 8192, actor.posY, actor.posZ);
+        // Forge's PLAYER selector produces no dispatch when the bound channel has no handshake dispatcher.
+        secondTransport = new EmbeddedChannel(new ChannelInboundHandlerAdapter());
+        var manager = new NetworkManager(false);
+        ReflectionHelper.findField(NetworkManager.class, "channel", "field_150746_k")
+            .set(manager, secondTransport);
+        require(
+            manager.channel() == secondTransport && secondTransport.attr(NetworkDispatcher.FML_DISPATCHER)
+                .get() == null,
+            "The simulated subscriber must have a live channel without a play handshake");
+        second.playerNetServerHandler = new NetHandlerPlayServer(MinecraftServer.getServer(), manager, second) {
 
             @Override
             public void sendPacket(Packet packet) {}
@@ -148,6 +146,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         var sample = deliveries
             .computeIfAbsent(frame.job(), ignored -> new Delivery(frame.operation(), replaying, frame.groups()));
         sample.record(id.equals(actorId), frame);
+        if (replaying && replayJob == null) replayJob = frame.job();
         if (id.equals(actorId) && !replaying && (area() || HologramDedicatedConstructionProbe.carried())) {
             recorded.computeIfAbsent(frame.operation(), ignored -> new ArrayList<>())
                 .add(frame);
@@ -495,9 +494,10 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             var frames = recorded.get(Operation.STRUCTURE);
             if (frames == null || frames.isEmpty()) return false;
             var first = frames.get(0);
-            subscribe(first.chunkX(), first.chunkZ(), true);
             var proof = deliveries.get(first.job());
             require(proof.cells == 34, "The carried construction did not publish exactly 34 placed appearances");
+            if (HologramAssemblyEffects.active(first.job())) return false;
+            subscribe(first.chunkX(), first.chunkZ(), false);
         }
         return replayFinished();
     }
@@ -559,6 +559,10 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             return false;
         }
         if (now - replayAt < SETTLE) return false;
+        if (replayJob == null || HologramAssemblyEffects.active(replayJob)) {
+            require(now < replayDeadline, "The current replay did not complete its recorded native span");
+            return false;
+        }
         if (replayIndex < recorded.size()) {
             replayAt = now;
             prepareReplay();
@@ -587,6 +591,16 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
 
     private void replayNext() {
         var frames = new ArrayList<>(recorded.values()).get(replayIndex++);
+        long first = frames.stream()
+            .mapToLong(Frame::startTick)
+            .min()
+            .getAsLong();
+        long last = frames.stream()
+            .mapToLong(Frame::endTick)
+            .max()
+            .getAsLong();
+        replayJob = null;
+        replayDeadline = replayAt + Math.max(SETTLE, last - first) + 120;
         HologramAssemblyEffects.replay(world, secondId, frames);
     }
 
@@ -727,11 +741,11 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         if (closed) return;
         HologramAssemblyWire.observe(null);
         HologramAssemblyWire.observeMasks(null);
-        if (channel != null) channel.set(null, originalChannel);
         if (second != null) {
             unsubscribe();
             require(world.playerEntities.remove(second), "The Testlab observer was unexpectedly gone");
         }
+        if (secondTransport != null) require(!secondTransport.finish(), "The simulated channel retained packets");
         if (area() && world != null) MinecraftForge.EVENT_BUS.unregister(this);
         closeArea();
         closed = true;
@@ -739,6 +753,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
 
     private static final class Delivery {
 
+        private static final Gson GSON = new Gson();
         private final Operation operation;
         private final boolean replay;
         private final int groups;
@@ -746,11 +761,16 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         private final Set<String> actorChunks = new LinkedHashSet<>(), secondChunks = new LinkedHashSet<>();
         private long bytes, cells;
         private int actorPackets, secondPackets;
+        private final boolean traceTower;
+        private final JsonArray removed = new JsonArray(), installed = new JsonArray();
+        private long lastCrushContact, firstDropContact = Long.MAX_VALUE;
 
         Delivery(Operation operation, boolean replay, int groups) {
             this.operation = operation;
             this.replay = replay;
             this.groups = groups;
+            traceTower = operation == Operation.REPLACE
+                && "shape-tower".equals(HologramDedicatedConstructionProbe.formedAction());
         }
 
         void record(boolean actor, Frame frame) {
@@ -762,6 +782,15 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
                 actorPackets++;
                 cells += frame.cells()
                     .size();
+                if (traceTower) {
+                    var output = frame.motion() == Motion.CRUSH ? removed : installed;
+                    for (var cell : frame.cells()) output.add(
+                        GSON.toJsonTree(
+                            new int[] { cell.x(), cell.y(), cell.z(), cell.blockId(), cell.meta(), cell.machine() }));
+                    if (frame.motion() == Motion.CRUSH)
+                        lastCrushContact = Math.max(lastCrushContact, frame.contactTick());
+                    else firstDropContact = Math.min(firstDropContact, frame.contactTick());
+                }
                 var wire = Unpooled.buffer();
                 try {
                     new HologramAssemblyWire.FramePacket(frame).toBytes(wire);
@@ -790,6 +819,12 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             result.addProperty("secondUniqueParts", secondParts.size());
             result.add("actorChunks", new com.google.gson.Gson().toJsonTree(actorChunks));
             result.add("secondChunks", new com.google.gson.Gson().toJsonTree(secondChunks));
+            if (traceTower) {
+                result.add("removedAppearances", removed);
+                result.add("installedAppearances", installed);
+                if (lastCrushContact > 0) result.addProperty("lastCrushContact", lastCrushContact);
+                if (firstDropContact < Long.MAX_VALUE) result.addProperty("firstDropContact", firstDropContact);
+            }
             return result;
         }
     }

@@ -287,10 +287,13 @@ def verify_assembly(receipt, client, mode, output=None):
         if (not witnessed['watcherLeftAndReentered'] or not witnessed['differentDimensionRejected']
                 or not witnessed['duplicateWireInjected'] or client['receivedDuplicateParts'] != 1):
             raise ValueError('Area watcher or exact retransmission evidence failed')
+        if client['areaLandingFrames'] < 4 or client['areaLandingGapFrames']:
+            raise ValueError('The visible area dropped a frame between the falling and landed meshes')
         for proof in witnessed['actions']:
             matching = [row for row in jobs.values() if row['operation'] == proof['operation'] and not row['replay']]
             if len(matching) != 1 or matching[0]['actorCells'] != proof['changedCells']:
                 raise ValueError('Area world and exact outgoing appearance counts differ')
+    verify_replacement_appearances(receipt, jobs)
     for operation in {row['operation'] for row in jobs.values() if row['replay']}:
         operator = [shot for shot in client['screenshots'] if shot['role'] == 'operator' and shot['operation'] == operation]
         observer = [shot for shot in client['screenshots'] if shot['role'] == 'observer-replay' and shot['operation'] == operation]
@@ -303,8 +306,37 @@ def verify_assembly(receipt, client, mode, output=None):
                 phases = {shot['phase'] for shot in role_shots}
                 if 'contact' not in phases or not phases.intersection(('field-afterglow', 'settling')):
                     raise ValueError('Missing actual contact/post or field-only frame for ' + operation)
-                if operation in ('BLUEPRINT', 'PASTE') and 'pre-contact' not in phases:
-                    raise ValueError('Missing visible falling geometry before contact for ' + operation)
+                if operation in ('BLUEPRINT', 'PASTE'):
+                    if 'low-approach' not in phases:
+                        raise ValueError('Missing visible low approach for ' + operation)
+                    if not any(shot['phase'] == 'contact' and (shot['landedBatches'] or shot['terrainReadyParts'])
+                               for shot in role_shots):
+                        raise ValueError('The actual contact frame did not preserve landed geometry for ' + operation)
+
+
+def verify_replacement_appearances(receipt, jobs):
+    arms = receipt['samples'][0].get('formedTopologyEdits', ()) if receipt['samples'] else ()
+    visual_keys = ('removedAppearances', 'installedAppearances')
+
+    def same_world_edit(expected, actual):
+        return all(sorted(expected[key]) == sorted(actual[key]) for key in visual_keys)
+
+    for arm in arms:
+        expected = arm['execution']
+        if 'removedAppearances' not in expected:
+            continue
+        live = jobs.get(expected['request'])
+        if not any(expected[key] for key in visual_keys):
+            if live:
+                raise ValueError('The unchanged or blocked native replacement sent visual parts')
+            continue
+        if not live or live['replay'] or live['operation'] != 'REPLACE' or not same_world_edit(expected, live):
+            raise ValueError('Native replacement old/new part appearance differs from the world ledger')
+        if all(expected[key] for key in visual_keys):
+            replay = [row for row in jobs.values() if row['replay'] and row['operation'] == 'REPLACE']
+            if (len(replay) != 1 or not same_world_edit(expected, replay[0])
+                    or any(row['lastCrushContact'] >= row['firstDropContact'] for row in (live, replay[0]))):
+                raise ValueError('The observed replacement did not remove the exact old parts before the exact install')
 
 
 def verify_paid(receipt, run, scenario, action=None):
