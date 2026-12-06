@@ -11,18 +11,22 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 
+import net.minecraft.util.StatCollector;
+
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
+import com.cleanroommc.modularui.api.drawable.IKey;
 import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.viewport.GuiContext;
 import com.cleanroommc.modularui.screen.viewport.ModularGuiContext;
 import com.cleanroommc.modularui.theme.WidgetTheme;
 import com.cleanroommc.modularui.theme.WidgetThemeEntry;
+import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.widget.ParentWidget;
 import com.cleanroommc.modularui.widget.ScrollWidget;
 import com.cleanroommc.modularui.widget.Widget;
@@ -31,8 +35,11 @@ import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.miaokatze.miaokatzecore.api.ui.CanvasTransform;
+import com.miaokatze.miaoui.widget.MiaoDisplay.MiaoCard;
 
 import codegt.mui2.v7.modules.CompactStudioFrame;
+import codegt.mui2.v7.modules.DomainIconButton;
+import codegt.mui2.v7.modules.HeroReadoutCard;
 import codegt.mui2.v7.modules.V8ControlSurfaces;
 import codegt.mui2.v7.modules.V8ControlSurfaces.Surface;
 
@@ -178,6 +185,10 @@ final class HologramEditorLegacyDialogs {
         }
     }
 
+    private static String importText(String key, Object... args) {
+        return StatCollector.translateToLocalFormatted("gtmb.hologram.import_wait." + key, args);
+    }
+
     private final class Domain {
 
         final String id, title;
@@ -224,6 +235,7 @@ final class HologramEditorLegacyDialogs {
         private final Widget<?> heading;
         private final Map<Integer, NativeControl> controls = new LinkedHashMap<>();
         private final LegacyViewport viewport;
+        private HologramProgress areaProgress;
         private int fittedWidth = -1, fittedHeight = -1;
 
         LegacyDialog(Domain domain) {
@@ -252,14 +264,106 @@ final class HologramEditorLegacyDialogs {
                 .child(content)
                 .background(IDrawable.NONE);
             child(viewport);
+            if ("preparing".equals(domain.id)) child(areaImportCard());
             fit();
         }
 
+        private MiaoCard areaImportCard() {
+            var skin = HologramEditorTheme.SKIN;
+            MiaoCard card = new MiaoCard(skin).title(() -> importText("prepare"))
+                .sizeRel(1f)
+                .name("wait.card")
+                .setEnabledIf(widget -> areaProgress != null);
+            card.child(
+                IKey.dynamic(
+                    () -> importText(
+                        "elapsed",
+                        areaProgress == null ? 0 : areaProgress.elapsedSeconds(System.nanoTime())))
+                    .asWidget()
+                    .name("wait.secondary")
+                    .textAlign(Alignment.CenterRight)
+                    .right(10)
+                    .top(2)
+                    .size(102, 15));
+            card.child(
+                new HeroReadoutCard(skin, "wait.progress").title(this::importPhase)
+                    .currentText(() -> areaProgress == null ? "" : areaProgress.percent() + "%")
+                    .ratio(() -> areaProgress == null ? 0 : areaProgress.percent() / 100d)
+                    .nextText(this::importAmount)
+                    .hoverSummary(this::importAmount)
+                    .left(9)
+                    .right(9)
+                    .top(23)
+                    .height(64)
+                    .setEnabledIf(widget -> areaProgress != null && areaProgress.total > 0));
+            MiaoCard waiting = new MiaoCard(skin).title(this::importPhase)
+                .name("wait.unmeasured")
+                .left(9)
+                .right(9)
+                .top(23)
+                .height(64)
+                .setEnabledIf(widget -> areaProgress != null && areaProgress.total == 0);
+            waiting.child(
+                IKey.dynamic(() -> importText("noTotal"))
+                    .asWidget()
+                    .name("wait.primary")
+                    .textAlign(Alignment.CenterLeft)
+                    .left(9)
+                    .right(9)
+                    .top(24)
+                    .height(22));
+            card.child(waiting);
+            card.child(IKey.dynamic(() -> {
+                String status = ui.session.state().data.getString("status");
+                return importText(HologramBackgroundTasks.busy() ? "background_help" : "import_help")
+                    + (status.isEmpty() ? "" : "  " + status);
+            })
+                .asWidget()
+                .name("wait.detail")
+                .textAlign(Alignment.TopLeft)
+                .left(10)
+                .right(10)
+                .top(93)
+                .height(28));
+            card.child(
+                DomainIconButton
+                    .create(
+                        skin,
+                        "control.193",
+                        null,
+                        () -> areaProgress != null,
+                        null,
+                        null,
+                        () -> ui.router.activate(193))
+                    .label(() -> importText(HologramBackgroundTasks.busy() ? "background" : "cancel"))
+                    .right(9)
+                    .bottom(7)
+                    .size(176, 19));
+            return card;
+        }
+
+        private String importPhase() {
+            return areaProgress == null ? "" : HologramProgressView.phase(areaProgress.phase);
+        }
+
+        private String importAmount() {
+            return areaProgress == null ? "" : HologramProgressView.detail(areaProgress);
+        }
+
         void fit() {
-            int width = Math.max(32, Math.min(domain.width + 16, ui.host.screenWidth() - 12));
+            boolean wasImporting = areaProgress != null;
+            boolean importing = "preparing".equals(domain.id) && ui.session.areaImporting();
+            areaProgress = importing ? ui.router.preparationProgress() : null;
+            if (wasImporting != importing) {
+                heading.setEnabled(!importing);
+                viewport.setEnabled(!importing);
+            }
+            int screenWidth = ui.host.screenWidth();
+            int width = importing ? Math.max(32, Math.min(screenWidth - 16, screenWidth < 470 ? 318 : 388))
+                : Math.max(32, Math.min(domain.width + 16, screenWidth - 12));
             int availableHeight = ui.host.screenHeight()
                 - (ui.session.isTutorial() ? HologramEditorTutorialOverlay.RESERVED_HEIGHT : 0);
-            int height = Math.max(48, Math.min(domain.height + 38, availableHeight - 12));
+            int height = Math.max(48, Math.min(importing ? 152 : domain.height + 38, availableHeight - 12));
             if (width == fittedWidth && height == fittedHeight) return;
             fittedWidth = width;
             fittedHeight = height;

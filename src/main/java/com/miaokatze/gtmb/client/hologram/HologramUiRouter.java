@@ -118,20 +118,9 @@ final class HologramUiRouter {
         ui.canvas.skin("panel", 30, 62, 620, 220);
         ui.canvas
             .text(validating ? "放置校验 · 完成后显示材料核算" : importing ? "正在导入区域 · 请稍候" : "正在读取蓝图 · 请稍候", 50, 78, 580, 0xffe59b);
-        String stage = ui.session.state().data.getString("areaImportStage");
-        if (stage.isEmpty()) stage = "blocks";
         ui.canvas.text("准备完成前，暂不能编辑、保存或放置蓝图。", 50, 123, 580, 0xe5c28d);
         ui.canvas.text(importing ? "取消后保留导入前的蓝图。" : "可以先返回世界，快照准备会继续。", 50, 141, 580, 0xa9d6cf);
-        HologramProgress progress = ui.session.progress();
-        if (progress == null || progress.complete) progress = importProgress.update(
-            ui.session.state().session,
-            importing ? "area." + stage : "snapshot.prepare",
-            ui.session.state().data.getString("areaImportDetail"),
-            ui.session.state().data.getLong("areaImportDone"),
-            ui.session.state().data.getLong("areaImportTotal"),
-            ui.session.state().data.getString("areaImportUnit"),
-            false,
-            System.nanoTime());
+        HologramProgress progress = preparationProgress();
         ui.canvas.text(HologramProgressView.phase(progress.phase), 50, 105, 580, 0x8bdddf);
         HologramProgressView.draw(ui.host.font(), progress, 50, 165, 580, 9, false);
         ui.canvas.text(HologramProgressView.detail(progress), 50, 192, 580, 0x8bdddf);
@@ -146,6 +135,23 @@ final class HologramUiRouter {
             true,
             mx,
             my);
+    }
+
+    HologramProgress preparationProgress() {
+        boolean importing = ui.session.areaImporting();
+        String stage = ui.session.state().data.getString("areaImportStage");
+        if (stage.isEmpty()) stage = "blocks";
+        HologramProgress progress = ui.session.progress();
+        if (progress == null || progress.complete) progress = importProgress.update(
+            ui.session.state().session,
+            importing ? "area." + stage : "snapshot.prepare",
+            ui.session.state().data.getString("areaImportDetail"),
+            ui.session.state().data.getLong("areaImportDone"),
+            ui.session.state().data.getLong("areaImportTotal"),
+            ui.session.state().data.getString("areaImportUnit"),
+            false,
+            System.nanoTime());
+        return progress;
     }
 
     void updateScreen() {

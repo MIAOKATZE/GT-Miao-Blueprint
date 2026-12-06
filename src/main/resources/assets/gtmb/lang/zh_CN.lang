@@ -2428,3 +2428,11 @@ gtmb.hologram.projector.native.structure_list.search=查找结构
 gtmb.hologram.projector.native.structure_list.select=点击选择整个结构，按住 Ctrl 追加。
 gtmb.hologram.projector.native.structure_list.selection=列表选结构，画布选单格。
 gtmb.hologram.projector.native.structure_list.title=结构列表 · %1$s
+
+gtmb.hologram.import_wait.prepare=蓝图准备
+gtmb.hologram.import_wait.noTotal=总量未知
+gtmb.hologram.import_wait.elapsed=已用 %s 秒
+gtmb.hologram.import_wait.import_help=导入完成后可继续编辑。取消会保留原蓝图。
+gtmb.hologram.import_wait.background_help=返回世界后，导入会继续。
+gtmb.hologram.import_wait.cancel=取消导入并返回
+gtmb.hologram.import_wait.background=返回世界，后台继续

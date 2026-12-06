@@ -2427,3 +2427,11 @@ gtmb.hologram.projector.native.structure_list.search=Find a structure
 gtmb.hologram.projector.native.structure_list.select=Click to select the whole structure. Hold Ctrl to add it to your selection.
 gtmb.hologram.projector.native.structure_list.selection=Choose structures here or cells in the preview.
 gtmb.hologram.projector.native.structure_list.title=Structures · %1$s
+
+gtmb.hologram.import_wait.prepare=Prepare blueprint
+gtmb.hologram.import_wait.noTotal=Total unknown
+gtmb.hologram.import_wait.elapsed=%s s elapsed
+gtmb.hologram.import_wait.import_help=Editing resumes after import. Cancel to keep the original blueprint.
+gtmb.hologram.import_wait.background_help=Import will continue in the background.
+gtmb.hologram.import_wait.cancel=Cancel import and return
+gtmb.hologram.import_wait.background=Return to world
