@@ -361,6 +361,11 @@ public final class HologramFourMachineWorldFixture {
             actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(toolSlot));
             actor.inventoryContainer.detectAndSendChanges();
         }
+        return mountController(item, expectedClass, facing);
+    }
+
+    NBTTagCompound mountController(ItemStack item, String expectedClass, ExtendedFacing facing) {
+        require(world.isAirBlock(x, y, z), "Previous controller has not been physically removed");
         require(
             ((ItemMachines) item.getItem()).placeBlockAt(
                 item,

@@ -293,7 +293,7 @@ def verify_assembly(receipt, client, mode, output=None):
             matching = [row for row in jobs.values() if row['operation'] == proof['operation'] and not row['replay']]
             if len(matching) != 1 or matching[0]['actorCells'] != proof['changedCells']:
                 raise ValueError('Area world and exact outgoing appearance counts differ')
-    verify_replacement_appearances(receipt, jobs)
+    verify_replacement_appearances(receipt, jobs, client)
     for operation in {row['operation'] for row in jobs.values() if row['replay']}:
         operator = [shot for shot in client['screenshots'] if shot['role'] == 'operator' and shot['operation'] == operation]
         observer = [shot for shot in client['screenshots'] if shot['role'] == 'observer-replay' and shot['operation'] == operation]
@@ -314,7 +314,7 @@ def verify_assembly(receipt, client, mode, output=None):
                         raise ValueError('The actual contact frame did not preserve landed geometry for ' + operation)
 
 
-def verify_replacement_appearances(receipt, jobs):
+def verify_replacement_appearances(receipt, jobs, client):
     arms = receipt['samples'][0].get('formedTopologyEdits', ()) if receipt['samples'] else ()
     visual_keys = ('removedAppearances', 'installedAppearances')
 
@@ -337,6 +337,27 @@ def verify_replacement_appearances(receipt, jobs):
             if (len(replay) != 1 or not same_world_edit(expected, replay[0])
                     or any(row['lastCrushContact'] >= row['firstDropContact'] for row in (live, replay[0]))):
                 raise ValueError('The observed replacement did not remove the exact old parts before the exact install')
+            if not all(receipt['assembly'].get(key) for key in (
+                    'towerReplayEndStateStaged', 'towerReplayFootprintRestored')):
+                raise ValueError('The replay did not preserve and recover the audited native end state')
+            cameras = []
+            for row, role in ((live, 'operator'), (replay[0], 'observer-replay')):
+                landing = client.get('replacementLanding', {}).get(row['job'], {})
+                shots = [shot for shot in client['screenshots'] if shot['job'] == row['job'] and shot['role'] == role]
+                if (landing.get('role') != role or landing.get('frames', 0) <= 0 or landing.get('gaps') != 0
+                        or not any(shot['phase'] == 'pre-contact' and shot['motion'] == 'CRUSH'
+                                   and shot['drawnBatches'] > 0 for shot in shots)
+                        or not any(shot['phase'] == 'contact' and shot['motion'] == 'CRUSH'
+                                   and shot['postApplied'] for shot in shots)):
+                    raise ValueError('The completed native replacement did not show the intact old part for ' + role)
+                contact = next((shot for shot in shots if shot['phase'] == 'contact' and shot['motion'] == 'DROP'
+                                and (shot['landedBatches'] or shot['terrainReadyParts'])), None)
+                if (contact is None or not any(shot['phase'] == 'low-approach' and shot['motion'] == 'DROP'
+                                               and shot['drawnBatches'] > 0 for shot in shots)):
+                    raise ValueError('The completed native replacement did not show the falling and landed part for ' + role)
+                cameras.append(contact['camera'])
+            if any(abs(cameras[0][key] - cameras[1][key]) > .001 for key in ('x', 'y', 'z', 'yaw', 'pitch')):
+                raise ValueError('The actual new piece landed in different camera views')
 
 
 def verify_paid(receipt, run, scenario, action=None):

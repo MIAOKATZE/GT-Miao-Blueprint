@@ -136,6 +136,10 @@ public final class HologramDedicatedTopologyScenario implements AutoCloseable {
         int slot = fixture.toolSlot();
         var next = new HologramDedicatedDistillationFixture(world, actor, fixture);
         try {
+            if (HologramDedicatedAssemblyProbe.expected()) {
+                fixture.standAt(anchor[0] - 4, anchor[1] + 5, anchor[2] - 8);
+                actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, -23, 24);
+            }
             var settings = new HologramMaterials.Settings();
             settings.main = false;
             settings.containers = false;
@@ -558,7 +562,7 @@ public final class HologramDedicatedTopologyScenario implements AutoCloseable {
         reformedAfterWrite = candidate;
     }
 
-    boolean advance() throws Exception {
+    boolean advance(HologramDedicatedAssemblyProbe assembly) throws Exception {
         require(issue.isEmpty(), issue);
         require(
             System.nanoTime() - startedAt < ARM_TIMEOUT,
@@ -597,6 +601,8 @@ public final class HologramDedicatedTopologyScenario implements AutoCloseable {
         }
         var resultFormation = success ? nativeFormation(targetMain(), targetChannel(), true) : null;
         if (success && (firstReformed == null || reformedAfterWrite == null || resultFormation == null)) return false;
+        // Keep the committed blocks present through the last rendered group before another arm resets this tower.
+        if (success && tower != null && assembly != null && !assembly.settledPaid(confirmed)) return false;
         if (resultFormation != null) require(
             firstReformed.geometry()
                 .equals(resultFormation.geometry())

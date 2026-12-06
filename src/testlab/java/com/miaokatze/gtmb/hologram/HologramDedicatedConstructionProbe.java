@@ -927,9 +927,15 @@ public final class HologramDedicatedConstructionProbe {
             return;
         }
         if (topology != null) {
-            if (topology.advance()) {
+            if (topology.advance(assembly)) {
                 paidSample.add("formedTopologyEdits", topology.evidence());
                 if (topology.earlyTowerCap() != null) paidSample.add("earlyTowerCap", topology.earlyTowerCap());
+                if (assembly != null && "shape-tower".equals(topologyAction)) assembly.rememberTower(
+                    fixture,
+                    topology.evidence()
+                        .get(0)
+                        .getAsJsonObject()
+                        .getAsJsonObject("execution"));
                 topology.close();
                 topology = null;
                 paidSample.addProperty("topologyFootprintRestored", true);
@@ -941,10 +947,11 @@ public final class HologramDedicatedConstructionProbe {
             demolitionAudit.requirePendingHealthy();
             var client = output.resolve("client-1.json");
             if (Files.isRegularFile(client)) {
-                var verified = demolitionAudit.verify(read(client));
+                if (!paidSample.has("formedCenterDemolition"))
+                    paidSample.add("formedCenterDemolition", demolitionAudit.verify(read(client)));
+                if (assembly != null && (!assembly.settledPaid(paidRequest) || !assembly.replayFormed())) return;
                 demolitionAudit.close();
                 demolitionAudit = null;
-                paidSample.add("formedCenterDemolition", verified);
                 completePaidFixture();
             }
             return;
@@ -963,6 +970,7 @@ public final class HologramDedicatedConstructionProbe {
         require(elapsed < 240_000_000_000L, "Paid body did not naturally form with the native ports");
         var machine = paidTarget.machine();
         if (!machine.mMachine) return;
+        if (assembly != null && !assembly.settledPaid(paidRequest)) return;
         int sectors = 0;
         HologramFormedStructure.Proof proof = null;
         if (paid == HologramDedicatedPreviewSpec.CENTER) {

@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.function.Consumer;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -20,6 +21,7 @@ import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -57,6 +59,11 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
 
     HologramDedicatedDistillationFixture(WorldServer world, EntityPlayerMP actor,
         HologramFourMachineWorldFixture fixture) throws Exception {
+        this(world, actor, fixture, false);
+    }
+
+    HologramDedicatedDistillationFixture(WorldServer world, EntityPlayerMP actor,
+        HologramFourMachineWorldFixture fixture, boolean replay) throws Exception {
         this.world = world;
         this.actor = actor;
         this.fixture = fixture;
@@ -80,10 +87,9 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
         try {
             var controllerStack = ItemList.Distillation_Tower.get(1);
             require(controllerStack.getItemDamage() == MODEL, "Expected the registered ordinary Distillation Tower");
-            fixture.stageController(
-                controllerStack,
-                MTEDistillationTower.class.getName(),
-                ExtendedFacing.NORTH_NORMAL_NONE);
+            var type = MTEDistillationTower.class.getName();
+            if (replay) fixture.mountController(controllerStack, type, ExtendedFacing.NORTH_NORMAL_NONE);
+            else fixture.stageController(controllerStack, type, ExtendedFacing.NORTH_NORMAL_NONE);
             controller = (BaseMetaTileEntity) world.getTileEntity(anchor[0], anchor[1], anchor[2]);
             machine = (MTEDistillationTower) controller.getMetaTileEntity();
             recordDevice(origin, controller, controllerStack);
@@ -140,6 +146,66 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
 
     boolean formedBeforeEdit() throws IllegalAccessException {
         return nativeHeight() == ORIGINAL_HEIGHT && outputOrder(ORIGINAL_HEIGHT);
+    }
+
+    void stageReplay(JsonObject execution) {
+        var removed = execution.getAsJsonArray("removedAppearances");
+        var installed = execution.getAsJsonArray("installedAppearances");
+        require(
+            removed.size() == execution.get("committedRemovals")
+                .getAsInt() && installed.size()
+                    == execution.get("committedTargets")
+                        .getAsInt()
+                && removed.size() > 0
+                && installed.size() > 0,
+            "Replay requires the complete native replacement receipt");
+        for (var appearance : removed) {
+            var row = appearance.getAsJsonArray();
+            long pos = replayPosition(row);
+            var member = source.get(pos);
+            require(
+                target.get(pos) == null && recordedAs(row, member) && member.matches(world, x(pos), y(pos), z(pos)),
+                "Replay removal did not match the original native member at " + position(pos));
+            require(world.setBlockToAir(x(pos), y(pos), z(pos)), "Could not stage a committed removal for replay");
+        }
+        for (var appearance : installed) {
+            var row = appearance.getAsJsonArray();
+            long pos = replayPosition(row);
+            var member = target.get(pos);
+            require(
+                source.get(pos) == null && recordedAs(row, member) && member.model() < 0 && empty(pos),
+                "Replay installation did not match the committed native casing at " + position(pos));
+            require(
+                world.setBlock(x(pos), y(pos), z(pos), member.block(), member.metadata(), 3),
+                "Could not stage a committed installation for replay");
+        }
+        for (long pos : owned) {
+            if (pos == neighbor) continue;
+            var member = target.get(pos);
+            require(
+                member == null ? empty(pos) : member.matches(world, x(pos), y(pos), z(pos)),
+                "Replay staged a different native tower state at " + position(pos));
+        }
+        verifyRetainedEquipment();
+    }
+
+    private static long replayPosition(JsonArray row) {
+        return CoordinatePacker.pack(
+            row.get(0)
+                .getAsInt(),
+            row.get(1)
+                .getAsInt(),
+            row.get(2)
+                .getAsInt());
+    }
+
+    private static boolean recordedAs(JsonArray row, HologramDedicatedTopologyAudit.Member member) {
+        return member != null && Block.getIdFromBlock(member.block()) == row.get(3)
+            .getAsInt()
+            && member.metadata() == row.get(4)
+                .getAsInt()
+            && Math.max(0, member.model()) == row.get(5)
+                .getAsInt();
     }
 
     BaseMetaTileEntity controller() {

@@ -11,7 +11,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.client.Minecraft;
@@ -24,7 +26,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
 import com.miaokatze.gtmb.hologram.HologramDedicatedAssemblyProbe;
+import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
 
 /** Samples the actual world frame after the renderer and correlates its job with the outgoing wire. */
 public final class HologramDedicatedAssemblyClient implements AutoCloseable {
@@ -39,6 +43,7 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
     private final JsonArray shots = new JsonArray();
     private final JsonArray sounds = new JsonArray();
     private final Set<String> captured = new HashSet<>();
+    private final Map<String, Landing> landings = new LinkedHashMap<>();
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long sequence, previousFrame, frames, observedFrames, maximumParts;
     private long fieldFrames, postFrames, wakeFrames, floorFrames;
@@ -46,6 +51,16 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
     private int activePeak, settleTicks, cameraTicks;
     private String role = "operator";
     private boolean areaReady, replayReady, done;
+
+    private static final class Landing {
+
+        private final String role;
+        private long frames, gaps;
+
+        private Landing(String role) {
+            this.role = role;
+        }
+    }
 
     HologramDedicatedAssemblyClient(Minecraft mc, Path output, String run) {
         this.mc = mc;
@@ -110,6 +125,15 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         receipt.addProperty("floorFrames", floorFrames);
         receipt.addProperty("areaLandingFrames", areaLandingFrames);
         receipt.addProperty("areaLandingGapFrames", areaLandingGapFrames);
+        var landingProof = new JsonObject();
+        landings.forEach((job, landing) -> {
+            var proof = new JsonObject();
+            proof.addProperty("role", landing.role);
+            proof.addProperty("frames", landing.frames);
+            proof.addProperty("gaps", landing.gaps);
+            landingProof.add(job, proof);
+        });
+        receipt.add("replacementLanding", landingProof);
         receipt.addProperty("activeGroupPeak", activePeak);
         receipt.addProperty("receivedPartsPeak", maximumParts);
         receipt.addProperty("receivedUniqueParts", HologramAssemblyAnimation.receivedParts());
@@ -137,33 +161,43 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
             return;
         }
         sequence = view.sequence();
-        if (view.drawnBatches() == 0 && view.fieldFaces() == 0 && view.standbyFaces() == 0 && !view.postApplied()) {
-            previousFrame = now;
-            return;
-        }
-        if (previousFrame != 0) frameGaps.add(now - previousFrame);
-        previousFrame = now;
-        observedFrames++;
-        if (view.fieldFaces() > 0 || view.standbyFaces() > 0) fieldFrames++;
-        if (view.postApplied()) postFrames++;
-        if (view.wakeFaces() > 0) wakeFrames++;
-        if (view.floorFaces() > 0) floorFrames++;
-        activePeak = Math.max(activePeak, view.activeGroups());
-        maximumParts = Math.max(maximumParts, view.receivedParts());
-        if (performanceOnly) return;
         double age = view.ageTicks();
-        boolean areaLanding = HologramDedicatedAssemblyProbe.area() && view.motion() == Motion.DROP
-            && age >= 0
-            && age <= 4;
-        boolean landingGap = false;
-        if (areaLanding) {
+        boolean dropContact = view.motion() == Motion.DROP && age >= 0 && age <= 4;
+        boolean towerDrop = view.motion() == Motion.DROP && view.operation() == Operation.REPLACE
+            && "shape-tower".equals(HologramDedicatedConstructionProbe.formedAction());
+        boolean landingGap = dropContact && view.landedBatches() == 0 && view.terrainReadyParts() == 0;
+        if (dropContact && HologramDedicatedAssemblyProbe.area()) {
             areaLandingFrames++;
-            landingGap = view.landedBatches() == 0 && view.terrainReadyParts() == 0;
             if (landingGap) areaLandingGapFrames++;
         }
+        if (dropContact && towerDrop) {
+            var landing = landings.computeIfAbsent(
+                view.job()
+                    .toString(),
+                ignored -> new Landing(role));
+            landing.frames++;
+            if (landingGap) landing.gaps++;
+        }
+        boolean visible = view.drawnBatches() > 0 || view.fieldFaces() > 0
+            || view.standbyFaces() > 0
+            || view.postApplied();
+        if (visible) {
+            if (previousFrame != 0) frameGaps.add(now - previousFrame);
+            observedFrames++;
+            if (view.fieldFaces() > 0 || view.standbyFaces() > 0) fieldFrames++;
+            if (view.postApplied()) postFrames++;
+            if (view.wakeFaces() > 0) wakeFrames++;
+            if (view.floorFaces() > 0) floorFrames++;
+            activePeak = Math.max(activePeak, view.activeGroups());
+            maximumParts = Math.max(maximumParts, view.receivedParts());
+        }
+        previousFrame = now;
+        if (performanceOnly || !visible && !landingGap) return;
         String phase;
         if (age < -3) phase = "approach";
-        else if (age >= -1.6 && age <= -.2 && view.motion() == Motion.DROP && view.drawnBatches() > 0)
+        else if (towerDrop && age < 0 && view.lift() > 0 && view.lift() <= 4 && view.drawnBatches() > 0)
+            phase = "low-approach";
+        else if (!towerDrop && age >= -1.6 && age <= -.2 && view.motion() == Motion.DROP && view.drawnBatches() > 0)
             phase = "low-approach";
         else if (age < 0 && view.drawnBatches() > 0) phase = "pre-contact";
         else if (landingGap) phase = "contact-gap";

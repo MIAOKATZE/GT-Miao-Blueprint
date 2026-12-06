@@ -75,6 +75,9 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
     private EntityPlayerMP actor;
     private FakePlayer second;
     private HologramFourMachineWorldFixture areaFixture;
+    private HologramFourMachineWorldFixture towerFixture;
+    private HologramDedicatedDistillationFixture replayTower;
+    private JsonObject towerExecution;
     private EmbeddedChannel secondTransport;
     private List<EntityPlayerMP> watched;
     private int watchX, watchZ;
@@ -83,7 +86,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
     private UUID replayJob;
     private int replayIndex;
     private boolean cancelIssued, replaying, closed, duplicateInjected, watcherRecovered, wrongDimensionRejected;
-    private boolean replayWaitingForChunks;
+    private boolean replayWaitingForChunks, replayComplete, towerStaged, towerRestored;
     private long maskBytes, maskPackets, secondMaskPackets;
     private Frame deliberateDuplicate;
     private JsonObject client;
@@ -525,8 +528,15 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         return !expected() || request == null || !HologramAssemblyEffects.active(request);
     }
 
+    void rememberTower(HologramFourMachineWorldFixture fixture, JsonObject execution) {
+        if (!expected()) return;
+        require(towerExecution == null, "A replay end state was already selected");
+        towerFixture = fixture;
+        towerExecution = execution;
+    }
+
     private boolean replayFinished() throws Exception {
-        if (!expected()) return true;
+        if (!expected() || replayComplete) return true;
         if (originalReplaySlot < 0) {
             originalReplaySlot = actor.inventory.currentItem;
             int empty = -1;
@@ -568,12 +578,22 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             prepareReplay();
             return false;
         }
+        closeReplayTower();
         select(originalReplaySlot);
         replaying = false;
+        replayComplete = true;
         return true;
     }
 
-    private void prepareReplay() {
+    private void prepareReplay() throws Exception {
+        if (towerExecution != null) {
+            require(replayIndex == 0 && replayTower == null, "Only the audited, successful tower arm can replay");
+            replayTower = new HologramDedicatedDistillationFixture(world, actor, towerFixture, true);
+            replayTower.stageReplay(towerExecution);
+            towerStaged = true;
+            replayWaitingForChunks = true;
+            return;
+        }
         if (!area()) {
             replayNext();
             return;
@@ -692,6 +712,10 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         result.addProperty("differentDimensionRejected", wrongDimensionRejected);
         result.addProperty("duplicateWireInjected", duplicateInjected);
         result.addProperty("cancelIssued", cancelIssued);
+        if (towerExecution != null) {
+            result.addProperty("towerReplayEndStateStaged", towerStaged);
+            result.addProperty("towerReplayFootprintRestored", towerRestored);
+        }
         result.add("actions", actions);
         var jobs = new JsonArray();
         for (var entry : deliveries.entrySet()) jobs.add(
@@ -747,8 +771,16 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         }
         if (secondTransport != null) require(!secondTransport.finish(), "The simulated channel retained packets");
         if (area() && world != null) MinecraftForge.EVENT_BUS.unregister(this);
+        closeReplayTower();
         closeArea();
         closed = true;
+    }
+
+    private void closeReplayTower() {
+        if (replayTower == null) return;
+        replayTower.close();
+        replayTower = null;
+        towerRestored = true;
     }
 
     private static final class Delivery {
