@@ -22,9 +22,11 @@ import codegt.mui2.v7.modules.StatusFooterDock;
 
 final class HologramHatchPlacementPane {
 
+    private static final int ACTION_HEIGHT = 22, STATUS_HEIGHT = 18, GAP = 4;
+
     private HologramHatchPlacementPane() {}
 
-    static Flow build(List<String> models, IntSupplier selected, IntConsumer choose, Supplier<String> status,
+    static ResponsivePane build(List<String> models, IntSupplier selected, IntConsumer choose, Supplier<String> status,
         BooleanSupplier canApply, Consumer<Runnable> defer, Runnable apply, Runnable cancel) {
         var skin = HologramEditorTheme.SKIN;
         var list = new MiaoScrollList(skin);
@@ -41,21 +43,16 @@ final class HologramHatchPlacementPane {
                     .name("hatch-placement.model." + i)
                     .height(22));
         }
-        var viewport = new ResponsivePane();
-        viewport.layout((width, height) -> UiBehaviors.place(list, 0, 0, width, height))
-            .widthRel(1f)
-            .expanded()
-            .child(list);
         var actions = Flow.row()
             .widthRel(1f)
-            .height(22)
-            .childPadding(4);
+            .height(ACTION_HEIGHT)
+            .childPadding(GAP);
         actions.child(
             new MiaoButton(skin).variant(MiaoButton.Variant.DEFAULT)
                 .label(() -> projectorOr("dialog.cancel", "取消"))
                 .action(() -> defer.accept(cancel))
                 .name("hatch-placement.cancel")
-                .height(22)
+                .height(ACTION_HEIGHT)
                 .expanded());
         actions.child(
             new MiaoButton(skin).variant(MiaoButton.Variant.PRIMARY)
@@ -63,16 +60,20 @@ final class HologramHatchPlacementPane {
                 .availableIf(canApply)
                 .action(() -> defer.accept(apply))
                 .name("hatch-placement.apply")
-                .height(22)
+                .height(ACTION_HEIGHT)
                 .expanded());
-        return Flow.col()
+        var message = new StatusFooterDock(skin, "hatch-placement.status").message(status);
+        return new ResponsivePane().layout((width, height) -> {
+            int actionY = Math.max(0, height - ACTION_HEIGHT);
+            int statusY = Math.max(0, actionY - GAP - STATUS_HEIGHT);
+            UiBehaviors.place(list, 0, 0, width, Math.max(0, statusY - GAP));
+            UiBehaviors.place(message, 0, statusY, width, STATUS_HEIGHT);
+            UiBehaviors.place(actions, 0, actionY, width, ACTION_HEIGHT);
+        })
+            .name("hatch-placement.pane")
             .sizeRel(1f)
-            .childPadding(4)
-            .child(viewport)
-            .child(
-                new StatusFooterDock(skin, "hatch-placement.status").message(status)
-                    .widthRel(1f)
-                    .height(18))
+            .child(list)
+            .child(message)
             .child(actions);
     }
 }

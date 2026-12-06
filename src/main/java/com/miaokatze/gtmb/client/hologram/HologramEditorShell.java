@@ -193,7 +193,7 @@ final class HologramEditorShell {
                 .name("editor_native_viewport_caption")
                 .pos(10, 10)
                 .size(140, 12)
-                .setEnabledIf(w -> ui.session.workbenchModelVisible()));
+                .setEnabledIf(w -> ui.session.workbenchModelVisible() && !ui.hatchPlacement.active()));
         viewport.child(
             new ParentWidget<>().leftRel(.5f, 0, .5f)
                 .width(138)
