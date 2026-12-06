@@ -288,7 +288,8 @@ final class HologramHatchProfiles {
                 positions.add(i);
         }
         for (ItemStack fixed : installed) HologramHatchPreferences.credit(remaining, fixed, 1);
-        Map<IHatchElement<?>, Integer> actualRemaining = new LinkedHashMap<>(remaining);
+        var admittedIds = new java.util.HashSet<Integer>();
+        for (ItemStack fixed : installed) admittedIds.add(fixed.getItemDamage());
 
         Map<Integer, List<Integer>> legalById = new LinkedHashMap<>();
         int[] casingCosts = new int[positions.size()];
@@ -301,7 +302,8 @@ final class HologramHatchProfiles {
                 budget.evaluate();
                 int id = candidate.getItemDamage();
                 ItemStack sample = selected.get(id);
-                if (sample != null && same(candidate, sample)
+                if (sample != null && !admittedIds.contains(id)
+                    && same(candidate, sample)
                     && HologramCellPolicy.hatchElement(s, cell, sample, true) != null)
                     legalById.computeIfAbsent(id, key -> new ArrayList<>())
                         .add(p);
@@ -310,31 +312,23 @@ final class HologramHatchProfiles {
 
         List<ItemStack> models = new ArrayList<>();
         List<List<Integer>> choices = new ArrayList<>();
-        for (var e : selected.entrySet()) {
-            List<Integer> legal = legalById.get(e.getKey());
-            if (legal == null) continue;
-            ItemStack sample = e.getValue();
-            boolean present = installed.stream()
-                .anyMatch(fixed -> HologramHatchPreferences.sameFamily(sample, fixed));
-            int count = Math.min(HologramHatchPreferences.desiredCount(remaining, sample, present), legal.size());
-            count = Math.min(count, HologramHatchPreferences.MAX_MODELS - models.size());
-            for (int i = 0; i < count; i++) {
-                models.add(sample);
-                choices.add(legal);
-            }
-            HologramHatchPreferences.credit(remaining, sample, count);
+        List<Integer> eligible = new ArrayList<>(legalById.keySet());
+        eligible.sort(
+            java.util.Comparator
+                .comparing(id -> !HologramHatchPreferences.contributesToMissing(remaining, selected.get(id))));
+        for (int id : eligible) {
+            models.add(selected.get(id));
+            choices.add(legalById.get(id));
         }
         int[] owners = assign(choices, positions.size(), casingCosts, budget, true);
         Map<Integer, ItemStack> result = new LinkedHashMap<>();
-        var admittedIds = new java.util.HashSet<Integer>();
-        for (ItemStack fixed : installed) admittedIds.add(fixed.getItemDamage());
         for (int p = 0; p < owners.length; p++) if (owners[p] >= 0) {
             ItemStack model = models.get(owners[p]);
             result.put(positions.get(p), model.copy());
             admittedIds.add(model.getItemDamage());
-            HologramHatchPreferences.credit(actualRemaining, model, 1);
+            HologramHatchPreferences.credit(remaining, model, 1);
         }
-        int missing = actualRemaining.values()
+        int missing = remaining.values()
             .stream()
             .mapToInt(Integer::intValue)
             .sum();

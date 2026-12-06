@@ -141,14 +141,12 @@ final class HologramPreparationPerformanceRegression {
                 installedCalls[0]++;
                 return installed;
             });
-            for (int n = 0; n < 2; n++) {
-                SimpleAssert.that(counted.takeOne(hatch, true), "quantity preset admits remaining capacity");
-                installed.put(HATCH_ID, n + 1);
-                SimpleAssert
-                    .that(counted.takeOne(hatch, false), "approved placement commits after the world count changes");
-            }
-            SimpleAssert.that(!counted.takeOne(hatch, true), "quantity preset rejects a third hatch");
-            SimpleAssert.eq(3, installedCalls[0], "only quantity admission queries installed counts, never its commit");
+            SimpleAssert.that(counted.takeOne(hatch, true), "imported preset admits one copy of the selected model");
+            installed.put(HATCH_ID, 1);
+            SimpleAssert
+                .that(counted.takeOne(hatch, false), "approved placement commits after the world count changes");
+            SimpleAssert.that(!counted.takeOne(hatch, true), "the imported count cannot authorize a second hatch");
+            SimpleAssert.eq(2, installedCalls[0], "only admission queries installed counts, never its commit");
             counted.position("0,0,0", new ItemStack(Blocks.stone), true);
             for (int n = 0; n < 100; n++) SimpleAssert.that(
                 counted.take(stack -> stack.isItemEqual(hatch), true, 1)
@@ -157,8 +155,8 @@ final class HologramPreparationPerformanceRegression {
             var fallback = counted.take(stack -> stack.getItem() == Item.getItemFromBlock(Blocks.stone), true, 1);
             SimpleAssert.that(!fallback.isEmpty(), "the same native coordinate retains its exact casing fallback");
             SimpleAssert.eq(0, trap.calls, "repeated quota misses never enumerate unrelated creative variants");
-            installed.put(HATCH_ID, 1);
-            SimpleAssert.that(counted.takeOne(hatch, true), "restoring a removed hatch restores quantity capacity");
+            installed.remove(HATCH_ID);
+            SimpleAssert.that(counted.takeOne(hatch, true), "removing the only copy restores model availability");
             SimpleAssert.eq(0, trap.calls, "configured sources still avoid unrelated creative variant calls");
         } finally {
             GregTechAPI.METATILEENTITIES[HATCH_ID] = oldHatch;

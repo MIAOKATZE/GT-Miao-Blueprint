@@ -189,6 +189,7 @@ final class HologramUiPreview {
             return;
         }
         MiaoVisonLiteRenderer viewport = HologramRenderer.editor();
+        ui.hatchPlacement.prepareRenderer(viewport);
         viewport.selection = selection;
         viewport.moveOffset = gizmo.offset();
         viewport.showEmptyCells = inventory || ui.position.positionDrawer() || airSelectionHeld();
@@ -243,7 +244,7 @@ final class HologramUiPreview {
                 camera.z,
                 allLayers ? Integer.MAX_VALUE : layer,
                 view,
-                snapshot.matchingIndex(display, selected),
+                ui.hatchPlacement.active() ? -1 : snapshot.matchingIndex(display, selected),
                 mx,
                 my,
                 -1,
@@ -251,8 +252,11 @@ final class HologramUiPreview {
             hovered = display.matchingIndex(snapshot, hovered);
             ui.textBoxes.draw();
             drawEmptyVoxelPreview(mx, my);
-            if (moveHandles && canMoveSelection() && previewInteractive()) drawGizmo(mx, my);
+            if (!ui.hatchPlacement.active() && moveHandles && canMoveSelection() && previewInteractive())
+                drawGizmo(mx, my);
         } finally {
+            viewport.hatchPlacement = null;
+            viewport.hatchCompatibility = null;
             GL11.glPopAttrib();
         }
     }
@@ -971,7 +975,8 @@ final class HologramUiPreview {
     }
 
     private HologramState configureControllerSiteDisplay(MiaoVisonLiteRenderer viewport, HologramState target) {
-        HologramState display = target.controllerView(view);
+        HologramState display = ui.hatchPlacement.display(target)
+            .controllerView(view);
         viewport.controllerSitePickTarget = display == target ? null : target;
         // Selection and plan overlays own target indices. SITE pick maps back to target by coordinate.
         if (display != target) viewport.selection = null;
@@ -983,7 +988,7 @@ final class HologramUiPreview {
         boolean renderedEmpty = HologramRenderer.editor().showEmptyCells;
         return HologramRenderer.editor()
             .previewPresented(
-                ui.session.state()
+                ui.hatchPlacement.display(ui.session.state())
                     .controllerView(view),
                 x,
                 y,
@@ -1513,6 +1518,7 @@ final class HologramUiPreview {
         if (button == 1 && ui.preview.previewInteractive()
             && ui.canvas.inViewport(mx, my)
             && !ui.preview.previewBlockedAt(mx, my)) {
+            if (ui.hatchPlacement.active()) return true;
             if (this.inventoryDragging || this.inventorySlot >= 0 || this.sourceChoice >= 0) {
                 this.inventoryDragging = false;
                 this.inventorySlot = this.sourceChoice = -1;
@@ -1575,8 +1581,9 @@ final class HologramUiPreview {
             return true;
         }
         if (button == 0) {
-            if (previewInteractive() && ui.textBoxes.mouse(mx, my, button)) return true;
-            if (ui.preview.previewInteractive() && ui.canvas.inViewport(mx, my)
+            if (!ui.hatchPlacement.active() && previewInteractive() && ui.textBoxes.mouse(mx, my, button)) return true;
+            if (!ui.hatchPlacement.active() && ui.preview.previewInteractive()
+                && ui.canvas.inViewport(mx, my)
                 && !ui.preview.previewBlockedAt(mx, my)
                 && ui.session.editable()) {
                 int axis = !ui.preview.sameTypeSelectionHeld() && !ui.preview.airSelectionHeld()
@@ -1643,11 +1650,13 @@ final class HologramUiPreview {
                 }
             if (ui.preview.previewBlockedAt(mx, my)) return true;
             if (ui.preview.previewInteractive() && ui.canvas.inViewport(mx, my)) {
-                if (!this.inventory && ui.preview.airSelectionHeld() && ui.session.editable()) {
+                if (!ui.hatchPlacement.active() && !this.inventory
+                    && ui.preview.airSelectionHeld()
+                    && ui.session.editable()) {
                     ui.preview.selectEmptyVoxel(mx, my);
                     return true;
                 }
-                if (isShiftKeyDown() && !ui.preview.sameTypeSelectionHeld()) {
+                if (!ui.hatchPlacement.active() && isShiftKeyDown() && !ui.preview.sameTypeSelectionHeld()) {
                     int target = HologramRenderer.pick(mx, my);
                     this.boxStart = target;
                     this.boxAdditive = ui.preview.controlSelectionHeld();
@@ -1898,6 +1907,11 @@ final class HologramUiPreview {
             if (!this.moved && ui.canvas.inViewport(ui.canvas.localX(x), ui.canvas.localY(y))
                 && !ui.preview.previewBlockedAt(ui.canvas.localX(x), ui.canvas.localY(y))
                 && ui.session.previewSelectionAvailable()) {
+                if (ui.hatchPlacement.active()) {
+                    this.dragging = false;
+                    if (target >= 0) ui.hatchPlacement.pick(target);
+                    return;
+                }
                 String structure = target >= 0 && ui.session.state().data
                     .getBoolean(com.miaokatze.gtmb.hologram.HologramStockNativeWire.REPLACEMENT_FULL) ? ""
                         : HologramRenderer.pickStructure(ui.canvas.localX(x), ui.canvas.localY(y));

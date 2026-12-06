@@ -144,6 +144,7 @@ final class HologramUiSession {
     }
 
     void updateState(HologramState next) {
+        ui.hatchPlacement.targetChanged(next);
         ui.workspaces.acknowledged();
         HologramUiNetworkBindings.SnapshotTransition bindings = ui.bindings.captureSnapshotTransition();
         HologramUiLibrary.SnapshotTransition library = ui.library.prepareSnapshot(next);

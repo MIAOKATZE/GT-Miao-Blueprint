@@ -65,6 +65,8 @@ final class HologramCustomHatchPresetView {
 
         void apply(String name);
 
+        void customApply(String name);
+
         boolean canImport();
 
         int importLegacy() throws IOException;
@@ -180,6 +182,13 @@ final class HologramCustomHatchPresetView {
                 () -> backend.apply(selected),
                 () -> !selected.isEmpty() && backend.canApply(selected),
                 true).expanded());
+        actions.child(
+            button(
+                "preset.custom-apply",
+                () -> text("custom_apply", "自定义应用", "Custom apply"),
+                () -> backend.customApply(selected),
+                () -> !selected.isEmpty() && backend.canApply(selected),
+                false).width(92));
         actions.child(
             button("preset.edit", () -> text("edit", "编辑", "Edit"), () -> edit(selected), this::editable, false)
                 .expanded());

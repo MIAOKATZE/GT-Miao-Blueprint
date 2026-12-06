@@ -740,7 +740,7 @@ final class HologramNativeTargetPlanRegression {
         }
     }
 
-    private static void verifyRawChoices() throws IOException {
+    private static void verifyRawChoices() throws IOException, ReflectiveOperationException {
         Block oldBlock = GregTechAPI.sBlockMachines;
         java.util.Map<Class<?>, String> nativeNames;
         java.util.Map<String, Class<?>> nativeClasses;
@@ -840,6 +840,18 @@ final class HologramNativeTargetPlanRegression {
                     .allMatch(cell -> cell.block() == Blocks.stone),
                 "NEI seed is restored to the exact native default casing");
             verifyRawPresetSelection(signal, channels);
+            verifyRepeatedPresetSlots(signal);
+            var singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            singleton.setAccessible(true);
+            var requirements = new java.util.LinkedHashMap<gregtech.api.interfaces.IHatchElement<?>, Integer>();
+            requirements.put(gregtech.api.enums.HatchElement.Energy, 2);
+            requirements.put(gregtech.api.enums.HatchElement.Muffler, 1);
+            HologramSemanticSafetyRegression.verifyManualHatchPlacement(
+                (sun.misc.Unsafe) singleton.get(null),
+                requirements,
+                new Controller(6),
+                new ItemStack(block, 1, REJECT_ID),
+                new ItemStack(block, 1, MUFFLER_ID));
             NBTTagCompound config = new NBTTagCompound(), choice = new NBTTagCompound();
             choice.setInteger("x", 1);
             choice.setInteger("id", PORT_ID);
@@ -1178,6 +1190,71 @@ final class HologramNativeTargetPlanRegression {
             "native edits never mutate the adopted source cells");
     }
 
+    private static void verifyRepeatedPresetSlots(ItemStack signal) throws IOException {
+        ItemStack model = new ItemStack(GregTechAPI.sBlockMachines, 1, PORT_ID);
+        NBTTagCompound config = new NBTTagCompound();
+        config.setBoolean("presetActive", true);
+        config.setInteger("hatchTier", 1);
+        config.setTag(
+            "hatchProfile",
+            HologramHatchPreferences.encode(
+                java.util.Collections.singletonList(
+                    new HologramHatchPreferences.Choice(
+                        "role.OutputHatch",
+                        PORT_ID,
+                        HologramHatchPreferences.machineItem(),
+                        "raw_port"))));
+
+        var installed = new java.util.HashMap<Integer, Integer>();
+        var source = new HologramNativePreviewItems(config, java.util.Collections.emptySet(), () -> installed);
+        source.position("1:0:0");
+        SimpleAssert.that(
+            source.takeOne(model, true) && source.takeOne(model, true),
+            "native probes at one position do not consume its allocation");
+        installed.put(PORT_ID, 1);
+        SimpleAssert.that(source.takeOne(model, false), "StructureLib can confirm the already placed hatch");
+        source.position("2:0:0");
+        SimpleAssert.that(!source.takeOne(model, true), "the same model is unavailable at the next free port");
+
+        prototype(RAW_ID, new Controller(16));
+        try (var plan = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, config)) {
+            SimpleAssert.that(plan.canRevisePreset(), "fixture follows the native slot adapter");
+            SimpleAssert.eq(1L, selectedPorts(plan), "a native requirement of two still auto-places one exact model");
+            SimpleAssert.eq(
+                HologramHatchPreferences.RESULT_PREFIX + "1 0",
+                plan.selectionResult(config),
+                "the second missing requirement is reported");
+            NBTTagList rows = new NBTTagList();
+            for (int x : new int[] { 1, 2 }) {
+                NBTTagCompound row = new NBTTagCompound();
+                row.setInteger("x", x);
+                row.setInteger("y", 0);
+                row.setInteger("z", 0);
+                row.setInteger("id", PORT_ID);
+                row.setInteger("facing", -1);
+                rows.appendTag(row);
+            }
+            NBTTagCompound manual = (NBTTagCompound) config.copy();
+            manual.setTag("nativeHatchChoices", rows);
+            plan.revisePreset(manual, ignored -> {});
+            SimpleAssert.eq(2L, selectedPorts(plan), "the native adapter retains both explicit positions");
+            plan.revisePreset(config, ignored -> {});
+            SimpleAssert.eq(1L, selectedPorts(plan), "recomputing a preset restores surplus optional casings");
+        }
+        prototype(RAW_ID, new Controller(6));
+    }
+
+    private static long selectedPorts(HologramNativeTargetPlan plan) {
+        return plan.cells()
+            .stream()
+            .filter(
+                cell -> cell.material() != null && cell.material()
+                    .getItem() instanceof gregtech.common.blocks.ItemMachines
+                    && cell.material()
+                        .getItemDamage() == PORT_ID)
+            .count();
+    }
+
     private static HologramNativeTargetPlan frozenTarget(java.util.List<HologramNativeTargetPlan.Cell> cells,
         NBTTagCompound site, net.minecraft.nbt.NBTTagList choices) throws IOException {
         var config = (NBTTagCompound) site.copy();
@@ -1198,7 +1275,7 @@ final class HologramNativeTargetPlanRegression {
         }
     }
 
-    private static final class Controller extends MTEEnhancedMultiBlockBase<Controller>
+    public static final class Controller extends MTEEnhancedMultiBlockBase<Controller>
         implements ISurvivalConstructable, INEIPreviewModifier {
 
         static int nativeCalls;
@@ -1209,6 +1286,19 @@ final class HologramNativeTargetPlanRegression {
         Controller(int mode) {
             super("gtmb_native_target_fixture");
             this.mode = mode;
+        }
+
+        public NBTTagCompound getProjectionHatchPreset(ItemStack ignored) {
+            if (mode != 16) return null;
+            NBTTagCompound preset = new NBTTagCompound();
+            preset.setBoolean("directConstruct", true);
+            preset.setInteger("slotLimit", 3);
+            preset.setInteger("casingTexture", 11);
+            NBTTagList required = new NBTTagList();
+            for (int i = 0; i < 2; i++) required
+                .appendTag(new ItemStack(GregTechAPI.sBlockMachines, 1, PORT_ID).writeToNBT(new NBTTagCompound()));
+            preset.setTag("requiredHatchModels", required);
+            return preset;
         }
 
         @Override
@@ -1392,6 +1482,17 @@ final class HologramNativeTargetPlanRegression {
         @Override
         public void construct(ItemStack signal, boolean hints) {
             if (mode == 15) throw new AssertionError("Observed pieces must not run the trigger constructor");
+            if (mode == 16) {
+                World world = getBaseMetaTileEntity().getWorld();
+                var element = com.gtnewhorizon.structurelib.structure.StructureUtility.ofChain(
+                    gregtech.api.enums.HatchElement.OutputHatch.<Controller>newAny(11, 2),
+                    com.gtnewhorizon.structurelib.structure.StructureUtility.<Controller>ofBlockAnyMeta(Blocks.wool));
+                for (int x = 1; x <= 3; x++) {
+                    world.setBlock(x, 128, 0, Blocks.wool, 0, 2);
+                    visited(world, x, element);
+                }
+                return;
+            }
             if (mode == 12) {
                 World world = getBaseMetaTileEntity().getWorld();
                 // A creative constructor may refuse an installed tile and return void without replacing it.

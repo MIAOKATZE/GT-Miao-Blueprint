@@ -586,6 +586,21 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return nativeOffers(cell, target, nativeTarget.facingMask(dx, dy, dz, target));
     }
 
+    /** Prove the chosen registered model without enumerating the full hatch catalog for this position. */
+    public boolean acceptsHatchChoice(int index, int dx, int dy, int dz, ItemStack stack) throws IOException {
+        checkStep(1, 1);
+        if (!targetPublished) return false;
+        if (nativeTarget != null) return nativeTarget.acceptsHatchChoice(dx, dy, dz, stack);
+        if (nativePreview != null) return nativePreview.acceptsHatchChoice(dx, dy, dz, stack);
+        var offers = selectedOffersByOffset(index, dx, dy, dz);
+        return offers != null && offers.candidateIndex(stack) >= 0;
+    }
+
+    public java.util.Set<HologramNativeTargetPlan.Offset> hatchPlacementCandidates(ItemStack stack) {
+        if (nativeTarget != null) return nativeTarget.hatchPlacementCandidates(stack);
+        return nativePreview == null ? java.util.Collections.emptySet() : nativePreview.hatchPlacementCandidates(stack);
+    }
+
     /** A frozen UI snapshot need not share this lazily generated declaration's anchor placement or row order. */
     public NativeOffers selectedOffersByOffset(int dx, int dy, int dz) throws IOException {
         return selectedOffersByOffset(-1, dx, dy, dz);

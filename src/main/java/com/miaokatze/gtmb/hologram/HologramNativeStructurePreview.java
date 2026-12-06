@@ -174,6 +174,19 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         return simulation.probe.hatchSlot(new HologramProjectorSimulation.Position(x, y, z));
     }
 
+    boolean acceptsHatchChoice(int dx, int dy, int dz, ItemStack stack) {
+        var controller = simulation.controller;
+        var position = new HologramProjectorSimulation.Position(
+            controller.xCoord + dx,
+            controller.yCoord + dy,
+            controller.zCoord + dz);
+        return inspectDeclaration(() -> simulation.probe.acceptsHatchChoice(position, stack));
+    }
+
+    java.util.Set<HologramNativeTargetPlan.Offset> hatchPlacementCandidates(ItemStack stack) {
+        return inspectDeclaration(() -> simulation.probe.hatchPlacementCandidates(stack));
+    }
+
     void reviseNativePreset(net.minecraft.nbt.NBTTagCompound configuration, HologramProjectorProbe.PresetPatch patch)
         throws IOException {
         World previous = simulation.controller.getWorldObj();
@@ -297,13 +310,18 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
     }
 
     List<ItemStack> nativeOffers(IStructureElement<?> element, int x, int y, int z, ItemStack signal) {
+        return inspectDeclaration(
+            () -> simulation.probe.selectedOffers(element, new HologramProjectorSimulation.Position(x, y, z), signal));
+    }
+
+    private <T> T inspectDeclaration(java.util.function.Supplier<T> inspect) {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
         boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
         simulation.controller.setWorldObj(simulation.world);
         try {
             if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
-            return simulation.probe.selectedOffers(element, new HologramProjectorSimulation.Position(x, y, z), signal);
+            return inspect.get();
         } finally {
             simulation.world.edit(recording);
             if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);

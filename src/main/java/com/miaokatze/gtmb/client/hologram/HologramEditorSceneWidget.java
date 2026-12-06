@@ -135,7 +135,7 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
             if (!ui.session.isTutorial()) ui.preview.movePreviewCamera();
             ui.canvas.tooltip(null);
             ui.preview.drawNativeScene(context.getMouseX(), context.getMouseY());
-            if (!waiting) ui.shell.annotations()
+            if (!waiting && !ui.hatchPlacement.active()) ui.shell.annotations()
                 .drawScene(context.getMouseX(), context.getMouseY());
             ui.canvas.incrementRenderGeneration(1, false);
             presentedIdentity = snapshotIdentity();
@@ -163,11 +163,14 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
             if (ui.preview.consumeViewportNavigationMouse(x, y, button)) return Result.SUCCESS;
         }
         if (!ui.library.browsePreviewActive() && !ui.preview.previewInteractive()) return Result.STOP;
-        if (button == 1 && ui.tools.consumeMouse(getContext().getAbsMouseX(), getContext().getAbsMouseY(), button))
+        if (!ui.hatchPlacement.active() && button == 1
+            && ui.tools.consumeMouse(getContext().getAbsMouseX(), getContext().getAbsMouseY(), button))
             return Result.SUCCESS;
         try (HologramUiCanvas.NativeSceneSpace ignored = space()) {
-            if (button == 0 && ui.shell.annotations()
-                .consumeSceneMouse(x, y, button)) return Result.SUCCESS;
+            if (!ui.hatchPlacement.active() && button == 0
+                && ui.shell.annotations()
+                    .consumeSceneMouse(x, y, button))
+                return Result.SUCCESS;
             if (button == 0) ui.preview.consumeViewportLeftMouse(x, y, button);
             else if (button == 1) ui.preview.consumeViewportRightMouse(x, y, button);
             else if (button == 2) ui.preview.consumeViewportMiddleMouse(x, y, button);

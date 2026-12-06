@@ -35,11 +35,9 @@ final class HologramNativePreviewItems implements IItemSource {
     private final Map<String, Integer> pinned = new java.util.LinkedHashMap<>();
     private final Map<String, Integer> pinnedFacings = new java.util.LinkedHashMap<>();
     private final Map<String, ItemStack> pinnedItems = new java.util.LinkedHashMap<>();
-    private final Map<Integer, Integer> profile = new java.util.LinkedHashMap<>();
     private final Map<Integer, ItemStack> selection;
     private final Map<String, Integer> mandatoryModels = new java.util.LinkedHashMap<>();
     private final Map<String, Integer> configuredActual = new java.util.LinkedHashMap<>();
-    private final Map<Integer, Integer> configuredCounts = new java.util.LinkedHashMap<>();
     private String position = "";
     private ItemStack nativeCasing;
     private boolean nativeHatchSlot;
@@ -54,8 +52,9 @@ final class HologramNativePreviewItems implements IItemSource {
         nativeConfig = config == null ? null : (NBTTagCompound) config.copy();
         this.mandatory = mandatory;
         this.installed = installed;
-        NBTTagCompound saved = config == null ? new NBTTagCompound() : config.getCompoundTag("hatchProfile");
-        selection = HologramHatchPreferences.isSelection(saved) ? HologramHatchPreferences.available(saved) : null;
+        selection = config != null && HologramHatchPreferences.applyingProfile(config)
+            ? HologramHatchPreferences.available(config.getCompoundTag("hatchProfile"))
+            : null;
         if (config == null) return;
         NBTTagList choices = config.getTagList("nativeHatchChoices", 10);
         for (int n = 0; n < choices.tagCount(); n++) {
@@ -72,20 +71,7 @@ final class HologramNativePreviewItems implements IItemSource {
                 pinnedItems.put(at, item);
             }
         }
-        NBTTagList entries = saved.getTagList("entries", 10);
-        for (int n = 0; n < entries.tagCount(); n++) {
-            NBTTagCompound row = entries.getCompoundTagAt(n);
-            ItemStack item = HologramHatchProfiles.stack(row);
-            if (item == null || !(item.getItem() instanceof ItemMachines)
-                || item.hasTagCompound()
-                || row.getInteger("count") < 1
-                || row.getInteger("count") > 512) throw new IllegalArgumentException("原生仓室搭配含无效型号或数量。");
-            if (item != null && item.getItem() instanceof ItemMachines)
-                profile.merge(item.getItemDamage(), row.getInteger("count"), Integer::sum);
-        }
-        if (selection == null && config.hasKey("hatchProfile", 10) && profile.isEmpty())
-            throw new IllegalArgumentException("原生仓室搭配为空。");
-        entries = config.getTagList("nativeMandatoryDefaults", 10);
+        NBTTagList entries = config.getTagList("nativeMandatoryDefaults", 10);
         for (int n = 0; n < entries.tagCount(); n++) {
             NBTTagCompound row = entries.getCompoundTagAt(n);
             mandatoryModels.put(row.getString("position"), row.getInteger("id"));
@@ -101,13 +87,14 @@ final class HologramNativePreviewItems implements IItemSource {
     }
 
     void position(String value) {
+        if (!position.equals(value)) approved = null;
         position = value;
         nativeCasing = null;
         nativeHatchSlot = false;
     }
 
     void position(String value, ItemStack casing, boolean hatchSlot) {
-        position = value;
+        position(value);
         nativeCasing = casing;
         nativeHatchSlot = hatchSlot;
     }
@@ -167,7 +154,10 @@ final class HologramNativePreviewItems implements IItemSource {
     private Map<ItemStack, Integer> take(ItemStack sample, boolean simulate, int count) {
         selected(sample, simulate);
         approved = nativeConfig != null && simulate ? sample.copy() : null;
-        return Collections.singletonMap(sample, count);
+        return Collections.singletonMap(
+            sample,
+            selection != null && selection.containsKey(sample.getItemDamage())
+                && HologramCellPolicy.hatchTier(sample) != Integer.MAX_VALUE ? 1 : count);
     }
 
     List<ItemStack> hatches() {
@@ -183,6 +173,10 @@ final class HologramNativePreviewItems implements IItemSource {
 
     boolean selectingHatches() {
         return selection != null;
+    }
+
+    boolean selectedHatch(int model) {
+        return selection != null && selection.containsKey(model);
     }
 
     java.util.Collection<ItemStack> selectedHatches() {
@@ -235,33 +229,27 @@ final class HologramNativePreviewItems implements IItemSource {
         Integer fixed = pinned.get(position);
         if (fixed != null) return fixed == id;
         if (!nativeConfig.getBoolean("presetActive")) return pinned.isEmpty() || mandatory.contains(position);
-        if (selection != null) return selection.containsKey(id) || Integer.valueOf(id)
-            .equals(mandatoryModels.get(position));
-        if (!profile.isEmpty()) return profile.containsKey(id) ? installed.get()
-            .getOrDefault(id, 0) < profile.get(id)
-            : Integer.valueOf(id)
-                .equals(mandatoryModels.get(position));
+        if (selection != null) return Integer.valueOf(id)
+            .equals(mandatoryModels.get(position))
+            || selection.containsKey(id) && installed.get()
+                .getOrDefault(id, 0) == 0;
         int wanted = nativeConfig.getInteger("hatchTier");
         return tier == wanted || nativeConfig.getBoolean("hatchDowngrade") && tier <= wanted;
     }
 
     void requireConfiguredChoices(List<HologramNativeTargetPlan.Cell> cells) throws java.io.IOException {
-        if (pinned.isEmpty() && profile.isEmpty()) return;
+        if (pinned.isEmpty()) return;
         for (var cell : cells) recordConfiguredChoice(cell);
         for (var entry : pinned.entrySet()) if (!entry.getValue()
             .equals(configuredActual.get(entry.getKey()))) throw new java.io.IOException("所选仓室未被该位置的原生建造流程接受。");
-        for (var entry : profile.entrySet()) if (!entry.getValue()
-            .equals(configuredCounts.getOrDefault(entry.getKey(), 0)))
-            throw new java.io.IOException("所选仓室搭配未被完整放入原生目标。");
     }
 
     void recordConfiguredChoice(HologramNativeTargetPlan.Cell cell) throws java.io.IOException {
-        if (pinned.isEmpty() && profile.isEmpty()) return;
+        if (pinned.isEmpty()) return;
         if (HologramCellPolicy.hatchTier(cell.material()) != Integer.MAX_VALUE) {
             int id = cell.material()
                 .getItemDamage();
             configuredActual.put(HologramNativeTargetPlan.position(cell.dx(), cell.dy(), cell.dz()), id);
-            configuredCounts.merge(id, 1, Integer::sum);
             int wanted = pinnedFacings
                 .getOrDefault(HologramNativeTargetPlan.position(cell.dx(), cell.dy(), cell.dz()), -1);
             if (wanted >= 0 && wanted != cell.facing()) throw new java.io.IOException("所选仓室方向与原生放置结果不同。");

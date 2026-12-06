@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -1093,7 +1094,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     String selectionResult(NBTTagCompound settings) {
         var profile = settings.getCompoundTag("hatchProfile");
-        return nativeRun != null && settings.getBoolean("presetActive") && HologramHatchPreferences.isSelection(profile)
+        return nativeRun != null && HologramHatchPreferences.applyingProfile(settings)
             ? nativeRun.selectionResult(profile)
             : "";
     }
@@ -1296,6 +1297,24 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         if (nativeRun == null) return Collections.emptyList();
         int x = controller.xCoord + dx, y = controller.yCoord + dy, z = controller.zCoord + dz;
         return nativeRun.nativeOffers(nativeRun.elementAt(x, y, z), x, y, z, nativeRun.triggerAt(x, y, z));
+    }
+
+    boolean acceptsHatchChoice(int dx, int dy, int dz, ItemStack stack) {
+        if (nativeRun != null) return nativeRun.acceptsHatchChoice(dx, dy, dz, stack);
+        if (retainedSimulation == null) return false;
+        var p = new HologramProjectorSimulation.Position(
+            controller.xCoord + dx,
+            controller.yCoord + dy,
+            controller.zCoord + dz);
+        return retainedSimulation.probe.selectedOffers(retainedSimulation.elements.get(p), p, trigger)
+            .stream()
+            .anyMatch(candidate -> HologramValues.sameMaterial(candidate, stack));
+    }
+
+    Set<Offset> hatchPlacementCandidates(ItemStack stack) {
+        if (nativeRun != null) return nativeRun.hatchPlacementCandidates(stack);
+        return retainedSimulation == null ? Collections.emptySet()
+            : retainedSimulation.probe.hatchPlacementCandidates(stack);
     }
 
     /** Compatibility event seam for detached contracts; production has one shared listener. */

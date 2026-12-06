@@ -289,31 +289,110 @@ final class HologramSemanticSafetyRegression {
             overlapping.put(HatchElement.Energy, 2);
             overlapping.put(HatchElement.Muffler, 1);
             var large = presetSession(unsafe, overlapping, energy, muffler);
+            large.autoTargets.put(0, energy.copy());
+            large.autoTargets.put(1, energy.copy());
             planned = HologramHatchProfiles.selection(large, selection);
             SimpleAssert.eq(
-                2,
+                1,
                 planned.targets()
                     .size(),
-                "a different structure decides its own selected model count");
+                "reapplication proposes one copy even with three legal slots and two old automatic copies");
             SimpleAssert.eq(
-                HologramHatchPreferences.RESULT_PREFIX + "1 0",
+                HologramHatchPreferences.RESULT_PREFIX + "2 0",
                 planned.reason(),
-                "an unselected required hatch leaves the proved part of the preset intact");
+                "one unmet energy requirement and one unselected muffler remain");
+            NBTTagCompound legacy = new NBTTagCompound();
+            var entries = new net.minecraft.nbt.NBTTagList();
+            NBTTagCompound item = new NBTTagCompound();
+            item.setString("item", HologramHatchPreferences.machineItem());
+            item.setInteger("damage", selectedId);
+            item.setInteger("count", 3);
+            entries.appendTag(item);
+            legacy.setTag("entries", entries);
+            SimpleAssert.eq(
+                1,
+                HologramHatchProfiles.selection(large, legacy)
+                    .targets()
+                    .size(),
+                "an imported quantity is normalized to one selected model");
             large.pins.put(0, energy.copy());
             planned = HologramHatchProfiles.selection(large, selection);
             SimpleAssert.that(
                 planned.targets()
-                    .size() == 1
-                    && !planned.targets()
-                        .containsKey(0),
-                "an explicit pin counts toward the quota and cannot be overwritten by selection");
+                    .isEmpty(),
+                "a same-model explicit pin prevents another automatic copy");
             SimpleAssert.eq(
-                HologramHatchPreferences.RESULT_PREFIX + "1 0",
+                HologramHatchPreferences.RESULT_PREFIX + "2 0",
                 planned.reason(),
                 "the result keeps the correct missing quota after accounting for a pin");
+            com.miaokatze.gtmb.client.hologram.HologramHatchPlacementDraftRegression.verify(energy, muffler);
         } finally {
             GregTechAPI.METATILEENTITIES[selectedId] = before;
         }
+    }
+
+    static void verifyManualHatchPlacement(sun.misc.Unsafe unsafe, Map<IHatchElement<?>, Integer> requirements,
+        gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase<?> machine, ItemStack energy,
+        ItemStack muffler) throws ReflectiveOperationException, java.io.IOException {
+        HologramSession session = presetSession(unsafe, requirements, energy, muffler);
+        session.machine = machine;
+        long revision = session.planRevision;
+        var invalid = new net.minecraft.nbt.NBTTagList();
+        invalid.appendTag(hatchPick(0, energy, 0));
+        invalid.appendTag(hatchPick(1, energy, 2));
+        try {
+            HologramBlueprintEditor.applyHatchPlacement(session, invalid);
+            throw new AssertionError("a stale coordinate was accepted");
+        } catch (java.io.IOException expected) {
+            SimpleAssert.that(
+                session.pins.isEmpty() && session.coordinatePins.isEmpty(),
+                "a rejected batch leaves every position unchanged");
+            SimpleAssert.eq(revision, session.planRevision, "rejection leaves the planning revision unchanged");
+        }
+        var choices = new net.minecraft.nbt.NBTTagList();
+        choices.appendTag(hatchPick(0, energy, 0));
+        choices.appendTag(hatchPick(1, energy, 1));
+        choices.appendTag(hatchPick(2, muffler, 2));
+        NBTTagCompound request = new NBTTagCompound();
+        request.setInteger("main", session.main);
+        request.setInteger(
+            "facing",
+            session.machine.getExtendedFacing()
+                .ordinal());
+        request.setLong("planRevision", revision);
+        request.setLong("uiSequence", 17);
+        request.setTag(HologramStockNativeWire.HATCH_PLACEMENT_CHOICES, choices);
+        SimpleAssert
+            .that(HologramActionDispatcher.configure(session, request), "the batch was accepted through configure");
+        SimpleAssert
+            .eq(17L, session.configurationAcceptedSequence, "the accepted batch publishes one matching receipt");
+        SimpleAssert.eq(revision + 1, session.planRevision, "the accepted batch refreshes the plan once");
+        SimpleAssert.eq(3, session.coordinatePins.size(), "the batch pins by coordinate");
+        SimpleAssert.eq(
+            energy.getItemDamage(),
+            session.pins.get(0)
+                .getItemDamage(),
+            "first energy model");
+        SimpleAssert.eq(
+            energy.getItemDamage(),
+            session.pins.get(1)
+                .getItemDamage(),
+            "repeated model");
+        SimpleAssert.eq(
+            muffler.getItemDamage(),
+            session.pins.get(2)
+                .getItemDamage(),
+            "mixed model");
+    }
+
+    private static NBTTagCompound hatchPick(int index, ItemStack model, int x) {
+        NBTTagCompound row = new NBTTagCompound();
+        row.setInteger("index", index);
+        row.setInteger("id", model.getItemDamage());
+        row.setInteger("x", x);
+        row.setInteger("y", 0);
+        row.setInteger("z", 0);
+        return row;
     }
 
     static HologramSession presetSession(sun.misc.Unsafe unsafe, Map<IHatchElement<?>, Integer> requirements,

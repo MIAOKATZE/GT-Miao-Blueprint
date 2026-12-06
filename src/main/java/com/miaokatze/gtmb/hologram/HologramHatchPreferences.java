@@ -122,13 +122,42 @@ public final class HologramHatchPreferences {
         return choices;
     }
 
-    static Map<Integer, ItemStack> available(NBTTagCompound profile) {
+    public static Map<Integer, ItemStack> available(NBTTagCompound profile) {
         Map<Integer, ItemStack> result = new LinkedHashMap<>();
+        if (!isSelection(profile)) {
+            NBTTagList entries = legacyEntries(profile);
+            for (int i = 0; i < entries.tagCount(); i++) {
+                ItemStack item = HologramHatchProfiles.stack(entries.getCompoundTagAt(i));
+                if (HologramCellPolicy.hatchTier(item) != Integer.MAX_VALUE
+                    && item.getItem() == Item.getItemFromBlock(GregTechAPI.sBlockMachines))
+                    result.putIfAbsent(item.getItemDamage(), new ItemStack(item.getItem(), 1, item.getItemDamage()));
+            }
+            return result;
+        }
         for (Choice choice : decode(profile)) {
             ItemStack sample = resolve(choice);
             if (sample != null) result.putIfAbsent(choice.id(), sample);
         }
         return result;
+    }
+
+    private static NBTTagList legacyEntries(NBTTagCompound profile) {
+        NBTTagList entries = profile.getTagList("entries", 10);
+        if (entries.tagCount() == 0 || entries.tagCount() > MAX_TYPES) throw invalid();
+        int total = 0;
+        for (int i = 0; i < entries.tagCount(); i++) {
+            var entry = entries.getCompoundTagAt(i);
+            int count = entry.getInteger("count"), id = entry.getInteger("damage");
+            if (!entry.hasKey("damage", 3) || count < 1 || count > MAX_MODELS || id < 0 || id > Short.MAX_VALUE)
+                throw invalid();
+            total += count;
+            if (total > MAX_MODELS) throw invalid();
+        }
+        return entries;
+    }
+
+    static boolean applyingProfile(NBTTagCompound settings) {
+        return settings.getBoolean("presetActive") && settings.hasKey("hatchProfile", 10);
     }
 
     public static ItemStack resolve(Choice choice) {
@@ -169,18 +198,11 @@ public final class HologramHatchPreferences {
         return false;
     }
 
-    static int desiredCount(Map<IHatchElement<?>, Integer> remaining, ItemStack sample, boolean alreadyPresent) {
+    static boolean contributesToMissing(Map<IHatchElement<?>, Integer> remaining, ItemStack sample) {
         IMetaTileEntity tile = ItemMachines.getMetaTileEntity(sample);
-        if (tile == null) return 0;
-        boolean required = false;
-        int count = 0;
-        for (var row : remaining.entrySet()) {
-            int credit = credit(row.getKey(), tile);
-            if (credit == 0) continue;
-            required = true;
-            count = Math.max(count, (row.getValue() + credit - 1) / credit);
-        }
-        return required ? count : alreadyPresent ? 0 : 1;
+        if (tile == null) return false;
+        for (var row : remaining.entrySet()) if (row.getValue() > 0 && credit(row.getKey(), tile) > 0) return true;
+        return false;
     }
 
     static void credit(Map<IHatchElement<?>, Integer> remaining, ItemStack sample, int count) {
@@ -190,8 +212,18 @@ public final class HologramHatchPreferences {
 
     static String result(NBTTagCompound profile, Collection<Integer> installed, int missing) {
         Set<Integer> skipped = new HashSet<>();
-        for (Choice choice : decode(profile))
-            if (resolve(choice) == null || !installed.contains(choice.id())) skipped.add(choice.id());
+        if (isSelection(profile)) {
+            for (Choice choice : decode(profile))
+                if (resolve(choice) == null || !installed.contains(choice.id())) skipped.add(choice.id());
+        } else {
+            var resolved = available(profile);
+            var entries = legacyEntries(profile);
+            for (int i = 0; i < entries.tagCount(); i++) {
+                int id = entries.getCompoundTagAt(i)
+                    .getInteger("damage");
+                if (!resolved.containsKey(id) || !installed.contains(id)) skipped.add(id);
+            }
+        }
         return RESULT_PREFIX + missing + " " + skipped.size();
     }
 

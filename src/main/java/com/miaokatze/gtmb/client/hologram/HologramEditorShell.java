@@ -35,6 +35,7 @@ import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 final class HologramEditorShell {
 
     private static final IDrawable EDITOR_BACKDROP = new Rectangle().color(0xff292d2f);
+    private static final int HATCH_PLACEMENT_PAGE = 9;
 
     private final HologramUiModules ui;
     private ModularPanel host;
@@ -48,6 +49,9 @@ final class HologramEditorShell {
     private boolean inspectorOpen, inspectorFloating, inspectorAutoOverlay, inspectorPositioned;
     private int inspectorX = 60, inspectorY = 72, inspectorWidth = 184, inspectorHeight = 250;
     private PagedWidget<?> pages;
+    private ParentWidget<?> hatchPlacementPage;
+    private int previousPlacementDockPage;
+    private boolean previousPlacementDockOpen, previousPlacementDockFloating;
     private ParentWidget<?> blueprintSettingsPage, blueprintNetworkPage, blueprintAnnotationPage, blueprintSavePage;
     private HologramEditorPropertiesPane properties;
     private HologramEditorLibraryPane library;
@@ -195,7 +199,7 @@ final class HologramEditorShell {
                 .width(138)
                 .bottom(10)
                 .height(20)
-                .setEnabledIf(w -> ui.session.workbenchModelVisible())
+                .setEnabledIf(w -> ui.session.workbenchModelVisible() && !ui.hatchPlacement.active())
                 .child(ui.tools.buildSelectedBar()));
         editBody.child(viewport);
         editBody.child(buildLaunchers());
@@ -437,6 +441,7 @@ final class HologramEditorShell {
         return switch (page) {
             case 1, 5, 6 -> ui.workspaces.blueprint() && !ui.session.state().data.getBoolean("structureProjection");
             case 8 -> ui.workspaces.projection() || ui.session.state().data.getBoolean("virtualPlacement");
+            case HATCH_PLACEMENT_PAGE -> ui.hatchPlacement.active();
             default -> true;
         };
     }
@@ -516,7 +521,7 @@ final class HologramEditorShell {
                     "detach",
                     () -> inspectorFloating ? projector("editor.dock") : projector("editor.float"),
                     this::toggleInspectorFloating,
-                    () -> true,
+                    () -> !ui.hatchPlacement.active(),
                     () -> inspectorFloating)
                 .size(HologramEditorNativeTheme.ICON_BUTTON));
         heading.child(
@@ -534,6 +539,7 @@ final class HologramEditorShell {
             blueprintAnnotationPage = new ParentWidget<>().sizeRel(1f);
             blueprintSavePage = new ParentWidget<>().sizeRel(1f);
         }
+        hatchPlacementPage = new ParentWidget<>().sizeRel(1f);
         pages = new PagedWidget<>().sizeRel(1f)
             .expanded()
             .initialPage(0)
@@ -545,7 +551,8 @@ final class HologramEditorShell {
             .addPage(deferBlueprintPages ? blueprintNetworkPage : buildNetworkPane())
             .addPage(deferBlueprintPages ? blueprintAnnotationPage : buildAnnotationPane())
             .addPage(deferBlueprintPages ? blueprintSavePage : library.buildSave())
-            .addPage(properties.buildConstruction());
+            .addPage(properties.buildConstruction())
+            .addPage(hatchPlacementPage);
         body.child(heading)
             .child(pages);
         inspectorBody = body;
@@ -882,6 +889,7 @@ final class HologramEditorShell {
 
     void selectDockPage(int page) {
         if (pages == null || !launcherAvailable(page)) return;
+        if (page != HATCH_PLACEMENT_PAGE) ui.hatchPlacement.cancel();
         prepareAvailableBlueprintPages();
         if (page == 7) mountSavePage();
         if (page == 2) {
@@ -894,6 +902,26 @@ final class HologramEditorShell {
         if (ui.session.isTutorial()) closeTutorialLibrary();
         setDockExpanded(true);
         pages.setPage(page);
+    }
+
+    void openHatchPlacement(IWidget pane) {
+        previousPlacementDockPage = pages.getCurrentPageIndex();
+        previousPlacementDockOpen = inspectorOpen;
+        previousPlacementDockFloating = inspectorFloating;
+        inspectorFloating = inspectorAutoOverlay = false;
+        hatchPlacementPage.removeAll();
+        hatchPlacementPage.child(pane);
+        invalidateInspectorPosition();
+        setDockExpanded(true);
+        pages.setPage(HATCH_PLACEMENT_PAGE);
+    }
+
+    void closeHatchPlacement() {
+        pages.setPage(launcherAvailable(previousPlacementDockPage) ? previousPlacementDockPage : 0);
+        inspectorFloating = previousPlacementDockFloating;
+        hatchPlacementPage.removeAll();
+        invalidateInspectorPosition();
+        setDockExpanded(previousPlacementDockOpen);
     }
 
     void prepareAvailableBlueprintPages() {
@@ -930,6 +958,7 @@ final class HologramEditorShell {
     }
 
     void setDockExpanded(boolean expanded) {
+        if (!expanded && ui.hatchPlacement.cancel()) return;
         if (inspectorOpen != expanded) invalidateInspectorPosition();
         inspectorOpen = expanded;
         if (dock != null) dock.expanded(expanded && !inspectorFloating && !inspectorAutoOverlay);
@@ -970,7 +999,7 @@ final class HologramEditorShell {
         int librarySpace = ui.workspaces.blueprint() ? libraryDrawer.isExpanded() ? libraryWidth : 18 : 0;
         // Keep both sidebars at their declared widths. When they would leave less than 180 GUI pixels
         // for the model, present the inspector over the model instead of silently shrinking either pane.
-        boolean overlay = available - librarySpace - 184 < 180;
+        boolean overlay = !ui.hatchPlacement.active() && available - librarySpace - 184 < 180;
         if (inspectorAutoOverlay != overlay) {
             inspectorAutoOverlay = overlay;
             if (inspectorOpen && !inspectorFloating) invalidateInspectorPosition();
@@ -1092,7 +1121,8 @@ final class HologramEditorShell {
         public void draw(com.cleanroommc.modularui.screen.viewport.ModularGuiContext context,
             com.cleanroommc.modularui.theme.WidgetThemeEntry<?> theme) {
             String[] titles = { "editor.properties", "editor.processing", "", "editor.structure", "editor.materials",
-                "editor.network_panel", "editor.hints", "library.save", "editor.build_review" };
+                "editor.network_panel", "editor.hints", "library.save", "editor.build_review",
+                "native.hatch_presets.custom_apply" };
             net.minecraft.client.gui.FontRenderer font = ui.host.minecraft().fontRenderer;
             String titleKey = titles[pages.getCurrentPageIndex()];
             String title = titleKey.isEmpty() ? "" : projector(titleKey);
@@ -1105,7 +1135,7 @@ final class HologramEditorShell {
 
         @Override
         public Result onMousePressed(int button) {
-            if (button != 0) return Result.STOP;
+            if (button != 0 || ui.hatchPlacement.active()) return Result.STOP;
             int[] area = bounds(inspectorBody), origin = bounds(content);
             if (area == null || origin == null) return Result.STOP;
             grabX = getContext().getAbsMouseX() - area[0];
@@ -1117,7 +1147,7 @@ final class HologramEditorShell {
 
         @Override
         public void onMouseDrag(int button, long elapsed) {
-            if (button != 0) return;
+            if (button != 0 || ui.hatchPlacement.active()) return;
             int[] origin = bounds(content);
             if (origin == null) return;
             inspectorFloating = true;

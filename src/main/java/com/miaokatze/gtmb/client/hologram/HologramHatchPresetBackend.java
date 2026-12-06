@@ -26,12 +26,14 @@ final class HologramHatchPresetBackend implements HologramCustomHatchPresetView.
     private final HologramConfigurationPresets store;
     private final Predicate<NBTTagCompound> mayApply;
     private final Consumer<NBTTagCompound> apply;
+    private final Consumer<NBTTagCompound> customApply;
 
     HologramHatchPresetBackend(HologramConfigurationPresets store, Predicate<NBTTagCompound> mayApply,
-        Consumer<NBTTagCompound> apply) {
+        Consumer<NBTTagCompound> apply, Consumer<NBTTagCompound> customApply) {
         this.store = store;
         this.mayApply = mayApply;
         this.apply = apply;
+        this.customApply = customApply;
     }
 
     @Override
@@ -93,10 +95,8 @@ final class HologramHatchPresetBackend implements HologramCustomHatchPresetView.
     public boolean canApply(String name) {
         NBTTagCompound profile = store.get(name);
         if (!mayApply.test(profile)) return false;
-        if (!HologramHatchPreferences.isSelection(profile)) return profile.getTagList("entries", 10)
-            .tagCount() > 0;
         try {
-            return !HologramHatchPreferences.decode(profile)
+            return !HologramHatchPreferences.available(profile)
                 .isEmpty();
         } catch (IllegalArgumentException invalid) {
             return false;
@@ -106,6 +106,11 @@ final class HologramHatchPresetBackend implements HologramCustomHatchPresetView.
     @Override
     public void apply(String name) {
         if (canApply(name)) apply.accept(store.get(name));
+    }
+
+    @Override
+    public void customApply(String name) {
+        if (canApply(name)) customApply.accept(store.get(name));
     }
 
     @Override

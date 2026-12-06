@@ -85,6 +85,8 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     private boolean requestedMoveActive;
     private java.util.Iterator<Integer> moveCursor;
     private java.util.BitSet pendingMoveOrdinals;
+    HologramHatchPlacementDraft hatchPlacement;
+    java.util.BitSet hatchCompatibility;
     private Set<HologramRegionCache.Key> pendingMoveRegions, pendingMoveHalo;
     private final java.util.BitSet movingOrdinals = new java.util.BitSet();
     private Set<HologramRegionCache.Key> movingRegions = java.util.Collections.emptySet();
@@ -691,11 +693,15 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 nativeMesh.drawDynamic(1, 0);
                 drawNativeMove(1, cx, cy, cz);
                 GL11.glDepthMask(true);
-                if (!cleanCapture) drawNativeSelection(state, selected, current);
+                if (!cleanCapture) {
+                    if (hatchPlacement == null) drawNativeSelection(state, selected, current);
+                    else drawHatchPlacement(state);
+                }
             } finally {
                 GL11.glPopMatrix();
             }
-            if (!cleanCapture) drawNativeMarkers(state, x, y, width, height);
+            if (!cleanCapture && hatchPlacement == null) drawNativeMarkers(state, x, y, width, height);
+            else cachedMarkers.clear();
         } finally {
             GL11.glDepthMask(true);
             GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
@@ -826,6 +832,27 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             -state.data.getInteger("x") - frame.pose.anchorX() - .5,
             -state.data.getInteger("y") - frame.pose.anchorY() - .5,
             -state.data.getInteger("z") - frame.pose.anchorZ() - .5);
+    }
+
+    private void drawHatchPlacement(HologramState state) {
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glLineWidth(1f);
+        GL11.glDepthMask(false);
+        Tessellator t = Tessellator.instance;
+        t.startDrawing(GL11.GL_LINES);
+        var casings = hatchPlacement.casings();
+        var staged = hatchPlacement.staged();
+        for (int index = casings.nextSetBit(0); index >= 0; index = casings.nextSetBit(index + 1)) {
+            var cell = state.cells.get(index);
+            if (visibleLayer != Integer.MAX_VALUE && cell.dy != visibleLayer) continue;
+            if (staged.get(index)) t.setColorRGBA_F(1f, .79f, .34f, .92f);
+            else if (hatchCompatibility.get(index)) t.setColorRGBA_F(.36f, 1f, .88f, .78f);
+            else t.setColorRGBA_F(.44f, .73f, .76f, .29f);
+            emitWorldOutline(t, cell);
+        }
+        t.draw();
+        GL11.glDepthMask(true);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
     }
 
     private void drawNativeSelection(HologramState state, int selected, boolean current) {

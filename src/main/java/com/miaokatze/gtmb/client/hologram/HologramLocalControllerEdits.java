@@ -373,6 +373,15 @@ final class HologramLocalControllerEdits {
         }
     }
 
+    static NBTTagCompound hatchPlacementRow(HologramState.Cell cell, ItemStack sample) throws IOException {
+        NBTTagCompound original = cell.tag();
+        NBTTagCompound row = (NBTTagCompound) original.copy();
+        pin(row, original, sample, cell.candidateIndex(sample), "manual");
+        row.setString("role", "hatch");
+        row.setInteger("index", cell.index);
+        return row;
+    }
+
     private static boolean sameTarget(NBTTagCompound row, ItemStack target) {
         ItemStack previous = ItemStack.loadItemStackFromNBT(row.getCompoundTag("targetStack"));
         return previous != null && previous.isItemEqual(target) && ItemStack.areItemStackTagsEqual(previous, target);

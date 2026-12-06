@@ -1236,12 +1236,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         NBTTagCompound target = (NBTTagCompound) settings.copy();
         target.setBoolean("presetActive", true);
         target.removeTag("applyHatchPreset");
-        if (sameNativeTargetOptions(target, nativeTargetSettings) && nativeControllerState().metadata()
-            .getBoolean("nativeTargetReady")) {
-            String result = ui.session.state().data.getString("presetReason");
-            if (!result.isEmpty()) ui.session.notice(HologramUiText.reason(result));
-        }
-        refreshLocalController(target);
+        refreshLocalController(target, target.hasKey("hatchProfile", 10));
     }
 
     NBTTagCompound currentNativeHatchProfile(int tier, boolean downgrade) throws java.io.IOException {
@@ -1395,6 +1390,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     void refreshLocalController(NBTTagCompound request) {
+        refreshLocalController(request, false);
+    }
+
+    private void refreshLocalController(NBTTagCompound request, boolean reapplyPreset) {
         if (!localControllerStandard() || !controllerContextCurrent()) return;
         if (request == null) {
             cancelNativeObservation();
@@ -1462,12 +1461,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             ui.session.notice(projectorOr("native.ui.invalid_parameters_configuration_unchanged", "参数无效，配置未修改"));
             return;
         }
-        if (localControllerTarget == null && !previous.data.getBoolean("localStructureUnavailable")
+        if (!reapplyPreset && localControllerTarget == null
+            && !previous.data.getBoolean("localStructureUnavailable")
             && sameControllerTargetInput(settings, pendingNativeTargetSettings)) {
             updateState(previous.withMetadata(localControllerPreferences(settings)));
             return;
         }
-        boolean geometryChanged = requiresControllerCapture(
+        boolean geometryChanged = reapplyPreset || requiresControllerCapture(
             previous,
             settings,
             nativeTargetSettings,
@@ -1726,11 +1726,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 return;
             }
             if (!nativeControllerState().formedReadOnly() && System.nanoTime() < deadline) try {
-                if (remoteTargetInstalled && !nativeDeclarationReady && ui.preview.selected() >= 0) {
+                if (remoteTargetInstalled && !nativeDeclarationReady
+                    && (ui.preview.selected() >= 0 || ui.hatchPlacement.active())) {
                     if (localController
                         .stepTarget(LOCAL_CONTROLLER_FRAME_ROWS, Math.max(1, deadline - System.nanoTime())) == null)
                         return;
                     nativeDeclarationReady = true;
+                    ui.hatchPlacement.refreshCompatibility();
                 }
                 if (usesPreparedReplacement() && !advanceReplacementDeclaration(deadline)) return;
                 prepareSelectedControllerRow();
@@ -2027,6 +2029,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             && localController != null
             && (!remoteTargetInstalled || nativeDeclarationReady)
             && (!usesPreparedReplacement() || replacementDeclarationReady);
+    }
+
+    boolean acceptsHatchPlacement(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
+        if (!nativeCandidatesReady() || !localMaterialOwnerCurrent(ui))
+            throw new java.io.IOException(projectorOr("native.replace.candidates_preparing", "正在读取所选目标的部件候选。"));
+        return localController.acceptsHatchChoice(cell.index, cell.dx, cell.dy, cell.dz, model);
+    }
+
+    java.util.Set<com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset> hatchPlacementCandidates(
+        ItemStack model) {
+        return nativeCandidatesReady() ? localController.hatchPlacementCandidates(model)
+            : java.util.Collections.emptySet();
     }
 
     HologramState.Cell nativeDeclarationRow(HologramState.Cell cell) throws java.io.IOException {

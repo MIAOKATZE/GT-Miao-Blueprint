@@ -1823,7 +1823,11 @@ final class HologramUiConfiguration {
             new HologramHatchPresetBackend(
                 accountPresets(),
                 this::hatchPresetApplicable,
-                profile -> applyHatchProfile(profile, false)),
+                profile -> applyHatchProfile(profile, false),
+                profile -> {
+                    if (ui.hatchPlacement.begin(
+                        com.miaokatze.gtmb.hologram.HologramHatchPreferences.available(profile))) presetDrawer = false;
+                }),
             catalog.common,
             catalog.all,
             ui.host.parent()::deferAction,

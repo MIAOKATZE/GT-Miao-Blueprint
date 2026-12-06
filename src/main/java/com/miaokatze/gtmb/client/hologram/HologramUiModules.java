@@ -16,6 +16,7 @@ final class HologramUiModules {
     final HologramUiNetworkBindings bindings;
     final HologramUiCanvas canvas;
     final HologramUiConfiguration config;
+    final HologramHatchPlacement hatchPlacement;
     final HologramUiDiagnostics diagnostics;
     final HologramUiDeidentification identity;
     final HologramUiLibrary library;
@@ -53,6 +54,7 @@ final class HologramUiModules {
         bindings = new HologramUiNetworkBindings(this);
         canvas = new HologramUiCanvas(this);
         config = new HologramUiConfiguration(this);
+        hatchPlacement = new HologramHatchPlacement(this);
         diagnostics = HologramUiDiagnostics.create(this);
         identity = new HologramUiDeidentification(this);
         library = new HologramUiLibrary(this);

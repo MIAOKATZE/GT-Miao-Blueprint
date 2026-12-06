@@ -11,8 +11,10 @@ import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 
 import gregtech.api.GregTechAPI;
@@ -83,6 +85,58 @@ final class HologramBlueprintEditor {
         if (s.virtual && s.virtualPreset != null && s.virtualPreset.schema >= 2 && s.cellDeltaProtocol) {
             HologramDeferredPlanRefresh.request(s, dirty);
         } else HologramResourcePlanner.refreshPlan(s);
+    }
+
+    static void applyHatchPlacement(HologramSession s, NBTTagList rows) throws java.io.IOException {
+        if (s.virtual || s.mode == 2
+            || s.capturePending
+            || s.capture == null
+            || s.capture.pending
+            || s.capture.incomplete
+            || s.job == 1
+            || s.job == 2
+            || rows.tagCount() == 0
+            || rows.tagCount() > HologramStockNativeWire.MAX_EXPLICIT_CHOICES) throw invalidHatchPlacement();
+        Map<Integer, ItemStack> choices = new LinkedHashMap<>();
+        for (int i = 0; i < rows.tagCount(); i++) {
+            NBTTagCompound row = rows.getCompoundTagAt(i);
+            int index = row.getInteger("index"), id = row.getInteger("id");
+            if (!row.hasKey("index", 3) || !row.hasKey("id", 3)
+                || !row.hasKey("x", 3)
+                || !row.hasKey("y", 3)
+                || !row.hasKey("z", 3)
+                || index < 0
+                || index >= s.capture.cells.size()
+                || id < 0
+                || id >= GregTechAPI.METATILEENTITIES.length
+                || !(GregTechAPI.METATILEENTITIES[id] instanceof MTEHatch)
+                || choices.containsKey(index)) throw invalidHatchPlacement();
+            HologramCapture.Cell cell = s.capture.cells.get(index);
+            if (cell.anchor || !HologramSessionPolicy.editableStructureCell(s, cell)
+                || cell.x - s.x != row.getInteger("x")
+                || cell.y - s.y != row.getInteger("y")
+                || cell.z - s.z != row.getInteger("z")) throw invalidHatchPlacement();
+            ItemStack casing = HologramCellPolicy.targetFor(s, cell, index);
+            ItemStack target = new ItemStack(GregTechAPI.sBlockMachines, 1, id);
+            if (casing == null || !(casing.getItem() instanceof ItemBlock)
+                || HologramCellPolicy.hatchTier(casing) != Integer.MAX_VALUE
+                || HologramCellPolicy.hatchElement(s, cell, target, true) == null
+                || !HologramCellPolicy.acceptableSample(s, cell, target)) throw invalidHatchPlacement();
+            choices.put(index, target);
+        }
+        HologramResourcePlanner.freezeAllocations(s);
+        s.noHatches = false;
+        choices.forEach((index, target) -> {
+            HologramCapture.Cell cell = s.capture.cells.get(index);
+            HologramCellPolicy.setBlueprintTarget(s, cell, target);
+            s.pins.put(index, target);
+            s.coordinatePins.put(HologramValues.position(cell), target.copy());
+        });
+        refreshEdited(s, choices.keySet());
+    }
+
+    private static java.io.IOException invalidHatchPlacement() {
+        return new java.io.IOException("仓位或仓室型号已变化，请重新选择。");
     }
 
     static boolean isPlanningEdit(String op) {

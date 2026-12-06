@@ -822,6 +822,7 @@ final class HologramActionDispatcher {
             || !action.hasKey("selectedIndices", 11)
             || action.hasKey("hatchProfile")
             || action.hasKey("applyHatchPreset")
+            || action.hasKey(HologramStockNativeWire.HATCH_PLACEMENT_CHOICES)
             || !HologramEditorWorkspaceRegistry.physicalProjection(s)
             || s.capture == null) return false;
         int max = s.capture.cells.size(), selected = action.getInteger("selected");
@@ -879,6 +880,29 @@ final class HologramActionDispatcher {
             s.status = "参数无效，配置未修改";
             return false;
         }
+        if (action.hasKey(HologramStockNativeWire.HATCH_PLACEMENT_CHOICES)) {
+            if (operationPreflight || !action.hasKey(HologramStockNativeWire.HATCH_PLACEMENT_CHOICES, 9)
+                || !action.hasKey("planRevision", 4)
+                || action.getLong("planRevision") != s.planRevision
+                || action.getInteger("main") != s.main
+                || !action.getCompoundTag("channels")
+                    .equals(s.channels)
+                || s.mode == 2
+                || action.hasKey("applyHatchPreset")
+                || action.hasKey("hatchProfile")) {
+                s.status = "结构目标已变化，请重新打开仓室预设后应用";
+                return false;
+            }
+            try {
+                HologramBlueprintEditor
+                    .applyHatchPlacement(s, action.getTagList(HologramStockNativeWire.HATCH_PLACEMENT_CHOICES, 10));
+            } catch (java.io.IOException invalid) {
+                s.status = invalid.getMessage();
+                return false;
+            }
+            s.configurationAcceptedSequence = action.getLong("uiSequence");
+            return true;
+        }
         java.util.Map<Integer, ItemStack> hatchTargets = null;
         String selectionResult = null;
         if (action.hasKey("hatchProfile", 10) || action.hasKey("applyHatchPreset", 1)) {
@@ -899,11 +923,9 @@ final class HologramActionDispatcher {
             if (action.hasKey("hatchProfile", 10)) {
                 try {
                     NBTTagCompound profile = action.getCompoundTag("hatchProfile");
-                    if (HologramHatchPreferences.isSelection(profile)) {
-                        var selection = HologramHatchProfiles.selection(s, profile);
-                        hatchTargets = selection.targets();
-                        selectionResult = selection.reason();
-                    } else hatchTargets = HologramHatchProfiles.plan(s, profile);
+                    var selection = HologramHatchProfiles.selection(s, profile);
+                    hatchTargets = selection.targets();
+                    selectionResult = selection.reason();
                 } catch (java.io.IOException invalid) {
                     s.status = "仓室搭配未应用：" + invalid.getMessage();
                     return false;

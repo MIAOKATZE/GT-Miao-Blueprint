@@ -395,6 +395,7 @@ final class HologramUiRouter {
         if (ui.nbt.consumeEditorKey(c, key)) return;
         if (ui.annotations.consumeAnnotationModalKey(c, key)) return;
         if (ui.shortcuts.consumeBindingKey(c, key)) return;
+        if (key == Keyboard.KEY_ESCAPE && ui.hatchPlacement.cancel()) return;
         if (!ui.router.textFieldFocused() && ui.tools.consumeKey(c, key)) return;
         if (key == Keyboard.KEY_ESCAPE) {
             if (!ui.annotations.pinnedAnnotation()

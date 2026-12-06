@@ -41,6 +41,7 @@ public final class HologramStockNativeWire {
     public static final String REPLACEMENT_ADD = "native_add";
     public static final String REPLACEMENT_CHANGE = "native_change";
     public static final int MAX_EXPLICIT_CHOICES = 128;
+    public static final String HATCH_PLACEMENT_CHOICES = "hatchPlacementChoices";
     public static final String COIL_REPLACEMENT_COUNT = "coilReplacementCount";
     public static final String COIL_REPLACEMENT_OFFSETS = "coilReplacementOffsets";
     public static final String FORMED_DEMOLITION_SUPPORTED = "formedDemolitionSupported";
