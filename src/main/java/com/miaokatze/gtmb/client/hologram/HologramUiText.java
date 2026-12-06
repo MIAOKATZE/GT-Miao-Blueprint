@@ -84,6 +84,19 @@ final class HologramUiText {
 
     static String reason(String value) {
         if (value == null || value.isEmpty()) return "";
+        String selectionPrefix = com.miaokatze.gtmb.hologram.HologramHatchPreferences.RESULT_PREFIX;
+        if (value.startsWith(selectionPrefix)) {
+            String[] counts = value.substring(selectionPrefix.length())
+                .split(" ", 2);
+            if (counts.length == 2) {
+                String message = projectorOr("native.hatch_presets.applied", "已应用仓室预设。");
+                if (!"0".equals(counts[0]))
+                    message += " " + projectorOr("native.hatch_presets.applied_missing", "还缺 %1$s 个必需仓室。", counts[0]);
+                if (!"0".equals(counts[1]))
+                    message += " " + projectorOr("native.hatch_presets.applied_skipped", "%1$s 个所选型号未放入。", counts[1]);
+                return message;
+            }
+        }
         if (value.startsWith("蓝图库索引保存失败：")) return "蓝图库索引保存失败，请检查磁盘空间与存储目录后重试；当前修改尚未保存";
         String lower = value.toLowerCase(Locale.ROOT);
         if (lower.contains("framebuffer") || lower.contains("preview readback gl error"))

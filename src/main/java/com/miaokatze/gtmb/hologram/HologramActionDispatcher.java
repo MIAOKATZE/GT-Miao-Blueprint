@@ -880,6 +880,7 @@ final class HologramActionDispatcher {
             return false;
         }
         java.util.Map<Integer, ItemStack> hatchTargets = null;
+        String selectionResult = null;
         if (action.hasKey("hatchProfile", 10) || action.hasKey("applyHatchPreset", 1)) {
             if (action.getInteger("main") != s.main || !action.getCompoundTag("channels")
                 .equals(s.channels)
@@ -897,7 +898,12 @@ final class HologramActionDispatcher {
             }
             if (action.hasKey("hatchProfile", 10)) {
                 try {
-                    hatchTargets = HologramHatchProfiles.plan(s, action.getCompoundTag("hatchProfile"));
+                    NBTTagCompound profile = action.getCompoundTag("hatchProfile");
+                    if (HologramHatchPreferences.isSelection(profile)) {
+                        var selection = HologramHatchProfiles.selection(s, profile);
+                        hatchTargets = selection.targets();
+                        selectionResult = selection.reason();
+                    } else hatchTargets = HologramHatchProfiles.plan(s, profile);
                 } catch (java.io.IOException invalid) {
                     s.status = "仓室搭配未应用：" + invalid.getMessage();
                     return false;
@@ -972,7 +978,7 @@ final class HologramActionDispatcher {
         }
         if (hatchTargets != null) {
             s.presetSupported = true;
-            s.presetReason = "自定义仓室搭配已满足声明配额；原机成型约束仍由原机判断，施工时仍核对权限、材料与现场";
+            s.presetReason = selectionResult == null ? "自定义仓室搭配已满足声明配额；原机成型约束仍由原机判断，施工时仍核对权限、材料与现场" : selectionResult;
             s.status = s.presetReason;
         }
         if (!action.getBoolean("applyHatchPreset") || s.presetSupported)

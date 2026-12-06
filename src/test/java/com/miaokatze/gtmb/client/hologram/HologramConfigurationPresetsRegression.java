@@ -3,13 +3,17 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.UUID;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.miaokatze.gtmb.hologram.HologramHatchPreferences;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
@@ -36,12 +40,84 @@ public final class HologramConfigurationPresetsRegression {
             Path file = directory.resolve("presets.nbt");
             try {
                 exercise(file);
+                playerPresets(directory);
             } finally {
                 Files.deleteIfExists(file);
                 Files.deleteIfExists(directory);
             }
         } catch (Exception failure) {
             throw new IllegalStateException("Configuration preset regression failed", failure);
+        }
+    }
+
+    private static void playerPresets(Path directory) throws Exception {
+        UUID first = UUID.randomUUID(), second = UUID.randomUUID();
+        Path config = directory.resolve("config"), legacy = config.resolve("gtmb-hologram-presets.nbt");
+        Path collection = config.resolve("gtmb-hologram-presets");
+        Path firstFile = collection.resolve(first + ".nbt"), secondFile = collection.resolve(second + ".nbt");
+        Path prior = collection.resolve("first-before-failed-write.nbt");
+        NBTTagCompound empty = HologramHatchPreferences.encode(Collections.emptyList());
+        NBTTagCompound selection = HologramHatchPreferences.encode(
+            Collections.singletonList(
+                new HologramHatchPreferences.Choice(
+                    "role.InputHatch",
+                    44,
+                    "gregtech:gt.blockmachines",
+                    "fixture_input")));
+        NBTTagCompound exact = profile(2, 3);
+        try {
+            new HologramConfigurationPresets(legacy.toFile()).save("Plant", exact, false);
+            var one = HologramConfigurationPresets.forPlayer(directory.toFile(), first);
+            var two = HologramConfigurationPresets.forPlayer(directory.toFile(), second);
+            one.save("", "Plant", selection);
+            two.save("", "Plant", empty);
+            SimpleAssert.eq(
+                selection,
+                HologramConfigurationPresets.forPlayer(directory.toFile(), first)
+                    .get("Plant"),
+                "the same account reopens its own presets independently of world or server");
+            SimpleAssert.eq(
+                empty,
+                HologramConfigurationPresets.forPlayer(directory.toFile(), second)
+                    .get("Plant"),
+                "the second account can use the same name without inheriting the first account's models");
+            SimpleAssert.eq(1, one.importLegacy(), "an explicit import keeps the colliding exact preset");
+            SimpleAssert
+                .eq(exact, one.get("Plant (2)"), "legacy model identities, amounts and item tags are unchanged");
+            SimpleAssert.eq(
+                0,
+                HologramConfigurationPresets.forPlayer(directory.toFile(), first)
+                    .importLegacy(),
+                "legacy import is persisted for just this player");
+            SimpleAssert.that(two.canImport(), "the other account still chooses whether to import the shared file");
+            one.rename("Plant", "Refinery");
+            Files.move(firstFile, prior);
+            Files.createDirectory(firstFile);
+            try {
+                one.rename("Refinery", "Lost");
+                throw new AssertionError("renaming through a failed file replacement did not report an error");
+            } catch (IOException expected) {
+                SimpleAssert.eq(selection, one.get("Refinery"), "failed writes leave the in-memory preset untouched");
+                SimpleAssert.eq(null, one.get("Lost"), "a failed rename does not appear in the list");
+            } finally {
+                Files.delete(firstFile);
+                Files.move(prior, firstFile);
+            }
+            var reopened = HologramConfigurationPresets.forPlayer(directory.toFile(), first);
+            SimpleAssert.eq(selection, reopened.get("Refinery"), "the last successful rename is on disk");
+            reopened.delete("Refinery");
+            SimpleAssert.eq(
+                Collections.singletonList("Plant (2)"),
+                HologramConfigurationPresets.forPlayer(directory.toFile(), first)
+                    .names(),
+                "deleting the chosen preset preserves all other rows");
+        } finally {
+            Files.deleteIfExists(firstFile);
+            Files.deleteIfExists(secondFile);
+            Files.deleteIfExists(prior);
+            Files.deleteIfExists(collection);
+            Files.deleteIfExists(legacy);
+            Files.deleteIfExists(config);
         }
     }
 

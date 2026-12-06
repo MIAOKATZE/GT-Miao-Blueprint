@@ -434,6 +434,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         });
         var patch = new NBTTagCompound();
         patch.setTag("cells", rows);
+        patch.setString("presetReason", nativeTarget.selectionResult(candidate));
         return patch;
     }
 
@@ -910,6 +911,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                         compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision, x, y, z);
                     nativeTarget.collectFinalizedRows(this::appendFinalizedTarget);
                 }
+                if (formedPieces == null) nativeTarget.installedHatchSource(this::installedHatch);
             }
             if (!nativeTarget.advance(deadline)) return false;
             detachedTile = nativeTarget.controller();
@@ -958,6 +960,18 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (!nativePreview.advance(deadline)) return false;
         nativePlacements = nativePreview.placements();
         return true;
+    }
+
+    private HologramProjectorProbe.InstalledHatch installedHatch(HologramNativeTargetPlan.Offset at) {
+        int bx = x + at.x(), by = y + at.y(), bz = z + at.z();
+        if (world == null || !world.blockExists(bx, by, bz)
+            || world.getBlock(bx, by, bz) != GregTechAPI.sBlockMachines
+            || !(world.getTileEntity(bx, by, bz) instanceof IGregTechTileEntity gt)
+            || !(gt.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch)) return null;
+        return new HologramProjectorProbe.InstalledHatch(
+            new ItemStack(GregTechAPI.sBlockMachines, 1, gt.getMetaTileID()),
+            gt.getFrontFacing()
+                .ordinal());
     }
 
     private TileEntity createNativeController() throws IOException {
@@ -1088,6 +1102,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         state.setBoolean("controllerTargetOnly", true);
         boolean ready = publishTarget && nativeTarget != null && nativeTarget.complete();
         state.setBoolean("nativeTargetReady", ready);
+        if (ready) state.setString("presetReason", nativeTarget.selectionResult(settings));
         state.setBoolean(
             "nativeExecutionSupported",
             nativeWorkflow && ready && nativeTarget.executionMaterialsPresent());

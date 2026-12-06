@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -41,12 +43,15 @@ final class HologramEditorStructurePane {
             .padding(5)
             .childPadding(4);
         root.child(
-            HologramEditorNativeTheme.label(() -> "结构列表 · " + matches.size(), HologramEditorNativeTheme.TITLE)
+            HologramEditorNativeTheme
+                .label(
+                    () -> projectorOr("native.structure_list.title", "结构列表 · %1$s", matches.size()),
+                    HologramEditorNativeTheme.TITLE)
                 .widthRel(1f)
                 .height(20));
         root.child(
             HologramEditorNativeTheme.textField(search, 80)
-                .hintText("查找结构")
+                .hintText(projectorOr("native.structure_list.search", "查找结构"))
                 .widthRel(1f)
                 .height(20));
         HologramRecessedList list = new HologramRecessedList().paperEdges()
@@ -67,8 +72,9 @@ final class HologramEditorStructurePane {
                 NBTTagCompound row = row(slot);
                 if (row == null) return;
                 t.addLine(HologramEditorPropertiesPane.sourceLabel(ui, row.getString("id")));
-                t.addLine("点击选择完整结构；Ctrl 保留已有选区。");
-                if (row.getBoolean("sourceMissing")) t.addLine("来源缺失：" + row.getString("sourceWarning"));
+                t.addLine(projectorOr("native.structure_list.select", "点击选择整个结构，按住 Ctrl 追加。"));
+                if (row.getBoolean("sourceMissing")) t.addLine(
+                    projectorOr("native.structure_list.missing_reason", "来源缺失（%1$s）", row.getString("sourceWarning")));
             })
                 .tooltipAutoUpdate(true);
             ui.shell.registerTarget("structure.row." + slot, button);
@@ -84,7 +90,7 @@ final class HologramEditorStructurePane {
         pager.child(
             HologramEditorNativeTheme
                 .button(
-                    () -> "上一页",
+                    () -> projectorOr("native.structure_list.previous", "上一页"),
                     null,
                     () -> offset = Math.max(0, offset - ROWS),
                     () -> offset > 0,
@@ -94,7 +100,7 @@ final class HologramEditorStructurePane {
         pager.child(
             HologramEditorNativeTheme
                 .button(
-                    () -> "下一页",
+                    () -> projectorOr("native.structure_list.next", "下一页"),
                     null,
                     () -> offset += ROWS,
                     () -> offset + ROWS < matches.size(),
@@ -103,7 +109,10 @@ final class HologramEditorStructurePane {
                 .expanded());
         root.child(pager);
         root.child(
-            HologramEditorNativeTheme.label(() -> matches.isEmpty() ? "当前没有匹配的结构" : "列表选择整组 · 画布选择单格")
+            HologramEditorNativeTheme
+                .label(
+                    () -> matches.isEmpty() ? projectorOr("native.structure_list.empty", "没有匹配的结构")
+                        : projectorOr("native.structure_list.selection", "列表选结构，画布选单格。"))
                 .widthRel(1f)
                 .height(28));
         refresh();
@@ -147,7 +156,8 @@ final class HologramEditorStructurePane {
         int count = ui.session.state().structureMembers
             .getOrDefault(row.getString("id"), java.util.Collections.emptyList())
             .size();
-        return row.getString("name") + " · " + count + " 格" + (row.getBoolean("sourceMissing") ? " · 来源缺失" : "");
+        return projectorOr("native.structure_list.row", "%1$s · %2$s 格", row.getString("name"), count)
+            + (row.getBoolean("sourceMissing") ? projectorOr("native.structure_list.missing", " · 来源缺失") : "");
     }
 
     private boolean available(int slot) {

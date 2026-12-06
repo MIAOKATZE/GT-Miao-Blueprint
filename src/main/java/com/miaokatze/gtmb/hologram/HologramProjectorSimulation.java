@@ -442,8 +442,9 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 replayCalls++;
                 int result = survival.survivalConstruct(trigger.copy(), 4096, environment());
                 replayNativeResult = result;
-                world.takeChanged();
+                boolean changed = world.takeChanged();
                 if (result == -1) return done = true;
+                if (result == 0 && !changed && items.selectingHatches()) return done = true;
                 if (result == -2) {
                     constructCalls++;
                     constructable.construct(trigger.copy(), false);

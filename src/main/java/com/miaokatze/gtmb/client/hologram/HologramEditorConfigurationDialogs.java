@@ -38,6 +38,7 @@ final class HologramEditorConfigurationDialogs {
 
     private final HologramUiModules ui;
     private final List<Window> windows = new ArrayList<>();
+    private IPanelHandler customPresets;
     private boolean initialized;
 
     HologramEditorConfigurationDialogs(HologramUiModules ui) {
@@ -55,7 +56,19 @@ final class HologramEditorConfigurationDialogs {
                 this::options);
             window("candidates", () -> ui.config.hatchDrawer(), this::candidates);
             window("roles", () -> ui.config.roleDropdown(), this::roles);
-            window("hatch_presets", () -> ui.config.presetDrawer(), this::presets);
+            window(
+                "hatch_presets",
+                () -> ui.config.presetDrawer() && !ui.config.showCustomHatchPresetWindow(),
+                this::presets);
+            customPresets = IPanelHandler.simple(ui.shell.host(), (parent, player) -> {
+                ModularPanel panel = ui.config
+                    .customHatchPresetView(
+                        () -> { if (ui.config.showCustomHatchPresetWindow()) ui.router.activate(96); })
+                    .panel();
+                ui.shell.registerTarget("config.custom_presets", panel);
+                return panel;
+            }, true);
+            windows.add(new Window(ui.config::showCustomHatchPresetWindow, customPresets));
             window("sources", () -> ui.config.sourceDrawer(), this::sources);
             window("inventory", () -> ui.preview.inventory(), this::inventory);
             window("reset", () -> ui.config.resetReview(), this::reset);
@@ -69,7 +82,10 @@ final class HologramEditorConfigurationDialogs {
         for (Window window : windows) {
             if (window.visible.getAsBoolean()) {
                 if (!window.handler.isPanelOpen()) window.handler.openPanel();
-            } else if (window.handler.isPanelOpen()) window.handler.closePanel();
+            } else {
+                if (window.handler == customPresets) window.handler.deleteCachedPanel();
+                if (window.handler.isPanelOpen()) window.handler.closePanel();
+            }
         }
     }
 
@@ -893,14 +909,12 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> ui.session.isTutorial()
                     ? projectorOr("native.ui.tutorial_mode_does_not_read_or_write", "演示不读写本机搭配。")
-                    : ui.session.state().data.getBoolean("localStandardController")
-                        ? HologramNativeUiText.reason(ui.session.state().data.getString("presetReason"))
-                        : ui.session.state().data.getString("presetReason")));
+                    : HologramNativeUiText.reason(ui.session.state().data.getString("presetReason"))));
         return dialog(
             "presets",
             () -> projectorOr("native.ui.hatch_presets_optional_shortcuts", "仓室预设 · 可选快捷搭配"),
             content,
-            () -> ui.router.activate(96),
+            () -> { if (!ui.config.showCustomHatchPresetWindow()) ui.router.activate(96); },
             368);
     }
 

@@ -918,7 +918,31 @@ public final class HologramUiModuleRegression {
         var storeField = HologramUiConfiguration.class.getDeclaredField("presetStore");
         storeField.setAccessible(true);
         Object priorStore = storeField.get(null);
+        var storeSession = HologramUiConfiguration.class.getDeclaredField("presetStoreSession");
+        storeSession.setAccessible(true);
+        Object priorSession = storeSession.get(null);
+        var singleton = net.minecraft.client.Minecraft.class.getDeclaredField("theMinecraft");
+        singleton.setAccessible(true);
+        Object priorClient = singleton.get(null);
+        var unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+        var minecraft = (net.minecraft.client.Minecraft) unsafe.allocateInstance(net.minecraft.client.Minecraft.class);
+        var account = new net.minecraft.util.Session(
+            "PresetFixture",
+            java.util.UUID.randomUUID()
+                .toString(),
+            "",
+            "legacy");
+        setUiField(minecraft, "session", account);
+        setUiField(
+            minecraft,
+            "mcDataDir",
+            file.getParent()
+                .toFile());
         try {
+            singleton.set(null, minecraft);
+            storeSession.set(null, account);
             var ui = headlessUi();
             var store = new HologramConfigurationPresets(file.toFile());
             setUiField(ui.config, "selectedHatchPreset", "Selected");
@@ -1050,10 +1074,15 @@ public final class HologramUiModuleRegression {
                     "existing obsolete shortcut data is left untouched");
             }
             data.setString("hatches", "wrong catalog tag");
+            SimpleAssert
+                .that(store.containsName("First duplicate"), "persisting a mutation installs a detached catalog");
+            setUiField(store, "data", data);
             SimpleAssert.that(!store.containsName("First duplicate"), "wrong catalog does not retain stale presence");
             System.out.println(
                 "GTMB local preset presence PASS: no payload copies, exact names, typed modes and detached data");
         } finally {
+            singleton.set(null, priorClient);
+            storeSession.set(null, priorSession);
             storeField.set(null, priorStore);
         }
     }

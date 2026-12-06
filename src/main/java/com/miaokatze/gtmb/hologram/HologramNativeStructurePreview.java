@@ -14,6 +14,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
@@ -118,6 +119,15 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
 
     boolean hasNativePreset() {
         return simulation.nativePreset != null;
+    }
+
+    String selectionResult(NBTTagCompound profile) {
+        return simulation.probe.selectionResult(profile);
+    }
+
+    void installedHatchSource(
+        java.util.function.Function<HologramNativeTargetPlan.Offset, HologramProjectorProbe.InstalledHatch> source) {
+        simulation.probe.installedHatchSource(source);
     }
 
     boolean hasRequiredPresetHatches() {

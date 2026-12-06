@@ -1091,6 +1091,17 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return !formedDisplay && executionMaterialsPresent;
     }
 
+    String selectionResult(NBTTagCompound settings) {
+        var profile = settings.getCompoundTag("hatchProfile");
+        return nativeRun != null && settings.getBoolean("presetActive") && HologramHatchPreferences.isSelection(profile)
+            ? nativeRun.selectionResult(profile)
+            : "";
+    }
+
+    void installedHatchSource(java.util.function.Function<Offset, HologramProjectorProbe.InstalledHatch> source) {
+        if (nativeRun != null) nativeRun.installedHatchSource(source);
+    }
+
     boolean retainsProvedSiteFootprint() {
         return complete() && retainsSiteWhileCollecting();
     }

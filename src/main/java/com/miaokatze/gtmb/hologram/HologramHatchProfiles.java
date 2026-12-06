@@ -114,6 +114,7 @@ final class HologramHatchProfiles {
         throws IOException {
         if (s.virtual || s.mode == 2 || s.capture == null || s.capture.incomplete || s.capturePending)
             throw new IOException("请在完整实体结构的建造或替换模式使用仓室搭配");
+        if (HologramHatchPreferences.isSelection(profile)) return planSelection(s, profile, budget).targets();
         NBTTagList entries = profile.getTagList("entries", 10);
         if (entries.tagCount() == 0 || entries.tagCount() > 128) throw new IOException("仓室搭配为空或超出上限");
         List<NBTTagCompound> units = new ArrayList<>();
@@ -237,6 +238,109 @@ final class HologramHatchProfiles {
         return result;
     }
 
+    @com.github.bsideup.jabel.Desugar
+    record SelectionPlan(Map<Integer, ItemStack> targets, String reason) {}
+
+    static SelectionPlan selection(HologramSession s, NBTTagCompound profile) throws IOException {
+        if (s.virtual || s.mode == 2 || s.capture == null || s.capture.incomplete || s.capturePending)
+            throw new IOException("请在完整实体结构的建造或替换模式使用仓室搭配");
+        try {
+            return planSelection(s, profile, new Budget());
+        } catch (WorkLimitException limit) {
+            throw new IOException("仓室搭配计算超出安全工作预算（" + limit.kind.label + "）；请减少仓室数量或拆分搭配，原规划未修改", limit);
+        }
+    }
+
+    private static SelectionPlan planSelection(HologramSession s, NBTTagCompound profile, Budget budget)
+        throws IOException {
+        Map<Integer, ItemStack> selected;
+        try {
+            selected = HologramHatchPreferences.available(profile);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException(invalid.getMessage(), invalid);
+        }
+        Map<IHatchElement<?>, Integer> remaining = new LinkedHashMap<>();
+        List<ItemStack> installed = new ArrayList<>();
+        List<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < s.capture.cells.size(); i++) {
+            budget.evaluate();
+            HologramCapture.Cell cell = s.capture.cells.get(i);
+            if (cell.anchor || cell.userPosition || !HologramSessionPolicy.editableStructureCell(s, cell)) continue;
+            HologramCellPolicy.hatchRequirements(s, cell)
+                .forEach(
+                    (role, count) -> {
+                        if (HologramHatchPolicy.hasGlobalContribution(role)) remaining.merge(role, count, Math::max);
+                    });
+            TileEntity actual = s.player.worldObj.getTileEntity(cell.x, cell.y, cell.z);
+            ItemStack fixed = s.pins.get(i);
+            if (fixed == null && actual instanceof IGregTechTileEntity gt)
+                fixed = new ItemStack(GregTechAPI.sBlockMachines, 1, gt.getMetaTileID());
+            if (fixed != null) {
+                if (HologramCellPolicy.hatchTier(fixed) != Integer.MAX_VALUE
+                    && HologramCellPolicy.hatchElement(s, cell, fixed, true) != null) installed.add(fixed);
+                continue;
+            }
+            if (actual == null && (HologramCellPolicy.trivial(s.player.worldObj, cell.x, cell.y, cell.z)
+                || s.mode == 1 && HologramCellPolicy.destructive(
+                    cell,
+                    s.player.worldObj.getBlock(cell.x, cell.y, cell.z),
+                    s.player.worldObj.getBlockMetadata(cell.x, cell.y, cell.z))))
+                positions.add(i);
+        }
+        for (ItemStack fixed : installed) HologramHatchPreferences.credit(remaining, fixed, 1);
+        Map<IHatchElement<?>, Integer> actualRemaining = new LinkedHashMap<>(remaining);
+
+        Map<Integer, List<Integer>> legalById = new LinkedHashMap<>();
+        int[] casingCosts = new int[positions.size()];
+        for (int p = 0; p < positions.size(); p++) {
+            budget.evaluate();
+            HologramCapture.Cell cell = s.capture.cells.get(positions.get(p));
+            casingCosts[p] = HologramCasingFallback
+                .matches(cell, HologramBlockIdentity.materialStack(cell.block, cell.meta)) ? 1 : 0;
+            for (ItemStack candidate : HologramCellPolicy.candidates(s, cell)) {
+                budget.evaluate();
+                int id = candidate.getItemDamage();
+                ItemStack sample = selected.get(id);
+                if (sample != null && same(candidate, sample)
+                    && HologramCellPolicy.hatchElement(s, cell, sample, true) != null)
+                    legalById.computeIfAbsent(id, key -> new ArrayList<>())
+                        .add(p);
+            }
+        }
+
+        List<ItemStack> models = new ArrayList<>();
+        List<List<Integer>> choices = new ArrayList<>();
+        for (var e : selected.entrySet()) {
+            List<Integer> legal = legalById.get(e.getKey());
+            if (legal == null) continue;
+            ItemStack sample = e.getValue();
+            boolean present = installed.stream()
+                .anyMatch(fixed -> HologramHatchPreferences.sameFamily(sample, fixed));
+            int count = Math.min(HologramHatchPreferences.desiredCount(remaining, sample, present), legal.size());
+            count = Math.min(count, HologramHatchPreferences.MAX_MODELS - models.size());
+            for (int i = 0; i < count; i++) {
+                models.add(sample);
+                choices.add(legal);
+            }
+            HologramHatchPreferences.credit(remaining, sample, count);
+        }
+        int[] owners = assign(choices, positions.size(), casingCosts, budget, true);
+        Map<Integer, ItemStack> result = new LinkedHashMap<>();
+        var admittedIds = new java.util.HashSet<Integer>();
+        for (ItemStack fixed : installed) admittedIds.add(fixed.getItemDamage());
+        for (int p = 0; p < owners.length; p++) if (owners[p] >= 0) {
+            ItemStack model = models.get(owners[p]);
+            result.put(positions.get(p), model.copy());
+            admittedIds.add(model.getItemDamage());
+            HologramHatchPreferences.credit(actualRemaining, model, 1);
+        }
+        int missing = actualRemaining.values()
+            .stream()
+            .mapToInt(Integer::intValue)
+            .sum();
+        return new SelectionPlan(result, HologramHatchPreferences.result(profile, admittedIds, missing));
+    }
+
     /** Every required machine must fit; consume the fewest casing slots among complete legal matchings. */
     static int[] assign(List<List<Integer>> choices, int slots) {
         return assign(choices, slots, new int[slots]);
@@ -247,6 +351,11 @@ final class HologramHatchProfiles {
     }
 
     static int[] assign(List<List<Integer>> choices, int slots, int[] casingCosts, Budget budget) {
+        return assign(choices, slots, casingCosts, budget, false);
+    }
+
+    private static int[] assign(List<List<Integer>> choices, int slots, int[] casingCosts, Budget budget,
+        boolean partial) {
         Map<List<Integer>, Group> equalGroups = new LinkedHashMap<>();
         Map<List<Integer>, Group> identityGroups = new IdentityHashMap<>();
         for (int unit = 0; unit < choices.size(); unit++) {
@@ -276,7 +385,7 @@ final class HologramHatchProfiles {
                 owners[slot] = group.units.get(nextUnit++);
                 if (nextUnit == group.units.size()) return owners;
             }
-            return null;
+            return partial ? owners : null;
         }
         // Only referenced positions need graph nodes. A large capture of unrelated blocks adds no residual edges.
         Map<Integer, Integer> slotNodes = new LinkedHashMap<>();
@@ -321,7 +430,10 @@ final class HologramHatchProfiles {
                     }
                 }
             }
-            if (distance[sink] == Integer.MAX_VALUE) return null;
+            if (distance[sink] == Integer.MAX_VALUE) {
+                if (!partial) return null;
+                break;
+            }
             for (int to = sink; to != source; to = previous[to]) {
                 Edge edge = graph.get(previous[to])
                     .get(previousEdge[to]);

@@ -7,6 +7,7 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -29,6 +30,8 @@ import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 
+import gregtech.api.GregTechAPI;
+import gregtech.api.interfaces.IHatchElement;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
@@ -51,8 +54,12 @@ final class HologramProjectorProbe {
     private java.util.Iterator<HologramProjectorSimulation.Position> slotCursor, rawCursor;
     private java.util.Iterator<HologramNativePreviewWorld.Placement> mandatoryCursor;
     private final Set<String> mandatory = new LinkedHashSet<>();
+    private final Map<IHatchElement<?>, Integer> selectionRequirements = new LinkedHashMap<>();
+    private final Set<IStructureElement<?>> selectionDeclarations = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<HologramProjectorSimulation.Position> pinnedPositions = new LinkedHashSet<>();
     private final Set<HologramProjectorSimulation.Position> rawPinned = new LinkedHashSet<>();
+    private final Set<HologramProjectorSimulation.Position> explicitPositions = new HashSet<>();
+    private java.util.function.Function<HologramNativeTargetPlan.Offset, InstalledHatch> installedHatch;
     private boolean siteOnlyRawPins;
     private HologramNativePreviewItems selectedSource;
     private java.util.Iterator<HologramProjectorSimulation.Position> requiredCursor;
@@ -67,14 +74,21 @@ final class HologramProjectorProbe {
     private final Map<IStructureElement<?>, Map<ItemStack, Boolean>> nativePortKinds = new IdentityHashMap<>();
     private List<ItemStack> presetModels;
     private List<HologramProjectorSimulation.Position> presetPositions;
-    private int presetCursor;
+    private int presetCursor, installedCursor;
     private Map<HologramProjectorSimulation.Position, SavedPlacement> presetRollback;
 
     @com.github.bsideup.jabel.Desugar
     private record SavedPlacement(Block block, int meta, NBTTagCompound tile, ItemStack material) {}
 
+    @com.github.bsideup.jabel.Desugar
+    record InstalledHatch(ItemStack stack, int facing) {}
+
     HologramProjectorProbe(HologramProjectorSimulation simulation) {
         this.simulation = simulation;
+    }
+
+    void installedHatchSource(java.util.function.Function<HologramNativeTargetPlan.Offset, InstalledHatch> source) {
+        installedHatch = source;
     }
 
     private static boolean hatch(ItemStack stack) {
@@ -611,6 +625,8 @@ final class HologramProjectorProbe {
         if (config.getBoolean("footprintOnly")) return true;
         var pins = config.getTagList("nativeHatchChoices", 10);
         if (simulation.nativePreset != null) return applyNativePreset(config, pins, deadline);
+        boolean selecting = config.getBoolean("presetActive")
+            && HologramHatchPreferences.isSelection(config.getCompoundTag("hatchProfile"));
         while (System.nanoTime() < deadline) {
             switch (applyStage) {
                 case 0 -> {
@@ -651,9 +667,14 @@ final class HologramProjectorProbe {
                             .setChannelData(simulation.trigger, "gt_hatch", 1);
                         if (slotCursor == null) slotCursor = slots.keySet()
                             .iterator();
+                        if (selecting && explicitPositions.isEmpty()) for (int i = 0; i < pins.tagCount(); i++)
+                            explicitPositions.add(position(pins.getCompoundTagAt(i)));
                         if (slotCursor.hasNext()) {
                             var p = slotCursor.next();
-                            if (!rawSeeds.containsKey(p)) simulation.world.setBlockToAir(p.x(), p.y(), p.z());
+                            if (selecting) collectSelectionRequirements(simulation.elements.get(p));
+                            if (selecting && !explicitPositions.contains(p) && retainInstalledHatch(p))
+                                pinnedPositions.add(p);
+                            else if (!rawSeeds.containsKey(p)) simulation.world.setBlockToAir(p.x(), p.y(), p.z());
                             break;
                         }
                     }
@@ -696,12 +717,15 @@ final class HologramProjectorProbe {
                         if (pinnedPositions.contains(p)) break;
                         selectedSource.position(relative(p));
                         ItemStack selected = null;
-                        for (ItemStack candidate : selectedSource.hatches())
+                        var offers = selectedSource.selectingHatches() ? selectedSource.selectedHatches()
+                            : selectedSource.hatches();
+                        for (ItemStack candidate : offers)
                             if (selectedSource.takeOne(candidate, true) && rawModelMatches(p, candidate)) {
                                 selected = candidate;
                                 break;
                             }
-                        if (selected == null || !placeRaw(selected, p)) throw new IOException("当前原生仓位没有接受所选等级的仓室。");
+                        if ((selected == null || !placeRaw(selected, p)) && !selectedSource.selectingHatches())
+                            throw new IOException("当前原生仓位没有接受所选等级的仓室。");
                     } else {
                         // A plain default target is already complete. Do not reconstruct it just to
                         // prove that the native constructor still accepts its own unchanged output.
@@ -728,7 +752,18 @@ final class HologramProjectorProbe {
                             || gt.getMetaTileID() != row.getInteger("id")) throw new IOException("所选仓室未被原生建造流程保留。");
                         if (row.hasKey("facing", 3) && row.getInteger("facing") >= 0)
                             orient(position(row), row.getInteger("facing"));
+                    } else if (selecting) {
+                        casingCursor = casings.entrySet()
+                            .iterator();
+                        applyStage++;
                     } else return true;
+                }
+                case 9 -> {
+                    if (!casingCursor.hasNext()) return true;
+                    var entry = casingCursor.next();
+                    var p = entry.getKey();
+                    if (simulation.world.isAirBlock(p.x(), p.y(), p.z()) && !place(entry.getValue(), p))
+                        throw new IOException("原生默认外壳无法放置。");
                 }
                 default -> throw new IllegalStateException("LOCAL_NATIVE_PREVIEW_APPLY_STAGE");
             }
@@ -760,7 +795,6 @@ final class HologramProjectorProbe {
                 case 1 -> {
                     if (pinCursor == pins.tagCount()) {
                         selectedSource = new HologramNativePreviewItems(config, mandatory, this::installed);
-                        presetModels = preset ? nativePresetModels(config) : Collections.emptyList();
                         applyStage++;
                         break;
                     }
@@ -772,12 +806,23 @@ final class HologramProjectorProbe {
                         throw new IOException("原生仓位 " + relative(p) + " 未接受型号 " + wanted.getItemDamage() + " 或朝向。");
                 }
                 case 2 -> {
+                    if (preset && selectedSource.selectingHatches()
+                        && installedHatch != null
+                        && installedCursor < presetPositions.size()) {
+                        var p = presetPositions.get(installedCursor++);
+                        if (!pinnedPositions.contains(p) && retainInstalledHatch(p)) pinnedPositions.add(p);
+                        break;
+                    }
+                    presetModels = preset ? nativePresetModels(config) : Collections.emptyList();
+                    applyStage++;
+                }
+                case 3 -> {
                     if (presetCursor == presetModels.size()) {
                         validateNativeProfile(config);
                         return true;
                     }
                     ItemStack wanted = presetModels.get(presetCursor++);
-                    if (!placePresetModel(wanted))
+                    if (!placePresetModel(wanted) && !selectedSource.selectingHatches())
                         throw new IOException("没有可用的原生仓位接受型号 " + wanted.getItemDamage() + "。");
                 }
                 default -> throw new IllegalStateException("LOCAL_NATIVE_PRESET_STAGE");
@@ -810,7 +855,7 @@ final class HologramProjectorProbe {
                 if (!place(casings.get(at), at)) throw new IOException("原生仓位无法还原为外壳 " + relative(at) + "。");
             }
             pinnedPositions.clear();
-            applyStage = pinCursor = presetCursor = 0;
+            applyStage = pinCursor = presetCursor = installedCursor = 0;
             if (!applyNativePreset(config, config.getTagList("nativeHatchChoices", 10), Long.MAX_VALUE))
                 throw new IOException("原生仓室预设未完整应用。");
             patch.accept(presetRollback.keySet());
@@ -831,6 +876,27 @@ final class HologramProjectorProbe {
             }
             presetRollback = null;
         }
+    }
+
+    private boolean retainInstalledHatch(HologramProjectorSimulation.Position p) throws IOException {
+        if (installedHatch == null) return false;
+        var at = new HologramNativeTargetPlan.Offset(
+            p.x() - simulation.controller.xCoord,
+            p.y() - simulation.controller.yCoord,
+            p.z() - simulation.controller.zCoord);
+        InstalledHatch existing = installedHatch.apply(at);
+        if (existing == null) return false;
+        if (simulation.nativePreset != null) return placeNativeHatch(p, existing.stack(), existing.facing());
+        if (rawSeeds.containsKey(p)) {
+            if (!rawModelMatches(p, existing.stack())) return false;
+            rawFacings.put(p, ForgeDirection.getOrientation(existing.facing()));
+            return placeRaw(existing.stack(), p);
+        }
+        var element = simulation.elements.get(p);
+        if (element == null || !accepts(element, p, existing.stack(), existing.facing())) return false;
+        if (!place(existing.stack(), p)) throw new IOException("无法保留现场仓室。");
+        orient(p, existing.facing());
+        return true;
     }
 
     private void sortPresetPositions() {
@@ -856,6 +922,7 @@ final class HologramProjectorProbe {
     private List<ItemStack> nativePresetModels(NBTTagCompound config) throws IOException {
         var result = new ArrayList<ItemStack>();
         var installed = installed();
+        if (selectedSource.selectingHatches()) return modelsForSelection(installed);
         var profile = config.getCompoundTag("hatchProfile")
             .getTagList("entries", 10);
         if (config.hasKey("hatchProfile", 10)) {
@@ -906,8 +973,51 @@ final class HologramProjectorProbe {
         return result;
     }
 
+    private List<ItemStack> modelsForSelection(Map<Integer, Integer> installed) {
+        List<ItemStack> result = new ArrayList<>();
+        Map<Integer, Integer> remaining = new LinkedHashMap<>(installed);
+        Set<Integer> assigned = new HashSet<>();
+        int limit = Math.max(0, simulation.nativePreset.slotLimit() - pinnedPositions.size());
+        for (ItemStack required : simulation.nativePreset.requiredModels()) {
+            if (result.size() >= limit) return result;
+            Integer fixed = null;
+            for (var entry : remaining.entrySet())
+                if (entry.getValue() > 0 && HologramHatchPreferences.sameFamily(required, hatchStack(entry.getKey()))) {
+                    fixed = entry.getKey();
+                    break;
+                }
+            if (fixed != null) {
+                remaining.computeIfPresent(fixed, (id, count) -> count - 1);
+                continue;
+            }
+            for (ItemStack selected : selectedSource.selectedHatches()) {
+                if (!HologramHatchPreferences.sameFamily(required, selected) || !nativeCandidate(selected)) continue;
+                result.add(selected);
+                assigned.add(selected.getItemDamage());
+                break;
+            }
+        }
+        for (ItemStack selected : selectedSource.selectedHatches()) {
+            if (result.size() >= limit) break;
+            if (assigned.contains(selected.getItemDamage())) continue;
+            boolean requiredFamily = simulation.nativePreset.requiredModels()
+                .stream()
+                .anyMatch(required -> HologramHatchPreferences.sameFamily(required, selected));
+            boolean present = installed.keySet()
+                .stream()
+                .anyMatch(id -> HologramHatchPreferences.sameFamily(selected, hatchStack(id)));
+            if (!requiredFamily && !present && nativeCandidate(selected)) result.add(selected);
+        }
+        return result;
+    }
+
+    private static ItemStack hatchStack(int id) {
+        return new ItemStack(GregTechAPI.sBlockMachines, 1, id);
+    }
+
     private void validateNativeProfile(NBTTagCompound config) throws IOException {
         if (!config.getBoolean("presetActive") || !config.hasKey("hatchProfile", 10)) return;
+        if (HologramHatchPreferences.isSelection(config.getCompoundTag("hatchProfile"))) return;
         var entries = config.getCompoundTag("hatchProfile")
             .getTagList("entries", 10);
         var declared = new LinkedHashMap<Integer, Integer>();
@@ -1054,5 +1164,42 @@ final class HologramProjectorProbe {
 
     private Map<Integer, Integer> installed() {
         return simulation.world.installedHatches();
+    }
+
+    private void collectSelectionRequirements(IStructureElement<?> element) {
+        if (element == null || !selectionDeclarations.add(element)
+            || !HologramHatchPolicy.globalRequirementsComplete(element)) return;
+        for (IStructureElement<?> part : HologramElementCatalog.parts(element)) HologramHatchPolicy.requirements(part)
+            .forEach((role, count) -> selectionRequirements.merge(role, count, Math::max));
+    }
+
+    String selectionResult(NBTTagCompound profile) {
+        Map<Integer, Integer> found = installed();
+        int missing;
+        if (simulation.nativePreset == null) {
+            Map<IHatchElement<?>, Integer> remaining = new LinkedHashMap<>(selectionRequirements);
+            found.forEach((id, count) -> HologramHatchPreferences.credit(remaining, hatchStack(id), count));
+            missing = remaining.values()
+                .stream()
+                .mapToInt(Integer::intValue)
+                .sum();
+        } else {
+            Map<Integer, Integer> credits = new LinkedHashMap<>(found);
+            missing = 0;
+            for (ItemStack required : simulation.nativePreset.requiredModels()) {
+                var match = credits.entrySet()
+                    .stream()
+                    .filter(
+                        row -> row.getValue() > 0
+                            && HologramHatchPreferences.sameFamily(required, hatchStack(row.getKey())))
+                    .findFirst();
+                if (match.isPresent()) match.get()
+                    .setValue(
+                        match.get()
+                            .getValue() - 1);
+                else missing++;
+            }
+        }
+        return HologramHatchPreferences.result(profile, found.keySet(), missing);
     }
 }

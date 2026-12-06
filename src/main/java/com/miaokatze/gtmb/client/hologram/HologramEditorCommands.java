@@ -84,7 +84,7 @@ final class HologramEditorCommands {
         add("inventory", "背包 / 来源选材", "material", 61, Keyboard.KEY_I, 0, false, "打开真实背包与已启用材料来源；不会立即取料。");
         add("candidates", "更换目标", "structure", 95, Keyboard.KEY_B, 0, false, "选出所选格可用的外壳或仓室。");
         add("hatchFacing", "切换仓室朝向", "rotate", 99, Keyboard.KEY_R, 2, false, "单选仓室后切换朝向。");
-        add("hatchPreset", "实体仓室预设", "settings", 94, Keyboard.KEY_P, 0, false, "打开现有基础配额 / 自定义精确搭配；不创建通用角色数量模型。");
+        add("hatchPreset", "仓室预设", "settings", 94, Keyboard.KEY_P, 0, false, "管理常用仓室搭配，应用到当前结构。");
         add("channels", "结构等级 / 信道", "settings", 60, Keyboard.KEY_O, 0, false, "修改实际来源结构主值与具名信道。");
         add("structure", "进入所选来源结构", "structure", 163, Keyboard.KEY_RETURN, 1, false, "按真实 structureId 进入成员配置。");
         add("overview", "返回区域总览", "back", 165, Keyboard.KEY_BACK, 0, false, "保留各来源成员的当前配置并返回总览。");
@@ -337,7 +337,7 @@ final class HologramEditorCommands {
         if (!ui.config.nativeController()) return true;
         return switch (name) {
             case "editCopy", "editCut", "editPaste", "editUndo", "editRedo", "rotateCell", "rotateTextVertical", "moveHandles", "inventory", "structure", "overview" -> false;
-            case "hatchPreset" -> ui.config.presetEditingMode();
+            case "hatchPreset" -> ui.config.presetEditingMode() || ui.config.customPresetManagerAvailable();
             default -> true;
         };
     }
@@ -396,6 +396,7 @@ final class HologramEditorCommands {
             return projectorOr("native.ui.this_action_is_unavailable_in_a_read", "当前为只读蓝图库预览，此操作不开放");
         if (!commandContextAvailable())
             return projectorOr("native.ui.finish_the_current_window_or_task_before_673", "先完成当前窗口或任务，再返回编辑画布");
+        if ("hatchPreset".equals(name) && ui.config.customPresetManagerAvailable()) return "";
         if (ui.config.nativeController()) {
             var action = nativeOperation(name);
             if (action != null) return ui.host == null ? ui.session.editingReason()

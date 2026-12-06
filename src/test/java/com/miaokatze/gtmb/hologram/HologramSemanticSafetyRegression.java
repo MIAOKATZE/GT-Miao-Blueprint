@@ -79,6 +79,7 @@ final class HologramSemanticSafetyRegression {
                 presetSession(unsafe, overlapping, energyStack).capture.cells.get(0).element,
                 energyStack);
             verifyTurbineOrGroups(unsafe);
+            verifyReusableHatchSelection(unsafe, energyStack, mufflerStack);
             for (int path = 0; path < 3; path++) {
                 HologramSession session = presetSession(unsafe, overlapping, energyStack);
                 if (path == 1) session.pins.put(0, energyStack.copy());
@@ -238,6 +239,80 @@ final class HologramSemanticSafetyRegression {
                 "independent muffler quota retains the next free physical position");
             SimpleAssert.eq(path == 1 ? 1 : 0, s.pins.size(), "budgeting preserves explicit target ownership");
             SimpleAssert.eq(1, s.player.inventory.mainInventory[1].stackSize, "planning never spends hatch stock");
+        }
+    }
+
+    private static void verifyReusableHatchSelection(sun.misc.Unsafe unsafe, ItemStack energy, ItemStack muffler)
+        throws ReflectiveOperationException, java.io.IOException {
+        int selectedId = energy.getItemDamage();
+        var before = GregTechAPI.METATILEENTITIES[selectedId];
+        var energyModel = new MTEHatchEnergy(
+            "preset_fixture_energy",
+            1,
+            new String[0],
+            new gregtech.api.interfaces.ITexture[0][][]);
+        GregTechAPI.METATILEENTITIES[selectedId] = energyModel;
+        try {
+            var choice = new HologramHatchPreferences.Choice(
+                HologramHatchPreferences.kind(HatchElement.Energy),
+                selectedId,
+                HologramHatchPreferences.machineItem(),
+                energyModel.getMetaName());
+            var selection = HologramHatchPreferences.encode(Collections.singletonList(choice));
+            SimpleAssert.that(
+                HologramHatchPreferences.resolve(choice) != null,
+                "a reusable preset resolves the real native machine identity");
+            SimpleAssert.eq(
+                null,
+                HologramHatchPreferences.resolve(
+                    new HologramHatchPreferences.Choice(
+                        choice.kind(),
+                        choice.id(),
+                        choice.item(),
+                        "removed_addon_model")),
+                "a reused numeric ID cannot stand in for a removed model");
+            var overlapping = new LinkedHashMap<IHatchElement<?>, Integer>();
+            overlapping.put(HatchElement.Energy, 1);
+            overlapping.put(HatchElement.Energy.or(HatchElement.ExoticEnergy), 1);
+            var small = presetSession(unsafe, overlapping, energy, muffler);
+            var planned = HologramHatchProfiles.selection(small, selection);
+            SimpleAssert.eq(
+                1,
+                planned.targets()
+                    .size(),
+                "one selected hatch satisfies overlapping native quotas");
+            SimpleAssert.eq(
+                HologramHatchPreferences.RESULT_PREFIX + "0 0",
+                planned.reason(),
+                "all declared requirements are met");
+
+            overlapping.put(HatchElement.Energy, 2);
+            overlapping.put(HatchElement.Muffler, 1);
+            var large = presetSession(unsafe, overlapping, energy, muffler);
+            planned = HologramHatchProfiles.selection(large, selection);
+            SimpleAssert.eq(
+                2,
+                planned.targets()
+                    .size(),
+                "a different structure decides its own selected model count");
+            SimpleAssert.eq(
+                HologramHatchPreferences.RESULT_PREFIX + "1 0",
+                planned.reason(),
+                "an unselected required hatch leaves the proved part of the preset intact");
+            large.pins.put(0, energy.copy());
+            planned = HologramHatchProfiles.selection(large, selection);
+            SimpleAssert.that(
+                planned.targets()
+                    .size() == 1
+                    && !planned.targets()
+                        .containsKey(0),
+                "an explicit pin counts toward the quota and cannot be overwritten by selection");
+            SimpleAssert.eq(
+                HologramHatchPreferences.RESULT_PREFIX + "1 0",
+                planned.reason(),
+                "the result keeps the correct missing quota after accounting for a pin");
+        } finally {
+            GregTechAPI.METATILEENTITIES[selectedId] = before;
         }
     }
 

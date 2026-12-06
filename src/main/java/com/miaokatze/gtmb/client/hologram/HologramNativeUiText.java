@@ -56,6 +56,8 @@ final class HologramNativeUiText {
 
     static String reason(String raw) {
         if (raw == null || raw.isEmpty()) return "";
+        if (raw.startsWith(com.miaokatze.gtmb.hologram.HologramHatchPreferences.RESULT_PREFIX))
+            return HologramUiText.reason(raw);
         String coilKey = com.miaokatze.gtmb.hologram.HologramOperationResult.coilReasonKey(raw);
         if (!coilKey.isEmpty()) return projectorOr(coilKey, raw);
         var replacement = com.miaokatze.gtmb.hologram.HologramOperationResult.replacementReason(raw);

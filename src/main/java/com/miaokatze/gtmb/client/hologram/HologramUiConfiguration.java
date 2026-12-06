@@ -8,14 +8,17 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 import static net.minecraft.client.gui.Gui.*;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.Session;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -72,6 +75,9 @@ final class HologramUiConfiguration {
 
     private HologramMuiTextField hatchPresetNameField;
     private static HologramConfigurationPresets presetStore;
+    private static Session presetStoreSession;
+    private static UUID presetStoreOwner;
+    private static Path presetStoreDirectory;
     private boolean customPresets;
     private int presetOffset;
     private String selectedHatchPreset = "";
@@ -767,7 +773,7 @@ final class HologramUiConfiguration {
 
     private void applyHatchProfile(NBTTagCompound profile, boolean basic) {
         if (!ui.session.configurationEditable() || profile == null) return;
-        if (basic ? !basicPresetActionAvailable() : !customPresetActionAvailable()) return;
+        if (basic ? !basicPresetActionAvailable() : !hatchPresetApplicable(profile)) return;
         NBTTagCompound config = configuration();
         config.setInteger("hatchTier", profile.getInteger("tier"));
         config.setBoolean("hatchDowngrade", profile.getBoolean("downgrade"));
@@ -784,9 +790,11 @@ final class HologramUiConfiguration {
                 projectorOr("native.ui.tutorial_isolation_local_hatch_preset_files_are", "演示隔离：不读取或修改本机仓室搭配文件"));
             return;
         }
+        HologramConfigurationPresets store = accountPresets();
+        if (store == null) return;
         try {
             if (id == 1714) {
-                presetStore.delete(selectedHatchPreset);
+                store.delete(selectedHatchPreset);
                 selectedHatchPreset = "";
                 hatchPresetNameField.setText("");
                 ui.session.notice(projectorOr("native.ui.local_hatch_preset_deleted", "本机仓室搭配已删除"));
@@ -800,7 +808,7 @@ final class HologramUiConfiguration {
             NBTTagCompound profile = root != null && root.localControllerStandard()
                 ? root.currentNativeHatchProfile(presetTier, presetDowngrade)
                 : ui.session.state().data.getCompoundTag("hatchProfile");
-            presetStore.save(name, profile, id == 1713);
+            store.save(name, profile, id == 1713);
             selectedHatchPreset = name;
             customPresets = true;
             presetOffset = Math.max(0, hatchPresetNames().indexOf(name) - 3);
@@ -1383,7 +1391,9 @@ final class HologramUiConfiguration {
                 if (ui.session.editable()) ui.session.send("refreshMaterialChoices", null, false);
                 return true;
             case 94:
-                if (!presetEditingMode()) return true;
+                boolean managePresets = customPresetManagerAvailable();
+                if (!presetEditingMode() && !managePresets) return true;
+                if (managePresets) this.customPresets = true;
                 NBTTagCompound presetState = ui.session.state().data;
                 this.presetTier = presetState.getBoolean("presetActive") && presetState.hasKey("hatchTier", 3)
                     ? presetState.getInteger("hatchTier")
@@ -1796,17 +1806,67 @@ final class HologramUiConfiguration {
         return value;
     }
 
-    // Tutorial catalogs stay empty in memory; they never initialize or consult the shared user store.
+    boolean customPresetManagerAvailable() {
+        return accountPresets() != null;
+    }
+
+    boolean showCustomHatchPresetWindow() {
+        return presetDrawer && customPresets && customPresetManagerAvailable();
+    }
+
+    HologramCustomHatchPresetView customHatchPresetView(Runnable close) {
+        HologramHatchPresetCatalog catalog = new HologramHatchPresetCatalog();
+        return new HologramCustomHatchPresetView(
+            ui.panelName("gtmb_editor_configuration_custom_presets"),
+            ui.host::screenWidth,
+            ui.host::screenHeight,
+            new HologramHatchPresetBackend(
+                accountPresets(),
+                this::hatchPresetApplicable,
+                profile -> applyHatchProfile(profile, false)),
+            catalog.common,
+            catalog.all,
+            ui.host.parent()::deferAction,
+            close,
+            presetEditingMode() && !ui.session.state().data.getBoolean("virtual") ? () -> ui.router.activate(1710)
+                : null);
+    }
+
+    private HologramConfigurationPresets accountPresets() {
+        if (ui.session.isTutorial() || ui.host == null) return null;
+        var minecraft = ui.host.minecraft();
+        if (minecraft == null) return null;
+        var session = minecraft.getSession();
+        if (session == null) return null;
+        if (session == presetStoreSession) return presetStore;
+        UUID owner = session.func_148256_e()
+            .getId();
+        if (owner == null) return null;
+        Path directory = minecraft.mcDataDir.toPath()
+            .toAbsolutePath()
+            .normalize();
+        if (presetStore == null || !owner.equals(presetStoreOwner) || !directory.equals(presetStoreDirectory)) {
+            presetStore = HologramConfigurationPresets.forPlayer(directory.toFile(), owner);
+            presetStoreOwner = owner;
+            presetStoreDirectory = directory;
+        }
+        presetStoreSession = session;
+        return presetStore;
+    }
+
     private List<String> hatchPresetNames() {
-        return ui.session.isTutorial() || presetStore == null ? Collections.emptyList() : presetStore.names();
+        HologramConfigurationPresets store = accountPresets();
+        return store == null ? Collections.emptyList() : store.names();
     }
 
     private NBTTagCompound hatchPreset(String name) {
-        return ui.session.isTutorial() || presetStore == null ? null : presetStore.get(name);
+        HologramConfigurationPresets store = accountPresets();
+        return store == null ? null : store.get(name);
     }
 
     private boolean selectedPresetAvailable() {
-        return !ui.session.isTutorial() && presetStore != null && presetStore.containsName(selectedHatchPreset);
+        HologramConfigurationPresets store = accountPresets();
+        return store != null && store.containsName(selectedHatchPreset);
     }
 
     // Native presentation adapters. Configuration, legality and command dispatch stay above.
@@ -1841,10 +1901,16 @@ final class HologramUiConfiguration {
     }
 
     boolean customPresetActionAvailable() {
+        return hatchPresetApplicable(hatchPreset(selectedHatchPreset));
+    }
+
+    private boolean hatchPresetApplicable(NBTTagCompound profile) {
         NBTTagCompound state = ui.session.state().data;
-        return selectedPresetAvailable() && presetEditingMode()
-            && (state.getBoolean("localStandardController") ? ui.session.configurationEditable()
-                : !state.getBoolean("capturePending"));
+        return profile != null && presetEditingMode()
+            && ui.session.configurationEditable()
+            && !state.getBoolean("virtual")
+            && (state.getBoolean("localStandardController")
+                || !state.getBoolean("capturePending") && state.getBoolean("supported"));
     }
 
     private boolean presetActionAvailable() {
@@ -1954,8 +2020,6 @@ final class HologramUiConfiguration {
     }
 
     void initializeFields() {
-        if (!ui.session.isTutorial() && presetStore == null) presetStore = new HologramConfigurationPresets(
-            new java.io.File(ui.host.minecraft().mcDataDir, "config/gtmb-hologram-presets.nbt"));
         hatchPresetNameField = new HologramMuiTextField(ui.host.parent(), 203, 186, 193, 17);
         hatchPresetNameField.setMaxStringLength(32);
         hatchPresetNameField.setText(selectedHatchPreset);

@@ -36,6 +36,7 @@ final class HologramNativePreviewItems implements IItemSource {
     private final Map<String, Integer> pinnedFacings = new java.util.LinkedHashMap<>();
     private final Map<String, ItemStack> pinnedItems = new java.util.LinkedHashMap<>();
     private final Map<Integer, Integer> profile = new java.util.LinkedHashMap<>();
+    private final Map<Integer, ItemStack> selection;
     private final Map<String, Integer> mandatoryModels = new java.util.LinkedHashMap<>();
     private final Map<String, Integer> configuredActual = new java.util.LinkedHashMap<>();
     private final Map<Integer, Integer> configuredCounts = new java.util.LinkedHashMap<>();
@@ -53,6 +54,8 @@ final class HologramNativePreviewItems implements IItemSource {
         nativeConfig = config == null ? null : (NBTTagCompound) config.copy();
         this.mandatory = mandatory;
         this.installed = installed;
+        NBTTagCompound saved = config == null ? new NBTTagCompound() : config.getCompoundTag("hatchProfile");
+        selection = HologramHatchPreferences.isSelection(saved) ? HologramHatchPreferences.available(saved) : null;
         if (config == null) return;
         NBTTagList choices = config.getTagList("nativeHatchChoices", 10);
         for (int n = 0; n < choices.tagCount(); n++) {
@@ -69,8 +72,7 @@ final class HologramNativePreviewItems implements IItemSource {
                 pinnedItems.put(at, item);
             }
         }
-        NBTTagList entries = config.getCompoundTag("hatchProfile")
-            .getTagList("entries", 10);
+        NBTTagList entries = saved.getTagList("entries", 10);
         for (int n = 0; n < entries.tagCount(); n++) {
             NBTTagCompound row = entries.getCompoundTagAt(n);
             ItemStack item = HologramHatchProfiles.stack(row);
@@ -81,7 +83,8 @@ final class HologramNativePreviewItems implements IItemSource {
             if (item != null && item.getItem() instanceof ItemMachines)
                 profile.merge(item.getItemDamage(), row.getInteger("count"), Integer::sum);
         }
-        if (config.hasKey("hatchProfile", 10) && profile.isEmpty()) throw new IllegalArgumentException("原生仓室搭配为空。");
+        if (selection == null && config.hasKey("hatchProfile", 10) && profile.isEmpty())
+            throw new IllegalArgumentException("原生仓室搭配为空。");
         entries = config.getTagList("nativeMandatoryDefaults", 10);
         for (int n = 0; n < entries.tagCount(); n++) {
             NBTTagCompound row = entries.getCompoundTagAt(n);
@@ -169,16 +172,21 @@ final class HologramNativePreviewItems implements IItemSource {
 
     List<ItemStack> hatches() {
         if (hatchCatalog != null) return hatchCatalog;
-        hatchCatalog = new ArrayList<>();
-        for (int id = 0; id < GregTechAPI.METATILEENTITIES.length; id++)
-            if (GregTechAPI.METATILEENTITIES[id] instanceof gregtech.api.metatileentity.implementations.MTEHatch)
-                hatchCatalog.add(new ItemStack(GregTechAPI.sBlockMachines, 1, id));
+        hatchCatalog = HologramHatchPreferences.registered();
         hatchCatalog.sort(java.util.Comparator.comparingInt((ItemStack stack) -> {
             int tier = HologramCellPolicy.hatchTier(stack);
             return nativeConfig != null && nativeConfig.getBoolean("presetActive") ? -tier : tier;
         })
             .thenComparingInt(ItemStack::getItemDamage));
         return hatchCatalog;
+    }
+
+    boolean selectingHatches() {
+        return selection != null;
+    }
+
+    java.util.Collection<ItemStack> selectedHatches() {
+        return selection == null ? Collections.emptyList() : selection.values();
     }
 
     @Override
@@ -227,6 +235,8 @@ final class HologramNativePreviewItems implements IItemSource {
         Integer fixed = pinned.get(position);
         if (fixed != null) return fixed == id;
         if (!nativeConfig.getBoolean("presetActive")) return pinned.isEmpty() || mandatory.contains(position);
+        if (selection != null) return selection.containsKey(id) || Integer.valueOf(id)
+            .equals(mandatoryModels.get(position));
         if (!profile.isEmpty()) return profile.containsKey(id) ? installed.get()
             .getOrDefault(id, 0) < profile.get(id)
             : Integer.valueOf(id)

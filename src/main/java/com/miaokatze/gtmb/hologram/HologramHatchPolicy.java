@@ -358,6 +358,10 @@ public final class HologramHatchPolicy {
         return Math.max(0, contribution(element, tile, 0));
     }
 
+    static boolean hasGlobalContribution(IHatchElement<?> element) {
+        return contribution(element, null, 0) >= 0;
+    }
+
     private static int contribution(IHatchElement<?> element, IMetaTileEntity tile, int depth) {
         return inspect(element, tile, depth, true, new IdentityHashMap<>());
     }

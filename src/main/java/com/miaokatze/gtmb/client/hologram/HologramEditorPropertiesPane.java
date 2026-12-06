@@ -445,7 +445,7 @@ final class HologramEditorPropertiesPane {
         materials.child(
             label(
                 () -> ui.session.state().data.getBoolean("localStandardController") ? ui.host.parent()
-                    .nativeStatusCaption() : ui.session.state().data.getString("status")));
+                    .nativeStatusCaption() : HologramUiText.reason(ui.session.state().data.getString("status"))));
 
         list.child(
             group(
@@ -577,6 +577,7 @@ final class HologramEditorPropertiesPane {
     }
 
     private boolean canHatchPreset() {
+        if (ui.config.customPresetManagerAvailable()) return true;
         if (ui.config.nativeController()) return ui.config.presetEditingMode() && ui.session.configurationEditable();
         return ui.session.configurationEditable() && !ui.session.state().data.getBoolean("virtual")
             && ui.session.state().data.getBoolean("supported")
@@ -584,6 +585,7 @@ final class HologramEditorPropertiesPane {
     }
 
     private String hatchPresetReason() {
+        if (ui.config.customPresetManagerAvailable()) return "";
         if (ui.config.nativeController()) {
             if (!ui.config.presetEditingMode()) return projectorOr("native.selection.preset_build", "切换到建造以应用整机仓室预设。");
             return ui.session.configurationEditable() ? "" : ui.session.editingReason();

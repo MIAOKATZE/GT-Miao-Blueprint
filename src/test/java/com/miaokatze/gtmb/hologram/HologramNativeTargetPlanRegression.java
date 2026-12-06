@@ -839,6 +839,7 @@ final class HologramNativeTargetPlanRegression {
                     .filter(cell -> cell.dx() == 1)
                     .allMatch(cell -> cell.block() == Blocks.stone),
                 "NEI seed is restored to the exact native default casing");
+            verifyRawPresetSelection(signal, channels);
             NBTTagCompound config = new NBTTagCompound(), choice = new NBTTagCompound();
             choice.setInteger("x", 1);
             choice.setInteger("id", PORT_ID);
@@ -951,6 +952,66 @@ final class HologramNativeTargetPlanRegression {
                 nativeNames.remove(BaseMetaTileEntity.class);
                 nativeClasses.remove(fixtureName);
             }
+        }
+    }
+
+    private static void verifyRawPresetSelection(ItemStack signal, NBTTagCompound channels) throws IOException {
+        NBTTagCompound settings = new NBTTagCompound();
+        settings.setBoolean("presetActive", true);
+        settings.setInteger("hatchTier", 1);
+        settings.setTag(
+            "hatchProfile",
+            HologramHatchPreferences.encode(
+                java.util.Arrays.asList(
+                    new HologramHatchPreferences.Choice(
+                        "role.OutputHatch",
+                        PORT_ID,
+                        HologramHatchPreferences.machineItem(),
+                        "raw_port"),
+                    new HologramHatchPreferences.Choice(
+                        "role.Energy",
+                        REJECT_ID,
+                        HologramHatchPreferences.machineItem(),
+                        "raw_reject"))));
+        for (int sectors : new int[] { 2, 5 }) {
+            NBTTagCompound resized = (NBTTagCompound) channels.copy();
+            resized.setInteger("ore_center_sectors", sectors);
+            var trigger = HologramNativeTargetPlan.canonicalTrigger(signal.stackSize, resized);
+            try (var compiled = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, trigger, settings)) {
+                SimpleAssert.that(
+                    compiled.cells()
+                        .stream()
+                        .anyMatch(cell -> cell.dx() == 2 + sectors),
+                    "the same hatch preset retains each structure's native dimensions");
+                SimpleAssert.that(
+                    compiled.cells()
+                        .stream()
+                        .anyMatch(
+                            cell -> cell.dx() == 1 && cell.material() != null
+                                && cell.material()
+                                    .getItemDamage() == PORT_ID),
+                    "the selected raw hatch survives the native output port check");
+                SimpleAssert.eq(
+                    HologramHatchPreferences.RESULT_PREFIX + "0 1",
+                    compiled.selectionResult(settings),
+                    "an unsupported model is reported without discarding the compatible one");
+            }
+        }
+        try (var retained = HologramNativeTargetPlan.begin(RAW_ID, ExtendedFacing.DEFAULT, signal, settings)) {
+            retained.installedHatchSource(
+                at -> at.x() == 1 && at.y() == 0 && at.z() == 0 ? new HologramProjectorProbe.InstalledHatch(
+                    new ItemStack(GregTechAPI.sBlockMachines, 1, PORT_ID),
+                    ForgeDirection.EAST.ordinal()) : null);
+            while (!retained.advance(Long.MAX_VALUE)) {}
+            SimpleAssert.that(
+                retained.cells()
+                    .stream()
+                    .anyMatch(
+                        cell -> cell.dx() == 1 && cell.material() != null
+                            && cell.material()
+                                .getItemDamage() == PORT_ID
+                            && cell.facing() == ForgeDirection.EAST.ordinal()),
+                "the preset retains the installed native model and facing");
         }
     }
 

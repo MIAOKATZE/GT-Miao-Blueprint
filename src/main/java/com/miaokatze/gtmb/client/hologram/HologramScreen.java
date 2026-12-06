@@ -1236,6 +1236,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         NBTTagCompound target = (NBTTagCompound) settings.copy();
         target.setBoolean("presetActive", true);
         target.removeTag("applyHatchPreset");
+        if (sameNativeTargetOptions(target, nativeTargetSettings) && nativeControllerState().metadata()
+            .getBoolean("nativeTargetReady")) {
+            String result = ui.session.state().data.getString("presetReason");
+            if (!result.isEmpty()) ui.session.notice(HologramUiText.reason(result));
+        }
         refreshLocalController(target);
     }
 
@@ -2063,6 +2068,9 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             state = state.withMetadata(mergeNativeTargetMetadata(state.data));
             ui.preview.view(0);
             updateState(state);
+            String selection = state.data.getString("presetReason");
+            if (selection.startsWith(com.miaokatze.gtmb.hologram.HologramHatchPreferences.RESULT_PREFIX))
+                ui.session.notice(HologramUiText.reason(selection));
             HologramRuntimeMetrics.loadStage(stage, state.data, -1, state.cells.size());
         } finally {
             HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.LOCAL_CONTROLLER_INSTALL, install);
