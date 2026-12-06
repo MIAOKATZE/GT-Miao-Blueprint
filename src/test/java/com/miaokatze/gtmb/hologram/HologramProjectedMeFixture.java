@@ -7,6 +7,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.Collections;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -48,13 +49,24 @@ final class HologramProjectedMeFixture implements AutoCloseable {
     @SuppressWarnings("unchecked")
     HologramProjectedMeFixture(EntityPlayerMP actor, boolean allowed, ItemStack[] types, int[] quantities)
         throws ReflectiveOperationException {
-        var monitor = proxy(IMEMonitor.class, (p, m, a) -> {
+        this(actor, () -> allowed, types, quantities, null);
+    }
+
+    HologramProjectedMeFixture(EntityPlayerMP actor, BooleanSupplier allowed, InvocationHandler inventory)
+        throws ReflectiveOperationException {
+        this(actor, allowed, null, null, inventory);
+    }
+
+    @SuppressWarnings("unchecked")
+    private HologramProjectedMeFixture(EntityPlayerMP actor, BooleanSupplier allowed, ItemStack[] types,
+        int[] quantities, InvocationHandler inventory) throws ReflectiveOperationException {
+        var monitor = proxy(IMEMonitor.class, inventory != null ? inventory : (p, m, a) -> {
             if (!"extractItems".equals(m.getName())) throw new AssertionError(m.getName());
             var wanted = (IAEItemStack) a[0];
             if (!(a[2] instanceof PlayerSource source) || source.player != actor
                 || wanted.getItemStack()
                     .hasTagCompound()
-                || !allowed) throw new AssertionError("inexact/unauthorized ME extraction");
+                || !allowed.getAsBoolean()) throw new AssertionError("inexact/unauthorized ME extraction");
             int at = -1;
             if (types != null) {
                 for (int k = 0; k < types.length; k++) if (wanted.getItemStack()
@@ -78,7 +90,7 @@ final class HologramProjectedMeFixture implements AutoCloseable {
         var storage = proxy(IStorageGrid.class, (p, m, a) -> monitor);
         var security = proxy(
             ISecurityGrid.class,
-            (p, m, a) -> a[0] == actor && (allowed || a[1] != SecurityPermissions.EXTRACT));
+            (p, m, a) -> a[0] == actor && (allowed.getAsBoolean() || a[1] != SecurityPermissions.EXTRACT));
         var energy = proxy(IEnergyGrid.class, (p, m, a) -> {
             if ("isNetworkPowered".equals(m.getName())) return true;
             if ("extractAEPower".equals(m.getName())) return a[0];

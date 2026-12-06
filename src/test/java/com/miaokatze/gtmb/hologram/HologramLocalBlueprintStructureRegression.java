@@ -302,7 +302,7 @@ final class HologramLocalBlueprintStructureRegression {
         throw new AssertionError("Missing file cell " + x);
     }
 
-    private static final class Source implements IMultiblockInfoContainer<TileEntityChest> {
+    static final class Source implements IMultiblockInfoContainer<TileEntityChest> {
 
         private final boolean creativeOnly;
 

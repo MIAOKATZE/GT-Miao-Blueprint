@@ -45,7 +45,8 @@ final class HologramPlacementJobs {
             s.status = "请等待完整结构采集，再核对材料确认施工";
             return;
         }
-        if (!HologramPlanPolicy.constructionAllowed(s) || !approvedMaterials(s, action)) return;
+        if (!HologramControllerSelection.controllerReady(s) || !HologramPlanPolicy.constructionAllowed(s)
+            || !approvedMaterials(s, action)) return;
         s.work.clear();
         for (int i = 0; i < s.capture.cells.size(); i++) {
             var cell = s.capture.cells.get(i);
@@ -54,6 +55,15 @@ final class HologramPlacementJobs {
                 s.work.add(i);
         }
         spatialWorkOrder(s);
+        if (s.selectionController != null) {
+            var anchor = s.capture.positions.get(s.x + "," + s.y + "," + s.z);
+            int index = HologramSessionPolicy.cellIndex(s, anchor);
+            if (!s.work.remove(Integer.valueOf(index))) {
+                s.status = "控制器未列入本次施工，请重新锁定位置并核对材料。";
+                return;
+            }
+            s.work.add(0, index);
+        }
         begin(s, action);
     }
 
@@ -228,6 +238,16 @@ final class HologramPlacementJobs {
                 && HologramSessionPolicy.jobTool(s) != null
                 && !s.player.isDead
                 && s.player.capabilities.allowEdit
+                && (s.selectionController == null
+                    || HologramWorkspace.find(s.player.getUniqueID()) == s && s.virtualLocked
+                        && HologramControllerSelection.declarationCurrent(s)
+                        && HologramMaterials.matchesSettings(
+                            s.boundTool,
+                            s.materialSettings.main,
+                            s.materialSettings.containers,
+                            s.materialSettings.me,
+                            s.materialSettings.priority,
+                            s.materialSettings.recoveryDestination))
                 && s.player.capabilities.isCreativeMode == creative;
         }
 
@@ -295,7 +315,17 @@ final class HologramPlacementJobs {
                     cell.itemNbt);
                 var target = variants.get(key);
                 if (target == null) {
-                    target = s.virtual
+                    if (s.selectionAlignmentLimits != null && "templateController".equals(cell.role))
+                        target = HologramNativeConstruction.saved(
+                            s,
+                            block,
+                            metadata,
+                            sample,
+                            facing,
+                            cell.tileNbt,
+                            cell.itemNbt,
+                            HologramCellPolicy.virtualControllerFacing(s));
+                    else target = s.virtual
                         ? HologramNativeConstruction
                             .saved(s, block, metadata, sample, facing, cell.tileNbt, cell.itemNbt)
                         : HologramNativeConstruction.projection(
@@ -376,6 +406,10 @@ final class HologramPlacementJobs {
         }
 
         public void before(HologramConstructionJobs.Target target) throws java.io.IOException {
+            if (target.controller && s.selectionController != null
+                && (world.getBlock(target.x, target.y, target.z) != net.minecraft.init.Blocks.air
+                    || world.getTileEntity(target.x, target.y, target.z) != null))
+                throw new java.io.IOException("控制器位置已被占用，本次施工已停止。");
             if (!startedWriting) {
                 String refusal = HologramPlanPolicy.legacyOperationRefusal(s);
                 if (!refusal.isEmpty()) throw new java.io.IOException(refusal);

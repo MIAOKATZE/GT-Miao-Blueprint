@@ -29,7 +29,8 @@ final class HologramUiDeidentification {
 
     boolean hasPlacementIdentityChoices() {
         NBTTagCompound state = ui.session.state().data;
-        return state.getBoolean("virtual") && HologramDeidentificationMemory.minimum(state) < 10
+        return state.getBoolean("virtual") && !state.getBoolean("controllerSelectionPlacement")
+            && HologramDeidentificationMemory.minimum(state) < 10
             && (state.getCompoundTag("processing")
                 .getInteger("requiredStages") & (1 << 1)) != 0;
     }

@@ -28,7 +28,7 @@ final class HologramEditorWorkspaceRegistry {
     }
 
     static void remember(HologramSession session) {
-        if (session.cancelled) return;
+        if (session.cancelled || session.selectionPublication != null) return;
         Map<String, HologramSession> owned = WORKSPACES
             .computeIfAbsent(session.player.getUniqueID(), id -> new HashMap<>());
         owned.values()

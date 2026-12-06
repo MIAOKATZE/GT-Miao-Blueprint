@@ -287,7 +287,8 @@ final class HologramNativeConstruction {
         boolean nativeTile = tile != null && HologramNativePlacement.supported(block, tile);
         var adapter = nativeTile ? HologramNativePlacement.adapter(block) : null;
         HologramDecorMaterials.Descriptor decoration = null;
-        if (!sealed && HologramDecorMaterials.supports(block, tile)) {
+        boolean controller = HologramControllerSelection.mandatoryShell(session, sample);
+        if (!controller && !sealed && HologramDecorMaterials.supports(block, tile)) {
             if (!retain) throw new IOException("装饰形状需要保留已登记的设备 NBT。");
             decoration = HologramDecorMaterials.describe(block, metadata, tile);
         }
@@ -311,7 +312,7 @@ final class HologramNativeConstruction {
         List<ItemStack> covers = sealed || !HologramSessionPolicy.placementRetainCovers(session)
             ? Collections.emptyList()
             : HologramBlueprintCovers.materials(tile);
-        boolean freeShell = !sealed && HologramGtswnPlacementMaterials.freeShell(block, sample);
+        boolean freeShell = !controller && !sealed && HologramGtswnPlacementMaterials.freeShell(block, sample);
         var result = new Prepared(
             block,
             metadata,
@@ -410,6 +411,8 @@ final class HologramNativeConstruction {
         if (!blockIdentity(observed, world.getBlockMetadata(x, y, z), target)) return false;
         TileEntity tile = world.getTileEntity(x, y, z);
         if (!machineIdentity(target, tile)) return false;
+        if (session.selectionTileClass != null && HologramControllerSelection.mandatoryShell(session, target.sample)
+            && (tile == null || tile.getClass() != session.selectionTileClass)) return false;
         if (target.simpleIdentity && tile == null) return true;
         if (!alignmentMatches(tile, target.alignment)) return false;
         if (HologramRecovery.hasSeal(target.sample))
@@ -672,7 +675,10 @@ final class HologramNativeConstruction {
             } else if (!target.resources.reserveEssentia(transaction)) throw new IOException("设备源质不足，本格未施工。");
             boolean cachePaid = target.buffers.demand.empty()
                 || !creative && transaction.takeCachedEnergy(target.buffers.demand);
-            if (target.saved && !HologramRecovery.hasSeal(material)) material.setTagCompound(
+            boolean paidCosmetic = !(material.getItem() instanceof ItemMachines)
+                && HologramControllerSelection.mandatoryShell(session, material)
+                && HologramCarriedController.cosmetic(material);
+            if (target.saved && !paidCosmetic && !HologramRecovery.hasSeal(material)) material.setTagCompound(
                 HologramGtNativeItemState.placementItem(
                     target.sample,
                     cachePaid ? copy(target.buffers.itemPaid) : copy(target.buffers.itemEmpty)));
@@ -706,7 +712,8 @@ final class HologramNativeConstruction {
                         throw new IOException("该部件的原生放置超出了本次选中的位置。");
                 }
             }
-            Candidate simple = candidates.size() == 1 && target.simpleIdentity ? candidates.get(0) : null;
+            Candidate simple = candidates.size() == 1 && target.simpleIdentity
+                && !HologramControllerSelection.mandatoryShell(session, target.sample) ? candidates.get(0) : null;
             if (simple != null && (simple.x != x || simple.y != y
                 || simple.z != z
                 || simple.tile != null
@@ -797,8 +804,9 @@ final class HologramNativeConstruction {
     }
 
     static boolean usesVoucher(HologramSession session, Prepared target) {
-        return session.jobVoucherRequested && HologramDecorationVoucher
-            .waivesPlacementCost(target.block, target.sample, target.decoration, target.freeShell);
+        return session.jobVoucherRequested && !HologramControllerSelection.mandatoryShell(session, target.sample)
+            && HologramDecorationVoucher
+                .waivesPlacementCost(target.block, target.sample, target.decoration, target.freeShell);
     }
 
     private static boolean mayAdvance(HologramSession session, BooleanSupplier authority) {
@@ -964,6 +972,12 @@ final class HologramNativeConstruction {
                 preserved.verify(tile);
             }
             gt.issueTileUpdate();
+        } else if (target.alignment != null) {
+            var nativeAlignment = alignment(tile, tile);
+            if (nativeAlignment == null || !nativeAlignment.isNewExtendedFacingValid(target.alignment)
+                || nativeAlignment.getExtendedFacing() != target.alignment
+                    && !nativeAlignment.checkedSetExtendedFacing(target.alignment)
+                || !alignmentMatches(tile, target.alignment)) throw new IOException("控制器未接受选定的朝向。");
         }
         if (tile != null) tile.markDirty();
     }

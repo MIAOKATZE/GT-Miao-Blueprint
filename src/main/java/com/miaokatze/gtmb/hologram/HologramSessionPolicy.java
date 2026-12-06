@@ -36,6 +36,7 @@ final class HologramSessionPolicy {
             && cell != null
             && cell.userPosition
             && cell.block == Blocks.air
+            && !(s.selectionController != null && cell.element != null)
             && "minecraft:air".equals(cell.blueprintBlock)
             && (cell.blueprintItem.isEmpty() || "minecraft:air".equals(cell.blueprintItem))
             && !cell.unknown

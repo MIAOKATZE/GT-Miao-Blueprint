@@ -26,7 +26,7 @@ def arguments():
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--cancel-after-one", action="store_true", help="Append a Linux joint-source cancellation arm")
     parser.add_argument("--preview-only", action="store_true", help="Open a complete target on an unformed controller")
-    parser.add_argument("--scenario", choices=("forge-full", "center-full"))
+    parser.add_argument("--scenario", choices=("forge-full", "center-full", "carried-controller-ebf"))
     parser.add_argument("--formed-action",
                         choices=("cold-baseline", "cold", "cold-one", "cold-unformed",
                                  "creative-baseline", "creative-demolish", "survival-demolish",
@@ -34,6 +34,8 @@ def arguments():
                         help="Run a native action after the owned paid center fixture")
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
     args = parser.parse_args()
+    if args.scenario == "carried-controller-ebf" and args.preview_only:
+        parser.error("The carried controller fixture requires its paid build")
     if args.formed_action and (args.scenario != "center-full" or not args.remote_linux or args.preview_only):
         parser.error("Formed actions require --remote-linux --scenario center-full paid construction")
     if args.preview_only and not args.scenario:

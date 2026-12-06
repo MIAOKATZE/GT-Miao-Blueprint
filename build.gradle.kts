@@ -116,6 +116,7 @@ mapOf(
     "runStockFacingDispatchTest" to "com.miaokatze.gtmb.client.hologram.HologramStockFacingDispatchRegression",
     "runLiveControllerSiteTest" to "com.miaokatze.gtmb.hologram.HologramLiveControllerSiteRegression",
     "runCarriedMaterialTest" to "com.miaokatze.gtmb.hologram.HologramMaterialStockRegression",
+    "runControllerSelectionRegression" to "com.miaokatze.gtmb.hologram.HologramControllerSelectionRegression",
     "runMaterialNamesTest" to "com.miaokatze.gtmb.client.hologram.HologramMaterialNamesRegression",
     "runNativeFirstSaveTest" to "com.miaokatze.gtmb.client.hologram.HologramNativeViewportRegression",
     "runNativeLibraryConversionTest" to "com.miaokatze.gtmb.client.hologram.HologramLibraryNativeConversionRegression",

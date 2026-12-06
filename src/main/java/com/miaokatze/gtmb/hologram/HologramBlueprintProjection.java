@@ -340,7 +340,15 @@ final class HologramBlueprintProjection {
                     target = null;
                 }
             }
-            HologramCapture.Cell cell = new HologramCapture.Cell(null, s.x + saved.x, s.y + saved.y, s.z + saved.z);
+            boolean requiredAir = s.selectionController != null && "requiredAir".equals(saved.structureRole)
+                && saved.block() == Blocks.air;
+            HologramCapture.Cell cell = new HologramCapture.Cell(
+                requiredAir ? com.gtnewhorizon.structurelib.structure.StructureUtility.isAir() : null,
+                s.x + saved.x,
+                s.y + saved.y,
+                s.z + saved.z);
+            if (s.selectionController != null && saved.controller && controllerMatches)
+                target = s.selectionController.copy();
             cell.block = s.virtualPreset.schema >= 2 && saved.block != null || target == null
                 || nativeTarget
                 || saved.block() == Blocks.lit_redstone_lamp ? saved.block() : Block.getBlockFromItem(target.getItem());

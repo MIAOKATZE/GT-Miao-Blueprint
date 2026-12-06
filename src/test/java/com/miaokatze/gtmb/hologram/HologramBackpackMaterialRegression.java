@@ -6,6 +6,7 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -24,9 +25,11 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.tileentity.TileEntityChest;
 import net.minecraft.world.storage.ThreadedFileIOBase;
 
 import com.gtnewhorizon.structurelib.SortedRegistry;
+import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer;
 import com.gtnewhorizon.structurelib.util.InventoryUtility;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
@@ -100,6 +103,9 @@ public final class HologramBackpackMaterialRegression {
             var row = new ItemStack(Blocks.stone, 7).writeToNBT(new NBTTagCompound());
             row.setByte("slot", (byte) 132);
             slots.appendTag(row);
+            var controller = new ItemStack(Blocks.chest, 2).writeToNBT(new NBTTagCompound());
+            controller.setByte("slot", (byte) 131);
+            slots.appendTag(controller);
             inventories.setTag("backpack", slots);
             data.setTag("backpackInventories", inventories);
             save.getMethod("save")
@@ -121,6 +127,7 @@ public final class HologramBackpackMaterialRegression {
             SimpleAssert.that(
                 HologramBackpackMaterials.adapter() != null && stock.countLong(stone, Long.MAX_VALUE) == 7,
                 "large backpack last slot is read through real save API and UUID aliases are counted once");
+            checkControllerCatalog(player);
             SimpleAssert.that(
                 stock.takeOne(stone, false) && stock.countLong(stone, Long.MAX_VALUE) == 6,
                 "partial stack debit is persisted even when the native inventory did not mark a split dirty");
@@ -185,6 +192,42 @@ public final class HologramBackpackMaterialRegression {
                 for (var file : files.sorted(java.util.Comparator.reverseOrder())
                     .collect(java.util.stream.Collectors.toList())) Files.delete(file);
             }
+        }
+    }
+
+    private static void checkControllerCatalog(EntityPlayerMP player) {
+        String type = TileEntityChest.class.getCanonicalName();
+        var previous = IMultiblockInfoContainer.MULTIBLOCK_MAP.get(type);
+        var sample = new ItemStack(Blocks.chest);
+        var carried = player.inventory.mainInventory[1];
+        try {
+            IMultiblockInfoContainer
+                .registerTileClass(TileEntityChest.class, new HologramLocalBlueprintStructureRegression.Source(false));
+            player.inventory.mainInventory[1] = sample;
+            var settings = new HologramMaterials.Settings();
+            settings.main = settings.me = false;
+            var stock = new HologramMaterials.Context(player, settings);
+            var cursor = stock.new ControllerCatalog();
+            var rows = new ArrayList<ItemStack>();
+            boolean complete = false;
+            for (int step = 0; step < 128 && !complete; step++) complete = cursor.advance(rows::add);
+            SimpleAssert.that(
+                complete && rows.size() == 1
+                    && rows.get(0)
+                        .isItemEqual(sample)
+                    && stock.countLong(sample, Long.MAX_VALUE) == 2,
+                "the directory finds a late backpack slot; a UUID alias and disabled main inventory do not multiply stock");
+            settings.main = true;
+            var combined = new HologramMaterials.Context(player, settings);
+            SimpleAssert.eq(3L, combined.countLong(sample, Long.MAX_VALUE), "main and backpack sources aggregate");
+            settings.containers = false;
+            var mainOnly = new HologramMaterials.Context(player, settings);
+            SimpleAssert
+                .eq(1L, mainOnly.countLong(sample, Long.MAX_VALUE), "disabled backpack contents are unavailable");
+        } finally {
+            player.inventory.mainInventory[1] = carried;
+            if (previous == null) IMultiblockInfoContainer.MULTIBLOCK_MAP.remove(type);
+            else IMultiblockInfoContainer.MULTIBLOCK_MAP.put(type, previous);
         }
     }
 

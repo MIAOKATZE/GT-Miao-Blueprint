@@ -472,7 +472,7 @@ final class HologramConstructionJobs {
                                 if (!source.exhausted()) return;
                                 continue;
                             }
-                            if (cell.controller) {
+                            if (cell.controller && session.selectionController == null) {
                                 if (selectionOnly && !continueWithAuthority()) return;
                                 controllers.add(cell);
                                 continue;
@@ -505,6 +505,14 @@ final class HologramConstructionJobs {
                             continue;
                         }
                         source.retired(cell);
+                        if (cell.controller && session.selectionController != null
+                            && outcome != HologramNativeConstruction.Outcome.PLACED) {
+                            blocked++;
+                            finish(
+                                HologramConstructionJournal.pending(player) ? End.RECOVERY_PENDING : End.FAILED,
+                                "控制器未能放置，结构施工已停止。");
+                            return;
+                        }
                         if (wholeMachineDemolition && outcome != HologramNativeConstruction.Outcome.PLACED) {
                             blocked++;
                             finish(End.PARTIAL, "施工受阻，已提交结果保留。");

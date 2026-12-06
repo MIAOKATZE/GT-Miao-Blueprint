@@ -687,6 +687,14 @@ public final class HologramMaterials {
         }
 
         private long countLong(ItemStack stack, long limit, boolean fuzzy, boolean raw) {
+            return countLong(stack, limit, fuzzy, raw, false);
+        }
+
+        long availableControllers(ItemStack stack) {
+            return countLong(stack, Long.MAX_VALUE, false, false, true);
+        }
+
+        private long countLong(ItemStack stack, long limit, boolean fuzzy, boolean raw, boolean fullLocalStock) {
             if (stack == null || stack.getItem() == null || limit <= 0) return 0;
             Predicate<ItemStack> predicate = fuzzy ? shellPredicate(stack)
                 : raw ? ItemStackPredicate.from(stack, ItemStackPredicate.NBTMode.EXACT) : paymentPredicate(stack);
@@ -694,19 +702,18 @@ public final class HologramMaterials {
             long total = kind < 0 ? 0 : Math.min(limit, HologramGtswnPlacementMaterials.supplyCount(player, kind));
             if (total >= limit) return total;
             Map<ItemStack, Integer> local = new LinkedHashMap<>();
-            // Native generic container adapters accept int. Report that proven bounded stock, rather than
-            // pretending that repeated SIMULATE calls traversed distinct items in the same container.
-            int localLimit = (int) Math.min(Integer.MAX_VALUE, limit - total);
-            if (settings.main) fromMain(predicate, true, localLimit, local);
-            int remaining = localLimit - amount(local);
-            if (settings.containers && remaining > 0) fromContainers(
+            long localLimit = fullLocalStock ? limit - total : Math.min(Integer.MAX_VALUE, limit - total);
+            if (settings.main) fromMain(predicate, true, (int) Math.min(Integer.MAX_VALUE, localLimit), local);
+            int carried = amount(local);
+            total += carried;
+            if (settings.containers && carried < localLimit) total += fromContainers(
                 predicate,
                 !raw && (fuzzy || coordinatePayment(stack) || kind >= 0) ? null : stack,
                 true,
-                remaining,
-                local,
+                localLimit - carried,
+                null,
+                null,
                 null);
-            total += Math.min(limit - total, (long) amount(local));
             if (total >= limit || !settings.me || !terminalAvailable()) return total;
             IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
             if (monitor == null) return total;
@@ -1029,6 +1036,112 @@ public final class HologramMaterials {
             return HologramMaterials.mainCount(player.inventory.mainInventory, protectedSlot, stack, limit);
         }
 
+        /** Complete lazy source discovery for the controller picker. Each advance visits one source record. */
+        final class ControllerCatalog {
+
+            private final HologramCarriedController.Resolver resolver = new HologramCarriedController.Resolver();
+            private final java.util.Set<HologramBlueprintResources.ExactKey> seen = new java.util.HashSet<>();
+            private final List<Iterator<ItemStack>> inventories = new ArrayList<>();
+            private final List<InventoryContainers> groups = discoverContainers(null);
+            private int inventory, group, container, registeredIndex;
+            private boolean exactOnly, meStarted;
+            private Iterator<IAEItemStack> network;
+            private HologramCarriedController.Registered registered;
+
+            ControllerCatalog() {
+                if (settings.main && (!nativeSources || HologramMaterialSources.mainInventoryEnabled(player)))
+                    inventories.add(
+                        java.util.Arrays.asList(player.inventory.mainInventory)
+                            .iterator());
+                for (var source : groups) if (source.inventory != null && !source.inventory.main)
+                    inventories.add(source.inventory.inventory.iterator());
+            }
+
+            private boolean unseenController(ItemStack stack) {
+                return stack != null && stack.stackSize > 0
+                    && !protectedStack(stack)
+                    && resolver.resolve(stack) != null
+                    && !seen.contains(HologramValues.lookupKey(stack));
+            }
+
+            private void offer(ItemStack stack, Consumer<ItemStack> output) {
+                if (unseenController(stack) && seen.add(HologramValues.stackKey(stack))) output.accept(copy(stack, 1));
+            }
+
+            boolean advance(Consumer<ItemStack> output) {
+                if (inventory < inventories.size()) {
+                    var stacks = inventories.get(inventory);
+                    if (stacks.hasNext()) offer(stacks.next(), output);
+                    else inventory++;
+                    return false;
+                }
+                if (group < groups.size()) {
+                    var source = groups.get(group);
+                    if (container >= source.candidates.size()) {
+                        group++;
+                        container = 0;
+                        return false;
+                    }
+                    var bag = source.candidates.get(container);
+                    if (bag.current(player, source.inventory) && bag.adapter.isValidSource(bag.source, player)) {
+                        if (bag.adapter.isAPIImplemented(APIType.MAIN)) {
+                            int before = seen.size();
+                            bag.adapter.takeFromStack(
+                                this::unseenController,
+                                true,
+                                1,
+                                (stack, count) -> { if (count > 0) offer(stack, output); },
+                                bag.source,
+                                null,
+                                player);
+                            if (seen.size() > before) return false;
+                        } else if (bag.adapter.isAPIImplemented(APIType.EXTRACT_ONE_STACK)) exactOnly = true;
+                    }
+                    container++;
+                    return false;
+                }
+                if (!meStarted) {
+                    meStarted = true;
+                    var monitor = controllerMonitor();
+                    if (monitor != null) {
+                        // Sorted AE lists can expose a live tree iterator. Only hold the index's identity
+                        // references across ticks. Every count still uses authenticated powered simulation.
+                        network = java.util.Arrays.asList(
+                            monitor.getStorageList()
+                                .toArray(new IAEItemStack[0]))
+                            .iterator();
+                    }
+                }
+                if (network != null && network.hasNext()) {
+                    var entry = network.next();
+                    if (entry != null && entry.getStackSize() > 0) offer(entry.getItemStack(), output);
+                    return false;
+                }
+                // Exact-only adapters cannot enumerate themselves. Quote registered native controller identities.
+                if (!exactOnly) return true;
+                if (registered == null) registered = HologramCarriedController.Registered.get();
+                var sample = registered.get(registeredIndex);
+                if (sample != null) {
+                    registeredIndex++;
+                    offer(sample, output);
+                }
+                return registered.exhausted(registeredIndex);
+            }
+        }
+
+        IMEMonitor<IAEItemStack> controllerMonitor() {
+            if (!settings.me || !terminalAvailable()) return null;
+            var node = terminal.getActionableNode();
+            if (node == null || !node.isActive()
+                || node.getGrid() == null
+                || !terminalInfinitePower && !terminalHandler.hasPower(player, 0.5, terminalStack)) return null;
+            ISecurityGrid security = node.getGrid()
+                .getCache(ISecurityGrid.class);
+            return security != null && security.hasPermission(player, SecurityPermissions.EXTRACT)
+                ? terminal.getItemInventory()
+                : null;
+        }
+
         /** Bounded, read-only UI samples. Optimized-only container APIs cannot enumerate their inventory. */
         public List<ItemStack> catalog(int limit) {
             return catalog(limit, true);
@@ -1263,19 +1376,30 @@ public final class HologramMaterials {
             fromContainers(predicate, exact, simulate, count, result, transaction, null);
         }
 
-        private void fromContainers(Predicate<ItemStack> predicate, ItemStack exact, boolean simulate, int count,
-            Map<ItemStack, Integer> result, Transaction transaction,
+        private long fromContainers(Predicate<ItemStack> predicate, ItemStack exact, boolean simulate, long requested,
+            Map<ItemStack, Integer> accumulated, Transaction transaction,
             HologramMaterialReservations.Selection allocation) {
-            if (count <= 0) return;
+            if (requested <= 0) return 0;
+            long remaining = requested;
             var inventories = discoverContainers(simulate ? null : transaction);
             java.util.Set<ItemStack> direct = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
             for (InventoryContainers group : inventories) {
                 var inventory = group.inventory;
-                int beforeInventory = amount(result);
-                if (inventory != null && !inventory.main)
-                    fromNativeInventory(inventory, predicate, simulate, count, result, transaction, allocation, direct);
-                count -= amount(result) - beforeInventory;
-                if (count <= 0) return;
+                if (inventory != null && !inventory.main) {
+                    var result = accumulated == null ? new LinkedHashMap<ItemStack, Integer>() : accumulated;
+                    int before = amount(result);
+                    fromNativeInventory(
+                        inventory,
+                        predicate,
+                        simulate,
+                        (int) Math.min(Integer.MAX_VALUE, remaining),
+                        result,
+                        transaction,
+                        allocation,
+                        direct);
+                    remaining -= amount(result) - before;
+                    if (remaining <= 0) return requested;
+                }
                 for (Container container : group.candidates) {
                     if (!simulate && transaction != null) transaction.checkGuard();
                     boolean current = container.current(player, inventory);
@@ -1284,6 +1408,10 @@ public final class HologramMaterials {
                     boolean valid = container.adapter.isValidSource(container.source, player);
                     if (!simulate && transaction != null) transaction.checkGuard();
                     if (!valid) continue;
+                    // Each distinct native adapter accepts one int-sized SIMULATE request. Sum its
+                    // returned evidence into the long quote without ever simulating the same stock twice.
+                    int count = (int) Math.min(Integer.MAX_VALUE, remaining);
+                    var result = accumulated == null ? new LinkedHashMap<ItemStack, Integer>() : accumulated;
                     final int before = amount(result);
                     final int requestedCount = count;
                     final Container source = container;
@@ -1379,10 +1507,11 @@ public final class HologramMaterials {
                         }
                     }
                     if (invoked && extraction != null) extraction.acknowledged();
-                    count -= amount(result) - before;
-                    if (count <= 0) return;
+                    remaining -= amount(result) - before;
+                    if (remaining <= 0) return requested;
                 }
             }
+            return requested - remaining;
         }
 
         private void fromNativeInventory(NativeInventory inventory, Predicate<ItemStack> predicate, boolean simulate,

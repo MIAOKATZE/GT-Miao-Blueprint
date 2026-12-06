@@ -47,6 +47,11 @@ public final class HologramDedicatedConstructionProbe {
 
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
+    public static final String CARRIED = "carried-controller-ebf";
+
+    public static boolean carried() {
+        return CARRIED.equals(System.getProperty("gtmb.testlab.dedicatedScenario"));
+    }
 
     public static String formedAction() {
         return GtmbIntegratedCenterScenario.formedAction();
@@ -82,6 +87,9 @@ public final class HologramDedicatedConstructionProbe {
     private int placementEvents;
     private long publications, publishNanos;
     private boolean staged, finished, cancellationIssued;
+    private final JsonObject carriedReceipt = new JsonObject();
+    private HologramNativeTargetPlan carriedReference;
+    private long carriedSecurityStarted;
     private int previewControllerId = -1;
     private boolean previewAnchorOwned;
     private HologramDedicatedPaidTarget paidTarget;
@@ -193,7 +201,8 @@ public final class HologramDedicatedConstructionProbe {
     public static int sampleCount() {
         if (!GtmbIntegratedCenterScenario.action()
             .isEmpty() || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)
-            || Boolean.getBoolean(PAID_CONSTRUCTION)) return 1;
+            || Boolean.getBoolean(PAID_CONSTRUCTION)
+            || carried()) return 1;
         return Boolean.getBoolean(CANCELLATION) ? SAMPLE_COUNT + 1 : SAMPLE_COUNT;
     }
 
@@ -284,6 +293,10 @@ public final class HologramDedicatedConstructionProbe {
                 world = server.worldServerForDimension(0);
                 require(actor.worldObj == world, "Actor is outside owned overworld");
             }
+            if (carried()) {
+                carriedTick();
+                return;
+            }
             if (!staged && !(paid != null ? stagePaid() : preview == null ? stage() : stagePreview())) return;
             if (paidSample != null) {
                 confirmPaidFormation();
@@ -308,6 +321,11 @@ public final class HologramDedicatedConstructionProbe {
         report.addProperty("actor", actorId.toString());
         report.addProperty("passed", false);
         report.add("samples", samples);
+        if (carried()) report.add("carriedController", carriedReceipt);
+        if (carriedReference != null) {
+            carriedReference.close();
+            carriedReference = null;
+        }
         if (coldAudit != null) report.add("coldOpen", coldAudit.diagnostics());
         boolean topologyRestored = true;
         if (topology != null) {
@@ -342,6 +360,10 @@ public final class HologramDedicatedConstructionProbe {
                         || restoration.getBoolean("originalStateUnchanged"));
             }
             if (restored && paidTarget != null) paidTarget.clear();
+            if (restored && carried() && staged) for (int[] p : positions) {
+                if (!world.isAirBlock(p[0], p[1], p[2]))
+                    require(world.setBlockToAir(p[0], p[1], p[2]), "Failed to clear owned EBF cell");
+            }
         } catch (Exception restoring) {
             restored = false;
             failure.addSuppressed(restoring);
@@ -355,6 +377,366 @@ public final class HologramDedicatedConstructionProbe {
             failure.addSuppressed(publishing);
         }
         GTMiaoBlueprint.LOG.error("Owned dedicated placement fixture failed", failure);
+    }
+
+    private void carriedTick() throws Exception {
+        if (fixture == null) {
+            require(!actor.playerNetServerHandler.netManager.isLocalChannel(), "Dedicated actor required");
+            // The actor starts inside vanilla spawn fuzz. Keep the normal construction arm outside spawn protection.
+            fixture = new HologramFourMachineWorldFixture(world, actor, actorId, output.resolve("actor-0.snbt"), 2);
+            fixture.prepare(true);
+            fixture.standAtController(fixture.anchor(), net.minecraftforge.common.util.ForgeDirection.NORTH);
+            actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, 0, -5);
+        }
+        if (!staged && !fixture.bankReady()) return;
+        int[] a = fixture.anchor();
+        ItemStack controller = HologramFourMachineSpec.EBF.registeredController();
+        if (!staged) {
+            if (carriedReference == null) {
+                var config = HologramLocalControllerCapture.toolSettings(actor.getHeldItem());
+                config.setBoolean("presetActive", true);
+                config.setInteger("hatchTier", 1);
+                carriedReference = HologramNativeTargetPlan.begin(
+                    controller.getItemDamage(),
+                    ExtendedFacing.NORTH_NORMAL_NONE,
+                    HologramNativeTargetPlan.canonicalTrigger(1, config.getCompoundTag("channels")),
+                    config);
+            }
+            if (!carriedReference.advance(System.nanoTime() + 2_000_000L)) return;
+            stock = new ArrayList<>();
+            int hatchCells = 0;
+            int bodies = 0;
+            for (var cell : carriedReference.cells()) {
+                var item = cell.material();
+                if (cell.requiredAir() || item == null || item.isItemEqual(controller)) continue;
+                bodies++;
+                if (HologramCellPolicy.hatchTier(item) != Integer.MAX_VALUE) hatchCells++;
+                var key = HologramValues.stackKey(item);
+                var existing = stock.stream()
+                    .filter(
+                        candidate -> HologramValues.stackKey(candidate)
+                            .equals(key))
+                    .findFirst();
+                if (existing.isPresent()) existing.get().stackSize++;
+                else stock.add(withAmount(item, 1));
+            }
+            require(
+                bodies == 33 && hatchCells >= 6,
+                "Incomplete independent EBF declaration " + bodies + "/" + hatchCells);
+            carriedReference.close();
+            carriedReference = null;
+            positions = new ArrayList<>();
+            for (int y = 0; y < 4; y++) for (int z = 0; z < 3; z++) for (int x = -1; x <= 1; x++) {
+                int[] p = { a[0] + x, a[1] + y, a[2] + z };
+                require(world.isAirBlock(p[0], p[1], p[2]), "Carried EBF site was occupied");
+                if (!(x == 0 && z == 1 && (y == 1 || y == 2))) positions.add(p);
+            }
+            var held = actor.getHeldItem();
+            HologramMaterials.write(held, settings(7));
+            HologramService.initializeHeldProjectorIdentity(actor, world, fixture.toolSlot(), held);
+            var inventory = new ArrayList<ItemStack>();
+            var backpack = new ArrayList<ItemStack>();
+            var network = new ArrayList<ItemStack>();
+            inventory.add(controller);
+            backpack.add(controller);
+            network.add(controller);
+            int source = 0;
+            for (var item : stock) {
+                if (item.stackSize > 2) {
+                    inventory.add(withAmount(item, 1));
+                    backpack.add(withAmount(item, 1));
+                    network.add(withAmount(item, item.stackSize - 2));
+                } else Arrays.asList(inventory, backpack, network)
+                    .get(source++ % 3)
+                    .add(item);
+            }
+            fixture.supply(inventory, false);
+            // Keep the controller in the hotbar and one paid body material in the ordinary 27 inventory slots.
+            ItemStack bodySample = inventory.get(1);
+            int hotbar = -1, mainSlot = -1;
+            for (int i = 0; i < 9; i++) {
+                var candidate = actor.inventory.getStackInSlot(i);
+                if (candidate != null && candidate.isItemEqual(bodySample)) hotbar = i;
+            }
+            for (int i = 9; i < 34 && mainSlot < 0; i++) if (actor.inventory.getStackInSlot(i) == null) mainSlot = i;
+            require(hotbar >= 0 && mainSlot >= 9, "Native hotbar and main inventory fixture did not fit");
+            actor.inventory.setInventorySlotContents(mainSlot, actor.inventory.getStackInSlot(hotbar));
+            actor.inventory.setInventorySlotContents(hotbar, null);
+            actor.inventoryContainer.detectAndSendChanges();
+            carriedReceipt.addProperty("mainInventoryMaterialSlot", mainSlot);
+            supplyBackpack(backpack);
+            fixture.supply(network, true);
+            carriedReceipt.addProperty("nativeReferenceHatches", hatchCells);
+            for (var item : stock)
+                require(context(7).countLong(item, 64) == item.stackSize, "Finite EBF body stock differs " + item);
+            var counts = carriedCounts(controller);
+            require(Arrays.equals(counts, new long[] { 1, 1, 1 }), "Expected one native controller in each source");
+            carriedReceipt.add("controllerRefunds", new JsonArray());
+            checkControllerRefund(0, controller);
+            require(Arrays.equals(counts, carriedCounts(controller)), "Local action refund did not restore the hotbar");
+            carriedReceipt.add("sharedLastController", sharedLastController(controller));
+            carriedReceipt.add("controllersBefore", new Gson().toJsonTree(counts));
+            carriedReceipt.add("stockBefore", carriedStock());
+            fixture.watch(positions.toArray(new int[0][]), CARRIED);
+            var ready = new JsonObject();
+            ready.addProperty("runId", run);
+            ready.addProperty("actor", actorId.toString());
+            ready.add("anchor", new Gson().toJsonTree(a));
+            var originalSpawn = world.getSpawnPoint();
+            ready.add(
+                "vanillaSpawn",
+                new Gson().toJsonTree(new int[] { originalSpawn.posX, originalSpawn.posY, originalSpawn.posZ }));
+            ready.addProperty(
+                "protectedRadius",
+                world.func_73046_m()
+                    .getSpawnProtectionSize());
+            write(output.resolve("server-0.json"), ready);
+            staged = true;
+            return;
+        }
+        var session = HologramWorkspace.find(actorId);
+        if (!carriedReceipt.has("materialsBeforeConfirm") && session != null
+            && session.virtualLocked
+            && session.placementReviewIssued) {
+            for (int[] p : positions) require(world.isAirBlock(p[0], p[1], p[2]), "Preview wrote a world block");
+            for (var item : stock)
+                require(context(7).countLong(item, 64) == item.stackSize, "Review debited the finite EBF stock");
+            carriedReceipt.add("materialsBeforeConfirm", new Gson().toJsonTree(carriedCounts(controller)));
+            require(
+                carriedReceipt.get("stockBefore")
+                    .equals(carriedStock()),
+                "Preview moved stock between sources");
+            long before = session.placementReviewNonce;
+            var spawn = world.getSpawnPoint();
+            var protection = new JsonObject();
+            carriedReceipt.add("originProtection", protection);
+            protection.addProperty("normalCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
+            protection.addProperty("nonceBefore", before);
+            require(
+                protection.get("normalCanMine")
+                    .getAsBoolean(),
+                "The normal EBF origin overlaps vanilla spawn protection");
+            try {
+                world.setSpawnLocation(a[0], a[1], a[2]);
+                protection.addProperty("protectedCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
+                protection
+                    .addProperty("protectedControllerReady", HologramControllerSelection.controllerReady(session));
+                require(
+                    !protection.get("protectedCanMine")
+                        .getAsBoolean()
+                        && !protection.get("protectedControllerReady")
+                            .getAsBoolean(),
+                    "A non-operator passed the carried controller preflight at protected spawn");
+            } finally {
+                world.setSpawnLocation(spawn.posX, spawn.posY, spawn.posZ);
+            }
+            protection.addProperty("restoredCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
+            protection.addProperty("nonceAfter", session.placementReviewNonce);
+            protection.addProperty("stillAir", world.isAirBlock(a[0], a[1], a[2]));
+            protection.add("controllersAfterRefusal", new Gson().toJsonTree(carriedCounts(controller)));
+            protection.addProperty(
+                "bodyStockUnchanged",
+                carriedReceipt.get("stockBefore")
+                    .equals(carriedStock()));
+            require(
+                protection.get("restoredCanMine")
+                    .getAsBoolean(),
+                "Origin remained protected after restoring spawn");
+            require(session.placementReviewNonce > before, "Native refusal kept the old quote valid");
+            require(
+                protection.get("stillAir")
+                    .getAsBoolean(),
+                "Permission refusal wrote a controller");
+            require(
+                Arrays.equals(carriedCounts(controller), new long[] { 1, 1, 1 }) && protection.get("bodyStockUnchanged")
+                    .getAsBoolean(),
+                "Permission refusal moved stock");
+            carriedReceipt.addProperty("permissionRefusedAtOrigin", true);
+        }
+        var tile = world.getTileEntity(a[0], a[1], a[2]);
+        if (!(tile instanceof BaseMetaTileEntity base) || base.getMetaTileID() != controller.getItemDamage()) return;
+        if (!(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return;
+        int placed = 0;
+        for (int[] p : positions) if (!world.isAirBlock(p[0], p[1], p[2])) placed++;
+        if (placed != 34) return;
+        if (!carriedReceipt.has("controllersAfter")) {
+            var remaining = context(7);
+            for (var item : stock) require(remaining.countLong(item, 64) == 0, "EBF body stock was not consumed");
+            var counts = carriedCounts(controller);
+            require(counts[0] + counts[1] + counts[2] == 2, "Expected one paid controller");
+            carriedReceipt.add("controllersAfter", new Gson().toJsonTree(counts));
+            carriedReceipt.add("stockAfter", carriedStock());
+            carriedReceipt.addProperty("bodyCells", placed - 1);
+            carriedReceipt.addProperty(
+                "facing",
+                base.getFrontFacing()
+                    .name());
+        }
+        carriedReceipt.addProperty("nativeFormed", machine.mMachine);
+        carriedReceipt.addProperty("scenario", CARRIED);
+        if (!machine.mMachine) {
+            if (paidFormationStart == 0) paidFormationStart = world.getTotalWorldTime();
+            require(
+                world.getTotalWorldTime() - paidFormationStart < 400,
+                "Paid EBF remained unformed " + carriedReceipt);
+            return;
+        }
+        Path formed = output.resolve("server-1.json");
+        if (!Files.isRegularFile(formed)) {
+            var settled = new JsonObject();
+            settled.addProperty("runId", run);
+            settled.addProperty("nativeFormed", true);
+            settled.addProperty("physicalBlocks", placed);
+            write(formed, settled);
+        }
+        Path client = output.resolve("client-0.json");
+        if (!Files.isRegularFile(client)) return;
+        var clientReceipt = read(client);
+        require(
+            clientReceipt.get("visiblePhysicalBlocks")
+                .getAsInt() == placed,
+            "Client did not see all formed blocks");
+        carriedReceipt.add("client", clientReceipt);
+        if (carriedSecurityStarted == 0) carriedSecurityStarted = world.getTotalWorldTime();
+        require(world.getTotalWorldTime() - carriedSecurityStarted < 400, "Native security station did not activate");
+        var permissions = fixture.protectDisk();
+        if (permissions == null) return;
+        var secondId = UUID.fromString(
+            carriedReceipt.getAsJsonObject("sharedLastController")
+                .get("second")
+                .getAsString());
+        var second = net.minecraftforge.common.util.FakePlayerFactory
+            .get(world, new com.mojang.authlib.GameProfile(secondId, "GTMBSecond"));
+        var originalTerminal = second.inventory.getStackInSlot(34);
+        try {
+            second.inventory.setInventorySlotContents(
+                34,
+                actor.inventory.getStackInSlot(34)
+                    .copy());
+            second.setPosition(actor.posX, actor.posY, actor.posZ);
+            var revoked = new HologramMaterials.Context(second, settings(4), -1);
+            var extract = appeng.api.config.SecurityPermissions.EXTRACT;
+            require(
+                permissions.hasPermission(actor, extract) && !permissions.hasPermission(second, extract)
+                    && context(4).availableControllers(controller) == 1
+                    && revoked.availableControllers(controller) == 0
+                    && !revoked.takeOne(controller, false)
+                    && context(4).availableControllers(controller) == 1,
+                "Linked wireless terminal did not respect the changed native disk extraction permission");
+            carriedReceipt.addProperty("linkedSecondAfterExtractRevoked", 0);
+            carriedReceipt.addProperty("ownerDiskAfterDeniedDebit", 1);
+        } finally {
+            second.inventory.setInventorySlotContents(34, originalTerminal);
+        }
+        checkControllerRefund(1, controller);
+        require(
+            !fixture.restore()
+                .getBoolean("cleanupPending"),
+            "Carried actor recovery remained pending");
+        for (int[] p : positions) require(world.setBlockToAir(p[0], p[1], p[2]), "Owned EBF cleanup failed");
+        carriedReceipt.addProperty("restored", true);
+        samples.add(carriedReceipt);
+        finishReport();
+    }
+
+    private long[] carriedCounts(ItemStack controller) {
+        return new long[] { context(1).countLong(controller, 64), context(2).countLong(controller, 64),
+            context(4).countLong(controller, 64) };
+    }
+
+    /** Measure the actual rollback destination; generic container extractors may deliver the refund to the player. */
+    private void checkControllerRefund(int lane, ItemStack controller) {
+        long[] before = carriedCounts(controller);
+        long[] debited = before.clone();
+        debited[lane]--;
+        var payment = context(1 << lane).begin()
+            .trackLocalInventory();
+        try {
+            require(
+                payment.takeOne(controller, false) && Arrays.equals(debited, carriedCounts(controller)),
+                "Controller did not leave the selected native source " + lane);
+        } finally {
+            payment.rollbackAction();
+        }
+        long[] restored = carriedCounts(controller);
+        require(
+            Arrays.stream(restored)
+                .sum()
+                == Arrays.stream(before)
+                    .sum(),
+            "Native action refund lost or duplicated stock");
+        var result = new JsonObject();
+        result.addProperty("source", lane == 0 ? "inventory" : "backpack");
+        result.add("before", new Gson().toJsonTree(before));
+        result.add("debited", new Gson().toJsonTree(debited));
+        result.add("restored", new Gson().toJsonTree(restored));
+        carriedReceipt.getAsJsonArray("controllerRefunds")
+            .add(result);
+    }
+
+    private JsonArray carriedStock() {
+        var rows = new JsonArray();
+        var inventory = context(1);
+        var backpack = context(2);
+        var network = context(4);
+        for (var item : stock) {
+            var row = new JsonObject();
+            row.addProperty(
+                "material",
+                item.writeToNBT(new net.minecraft.nbt.NBTTagCompound())
+                    .toString());
+            row.addProperty(
+                "item",
+                GameRegistry.findUniqueIdentifierFor(item.getItem())
+                    .toString());
+            row.addProperty("damage", item.getItemDamage());
+            row.addProperty("name", item.getDisplayName());
+            row.addProperty("inventory", inventory.countLong(item, 64));
+            row.addProperty("backpack", backpack.countLong(item, 64));
+            row.addProperty("ae", network.countLong(item, 64));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** Two independent authorized players quote the last controller in the same physical AE drive. */
+    private JsonObject sharedLastController(ItemStack controller) {
+        var secondId = UUID.nameUUIDFromBytes((run + ":second").getBytes(StandardCharsets.UTF_8));
+        var second = net.minecraftforge.common.util.FakePlayerFactory
+            .get(world, new com.mojang.authlib.GameProfile(secondId, "GTMBSecond"));
+        var saved = second.inventory.writeToNBT(new net.minecraft.nbt.NBTTagList());
+        var result = new JsonObject();
+        result.addProperty("second", secondId.toString());
+        var debit = context(4).begin();
+        try {
+            second.setPosition(actor.posX, actor.posY, actor.posZ);
+            var withoutTerminal = new HologramMaterials.Context(second, settings(4), -1);
+            require(
+                withoutTerminal.availableControllers(controller) == 0,
+                "Unlinked second player quoted the test grid");
+            second.inventory.setInventorySlotContents(
+                34,
+                actor.inventory.getStackInSlot(34)
+                    .copy());
+            var competing = new HologramMaterials.Context(second, settings(4), -1);
+            require(
+                competing.availableControllers(controller) == 1 && debit.takeOne(controller, true),
+                "Both authorized actors must see the original single controller");
+            require(debit.takeOne(controller, false), "First actor could not debit the real disk");
+            require(!competing.takeOne(controller, false), "Second actor debited the already-paid controller");
+            result.addProperty("withoutTerminal", 0);
+            result.addProperty("firstDebit", 1);
+            result.addProperty("competingDebit", 0);
+        } finally {
+            try {
+                debit.rollbackExternal();
+            } finally {
+                second.inventory.readFromNBT(saved);
+            }
+        }
+        require(context(4).availableControllers(controller) == 1, "Refund did not return the sole controller to AE");
+        result.addProperty("restoredToDisk", 1);
+        return result;
     }
 
     private boolean stagePaid() throws Exception {

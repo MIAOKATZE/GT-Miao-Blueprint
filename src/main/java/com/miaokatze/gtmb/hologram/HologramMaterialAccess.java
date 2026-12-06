@@ -100,6 +100,7 @@ final class HologramMaterialAccess {
     }
 
     static boolean freeShell(HologramSession s, HologramCapture.Cell cell, ItemStack sample) {
+        if (HologramControllerSelection.mandatoryShell(s, sample)) return false;
         return voucherSelected(s) && !HologramRecovery.hasSeal(sample)
             && HologramDecorationVoucher.covered(cell.block, sample)
             || s.virtual && s.virtualPreset != null
@@ -126,6 +127,7 @@ final class HologramMaterialAccess {
 
     static boolean fuzzyBlueprintShells(HologramSession s, ItemStack target) {
         return fuzzyBlueprintShells(s) && target != null
+            && !HologramControllerSelection.mandatoryShell(s, target)
             && !HologramRecovery.hasSeal(target)
             && HologramEssentia.allowsFuzzyShell(target);
     }

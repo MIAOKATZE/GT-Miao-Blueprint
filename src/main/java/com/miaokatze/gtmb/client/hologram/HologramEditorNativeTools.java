@@ -69,11 +69,15 @@ final class HologramEditorNativeTools {
         row.child(
             local(
                 HologramEditorTools.PROJECTION_MODE,
-                () -> projectorOr("native_common.tab.projection", "投影"),
+                () -> ui.host.parent()
+                    .ordinaryOpening() ? HologramControllerPicker.word("tab")
+                        : projectorOr("native_common.tab.projection", "投影"),
                 null,
                 () -> !ui.workspaces.switching(),
                 ui.workspaces::projection,
-                () -> projectorOr("native_common.tab.projection_help", "真实控制器投影；与蓝图草稿独立"),
+                () -> ui.host.parent()
+                    .ordinaryOpening() ? HologramControllerPicker.word("hint")
+                        : projectorOr("native_common.tab.projection_help", "真实控制器投影；与蓝图草稿独立"),
                 false).size(42, 18));
         row.child(
             local(

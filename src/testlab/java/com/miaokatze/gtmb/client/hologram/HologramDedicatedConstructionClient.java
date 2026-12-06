@@ -63,11 +63,13 @@ public final class HologramDedicatedConstructionClient {
     private HologramColdOpenTiming coldOpen;
     private HologramDedicatedColdCenterClient coldCenter;
     private HologramDedicatedTopologyClient topology;
+    private HologramCarriedControllerClient carried;
     private HologramDedicatedCenterDemolitionClient demolition;
     private HologramScreen screen;
     private Path output;
     private int arm, phase, sourcePhase, begins, expectedSources;
     private boolean connected, terminal, expectCancellation;
+    private int connectionAttempts, mainMenuTicks;
     private ChatComponentTranslation cancellationChat, settlementChat;
     private int waitTicks;
     private long openedAt, clickedAt;
@@ -126,6 +128,7 @@ public final class HologramDedicatedConstructionClient {
 
     @SubscribeEvent
     public void frame(TickEvent.RenderTickEvent event) {
+        if (!terminal && carried != null && event.phase == TickEvent.Phase.END) carried.frame();
         if (terminal || paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0) return;
         if (pendingPaidReceipt != null) {
             if (mc.theWorld != null && mc.currentScreen == null) {
@@ -163,11 +166,13 @@ public final class HologramDedicatedConstructionClient {
             if (output == null) output = HologramDedicatedConstructionProbe.directory();
             if (Files.exists(output.resolve("stop.json"))) throw new IllegalStateException("Owned host requested stop");
             if (!connected) {
-                if ((paidTarget != null || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED))
-                    && !RecipeRegistration.isComplete()) return;
+                if ((paidTarget != null || HologramDedicatedConstructionProbe.carried()
+                    || Boolean.getBoolean(HologramDedicatedPreviewSpec.ENABLED)) && !RecipeRegistration.isComplete())
+                    return;
                 if (mc.currentScreen == null || !(mc.currentScreen instanceof GuiMainMenu || mc.currentScreen.getClass()
                     .getName()
                     .equals("lumien.custommainmenu.gui.GuiCustom"))) return;
+                if (HologramDedicatedConstructionProbe.carried() && ++mainMenuTicks < 120) return;
                 require(mc.theWorld == null && !mc.isIntegratedServerRunning(), "Existing client world");
                 var port = Integer.getInteger("miaotest.host.port");
                 require(port != null && port > 1024 && port <= 65535, "Owned local TCP port required");
@@ -180,7 +185,23 @@ public final class HologramDedicatedConstructionClient {
                 var forge = FMLClientHandler.instance();
                 forge.setupServerList();
                 forge.connectToServer(mc.currentScreen, new ServerData("Owned GTMB placement", "127.0.0.1:" + port));
+                connectionAttempts++;
                 connected = true;
+                return;
+            }
+            if (mc.currentScreen instanceof GuiDisconnected && HologramDedicatedConstructionProbe.carried()
+                && connectionAttempts == 1
+                && carried == null
+                && mc.theWorld == null
+                && !Files.exists(output.resolve("server-0.json"))
+                && !Files.exists(output.resolve("server-result.json"))) {
+                var retry = new JsonObject();
+                retry.addProperty("runId", run);
+                retry.addProperty("reason", "First connection closed before the fixture or player world opened");
+                HologramDedicatedConstructionProbe.write(output.resolve("prelogin-retry.json"), retry);
+                connected = false;
+                mainMenuTicks = 0;
+                mc.displayGuiScreen(new GuiMainMenu());
                 return;
             }
             require(
@@ -211,6 +232,11 @@ public final class HologramDedicatedConstructionClient {
                 return;
             }
             if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
+            if (HologramDedicatedConstructionProbe.carried()) {
+                if (carried == null) carried = new HologramCarriedControllerClient(mc, output, run);
+                if (arm == 0 && carried.advance()) arm++;
+                return;
+            }
             if (arm == HologramDedicatedConstructionProbe.sampleCount()) {
                 var topologyAction = HologramDedicatedConstructionProbe.formedTopologyAction();
                 if (!topologyAction.isEmpty()) {
@@ -596,6 +622,8 @@ public final class HologramDedicatedConstructionClient {
             result.addProperty("passed", failure == null);
             result.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
             result.addProperty("verifiedSamples", arm);
+            if (HologramDedicatedConstructionProbe.carried())
+                result.addProperty("connectionAttempts", connectionAttempts);
             result.add("artifact", HologramDedicatedConstructionProbe.artifact());
             if (failure != null) result.addProperty("error", failure.toString());
             if (failure != null && wire != null) result.add("events", new Gson().toJsonTree(wire.snapshot()));

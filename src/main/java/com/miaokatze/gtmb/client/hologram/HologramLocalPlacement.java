@@ -78,6 +78,10 @@ final class HologramLocalPlacement {
         return display;
     }
 
+    HologramState heldPreview(Minecraft client) {
+        return currentContext(client) && holdsStartingTool(client) ? display : null;
+    }
+
     HologramState worldDisplay(long now) {
         return lifetime.visible(now) ? display : null;
     }

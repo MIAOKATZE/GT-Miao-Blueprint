@@ -33,6 +33,14 @@ final class HologramCutTransformMetadata {
     private static final int[] STAIR_FACES = { 5, 4, 3, 2 };
     private static final int[] SIGN_HEADINGS = { 3, 4, 2, 5 };
 
+    static boolean horizontalController(Block block) {
+        return block == Blocks.chest || block == Blocks.trapped_chest
+            || block == Blocks.furnace
+            || block == Blocks.lit_furnace
+            || block == Blocks.ender_chest
+            || block == Blocks.wall_sign;
+    }
+
     /** Exact known vanilla persisted metadata, not a promise about unqualified blocks or texture reflections. */
     static int placementMetadata(Block block, String id, int meta, CutTransforms.Transform pose) {
         if (block == null || !id.startsWith("minecraft:") || !id.equals(Block.blockRegistry.getNameForObject(block)))
@@ -40,11 +48,7 @@ final class HologramCutTransformMetadata {
         int up = pose.direction(UP);
         boolean verticalAxis = up == UP || up == DOWN;
         boolean nibble = meta >= 0 && meta <= 15;
-        if (block == Blocks.chest || block == Blocks.trapped_chest
-            || block == Blocks.furnace
-            || block == Blocks.lit_furnace
-            || block == Blocks.ender_chest
-            || block == Blocks.wall_sign) {
+        if (horizontalController(block)) {
             // Their top/lid/presentation is always upright and only four headings are encoded.
             return up == UP && horizontalFace(meta) ? pose.direction(meta) : UNREPRESENTABLE;
         }

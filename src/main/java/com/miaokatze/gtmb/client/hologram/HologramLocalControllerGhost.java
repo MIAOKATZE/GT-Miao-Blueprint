@@ -175,8 +175,16 @@ final class HologramLocalControllerGhost {
                 HologramClient.blueprintInputBusy(),
                 HologramCutClient.INSTANCE.active(),
                 server,
-                mc.currentScreen instanceof HologramScreen screen ? screen.ui.session.state().session : null))
+                mc.currentScreen instanceof HologramScreen screen && !screen.ordinaryOpening()
+                    ? screen.ui.session.state().session
+                    : null))
             clear();
+    }
+
+    static HologramState retainedPreview(Minecraft mc) {
+        tickHeld(mc);
+        observe(mc, HologramClient.state);
+        return current == null ? null : current.target;
     }
 
     static boolean render(Minecraft mc, boolean enabled, float partialTicks) {

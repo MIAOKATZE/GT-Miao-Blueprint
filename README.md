@@ -70,7 +70,7 @@
 
 | 你的目标 / Your goal | 从这里开始 / Start here |
 | --- | --- |
-| **建一台机器 / Build a multiblock** | [对准真实控制器导入结构](#preview)，查看仓室、调整目标，再核对材料施工。 / Import from its real controller, adjust targets and review materials. |
+| **建一台机器 / Build a multiblock** | [从库存选择控制器，或右击已放好的控制器](#preview)，查看结构并核对材料。 / Select a controller from storage or right-click one in the world, then review the structure and materials. |
 | **规划整片工厂 / Plan a factory** | [框选区域并识别成员结构](#regions)，在三维预览中编辑方块与结构参数。 / Capture a region, recognize its structures and edit the plan. |
 | **保存自己的设计 / Save a design** | [进入蓝图工作区](#editing)，用属性侧栏调整结构，在蓝图设置中处理，再到蓝图库命名保存。 / Edit with the Properties sidebar, process in Blueprint Settings, then save in the library. |
 | **搬走已经建好的东西 / Move a build** | [切换剪切模式](#cut)，连续暂存多份结构，分别预览、转向与粘贴。 / Queue cuts, preview each entry and place it elsewhere. |
@@ -80,6 +80,10 @@
 <a id="preview"></a>
 
 ## 01 · 从控制器开始，看清后再施工 / Project & inspect
+
+**在空地建第一台机器。** 手持投影仪打开「结构」栏，点中央的「选择结构」。搜索机器名称，选中后点「载入投影」。列表里的件数是物品栏、已启用的背包容器和已连接 ME 网络中合计能取出的控制器数量。瞄准空地，调好朝向，右击锁定位置，再右击查看整机用料。确认施工时才动用材料。
+
+*To build on an empty site, open the projector’s **Structure** tab and click **Choose structure**. Search for the machine, select it and click **Load preview**. The count includes controllers you can take from your inventory, enabled bags and connected ME network. Aim and align the preview, right-click to lock its position, then right-click again to review the materials. Confirm to start building.*
 
 手持投影仪右击控制器即可打开结构预览。旋转模型或切换楼层，选中方块后调整外壳、仓室和朝向。建造前在材料页核对用量。刚载入世界时，保持工作台打开。控制器确认范围后，模型会自动显示实际扇区和已装仓室。
 

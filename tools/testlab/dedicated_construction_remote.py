@@ -32,6 +32,7 @@ HELPER = 'miaotest-host-client-qa.jar'
 SERVER_FILE = re.compile(r'server-(?:[0-9]+|result)\.json')
 CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
 FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
+CARRIED = 'carried-controller-ebf'
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
 FORMED_DEMOLITION_ACTIONS = ('creative-baseline', 'creative-demolish', 'survival-demolish')
@@ -48,7 +49,8 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
-        flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
+        if job['scenario'] != CARRIED:
+            flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
     return flags
@@ -186,7 +188,45 @@ def verify_preview(receipt, run, scenario, diagnostics):
     return sample
 
 
+def verify_carried(receipt, run):
+    sample, = receipt['samples']
+    client = sample['client']
+    contest = sample['sharedLastController']
+    refunds = sample['controllerRefunds']
+    if (sample['scenario'] != CARRIED or client['scenario'] != CARRIED or not valid_run(client, run)
+            or client['actor'] != receipt['actor'] or client['catalogCount'] != 3
+            or not (0 < client['cancelledReview'] < client['acceptedReview'])
+            or not sample['permissionRefusedAtOrigin'] or contest['second'] == client['actor']
+            or [sample['linkedSecondAfterExtractRevoked'], sample['ownerDiskAfterDeniedDebit']] != [0, 1]
+            or [r['source'] for r in refunds] != ['inventory', 'backpack']
+            or any(sum(r['before']) != sum(r['restored']) or sum(r['before']) != 1 + sum(r['debited']) for r in refunds)
+            or [contest[k] for k in ('withoutTerminal', 'firstDebit', 'competingDebit', 'restoredToDisk')] != [0, 1, 0, 1]
+            or sample['controllersBefore'] != [1, 1, 1] or sum(sample['controllersAfter']) != 2
+            or not sample['nativeFormed'] or not sample['restored'] or sample['bodyCells'] != 33
+            or client['visiblePhysicalBlocks'] != 34 or client['formedScreenshot'] != 'screenshots/carried-formed.png'
+            or sample['materialsBeforeConfirm'] != sample['controllersBefore']):
+        raise ValueError('Carried controller catalog, finite payment, formation or recovery mismatch')
+    return client
+
+
+def carried_server_readiness(remote):
+    check = (
+        "import host,json; "
+        "i=host.registered(host.REGISTRY,'gtmb','server'); "
+        "print(json.dumps(dict(availableMiB=host.require_memory()//1048576, "
+        "java=str(host.require_java26(i['server_java'])), world=str(host.server_world(i)), "
+        "leased=(i['_path']/'.testlab-host/lease.json').exists(), recovery=host.recovery_pending(i))))"
+    )
+    result = remote.ssh(['env', 'PYTHONPATH=' + str(remote.code / 'tools/testlab'), 'python3', '-B', '-c', check])
+    ready = json.loads(result.stdout)
+    if ready['leased'] or ready['recovery']:
+        raise RuntimeError('Registered GTMB Linux server is occupied or awaiting recovery')
+    return ready
+
+
 def verify_paid(receipt, run, scenario, action=None):
+    if scenario == CARRIED:
+        return verify_carried(receipt, run)
     samples = receipt['samples']
     if len(samples) != 1:
         raise ValueError('Expected one full paid construction')
@@ -589,13 +629,16 @@ def verify_topology_client_frames(output, clients):
             raise ValueError(f'Center arm {number} did not render the exact native source')
 
 
-def server_settings(root, world):
+def server_settings(root, world, protected_run=None):
     values = host.properties(root / 'server.properties')
     values.update({'level-name': world.name, 'level-type': 'FLAT', 'level-seed': '61312138', 'online-mode': 'false',
                    'server-ip': '127.0.0.1', 'enable-query': 'false', 'enable-rcon': 'false',
-                   'op-permission-level': '2', 'white-list': 'true', 'spawn-protection': '0'})
+                   'op-permission-level': '2', 'white-list': 'true', 'spawn-protection': '2' if protected_run else '0'})
+    # Vanilla enables spawn protection only with a non-empty operator list. The tested player stays non-operator.
+    operators = [{'uuid': str(uuid.uuid5(uuid.UUID(protected_run), 'unconnected-spawn-owner')),
+                  'name': 'GtmbSpawnOwner', 'level': 1}] if protected_run else []
     files = {'server.properties': ('\n'.join(k + '=' + v for k, v in values.items()) + '\n').encode(),
-             'ops.json': b'[]', 'whitelist.json': json.dumps([{'uuid': client_qa.ACTOR_UUID,
+             'ops.json': json.dumps(operators).encode(), 'whitelist.json': json.dumps([{'uuid': client_qa.ACTOR_UUID,
                                                               'name': client_qa.ACTOR}]).encode()}
     for name, absent in (('usercache.json', b'[]'), ('usernamecache.json', b'{}')):
         path = root / name
@@ -638,7 +681,8 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['scenario'] is not None and job['scenario'] not in FULL_CELLS
+                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED)
+                or job['scenario'] == CARRIED and job['previewOnly']
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or 'formedAction' not in job or job['formedAction'] not in (
@@ -673,7 +717,8 @@ def run_server(work, run):
                 world = client_qa.create_world(root, run)
                 with ExitStack() as stack:
                     stack.enter_context(preparation.prepared(root, config_entries, run, output, active))
-                    stack.enter_context(settings(root, server_settings(root, world), output, active))
+                    protected_run = run if job['scenario'] == CARRIED else None
+                    stack.enter_context(settings(root, server_settings(root, world, protected_run), output, active))
                     stack.enter_context(host.installed(root, artifacts, output / 'server-jars', extra_alive=active))
                     helper = host.unredirected(root / 'mods' / HELPER)
                     with helper.open('xb') as target:
@@ -866,11 +911,13 @@ def run_client(args):
         raise RuntimeError('Prepared client helper or instance path mismatch')
     artifacts = host.bundle_artifacts(args.bundle, MODULE)
     candidate = next(row for row in artifacts if row['modId'] == MODULE)
-    if args.scenario and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
+    if args.scenario in FULL_CELLS and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
         raise ValueError('Include the matching GTSR runtime for the full scenario')
     if args.scenario and not args.preview_only:
         with zipfile.ZipFile(candidate['path']) as archive:
             classes = set(archive.namelist())
+            if args.scenario == CARRIED and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
+                raise ValueError('Selected Testlab JAR lacks the carried controller client fixture')
             if 'com/miaokatze/gtmb/testlab/costs/mixin/MixinPaidConstructionReply.class' not in classes:
                 raise ValueError('Selected Testlab JAR does not include the full paid construction fixture')
             if args.formed_action in FORMED_TOPOLOGY_ACTIONS:
@@ -906,6 +953,9 @@ def run_client(args):
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
         report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
+    if args.scenario == CARRIED:
+        report['windowsAvailableMiB'] = host.require_memory() // 1048576
+        report['linuxReadiness'] = carried_server_readiness(remote)
     if not args.execute:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
@@ -956,6 +1006,13 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
+            if args.scenario == CARRIED:
+                splash = root / 'config/Betterloadingscreen/betterloadingscreen.cfg'
+                if splash.is_file():
+                    configs.append(dict(path=str(splash), module=MODULE, category='general',
+                                        properties={'threadedRendering': ('B', 'false')},
+                                        originalSHA256=host.sha(splash),
+                                        reason='Avoid the confirmed BLS and Angelica shared-context startup deadlock'))
             if args.scenario:
                 original = b'\n'.join(line for line in original.splitlines() if line.partition(b':')[0] != b'maxFps')
                 original += b'\nmaxFps:30\n'
@@ -968,7 +1025,10 @@ def run_client(args):
             stack.enter_context(settings(root, {'options.txt': original + b'\nfullscreen:false\npauseOnLostFocus:false\n'
                                                                           b'soundCategory_master:0.0\nrenderDistance:3\n'},
                                          output / 'client-settings', active))
-            port = stack.enter_context(remote.forward(ready['port']))
+            def tunnel_started(port, identity):
+                report['tunnel'] = {'localPort': port, 'remotePort': ready['port'], 'process': identity}
+
+            port = stack.enter_context(remote.forward(ready['port'], on_started=tunnel_started))
             api, desktop, startup = host.create_private_desktop('MiaoHost-gtmb-dedicated-' + run)
             stack.callback(api.CloseDesktop, desktop)
             report['privateDesktop'] = startup.lpDesktop
@@ -1011,6 +1071,8 @@ def run_client(args):
             elif args.scenario:
                 if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
+                if args.scenario == CARRIED and not (output / 'screenshots/carried-formed.png').is_file():
+                    raise ValueError('Missing screenshot from the client after native EBF formation')
                 if args.formed_action:
                     observed = verify_formed_action(server_result, run, args.formed_action)
                     if args.formed_action in FORMED_TOPOLOGY_ACTIONS:
@@ -1030,6 +1092,10 @@ def run_client(args):
     except (OSError, RuntimeError, ValueError, KeyError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
     finally:
+        if 'tunnel' in report:
+            cleanup['tunnelClosed'] = not host.alive(report['tunnel']['process'])
+            if not cleanup['tunnelClosed']:
+                report.update(status='FAIL', error=report.get('error', 'Owned GTMB SSH tunnel did not exit'))
         if lock is not None:
             cleanup['clientLeaseReleased'] = not lock.exists()
             try:
@@ -1066,10 +1132,8 @@ def run_client(args):
                                  or cleanup.get('linuxRegisteredProfileUnchanged') is not True)):
                         raise ValueError('Linux GTMB profile or exact GTSR configuration recovery proof is missing')
                 console = fixture.server / 'server-console.log'
-                if fixture.query(['test', '-f', console]).returncode == 0:
+                if final.get('status') == 'PASS' or fixture.query(['test', '-f', console]).returncode == 0:
                     remote.download(console, output / 'server-console.log')
-                elif final.get('status') == 'PASS':
-                    raise ValueError('Linux GTMB server console evidence is missing')
                 if (final.get('status') != 'PASS' or cleanup.get('clientForced') or not cleanup.get('clientLeaseReleased')
                         or not final.get('cleanup', {}).get('leaseReleased')
                         or not final.get('cleanup', {}).get('worldDeleted')):

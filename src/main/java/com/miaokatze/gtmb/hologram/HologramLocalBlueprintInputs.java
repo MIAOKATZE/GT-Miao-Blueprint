@@ -38,35 +38,52 @@ public final class HologramLocalBlueprintInputs {
     /** Converts already finalized controller rows one at a time without duplicating the whole snapshot. */
     public static HologramLocalBlueprintDocument controller(NBTTagCompound source, int cellCount,
         java.util.function.IntFunction<NBTTagCompound> cells) throws IOException {
-        HologramPresets.Preset draft = new HologramPresets.Preset();
-        draft.name = source.getString("title");
-        draft.controllerType = "area";
-        if (source.hasKey("facing", 3)) {
-            int facing = source.getInteger("facing");
-            if (facing >= 0 && facing < ExtendedFacing.values().length) draft.controllerFacing = facing;
+        var input = new ControllerInput(source, cellCount);
+        for (int i = 0; i < cellCount; i++) input.add(cells.apply(i));
+        return HologramLocalBlueprintDocument.fromCapture(
+            input.finish(),
+            source.getInteger("dimension"),
+            source.getInteger("x"),
+            source.getInteger("y"),
+            source.getInteger("z"));
+    }
+
+    /** Both local imports and server-owned selections convert the same finalized native rows. */
+    static final class ControllerInput {
+
+        final HologramPresets.Preset draft = new HologramPresets.Preset();
+        final HologramPresets.Structure structure = new HologramPresets.Structure();
+        final Map<String, HologramPresets.Cell> palette = new LinkedHashMap<>();
+        final String id;
+
+        ControllerInput(NBTTagCompound source, int cellCount) throws IOException {
+            draft.name = source.getString("title");
+            draft.controllerType = "area";
+            if (source.hasKey("facing", 3)) {
+                int facing = source.getInteger("facing");
+                if (facing >= 0 && facing < ExtendedFacing.values().length) draft.controllerFacing = facing;
+            }
+            int x = source.getInteger("x"), y = source.getInteger("y"), z = source.getInteger("z");
+            id = x + "," + y + "," + z;
+            structure.id = id;
+            structure.name = draft.name;
+            structure.sourceClass = emptyAsNull(source.getString("sourceClass"));
+            structure.sourceMod = emptyAsNull(source.getString("sourceMod"));
+            structure.main = Math.max(1, source.getInteger("main"));
+            structure.mainExplicit = source.getBoolean("mainExplicit");
+            structure.noHatches = source.getBoolean("noHatches");
+            NBTTagCompound channels = source.getCompoundTag("channels");
+            for (Object key : channels.func_150296_c()) {
+                String channel = String.valueOf(key);
+                structure.channels.put(channel, channels.getInteger(channel));
+            }
+            HologramBlueprintLimits.require(cellCount);
         }
-        int x = source.getInteger("x"), y = source.getInteger("y"), z = source.getInteger("z");
-        String id = x + "," + y + "," + z;
-        HologramPresets.Structure structure = new HologramPresets.Structure();
-        structure.id = id;
-        structure.name = draft.name;
-        structure.sourceClass = emptyAsNull(source.getString("sourceClass"));
-        structure.sourceMod = emptyAsNull(source.getString("sourceMod"));
-        structure.main = Math.max(1, source.getInteger("main"));
-        structure.mainExplicit = source.getBoolean("mainExplicit");
-        structure.noHatches = source.getBoolean("noHatches");
-        NBTTagCompound channels = source.getCompoundTag("channels");
-        for (Object key : channels.func_150296_c()) {
-            String channel = String.valueOf(key);
-            structure.channels.put(channel, channels.getInteger(channel));
-        }
-        HologramBlueprintLimits.require(cellCount);
-        Map<String, HologramPresets.Cell> palette = new LinkedHashMap<>();
-        for (int i = 0; i < cellCount; i++) {
-            NBTTagCompound row = cells.apply(i);
+
+        void add(NBTTagCompound row) throws IOException {
             ItemStack material = ItemStack.loadItemStackFromNBT(row.getCompoundTag("targetStack"));
             if (material == null && row.getString("wantId")
-                .isEmpty()) continue;
+                .isEmpty()) return;
             HologramPresets.Cell cell = material == null ? new HologramPresets.Cell()
                 : HologramPresets
                     .cell(material, row.getInteger("dx"), row.getInteger("dy"), row.getInteger("dz"), -1, false);
@@ -105,9 +122,13 @@ public final class HologramLocalBlueprintInputs {
                 cell.item + ":" + cell.damage,
                 ignored -> HologramPresets.cell(material, 0, 0, 0, -1, false));
         }
-        draft.palette.addAll(palette.values());
-        draft.structures.add(structure);
-        return HologramLocalBlueprintDocument.fromCapture(draft, source.getInteger("dimension"), x, y, z);
+
+        HologramPresets.Preset finish() {
+            draft.schema = 2;
+            draft.palette.addAll(palette.values());
+            draft.structures.add(structure);
+            return draft;
+        }
     }
 
     private static String emptyAsNull(String value) {

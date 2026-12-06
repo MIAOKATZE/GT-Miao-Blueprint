@@ -125,6 +125,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
         NBTTagCompound settings, String session, ExtendedFacing detachedFacing, NBTTagCompound siteObservation) {
+        this(tile, dimension, side, tool, settings, session, detachedFacing, siteObservation, false);
+    }
+
+    private HologramLocalControllerCapture(TileEntity tile, int dimension, int side, ItemStack tool,
+        NBTTagCompound settings, String session, ExtendedFacing detachedFacing, NBTTagCompound siteObservation,
+        boolean carriedController) {
         this.tile = tile;
         this.world = tile.getWorldObj();
         this.dimension = dimension;
@@ -140,7 +146,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         controllerBlock = world == null || !world.blockExists(x, y, z) ? Blocks.air : world.getBlock(x, y, z);
         controllerMeta = controllerBlock == Blocks.air ? 0 : world.getBlockMetadata(x, y, z);
         controllerId = tile instanceof IGregTechTileEntity gt ? gt.getMetaTileID() : -1;
-        nativeWorkflow = !alreadyDetached && controllerId >= 0
+        nativeWorkflow = (!alreadyDetached || carriedController) && controllerId >= 0
             && HologramStructureDiscovery.constructable(
                 tile,
                 liveContext,
@@ -169,6 +175,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     /** A file-owned controller uses the same preview execution and coordinate conversion as a live target. */
     static HologramLocalControllerCapture forBlueprint(Block block, int meta, int id, String sourceClass,
         ExtendedFacing orientation, NBTTagCompound controllerState, NBTTagCompound settings) throws IOException {
+        return detached(block, meta, id, sourceClass, orientation, controllerState, settings, false);
+    }
+
+    static HologramLocalControllerCapture detached(Block block, int meta, int id, String sourceClass,
+        ExtendedFacing orientation, NBTTagCompound controllerState, NBTTagCompound settings, boolean carriedController)
+        throws IOException {
         if (block == null || block == Blocks.air || id >= GregTechAPI.METATILEENTITIES.length)
             throw new IOException("来源控制器未注册");
         Object prototype = id < 0 ? null : GregTechAPI.METATILEENTITIES[id];
@@ -220,6 +232,11 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         IAlignment alignment = alignment(copy, HologramStructureDiscovery.context(copy));
         if (alignment != null && alignment.getExtendedFacing() != orientation
             && !alignment.checkedSetExtendedFacing(orientation)) throw new IOException("无法恢复来源控制器的朝向");
+        if (carriedController && id >= 0 && controllerState != null) {
+            var portable = new NBTTagCompound();
+            HologramNativeConfiguration.capture(copy, null, portable);
+            settings.setTag("siteControllerConfiguration", portable);
+        }
         return new HologramLocalControllerCapture(
             copy,
             0,
@@ -229,7 +246,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             settings,
             "",
             orientation,
-            null);
+            null,
+            carriedController);
     }
 
     /** The native tool stack count is a physical signal, not a previous GTMB planning value. */
@@ -867,18 +885,31 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             HologramRuntimeMetrics
                 .finish(HologramRuntimeMetrics.Activity.LOCAL_CONTROLLER_CAPABILITIES, capabilityStart);
         }
-        if (alreadyDetached && capture != null
-            && capture.sourceResolution.status == StructureSources.Status.READY
-            && capture.sourceResolution.hasObservedReadSet()) {
-            StructureSources.ReadSet source = capture.sourceResolution.validityProof();
-            HologramDeclarationAdapters.Bindings declarations = capture.declarationBindings;
-            reuseProof = () -> {
-                String failure = source.invalidReason();
-                return failure == null ? declarations.validityFailure() : failure;
-            };
-        }
+        reuseProof = detachedProof();
         close();
         return state;
+    }
+
+    StructureSources.ReadSet detachedProof() {
+        if (!alreadyDetached || capture == null
+            || capture.sourceResolution.status != StructureSources.Status.READY
+            || !capture.sourceResolution.hasObservedReadSet()) return null;
+        StructureSources.ReadSet source = capture.sourceResolution.validityProof();
+        HologramDeclarationAdapters.Bindings declarations = capture.declarationBindings;
+        return () -> {
+            String failure = source.invalidReason();
+            return failure == null ? declarations.validityFailure() : failure;
+        };
+    }
+
+    Class<?> controllerTileClass() {
+        return tile.getClass();
+    }
+
+    com.gtnewhorizon.structurelib.alignment.IAlignmentLimits nonGtAlignmentLimits() {
+        if (controllerId >= 0) return null;
+        IAlignment align = alignment(tile, liveContext);
+        return align == null ? null : align.getAlignmentLimits();
     }
 
     StructureSources.ReadSet reuseProof() {
@@ -932,7 +963,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                         compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision, x, y, z);
                     nativeTarget.collectFinalizedRows(this::appendFinalizedTarget);
                 }
-                if (formedPieces == null) nativeTarget.installedHatchSource(this::installedHatch);
+                if (formedPieces == null && !alreadyDetached) nativeTarget.installedHatchSource(this::installedHatch);
             }
             if (!nativeTarget.advance(deadline)) return false;
             detachedTile = nativeTarget.controller();

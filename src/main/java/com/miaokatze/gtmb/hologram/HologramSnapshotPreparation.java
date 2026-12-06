@@ -83,7 +83,8 @@ final class HologramSnapshotPreparation {
         if (previous != null && previous.valid()) return;
         if (previous != null) cancel(previous);
         if (TASKS.size() >= MAX_TASKS) {
-            if (s.presentationTransition != null || HologramControllerOpen.pendingId(s) > 0)
+            if (s.presentationTransition != null || s.selectionPublication != null
+                || HologramControllerOpen.pendingId(s) > 0)
                 HologramNetwork.transportFailure(
                     s.player,
                     s.id,
@@ -518,6 +519,7 @@ final class HologramSnapshotPreparation {
                 && !HologramCellPolicy.decorationTarget(s, c)
                 && !(s.virtual && s.virtualPreset != null
                     && s.virtualPreset.schema >= 2
+                    && !HologramControllerSelection.mandatoryShell(s, pinned)
                     && HologramGtswnPlacementMaterials.freeShell(c.block, pinned))) {
                 ItemStack stack = HologramEssentia.shellMaterial(pinned);
                 stack.stackSize = 1;
@@ -530,7 +532,8 @@ final class HologramSnapshotPreparation {
                 }
                 req.setLong("required", Math.addExact(req.getLong("required"), 1L));
                 req.setLong("shellRequired", Math.addExact(req.getLong("shellRequired"), 1L));
-                if (!HologramRecovery.hasSeal(pinned) && HologramDecorationVoucher.covered(c.block, pinned))
+                if (!HologramControllerSelection.mandatoryShell(s, pinned) && !HologramRecovery.hasSeal(pinned)
+                    && HologramDecorationVoucher.covered(c.block, pinned))
                     req.setLong("voucherShellRequired", Math.addExact(req.getLong("voucherShellRequired"), 1L));
             }
             if (observed.inScope && "pending".equals(c.status) && s.mode != 2)
@@ -685,6 +688,7 @@ final class HologramSnapshotPreparation {
                     s.scanSelectedPositions.clear();
                 } else HologramLocalPlanRefresh.snapshotComplete(s, state);
                 s.jobPublication.published(s.player.worldObj.getTotalWorldTime(), s.planRevision, s.uiSequence);
+                HologramControllerSelection.published(s, ticket.sequence());
                 progress("snapshot.encode", "gzip", ticket.encodingBytes(), ticket.encodingBytes(), true);
                 TASKS.remove(s);
             });

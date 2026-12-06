@@ -144,7 +144,7 @@ public final class HologramClient {
     private static final java.util.Deque<HologramSnapshotInbox.Result<NBTTagCompound>> deferredSnapshots = new java.util.ArrayDeque<>();
     private static int deferredCellRows;
     private static final int DEFERRED_SNAPSHOT_LIMIT = 8, DEFERRED_CELL_LIMIT = 16384;
-    private static final long SNAPSHOT_PREPARE_NANOS = 2_000_000L;
+    static final long SNAPSHOT_PREPARE_NANOS = 2_000_000L;
     private static long firstTraceFragment = -1;
     private static long snapshotFlowGeneration = -1, snapshotFlowReceiving = -1, snapshotFlowRetiring = -1;
     private static long snapshotFlowConsumed = -1, snapshotFlowSentAt;
@@ -182,6 +182,7 @@ public final class HologramClient {
         HologramIsometricCamera.INSTANCE.install();
         HologramLibraryClient.INSTANCE.install();
         HologramCutClient.INSTANCE.install();
+        HologramControllerPicker.install();
 
         HologramNetwork.setProgressReceiver(nbt -> {
             Minecraft minecraft = Minecraft.getMinecraft();
@@ -536,6 +537,12 @@ public final class HologramClient {
                     .begin(state.data, anchor, HologramBackgroundTasks.commandSequence(state.session), input)) return;
             } else {
                 if (intent == HologramWorldFlow.Intent.OPEN) {
+                    if (worldStage() == HologramWorldFlow.Stage.LOCKED
+                        && state.data.getBoolean("controllerSelectionPlacement")) {
+                        // The reviewed target is the locked projection, even when the crosshair hits another block.
+                        worldAction("useAir");
+                        return;
+                    }
                     TileEntity tile = air ? null
                         : mc.theWorld
                             .getTileEntity(input.getInteger("x"), input.getInteger("y"), input.getInteger("z"));
@@ -1891,6 +1898,7 @@ public final class HologramClient {
                     == result.transportSequence)
                 opening.closeControllerOpening();
             snapshotHandled(result, false);
+            HologramControllerPicker.decodingFailed(result.transportSequence);
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Hologram snapshot decoding failed", result.failure);
             decodeNotice("decodeError", "Hologram snapshot decoding failed; the previous preview was retained.");
             return;
@@ -1910,6 +1918,11 @@ public final class HologramClient {
             return;
         }
         if (!validSnapshotIdentity(nbt)) {
+            snapshotHandled(result, true);
+            return;
+        }
+        if (nbt.hasKey("selectionRequestId", 4) && HologramControllerPicker
+            .prepareSnapshot(nbt, prepared -> installSnapshot(nbt, prepared, result.transportSequence))) {
             snapshotHandled(result, true);
             return;
         }
@@ -2143,6 +2156,12 @@ public final class HologramClient {
     }
 
     private static void installSnapshot(NBTTagCompound nbt, HologramState prepared, long transportSequence) {
+        if (nbt.hasKey("selectionRequestId", 4)) {
+            NBTTagCompound incoming = nbt;
+            if (HologramControllerPicker
+                .awaitServerCommit(incoming, prepared, () -> installSnapshot(incoming, prepared, transportSequence)))
+                return;
+        }
         long controllerRequest = nbt.getLong("controllerOpenId");
         boolean openingCutWorkspace = "cutWorkspace".equals(nbt.getString("openPurpose"));
         if (openingCutWorkspace && !acceptsCutWorkspaceOpening(nbt)) return;
@@ -2282,6 +2301,7 @@ public final class HologramClient {
         if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
+        if (next.data.hasKey("selectionRequestId", 4)) HologramControllerPicker.published(next);
         if (constructionStarted && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();
             return;
@@ -2373,7 +2393,7 @@ public final class HologramClient {
     }
 
     private static void restorePlacementDeidentification(HologramState snapshot) {
-        if (!snapshot.data.getBoolean("virtualPlacement")) {
+        if (!snapshot.data.getBoolean("virtualPlacement") || snapshot.data.getBoolean("controllerSelectionPlacement")) {
             placementIdentitySync.clear();
             return;
         }

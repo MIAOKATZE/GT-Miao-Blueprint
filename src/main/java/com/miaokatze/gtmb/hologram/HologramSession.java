@@ -49,6 +49,15 @@ final class HologramSession {
     boolean stockNativePrivate;
     /** A controller-free projection page is still a distinct server-owned editor domain. */
     boolean emptyProjection;
+    /** Exact server-owned item chosen for an independent controller declaration. */
+    ItemStack selectionController;
+    Class<?> selectionTileClass;
+    com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer<?> selectionProvider;
+    long selectionRequestId, selectionSourceRevision, selectionDeclarationGeneration, selectionInstallId,
+        selectionCatalogId;
+    com.miaokatze.gtmb.api.StructureSources.ReadSet selectionSourceProof;
+    com.gtnewhorizon.structurelib.alignment.IAlignmentLimits selectionAlignmentLimits;
+    HologramControllerSelection.Publication selectionPublication;
     boolean projectionDiscardApproved;
     boolean projectionAreaImportDiscard;
     HologramPresets.Preset projectionSourcePreset;
@@ -270,21 +279,10 @@ final class HologramSession {
                 .getBoolean("gtitHologramDowngrade");
         // Copies retain identity. Exact creative NBT clones represent the same logical tool;
         // opening any target rotates the session nonce and invalidates old client actions.
-        if (initializeTool && heldStack != null) {
-            if (!heldStack.hasTagCompound()) heldStack.setTagCompound(new NBTTagCompound());
-            if (heldStack.getTagCompound()
-                .getString(HologramSessionKeys.TOOL_ID)
-                .isEmpty())
-                heldStack.getTagCompound()
-                    .setString(
-                        HologramSessionKeys.TOOL_ID,
-                        UUID.randomUUID()
-                            .toString());
-            p.inventory.markDirty();
-        }
-        toolId = heldStack == null || !heldStack.hasTagCompound() ? ""
-            : heldStack.getTagCompound()
-                .getString(HologramSessionKeys.TOOL_ID);
+        toolId = initializeTool && heldStack != null ? ensureToolId(p, heldStack)
+            : heldStack == null || !heldStack.hasTagCompound() ? ""
+                : heldStack.getTagCompound()
+                    .getString(HologramSessionKeys.TOOL_ID);
         openTick = p.worldObj.getTotalWorldTime();
         context = HologramStructureDiscovery.context(target);
         NBTTagCompound seed = HologramLocalControllerCapture.toolSettings(heldStack);
@@ -297,6 +295,20 @@ final class HologramSession {
                 .ordinal();
         }
         constructable = HologramStructureDiscovery.constructable(target, context, side);
+    }
+
+    static String ensureToolId(EntityPlayerMP player, ItemStack tool) {
+        if (!tool.hasTagCompound()) tool.setTagCompound(new NBTTagCompound());
+        String id = tool.getTagCompound()
+            .getString(HologramSessionKeys.TOOL_ID);
+        if (id.isEmpty()) {
+            id = UUID.randomUUID()
+                .toString();
+            tool.getTagCompound()
+                .setString(HologramSessionKeys.TOOL_ID, id);
+            player.inventory.markDirty();
+        }
+        return id;
     }
 
     static void resetJobCounts(HologramSession s, boolean partial) {

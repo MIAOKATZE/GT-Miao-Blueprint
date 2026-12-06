@@ -108,6 +108,7 @@ public final class HologramNetwork {
         stockNativeServer.reset();
         HologramNativePresetStock.reset();
         HologramMaterialStockWire.reset();
+        HologramControllerSelection.reset();
         HologramAttachmentUpload.clearServer();
         retiredPlacementGate.clear();
         // On an in-process reset keep the intent watermark; an old already-issued ticket is no longer usable.
@@ -229,6 +230,7 @@ public final class HologramNetwork {
 
     static void releaseStockNative(HologramWorkspace.ActionEndpoint endpoint) {
         stockNativeServer.release(endpoint);
+        HologramControllerSelection.disconnected(endpoint);
     }
 
     public static boolean sendStockNativeControl(HologramStockNativeWire.Key key,
@@ -1082,6 +1084,7 @@ public final class HologramNetwork {
         HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.SNAPSHOT_DROPPED, 1);
         com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
             .warn("Hologram " + code + " failed for " + session + " uiSequence=" + uiSequence, failure);
+        HologramControllerSelection.publicationFailed(HologramWorkspace.find(player.getUniqueID()), session);
         HologramSession restored = HologramWorkspace.rollbackPresentation(player, session, uiSequence);
         if (restored != null) {
             session = restored.id;
@@ -1758,6 +1761,11 @@ public final class HologramNetwork {
 
         public IMessage onMessage(Action msg, MessageContext ctx) {
             // Retired control packets from older clients must never enter workspace command dispatch.
+            if (msg.tag.hasKey(HologramControllerSelection.MARKER)) {
+                if (ctx != null) HologramControllerSelection
+                    .enqueue(msg.tag, HologramWorkspace.captureActionEndpoint(ctx.getServerHandler()));
+                return null;
+            }
             if (msg.tag.hasKey(HologramMaterialStockWire.MARKER)) {
                 if (ctx != null) HologramMaterialStockWire
                     .enqueue(msg.tag, HologramWorkspace.captureActionEndpoint(ctx.getServerHandler()));
@@ -1904,13 +1912,20 @@ public final class HologramNetwork {
             }
             return;
         }
-        if ("confirmVirtualPosition".equals(action)) {
-            HologramWorldPlacementWorkflow
+        if ("confirmVirtualPosition".equals(action) || "unlockVirtualPosition".equals(action)
+            || "nudgeVirtualPosition".equals(action)) {
+            var session = HologramWorkspace.find(player.getUniqueID());
+            if (session != null && session.player == player
+                && session.selectionController != null
+                && session.selectionPublication == null
+                && session.id.equals(tag.getString("session"))) {
+                if ("confirmVirtualPosition".equals(action)) HologramService.confirmWorldPosition(player, tag);
+                else if ("unlockVirtualPosition".equals(action)) HologramService.unlockWorldPosition(player, tag);
+                else HologramService.nudgeWorldPosition(player, tag);
+            } else if ("confirmVirtualPosition".equals(action)) HologramWorldPlacementWorkflow
                 .rejectPositionLock(player, tag, HologramActionDispatcher.REOPEN_NATIVE_OPERATION);
-            return;
-        }
-        if ("unlockVirtualPosition".equals(action) || "nudgeVirtualPosition".equals(action)) {
-            if (com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
+            else if (com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector
+                .isProjector(player.getHeldItem()))
                 player.addChatMessage(
                     new net.minecraft.util.ChatComponentText(HologramActionDispatcher.REOPEN_NATIVE_OPERATION));
             return;
@@ -1940,8 +1955,17 @@ public final class HologramNetwork {
         if ("useBlock".equals(action) || "useAir".equals(action)) {
             if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
                 return;
-            if ("useAir".equals(action)) HologramService.openAir(player);
-            else {
+            if ("useAir".equals(action)) {
+                var owner = HologramWorkspace.find(player.getUniqueID());
+                if (tag.hasKey("session") || owner != null && owner.selectionController != null) {
+                    if (owner == null || owner.player != player || !owner.id.equals(tag.getString("session"))) return;
+                    if (owner.selectionController != null && (!owner.virtualLocked || owner.selectionPublication != null
+                        || !tag.hasKey("planRevision", 4)
+                        || owner.planRevision != tag.getLong("planRevision")
+                        || !HologramSessionPolicy.valid(owner))) return;
+                }
+                HologramService.openAir(player);
+            } else {
                 int x = tag.getInteger("x"), y = tag.getInteger("y"), z = tag.getInteger("z");
                 int side = tag.getInteger("side");
                 if (side < 0 || side > 5 || !player.worldObj.blockExists(x, y, z)) return;
@@ -1960,6 +1984,10 @@ public final class HologramNetwork {
     public static final class ClientHandler implements IMessageHandler<State, IMessage> {
 
         public IMessage onMessage(State msg, MessageContext ctx) {
+            if (msg.tag.hasKey(HologramControllerSelection.MARKER)) {
+                if (ctx != null) HologramControllerSelection.receive(msg.tag, ctx.netHandler);
+                return null;
+            }
             if (msg.tag.hasKey(HologramMaterialStockWire.MARKER)) {
                 if (ctx != null) HologramMaterialStockWire.receive(msg.tag, ctx.netHandler);
                 return null;

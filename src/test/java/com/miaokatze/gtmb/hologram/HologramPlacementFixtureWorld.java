@@ -13,6 +13,7 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.chunk.Chunk;
@@ -36,6 +37,7 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
     private Map<String, State> placed;
     private List<String> writes;
     private boolean armed;
+    private boolean nativeTiles;
 
     static HologramPlacementFixtureWorld create(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
         HologramPlacementFixtureWorld world = (HologramPlacementFixtureWorld) unsafe
@@ -62,6 +64,12 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
 
     void arm() {
         armed = true;
+    }
+
+    void armWithTiles() {
+        occupants = new HashMap<>();
+        nativeTiles = true;
+        arm();
     }
 
     /** A soft-expired slice still admits the first work item, and cannot accidentally batch the second. */
@@ -119,6 +127,13 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
             .add(new BlockSnapshot(this, x, y, z, getBlock(x, y, z), getBlockMetadata(x, y, z), flags));
         String position = position(x, y, z);
         placed.put(position, new State(block, metadata));
+        if (nativeTiles) {
+            occupants.remove(position);
+            if (block.hasTileEntity(metadata)) {
+                var tile = block.createTileEntity(this, metadata);
+                if (tile != null) setTileEntity(x, y, z, tile);
+            }
+        }
         writes.add(position);
         return true;
     }
@@ -129,9 +144,11 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
         String position = position(x, y, z);
         State saved = placed.get(position);
         if (saved == null) return false;
-        if (captureBlockSnapshots)
+        if (captureBlockSnapshots && !nativeTiles)
             capturedBlockSnapshots.add(new BlockSnapshot(this, x, y, z, saved.block, saved.metadata, flags));
         placed.put(position, new State(saved.block, metadata));
+        var tile = nativeTiles ? occupants.get(position) : null;
+        if (tile != null) tile.blockMetadata = metadata;
         return true;
     }
 
@@ -145,6 +162,29 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
 
     @Override
     public void removeTileEntity(int x, int y, int z) {
+        if (nativeTiles) {
+            occupants.remove(position(x, y, z));
+            return;
+        }
         if (getTileEntity(x, y, z) != null) throw new AssertionError("Unexpected fixture tile removal");
+    }
+
+    @Override
+    public void setTileEntity(int x, int y, int z, TileEntity tile) {
+        if (!armed || !nativeTiles) {
+            super.setTileEntity(x, y, z, tile);
+            return;
+        }
+        tile.setWorldObj(this);
+        tile.xCoord = x;
+        tile.yCoord = y;
+        tile.zCoord = z;
+        occupants.put(position(x, y, z), tile);
+    }
+
+    @Override
+    public void markTileEntityChunkModified(int x, int y, int z, TileEntity tile) {
+        // The in-memory fixture retains the existing tile without emitting chunk notifications.
+        if (!nativeTiles) super.markTileEntityChunkModified(x, y, z, tile);
     }
 }

@@ -37,6 +37,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         HologramStockNativeWire.REPLACEMENT_CHOICES };
 
     HologramUiModules ui = new HologramUiModules(this);
+    private boolean ordinaryOpening;
     private final HologramEditorWorkspaces.Graphs workspaceGraphs = new HologramEditorWorkspaces.Graphs();
     private final java.util.Set<HologramUiModules> initializedGraphs = java.util.Collections
         .newSetFromMap(new java.util.IdentityHashMap<>());
@@ -124,8 +125,21 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     static HologramScreen localWorkspace(ItemStack tool, int dimension) {
-        return new HologramScreen(
+        HologramScreen screen = new HologramScreen(
             localWorkspaceState(HologramLocalControllerCapture.toolSettings(tool), dimension, "blueprint"));
+        screen.ordinaryOpening = true;
+        return screen;
+    }
+
+    boolean ordinaryOpening() {
+        return ordinaryOpening;
+    }
+
+    boolean canChooseController() {
+        return ordinaryOpening && ui.workspaces.projection()
+            && !ui.session.isTutorial()
+            && !ui.hatchPlacement.active()
+            && !HologramBackgroundTasks.busy();
     }
 
     private static HologramState localWorkspaceState(NBTTagCompound settings, int dimension, String workspace) {
@@ -1096,8 +1110,23 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         if ("blueprint".equals(next) && suspendedLocalBlueprint != null) {
             updateState(suspendedLocalBlueprint);
             suspendedLocalBlueprint = null;
-        } else if ("blueprint".equals(next) || "projection".equals(next))
-            updateState(localWorkspaceState(current.data, current.data.getInteger("dimension"), next));
+        } else if ("blueprint".equals(next) || "projection".equals(next)) {
+            HologramState local = localWorkspaceState(current.data, current.data.getInteger("dimension"), next);
+            if (ordinaryOpening && "projection".equals(next)) {
+                HologramState old = HologramControllerPicker.retainedPreview(minecraft());
+                if (old != null) {
+                    NBTTagCompound view = local.data;
+                    view.setBoolean("target", true);
+                    view.setBoolean("localStandardController", false);
+                    view.setBoolean("virtualPlacement", false);
+                    view.setBoolean("virtualLocked", false);
+                    view.setBoolean("blueprintAwaitingConfirmation", false);
+                    view.setString("title", old.data.getString("title"));
+                    local = old.reopenControllerSite(view);
+                }
+            }
+            updateState(local);
+        }
     }
 
     void cancelLocalSourceSwitch() {
@@ -2707,6 +2736,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     protected boolean muiKeyBefore(char character, int key) {
         boolean escape = key == org.lwjgl.input.Keyboard.KEY_ESCAPE;
         boolean back = escape || key == org.lwjgl.input.Keyboard.KEY_E && !ui.router.textFieldFocused();
+        if (back && HologramControllerPicker.back(this)) return true;
         if (controllerRequest > 0) {
             if (back) deferControllerClose(escape);
             return true;

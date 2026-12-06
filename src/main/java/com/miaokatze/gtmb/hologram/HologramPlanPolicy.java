@@ -262,7 +262,12 @@ final class HologramPlanPolicy {
                 Block actual = loaded ? world.getBlock(cell.x, cell.y, cell.z) : Blocks.air;
                 int meta = loaded ? world.getBlockMetadata(cell.x, cell.y, cell.z) : 0;
                 TileEntity tile = loaded ? world.getTileEntity(cell.x, cell.y, cell.z) : null;
-                if ("blocked".equals(classifier.classify(s, cell, i, loaded, actual, meta, tile))) blocked++;
+                String state = classifier.classify(s, cell, i, loaded, actual, meta, tile);
+                if (s.selectionController != null && ("protected".equals(state) || "unsupported".equals(state))) {
+                    s.status = loaded ? "结构中有无法放置的位置，请解锁并检查位置或朝向。" : "结构经过尚未加载的区块，请靠近后重试。";
+                    return false;
+                }
+                if ("blocked".equals(state)) blocked++;
             }
         }
         if (blocked == 0) return true;

@@ -68,6 +68,11 @@ public final class HologramFourMachineWorldFixture {
 
     public HologramFourMachineWorldFixture(WorldServer world, EntityPlayerMP actor, UUID expectedActor,
         Path recoveryFile) throws Exception {
+        this(world, actor, expectedActor, recoveryFile, 0);
+    }
+
+    HologramFourMachineWorldFixture(WorldServer world, EntityPlayerMP actor, UUID expectedActor, Path recoveryFile,
+        int chunkOffsetX) throws Exception {
         require(
             world != null && actor != null && actor.worldObj == world && expectedActor.equals(actor.getUniqueID()),
             "Wrong actual fixture actor");
@@ -102,7 +107,7 @@ public final class HologramFourMachineWorldFixture {
             "Owned projector and terminal slots unavailable");
         toolSlot = empty;
         int[] base = fixtureAnchor(originalX, originalZ);
-        x = base[0];
+        x = base[0] + chunkOffsetX * 16;
         y = base[1];
         z = base[2];
         NBTTagCompound ledger = new NBTTagCompound();
@@ -279,6 +284,10 @@ public final class HologramFourMachineWorldFixture {
 
     public boolean bankReady() throws Exception {
         return bank.ready();
+    }
+
+    appeng.api.networking.security.ISecurityGrid protectDisk() throws Exception {
+        return bank.protectDisk();
     }
 
     void resetDemolitionInventory(boolean terminal) throws Exception {

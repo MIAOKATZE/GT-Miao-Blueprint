@@ -186,6 +186,12 @@ final class HologramEditorShell {
                 .top(8)
                 .setEnabledIf(w -> ui.session.workbenchModelVisible()));
         viewport.child(
+            chooseControllerButton().leftRel(.5f, 0, .5f)
+                .top(31)
+                .setEnabledIf(
+                    w -> ui.host.parent()
+                        .canChooseController() && ui.workspaces.hasProjectionContent()));
+        viewport.child(
             HologramEditorNativeTheme
                 .label(
                     () -> HologramNativeDifference.viewportCaption(ui.session.state(), ui.preview.view()),
@@ -220,6 +226,8 @@ final class HologramEditorShell {
             .disableHoverBackground()
             .overlay((context, x, y, width, height, theme) -> {
                 com.cleanroommc.modularui.drawable.GuiDraw.drawRect(x, y, width, height, 0xc8292d2f);
+                if (ui.host.parent()
+                    .ordinaryOpening()) return;
                 String message = projector("editor.open_controller");
                 ui.host.font()
                     .drawString(
@@ -229,9 +237,18 @@ final class HologramEditorShell {
                         y + height / 2,
                         0xffdad3c6);
             })
-            .onMousePressed(button -> true)
+            .onMousePressed(button -> {
+                if (button == 0 && ui.host.parent()
+                    .canChooseController()) HologramControllerPicker.open(ui.host.parent());
+                return true;
+            })
             .setEnabledIf(w -> ui.workspaces.emptyProjection());
         workspace.child(empty);
+        workspace.child(
+            chooseControllerButton().center()
+                .setEnabledIf(
+                    w -> ui.host.parent()
+                        .canChooseController() && ui.workspaces.emptyProjection()));
         registerTarget("projection.empty", empty);
         editBody.setEnabledIf(w -> !ui.workspaces.isCut());
         cutBody.setEnabledIf(w -> ui.workspaces.isCut());
@@ -297,12 +314,12 @@ final class HologramEditorShell {
                         .widthRel(1f)
                         .height(12))
                 .child(
-                    HologramEditorNativeTheme
-                        .label(
-                            () -> ui.workspaces.projection() ? projector("editor.controller_fixed")
-                                : ui.workspaces.isCut() ? projector("editor.cut_world")
-                                    : ui.library.blueprintSaveState(),
-                            HologramEditorNativeTheme.MUTED)
+                    HologramEditorNativeTheme.label(
+                        () -> ui.workspaces.projection() ? (ui.host.parent()
+                            .ordinaryOpening() ? HologramControllerPicker.word("source")
+                                : projector("editor.controller_fixed"))
+                            : ui.workspaces.isCut() ? projector("editor.cut_world") : ui.library.blueprintSaveState(),
+                        HologramEditorNativeTheme.MUTED)
                         .widthRel(1f)
                         .height(10)));
         // Tasks share the existing document row; their arrival must never move the mode bar or canvas.
@@ -366,8 +383,17 @@ final class HologramEditorShell {
     }
 
     private String workspaceHint() {
+        if (ui.workspaces.projection() && ui.host.parent()
+            .ordinaryOpening()) return HologramControllerPicker.word("hint");
         return ui.workspaces.projection() ? projector("editor.projection_hint")
             : ui.workspaces.isCut() ? projector("editor.cut_hint") : projector("editor.blueprint_hint");
+    }
+
+    private com.miaokatze.miaoui.widget.MiaoButton chooseControllerButton() {
+        return new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.choose")
+            .label(() -> HologramControllerPicker.word("choose"))
+            .action(() -> HologramControllerPicker.open(ui.host.parent()))
+            .size(116, 21);
     }
 
     private IWidget buildLaunchers() {
@@ -706,6 +732,7 @@ final class HologramEditorShell {
 
     void tick() {
         if (root == null || paused || properties == null) return;
+        HologramControllerPicker.tick(ui.host.parent());
         if (footer != null) footer.setEnabled(!ui.workspaces.emptyProjection());
         refreshTaskProgress();
         boolean showingCut = ui.workspaces.isCut();

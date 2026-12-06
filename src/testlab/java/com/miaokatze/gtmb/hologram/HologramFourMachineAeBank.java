@@ -28,6 +28,7 @@ import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.helpers.WirelessTerminalGuiObject;
 import appeng.me.helpers.IGridProxyable;
+import appeng.tile.misc.TileSecurity;
 import appeng.tile.networking.TileDenseEnergyCell;
 import appeng.tile.networking.TileWireless;
 import appeng.tile.storage.TileDrive;
@@ -48,6 +49,7 @@ final class HologramFourMachineAeBank {
     private final TileDenseEnergyCell power;
     private final TileWireless wap;
     private final TileDrive drive;
+    private TileSecurity securityStation;
     private final ItemStack terminal;
     private final int slot, sourceLimit;
     private final double finiteCapacity, initialAE;
@@ -299,6 +301,26 @@ final class HologramFourMachineAeBank {
         result.setInteger("suppliedItems", totalSupplied);
         result.setTag("terminal", terminal.writeToNBT(new NBTTagCompound()));
         return result;
+    }
+
+    ISecurityGrid protectDisk() throws Exception {
+        if (securityStation == null) securityStation = place(
+            AEApi.instance()
+                .definitions()
+                .blocks()
+                .security()
+                .maybeBlock()
+                .get(),
+            controller.xCoord,
+            controller.yCoord + 1,
+            controller.zCoord,
+            TileSecurity.class);
+        if (!securityStation.isSecurityEnabled() || !drive.getProxy()
+            .isActive()) return null;
+        ISecurityGrid permissions = drive.getProxy()
+            .getGrid()
+            .getCache(ISecurityGrid.class);
+        return permissions.isAvailable() ? permissions : null;
     }
 
     void removeOwned() {
