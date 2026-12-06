@@ -174,6 +174,13 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         return simulation.probe.hatchSlot(new HologramProjectorSimulation.Position(x, y, z));
     }
 
+    ItemStack defaultCasingAt(int dx, int dy, int dz) {
+        var anchor = simulation.controller;
+        var casing = simulation.probe.casingAt(
+            new HologramProjectorSimulation.Position(anchor.xCoord + dx, anchor.yCoord + dy, anchor.zCoord + dz));
+        return casing == null ? null : casing.copy();
+    }
+
     boolean acceptsHatchChoice(int dx, int dy, int dz, ItemStack stack) {
         var controller = simulation.controller;
         var position = new HologramProjectorSimulation.Position(

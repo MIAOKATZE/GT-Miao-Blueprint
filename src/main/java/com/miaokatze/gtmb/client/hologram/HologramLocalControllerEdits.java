@@ -165,6 +165,11 @@ final class HologramLocalControllerEdits {
     /** Update the existing sparse choices atomically. One position can override a material or a hatch. */
     static void mergeNativeChoices(NBTTagCompound settings, List<HologramState.Cell> changed, boolean restore)
         throws IOException {
+        mergeNativeChoices(settings, changed, restore, offset -> null);
+    }
+
+    static void mergeNativeChoices(NBTTagCompound settings, List<HologramState.Cell> changed, boolean restore,
+        java.util.function.Function<Offset, ItemStack> defaultCasing) throws IOException {
         String hatchesKey = "nativeHatchChoices", materialsKey = HologramStockNativeWire.REPLACEMENT_CHOICES;
         Map<Offset, NBTTagCompound> hatches = choicesByOffset(settings.getTagList(hatchesKey, 10));
         Map<Offset, NBTTagCompound> materials = choicesByOffset(settings.getTagList(materialsKey, 10));
@@ -172,8 +177,8 @@ final class HologramLocalControllerEdits {
             Offset offset = new Offset(cell.dx, cell.dy, cell.dz);
             hatches.remove(offset);
             materials.remove(offset);
-            if (restore) continue;
-            ItemStack target = cell.targetStack;
+            ItemStack target = restore ? defaultCasing.apply(offset) : cell.targetStack;
+            if (restore && target == null) continue;
             if (!canPinNativeTarget(cell, target))
                 throw new IOException(projectorOr("native.selection.use_channel", "请在结构信道里选择这个目标。"));
             if (isNativeHatch(target)) {
@@ -192,6 +197,22 @@ final class HologramLocalControllerEdits {
             throw new IOException(projectorOr("native.selection.total_limit", "最多可以手动更改 128 格。"));
         putChoices(settings, hatchesKey, hatches);
         putChoices(settings, materialsKey, materials);
+    }
+
+    static void clearNativePreset(NBTTagCompound settings) {
+        settings.setBoolean("presetActive", false);
+        settings.setInteger("hatchTier", -1);
+        settings.removeTag("hatchProfile");
+    }
+
+    static boolean clearOptionalNativeHatches(NBTTagCompound settings, java.util.function.Predicate<Offset> optional) {
+        Map<Offset, NBTTagCompound> hatches = choicesByOffset(settings.getTagList("nativeHatchChoices", 10));
+        boolean removed = hatches.keySet()
+            .removeIf(optional);
+        if (!removed && !settings.getBoolean("presetActive")) return false;
+        clearNativePreset(settings);
+        putChoices(settings, "nativeHatchChoices", hatches);
+        return true;
     }
 
     private static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {

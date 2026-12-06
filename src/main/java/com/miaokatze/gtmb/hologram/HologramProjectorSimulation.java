@@ -565,7 +565,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
             HologramNativeTargetPlan
                 .position(p.x() - controller.xCoord, p.y() - controller.yCoord, p.z() - controller.zCoord),
             probe.casingAt(p),
-            probe.hatchSlot(p));
+            probe.hatchSlot(p),
+            probe.keepsShell(p));
     }
 
     private boolean explicitAir(IStructureElement<?> element) {

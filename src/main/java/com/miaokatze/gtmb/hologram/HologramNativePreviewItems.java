@@ -40,7 +40,7 @@ final class HologramNativePreviewItems implements IItemSource {
     private final Map<String, Integer> configuredActual = new java.util.LinkedHashMap<>();
     private String position = "";
     private ItemStack nativeCasing;
-    private boolean nativeHatchSlot;
+    private boolean nativeHatchSlot, keepShell;
     private HologramNativePreviewWorld world;
 
     HologramNativePreviewItems() {
@@ -91,12 +91,14 @@ final class HologramNativePreviewItems implements IItemSource {
         position = value;
         nativeCasing = null;
         nativeHatchSlot = false;
+        keepShell = false;
     }
 
-    void position(String value, ItemStack casing, boolean hatchSlot) {
+    void position(String value, ItemStack casing, boolean hatchSlot, boolean keepShell) {
         position(value);
         nativeCasing = casing;
         nativeHatchSlot = hatchSlot;
+        this.keepShell = keepShell;
     }
 
     @Override
@@ -225,6 +227,7 @@ final class HologramNativePreviewItems implements IItemSource {
     private boolean nativeAllows(ItemStack stack) {
         int tier = HologramCellPolicy.hatchTier(stack);
         if (tier == Integer.MAX_VALUE) return true;
+        if (keepShell) return false;
         int id = stack.getItemDamage();
         Integer fixed = pinned.get(position);
         if (fixed != null) return fixed == id;

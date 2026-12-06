@@ -50,6 +50,7 @@ final class HologramProjectorProbe {
     private final Map<IStructureElement<?>, Map<String, ItemStack>> casingProposals = new IdentityHashMap<>();
     private int applyStage, pinCursor;
     private int materialCursor;
+    private Set<HologramProjectorSimulation.Position> selectedShells;
     private final HologramDeclarationCollector materialDeclarations = new HologramDeclarationCollector();
     private java.util.Iterator<Map.Entry<HologramProjectorSimulation.Position, ItemStack>> casingCursor;
     private java.util.Iterator<HologramProjectorSimulation.Position> slotCursor, rawCursor;
@@ -136,6 +137,10 @@ final class HologramProjectorProbe {
 
     boolean hatchSlot(HologramProjectorSimulation.Position p) {
         return slots.containsKey(p);
+    }
+
+    boolean keepsShell(HologramProjectorSimulation.Position p) {
+        return selectedShells != null && selectedShells.contains(p) && casings.containsKey(p);
     }
 
     boolean acceptsHatchChoice(HologramProjectorSimulation.Position p, ItemStack stack) {
@@ -358,6 +363,13 @@ final class HologramProjectorProbe {
     List<ItemStack> selectedOffers(IStructureElement<?> element, HologramProjectorSimulation.Position at,
         ItemStack signal) {
         var result = new ArrayList<>(offers(element, at, signal));
+        ItemStack casing = casings.get(at);
+        if (casing != null && casing.getItem() instanceof ItemBlock
+            && !(casing.getItem() instanceof ItemMachines)
+            && !casing.hasTagCompound()) {
+            if (result.size() >= 128) result.remove(result.size() - 1);
+            add(result, casing);
+        }
         if (element == null || !(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) return result;
         for (var candidate : materialDeclarations(element, at, signal, machine).stacks) {
             if (result.size() >= 128) break;
@@ -475,8 +487,6 @@ final class HologramProjectorProbe {
             var choice = choices.getCompoundTagAt(materialCursor++);
             var at = position(choice);
             var element = simulation.elements.get(at);
-            if (configuration.getBoolean("presetActive") && hatch(material(at)))
-                throw new IOException("这里已安排仓室，请调整仓室搭配再选外壳。");
             selectShell(element, at, simulation.signalAt(at), choice);
         }
         return materialCursor == choices.tagCount();
@@ -486,25 +496,31 @@ final class HologramProjectorProbe {
         NBTTagCompound choice) throws IOException {
         String registryName = choice.getString("item");
         Object registered = Item.itemRegistry.getObject(registryName);
-        if (element == null || !(registered instanceof ItemBlock block)
-            || block instanceof ItemMachines
-            || !registryName.equals(Item.itemRegistry.getNameForObject(block))
-            || !(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw invalidShell();
+        if (!(registered instanceof ItemBlock block) || block instanceof ItemMachines
+            || !registryName.equals(Item.itemRegistry.getNameForObject(block))) throw invalidShell();
         int damage = choice.getInteger("meta");
         if (damage < 0 || damage >= 32767) throw invalidShell();
-        var candidates = materialDeclarations(element, at, signal, machine);
-        ItemStack target = null;
-        for (ItemStack sample : candidates.stacks) {
-            if (sample.getItem() != block || sample.getItemDamage() != damage) continue;
-            if (target != null && !ItemStack.areItemStackTagsEqual(target, sample)) throw invalidShell();
-            target = sample;
-        }
+        ItemStack casing = casings.get(at);
+        ItemStack target = casing != null && casing.getItem() == block && casing.getItemDamage() == damage ? casing
+            : null;
+        // For a raw constructor, the native base casing is the only proved shell.
+        if (element == null && (target == null || !rawSeeds.containsKey(at))) throw invalidShell();
         if (target == null) {
-            var known = query(element, at, signal);
-            if (known != null && known.getPredicate() != null)
-                target = HologramNativePreviewItems.match(known.getPredicate(), new ItemStack(block, 1, damage));
+            if (!(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw invalidShell();
+            var candidates = materialDeclarations(element, at, signal, machine);
+            for (ItemStack sample : candidates.stacks) {
+                if (sample.getItem() != block || sample.getItemDamage() != damage) continue;
+                if (target != null && !ItemStack.areItemStackTagsEqual(target, sample)) throw invalidShell();
+                target = sample;
+            }
+            if (target == null) {
+                var known = query(element, at, signal);
+                if (known != null && known.getPredicate() != null)
+                    target = HologramNativePreviewItems.match(known.getPredicate(), new ItemStack(block, 1, damage));
+            }
         }
-        if (target == null || !accepts(element, at, target) || !place(target, at)) throw invalidShell();
+        if (target == null || element != null && !accepts(element, at, target) || !place(target, at))
+            throw invalidShell();
         var result = material(at);
         if (!HologramValues.sameMaterial(target, result)) throw invalidShell();
         return target;
@@ -662,6 +678,11 @@ final class HologramProjectorProbe {
 
     boolean apply(NBTTagCompound config, long deadline) throws IOException {
         if (config.getBoolean("footprintOnly")) return true;
+        if (selectedShells == null) {
+            selectedShells = new HashSet<>();
+            var shells = config.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10);
+            for (int i = 0; i < shells.tagCount(); i++) selectedShells.add(position(shells.getCompoundTagAt(i)));
+        }
         var pins = config.getTagList("nativeHatchChoices", 10);
         if (simulation.nativePreset != null) return applyNativePreset(config, pins, deadline);
         boolean selecting = HologramHatchPreferences.applyingProfile(config);
@@ -709,6 +730,7 @@ final class HologramProjectorProbe {
                             explicitPositions.add(position(pins.getCompoundTagAt(i)));
                         if (slotCursor.hasNext()) {
                             var p = slotCursor.next();
+                            if (keepsShell(p)) break;
                             if (selecting) collectSelectionRequirements(simulation.elements.get(p));
                             if (selecting && !explicitPositions.contains(p) && retainInstalledHatch(p))
                                 pinnedPositions.add(p);
@@ -752,7 +774,7 @@ final class HologramProjectorProbe {
                         .iterator();
                     if (config.getBoolean("presetActive") && rawCursor.hasNext()) {
                         var p = rawCursor.next();
-                        if (pinnedPositions.contains(p)) break;
+                        if (pinnedPositions.contains(p) || keepsShell(p)) break;
                         selectedSource.position(relative(p));
                         ItemStack selected = null;
                         var offers = selectedSource.selectingHatches() ? selectedSource.selectedHatches()
@@ -853,7 +875,8 @@ final class HologramProjectorProbe {
                         && installedHatch != null
                         && installedCursor < presetPositions.size()) {
                         var p = presetPositions.get(installedCursor++);
-                        if (!pinnedPositions.contains(p) && retainInstalledHatch(p)) pinnedPositions.add(p);
+                        if (!pinnedPositions.contains(p) && !keepsShell(p) && retainInstalledHatch(p))
+                            pinnedPositions.add(p);
                         break;
                     }
                     presetModels = preset ? nativePresetModels(config) : Collections.emptyList();
@@ -862,7 +885,8 @@ final class HologramProjectorProbe {
                 case 3 -> {
                     if (presetCursor == presetModels.size()) return true;
                     ItemStack wanted = presetModels.get(presetCursor++);
-                    if (!placePresetModel(wanted) && !selectedSource.selectingHatches())
+                    if (!placePresetModel(wanted) && !selectedSource.selectingHatches()
+                        && !hasReservedPresetSlot(wanted))
                         throw new IOException("没有可用的原生仓位接受型号 " + wanted.getItemDamage() + "。");
                 }
                 default -> throw new IllegalStateException("LOCAL_NATIVE_PRESET_STAGE");
@@ -950,12 +974,17 @@ final class HologramProjectorProbe {
 
     private boolean placePresetModel(ItemStack model) {
         for (var p : presetPositions) {
-            if (pinnedPositions.contains(p) || !casings.containsKey(p) || hatch(material(p))) continue;
+            if (pinnedPositions.contains(p) || !casings.containsKey(p) || keepsShell(p) || hatch(material(p))) continue;
             if (placeNativeHatch(p, model, -1)) {
                 pinnedPositions.add(p);
                 return true;
             }
         }
+        return false;
+    }
+
+    private boolean hasReservedPresetSlot(ItemStack model) {
+        for (var p : selectedShells) if (keepsShell(p) && accepts(simulation.elements.get(p), p, model)) return true;
         return false;
     }
 

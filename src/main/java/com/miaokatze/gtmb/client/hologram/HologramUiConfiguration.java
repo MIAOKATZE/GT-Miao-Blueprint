@@ -67,7 +67,7 @@ final class HologramUiConfiguration {
 
     @Desugar
     private record CandidateSelection(List<HologramState.Cell> structure, int selectionVersion, int primary,
-        HologramState.Cell cell, BitSet candidates) {}
+        HologramState.Cell cell, BitSet candidates, String issue) {}
 
     private int presetTier = -1;
 
@@ -492,10 +492,17 @@ final class HologramUiConfiguration {
 
     String candidateNote() {
         if (nativeController()) {
+            if (hatchDrawer && ui.host != null) {
+                String issue = ui.host.parent()
+                    .nativeCandidateIssue();
+                if (!issue.isEmpty()) return issue;
+            }
             String reason = targetSelectionReason();
             if (!reason.isEmpty()) return reason;
             if (!hatchDrawer) return projectorOr("native.selection.edit_tip", "为所选格更换外壳或仓室。");
             if (nativeCandidateSelection == null) return projectorOr("native.selection.reading", "正在读取方块候选…");
+            if (!nativeCandidateSelection.issue()
+                .isEmpty()) return nativeCandidateSelection.issue();
             int count = ui.preview.selection()
                 .size();
             if (nativeCandidateSelection.candidates()
@@ -600,7 +607,8 @@ final class HologramUiConfiguration {
                 selection.version(),
                 primary.index,
                 declared,
-                common);
+                common,
+                "");
         } catch (IOException | RuntimeException | LinkageError unavailable) {
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Selected structure offers unavailable", unavailable);
             nativeCandidateSelection = new CandidateSelection(
@@ -608,7 +616,8 @@ final class HologramUiConfiguration {
                 selection.version(),
                 primary.index,
                 primary,
-                new BitSet());
+                new BitSet(),
+                projectorOr("native.replace.candidates_unavailable", "无法读取这版目标的部件候选。"));
         }
     }
 
@@ -1816,6 +1825,7 @@ final class HologramUiConfiguration {
 
     HologramCustomHatchPresetView customHatchPresetView(Runnable close) {
         HologramHatchPresetCatalog catalog = new HologramHatchPresetCatalog();
+        HologramScreen root = ui.host.parent();
         return new HologramCustomHatchPresetView(
             ui.panelName("gtmb_editor_configuration_custom_presets"),
             ui.host::screenWidth,
@@ -1830,10 +1840,12 @@ final class HologramUiConfiguration {
                 }),
             catalog.common,
             catalog.all,
-            ui.host.parent()::deferAction,
+            root::deferAction,
             close,
             presetEditingMode() && !ui.session.state().data.getBoolean("virtual") ? () -> ui.router.activate(1710)
-                : null);
+                : null,
+            root::canClearOptionalNativeHatches,
+            nativeController() ? () -> { if (root.clearOptionalNativeHatches()) presetDrawer = false; } : null);
     }
 
     private HologramConfigurationPresets accountPresets() {

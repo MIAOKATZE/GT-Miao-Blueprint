@@ -1311,6 +1311,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             .anyMatch(candidate -> HologramValues.sameMaterial(candidate, stack));
     }
 
+    ItemStack defaultCasingAt(int dx, int dy, int dz) {
+        return nativeRun == null ? null : nativeRun.defaultCasingAt(dx, dy, dz);
+    }
+
     Set<Offset> hatchPlacementCandidates(ItemStack stack) {
         if (nativeRun != null) return nativeRun.hatchPlacementCandidates(stack);
         return retainedSimulation == null ? Collections.emptySet()

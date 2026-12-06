@@ -147,7 +147,7 @@ final class HologramPreparationPerformanceRegression {
                 .that(counted.takeOne(hatch, false), "approved placement commits after the world count changes");
             SimpleAssert.that(!counted.takeOne(hatch, true), "the imported count cannot authorize a second hatch");
             SimpleAssert.eq(2, installedCalls[0], "only admission queries installed counts, never its commit");
-            counted.position("0,0,0", new ItemStack(Blocks.stone), true);
+            counted.position("0,0,0", new ItemStack(Blocks.stone), true, false);
             for (int n = 0; n < 100; n++) SimpleAssert.that(
                 counted.take(stack -> stack.isItemEqual(hatch), true, 1)
                     .isEmpty(),

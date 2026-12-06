@@ -62,7 +62,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private NBTTagCompound formedSourceSettings;
     private NBTTagCompound observedFormation;
     private int observedFacing = -1;
-    private boolean remoteTargetInstalled, nativeDeclarationReady;
+    private boolean remoteTargetInstalled, nativeDeclarationReady, nativeDeclarationFailed;
+    private String localControllerEditFailure = "";
     private HologramState localControllerTarget;
     private int localControllerSide;
     private HologramState localControllerPrevious;
@@ -911,14 +912,23 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         if (reply.phase() != HologramStockNativeWire.Phase.CAPABLE || !current) {
             preparedNativeKey = null;
             HologramNetwork.sendStockNativeControl(pending.key(), Command.STOP);
+            if (action == Operation.BUILD && recoverNativeBuildEdit(reply.reason())) return;
             nativeControllerState().targetFailed(reply.reason());
             if (action == Operation.REPLACE) {
                 updateState(
                     ui.session.state()
                         .withMetadata(nativeControllerState().metadata()));
                 ui.session.notice(HologramNativeUiText.reason(reply.reason()));
-            } else updateState(
-                failedControllerTarget(ui.session.state(), nativeControllerState().metadata(), reply.reason()));
+            } else {
+                localControllerEditFailure = reply.reason()
+                    .isEmpty() ? projectorOr("native.selection.change_failed", "换材失败，请重新选择。")
+                        : HologramNativeUiText.reason(reply.reason());
+                updateState(
+                    failedControllerTarget(
+                        ui.session.state(),
+                        nativeControllerState().metadata(),
+                        localControllerEditFailure));
+            }
             return;
         }
         NBTTagCompound snapshot = reply.siteSnapshot();
@@ -948,6 +958,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         } else if (localControllerTarget != null) {
             // The integrated host has accepted the target it already shares with this screen.
             nativeControllerState().targetReady();
+            localControllerPrevious = null;
+            rememberAcceptedControllerOptions();
             var changes = nativeControllerState().metadata();
             changes.removeTag("mode");
             changes.setBoolean(
@@ -1168,7 +1180,15 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     changed::add);
                 NBTTagCompound settings = ui.config.configuration();
                 boolean restore = "restoreCell".equals(operation) || "clearPin".equals(operation);
-                HologramLocalControllerEdits.mergeNativeChoices(settings, changed, restore);
+                if (restore && nativeControllerState().action() == Operation.BUILD
+                    && settings.getBoolean("presetActive")) {
+                    if (!nativeCandidatesReady()) {
+                        ui.session.notice(replacementCandidateStatus());
+                        return true;
+                    }
+                    HologramLocalControllerEdits
+                        .mergeNativeChoices(settings, changed, true, localController::defaultCasingAt);
+                } else HologramLocalControllerEdits.mergeNativeChoices(settings, changed, restore);
                 refreshLocalController(settings);
                 localControllerInteractionCell = null;
                 return true;
@@ -1188,9 +1208,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             ui.library.openCapture(document, "");
             return true;
         } catch (java.io.IOException | RuntimeException failure) {
-            ui.session.notice(
-                failure.getMessage() == null ? projectorOr("native.ui.cannot_edit_the_current_structure", "无法编辑当前结构")
-                    : failure.getMessage());
+            String message = failure.getMessage() == null
+                ? projectorOr("native.ui.cannot_edit_the_current_structure", "无法编辑当前结构")
+                : HologramNativeUiText.reason(failure.getMessage());
+            if (localControllerStandard() && HologramLocalControllerEdits.handles(operation))
+                localControllerEditFailure = message;
+            ui.session.notice(message);
             return true;
         }
     }
@@ -1264,10 +1287,30 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         if (!localMaterialOwnerCurrent(ui) || !ui.session.configurationEditable()
             || nativeControllerState().action() != Operation.BUILD) return;
         NBTTagCompound target = ui.config.configuration();
-        target.setBoolean("presetActive", false);
-        target.setInteger("hatchTier", -1);
-        target.removeTag("hatchProfile");
+        HologramLocalControllerEdits.clearNativePreset(target);
         refreshLocalController(target);
+    }
+
+    boolean canClearOptionalNativeHatches() {
+        if (!localMaterialOwnerCurrent(ui) || !ui.session.editable()
+            || nativeControllerState().action() != Operation.BUILD) return false;
+        var state = ui.session.state().data;
+        return hasExplicitNativeHatches(state) ? nativeCandidatesReady() : state.getBoolean("presetActive");
+    }
+
+    boolean clearOptionalNativeHatches() {
+        if (!canClearOptionalNativeHatches()) return false;
+        NBTTagCompound settings = ui.config.configuration();
+        if (!HologramLocalControllerEdits
+            .clearOptionalNativeHatches(settings, offset -> localController.defaultCasingAt(offset) != null)) {
+            ui.session.notice(projectorOr("native.hatch_presets.no_optional_hatches", "当前没有可清空的仓室。"));
+        } else refreshLocalController(settings);
+        return true;
+    }
+
+    private static boolean hasExplicitNativeHatches(NBTTagCompound settings) {
+        return settings.getTagList("nativeHatchChoices", 10)
+            .tagCount() > 0;
     }
 
     boolean stockNativePending() {
@@ -1404,6 +1447,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             return;
         }
         if (!localConfigurationCurrent(ui) || stockNativePending()) return;
+        localControllerEditFailure = "";
         if (!nativeTargetInitialized || !nativeControllerState().hasVerifiedStage()
             || nativeObservationRequest != null
             || nativeControllerState().formedReadOnly()
@@ -1484,8 +1528,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             return;
         }
         if (revisePreparedPreset(previous, settings, live)) return;
-        HologramState fallback = localController == null || localControllerTarget != null ? previous
-            : localControllerPrevious;
+        HologramState fallback = previous;
+        if (!previous.data.getBoolean("nativeTargetReady") && localControllerPrevious != null
+            && (localControllerPrevious.data.getBoolean("nativeTargetReady") || localControllerTarget == null))
+            fallback = localControllerPrevious;
         int facing = observedFacing;
         nativeControllerState().targetChanged();
         retireLocalController();
@@ -1535,7 +1581,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             patch = localController.reviseNativePreset(settings);
         } catch (java.io.IOException | RuntimeException | LinkageError failure) {
             updateState(previous);
-            ui.session.notice(HologramNativeUiText.reason(failure.getMessage()));
+            localControllerEditFailure = localControllerFailureMessage(failure);
+            ui.session.notice(localControllerEditFailure);
             return true;
         }
         patch.setBoolean("partial", true);
@@ -1552,12 +1599,14 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         nativePreparationRequest = null;
         if (oldPrepared != null) HologramNetwork.sendStockNativeControl(oldPrepared, Command.STOP);
         nativeControllerState().targetChanged();
+        localControllerPrevious = previous;
         localControllerTarget = localControllerBaseline = target;
         localControllerToolSettings = live;
         localControllerInteractionCell = null;
         pendingNativeTargetSettings = (NBTTagCompound) settings.copy();
         rememberControllerOptions = true;
         publishLocalController(target, HologramRuntimeMetrics.LoadStage.CLIENT_CONTROLLER_TARGET);
+        if (localControllerTarget != target) return true;
         int view = ui.preview.view();
         HologramRenderer.editor()
             .reopenPreviewPatch(
@@ -1727,7 +1776,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             }
             if (!nativeControllerState().formedReadOnly() && System.nanoTime() < deadline) try {
                 if (remoteTargetInstalled && !nativeDeclarationReady
-                    && (ui.preview.selected() >= 0 || ui.hatchPlacement.active())) {
+                    && (ui.preview.selected() >= 0 || ui.hatchPlacement.active()
+                        || ui.config.showCustomHatchPresetWindow()
+                            && hasExplicitNativeHatches(ui.session.state().data))) {
+                    if (nativeDeclarationFailed) return;
                     if (localController
                         .stepTarget(LOCAL_CONTROLLER_FRAME_ROWS, Math.max(1, deadline - System.nanoTime())) == null)
                         return;
@@ -1737,6 +1789,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 if (usesPreparedReplacement() && !advanceReplacementDeclaration(deadline)) return;
                 prepareSelectedControllerRow();
             } catch (java.io.IOException | RuntimeException | LinkageError unavailable) {
+                if (remoteTargetInstalled && !nativeDeclarationReady) nativeDeclarationFailed = true;
                 if (usesPreparedReplacement()) {
                     retireReplacementDeclaration();
                     replacementDeclarationFailed = true;
@@ -1760,6 +1813,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 localControllerPreparation = null;
                 startInitialNativeTarget(defaults);
                 updateState(new HologramState(withNativeControllerState(localController.opening())));
+                return;
+            }
+            if (recoverNativeBuildEdit(localControllerFailureMessage(failure))) {
+                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Reverted failed native build edit", failure);
                 return;
             }
             retire = true;
@@ -1807,6 +1864,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             failReplacementPreview();
             return;
         }
+        if (recoverNativeBuildEdit(localControllerFailureMessage(failure))) return;
         try {
             failLocalController(failure);
         } finally {
@@ -1860,13 +1918,45 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         ui.session.notice(message);
     }
 
+    private static String localControllerFailureMessage(Throwable failure) {
+        String message = failure.getMessage();
+        return message != null && !message.isEmpty() ? HologramNativeUiText.reason(message)
+            : HologramClient.text(
+                "controllerLocalUnavailable",
+                projectorOr("native.ui.this_controller_has_no_available_local_native", "此控制器没有可用的本地标准结构"));
+    }
+
+    private boolean recoverNativeBuildEdit(String reason) {
+        if (nativeControllerState().action() != Operation.BUILD || !nativeControllerState().canPrepareBuild()
+            || !observedFacingCurrent()
+            || !controllerContextCurrent()) return false;
+        var previous = localControllerPrevious;
+        var rejected = pendingNativeTargetSettings != null ? pendingNativeTargetSettings : nativeTargetSettings;
+        var accepted = recoverableNativeBuildSettings(previous, rejected);
+        if (accepted == null) return false;
+        String message = reason.isEmpty() ? projectorOr("native.selection.change_failed", "换材失败，请重新选择。")
+            : HologramNativeUiText.reason(reason);
+        nativeControllerState().targetFailed(message);
+        updateState(
+            previous.withMetadata(localControllerPreferences(ui.session.state().data))
+                .withMetadata(nativeControllerState().metadata()));
+        refreshLocalController(accepted);
+        localControllerEditFailure = message;
+        ui.session.notice(message);
+        return true;
+    }
+
+    static NBTTagCompound recoverableNativeBuildSettings(HologramState previous, NBTTagCompound rejected) {
+        if (previous == null || rejected == null
+            || !previous.data.getBoolean("nativeTargetReady")
+            || previous.cells.isEmpty()) return null;
+        var accepted = targetSettings(previous);
+        return sameControllerTargetInput(accepted, rejected) ? null : accepted;
+    }
+
     private void failLocalController(Throwable failure) {
         com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Local controller standard structure unavailable", failure);
-        String status = HologramClient.text(
-            "controllerLocalUnavailable",
-            projectorOr("native.ui.this_controller_has_no_available_local_native", "此控制器没有可用的本地标准结构"));
-        if (failure.getMessage() != null && !failure.getMessage()
-            .isEmpty()) status = HologramNativeUiText.reason(failure.getMessage());
+        String status = localControllerFailureMessage(failure);
         nativeControllerState().targetFailed(status);
         nativeObservationNeeded = true;
         if (failure instanceof java.io.IOException && "LOCAL_NATIVE_PREVIEW_INCOMPLETE".equals(failure.getMessage())) {
@@ -1995,8 +2085,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     String replacementCandidateStatus() {
-        return replacementDeclarationFailed ? projectorOr("native.replace.candidates_unavailable", "无法读取这版目标的部件候选。")
-            : projectorOr("native.replace.candidates_preparing", "正在读取所选目标的部件候选。");
+        String issue = nativeCandidateIssue();
+        return issue.isEmpty() ? projectorOr("native.replace.candidates_preparing", "正在读取所选目标的部件候选。") : issue;
+    }
+
+    String nativeCandidateIssue() {
+        if (!localControllerEditFailure.isEmpty()) return localControllerEditFailure;
+        if (nativeDeclarationFailed || replacementDeclarationFailed)
+            return projectorOr("native.replace.candidates_unavailable", "无法读取这版目标的部件候选。");
+        var state = ui.session.state().data;
+        if (localController == null && !state.getBoolean("capturePending"))
+            return HologramNativeUiText.reason(state.getString("nativeTargetReason"));
+        return "";
     }
 
     private boolean usesPreparedReplacement() {
@@ -2027,7 +2127,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         return nativeControllerState().hasVerifiedStage() && !nativeControllerState().formedReadOnly()
             && localControllerTarget != null
             && localController != null
-            && (!remoteTargetInstalled || nativeDeclarationReady)
+            && (!remoteTargetInstalled || nativeDeclarationReady && !nativeDeclarationFailed)
             && (!usesPreparedReplacement() || replacementDeclarationReady);
     }
 
@@ -2065,20 +2165,24 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private void publishLocalController(HologramState state, HologramRuntimeMetrics.LoadStage stage) {
         long install = HologramRuntimeMetrics.start();
         try {
+            boolean prepareFailed = false;
             if (pendingNativeTargetSettings != null) {
                 nativeTargetSettings = pendingNativeTargetSettings;
                 if (integratedStructureHost() && !remoteTargetInstalled
                     && state.data.getBoolean("nativeExecutionSupported"))
-                    prepareStructureTarget(nativeTargetSettings, true);
+                    prepareFailed = !prepareStructureTarget(nativeTargetSettings, true);
             }
-            if (nativePreparationRequest == null) nativeControllerState().targetReady();
+            if (prepareFailed && recoverNativeBuildEdit(
+                nativeControllerState().metadata()
+                    .getString("nativeTargetReason")))
+                return;
+            if (!prepareFailed && nativePreparationRequest == null) {
+                nativeControllerState().targetReady();
+                localControllerPrevious = null;
+                rememberAcceptedControllerOptions();
+            }
             pendingNativeTargetSettings = null;
             controllerOptionsFallback = null;
-            if (rememberControllerOptions) {
-                rememberControllerOptions = false;
-                var site = stockNativeSite();
-                if (site != null) HologramControllerPreferences.remember(site, nativeTargetSettings, null);
-            }
             state = state.withMetadata(mergeNativeTargetMetadata(state.data));
             ui.preview.view(0);
             updateState(state);
@@ -2089,6 +2193,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         } finally {
             HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.LOCAL_CONTROLLER_INSTALL, install);
         }
+    }
+
+    private void rememberAcceptedControllerOptions() {
+        if (!rememberControllerOptions) return;
+        rememberControllerOptions = false;
+        var site = stockNativeSite();
+        if (site != null) HologramControllerPreferences.remember(site, nativeTargetSettings, null);
     }
 
     private void retireLocalController() {
@@ -2107,6 +2218,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         observedFormation = null;
         observedFacing = -1;
         nativeDeclarationReady = false;
+        nativeDeclarationFailed = false;
+        localControllerEditFailure = "";
         localControllerTarget = null;
         localControllerInteractionCell = null;
         localControllerCapabilities = null;

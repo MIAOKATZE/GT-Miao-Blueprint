@@ -88,6 +88,8 @@ final class HologramCustomHatchPresetView {
     private final List<Kind> common, all;
     private final Consumer<Runnable> defer;
     private final Runnable basic;
+    private final BooleanSupplier canClearOptionalHatches;
+    private final Runnable clearOptionalHatches;
     private final IntSupplier height;
     private final Dialog<?> panel;
     private final Map<String, Model> draft = new LinkedHashMap<>();
@@ -102,12 +104,15 @@ final class HologramCustomHatchPresetView {
     private int matches;
 
     HologramCustomHatchPresetView(String id, IntSupplier width, IntSupplier height, Backend backend, List<Kind> common,
-        List<Kind> all, Consumer<Runnable> defer, Runnable close, Runnable basic) {
+        List<Kind> all, Consumer<Runnable> defer, Runnable close, Runnable basic,
+        BooleanSupplier canClearOptionalHatches, Runnable clearOptionalHatches) {
         this.backend = backend;
         this.common = common;
         this.all = all;
         this.defer = defer;
         this.basic = basic;
+        this.canClearOptionalHatches = canClearOptionalHatches;
+        this.clearOptionalHatches = clearOptionalHatches;
         this.height = height;
         panel = new Dialog<Object>(id);
         panel.width(() -> Math.min(510, Math.max(160, width.getAsInt() - 24)), Unit.Measure.PIXEL)
@@ -179,7 +184,28 @@ final class HologramCustomHatchPresetView {
         content.child(tools);
         presetRows(list);
         content.child(list);
-        content.child(status(() -> selected.isEmpty() ? text("select", "选择一套预设", "Select a preset") : selected));
+        StatusFooterDock footer = status(
+            () -> selected.isEmpty() ? text("select", "选择一套预设", "Select a preset") : selected);
+        if (clearOptionalHatches != null) {
+            footer.actionReserveWidth(132);
+            footer.child(
+                button(
+                    "preset.clear-optional-hatches",
+                    () -> text("clear_optional_hatches", "清空可选仓室", "Clear optional hatches"),
+                    clearOptionalHatches,
+                    canClearOptionalHatches,
+                    false).width(128)
+                        .height(16)
+                        .right(3)
+                        .top(1)
+                        .tooltipBuilder(
+                            tooltip -> tooltip.addLine(
+                                text(
+                                    "clear_optional_hatches_tip",
+                                    "可选仓位换回外壳，保留必需仓室。",
+                                    "Replace optional hatches with casings and keep required hatches."))));
+        }
+        content.child(footer);
         Flow actions = row();
         actions.child(
             button(

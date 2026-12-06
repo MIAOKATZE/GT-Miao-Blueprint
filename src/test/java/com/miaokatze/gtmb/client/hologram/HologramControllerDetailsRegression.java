@@ -174,6 +174,18 @@ public final class HologramControllerDetailsRegression {
         SimpleAssert.that(
             sealed.data.getBoolean("nativeTargetReady") && sealed.data.getBoolean("nativeExecutionSupported"),
             "retiring a failed presentation does not mutate the previous immutable publication");
+        var rejected = (NBTTagCompound) publishedSettings.copy();
+        rejected.setBoolean("presetActive", true);
+        var recovered = HologramScreen.recoverableNativeBuildSettings(sealed, rejected);
+        SimpleAssert.eq(publishedSettings, recovered, "a rejected replan recovers only the accepted target input");
+        SimpleAssert.eq(
+            null,
+            HologramScreen.recoverableNativeBuildSettings(sealed, recovered),
+            "failure of the restored target does not schedule another retry");
+        SimpleAssert.eq(
+            null,
+            HologramScreen.recoverableNativeBuildSettings(failed, rejected),
+            "an unsealed preview is not a recoverable target");
         NBTTagCompound requestedSettings = (NBTTagCompound) publishedSettings.copy();
         requestedSettings.getCompoundTag("channels")
             .setInteger("ore_center_sectors", 5);
@@ -670,6 +682,53 @@ public final class HologramControllerDetailsRegression {
         SimpleAssert.that(
             !settings.hasKey("nativeHatchChoices") && !settings.hasKey(HologramStockNativeWire.REPLACEMENT_CHOICES),
             "resetting the selection clears both kinds of choice");
+
+        HologramLocalControllerEdits.mergeNativeChoices(settings, changed, false);
+        settings.setBoolean("presetActive", true);
+        HologramLocalControllerEdits.mergeNativeChoices(
+            settings,
+            Collections.singletonList(changed.get(0)),
+            true,
+            offset -> new ItemStack(Blocks.stone));
+        var retainedShells = settings.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10)
+            .copy();
+        SimpleAssert.eq(
+            1,
+            settings.getTagList("nativeHatchChoices", 10)
+                .tagCount(),
+            "restoring a selected casing removes that hatch and preserves another hand-picked hatch");
+        SimpleAssert.eq(
+            1,
+            settings.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10)
+                .tagCount(),
+            "restoring the native casing reserves the selected position while a preset is active");
+        NBTTagCompound required = (NBTTagCompound) settings.getTagList("nativeHatchChoices", 10)
+            .getCompoundTagAt(0)
+            .copy();
+        NBTTagCompound optional = (NBTTagCompound) required.copy();
+        optional.setInteger("x", 3);
+        settings.getTagList("nativeHatchChoices", 10)
+            .appendTag(optional);
+        SimpleAssert.that(
+            HologramLocalControllerEdits.clearOptionalNativeHatches(settings, offset -> offset.x() == 3),
+            "whole reset drops an optional manual hatch even with the preset active");
+        SimpleAssert.that(
+            !settings.getBoolean("presetActive") && !settings.hasKey("hatchProfile"),
+            "whole reset retires automatic allocation");
+        SimpleAssert.eq(
+            1,
+            settings.getTagList("nativeHatchChoices", 10)
+                .tagCount(),
+            "whole reset preserves the mandatory manual choice");
+        SimpleAssert.eq(
+            required,
+            settings.getTagList("nativeHatchChoices", 10)
+                .getCompoundTagAt(0),
+            "whole reset preserves the mandatory model and facing");
+        SimpleAssert.eq(
+            retainedShells,
+            settings.getTag(HologramStockNativeWire.REPLACEMENT_CHOICES),
+            "whole reset preserves explicit materials");
 
         rows.getCompoundTagAt(1)
             .setTag("candidates", list(casing));

@@ -3,6 +3,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.util.Collections;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
@@ -841,6 +842,7 @@ final class HologramNativeTargetPlanRegression {
                 "NEI seed is restored to the exact native default casing");
             verifyRawPresetSelection(signal, channels);
             verifyRepeatedPresetSlots(signal);
+            verifyShellsDuringNativeReplay(signal);
             var singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
             singleton.setAccessible(true);
             var requirements = new java.util.LinkedHashMap<gregtech.api.interfaces.IHatchElement<?>, Integer>();
@@ -1024,6 +1026,21 @@ final class HologramNativeTargetPlanRegression {
                                 .getItemDamage() == PORT_ID
                             && cell.facing() == ForgeDirection.EAST.ordinal()),
                 "the preset retains the installed native model and facing");
+        }
+        var restored = withShell(settings, new HologramNativeTargetPlan.Offset(1, 0, 0), "minecraft:stone", 0);
+        try (var target = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, restored)) {
+            SimpleAssert.eq(0L, selectedPorts(target), "a raw optional hatch restores to its proved casing");
+            var cell = target.executionCells()
+                .stream()
+                .filter(row -> row.dx() == 1)
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+            SimpleAssert.eq(Blocks.stone, cell.block(), "the raw default casing is also the execution cell");
+            SimpleAssert.that(
+                target.offersAtOffset(1, 0, 0)
+                    .stream()
+                    .anyMatch(candidate -> Block.getBlockFromItem(candidate.getItem()) == Blocks.stone),
+                "a raw native position exposes its legal casing as a choice");
         }
     }
 
@@ -1241,7 +1258,107 @@ final class HologramNativeTargetPlanRegression {
             plan.revisePreset(config, ignored -> {});
             SimpleAssert.eq(1L, selectedPorts(plan), "recomputing a preset restores surplus optional casings");
         }
+        var shell = new HologramNativeTargetPlan.Offset(1, 0, 0);
+        var manualShell = withShell(config, shell, "minecraft:wool", 7);
+        try (var plan = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, manualShell)) {
+            var casing = plan.executionCells()
+                .stream()
+                .filter(cell -> cell.dx() == 1)
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+            SimpleAssert.eq(7, casing.metadata(), "a native-provider slot keeps the exact manual casing");
+            SimpleAssert.eq(1L, selectedPorts(plan), "the automatic model uses another compatible slot");
+            SimpleAssert.eq(
+                0,
+                plan.defaultCasingAt(1, 0, 0)
+                    .getItemDamage(),
+                "the default casing remains the native baseline after a manual edit");
+        }
         prototype(RAW_ID, new Controller(6));
+    }
+
+    private static void verifyShellsDuringNativeReplay(ItemStack signal) throws IOException {
+        prototype(RAW_ID, new Controller(17));
+        try {
+            NBTTagCompound preset = new NBTTagCompound();
+            preset.setBoolean("presetActive", true);
+            preset.setInteger("hatchTier", 1);
+            preset.setTag(
+                "hatchProfile",
+                HologramHatchPreferences.encode(
+                    Collections.singletonList(
+                        new HologramHatchPreferences.Choice(
+                            "role.OutputHatch",
+                            PORT_ID,
+                            HologramHatchPreferences.machineItem(),
+                            "raw_port"))));
+            HologramNativeTargetPlan.Offset optional, required;
+            try (var stocked = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, preset)) {
+                optional = hatchOffset(stocked, PORT_ID);
+                required = hatchOffset(stocked, MUFFLER_ID);
+                SimpleAssert.eq(
+                    null,
+                    stocked.defaultCasingAt(required.x(), required.y(), required.z()),
+                    "a native hatch-only position has no casing to restore");
+            }
+            var replace = withShell(preset, optional, "minecraft:wool", 7);
+            try (var edited = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, replace)) {
+                var row = edited.executionCells()
+                    .stream()
+                    .filter(cell -> cell.dx() == optional.x() && cell.dy() == optional.y() && cell.dz() == optional.z())
+                    .findFirst()
+                    .orElseThrow(AssertionError::new);
+                SimpleAssert.eq(Blocks.wool, row.block(), "the native replay does not refill the chosen casing");
+                SimpleAssert.eq(7, row.metadata(), "final execution adopts the same casing variant");
+                SimpleAssert.eq(required, hatchOffset(edited, MUFFLER_ID), "required hatch survives a casing choice");
+            }
+            var clear = withShell(new NBTTagCompound(), optional, "minecraft:wool", 7);
+            try (var defaults = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, clear)) {
+                SimpleAssert
+                    .eq(0L, selectedPorts(defaults), "native default rebuild removes all optional preset hatches");
+                SimpleAssert
+                    .eq(required, hatchOffset(defaults, MUFFLER_ID), "default rebuild keeps the mandatory hatch");
+            }
+            try (var invalid = HologramNativeTargetPlan
+                .compile(RAW_ID, ExtendedFacing.DEFAULT, signal, withShell(preset, required, "minecraft:wool", 7))) {
+                throw new AssertionError("A casing replaced a mandatory native hatch");
+            } catch (IOException expected) {
+                SimpleAssert.that(
+                    expected.getMessage()
+                        .contains("外壳"),
+                    "the native rejection explains the invalid shell");
+            }
+        } finally {
+            prototype(RAW_ID, new Controller(6));
+        }
+    }
+
+    private static HologramNativeTargetPlan.Offset hatchOffset(HologramNativeTargetPlan plan, int meta) {
+        var row = plan.cells()
+            .stream()
+            .filter(
+                cell -> cell.material() != null && cell.material()
+                    .getItem() instanceof gregtech.common.blocks.ItemMachines
+                    && cell.material()
+                        .getItemDamage() == meta)
+            .findFirst()
+            .orElseThrow(AssertionError::new);
+        return new HologramNativeTargetPlan.Offset(row.dx(), row.dy(), row.dz());
+    }
+
+    private static NBTTagCompound withShell(NBTTagCompound settings, HologramNativeTargetPlan.Offset offset,
+        String item, int meta) {
+        var result = (NBTTagCompound) settings.copy();
+        var row = new NBTTagCompound();
+        row.setInteger("x", offset.x());
+        row.setInteger("y", offset.y());
+        row.setInteger("z", offset.z());
+        row.setString("item", item);
+        row.setInteger("meta", meta);
+        var choices = new NBTTagList();
+        choices.appendTag(row);
+        result.setTag(HologramStockNativeWire.REPLACEMENT_CHOICES, choices);
+        return result;
     }
 
     private static long selectedPorts(HologramNativeTargetPlan plan) {
@@ -1360,13 +1477,27 @@ final class HologramNativeTargetPlanRegression {
             nativeCalls++;
             if (started > 0) return 0;
             World world = getBaseMetaTileEntity().getWorld();
-            if (mode == 14) {
+            if (mode == 14 || mode == 17) {
                 var element = com.gtnewhorizon.structurelib.structure.StructureUtility.ofChain(
                     gregtech.api.enums.HatchElement.OutputHatch.<Controller>newAny(11, 2),
                     com.gtnewhorizon.structurelib.structure.StructureUtility.<Controller>ofBlockAnyMeta(Blocks.wool));
                 for (int x : new int[] { 1, 2 }) {
-                    if (world.isAirBlock(x, 128, 0)) world.setBlock(x, 128, 0, Blocks.wool, 0, 2);
                     visited(world, x, element);
+                    if (!world.isAirBlock(x, 128, 0)) continue;
+                    ItemStack hatch = new ItemStack(GregTechAPI.sBlockMachines, 1, PORT_ID);
+                    if (mode == 17 && passes > 1
+                        && env.getSource()
+                            .takeOne(hatch, true)) {
+                        placeHatch(world, x, PORT_ID);
+                        SimpleAssert.that(
+                            env.getSource()
+                                .takeOne(hatch, false),
+                            "the native replay commits the placement");
+                    } else world.setBlock(x, 128, 0, Blocks.wool, 0, 2);
+                }
+                if (mode == 17) {
+                    visited(world, 3, gregtech.api.enums.HatchElement.Muffler.<Controller>newAny(11, 2));
+                    if (world.isAirBlock(3, 128, 0)) placeHatch(world, 3, MUFFLER_ID);
                 }
                 return -1;
             }
@@ -1463,6 +1594,13 @@ final class HologramNativeTargetPlanRegression {
             return -1;
         }
 
+        private static void placeHatch(World world, int x, int id) {
+            world.setBlock(x, 128, 0, GregTechAPI.sBlockMachines, 0, 2);
+            var hatch = (IGregTechTileEntity) world.getTileEntity(x, 128, 0);
+            hatch.setInitialValuesAsNBT(null, (short) id);
+            hatch.setFrontFacing(ForgeDirection.NORTH);
+        }
+
         private static void place(ISurvivalBuildEnvironment env, World world, int x, String label) {
             ItemStack material = new ItemStack(Blocks.stone, 1, 0);
             NBTTagCompound tag = new NBTTagCompound();
@@ -1499,7 +1637,7 @@ final class HologramNativeTargetPlanRegression {
                 if (world.getTileEntity(1, 128, 0) == null) world.setBlock(1, 128, 0, Blocks.stone, 0, 2);
                 return;
             }
-            if (mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 13 || mode == 14) return;
+            if (mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 13 || mode == 14 || mode == 17) return;
             getBaseMetaTileEntity().getWorld()
                 .setBlock(hints ? 7 : 3, 128, 0, hints ? Blocks.glass : Blocks.gold_block, 0, 3);
         }

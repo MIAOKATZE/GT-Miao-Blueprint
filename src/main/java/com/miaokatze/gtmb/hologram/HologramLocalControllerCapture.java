@@ -601,6 +601,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return nativePreview == null ? java.util.Collections.emptySet() : nativePreview.hatchPlacementCandidates(stack);
     }
 
+    public ItemStack defaultCasingAt(HologramNativeTargetPlan.Offset offset) {
+        if (!targetPublished) return null;
+        if (nativeTarget != null) return nativeTarget.defaultCasingAt(offset.x(), offset.y(), offset.z());
+        return nativePreview == null ? null : nativePreview.defaultCasingAt(offset.x(), offset.y(), offset.z());
+    }
+
     /** A frozen UI snapshot need not share this lazily generated declaration's anchor placement or row order. */
     public NativeOffers selectedOffersByOffset(int dx, int dy, int dz) throws IOException {
         return selectedOffersByOffset(-1, dx, dy, dz);

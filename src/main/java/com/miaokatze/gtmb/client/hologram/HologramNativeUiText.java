@@ -113,6 +113,7 @@ final class HologramNativeUiText {
                 + " "
                 + raw.substring(16);
         return switch (raw) {
+            case "这个位置用不了所选外壳，请换一个候选。" -> projectorOr("native.selection.invalid_casing", raw);
             case "拆除清单已失效，请重新预览。" -> projectorOr("native.demolition.expired", raw);
             case "这台机器暂不支持整机拆除。" -> projectorOr("native.demolition.unsupported", raw);
             case "高炉还没成型。请先补齐结构，再预览拆除。" -> projectorOr("native.demolition.unformed", raw);
