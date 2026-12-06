@@ -35,6 +35,11 @@ import codegt.mui2.v7.modules.StatusFooterDock;
 /** The player's preset list and its detached selection editor. */
 final class HologramCustomHatchPresetView {
 
+    private static final int FRAME_PADDING = 9;
+    private static final int ROW_HEIGHT = 22;
+    private static final int STATUS_HEIGHT = 18;
+    private static final int GAP = 5;
+
     @Desugar
     record Model(int id, String nativeName, String name, String tier) {
 
@@ -130,12 +135,12 @@ final class HologramCustomHatchPresetView {
         dropdown = null;
         panel.removeAll();
         Flow frame = column().sizeRel(1f)
-            .padding(9);
+            .padding(FRAME_PADDING);
         Flow title = row();
         title.child(
             HologramEditorNativeTheme.label(this::title, HologramEditorNativeTheme.TITLE)
                 .expanded()
-                .height(22));
+                .height(ROW_HEIGHT));
         title.child(button("preset.close", () -> "×", panel::closeIfOpen, () -> true, false).width(22));
         frame.child(title);
         frame.child(switch (page) {
@@ -160,8 +165,9 @@ final class HologramCustomHatchPresetView {
     private Flow listPage() {
         Flow content = column().widthRel(1f)
             .expanded();
+        int surroundingHeight = 2 * FRAME_PADDING + 3 * ROW_HEIGHT + STATUS_HEIGHT + 4 * GAP;
         ResponsivePane list = scrollHost().widthRel(1f)
-            .expanded();
+            .height(() -> panelHeight() - surroundingHeight, Unit.Measure.PIXEL);
         Flow tools = row();
         tools.child(search("preset.search", presetQuery, text("search_presets", "搜索预设", "Search presets"), query -> {
             presetQuery = query;
@@ -581,7 +587,7 @@ final class HologramCustomHatchPresetView {
         return new StatusFooterDock(HologramEditorTheme.SKIN, "preset.status")
             .message(() -> status.isEmpty() ? fallback.get() : status)
             .widthRel(1f)
-            .height(18);
+            .height(STATUS_HEIGHT);
     }
 
     private static Flow line(String text) {
@@ -597,13 +603,13 @@ final class HologramCustomHatchPresetView {
     private static Flow row() {
         return Flow.row()
             .widthRel(1f)
-            .height(22)
-            .childPadding(5);
+            .height(ROW_HEIGHT)
+            .childPadding(GAP);
     }
 
     private static Flow column() {
         return Flow.col()
-            .childPadding(5);
+            .childPadding(GAP);
     }
 
     String inspection() {
