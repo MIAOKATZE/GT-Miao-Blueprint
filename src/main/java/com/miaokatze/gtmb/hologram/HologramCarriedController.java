@@ -161,6 +161,11 @@ record HologramCarriedController(Block block, int metadata, int metaTileId, Stri
     }
 
     HologramLocalControllerCapture open(ItemStack sample, ItemStack tool, ExtendedFacing facing) throws IOException {
+        return open(sample, HologramLocalControllerCapture.toolSettings(tool), facing);
+    }
+
+    HologramLocalControllerCapture open(ItemStack sample, NBTTagCompound settings, ExtendedFacing facing)
+        throws IOException {
         NBTTagCompound state = sample.getTagCompound();
         if (HologramRecovery.hasSeal(sample)) {
             var seal = state.getCompoundTag(HologramRecovery.TAG);
@@ -176,12 +181,6 @@ record HologramCarriedController(Block block, int metadata, int metaTileId, Stri
         if (metaTileId < 0 && cosmetic(sample)) state = null;
         int placedMetadata = HologramCutTransformMetadata.horizontalController(block) ? facing.getDirection()
             .ordinal() : metadata;
-        NBTTagCompound settings = HologramLocalControllerCapture.toolSettings(tool);
-        if (metaTileId >= 0) {
-            // A new machine has no installed ports. Resolve the native LV hatch preset before pricing its body.
-            settings.setBoolean("presetActive", true);
-            settings.setInteger("hatchTier", 1);
-        }
         return HologramLocalControllerCapture
             .detached(block, placedMetadata, metaTileId, sourceClass, facing, state, settings, true);
     }

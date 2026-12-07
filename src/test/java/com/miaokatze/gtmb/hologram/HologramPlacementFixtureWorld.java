@@ -38,6 +38,16 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
     private List<String> writes;
     private boolean armed;
     private boolean nativeTiles;
+    private long tick;
+
+    void advanceClock() {
+        tick++;
+    }
+
+    @Override
+    public long getTotalWorldTime() {
+        return tick;
+    }
 
     static HologramPlacementFixtureWorld create(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
         HologramPlacementFixtureWorld world = (HologramPlacementFixtureWorld) unsafe

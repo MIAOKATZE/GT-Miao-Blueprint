@@ -31,7 +31,7 @@ public final class HologramLifecycle {
             HologramPrepaidMaterials
                 .tickDeferred(Math.min(deadline, System.nanoTime() + HologramWorkBudget.SLICE_NANOS));
             HologramNetwork.tickStockNativeServer(deadline);
-            HologramControllerSelection.tick(Math.min(deadline, System.nanoTime() + 2_000_000L));
+            HologramControllerSelection.tick(deadline);
             HologramConstructionJobs.tick(deadline);
             HologramPrivateNativeServer.tickLive();
         } finally {

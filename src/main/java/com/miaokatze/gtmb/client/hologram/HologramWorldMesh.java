@@ -44,6 +44,7 @@ final class HologramWorldMesh implements AutoCloseable {
     private int[] anchor;
     private int drawnLists;
     private long generation;
+    private long meshBuilds, sectionInvalidations;
 
     void draw(HologramState next, float partialTicks, int nextLayer) {
         drawnLists = 0;
@@ -71,6 +72,7 @@ final class HologramWorldMesh implements AutoCloseable {
         prepare(next, client.theWorld, nextLayer, position);
         updateAssemblyVisibility();
         if (!dirty.isEmpty()) {
+            sectionInvalidations += dirty.size();
             dirty.forEach(problems::remove);
             mesh.invalidate(dirty, geometry);
             dirty.clear();
@@ -154,6 +156,7 @@ final class HologramWorldMesh implements AutoCloseable {
                 true,
                 .38f,
                 false);
+            meshBuilds++;
             return;
         }
         if (state != next) snapshotChanged(state, next, java.util.Collections.emptySet());

@@ -48,9 +48,11 @@ public final class HologramDedicatedConstructionProbe {
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
     public static final String CARRIED = "carried-controller-ebf";
+    public static final String CARRIED_CENTER = "carried-controller-center";
 
     public static boolean carried() {
-        return CARRIED.equals(System.getProperty("gtmb.testlab.dedicatedScenario"));
+        String scenario = System.getProperty("gtmb.testlab.dedicatedScenario");
+        return CARRIED.equals(scenario) || CARRIED_CENTER.equals(scenario);
     }
 
     public static String formedAction() {
@@ -84,6 +86,7 @@ public final class HologramDedicatedConstructionProbe {
     private EntityPlayerMP actor;
     private List<ItemStack> stock;
     private List<int[]> positions;
+    private List<int[]> repeatPositions;
     private int arm;
     private int placementEvents;
     private long publications, publishNanos;
@@ -384,9 +387,9 @@ public final class HologramDedicatedConstructionProbe {
                         || restoration.getBoolean("originalStateUnchanged"));
             }
             if (restored && paidTarget != null) paidTarget.clear();
-            if (restored && carried() && staged) for (int[] p : positions) {
-                if (!world.isAirBlock(p[0], p[1], p[2]))
-                    require(world.setBlockToAir(p[0], p[1], p[2]), "Failed to clear owned EBF cell");
+            if (restored && carried() && staged) {
+                clearCarriedCells(positions);
+                clearCarriedCells(repeatPositions);
             }
         } catch (Exception restoring) {
             restored = false;
@@ -414,6 +417,10 @@ public final class HologramDedicatedConstructionProbe {
         }
         if (!staged && !fixture.bankReady()) return;
         int[] a = fixture.anchor();
+        if (CARRIED_CENTER.equals(System.getProperty("gtmb.testlab.dedicatedScenario"))) {
+            carriedCenter(a);
+            return;
+        }
         ItemStack controller = HologramFourMachineSpec.EBF.registeredController();
         if (!staged) {
             if (carriedReference == null) {
@@ -506,6 +513,18 @@ public final class HologramDedicatedConstructionProbe {
             ready.addProperty("runId", run);
             ready.addProperty("actor", actorId.toString());
             ready.add("anchor", new Gson().toJsonTree(a));
+            ready.addProperty("machine", "ebf");
+            ready.addProperty("controllerDamage", controller.getItemDamage());
+            ready.addProperty("expectedCells", 34);
+            if (assembly == null) {
+                repeatPositions = new ArrayList<>();
+                for (int[] p : positions) {
+                    var next = new int[] { p[0] + 5, p[1], p[2] };
+                    require(world.isAirBlock(next[0], next[1], next[2]), "Second EBF site was occupied");
+                    repeatPositions.add(next);
+                }
+                ready.add("secondAnchor", new Gson().toJsonTree(new int[] { a[0] + 5, a[1], a[2] }));
+            }
             var originalSpawn = world.getSpawnPoint();
             ready.add(
                 "vanillaSpawn",
@@ -622,6 +641,11 @@ public final class HologramDedicatedConstructionProbe {
             "Client did not see all formed blocks");
         carriedReceipt.add("client", clientReceipt);
         if (assembly != null && !assembly.replayCarried()) return;
+        if (carriedReceipt.has("ownerDiskAfterDeniedDebit")) {
+            if (!observeRepeatedEbf(controller, a)) return;
+            finishCarried();
+            return;
+        }
         if (carriedSecurityStarted == 0) carriedSecurityStarted = world.getTotalWorldTime();
         require(world.getTotalWorldTime() - carriedSecurityStarted < 400, "Native security station did not activate");
         var permissions = fixture.protectDisk();
@@ -654,14 +678,140 @@ public final class HologramDedicatedConstructionProbe {
             second.inventory.setInventorySlotContents(34, originalTerminal);
         }
         checkControllerRefund(1, controller);
+        if (repeatPositions != null) {
+            // Give the player one more exact bill only after measuring the first complete transaction.
+            fixture.supply(stock, true);
+            fixture.watch(repeatPositions.toArray(new int[0][]), "second-ebf");
+            fixture.standAtController(
+                new int[] { a[0] + 5, a[1], a[2] },
+                net.minecraftforge.common.util.ForgeDirection.NORTH);
+            actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, 0, -5);
+            var ready = new JsonObject();
+            ready.addProperty("runId", run);
+            ready.add("stock", carriedStock());
+            write(output.resolve("server-3.json"), ready);
+            return;
+        }
+        finishCarried();
+    }
+
+    private boolean observeRepeatedEbf(ItemStack controller, int[] first) throws Exception {
+        int x = first[0] + 5;
+        var tile = world.getTileEntity(x, first[1], first[2]);
+        if (!(tile instanceof BaseMetaTileEntity base) || base.getMetaTileID() != controller.getItemDamage()
+            || !(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)
+            || !machine.mMachine) return false;
+        Path result = output.resolve("server-2.json");
+        if (!Files.isRegularFile(result)) {
+            for (int[] p : repeatPositions) require(!world.isAirBlock(p[0], p[1], p[2]), "Second EBF cell missing");
+            var counts = carriedCounts(controller);
+            require(
+                Arrays.stream(counts)
+                    .sum() == 1,
+                "Second construction did not pay exactly one more controller");
+            var remaining = context(7);
+            for (var item : stock) require(remaining.countLong(item, 64) == 0, "Second EBF body was not paid in full");
+            var second = new JsonObject();
+            second.addProperty("runId", run);
+            second.addProperty("nativeFormed", true);
+            second.addProperty("physicalBlocks", repeatPositions.size());
+            second.add("controllersAfter", new Gson().toJsonTree(counts));
+            second.add("stockAfter", carriedStock());
+            carriedReceipt.add("second", second);
+            write(result, second);
+        }
+        Path client = output.resolve("client-1.json");
+        if (!Files.isRegularFile(client)) return false;
+        var secondClient = read(client);
+        require(
+            secondClient.get("visiblePhysicalBlocks")
+                .getAsInt() == 34,
+            "Second EBF was not fully visible");
+        carriedReceipt.add("secondClient", secondClient);
+        return true;
+    }
+
+    private void carriedCenter(int[] anchor) throws Exception {
+        if (!staged) {
+            var id = HologramDedicatedPreviewSpec.CENTER.controllerId();
+            var controller = new ItemStack(GregTechAPI.sBlockMachines, 1, id);
+            var held = actor.getHeldItem();
+            HologramMaterials.write(held, settings(7));
+            HologramService.initializeHeldProjectorIdentity(actor, world, fixture.toolSlot(), held);
+            fixture.supply(java.util.Collections.singletonList(controller), false);
+            supplyBackpack(java.util.Collections.singletonList(controller));
+            fixture.supply(java.util.Collections.singletonList(controller), true);
+            require(Arrays.equals(carriedCounts(controller), new long[] { 1, 1, 1 }), "Center sources differ");
+            var digits = new JsonArray();
+            for (var sample : Arrays.asList(HologramFourMachineSpec.EBF, HologramFourMachineSpec.EXTRUDER)) {
+                var item = sample.registeredController();
+                int count = sample == HologramFourMachineSpec.EBF ? 1 : 12;
+                fixture.supply(java.util.Collections.singletonList(withAmount(item, count)), true);
+                var digit = new JsonObject();
+                digit.addProperty("damage", item.getItemDamage());
+                digit.addProperty("count", count);
+                digits.add(digit);
+            }
+            positions = java.util.Collections.singletonList(anchor);
+            fixture.watch(new int[][] { anchor }, CARRIED_CENTER);
+            var ready = new JsonObject();
+            ready.addProperty("runId", run);
+            ready.addProperty("actor", actorId.toString());
+            ready.addProperty("machine", "center");
+            ready.addProperty("controllerDamage", id);
+            ready.addProperty("expectedCells", 46_947);
+            ready.add("counterSamples", digits);
+            ready.add("anchor", new Gson().toJsonTree(anchor));
+            carriedReceipt.add("fixture", ready);
+            write(output.resolve("server-0.json"), ready);
+            staged = true;
+            return;
+        }
+        Path client = output.resolve("client-0.json");
+        if (!Files.isRegularFile(client)) return;
+        var report = read(client);
+        require(
+            run.equals(
+                report.get("runId")
+                    .getAsString()),
+            "Center timing belongs to a different run");
+        var fixtureInfo = carriedReceipt.getAsJsonObject("fixture");
+        var controller = new ItemStack(
+            GregTechAPI.sBlockMachines,
+            1,
+            fixtureInfo.get("controllerDamage")
+                .getAsInt());
+        require(Arrays.equals(carriedCounts(controller), new long[] { 1, 1, 1 }), "Preview consumed a controller");
+        var writes = fixture.worldWrites();
+        require(
+            writes.getBoolean("complete") && writes.getTagList("writes", 10)
+                .tagCount() == 0 && world.isAirBlock(anchor[0], anchor[1], anchor[2]),
+            "Preview wrote the center controller");
+        carriedReceipt.addProperty("scenario", CARRIED_CENTER);
+        carriedReceipt.addProperty("anchorWrites", 0);
+        carriedReceipt.add("controllersAfter", new Gson().toJsonTree(carriedCounts(controller)));
+        carriedReceipt.add("client", report);
+        finishCarried();
+    }
+
+    private void finishCarried() throws Exception {
         require(
             !fixture.restore()
                 .getBoolean("cleanupPending"),
             "Carried actor recovery remained pending");
-        for (int[] p : positions) require(world.setBlockToAir(p[0], p[1], p[2]), "Owned EBF cleanup failed");
+        clearCarriedCells(positions);
+        clearCarriedCells(repeatPositions);
         carriedReceipt.addProperty("restored", true);
         samples.add(carriedReceipt);
         finishReport();
+    }
+
+    private void clearCarriedCells(List<int[]> cells) {
+        if (cells == null) return;
+        for (int[] p : cells) {
+            if (!world.isAirBlock(p[0], p[1], p[2]))
+                require(world.setBlockToAir(p[0], p[1], p[2]), "Failed to clear owned construction cell");
+        }
     }
 
     private long[] carriedCounts(ItemStack controller) {

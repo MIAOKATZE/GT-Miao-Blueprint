@@ -52,7 +52,10 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 .contains(formedAction);
         boolean formedCenter = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction") && paidFormedAction
             && System.getProperty("miaotest.host.runId") != null;
-        if ((dedicatedPreview || formedEbfReopen || formedCenter) && FMLLaunchHandler.side()
+        boolean carried = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
+            && Arrays.asList("carried-controller-ebf", "carried-controller-center")
+                .contains(System.getProperty("gtmb.testlab.dedicatedScenario"));
+        if ((dedicatedPreview || formedEbfReopen || formedCenter || carried) && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) {
             mixins.add("MixinColdOpenFocus");
             if (dedicatedPreview && Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics"))

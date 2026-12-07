@@ -51,6 +51,7 @@ final class HologramSession {
     boolean emptyProjection;
     /** Exact server-owned item chosen for an independent controller declaration. */
     ItemStack selectionController;
+    HologramCarriedDraft carriedDraft;
     Class<?> selectionTileClass;
     com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer<?> selectionProvider;
     long selectionRequestId, selectionSourceRevision, selectionDeclarationGeneration, selectionInstallId,

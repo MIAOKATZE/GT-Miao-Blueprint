@@ -11,6 +11,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 
 import gregtech.api.covers.CoverRegistry;
@@ -48,10 +49,7 @@ final class HologramDisplaySnapshot {
         NBTTagCompound display = new NBTTagCompound();
         if (!(tile instanceof IGregTechTileEntity)) return display;
         IGregTechTileEntity gt = (IGregTechTileEntity) tile;
-        display.setInteger(
-            "facing",
-            gt.getFrontFacing()
-                .ordinal());
+        captureFacing(gt, display);
         display.setInteger("color", gt.getColorization());
         display.setBoolean("active", gt.isActive());
         if (tile instanceof BaseMetaPipeEntity)
@@ -76,10 +74,7 @@ final class HologramDisplaySnapshot {
         }
         if (!(tile instanceof IGregTechTileEntity)) return display;
         IGregTechTileEntity gt = (IGregTechTileEntity) tile;
-        display.setInteger(
-            "facing",
-            gt.getFrontFacing()
-                .ordinal());
+        captureFacing(gt, display);
         display.setInteger("color", gt.getColorization());
         display.setBoolean("active", gt.isActive());
         int redstone = 0;
@@ -100,6 +95,22 @@ final class HologramDisplaySnapshot {
         captureHatchTextures(gt.getMetaTileEntity(), display);
         HologramGtMeOutputDisplay.observeLive(gt, display);
         return display;
+    }
+
+    private static void captureFacing(IGregTechTileEntity gt, NBTTagCompound display) {
+        display.setInteger(
+            "facing",
+            gt.getFrontFacing()
+                .ordinal());
+        if (!(gt.getMetaTileEntity() instanceof IAlignment alignment)) return;
+        var pose = alignment.getExtendedFacing();
+        if (pose == null) return;
+        int rotation = pose.getRotation()
+            .getIndex();
+        int flip = pose.getFlip()
+            .getIndex();
+        if (rotation != 0) display.setByte("eRotation", (byte) rotation);
+        if (flip != 0) display.setByte("eFlip", (byte) flip);
     }
 
     /** These fields are native hatch skin state, not arbitrary controller-class metadata. */
@@ -162,6 +173,8 @@ final class HologramDisplaySnapshot {
             if (saved.hasKey("mColor")) display.setInteger("color", saved.getByte("mColor") - 1);
             if (saved.hasKey("mConnections")) display.setInteger("connections", saved.getByte("mConnections") & 63);
             if (saved.hasKey("mActive")) display.setBoolean("active", saved.getBoolean("mActive"));
+            if (saved.hasKey("eRotation", 1)) display.setByte("eRotation", saved.getByte("eRotation"));
+            if (saved.hasKey("eFlip", 1)) display.setByte("eFlip", saved.getByte("eFlip"));
             if (facing < 0 && saved.hasKey("mFacing")) display.setInteger("facing", saved.getShort("mFacing"));
             if (retainCovers && saved.hasKey("gt.covers", 9)) display.setTag(
                 "gt.covers",

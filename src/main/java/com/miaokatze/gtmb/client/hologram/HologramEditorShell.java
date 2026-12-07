@@ -190,7 +190,27 @@ final class HologramEditorShell {
                 .top(31)
                 .setEnabledIf(
                     w -> ui.host.parent()
-                        .canChooseController() && ui.workspaces.hasProjectionContent()));
+                        .canChooseController() && ui.workspaces.hasProjectionContent()
+                        && !HologramCarriedEditor.editing(ui.session.state())));
+        viewport.child(
+            chooseControllerButton().name("picker.change")
+                .leftRel(.5f, 0, .5f)
+                .top(54)
+                .setEnabledIf(
+                    w -> ui.host.parent()
+                        .canChooseController() && HologramCarriedEditor.editing(ui.session.state())));
+        viewport.child(
+            new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.prepare")
+                .variant(com.miaokatze.miaoui.widget.MiaoButton.Variant.PRIMARY)
+                .label(() -> HologramControllerPicker.word("prepare"))
+                .action(() -> HologramCarriedEditor.prepare(ui))
+                .availableIf(() -> HologramCarriedEditor.canPrepare(ui))
+                .size(116, 21)
+                .leftRel(.5f, 0, .5f)
+                .top(31)
+                .setEnabledIf(
+                    w -> ui.workspaces.projection() && HologramCarriedEditor.editing(ui.session.state())
+                        && !ui.hatchPlacement.active()));
         viewport.child(
             HologramEditorNativeTheme
                 .label(
@@ -224,6 +244,7 @@ final class HologramEditorShell {
             .sizeRel(1f)
             .background(IDrawable.NONE)
             .disableHoverBackground()
+            .onMousePressed(button -> true)
             .overlay((context, x, y, width, height, theme) -> {
                 com.cleanroommc.modularui.drawable.GuiDraw.drawRect(x, y, width, height, 0xc8292d2f);
                 if (ui.host.parent()
@@ -236,11 +257,6 @@ final class HologramEditorShell {
                             .getStringWidth(message)) / 2,
                         y + height / 2,
                         0xffdad3c6);
-            })
-            .onMousePressed(button -> {
-                if (button == 0 && ui.host.parent()
-                    .canChooseController()) HologramControllerPicker.open(ui.host.parent());
-                return true;
             })
             .setEnabledIf(w -> ui.workspaces.emptyProjection());
         workspace.child(empty);

@@ -281,7 +281,14 @@ public final class HologramControllerSelection {
             reject(pending.endpoint, pending.request, pending.catalog, "unavailable");
         }
         int count = work.size();
-        while (count-- > 0 && !work.isEmpty() && System.nanoTime() < deadline) {
+        if (count == 0) return;
+        // A selected declaration uses the existing native capture slice on an idle construction queue.
+        // Listing inventory or sharing a tick with paid construction keeps the shorter catalog budget.
+        long budget = work.peekFirst().capture != null && HologramConstructionJobs.size() == 0
+            ? HologramWorkBudget.SLICE_NANOS
+            : 2_000_000L;
+        deadline = Math.min(deadline, System.nanoTime() + budget);
+        while (count > 0 && !work.isEmpty() && System.nanoTime() < deadline) {
             var catalog = work.removeFirst();
             var endpoint = catalog.endpoint;
             try {
@@ -289,7 +296,8 @@ public final class HologramControllerSelection {
                     reject(endpoint, catalog.request, catalog.id, "owner_changed");
                     release(endpoint);
                 } else {
-                    catalog.advance(Math.min(deadline, System.nanoTime() + 2_000_000L));
+                    long start = System.nanoTime();
+                    catalog.advance(start + Math.max(1L, (deadline - start) / count));
                     if (catalogs.get(endpoint) == catalog && (!catalog.complete || catalog.capture != null))
                         work.addLast(catalog);
                 }
@@ -299,6 +307,7 @@ public final class HologramControllerSelection {
                 reject(endpoint, catalog.request, catalog.id, "unavailable");
                 release(endpoint);
             }
+            count--;
         }
     }
 
@@ -313,7 +322,7 @@ public final class HologramControllerSelection {
     /** Only the server-declared grid and its rigid transform may enter this placement confirmation. */
     static boolean acceptsOperation(String op) {
         return switch (op) {
-            case "confirmBlueprintPlacement", "cancelBlueprintPlacement", "rotateVirtual", "refreshMaterialQuote", "orderMissingMaterials", "cancelMaterialOrder", "setDecorativeVoucher", "close", "open", "cancel", "clearWorkspace", "requestFullSnapshot", "switchEditorWorkspace", "dismissPresetBrowse" -> true;
+            case "confirmBlueprintPlacement", "cancelBlueprintPlacement", "prepareControllerPlacement", "reviewControllerPlacement", "configureCarriedController", "carriedCellOffers", "refreshMaterialQuote", "orderMissingMaterials", "cancelMaterialOrder", "setDecorativeVoucher", "close", "open", "cancel", "clearWorkspace", "requestFullSnapshot", "switchEditorWorkspace", "dismissPresetBrowse" -> true;
             default -> false;
         };
     }
@@ -446,10 +455,7 @@ public final class HologramControllerSelection {
         ItemStack selected;
         HologramLocalControllerCapture capture;
         HologramControllerTarget.Projection projection;
-        HologramLocalBlueprintInputs.ControllerInput input;
-        HologramBlueprintProjection.Population population;
         HologramSession target;
-        int row, anchors;
         long sourceRevision, declarationGeneration;
         com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer<?> provider;
 
@@ -512,6 +518,7 @@ public final class HologramControllerSelection {
             sourceRevision = com.miaokatze.gtmb.api.StructureSources.revision();
             declarationGeneration = HologramDeclarationAdapters.generation();
             capture = descriptor.open(selected, tool, ExtendedFacing.of(ForgeDirection.NORTH));
+            capture.publishCarriedTarget(1);
             provider = com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer
                 .get(capture.controllerTileClass());
             work.addLast(this);
@@ -539,86 +546,29 @@ public final class HologramControllerSelection {
                 if (complete) cursor = null;
                 return;
             }
-            if (projection == null) {
-                projection = capture.stepTarget(256, Math.max(1, deadline - System.nanoTime()));
-                if (projection == null) return;
-                if (projection.metadata()
-                    .getBoolean("nativeTargetReady")
-                    && !projection.metadata()
-                        .getBoolean("nativeExecutionSupported"))
-                    throw new IOException("The native declaration contains a target without a payable item");
-                input = new HologramLocalBlueprintInputs.ControllerInput(
-                    projection.metadata(),
-                    projection.cells()
-                        .size());
-            }
-            while (row < projection.cells()
-                .size() && System.nanoTime() < deadline) {
-                var cell = projection.cells()
-                    .get(row++);
-                if (cell.kind() == HologramControllerTarget.TargetKind.MACHINE_SOURCE_WATER) continue;
-                var tag = cell.tag();
-                if (cell.kind() == HologramControllerTarget.TargetKind.REQUIRED_AIR)
-                    tag.setString("role", "requiredAir");
-                if (cell.anchor()) {
-                    if (++anchors != 1 || cell.dx() != 0
-                        || cell.dy() != 0
-                        || cell.dz() != 0
-                        || cell.targetStack() == null
-                        || cell.targetStack()
-                            .getItem() != selected.getItem()
-                        || cell.targetBlock() != net.minecraft.block.Block.getBlockFromItem(selected.getItem())
-                        || selected.getItem() instanceof gregtech.common.blocks.ItemMachines && !cell.targetStack()
-                            .isItemEqual(selected))
-                        throw new IOException("Controller declaration anchor mismatch");
-                    HologramPresets.validateMaterialVariant(cell.targetBlock(), cell.wantMeta(), selected);
-                    // The payment pin retains the selected item. A vanilla display tag belongs on the
-                    // actual paid item, never in the generic editable device-state import.
-                    var declarationStack = selected.copy();
-                    if (!(selected.getItem() instanceof gregtech.common.blocks.ItemMachines)
-                        && HologramCarriedController.cosmetic(selected)) declarationStack.setTagCompound(null);
-                    tag.setTag("targetStack", declarationStack.writeToNBT(new NBTTagCompound()));
-                    if (!(selected.getItem() instanceof gregtech.common.blocks.ItemMachines))
-                        tag.setInteger("targetFacing", -1);
-                } else if (cell.dx() == 0 && cell.dy() == 0 && cell.dz() == 0)
-                    throw new IOException("Duplicate controller coordinate");
-                writeNativePose(cell, tag);
-                input.add(tag);
-            }
-            if (row < projection.cells()
-                .size()) return;
-            if (anchors != 1 || input.draft.cells.size() < 2)
-                throw new IOException("Incomplete controller declaration");
-            if (population == null) {
-                var player = endpoint.player;
-                target = new HologramSession(
-                    player,
-                    MathHelper.floor_double(player.posX),
-                    MathHelper.floor_double(player.posY),
-                    MathHelper.floor_double(player.posZ),
-                    false,
-                    1,
-                    false);
-                target.selectionController = selected.copy();
-                // The paid item supplies this machine's identity. There is no authored blueprint identity to edit.
-                target.placementDeidentificationChosen = true;
-                target.selectionTileClass = capture.controllerTileClass();
-                target.selectionProvider = provider;
-                target.selectionRequestId = request;
-                target.selectionSourceRevision = sourceRevision;
-                target.selectionDeclarationGeneration = declarationGeneration;
-                target.selectionSourceProof = capture.detachedProof();
-                target.selectionAlignmentLimits = capture.nonGtAlignmentLimits();
-                target.virtual = target.virtualPlacement = true;
-                target.virtualPreset = input.finish();
-                target.virtualPreset.id = target.id;
-                target.blueprintSource = "controllerSelection";
-                target.facing = target.virtualPreset.controllerFacing;
-                target.cellDeltaProtocol = target.snapshotPaletteProtocol = true;
-                population = new HologramBlueprintProjection.Population(target);
-            }
-            if (!population.step(256, deadline)) return;
-            if (target.capture.incomplete) throw new IOException(target.capture.failure);
+            projection = capture.stepTarget(8192, Math.max(1, deadline - System.nanoTime()));
+            if (projection == null) return;
+            var player = endpoint.player;
+            target = new HologramSession(
+                player,
+                MathHelper.floor_double(player.posX),
+                MathHelper.floor_double(player.posY),
+                MathHelper.floor_double(player.posZ),
+                false,
+                1,
+                false);
+            target.selectionController = selected.copy();
+            target.placementDeidentificationChosen = true;
+            target.selectionTileClass = capture.controllerTileClass();
+            target.selectionProvider = provider;
+            target.selectionRequestId = request;
+            target.selectionSourceRevision = sourceRevision;
+            target.selectionDeclarationGeneration = declarationGeneration;
+            target.selectionAlignmentLimits = capture.nonGtAlignmentLimits();
+            target.blueprintSource = "controllerSelection";
+            target.cellDeltaProtocol = target.snapshotPaletteProtocol = true;
+            target.carriedDraft = new HologramCarriedDraft(target, capture, projection);
+            capture = null; // The editable declaration now belongs to the session.
             if (!availableForPlacement() || !current() || !declarationCurrent(target) || !inStock() || !current()) {
                 reject(endpoint, request, id, "stale");
                 release(endpoint);
@@ -635,9 +585,10 @@ public final class HologramControllerSelection {
                     throw new IOException("Projection session changed during selection");
                 HologramEditorWorkspaceRegistry.activated(target);
             }
+            // The selector wire always installs a compact model, including when the previous workspace was legacy.
+            target.snapshotPaletteProtocol = true;
             awaitingInstall.addLast(target.selectionPublication);
-            HologramDeferredPlanRefresh.request(target, java.util.Collections.emptySet());
-            HologramSnapshots.send(target);
+            target.carriedDraft.publish(target);
             release(endpoint);
         }
 
@@ -658,23 +609,5 @@ public final class HologramControllerSelection {
             items.add(sample);
         }
 
-        /** Pass native orientation and hatch textures through the saved-placement transform and validation. */
-        private void writeNativePose(HologramControllerTarget.Cell cell, NBTTagCompound row) {
-            ItemStack stack = cell.targetStack();
-            var display = cell.targetDisplay();
-            if (stack == null || !(stack.getItem() instanceof gregtech.common.blocks.ItemMachines)
-                || display == null
-                || !(display.hasKey("eRotation") || display.hasKey("eFlip") || display.hasKey("textureIndex"))) return;
-            var pose = new NBTTagCompound();
-            pose.setShort("mID", (short) stack.getItemDamage());
-            if (cell.targetFacing() >= 0) pose.setShort("mFacing", (short) cell.targetFacing());
-            for (String key : new String[] { "eRotation", "eFlip", "texturePage", "textureIndex" })
-                if (display.hasKey(key)) pose.setTag(
-                    key,
-                    display.getTag(key)
-                        .copy());
-            row.getCompoundTag("targetDisplay")
-                .setTag("nativeTile", pose);
-        }
     }
 }

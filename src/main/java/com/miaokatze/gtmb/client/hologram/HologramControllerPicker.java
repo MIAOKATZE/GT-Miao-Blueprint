@@ -24,7 +24,18 @@ final class HologramControllerPicker {
     private static long sequence;
     private static long lastSelection;
     private static java.lang.ref.WeakReference<Object> selectionConnection = new java.lang.ref.WeakReference<>(null);
+
+    @com.github.bsideup.jabel.Desugar
+    record Timing(String session, long selectionToDecodedNanos, long decodedToIndexReadyNanos,
+        long indexReadyToInstallAckNanos, boolean backgroundIndex) {}
+
+    private static Timing lastTiming;
     private static HologramControllerPicker active;
+
+    static Timing lastTiming() {
+        return lastTiming;
+    }
+
     private final HologramScreen parent;
     private final Object connection, world, player;
     private final int slot, dimension;
@@ -38,10 +49,14 @@ final class HologramControllerPicker {
     private HologramControllerPickerPublication publication;
     private long snapshotSequence = -1, failedSequence = -1, installRequest;
     private String installSession;
-    private HologramState.Preparation preparing;
+    private volatile HologramState.Preparation preparing;
+    private long selectedAt, decodedAt, indexReadyAt;
+    private boolean backgroundIndex;
     private Consumer<HologramState> onPrepared;
     private Runnable publish;
-    private boolean committed;
+    private boolean committed, reading;
+    private HologramState priorView;
+    private final HologramProgress.Tracker progress = new HologramProgress.Tracker();
 
     private HologramControllerPicker(HologramScreen parent) {
         this.parent = parent;
@@ -65,7 +80,10 @@ final class HologramControllerPicker {
     static void install() {
         HologramControllerSelection.listen((reply, inbound) -> {
             Minecraft mc = Minecraft.getMinecraft();
-            mc.func_152344_a(() -> { if (active != null && active.connection == inbound) active.receive(reply); });
+            mc.func_152344_a(() -> {
+                if (reply.hasKey("carriedCellOffers", 10)) HologramCarriedEditor.offers(reply, inbound);
+                else if (active != null && active.connection == inbound) active.receive(reply);
+            });
         });
     }
 
@@ -109,15 +127,22 @@ final class HologramControllerPicker {
     }
 
     static boolean back(HologramScreen parent) {
-        if (active == null || active.parent != parent || !active.dialog.isOpen()) return false;
+        if (active == null || active.parent != parent) return false;
+        if (active.reading) {
+            if (active.installRequest == 0) active.leaveReading("");
+            return true;
+        }
+        if (!active.dialog.isOpen()) return false;
         active.cancel();
         return true;
     }
 
     static void tick(HologramScreen parent) {
         if (active == null || active.parent != parent) return;
-        if (!active.ownerCurrent()) active.dialog.closeIfOpen();
-        else if (active.request != 0 && System.nanoTime() > active.deadline) {
+        if (!active.ownerCurrent()) {
+            if (active.reading) active.leaveReading("owner_changed");
+            else active.dialog.closeIfOpen();
+        } else if (active.request != 0 && System.nanoTime() > active.deadline) {
             if (active.installRequest != 0) active.sendInstalled();
             else active.abort("unavailable");
         } else active.prepareStep();
@@ -156,10 +181,25 @@ final class HologramControllerPicker {
         deadline = System.nanoTime() + 60_000_000_000L;
         publication = new HologramControllerPickerPublication(request);
         lastSelection = request;
+        lastTiming = null;
+        selectedAt = System.nanoTime();
+        backgroundIndex = false;
         selectionConnection = new java.lang.ref.WeakReference<>(connection);
         layout.status("opening", true);
-        if (!HologramControllerSelection.select(request, tool, slot, dimension, catalog, row.index))
+        if (!HologramControllerSelection.select(request, tool, slot, dimension, catalog, row.index)) {
             failed("unavailable");
+            return;
+        }
+        priorView = parent.ui.session.state();
+        reading = true;
+        progress.update(Long.toString(request), "snapshot.cells", row.name, 0, 0, "cells", false, System.nanoTime());
+        dialog.closeIfOpen();
+        var shell = HologramScreen.controllerWaitingState(dimension, 0, 0, 0);
+        var labels = new NBTTagCompound();
+        labels.setString("title", row.name);
+        labels.setString("session", priorView.session);
+        labels.setBoolean("localWorkspace", true);
+        parent.updateState(shell.withMetadata(labels));
     }
 
     private void receive(NBTTagCompound reply) {
@@ -177,6 +217,12 @@ final class HologramControllerPicker {
             if (!reply.getBoolean("installed") || request != reply.getLong("selectionRequestId")
                 || !installSession.equals(reply.getString("session"))) return;
             committed = true;
+            lastTiming = new Timing(
+                installSession,
+                decodedAt - selectedAt,
+                indexReadyAt - decodedAt,
+                System.nanoTime() - indexReadyAt,
+                backgroundIndex);
             publish.run();
             return;
         }
@@ -244,6 +290,7 @@ final class HologramControllerPicker {
     }
 
     private void closed() {
+        if (reading) return;
         if (active == this) active = null;
         if (catalog != 0 && Minecraft.getMinecraft()
             .getNetHandler() == connection)
@@ -281,10 +328,12 @@ final class HologramControllerPicker {
         HologramControllerPicker picker = active;
         if (picker == null || picker.publication == null
             || !picker.ownerCurrent()
-            || !snapshot.getBoolean("virtualPlacement")) return true;
+            || !snapshot.getBoolean("controllerSelectionEditing")) return true;
+        long receivedAt = System.nanoTime();
         Runnable start = () -> {
             if (picker.preparing == null && picker.installRequest == 0) {
                 try {
+                    picker.decodedAt = receivedAt;
                     picker.preparing = new HologramState.Preparation(snapshot);
                     picker.onPrepared = ready;
                 } catch (IllegalArgumentException invalid) {
@@ -301,19 +350,52 @@ final class HologramControllerPicker {
     }
 
     private void prepareStep() {
-        if (preparing == null) return;
+        var candidate = preparing;
+        if (candidate == null || candidate.isDetached()) return;
         try {
-            if (!preparing.step(Integer.MAX_VALUE, HologramClient.SNAPSHOT_PREPARE_NANOS)) return;
-            HologramState candidate = preparing.result();
-            Consumer<HologramState> ready = onPrepared;
-            preparing = null;
-            onPrepared = null;
-            ready.accept(candidate);
+            if (candidate.canDetachCarriedIndex() && HologramClientPreparation.queueIndex(
+                Minecraft.getMinecraft(),
+                candidate,
+                HologramClient.SNAPSHOT_PREPARE_NANOS,
+                () -> preparing == candidate,
+                (state, failure) -> prepared(candidate, state, failure))) {
+                backgroundIndex |= candidate.isDetached();
+                return;
+            }
+            boolean done = preparing.step(Integer.MAX_VALUE, HologramClient.SNAPSHOT_PREPARE_NANOS);
+            progress.update(
+                Long.toString(request),
+                preparing.phase(),
+                preparing.completed(),
+                preparing.total(),
+                preparing.unit(),
+                done,
+                System.nanoTime());
+            if (!done) return;
+            prepared(candidate, candidate.result(), null);
         } catch (RuntimeException failure) {
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
                 .warn("Controller selection preview preparation failed", failure);
             abort("unavailable");
         }
+    }
+
+    private void prepared(HologramState.Preparation candidate, HologramState state, Throwable failure) {
+        if (active != this || preparing != candidate) return;
+        if (!ownerCurrent()) {
+            leaveReading("owner_changed");
+            return;
+        }
+        if (failure != null) {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Controller selection index failed", failure);
+            abort("unavailable");
+            return;
+        }
+        indexReadyAt = System.nanoTime();
+        Consumer<HologramState> ready = onPrepared;
+        preparing = null;
+        onPrepared = null;
+        ready.accept(state);
     }
 
     /** Keep the installed client model private until the server acknowledges its final acceptance. */
@@ -350,13 +432,16 @@ final class HologramControllerPicker {
         if (picker == null || !picker.committed
             || picker.publication == null
             || !picker.publication.matches(state.data.getLong("selectionRequestId"), state.session)) return;
+        picker.reading = false;
+        picker.priorView = null;
+        active = null;
         picker.request = picker.catalog = 0;
         picker.discardPublication();
         HologramLocalPlacement.INSTANCE.clear();
         HologramLocalControllerGhost.clear();
         picker.dialog.closeIfOpen();
-        Minecraft.getMinecraft()
-            .displayGuiScreen(null);
+        HologramCarriedEditor.installed(state);
+        picker.parent.updateState(state);
     }
 
     static void decodingFailed(long sequence) {
@@ -365,7 +450,31 @@ final class HologramControllerPicker {
         if (active.snapshotSequence == sequence) active.abort("unavailable");
     }
 
+    static HologramProgress readingProgress(HologramScreen parent) {
+        return active != null && active.parent == parent && active.reading ? active.progress.view(System.nanoTime())
+            : null;
+    }
+
+    static void closedScreen(HologramScreen parent) {
+        if (active != null && active.parent == parent && active.reading) active.leaveReading("");
+    }
+
+    private void leaveReading(String key) {
+        reading = false;
+        var prior = priorView;
+        priorView = null;
+        closed();
+        if (parent == Minecraft.getMinecraft().currentScreen && prior != null) {
+            parent.updateState(prior);
+            if (!key.isEmpty()) parent.ui.session.notice(word(key));
+        }
+    }
+
     private void abort(String key) {
+        if (reading) {
+            leaveReading(key);
+            return;
+        }
         if (catalog != 0 && Minecraft.getMinecraft()
             .getNetHandler() == connection)
             HologramControllerSelection.cancel(++sequence, tool, slot, dimension, catalog);

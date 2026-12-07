@@ -50,7 +50,7 @@ final class HologramNativeTargetSnapshot {
         }
         result.setBoolean("nativeTargetSnapshot", true);
         result.setLong("nativeTargetRevision", revision);
-        result.setTag(HologramNativeMaterialDelta.SNAPSHOT_KEY, summary.toTag());
+        if (summary != null) result.setTag(HologramNativeMaterialDelta.SNAPSHOT_KEY, summary.toTag());
         return result;
     }
 

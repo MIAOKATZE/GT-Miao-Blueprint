@@ -31,7 +31,7 @@ import gregtech.common.misc.GTStructureChannels;
 public final class HologramScreen extends HologramMuiCanvasScreen implements HologramUiHost {
 
     private static final long LOCAL_CONTROLLER_FRAME_NANOS = 3_000_000L;
-    private static final int LOCAL_CONTROLLER_FRAME_ROWS = 8_192;
+    private static final int LOCAL_CONTROLLER_FRAME_ROWS = HologramClientPreparation.SYNCHRONOUS_INDEX_ROWS;
     private static final String[] NATIVE_TARGET_FIELDS = { "main", "mainExplicit", "channels", "presetActive",
         "hatchTier", "hatchDowngrade", "hatchProfile", "nativeHatchChoices",
         HologramStockNativeWire.REPLACEMENT_CHOICES };
@@ -136,7 +136,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     boolean canChooseController() {
-        return ordinaryOpening && ui.workspaces.projection()
+        return (ordinaryOpening || HologramCarriedEditor.editing(ui.session.state())) && !ui.session.controllerOpening()
+            && ui.workspaces.projection()
             && !ui.session.isTutorial()
             && !ui.hatchPlacement.active()
             && !HologramBackgroundTasks.busy();
@@ -1114,6 +1115,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             HologramState local = localWorkspaceState(current.data, current.data.getInteger("dimension"), next);
             if (ordinaryOpening && "projection".equals(next)) {
                 HologramState old = HologramControllerPicker.retainedPreview(minecraft());
+                if (HologramCarriedEditor.editing(old) && HologramCarriedEditor.held(old)) {
+                    updateState(old);
+                    return;
+                }
                 if (old != null) {
                     NBTTagCompound view = local.data;
                     view.setBoolean("target", true);
@@ -1859,22 +1864,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     private boolean queuePreparedIndex(Minecraft client, HologramState.Preparation preparation, long nanos) {
-        var index = preparation.detachSiteIndex(nanos);
-        if (index == null) return true;
-        try {
-            HologramClientPreparation.execute(() -> {
-                try {
-                    HologramState site = index.finish(() -> localControllerPreparation == preparation);
-                    if (site != null) client.func_152344_a(() -> completePreparedIndex(preparation, site, null));
-                } catch (RuntimeException | LinkageError failure) {
-                    client.func_152344_a(() -> completePreparedIndex(preparation, null, failure));
-                }
-            });
-            return true;
-        } catch (java.util.concurrent.RejectedExecutionException busy) {
-            preparation.resumeUnqueuedSiteIndex();
-            return false;
-        }
+        return HologramClientPreparation.queueIndex(
+            client,
+            preparation,
+            nanos,
+            () -> localControllerPreparation == preparation,
+            (state, failure) -> completePreparedIndex(preparation, state, failure));
     }
 
     private void completePreparedIndex(HologramState.Preparation preparation, HologramState site, Throwable failure) {
@@ -2098,6 +2093,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     HologramState.Cell interactionCell(HologramUiModules owner, HologramState state, int index) {
+        if (owner == ui && HologramCarriedEditor.editing(state))
+            return HologramCarriedEditor.detail(this, state, index);
         return owner == ui && sameLocalControllerTarget(state)
             && localControllerInteractionCell != null
             && localControllerInteractionCell.index == index ? localControllerInteractionCell : null;
@@ -2497,6 +2494,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     protected void onMuiClose() {
+        HologramControllerPicker.closedScreen(this);
+        HologramCarriedEditor.clearOffers();
         try {
             if (detached) {
                 ui.tutorial.closeWithoutProgress();

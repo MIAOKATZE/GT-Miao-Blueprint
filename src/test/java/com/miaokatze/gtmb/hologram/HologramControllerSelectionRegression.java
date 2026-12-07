@@ -271,11 +271,14 @@ public final class HologramControllerSelectionRegression {
         SimpleAssert.that(
             session.id.equals(selectedSession) && session != original
                 && session.selectionController != null
-                && session.virtualPlacement
-                && !session.virtualLocked,
-            "the real selection creates an unlocked projection");
-        lock(world, session);
-        SimpleAssert.that(!session.virtualLocked && world.writes() == 0, "a provisional projection cannot lock");
+                && !session.virtualPlacement
+                && session.capture == null
+                && wire.projection.getBoolean("controllerSelectionEditing")
+                && HologramSnapshotPalette.isCompact(wire.projection),
+            "the selected native model opens in the editor without probing a placement site");
+        action(world, request(session, "prepareControllerPlacement"));
+        SimpleAssert
+            .that(!session.virtualPlacement && world.writes() == 0, "a provisional draft cannot start placement");
         install(world, tool, 11, 12, 13, selectedSession);
         SimpleAssert.that(
             wire.last()
@@ -287,70 +290,41 @@ public final class HologramControllerSelectionRegression {
             wire.replies.size() == replies + 1 && wire.last()
                 .getBoolean("installed"),
             "an identical installation retry returns the same acceptance without republishing");
-        int controllers = 0;
-        for (var cell : session.capture.cells) if ("templateController".equals(cell.role)) controllers++;
-        SimpleAssert.eq(1, controllers, "one exact controller row belongs to the target");
-        SimpleAssert.that(
-            session.placementDeidentificationChosen && session.placementDeidentificationLevel == 0,
-            "carried controller keeps its real identity and proceeds directly to the material review");
-
-        var request = request(session, "confirmBlueprintPlacement");
-        action(world, request);
-        SimpleAssert.that(
-            session.job == 0 && world.writes() == 0 && !world.pendingPayment(),
-            "a material confirmation cannot start a job without a lock");
-
-        lock(world, session);
-        SimpleAssert.that(
-            session.virtualLocked && HologramControllerSelection.controllerReady(session)
-                && world.writes() == 0
-                && me.debits == 0
-                && actor.inventory.mainInventory[4].stackSize == 1,
-            "locking an eligible target verifies the anchor without debiting or placing");
-
+        var model = HologramSnapshotPalette.compactSource(wire.projection);
+        int anchors = 0;
+        for (int i = 0; i < model.size(); i++) if (model.descriptor(i)
+            .getBoolean("anchor")) anchors++;
+        SimpleAssert.eq(1, anchors, "one native controller anchors the shared model");
         var controller = actor.inventory.mainInventory[4];
+        var prepare = request(session, "prepareControllerPlacement");
         actor.inventory.mainInventory[4] = null;
-        SimpleAssert.that(
-            !HologramControllerSelection.controllerReady(session) && !world.pendingPayment(),
-            "loss of the reviewed controller prevents construction with the rest of the stock still present");
+        action(world, prepare);
+        SimpleAssert.that(!session.virtualPlacement && world.writes() == 0, "prepare checks the selected exact item");
         actor.inventory.mainInventory[4] = controller;
-        var stale = review(world, session, wire);
-        var unlock = request(session, "");
-        unlock.setString("action", "unlockVirtualPosition");
-        action(world, unlock);
-        action(world, stale);
+        action(world, prepare);
         SimpleAssert.that(
-            !session.virtualLocked && session.job == 0
-                && world.writes() == 0
-                && !world.pendingPayment()
-                && actor.inventory.mainInventory[4].stackSize == 1,
-            "unlock revokes the earlier placement confirmation");
-
-        controller.stackSize = 3;
-        lock(world, session);
-        var beforeCancel = review(world, session, wire);
-        action(world, stale);
+            session.virtualPlacement && !session.virtualLocked && session.capture == null,
+            "preparing the world preview does not inspect the world or rebuild the target");
+        action(world, request(session, "confirmBlueprintPlacement"));
         SimpleAssert.that(
             session.job == 0 && world.writes() == 0 && !world.pendingPayment(),
-            "relocking also rejects the genuine review receipt issued for the old lock");
+            "unreviewed placement cannot spend materials");
+        var old = review(world, session, wire, 1, 0, new int[0]);
         action(world, request(session, "cancelBlueprintPlacement"));
-        action(world, beforeCancel);
+        action(world, old);
         SimpleAssert.that(
-            HologramWorkspace.find(actor.getUniqueID()) == session && session.virtualPlacement
-                && !session.virtualLocked
+            !session.virtualPlacement && session.capture == null
                 && !session.placementReviewIssued
                 && session.job == 0
-                && session.placementReviewNonce != beforeCancel.getLong("placementReviewNonce")
                 && world.writes() == 0
-                && controllerCount(actor) == 3,
-            "material-window cancel retains the preview and revokes its receipt");
-        int originalFacing = session.facing;
-        action(world, request(session, "rotateVirtual"));
-        SimpleAssert.that(
-            session.facing != originalFacing && world.writes() == 0,
-            "the unlocked target rotates without touching the site");
-        lock(world, session);
-        var confirm = review(world, session, wire);
+                && controllerCount(actor) == 1,
+            "cancel returns to the same draft and revokes its review");
+        controller.stackSize = 3;
+        action(world, request(session, "prepareControllerPlacement"));
+        var confirm = review(world, session, wire, 2, 0, new int[] { 0 });
+        int facing = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.values()[session.facing]
+            .getDirection()
+            .ordinal();
         int controllerRows = 0;
         var materialRows = wire.materialReview.getTagList("rows", 10);
         for (int i = 0; i < materialRows.tagCount(); i++) {
@@ -371,7 +345,9 @@ public final class HologramControllerSelectionRegression {
             "force placement cannot proceed if the selected controller is gone");
 
         actor.inventory.mainInventory[4] = controller;
-        var approved = review(world, session, wire);
+        action(world, request(session, "cancelBlueprintPlacement"));
+        action(world, request(session, "prepareControllerPlacement"));
+        var approved = review(world, session, wire, 3, 0, new int[] { 0 });
         ((HologramPlacementFixtureWorld) actor.worldObj).armWithTiles();
         action(world, approved);
         action(world, approved);
@@ -380,11 +356,10 @@ public final class HologramControllerSelectionRegression {
             "the locked and reviewed request starts actual paid construction: " + session.status);
         for (int frame = 0; frame < 200 && session.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
         var placed = actor.worldObj.getTileEntity(0, 64, 0);
-        int facing = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.values()[session.facing]
-            .getDirection()
-            .ordinal();
         SimpleAssert.that(
-            session.job == 3 && world.at(0, 64, 0, Blocks.chest)
+            session.job == 0 && !session.virtualPlacement
+                && session.capture == null
+                && world.at(0, 64, 0, Blocks.chest)
                 && placed instanceof TileEntityChest chest
                 && CARRIED_NAME.equals(chest.getInventoryName())
                 && actor.worldObj.getBlockMetadata(0, 64, 0) == facing
@@ -409,23 +384,33 @@ public final class HologramControllerSelectionRegression {
         SimpleAssert.that(
             world.writes() == 6 && controllerCount(actor) == 2 && !world.pendingPayment(),
             "a repeated request cannot debit or write again");
-    }
 
-    private static void lock(HologramNativeSavedWorldRegression.ConnectedWorld world, HologramSession session) {
-        var lock = request(session, "");
-        lock.setString("action", "confirmVirtualPosition");
-        lock.setLong("uiSequence", session.uiSequence + 1);
-        lock.setInteger("x", 0);
-        lock.setInteger("y", 64);
-        lock.setInteger("z", 0);
-        lock.setInteger("side", 2);
-        action(world, lock);
+        actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
+        action(world, request(session, "prepareControllerPlacement"));
+        var second = review(world, session, wire, 4, 8, new int[0]);
+        action(world, approved);
+        SimpleAssert.that(session.job == 0 && world.writes() == 6, "the previous site's approval cannot pay again");
+        action(world, second);
+        for (int frame = 0; frame < 200 && session.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
+        SimpleAssert.that(
+            session.job == 0 && !session.virtualPlacement
+                && world.at(8, 64, 0, Blocks.chest)
+                && world.writes() == 12
+                && world.stock() == 0
+                && controllerCount(actor) == 1
+                && !world.pendingPayment(),
+            "the same draft builds at another anchor and charges a second complete set: " + session.status);
     }
 
     private static NBTTagCompound review(HologramNativeSavedWorldRegression.ConnectedWorld world,
-        HologramSession session, Wire wire) {
-        var use = request(session, "");
-        use.setString("action", "useAir");
+        HologramSession session, Wire wire, long intent, int x, int[] pose) {
+        var use = request(session, "reviewControllerPlacement");
+        use.setInteger("x", x);
+        use.setInteger("y", 64);
+        use.setInteger("z", 0);
+        use.setLong("controllerEditRevision", wire.projection.getLong("controllerEditRevision"));
+        use.setLong("intentId", intent);
+        use.setIntArray("previewPose", pose);
         wire.materialReview = null;
         action(world, use);
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -493,6 +478,7 @@ public final class HologramControllerSelectionRegression {
     }
 
     private static void advanceWire(Wire wire) {
+        ((HologramPlacementFixtureWorld) wire.actor.worldObj).advanceClock();
         HologramControllerSelection.tick(Long.MAX_VALUE);
         HologramWorkspaceScheduler.tick();
         while (!wire.encoding.isEmpty()) wire.encoding.remove()
@@ -630,7 +616,7 @@ public final class HologramControllerSelectionRegression {
         }
 
         private void observeState(NBTTagCompound state, long sequence) {
-            if (state.getBoolean("controllerSelectionPlacement") && state.hasKey("cells", 9)
+            if (state.getBoolean("controllerSelectionPlacement") && HologramSnapshotPalette.isCompact(state)
                 && state.hasKey("selectionRequestId", 4)) {
                 projection = state;
                 projectionSequence = sequence;

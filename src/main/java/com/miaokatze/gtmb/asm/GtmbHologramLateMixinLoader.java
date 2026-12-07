@@ -44,6 +44,7 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
                 "hologram.MixinHologramRecoveryFrames",
                 "hologram.MixinHologramMachineUpdateBatch",
                 "hologram.MixinHologramHatchPolicy"));
+        if (client) mixins.add("hologram.MixinHologramGtTextureFacing");
         if (client && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");
         if (client && mods.contains("angelica")) {
             mixins.add("hologram.MixinAssemblyWorldSlice");

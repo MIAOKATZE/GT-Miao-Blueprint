@@ -19,7 +19,7 @@ final class HologramEditorWorkspaceRegistry {
     private HologramEditorWorkspaceRegistry() {}
 
     static String mode(HologramSession session) {
-        if (session.emptyProjection) return "projection";
+        if (session.emptyProjection || session.carriedDraft != null) return "projection";
         // Imported declarations may reuse a live controller's structure API. Their
         // authoring ownership does not turn them into the independent projection plan.
         return session.target != null && !session.virtual
@@ -242,7 +242,7 @@ final class HologramEditorWorkspaceRegistry {
     }
 
     static boolean physicalProjection(HologramSession source) {
-        return !source.emptyProjection && "projection".equals(mode(source));
+        return !source.emptyProjection && source.carriedDraft == null && "projection".equals(mode(source));
     }
 
     /** Freeze the complete destination once. Confirmation replays this server-owned intent, not client arguments. */

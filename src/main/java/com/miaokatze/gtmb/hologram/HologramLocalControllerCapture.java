@@ -388,16 +388,24 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         compactTargetRevision = revision;
     }
 
+    /** The carried declaration is detached and may also be a non-GregTech StructureLib provider. */
+    void publishCarriedTarget(long revision) {
+        if (!alreadyDetached || revision <= 0 || targetPublished) throw new IllegalStateException();
+        compactTargetRevision = revision;
+        compactTarget = new HologramNativeTargetSnapshot(revision, x, y, z);
+    }
+
     public NBTTagCompound takeCompactTarget(HologramControllerTarget.Projection projection,
         HologramStockNativeWire.Operation operation) {
-        if (!targetPublished || compactTarget == null || projection.materialDelta() == null)
+        if (!targetPublished || compactTarget == null)
             throw new IllegalStateException("Compact native target is not finalized");
         var target = compactTarget;
         compactTarget = null;
         return target.finish(
             projection.metadata(),
-            projection.materialDelta()
-                .forOperation(operation));
+            projection.materialDelta() == null ? null
+                : projection.materialDelta()
+                    .forOperation(operation));
     }
 
     public List<HologramNativeTargetPlan.Cell> executionCells() {
@@ -426,7 +434,10 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 .revisePrepared(executionDemand, nativeTarget.executionCells(), changed);
             var viewChanges = new LinkedHashMap<Integer, HologramControllerTarget.Cell>();
             changed.forEach((index, cell) -> {
-                var base = targetCells.get(index);
+                var base = compactTargetRevision > 0 && alreadyDetached ? target(
+                    nativeTarget.cells()
+                        .get(index))
+                    : targetCells.get(index);
                 var before = editedPresetRows.getOrDefault(index, base);
                 var after = target(cell);
                 if (before.wantId()
@@ -902,6 +913,10 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         };
     }
 
+    HologramControllerTarget.Cell carriedAnchor() {
+        return previewAnchor;
+    }
+
     Class<?> controllerTileClass() {
         return tile.getClass();
     }
@@ -959,7 +974,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                     : HologramNativeTargetPlan
                         .beginFormed(controllerId, facing, y, trigger, formedPieces, formedHatches);
                 if (targetOnly) {
-                    if (compactTargetRevision > 0)
+                    if (compactTargetRevision > 0 && compactTarget == null)
                         compactTarget = new HologramNativeTargetSnapshot(compactTargetRevision, x, y, z);
                     nativeTarget.collectFinalizedRows(this::appendFinalizedTarget);
                 }
@@ -1309,7 +1324,10 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             targetCells.add(target);
             if (nativeTarget != null) trackNativeHatch(index, target.targetStack());
             if (targetRowIndex != null) targetRowIndex.run();
-        } else compactTarget.append(target);
+        } else {
+            compactTarget.append(target);
+            if (!nativeWorkflow && alreadyDetached) targetCells.add(target);
+        }
         if (materialDelta != null) materialDelta.addTarget(target, 1);
         if (presetIndex != null) presetIndex.record(element, target, index);
     }

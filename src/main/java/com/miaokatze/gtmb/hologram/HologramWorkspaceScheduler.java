@@ -88,6 +88,7 @@ final class HologramWorkspaceScheduler {
         if (HologramWorkspace.find(s.player.getUniqueID()) != s || s.cancelled
             || !HologramSessionPolicy.tickValid(s)
             || s.libraryWorld != s.player.worldObj) return false;
+        if (s.carriedDraft != null && s.carriedDraft.busy()) return true;
         if (s.capturePending) return HologramControllerCapture.canContinue(s);
         if (HologramStructureProjection.canAdvance(s)) return true;
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
@@ -98,6 +99,7 @@ final class HologramWorkspaceScheduler {
     }
 
     private static void continueSession(HologramSession s) {
+        if (s.carriedDraft != null && s.carriedDraft.advance(s)) return;
         if (s.voucherCoverageTask != null) {
             s.voucherCoverageTask.tick();
             return;
@@ -139,6 +141,7 @@ final class HologramWorkspaceScheduler {
             HologramProjectorWorkflow.libraryCloseUi(s);
             if (!HologramWorkspace.areaSessionOwned(s)) HologramWorkspace.clearAreaSelection(s);
         }
+        if (s.carriedDraft != null && s.carriedDraft.advance(s)) return;
         if (HologramExecutionReview.tick(s)) return;
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         if (area != null && area.importing && !HologramSessionPolicy.valid(s) && HologramWorkspace.areaSessionOwned(s))

@@ -326,7 +326,11 @@ final class HologramSnapshotPreparation {
                     progress("snapshot.prepare", "queued", 0, 0, false);
                     return;
                 }
-                if (capture != null && capture.projectionOnly) {
+                if (s.carriedDraft != null) {
+                    state = HologramSnapshots.basicState(s);
+                    HologramLocalPlanRefresh.snapshotBegin(s);
+                    stage = 5;
+                } else if (capture != null && capture.projectionOnly) {
                     state = HologramStructureProjection.header(s);
                     stage = 5; // Native material rows and quotes; no blueprint metadata/NBT processing.
                     HologramRuntimeMetrics
@@ -487,7 +491,7 @@ final class HologramSnapshotPreparation {
             }
             HologramSnapshots.CellRow observed = HologramSnapshots.cellRowData(s, index, draftOnly, rowContext);
             NBTTagCompound row = observed.row;
-            cells.appendTag(row);
+            if (s.carriedDraft == null) cells.appendTag(row);
             if (capture.projectionOnly && row.getBoolean("missingBlock")) renderUnknown++;
             if (draftOnly) {
                 if (!capture.projectionOnly) HologramLocalPlanRefresh.snapshotDraftCell(s, index, row);
@@ -639,6 +643,18 @@ final class HologramSnapshotPreparation {
         }
 
         void finish() {
+            if (s.carriedDraft != null) {
+                TASKS.remove(s);
+                HologramNetwork.releaseMetadataTicket(ticket);
+                state.setInteger("total", total);
+                state.setInteger("protected", protectedCount);
+                state.setInteger("workTotal", workTotal);
+                HologramLocalPlanRefresh.snapshotComplete(s, state);
+                s.open = true;
+                s.openPurpose = "placementReview";
+                HologramSnapshots.sendUi(s);
+                return;
+            }
             NBTTagCompound profile = new NBTTagCompound();
             profile.setInteger("tier", s.hatchTier);
             profile.setBoolean("downgrade", s.hatchDowngrade);

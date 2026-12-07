@@ -215,7 +215,7 @@ final class HologramLocalControllerEdits {
         return true;
     }
 
-    private static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {
+    static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {
         Map<Offset, NBTTagCompound> result = new LinkedHashMap<>();
         for (int i = 0; i < rows.tagCount(); i++) {
             NBTTagCompound row = rows.getCompoundTagAt(i);
@@ -224,7 +224,7 @@ final class HologramLocalControllerEdits {
         return result;
     }
 
-    private static void putChoices(NBTTagCompound settings, String key, Map<Offset, NBTTagCompound> choices) {
+    static void putChoices(NBTTagCompound settings, String key, Map<Offset, NBTTagCompound> choices) {
         if (choices.isEmpty()) {
             settings.removeTag(key);
             return;

@@ -464,6 +464,7 @@ final class HologramPlacementJobs {
             s.status = job.reason;
             s.blueprintAwaitingConfirmation = false;
             HologramSnapshots.sendStoppedJob(s);
+            if (s.carriedDraft != null) s.carriedDraft.edit(s);
         }
     }
 }

@@ -177,6 +177,31 @@ public final class HologramCompactViewportRegression {
         site.setBoolean("nativeSiteSnapshot", true);
         var preparation = new HologramState.Preparation(site);
         SimpleAssert.that(preparation.canDetachSiteIndex(4096), "large site accepts detached indexing");
+        SimpleAssert.that(!preparation.canDetachCarriedIndex(), "a world site is not a carried selection");
+        checkDetachedGeometry(preparation, expected);
+        var retired = new HologramState.Preparation(site).detachSiteIndex(Long.MAX_VALUE);
+        SimpleAssert.that(retired.finish(() -> false) == null, "closed screen cannot publish a detached site");
+
+        var carried = (NBTTagCompound) root.copy();
+        carried.setBoolean("controllerSelectionEditing", true);
+        var unsigned = new HologramState.Preparation(carried);
+        SimpleAssert.that(!unsigned.canDetachCarriedIndex(), "carried publication needs its selection request");
+        carried.setLong("selectionRequestId", 19);
+        var selection = new HologramState.Preparation(carried);
+        SimpleAssert.that(
+            selection.canDetachCarriedIndex() && !selection.canDetachSiteIndex(4096),
+            "carried editor can index without claiming to be a physical site");
+        checkDetachedGeometry(selection, expected);
+
+        var abandoned = new HologramState.Preparation(carried).detachSiteIndex(Long.MAX_VALUE);
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        SimpleAssert.that(
+            abandoned.finish(() -> attempts.getAndIncrement() == 0) == null && attempts.get() == 2,
+            "a superseded selection stops between index batches without publishing");
+    }
+
+    private static void checkDetachedGeometry(HologramState.Preparation preparation, HologramState expected)
+        throws Exception {
         var index = preparation.detachSiteIndex(Long.MAX_VALUE);
         SimpleAssert.that(index != null && preparation.isDetached(), "client hands over resolved descriptors");
         var result = new FutureTask<>(() -> index.finish(() -> true));
@@ -198,8 +223,6 @@ public final class HologramCompactViewportRegression {
             });
         SimpleAssert.eq(0, cacheSize(actual.compactViewport), "detached indexing allocates no editor cells");
 
-        var retired = new HologramState.Preparation(site).detachSiteIndex(Long.MAX_VALUE);
-        SimpleAssert.that(retired.finish(() -> false) == null, "closed screen cannot publish a detached site");
     }
 
     static void assertNativeGeometry(HologramState state) {

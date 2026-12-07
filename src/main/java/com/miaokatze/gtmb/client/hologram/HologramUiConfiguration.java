@@ -634,7 +634,7 @@ final class HologramUiConfiguration {
         NBTTagCompound request = new NBTTagCompound();
         request.setInteger("selected", cell.index);
         request.setInteger("choiceindex", index);
-        if (nativeController()) request.setTag(
+        if (nativeController() || HologramCarriedEditor.editing(ui.session.state())) request.setTag(
             "expectedSample",
             cell.candidates.get(index)
                 .writeToNBT(new NBTTagCompound()));
@@ -902,7 +902,7 @@ final class HologramUiConfiguration {
     }
 
     String capabilityLabel(NBTTagCompound capability) {
-        return ui.session.state().data.getBoolean("localStandardController")
+        return (nativeController() || HologramCarriedEditor.editing(ui.session.state()))
             ? HologramNativeUiText.capabilityLabel(capability)
             : capability.getString("label");
     }
@@ -910,7 +910,8 @@ final class HologramUiConfiguration {
     String capabilityOptionLabel(NBTTagCompound option) {
         if (replacementEditing() && !option.getBoolean("present"))
             return projectorOr("native.replace.inherit_site", "继承现场");
-        return ui.session.state().data.getBoolean("localStandardController") ? HologramNativeUiText.optionLabel(option)
+        return nativeController() || HologramCarriedEditor.editing(ui.session.state())
+            ? HologramNativeUiText.optionLabel(option)
             : option.getString("label");
     }
 
@@ -1136,6 +1137,8 @@ final class HologramUiConfiguration {
     }
 
     void syncTargetSelectors() {
+        if (ui.host != null && HologramCarriedEditor.editing(ui.session.state()))
+            HologramCarriedEditor.requestOffers(ui);
         HologramState.Cell cell = ui.session.selectedCell();
         if (cell == null) {
             this.hatchRole = 0;
@@ -1246,6 +1249,10 @@ final class HologramUiConfiguration {
     }
 
     void requestSelectedDetails() {
+        if (HologramCarriedEditor.editing(ui.session.state())) {
+            HologramCarriedEditor.requestOffers(ui);
+            return;
+        }
         if (ui.session.state().data.getBoolean("localStandardController")) return;
         if (ui.session.editable() && ui.preview.selected() >= 0
             && ui.session.state().data.getInteger("selected") != ui.preview.selected())
@@ -1931,7 +1938,7 @@ final class HologramUiConfiguration {
 
     private boolean presetActionAvailable() {
         NBTTagCompound state = ui.session.state().data;
-        if (state.getBoolean("localStandardController"))
+        if (state.getBoolean("localStandardController") || HologramCarriedEditor.editing(ui.session.state()))
             return presetEditingMode() && ui.session.configurationEditable();
         return targetEditingMode() && !state.getBoolean("capturePending") && state.getBoolean("presetAvailable");
     }

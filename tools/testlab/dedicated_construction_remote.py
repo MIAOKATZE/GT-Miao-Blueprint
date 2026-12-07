@@ -33,6 +33,7 @@ SERVER_FILE = re.compile(r'server-(?:[0-9]+|result)\.json')
 CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
 FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
 CARRIED = 'carried-controller-ebf'
+CARRIED_CENTER = 'carried-controller-center'
 ASSEMBLY_AREA = 'assembly-area'
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
@@ -50,7 +51,7 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
-        if job['scenario'] not in (CARRIED, ASSEMBLY_AREA):
+        if job['scenario'] not in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA):
             flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
@@ -222,6 +223,22 @@ def verify_carried(receipt, run):
             or client['visiblePhysicalBlocks'] != 34 or client['formedScreenshot'] != 'screenshots/carried-formed.png'
             or sample['materialsBeforeConfirm'] != sample['controllersBefore']):
         raise ValueError('Carried controller catalog, finite payment, formation or recovery mismatch')
+    if 'controllerEditRevision' in client and (
+            client['lockedControllerFacing'] != client['formedControllerFacing'] or client['nudgeCount'] < 20
+            or any(client[key] for key in ('nudgeGeometryBytes', 'nudgeDecodes',
+                                           'nudgeMeshBuilds', 'nudgeSectionInvalidations'))):
+        raise ValueError('The EBF preview changed its front or rebuilt geometry while nudging')
+    if 'controllerEditRevision' in client and 'assembly' not in receipt:
+        repeat = sample['second']
+        repeated_client = sample['secondClient']
+        if (not valid_run(repeat, run) or not valid_run(repeated_client, run)
+                or repeated_client['actor'] != client['actor'] or not repeated_client['secondPrepareAttached']
+                or not 0 < client['acceptedReview'] < repeated_client['secondReviewNonce']
+                or not repeat['nativeFormed'] or repeat['physicalBlocks'] != 34
+                or repeated_client['visiblePhysicalBlocks'] != 34 or sum(repeat['controllersAfter']) != 1
+                or any(row[key] for row in repeat['stockAfter'] for key in ('inventory', 'backpack', 'ae'))
+                or repeated_client['lockedControllerFacing'] != repeated_client['formedControllerFacing']):
+            raise ValueError('Repeated EBF did not retain the draft, settle fresh payment or preserve its front')
     return client
 
 
@@ -363,6 +380,19 @@ def verify_replacement_appearances(receipt, jobs, client):
 def verify_paid(receipt, run, scenario, action=None):
     if scenario == CARRIED:
         return verify_carried(receipt, run)
+    if scenario == CARRIED_CENTER:
+        sample, = receipt['samples']
+        client = sample['client']
+        if (not valid_run(client, run) or sample['scenario'] != scenario or client['scenario'] != scenario
+                or sample['controllersAfter'] != [1, 1, 1] or sample['anchorWrites'] != 0 or not sample['restored']
+                or client['catalogCount'] != 3 or client['completeCells'] != 46947 or client['nudgeCount'] < 20
+                or client['meshBuildsAtLock'] <= 0 or client['geometryBytesAtLock'] <= 0
+                or client['firstEditableNanos'] <= 0 or client['completeFrameNanos'] < client['firstEditableNanos']
+                or client['cancelToEditableNanos'] <= 0 or client['cancelToCompleteFrameNanos'] <= 0
+                or any(client[key] != 0 for key in ('nudgeGeometryBytes', 'nudgeDecodes', 'nudgeMeshBuilds',
+                                                       'nudgeSectionInvalidations'))):
+            raise ValueError('Carried center opening or local preview changed geometry, stock or world state')
+        return client
     samples = receipt['samples']
     if len(samples) != 1:
         raise ValueError('Expected one full paid construction')
@@ -817,12 +847,12 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, ASSEMBLY_AREA)
+                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, CARRIED_CENTER, ASSEMBLY_AREA)
                 or job.get('assembly') not in (None, 'on', 'off', 'baseline')
                 or type(job.get('protectGtsr', False)) is not bool
                 or job.get('assembly') and (not job['scenario'] or job['previewOnly'])
                 or job['scenario'] == ASSEMBLY_AREA and job.get('assembly') not in ('on', 'off')
-                or job['scenario'] in (CARRIED, ASSEMBLY_AREA) and job['previewOnly']
+                or job['scenario'] in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) and job['previewOnly']
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or 'formedAction' not in job or job['formedAction'] not in (
@@ -1058,7 +1088,7 @@ def run_client(args):
     if args.scenario and not args.preview_only:
         with zipfile.ZipFile(candidate['path']) as archive:
             classes = set(archive.namelist())
-            if args.scenario == CARRIED and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
+            if args.scenario in (CARRIED, CARRIED_CENTER) and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
                 raise ValueError('Selected Testlab JAR lacks the carried controller client fixture')
             if args.assembly in ('on', 'off') and not {
                     'com/miaokatze/gtmb/hologram/HologramDedicatedAssemblyProbe.class',
@@ -1090,7 +1120,7 @@ def run_client(args):
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
            'formedAction': args.formed_action, 'assembly': args.assembly,
-           'protectGtsr': bool(args.assembly and any(row['modId'] == 'gtsr' for row in artifacts))}
+           'protectGtsr': bool(any(row['modId'] == 'gtsr' for row in artifacts))}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
               'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
@@ -1102,7 +1132,7 @@ def run_client(args):
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
         report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
-    if args.scenario in (CARRIED, ASSEMBLY_AREA) or args.assembly:
+    if args.scenario in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) or args.assembly:
         report['windowsAvailableMiB'] = host.require_memory() // 1048576
         report['linuxReadiness'] = carried_server_readiness(remote)
     if not args.execute:
@@ -1155,7 +1185,7 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
-            if args.scenario in (CARRIED, ASSEMBLY_AREA) or args.assembly:
+            if args.scenario in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) or args.assembly:
                 splash = root / 'config/Betterloadingscreen/betterloadingscreen.cfg'
                 if splash.is_file():
                     configs.append(dict(path=str(splash), module=MODULE, category='general',
@@ -1194,8 +1224,7 @@ def run_client(args):
                 command.insert(1, '-Dgtmb.testlab.coldOpenMeshDiagnostics=true')
             console = stack.enter_context((output / 'client-console.log').open('wb'))
             host.require_memory()
-            process = subprocess.Popen(command, cwd=root, stdout=console, stderr=subprocess.STDOUT,
-                                       startupinfo=startup, creationflags=subprocess.CREATE_NO_WINDOW)
+            process = host.launch_private_desktop(command, cwd=root, startup=startup, stdout=console)
             stack.callback(stop_client)
             owner['child'] = host.identity(process.pid)
             host.write(lock, owner)
@@ -1224,6 +1253,13 @@ def run_client(args):
             elif args.scenario and args.scenario != ASSEMBLY_AREA:
                 if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
+                if args.scenario == CARRIED and args.assembly is None:
+                    sample, = server_result['samples']
+                    second = sample['second']
+                    if (not valid_run(second, run) or not second['nativeFormed'] or second['physicalBlocks'] != 34
+                            or sum(second['controllersAfter']) != 1 or sample['secondClient'] != host.read(output / 'client-1.json')
+                            or sample['secondClient']['visiblePhysicalBlocks'] != 34):
+                        raise ValueError('Second construction did not prove another complete EBF and exact payment')
                 if args.scenario == CARRIED and not (output / 'screenshots/carried-formed.png').is_file():
                     raise ValueError('Missing screenshot from the client after native EBF formation')
                 if args.formed_action:

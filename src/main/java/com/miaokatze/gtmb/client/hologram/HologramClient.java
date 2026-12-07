@@ -450,7 +450,8 @@ public final class HologramClient {
             invalidCameraTarget();
             return;
         }
-        if (HologramLocalPlacement.INSTANCE.active() && !HologramLocalPlacement.INSTANCE.submitting()) {
+        if (HologramLocalPlacement.INSTANCE.active()
+            && (!HologramLocalPlacement.INSTANCE.submitting() || HologramLocalPlacement.INSTANCE.carried())) {
             if (usePressFence.consume()) HologramLocalPlacement.INSTANCE.use(shiftHeld());
             return;
         }
@@ -1270,7 +1271,7 @@ public final class HologramClient {
         if (event.gui instanceof GuiIngameMenu && projectorWorld()
             && HologramLocalPlacement.INSTANCE.active()
             && !HologramLocalPlacement.INSTANCE.submitting()) {
-            HologramLocalPlacement.INSTANCE.clear();
+            HologramLocalPlacement.INSTANCE.cancel();
             event.setCanceled(true);
             return;
         }
@@ -2302,6 +2303,7 @@ public final class HologramClient {
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
         if (next.data.hasKey("selectionRequestId", 4)) HologramControllerPicker.published(next);
+        if (HologramCarriedEditor.snapshot(next)) return;
         if (constructionStarted && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();
             return;
@@ -2547,7 +2549,8 @@ public final class HologramClient {
         if (pendingPositionLock.cancelling(state.data)) return;
         if (localSelection == null && state.data.getBoolean("areaSelecting"))
             HologramAreaOverlay.render(state, event.partialTicks);
-        if (!worldPreview || !serverVisible) return;
+        if (!worldPreview || !serverVisible
+            || state.data.getBoolean("controllerSelectionPlacement") && state.data.getInteger("job") == 0) return;
         if (state.data.getBoolean("virtual") && !state.data.getBoolean("virtualPlacement")) return;
         if (!HologramInputContext.worldProjection(
             state,

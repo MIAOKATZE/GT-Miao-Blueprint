@@ -71,6 +71,27 @@ public final class HologramColdOpenTiming {
         return ownedSyntheticFocus() && ownedSyntheticSneak;
     }
 
+    static void useProjectorInAir(Minecraft mc) {
+        require(inputOwner == null && mc.currentScreen == null, "A world input is already active");
+        var player = mc.thePlayer;
+        float pitch = player.rotationPitch;
+        inputOwner = Thread.currentThread();
+        try {
+            player.rotationPitch = -90;
+            mc.entityRenderer.getMouseOver(1);
+            var hit = mc.objectMouseOver;
+            require(
+                hit == null || hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.MISS,
+                "Look into the sky before using the projector");
+            player.getHeldItem()
+                .useItemRightClick(mc.theWorld, player);
+        } finally {
+            player.rotationPitch = pitch;
+            mc.entityRenderer.getMouseOver(1);
+            inputOwner = null;
+        }
+    }
+
     static boolean stopPlacementByNativeMouse() throws Exception {
         require(inputOwner == null, "A private desktop click is already active");
         var event = new MouseEvent();

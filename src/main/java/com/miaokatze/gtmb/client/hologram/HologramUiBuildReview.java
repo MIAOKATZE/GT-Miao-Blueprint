@@ -744,7 +744,8 @@ final class HologramUiBuildReview implements LocalView {
             case 54:
                 dismissConfirmation();
                 if (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation")) {
-                    ui.library.libraryDrawer(true);
+                    if (!ui.session.state().data.getBoolean("controllerSelectionPlacement"))
+                        ui.library.libraryDrawer(true);
                     ui.session.send("cancelBlueprintPlacement", null, true);
                 }
                 return true;

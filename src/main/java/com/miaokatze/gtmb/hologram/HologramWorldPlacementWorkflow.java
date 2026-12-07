@@ -344,6 +344,10 @@ final class HologramWorldPlacementWorkflow {
             }
             return;
         }
+        if (s.carriedDraft != null) {
+            s.carriedDraft.edit(s);
+            return;
+        }
         if (!s.executionRequestId.isEmpty()) {
             cancelExecution(s);
             return;

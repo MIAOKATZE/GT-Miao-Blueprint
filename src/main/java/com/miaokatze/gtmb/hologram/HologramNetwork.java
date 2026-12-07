@@ -1020,6 +1020,11 @@ public final class HologramNetwork {
             && state.getIntArray("ack").length == 0;
     }
 
+    /** A carried material review has reused the installed geometry and needs only a UI receipt. */
+    static void releaseMetadataTicket(SnapshotTicket ticket) {
+        if (ticket.current() && ticket.snapshot.owned == null) ticket.box.snapshots.remove(ticket.snapshot);
+    }
+
     static void cancelState(SnapshotTicket ticket) {
         if (ticket != null && ticket.current()) {
             outgoing.remove(ticket.box.player.getUniqueID());
@@ -1921,6 +1926,7 @@ public final class HologramNetwork {
             var session = HologramWorkspace.find(player.getUniqueID());
             if (session != null && session.player == player
                 && session.selectionController != null
+                && session.carriedDraft == null
                 && session.selectionPublication == null
                 && session.id.equals(tag.getString("session"))) {
                 if ("confirmVirtualPosition".equals(action)) HologramService.confirmWorldPosition(player, tag);
@@ -1959,6 +1965,19 @@ public final class HologramNetwork {
         if ("useBlock".equals(action) || "useAir".equals(action)) {
             if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
                 return;
+            var carried = HologramWorkspace.find(player.getUniqueID());
+            if (carried != null && carried.player == player && carried.carriedDraft != null && carried.virtualPlacement)
+                return;
+            if (carried != null && carried.player == player
+                && carried.carriedDraft != null
+                && "useAir".equals(action)
+                && carried.selectionPublication == null
+                && HologramSessionPolicy.valid(carried)) {
+                carried.open = true;
+                carried.openPurpose = "carriedStructure";
+                carried.carriedDraft.publish(carried);
+                return;
+            }
             if ("useAir".equals(action)) {
                 var owner = HologramWorkspace.find(player.getUniqueID());
                 if (tag.hasKey("session") || owner != null && owner.selectionController != null) {

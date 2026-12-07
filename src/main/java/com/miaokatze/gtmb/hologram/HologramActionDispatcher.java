@@ -123,7 +123,8 @@ final class HologramActionDispatcher {
                 }
                 s.snapshotResyncTick = tick;
                 s.localEdits.invalidate();
-                HologramSnapshots.send(s);
+                if (s.carriedDraft != null) s.carriedDraft.publish(s);
+                else HologramSnapshots.send(s);
             }
             return;
         }
@@ -159,6 +160,7 @@ final class HologramActionDispatcher {
             HologramSnapshots.sendUi(s);
             return;
         }
+        if (s.carriedDraft != null && s.carriedDraft.action(s, action, op)) return;
         if (s.selectionController != null && "cancelBlueprintPlacement".equals(op)) {
             HologramWorldPlacementWorkflow.unlockWorldPosition(player, action);
             return;
