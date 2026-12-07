@@ -745,13 +745,6 @@ public final class HologramBackgroundTasks {
         if (world != mc.theWorld || connection != mc.getNetHandler()) return false;
         if (ownedPlacementTask()) return true; // Native construction is presented only in the HUD.
         HologramState next = workspaceState();
-        if (!busy() && detached()
-            && presentation == null
-            && HologramCarriedEditor.editing(next)
-            && HologramCarriedEditor.held(next)) {
-            // The finished job has no screen to restore. This projector click opens its reusable draft afresh.
-            OWNER.attach();
-        }
         if (next == null || !busy() && !(detached() && presentation != null)) return false;
         OWNER.attach();
         restorePending = true;

@@ -118,6 +118,7 @@ public final class HologramClientStockNative {
         final Confirmation original;
         final Context context;
         final Owner owner;
+        final BooleanSupplier customBegin;
         Key key;
         long deadline;
         int placed = -1;
@@ -145,11 +146,12 @@ public final class HologramClientStockNative {
             return (detached ? owner.detachedBeforeStart : owner.exactBeforeStart).getAsBoolean();
         }
 
-        Attempt(Confirmation original, Context context, Owner owner, long deadline) {
+        Attempt(Confirmation original, Context context, Owner owner, long deadline, BooleanSupplier customBegin) {
             this.original = original;
             this.context = context;
             this.owner = owner;
             this.deadline = deadline;
+            this.customBegin = customBegin;
         }
     }
 
@@ -166,6 +168,10 @@ public final class HologramClientStockNative {
         }
 
         boolean submit(Confirmation original, Context context, Owner owner, long now) {
+            return submit(original, context, owner, now, null);
+        }
+
+        boolean submit(Confirmation original, Context context, Owner owner, long now, BooleanSupplier customBegin) {
             retireChangedContext(context);
             if (active != null) {
                 owner.notice.accept(projectorOr("stock.request_busy", "另一个原生施工请求尚未结束，请先核对现场。"));
@@ -175,7 +181,7 @@ public final class HologramClientStockNative {
                 owner.notice.accept(projectorOr("stock.request_stale", "当前确认已变化，未发送施工指令。"));
                 return false;
             }
-            var attempt = new Attempt(original, context, owner, now + RESULT_NANOS);
+            var attempt = new Attempt(original, context, owner, now + RESULT_NANOS, customBegin);
             active = attempt;
             terminalHud = "";
             HologramPlacementTiming.clientRequest(
@@ -202,7 +208,8 @@ public final class HologramClientStockNative {
                     issued.key()
                         .request(),
                     "begin");
-                if (!wire.begin(issued)) {
+                boolean sent = attempt.customBegin != null ? attempt.customBegin.getAsBoolean() : wire.begin(issued);
+                if (!sent) {
                     discard(attempt); // Production writer returns false only before any wire send.
                     if (attempt.owner.visible.getAsBoolean())
                         attempt.owner.notice.accept(projectorOr("stock.server_connection", "未提交施工：服务器连接不可用。"));

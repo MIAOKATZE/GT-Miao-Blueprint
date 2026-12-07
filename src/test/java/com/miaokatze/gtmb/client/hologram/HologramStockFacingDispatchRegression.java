@@ -135,7 +135,8 @@ public final class HologramStockFacingDispatchRegression {
             || tag.getInteger("sources") != c.sources()
             || tag.getInteger("side") != c.side()
             || tag.getInteger("slot") != c.slot()
-            || tag.hasKey("projectionChannels")
+            || !tag.getCompoundTag("projectionChannels")
+                .hasNoTags()
             || tag.getLong("targetRevision") != c.projection()
                 .targetRevision())
             throw new AssertionError("incorrect dispatch " + cmd + " facing=" + c.facing());

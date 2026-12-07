@@ -47,14 +47,17 @@ public final class HologramNativeLocalConstruction {
         public final int placed, satisfied, total;
         public final long sequence;
         public final String detail;
+        public final boolean controllerRemaining;
 
-        private Result(Phase phase, int placed, int satisfied, int total, long sequence, String detail) {
+        private Result(Phase phase, int placed, int satisfied, int total, long sequence, String detail,
+            boolean controllerRemaining) {
             this.phase = phase;
             this.placed = placed;
             this.satisfied = satisfied;
             this.total = total;
             this.sequence = sequence;
             this.detail = detail;
+            this.controllerRemaining = controllerRemaining;
         }
     }
 
@@ -72,7 +75,7 @@ public final class HologramNativeLocalConstruction {
             return admitted;
         }
 
-        private volatile Result result = new Result(Phase.PREPARING, 0, 0, 0, 0, "");
+        private volatile Result result = new Result(Phase.PREPARING, 0, 0, 0, 0, "", false);
         private final long intent;
         private com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition.Lease fileLease;
 
@@ -118,7 +121,12 @@ public final class HologramNativeLocalConstruction {
         }
 
         private void publish(Phase phase, int placed, int satisfied, int total, String detail) {
-            result = new Result(phase, placed, satisfied, total, result.sequence + 1, detail);
+            publish(phase, placed, satisfied, total, detail, false);
+        }
+
+        private void publish(Phase phase, int placed, int satisfied, int total, String detail,
+            boolean controllerRemaining) {
+            result = new Result(phase, placed, satisfied, total, result.sequence + 1, detail, controllerRemaining);
             if (phase == Phase.COMPLETE || phase == Phase.CANCELLED || phase == Phase.FAILED) {
                 PENDING.remove(this);
                 release();
@@ -233,6 +241,12 @@ public final class HologramNativeLocalConstruction {
 
     public static void submit(Attempt attempt, Prepared prepared, Supplier<EntityPlayerMP> player, String toolId,
         int dimension, int[] anchor, int[] recipe, int reviewedSources, boolean voucher, int[] choices) {
+        submit(attempt, prepared, player, toolId, dimension, anchor, recipe, reviewedSources, voucher, choices, false);
+    }
+
+    public static void submit(Attempt attempt, Prepared prepared, Supplier<EntityPlayerMP> player, String toolId,
+        int dimension, int[] anchor, int[] recipe, int reviewedSources, boolean voucher, int[] choices,
+        boolean strictPayment) {
         attempt.feedbackPlayer = player;
         if (!HologramSavedBindingChoices.valid(choices)) {
             attempt.publish(Phase.FAILED, 0, 0, prepared.total, "量子终端槽位选择无效");
@@ -266,7 +280,8 @@ public final class HologramNativeLocalConstruction {
                     fixedPose,
                     reviewedSources,
                     voucher,
-                    fixedChoices);
+                    fixedChoices,
+                    strictPayment);
             } catch (IOException | RuntimeException | LinkageError invalid) {
                 attempt.publish(
                     Phase.FAILED,
@@ -279,7 +294,8 @@ public final class HologramNativeLocalConstruction {
     }
 
     private static void admit(Attempt attempt, Prepared prepared, EntityPlayerMP player, String toolId, int dimension,
-        int[] anchor, int[] recipe, int reviewedSources, boolean voucher, int[] bindingSlots) throws IOException {
+        int[] anchor, int[] recipe, int reviewedSources, boolean voucher, int[] bindingSlots, boolean strictPayment)
+        throws IOException {
         if (player == null || player.worldObj == null
             || player.worldObj.isRemote
             || player.dimension != dimension
@@ -365,7 +381,8 @@ public final class HologramNativeLocalConstruction {
                 pose,
                 recipe,
                 bindingSlots,
-                creative));
+                creative,
+                strictPayment));
         attempt.executionAccepted = true;
         if (job.terminal) return;
         attempt.publish(Phase.PREPARING, 0, 0, prepared.total, "正在核对原生施工目标");
@@ -434,6 +451,13 @@ public final class HologramNativeLocalConstruction {
                 .getString(HologramSessionKeys.TOOL_ID);
     }
 
+    static boolean controllerOriginAllowed(EntityPlayerMP player, World world, int x, int y, int z, ItemStack sample) {
+        return player != null && world != null
+            && world.blockExists(x, y, z)
+            && world.canMineBlock(player, x, y, z)
+            && (sample == null || player.canPlayerEdit(x, y, z, 1, sample.copy()));
+    }
+
     /** Compatibility test driver; production drives the common queue exactly once per server tick. */
     static void tick(long deadline) {
         HologramConstructionJobs.tick(deadline);
@@ -470,14 +494,16 @@ public final class HologramNativeLocalConstruction {
         final java.util.Set<Long> controllers = new java.util.HashSet<>();
         final Iterator<Map.Entry<Long, HologramNativeBlueprintDraft.Execution>> unresolved;
         final EntityPlayerMP player;
-        final boolean creative;
+        final boolean creative, strictPayment;
         final long voucherRulesRevision;
-        boolean demandPrepared, ready;
+        boolean demandPrepared, ready, controllersChecked;
+        ItemStack controllerSample;
         final HologramPrepaidMaterials.Demand prepaidDemand = new HologramPrepaidMaterials.Demand();
 
         Source(Attempt attempt, Prepared prepared, HologramWorkspace.ActionEndpoint endpoint, HologramSession tx,
             HologramProjectedMainPolicy.Snapshot configured, HologramMaterials.Context stock, String toolId,
-            int[] anchor, HologramPreviewPose pose, int[] recipe, int[] bindingSlots, boolean creative) {
+            int[] anchor, HologramPreviewPose pose, int[] recipe, int[] bindingSlots, boolean creative,
+            boolean strictPayment) {
             this.attempt = attempt;
             this.prepared = prepared;
             this.endpoint = endpoint;
@@ -490,6 +516,7 @@ public final class HologramNativeLocalConstruction {
             this.recipe = recipe;
             this.bindingSlots = bindingSlots;
             this.creative = creative;
+            this.strictPayment = strictPayment;
             voucherRulesRevision = tx.jobVoucherRequested ? DecorationVoucherConfig.revision() : 0;
             player = endpoint.player;
             unresolved = prepared.targets.entrySet()
@@ -545,7 +572,7 @@ public final class HologramNativeLocalConstruction {
 
         @Override
         public boolean requiresFullPrepayment() {
-            return false;
+            return strictPayment;
         }
 
         public boolean prepare(long deadline) throws IOException {
@@ -555,9 +582,38 @@ public final class HologramNativeLocalConstruction {
                 var target = resolve(tx, row.getValue(), recipe, bindingSlots);
                 samples.put(row.getKey(), target);
                 if (row.getValue()
-                    .controller()) controllers.add(row.getKey());
+                    .controller()) {
+                    controllers.add(row.getKey());
+                    if (controllerSample == null && target.sample != null) controllerSample = target.sample.copy();
+                }
             }
             if (unresolved.hasNext()) return false;
+            if (!controllersChecked && !controllers.isEmpty()) {
+                var scan = prepared.source.cursor();
+                World world = player.worldObj;
+                int neededControllers = 0;
+                while (scan.hasNext()) {
+                    scan.advance();
+                    long desc = scan.descriptor();
+                    if (!controllers.contains(desc)) continue;
+                    var target = samples.get(desc);
+                    if (target == null) continue;
+                    position(scan.x(), scan.y(), scan.z());
+                    int cx = rotated[0], cy = rotated[1], cz = rotated[2];
+                    if (!world.blockExists(cx, cy, cz)) throw new IOException("控制器所在区块未加载。");
+                    if (HologramNativeConstruction.matches(tx, target, cx, cy, cz)) continue;
+                    if (world.getBlock(cx, cy, cz) != net.minecraft.init.Blocks.air
+                        || world.getTileEntity(cx, cy, cz) != null) throw new IOException("控制器位置已被占用，本次施工已停止。");
+                    if (!controllerOriginAllowed(player, world, cx, cy, cz, target.sample))
+                        throw new IOException("控制器位置无放置权限，本次施工已停止。");
+                    neededControllers++;
+                }
+                if (!creative && neededControllers > 0
+                    && controllerSample != null
+                    && stock.countLong(controllerSample, neededControllers) < neededControllers)
+                    throw new IOException("缺少选定的控制器，请补充后再放置。");
+                controllersChecked = true;
+            }
             if (!demandPrepared && !creative) {
                 if (demandCursor == null) demandCursor = prepared.source.cursor();
                 while (demandCursor.hasNext() && System.nanoTime() < deadline) {
@@ -640,13 +696,20 @@ public final class HologramNativeLocalConstruction {
         }
 
         public void finished(HologramConstructionJobs.Job job) {
+            boolean remaining = false;
+            if (job.end == HologramConstructionJobs.End.COMPLETE && controllerSample != null) {
+                remaining = creative || HologramWorkspace.currentActionEndpoint(endpoint) && !player.isDead
+                    && new HologramMaterials.Context(player, tx.materialSettings, tx.slot)
+                        .countLong(controllerSample, 1) == 1;
+            }
             attempt.publish(
                 job.end == HologramConstructionJobs.End.COMPLETE ? Phase.COMPLETE
                     : job.end == HologramConstructionJobs.End.CANCELLED ? Phase.CANCELLED : Phase.FAILED,
                 (int) job.completed,
                 (int) job.satisfied,
                 prepared.total,
-                job.reason);
+                job.reason,
+                remaining);
         }
     }
 }

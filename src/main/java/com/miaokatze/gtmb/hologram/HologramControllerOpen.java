@@ -47,11 +47,6 @@ final class HologramControllerOpen {
     }
 
     static void writePurpose(HologramSession s, NBTTagCompound state) {
-        if (s.selectionController != null) {
-            state.setBoolean("controllerSelectionPlacement", true);
-            state.setLong("selectionRequestId", s.selectionRequestId);
-            if (s.carriedDraft != null) s.carriedDraft.writeState(s, state);
-        }
         state.setString("openPurpose", s.openPurpose);
         if (s.machine != null && !s.virtual)
             state.setBoolean("controllerWorkbenchOnly", s.machine.mMachine || s.mode != 0);

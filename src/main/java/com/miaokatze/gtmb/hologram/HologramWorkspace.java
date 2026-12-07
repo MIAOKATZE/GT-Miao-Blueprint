@@ -415,8 +415,7 @@ final class HologramWorkspace {
     }
 
     static void commitPresentation(HologramSession target, net.minecraft.nbt.NBTTagCompound baseline) {
-        if (target == null || target.selectionPublication != null
-            || target.presentationTransition == null
+        if (target == null || target.presentationTransition == null
             || !baseline.hasKey("cells", 9)
             || !baseline.hasKey("editorWorkspaceEpoch", 4)
             || baseline.getLong("editorWorkspaceEpoch") != target.editorWorkspaceEpoch
@@ -428,21 +427,11 @@ final class HologramWorkspace {
         }
     }
 
-    static boolean commitInstalledSelection(HologramSession target) {
-        var transition = target.presentationTransition;
-        if (transition == null) return true;
-        if (!transition.matchesTarget(target.player, target.id, target.uiSequence)) return false;
-        target.presentationTransition = null;
-        if (transition.discardProjection) HologramEditorWorkspaceRegistry.discardProjection(transition.origin);
-        return true;
-    }
-
     /** Only a still-current, unpublished display switch may restore the exact former server route. */
     static HologramSession rollbackPresentation(EntityPlayerMP player, String session, long sequence) {
         HologramSession target = find(player.getUniqueID());
         PresentationTransition transition = target == null ? null : target.presentationTransition;
-        if (transition == null
-            || !transition.matchesTarget(player, session, sequence, target.selectionPublication == null)
+        if (transition == null || !transition.matchesTarget(player, session, sequence)
             || !presentationAllowed(target)
             || !presentationAllowed(transition.origin)) return null;
         if (HologramEditorWorkspaceRegistry.physicalProjection(transition.origin)

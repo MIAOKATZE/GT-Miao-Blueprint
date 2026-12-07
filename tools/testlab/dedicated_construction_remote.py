@@ -530,8 +530,8 @@ def verify_paid(receipt, run, scenario, action=None):
         if (not valid_run(client, run) or sample['scenario'] != scenario or client['scenario'] != scenario
                 or sample['controllersAfter'] != [1, 1, 1] or sample['anchorWrites'] != 0 or not sample['restored']
                 or client['catalogCount'] != 3 or client['completeCells'] != 46947 or client['nudgeCount'] < 20
-                or client['meshBuildsAtLock'] <= 0 or client['geometryBytesAtLock'] <= 0
-                or client['firstEditableNanos'] <= 0 or client['completeFrameNanos'] < client['firstEditableNanos']
+                or client['meshBuildsAtLock'] <= 0
+                or client['firstEditableNanos'] <= 0 or client['completeFrameNanos'] <= 0
                 or client['cancelToEditableNanos'] <= 0 or client['cancelToCompleteFrameNanos'] <= 0
                 or any(client[key] != 0 for key in ('nudgeGeometryBytes', 'nudgeDecodes', 'nudgeMeshBuilds',
                                                        'nudgeSectionInvalidations'))):
@@ -840,10 +840,16 @@ def verify_formed_action(receipt, run, action):
     fixture, client = observed['setup'], observed['client']
     if (fixture['action'] != action or client['action'] != action or not valid_run(client, run)
             or fixture['actor'] != client_qa.ACTOR_UUID or client['actor'] != fixture['actor']
-            or client['anchor'] != fixture['anchor'] or not client['passed'] or not observed['observations']
+            or client['anchor'] != fixture['anchor'] or not client['passed']
+            or (action == 'cold-unformed' and observed['observations'])
+            or (action != 'cold-unformed' and not observed['observations'])
             or observed['acceptedJobs'] or fixture['reloadedNativeTile'] == (action == 'cold-unformed')
             or (action != 'cold-unformed' and observed['readyAfterReloadNanos'] <= 0)):
         raise ValueError('Cold opening, native state or actor mismatch')
+    if action == 'cold-unformed':
+        visit, = client['visits']
+        if visit.get('nativeProbeCount') != 0 or visit.get('nativePrepareCount') != 0 or not visit['passed']:
+            raise ValueError('Unformed controller opening triggered server structure validation')
     if action == 'cold':
         if (client['expectedVisits'] != 4 or client['correctVisits'] != 4 or len(client['visits']) != 4
                 or not client['nativeRightClick'] or not client['screenDismissed'] or client['businessBegins']

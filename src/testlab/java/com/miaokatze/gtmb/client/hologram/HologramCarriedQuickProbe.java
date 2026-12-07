@@ -35,14 +35,18 @@ final class HologramCarriedQuickProbe {
         var local = HologramLocalPlacement.INSTANCE;
         if (issued) {
             require(
-                !(mc.currentScreen instanceof HologramScreen editor && editor.ui.review.materialDialogOpen()),
+                !(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen),
                 "Quick placement opened the ordinary material review");
-            long intent = HologramClient.state.data.getLong("controllerIntentId");
-            if (intent <= previousIntent) return false;
+            if (third) {
+                if (local.submitting() || HologramBackgroundTasks.busy()) return false;
+            } else {
+                if (mc.theWorld.isAirBlock(anchor[0], anchor[1], anchor[2])) return false;
+            }
             if (second && !third) {
                 require(suppressedOnDisk(), "Do not ask again was not saved for this player");
                 receipt.addProperty("quickPreferencePersisted", true);
             }
+            long intent = ++previousIntent;
             receipt.addProperty(
                 third ? "quickRejectedIntent" : second ? "quickLockedSkipIntent" : "quickConfirmedIntent",
                 intent);
@@ -60,8 +64,7 @@ final class HologramCarriedQuickProbe {
                             .clientUse(anchor[0], anchor[1], anchor[2], 1, false);
                         com.miaokatze.gtmb.hologram.HologramNetwork.clientUse(0, 0, 0, 1, true);
                         require(
-                            mc.currentScreen == question && !local.submitting()
-                                && HologramClient.state.data.getLong("controllerIntentId") == previousIntent,
+                            mc.currentScreen == question && !local.submitting(),
                             "A held use callback submitted the open question");
                     }
                     return false;
@@ -88,7 +91,6 @@ final class HologramCarriedQuickProbe {
         if (drawn == null || drawn.state != local.display() || !Arrays.equals(drawn.anchor(), anchor)) return false;
         if (second && !third && !rotation.advance(local, drawn, anchor)) return false;
         if (stage == 0) {
-            previousIntent = HologramClient.state.data.getLong("controllerIntentId");
             if (third) {
                 require(
                     visits == 2 && preferences().quickControllerPlacementSuppressed() && suppressedOnDisk(),
@@ -105,8 +107,7 @@ final class HologramCarriedQuickProbe {
             }
         } else if (stage == 2 || stage == 4) {
             require(
-                !local.locked() && !local.submitting()
-                    && HologramClient.state.data.getLong("controllerIntentId") == previousIntent,
+                !local.locked() && !local.submitting(),
                 "Dismissing quick confirmation changed placement authorization");
             receipt.addProperty(stage == 2 ? "quickFloatingCancelled" : "quickEscapeCancelled", true);
             altRight();

@@ -216,18 +216,33 @@ public final class HologramNetwork {
     public static boolean offerIntegratedStockNative(HologramStockNativeWire.Confirmation request,
         java.util.List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
         HologramNativeMaterialDelta demand) {
+        return enqueueIntegratedStockNative(HologramStockNativeWire.Command.PREPARE, request, cells, settings, demand);
+    }
+
+    /** Direct integrated BUILD confirmation hands over the already-built local cells without a prior PREPARE step. */
+    @cpw.mods.fml.relauncher.SideOnly(Side.CLIENT)
+    public static boolean beginIntegratedStockNative(HologramStockNativeWire.Confirmation request,
+        java.util.List<HologramNativeTargetPlan.Cell> cells, NBTTagCompound settings,
+        HologramNativeMaterialDelta demand) {
+        return enqueueIntegratedStockNative(HologramStockNativeWire.Command.BEGIN, request, cells, settings, demand);
+    }
+
+    @cpw.mods.fml.relauncher.SideOnly(Side.CLIENT)
+    private static boolean enqueueIntegratedStockNative(HologramStockNativeWire.Command command,
+        HologramStockNativeWire.Confirmation request, java.util.List<HologramNativeTargetPlan.Cell> cells,
+        NBTTagCompound settings, HologramNativeMaterialDelta demand) {
         var client = net.minecraft.client.Minecraft.getMinecraft();
         if (client == null || client.thePlayer == null
             || !client.isIntegratedServerRunning()
             || client.getNetHandler() == null
-            || !request.valid(HologramStockNativeWire.Command.PREPARE)) return false;
+            || !request.valid(command)) return false;
         var server = client.getIntegratedServer();
         if (server == null || server != net.minecraft.server.MinecraftServer.getServer()) return false;
         var endpoint = HologramWorkspace
             .integratedActionEndpoint(client.thePlayer.getUniqueID(), server.getServerOwner());
         return endpoint != null && stockNativeServer.enqueue(
             endpoint,
-            new HologramStockNativeWire.Request(HologramStockNativeWire.Command.PREPARE, request.key(), request),
+            new HologramStockNativeWire.Request(command, request.key(), request),
             new HologramNativeProjectionJob.TargetOffer(cells, settings, demand));
     }
 
@@ -1092,7 +1107,6 @@ public final class HologramNetwork {
         HologramRuntimeMetrics.add(HologramRuntimeMetrics.Counter.SNAPSHOT_DROPPED, 1);
         com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
             .warn("Hologram " + code + " failed for " + session + " uiSequence=" + uiSequence, failure);
-        HologramControllerSelection.publicationFailed(HologramWorkspace.find(player.getUniqueID()), session);
         HologramSession restored = HologramWorkspace.rollbackPresentation(player, session, uiSequence);
         if (restored != null) {
             session = restored.id;
@@ -1923,16 +1937,7 @@ public final class HologramNetwork {
         }
         if ("confirmVirtualPosition".equals(action) || "unlockVirtualPosition".equals(action)
             || "nudgeVirtualPosition".equals(action)) {
-            var session = HologramWorkspace.find(player.getUniqueID());
-            if (session != null && session.player == player
-                && session.selectionController != null
-                && session.carriedDraft == null
-                && session.selectionPublication == null
-                && session.id.equals(tag.getString("session"))) {
-                if ("confirmVirtualPosition".equals(action)) HologramService.confirmWorldPosition(player, tag);
-                else if ("unlockVirtualPosition".equals(action)) HologramService.unlockWorldPosition(player, tag);
-                else HologramService.nudgeWorldPosition(player, tag);
-            } else if ("confirmVirtualPosition".equals(action)) HologramWorldPlacementWorkflow
+            if ("confirmVirtualPosition".equals(action)) HologramWorldPlacementWorkflow
                 .rejectPositionLock(player, tag, HologramActionDispatcher.REOPEN_NATIVE_OPERATION);
             else if (com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector
                 .isProjector(player.getHeldItem()))
@@ -1965,28 +1970,10 @@ public final class HologramNetwork {
         if ("useBlock".equals(action) || "useAir".equals(action)) {
             if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
                 return;
-            var carried = HologramWorkspace.find(player.getUniqueID());
-            if (carried != null && carried.player == player && carried.carriedDraft != null && carried.virtualPlacement)
-                return;
-            if (carried != null && carried.player == player
-                && carried.carriedDraft != null
-                && "useAir".equals(action)
-                && carried.selectionPublication == null
-                && HologramSessionPolicy.valid(carried)) {
-                carried.open = true;
-                carried.openPurpose = "carriedStructure";
-                carried.carriedDraft.publish(carried);
-                return;
-            }
             if ("useAir".equals(action)) {
                 var owner = HologramWorkspace.find(player.getUniqueID());
-                if (tag.hasKey("session") || owner != null && owner.selectionController != null) {
-                    if (owner == null || owner.player != player || !owner.id.equals(tag.getString("session"))) return;
-                    if (owner.selectionController != null && (!owner.virtualLocked || owner.selectionPublication != null
-                        || !tag.hasKey("planRevision", 4)
-                        || owner.planRevision != tag.getLong("planRevision")
-                        || !HologramSessionPolicy.valid(owner))) return;
-                }
+                if (tag.hasKey("session")
+                    && (owner == null || owner.player != player || !owner.id.equals(tag.getString("session")))) return;
                 HologramService.openAir(player);
             } else {
                 int x = tag.getInteger("x"), y = tag.getInteger("y"), z = tag.getInteger("z");

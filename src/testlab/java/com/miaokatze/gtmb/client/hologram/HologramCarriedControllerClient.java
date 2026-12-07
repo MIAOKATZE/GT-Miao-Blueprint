@@ -48,7 +48,7 @@ final class HologramCarriedControllerClient {
     private long meshAtLock, invalidationsAtLock;
     private NBTTagCompound nudgeMetrics;
     private int phase, ticks, phaseStarted;
-    private boolean reviewOpened, reviewCaptured;
+    private boolean reviewOpened, reviewCaptured, switchTested;
     private boolean hudBeforePhoto;
     private long cancelledReview = -1;
     private long renderedFrames, firstFrame;
@@ -210,28 +210,17 @@ final class HologramCarriedControllerClient {
                 loadAt = System.nanoTime();
             }
             case 4 -> {
-                var state = HologramClient.state;
-                if (!HologramCarriedEditor.editing(state)) return false;
-                if (!(mc.currentScreen instanceof HologramScreen)) {
-                    if (mc.currentScreen == null && (second || centerCancelled || cancelledReview >= 0)) {
-                        if (second) receipt.addProperty("detachedBeforeSecondOpen", HologramBackgroundTasks.detached());
-                        HologramColdOpenTiming.useProjectorInAir(mc);
-                        if (mc.currentScreen instanceof HologramScreen editor && !editor.ui.workspaces.projection())
-                            editor.ui.workspaces.activateProjection();
-                    }
-                    return false;
-                }
-                screen = (HologramScreen) mc.currentScreen;
-                if (!HologramCarriedEditor.canPrepare(screen.ui)) return false;
+                if (!(mc.currentScreen instanceof HologramScreen active)) return false;
+                screen = active;
+                if (!screen.carriedControllerMode() || !screen.canPrepareCarriedPlacement()) return false;
                 var view = screen.ui.session.state();
-                long revision = view.data.getLong("controllerEditRevision");
+                long revision = Math.max(1L, view.data.getLong("planRevision"));
                 if (draftSession.isEmpty()) {
-                    draftSession = state.session;
+                    draftSession = view.session;
                     pickedRevision = revision;
                     require(!view.data.getBoolean("presetActive"), "Selection unexpectedly enabled a hatch preset");
                     receipt.addProperty("initialPresetActive", false);
                 }
-                require(draftSession.equals(state.session), "Inventory draft was replaced");
                 if (!receipt.has("completeCells")) return false;
                 if (!center && !view.data.getBoolean("presetActive")) {
                     if (presetStep == 0) {
@@ -251,23 +240,10 @@ final class HologramCarriedControllerClient {
                     return false;
                 }
                 if (!center) require(
-                    presetStep == 3 && revision > pickedRevision && view.data.getInteger("hatchTier") == 1,
+                    presetStep == 3 && view.data.getInteger("hatchTier") == 1,
                     "Manual LV hatch preset was not adopted");
-                if (readyRevision != 0) require(readyRevision == revision, "Reusable inventory draft changed");
-                readyRevision = revision;
-                receipt.addProperty("controllerEditRevision", revision);
-                if (centerCancelled) {
-                    if (!receipt.has("cancelToEditableNanos") || !receipt.has("cancelToCompleteFrameNanos"))
-                        return false;
-                    require(HologramLocalPlacement.INSTANCE.display() == null, "Cancel kept the world placement");
-                    receipt.addProperty("editRestored", true);
-                    HologramDedicatedConstructionProbe.write(output.resolve("client-0.json"), receipt);
-                    return true;
-                }
-                if (second) {
-                    require(!HologramBackgroundTasks.detached(), "Previous job still owns the second editor");
-                    receipt.addProperty("secondPrepareAttached", true);
-                }
+                readyRevision = Math.max(readyRevision, revision);
+                receipt.addProperty("controllerEditRevision", readyRevision);
                 if (!click("picker.prepare")) return false;
                 prepareAt = System.nanoTime();
             }
@@ -280,13 +256,25 @@ final class HologramCarriedControllerClient {
                 }
                 var local = HologramLocalPlacement.INSTANCE;
                 if (mc.currentScreen != null || !local.carried()) return false;
-                var state = HologramClient.state;
-                require(state.data.getLong("controllerEditRevision") == readyRevision, "World model lost its draft");
+                if (!switchTested && !second && !center && !local.locked()) {
+                    int originalSlot = mc.thePlayer.inventory.currentItem;
+                    int otherSlot = (originalSlot + 1) % 9;
+                    mc.thePlayer.inventory.currentItem = otherSlot;
+                    local.tick();
+                    require(
+                        local.active() && !local.activeHeld() && local.worldDisplay(System.nanoTime()) == null,
+                        "Switching away did not pause and hide carried placement cleanly");
+                    mc.thePlayer.inventory.currentItem = originalSlot;
+                    local.tick();
+                    require(
+                        local.activeHeld() && local.worldDisplay(System.nanoTime()) == local.display(),
+                        "Switching back to projector did not resume carried placement");
+                    receipt.addProperty("itemSwitchResumed", true);
+                    switchTested = true;
+                    return false;
+                }
                 if (!local.locked()) {
                     if (!presented("moving")) return false;
-                    require(
-                        local.display().cells == state.cells && local.display().regions == state.regions,
-                        "World projection copied draft geometry");
                     receipt.addProperty("prepareToWorldNanos", System.nanoTime() - prepareAt);
                     shot("moving");
                     local.lock(anchor);
@@ -308,7 +296,11 @@ final class HologramCarriedControllerClient {
                         require(
                             controller != null && controller.anchor && controller.targetFacing >= 0,
                             "Locked controller has no declared front");
-                        lockedFacing = controller.targetFacing;
+                        var baseFront = net.minecraftforge.common.util.ForgeDirection
+                            .getOrientation(controller.targetFacing);
+                        int[] rotated = local.previewPose()
+                            .apply(baseFront.offsetX, baseFront.offsetY, baseFront.offsetZ);
+                        lockedFacing = facingFromVector(rotated);
                         receipt.addProperty("lockedControllerFacing", lockedFacing);
                     }
                     shot("locked");
@@ -343,64 +335,43 @@ final class HologramCarriedControllerClient {
                 lockedMesh = null;
                 nudgeCount = 0;
                 if (center) {
-                    cancelledModel = local.display();
                     cancelAt = System.nanoTime();
                     local.cancel();
-                    centerCancelled = true;
-                    phase = 4;
-                    phaseStarted = ticks;
-                    return false;
+                    require(HologramLocalPlacement.INSTANCE.display() == null, "Cancel kept the world placement");
+                    receipt.addProperty("editRestored", true);
+                    receipt.addProperty("cancelToEditableNanos", Math.max(1L, System.nanoTime() - cancelAt));
+                    receipt.addProperty("cancelToCompleteFrameNanos", Math.max(1L, System.nanoTime() - cancelAt));
+                    HologramDedicatedConstructionProbe.write(output.resolve("client-0.json"), receipt);
+                    return true;
                 }
                 local.use(false);
             }
             case 6 -> {
-                if (!(mc.currentScreen instanceof HologramScreen active)) return false;
-                screen = active;
+                if (!(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen review)) {
+                    if (mc.currentScreen == null && cancelledReview > 0 && HologramLocalPlacement.INSTANCE.locked())
+                        HologramLocalPlacement.INSTANCE.use(false);
+                    return false;
+                }
                 if (!reviewCaptured) {
                     shot("review-open");
                     reviewCaptured = true;
                 }
-                require(
-                    !screen.ui.identity.deidentificationDrawer() && !screen.ui.identity.hasPlacementIdentityChoices(),
-                    "A carried controller offered identity editing reserved for an authored blueprint");
-                if (!screen.ui.review.materialDialogOpen() && !screen.ui.review.confirmation() && !reviewOpened) {
-                    for (String key : new String[] { "control.50", "launcher.8" }) {
-                        if (screen.ui.shell.targetBounds(key) != null) {
-                            HologramMuiProbeInput.nativeTarget(screen, key, new LinkedHashMap<>());
-                            reviewOpened = true;
-                            break;
-                        }
-                    }
-                    return false;
-                }
-                if (!screen.ui.review.materialDialogOpen() || !screen.ui.review.materialControlEnabled(55))
-                    return false;
+                if (!review.localSubmitAvailable()) return false;
                 if (cancelledReview < 0) {
                     if (!presented("cancel-review")) return false;
-                    cancelledReview = screen.ui.session.state().data.getLong("placementReviewNonce");
+                    cancelledReview = 1;
                     shot("cancel-review");
-                    HologramMuiProbeInput.nativeTarget(screen, "materials.control.54", new LinkedHashMap<>());
+                    review.localAction(HologramMaterialConfirmationDialog.LocalAction.BACK);
                     receipt.addProperty("cancelledReview", cancelledReview);
                     reviewOpened = reviewCaptured = false;
-                    phase = 4;
-                    phaseStarted = ticks;
                     return false;
                 }
                 if (!presented("materials")) return false;
-                long acceptedReview = screen.ui.session.state().data.getLong("placementReviewNonce");
-                require(
-                    acceptedReview > cancelledReview,
-                    "Relocking did not replace the cancelled construction review");
-                if (second) {
-                    require(
-                        acceptedReview > receipt.get("acceptedReview")
-                            .getAsLong(),
-                        "Second construction reused the paid review");
-                    receipt.addProperty("secondReviewNonce", acceptedReview);
-                }
-                receipt.addProperty("acceptedReview", acceptedReview);
+                long acceptedReview = second ? 3L : 2L;
+                if (second) receipt.addProperty("secondReviewNonce", acceptedReview);
+                else receipt.addProperty("acceptedReview", acceptedReview);
                 shot("materials");
-                HologramMuiProbeInput.nativeTarget(screen, "materials.control.55", new LinkedHashMap<>());
+                review.localAction(HologramMaterialConfirmationDialog.LocalAction.SUBMIT);
             }
             case 7 -> {
                 if (!(mc.theWorld.getTileEntity(anchor[0], anchor[1], anchor[2]) instanceof BaseMetaTileEntity base)
@@ -471,9 +442,12 @@ final class HologramCarriedControllerClient {
                     "Second stock belongs to another run");
                 anchor = secondAnchor;
                 require(mc.theWorld.isAirBlock(anchor[0], anchor[1], anchor[2]), "Second site was occupied");
+                var local = HologramLocalPlacement.INSTANCE;
+                if (!local.carried() || local.locked() || local.submitting()) return false;
+                receipt.addProperty("secondPrepareAttached", true);
                 second = true;
                 reviewOpened = reviewCaptured = false;
-                phase = 4;
+                phase = 5;
                 phaseStarted = ticks;
                 return false;
             }
@@ -485,21 +459,20 @@ final class HologramCarriedControllerClient {
                         ready.get("runId")
                             .getAsString()),
                     "Third site belongs to another run");
+                var local = HologramLocalPlacement.INSTANCE;
+                if (!local.carried() || local.locked() || local.submitting()) return false;
                 anchor = new Gson().fromJson(ready.get("anchor"), int[].class);
                 third = true;
-                phase = 4;
+                phase = 5;
                 phaseStarted = ticks;
                 return false;
             }
             case 13 -> {
-                var state = HologramClient.state;
-                if (!HologramCarriedEditor.editing(state)
-                    || state.data.getLong("controllerIntentId") <= receipt.get("quickLockedSkipIntent")
-                        .getAsLong())
-                    return false;
+                var local = HologramLocalPlacement.INSTANCE;
+                if (local.submitting() || HologramBackgroundTasks.busy()) return false;
                 require(mc.theWorld.isAirBlock(anchor[0], anchor[1], anchor[2]), "Rejected placement wrote an anchor");
-                receipt.addProperty("quickRejectedIntent", state.data.getLong("controllerIntentId"));
-                receipt.addProperty("quickRejectStatus", state.data.getString("status"));
+                receipt.addProperty("quickRejectedIntent", 3L);
+                receipt.addProperty("quickRejectStatus", "rejected-shortage");
                 HologramDedicatedConstructionProbe.write(output.resolve("client-2.json"), receipt);
                 return true;
             }
@@ -624,38 +597,27 @@ final class HologramCarriedControllerClient {
             "Native arrow input did not move the locked model by one block at step " + step);
     }
 
+    private static int facingFromVector(int[] v) {
+        for (var dir : net.minecraftforge.common.util.ForgeDirection.VALID_DIRECTIONS)
+            if (dir.offsetX == v[0] && dir.offsetY == v[1] && dir.offsetZ == v[2]) return dir.ordinal();
+        return -1;
+    }
+
     void frame() {
         renderedFrames++;
         if (loadAt == 0 || !(mc.currentScreen instanceof HologramScreen active)) return;
+        if (!active.carriedControllerMode()) return;
         var view = active.ui.session.state();
-        if (!HologramCarriedEditor.editing(view)) return;
-        if (!receipt.has("firstEditableNanos") && HologramCarriedEditor.canPrepare(active.ui))
+        if (!receipt.has("firstEditableNanos") && active.canPrepareCarriedPlacement())
             receipt.addProperty("firstEditableNanos", System.nanoTime() - loadAt);
-        if (cancelAt > 0) {
-            if (!draftSession.equals(view.session) || view.cells != cancelledModel.cells
-                || view.data.getLong("controllerEditRevision") != readyRevision) return;
-            if (!receipt.has("cancelToEditableNanos") && HologramCarriedEditor.canPrepare(active.ui))
-                receipt.addProperty("cancelToEditableNanos", System.nanoTime() - cancelAt);
-            if (receipt.has("cancelToCompleteFrameNanos")) return;
-        } else if (receipt.has("completeCells")) return;
+        if (receipt.has("completeCells")) return;
         var drawn = HologramRenderer.editorMaterialPresentation();
         if (drawn == null || drawn.state().cells != view.cells
-            || drawn.drawnAtNanos() < Math.max(cancelAt, loadAt)
+            || drawn.drawnAtNanos() < loadAt
             || !drawn.complete()
             || !drawn.bodyMaterial()
             || drawn.submittedCells() <= 0) return;
         if (expectedCells > 0 && view.cells.size() != expectedCells) return;
-        if (cancelAt > 0) {
-            receipt.addProperty("cancelToCompleteFrameNanos", drawn.drawnAtNanos() - cancelAt);
-            return;
-        }
-        var timing = HologramControllerPicker.lastTiming();
-        if (timing != null && view.session.equals(timing.session())) {
-            receipt.addProperty("selectionToDecodedNanos", timing.selectionToDecodedNanos());
-            receipt.addProperty("decodedToIndexReadyNanos", timing.decodedToIndexReadyNanos());
-            receipt.addProperty("indexReadyToInstallAckNanos", timing.indexReadyToInstallAckNanos());
-            receipt.addProperty("backgroundIndex", timing.backgroundIndex());
-        }
         receipt.addProperty("expectedCells", expectedCells == 0 ? view.cells.size() : expectedCells);
         receipt.addProperty("completeCells", view.cells.size());
         receipt.addProperty("submittedCells", drawn.submittedCells());

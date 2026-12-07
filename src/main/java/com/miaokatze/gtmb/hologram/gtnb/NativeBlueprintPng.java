@@ -16,8 +16,24 @@ import java.util.zip.CRC32;
 public final class NativeBlueprintPng {
 
     private static final byte[] SIGNATURE = { (byte) 137, 80, 78, 71, 13, 10, 26, 10 };
+    private static volatile byte[] blankPreview;
 
     private NativeBlueprintPng() {}
+
+    /** Reusable valid 640x640 preview PNG for temporary carried-controller native blueprints. */
+    public static byte[] blankPreview() throws IOException {
+        byte[] cached = blankPreview;
+        if (cached != null) return cached.clone();
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+            640,
+            640,
+            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "PNG", out);
+        byte[] bytes = out.toByteArray();
+        blankPreview = bytes;
+        return bytes.clone();
+    }
 
     public static void validatePreview(byte[] png) throws IOException {
         rewrite(png, "0000000000000000000000000000000000000000000000000000000000000000", false);

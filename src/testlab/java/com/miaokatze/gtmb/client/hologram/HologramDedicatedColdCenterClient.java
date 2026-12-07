@@ -321,6 +321,11 @@ final class HologramDedicatedColdCenterClient {
     private void finishVisit() throws Exception {
         var trace = wire.snapshot();
         var events = trace.subList(current.wireStart, trace.size());
+        long probes = events.stream()
+            .filter(
+                event -> Integer.valueOf(Command.PROBE.ordinal())
+                    .equals(event.get("nativeCommand")))
+            .count();
         long prepares = events.stream()
             .filter(
                 event -> Integer.valueOf(Command.PREPARE.ordinal())
@@ -351,14 +356,15 @@ final class HologramDedicatedColdCenterClient {
         }
         long visitWorldDraws = HologramRenderer.worldDrawCalls() - current.worldDrawsAtClick;
         worldProjectionDraws += visitWorldDraws;
+        boolean unformedLocal = "UNFORMED".equals(expectedStage);
         boolean correctVisit = current.complete != 0 && current.firstWrong == null
             && current.firstWrongTutorial == null
-            && observed != 0
-            && (!"FORMED".equals(expectedStage) || prepares == 0)
-            && (baseline || !"FORMED".equals(expectedStage) || visitWorldDraws == 0);
+            && (unformedLocal ? probes == 0 && prepares == 0 && observed == 0
+                : observed != 0 && prepares == 0 && (baseline || visitWorldDraws == 0));
         var report = current.report();
         report.addProperty("passed", correctVisit);
         report.addProperty("confirmedObservation", observed != 0);
+        report.addProperty("nativeProbeCount", probes);
         report.addProperty("nativePrepareCount", prepares);
         report.addProperty("worldProjectionDraws", visitWorldDraws);
         report.addProperty("rightClickToConfirmedObservationNanos", elapsed(current.clicked, observed));

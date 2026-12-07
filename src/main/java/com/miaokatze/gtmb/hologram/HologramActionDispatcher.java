@@ -72,7 +72,6 @@ final class HologramActionDispatcher {
         HologramWorkspace.pruneRemovedController(player);
         HologramSession s = HologramWorkspace.find(player.getUniqueID());
         if (!ownsAction(s, player, action)) return;
-        if (s.selectionPublication != null && !"requestFullSnapshot".equals(requested)) return;
         if (!"requestFullSnapshot".equals(requested)) HologramNativeReadyPlacement.cancel(s);
         if ("dismissOperationReview".equals(action.getString("op"))) {
             if (HologramSessionPolicy.currentTool(s) != null && action.hasKey("reviewSequence", 4)
@@ -123,8 +122,7 @@ final class HologramActionDispatcher {
                 }
                 s.snapshotResyncTick = tick;
                 s.localEdits.invalidate();
-                if (s.carriedDraft != null) s.carriedDraft.publish(s);
-                else HologramSnapshots.send(s);
+                HologramSnapshots.send(s);
             }
             return;
         }
@@ -155,22 +153,6 @@ final class HologramActionDispatcher {
         if (s.actionCount++ >= 8) return;
         if (presentationSequence) s.uiSequence = action.getLong("uiSequence");
         String op = action.getString("op");
-        if (s.selectionController != null && !HologramControllerSelection.acceptsOperation(op)) {
-            s.status = "请从结构选择窗重新选型，或先取消这次放置。";
-            HologramSnapshots.sendUi(s);
-            return;
-        }
-        if (s.carriedDraft != null && s.carriedDraft.action(s, action, op)) return;
-        if (s.selectionController != null && "cancelBlueprintPlacement".equals(op)) {
-            HologramWorldPlacementWorkflow.unlockWorldPosition(player, action);
-            return;
-        }
-        if (s.selectionController != null && "rotateVirtual".equals(op)
-            && (s.localPlanPending || !action.hasKey("planRevision", 4)
-                || action.getLong("planRevision") != s.planRevision)) {
-            HologramSnapshots.sendUi(s);
-            return;
-        }
         if (retiredSiteAction(s, op)) {
             s.forcePlacementReady = false;
             s.status = REOPEN_NATIVE_OPERATION;
@@ -428,9 +410,7 @@ final class HologramActionDispatcher {
         boolean construction = "build".equals(op) || "start".equals(op)
             || "native".equals(op)
             || "confirmBlueprintPlacement".equals(op);
-        if (construction && s.virtual
-            && s.virtualPreset != null
-            && !(s.selectionController != null && "confirmBlueprintPlacement".equals(op))) {
+        if (construction && s.virtual && s.virtualPreset != null) {
             s.forcePlacementReady = false;
             s.status = "此旧蓝图只保留预览和编辑；请在客户端保存原生版本后施工";
             HologramSnapshots.sendUi(s);
@@ -858,10 +838,6 @@ final class HologramActionDispatcher {
     /** Explicit Area authoring is a source read. The former construction review used it as a destination read. */
     private static boolean retiredSiteAction(HologramSession s, String op) {
         if ("openController".equals(op)) return true;
-        if (s.selectionController != null && s.virtualPlacement
-            && ("confirmBlueprintPlacement".equals(op) || "rotateVirtual".equals(op)
-                || "orderMissingMaterials".equals(op)))
-            return false;
         if (s.virtual && s.virtualPlacement) return switch (op) {
             case "build", "start", "native", "confirmBlueprintPlacement", "lockVirtual", "rotateVirtual", "scan", "configure", "settings", "orderMissingMaterials" -> true;
             default -> false;

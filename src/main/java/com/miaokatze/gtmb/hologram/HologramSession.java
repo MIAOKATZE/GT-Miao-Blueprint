@@ -49,16 +49,6 @@ final class HologramSession {
     boolean stockNativePrivate;
     /** A controller-free projection page is still a distinct server-owned editor domain. */
     boolean emptyProjection;
-    /** Exact server-owned item chosen for an independent controller declaration. */
-    ItemStack selectionController;
-    HologramCarriedDraft carriedDraft;
-    Class<?> selectionTileClass;
-    com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer<?> selectionProvider;
-    long selectionRequestId, selectionSourceRevision, selectionDeclarationGeneration, selectionInstallId,
-        selectionCatalogId;
-    com.miaokatze.gtmb.api.StructureSources.ReadSet selectionSourceProof;
-    com.gtnewhorizon.structurelib.alignment.IAlignmentLimits selectionAlignmentLimits;
-    HologramControllerSelection.Publication selectionPublication;
     boolean projectionDiscardApproved;
     boolean projectionAreaImportDiscard;
     HologramPresets.Preset projectionSourcePreset;

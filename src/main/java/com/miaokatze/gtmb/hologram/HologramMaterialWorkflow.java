@@ -227,7 +227,6 @@ final class HologramMaterialWorkflow {
     }
 
     static void writeState(HologramSession s, NBTTagCompound state) {
-        if (s.carriedDraft != null && s.carriedDraft.quickPending()) return;
         boolean blueprintReview = s.virtual && s.virtualPreset != null
             && s.virtualPlacement
             && s.virtualLocked

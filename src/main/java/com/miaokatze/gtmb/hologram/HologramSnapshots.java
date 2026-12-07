@@ -775,7 +775,6 @@ final class HologramSnapshots {
         state.setLong("configurationAcceptedSequence", s.configurationAcceptedSequence);
         state.setBoolean("creativeMaterials", s.player.capabilities.isCreativeMode);
         HologramMaterialWorkflow.writeState(s, state);
-        if (s.carriedDraft != null) s.carriedDraft.writeState(s, state);
         state.setInteger("missing", s.planMissing);
         state.setString("blueprintResourceMissing", s.blueprintResourceMissing);
         if (!s.executionRequestId.isEmpty()) HologramExecutionReview.writeNetworks(s, state);
@@ -864,14 +863,6 @@ final class HologramSnapshots {
     static void send(HologramSession s) {
         // The failed native task already sent its small terminal receipt; its declarations may still be broken.
         if (!s.captureError.isEmpty()) return;
-        if (s.carriedDraft != null && !s.cancelled
-            && (!s.virtualLocked || s.carriedDraft.busy()
-                || HologramMaterialQuote.cached(s)
-                || s.job == 1
-                || s.job == 2)) {
-            sendUi(s);
-            return;
-        }
         // Partial batches are server-only. Keep the original open intent until a complete snapshot exists.
         if (s.capturePending) {
             sendProgress(s);

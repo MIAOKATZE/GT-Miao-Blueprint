@@ -110,6 +110,29 @@ public final class NativeBlueprintPairStore {
         return watch;
     }
 
+    /** Writes an isolated temporary native pair outside the saved blueprint library for transient placement. */
+    public static Receipt writeTemporary(Path directory, String id, byte[] nativeBytes, byte[] png) throws IOException {
+        need(
+            nativeBytes != null && nativeBytes.length > 0 && nativeBytes.length <= NativeBlueprintLimits.FILE_BYTES,
+            "source bytes");
+        NativeBlueprintPng.validatePreview(png);
+        Path root = directory.toAbsolutePath()
+            .normalize();
+        Files.createDirectories(root);
+        validIdentifier(id);
+        Path sourcePath = root.resolve(id + ".gtnb");
+        Path pngPath = root.resolve(id + ".png");
+        String physical = hash(nativeBytes);
+        byte[] boundPng = NativeBlueprintPng.bind(png, physical);
+        Files.write(sourcePath, nativeBytes);
+        Files.write(pngPath, boundPng);
+        return new Receipt(sourcePath, pngPath, id, physical, physical, hash(boundPng));
+    }
+
+    public static AdmissionVersion watchTemporary(Receipt receipt) {
+        return new AdmissionVersion(receipt);
+    }
+
     private static void changed(Receipt previous, Receipt replacement) {
         if (previous == null || sameReceipt(previous, replacement)) return;
         pending.removeIf(watch -> {

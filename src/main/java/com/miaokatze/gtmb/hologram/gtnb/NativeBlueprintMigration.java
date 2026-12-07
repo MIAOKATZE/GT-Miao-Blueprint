@@ -97,8 +97,15 @@ public final class NativeBlueprintMigration {
     private final Map<Integer, Integer> payloadAliases = new HashMap<>();
     private boolean unknown;
 
+    private final boolean groundAnchor;
+
     private NativeBlueprintMigration(BooleanSupplier current) {
+        this(current, false);
+    }
+
+    private NativeBlueprintMigration(BooleanSupplier current, boolean groundAnchor) {
         this.current = current;
+        this.groundAnchor = groundAnchor;
     }
 
     public static Result convert(byte[] source, int member, BooleanSupplier current) throws IOException {
@@ -129,8 +136,14 @@ public final class NativeBlueprintMigration {
     /** Captured data enters directly as canonical header + row provider. No intermediate JSON document. */
     public static Result author(JsonObject header, JsonObject envelope, int count, AuthoredCell reader,
         BooleanSupplier current) throws IOException {
+        return author(header, envelope, count, reader, current, false);
+    }
+
+    /** Same canonical native encoder, with optional grounded anchor (anchorY = minY) for flush ground placement. */
+    public static Result author(JsonObject header, JsonObject envelope, int count, AuthoredCell reader,
+        BooleanSupplier current, boolean groundAnchor) throws IOException {
         need(count > 0 && count <= NativeBlueprintLimits.CELLS, "native authored cell budget");
-        return new NativeBlueprintMigration(current).encode(
+        return new NativeBlueprintMigration(current, groundAnchor).encode(
             header,
             null,
             envelope,
@@ -406,7 +419,7 @@ public final class NativeBlueprintMigration {
             maxY,
             maxZ,
             0,
-            0,
+            groundAnchor ? minY : 0,
             0);
     }
 

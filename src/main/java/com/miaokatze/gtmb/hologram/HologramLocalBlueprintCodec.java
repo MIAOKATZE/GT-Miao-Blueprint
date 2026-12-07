@@ -469,6 +469,16 @@ final class HologramLocalBlueprintCodec {
 
     com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration.Result writeNative(Preset preset, CompactLayout geometry,
         java.util.function.BooleanSupplier current) throws IOException {
+        return writeNative(preset, geometry, current, false);
+    }
+
+    com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration.Result writeNativeGrounded(Preset preset,
+        java.util.function.BooleanSupplier current) throws IOException {
+        return writeNative(preset, null, current, true);
+    }
+
+    private com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration.Result writeNative(Preset preset,
+        CompactLayout geometry, java.util.function.BooleanSupplier current, boolean groundAnchor) throws IOException {
         JsonObject header = HologramBlueprintCompactCodec.metadata(preset);
         merge(preset, header);
         header.add("structures", rows(preset.structures));
@@ -500,7 +510,8 @@ final class HologramLocalBlueprintCodec {
                         return row(packed.get(rank));
                     }
                 },
-                current);
+                current,
+                groundAnchor);
         }
         return com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration.author(
             header,
@@ -517,7 +528,8 @@ final class HologramLocalBlueprintCodec {
                 target.addProperty("z", layout.coordinate(rank, 2));
                 return target;
             },
-            current);
+            current,
+            groundAnchor);
     }
 
     private JsonObject row(Object entry) {

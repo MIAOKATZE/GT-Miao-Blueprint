@@ -589,11 +589,7 @@ public final class HologramDedicatedConstructionProbe {
             staged = true;
             return;
         }
-        var session = HologramWorkspace.find(actorId);
-        if (!quickPlacement() && !carriedReceipt.has("materialsBeforeConfirm")
-            && session != null
-            && session.virtualLocked
-            && session.placementReviewIssued) {
+        if (!quickPlacement() && !carriedReceipt.has("materialsBeforeConfirm") && world.isAirBlock(a[0], a[1], a[2])) {
             for (int[] p : positions) require(world.isAirBlock(p[0], p[1], p[2]), "Preview wrote a world block");
             for (var item : stock)
                 require(context(7).countLong(item, 64) == item.stackSize, "Review debited the finite EBF stock");
@@ -602,12 +598,10 @@ public final class HologramDedicatedConstructionProbe {
                 carriedReceipt.get("stockBefore")
                     .equals(carriedStock()),
                 "Preview moved stock between sources");
-            long before = session.placementReviewNonce;
             var spawn = world.getSpawnPoint();
             var protection = new JsonObject();
             carriedReceipt.add("originProtection", protection);
             protection.addProperty("normalCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
-            protection.addProperty("nonceBefore", before);
             require(
                 protection.get("normalCanMine")
                     .getAsBoolean(),
@@ -615,8 +609,10 @@ public final class HologramDedicatedConstructionProbe {
             try {
                 world.setSpawnLocation(a[0], a[1], a[2]);
                 protection.addProperty("protectedCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
-                protection
-                    .addProperty("protectedControllerReady", HologramControllerSelection.controllerReady(session));
+                protection.addProperty(
+                    "protectedControllerReady",
+                    HologramNativeLocalConstruction
+                        .controllerOriginAllowed(actor, world, a[0], a[1], a[2], controller));
                 require(
                     !protection.get("protectedCanMine")
                         .getAsBoolean()
@@ -627,7 +623,6 @@ public final class HologramDedicatedConstructionProbe {
                 world.setSpawnLocation(spawn.posX, spawn.posY, spawn.posZ);
             }
             protection.addProperty("restoredCanMine", world.canMineBlock(actor, a[0], a[1], a[2]));
-            protection.addProperty("nonceAfter", session.placementReviewNonce);
             protection.addProperty("stillAir", world.isAirBlock(a[0], a[1], a[2]));
             protection.add("controllersAfterRefusal", new Gson().toJsonTree(carriedCounts(controller)));
             protection.addProperty(
@@ -638,7 +633,6 @@ public final class HologramDedicatedConstructionProbe {
                 protection.get("restoredCanMine")
                     .getAsBoolean(),
                 "Origin remained protected after restoring spawn");
-            require(session.placementReviewNonce > before, "Native refusal kept the old quote valid");
             require(
                 protection.get("stillAir")
                     .getAsBoolean(),

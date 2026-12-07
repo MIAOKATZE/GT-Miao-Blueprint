@@ -259,8 +259,6 @@ final class HologramCellPolicy {
     }
 
     static boolean requiredNativeAir(HologramSession s, HologramCapture.Cell c, int index) {
-        if (s.selectionController != null && c.userPosition && c.block == Blocks.air)
-            return HologramElementCatalog.nativeAir(c.element);
         return !s.virtual && !c.anchor
             && !c.userPosition
             && !explicitTarget(s, c, index)
@@ -768,7 +766,6 @@ final class HologramCellPolicy {
         if (!s.virtual || s.virtualPreset == null
             || s.virtualPreset.schema < 2
             || !HologramDecorMaterials.supports(cell.block)
-            || s.selectionController != null && "templateController".equals(cell.role)
             || HologramRecovery.hasSeal(targetFor(s, cell, HologramSessionPolicy.cellIndex(s, cell)))) return null;
         NBTTagCompound payload = HologramBlueprintNbt.decode(targetPreviewTile(s, cell));
         if (!HologramDecorMaterials.supports(cell.block, payload)) return null;
@@ -1254,10 +1251,8 @@ final class HologramCellPolicy {
         if (!placeableSample(s, cell, sample)) return false;
         Declarations.PureElement<?> declaration = HologramElementCatalog.pure(cell.element);
         if (declaration != null && !declaration.accepts(sample)) return false;
-        if ("templateController".equals(cell.role)) return s.selectionController != null
-            ? HologramValues.same(s.selectionController, sample)
-                && cell.block == Block.getBlockFromItem(sample.getItem())
-            : sample.getItem() instanceof ItemMachines && sample.getItemDamage() == cell.blueprintDamage;
+        if ("templateController".equals(cell.role))
+            return sample.getItem() instanceof ItemMachines && sample.getItemDamage() == cell.blueprintDamage;
         // A captured world blueprint already declares the actual GT item at this cell. StructureLib's
         // advertised editing candidates can omit an add-on hatch accepted by its live structure element.
         // Replaying that exact source item uses ItemMachines; it must not require a hatch-adder candidate.

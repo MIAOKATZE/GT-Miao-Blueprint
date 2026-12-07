@@ -28,9 +28,25 @@ public abstract class MixinHologramControllerFormation implements HologramContro
     @Unique
     private volatile long gtmb$formedRevision;
 
+    @Unique
+    private volatile boolean gtmb$formedKnown;
+
+    @Unique
+    private volatile boolean gtmb$formed;
+
     @Override
     public long gtmbFormedRevision() {
         return gtmb$formedRevision;
+    }
+
+    @Override
+    public boolean gtmbFormedKnown() {
+        return gtmb$formedKnown;
+    }
+
+    @Override
+    public boolean gtmbFormed() {
+        return gtmb$formed;
     }
 
     @ModifyArg(
@@ -46,8 +62,8 @@ public abstract class MixinHologramControllerFormation implements HologramContro
             && base.getWorldObj() instanceof WorldServer world
             && !GregTechAPI.isDummyWorld(world)
             && base.getMetaTileID() > 0
-            && base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine
-            && machine.mMachine) payload.setBoolean(MARKER, true);
+            && base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>machine)
+            payload.setBoolean(MARKER, machine.mMachine);
         return payload;
     }
 
@@ -59,10 +75,14 @@ public abstract class MixinHologramControllerFormation implements HologramContro
         if ((Object) this instanceof BaseMetaTileEntity base && !base.isInvalid()
             && base.getWorldObj() != null
             && base.getWorldObj().isRemote
-            && base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>
-            && packet.func_148857_g()
-                .getBoolean(MARKER)) {
-            gtmb$formedRevision++;
+            && base.getMetaTileEntity() instanceof MTEEnhancedMultiBlockBase<?>) {
+            NBTTagCompound tag = packet.func_148857_g();
+            if (tag != null && tag.hasKey(MARKER, 1)) {
+                boolean formed = tag.getBoolean(MARKER);
+                gtmb$formedKnown = true;
+                gtmb$formed = formed;
+                if (formed) gtmb$formedRevision++;
+            }
         }
     }
 }

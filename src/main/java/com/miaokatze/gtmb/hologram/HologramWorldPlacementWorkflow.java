@@ -344,10 +344,6 @@ final class HologramWorldPlacementWorkflow {
             }
             return;
         }
-        if (s.carriedDraft != null) {
-            s.carriedDraft.edit(s);
-            return;
-        }
         if (!s.executionRequestId.isEmpty()) {
             cancelExecution(s);
             return;
@@ -493,16 +489,6 @@ final class HologramWorldPlacementWorkflow {
         if (rotate) {
             preset = HologramBlueprintRotation.copyPreset(preset);
             controller = HologramVirtualTransform.alignment(HologramCellPolicy.virtualControllerFacing(s), vertical);
-            if (s.selectionController != null
-                && !(s.selectionController.getItem() instanceof gregtech.common.blocks.ItemMachines)) {
-                var block = net.minecraft.block.Block.getBlockFromItem(s.selectionController.getItem());
-                if (s.selectionAlignmentLimits != null
-                    ? !s.selectionAlignmentLimits.isNewExtendedFacingValid(controller)
-                    : !HologramCutTransformMetadata.horizontalController(block)
-                        || controller.getDirection().offsetY != 0
-                        || controller != ExtendedFacing.of(controller.getDirection()))
-                    return false;
-            }
             gregtech.api.interfaces.metatileentity.IMetaTileEntity prototype = preset.controllerId < 0
                 || preset.controllerId >= GregTechAPI.METATILEENTITIES.length ? null
                     : GregTechAPI.METATILEENTITIES[preset.controllerId];

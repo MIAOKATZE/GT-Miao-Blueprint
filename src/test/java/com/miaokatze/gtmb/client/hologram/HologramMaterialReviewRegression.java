@@ -371,9 +371,12 @@ public final class HologramMaterialReviewRegression {
             "material view 26 opens the matching mode 0 local estimate without a session command");
         HologramLocalMaterialReview frozen = ui.review.localMaterials();
         SimpleAssert.that(frozen.ready(), "opening review consumes the existing finalized material summary");
-        SimpleAssert.that(!view.localSubmitAvailable(), "a local preview alone never admits native BUILD");
-        var prepared = new com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key(java.util.UUID.randomUUID(), 1);
-        field(HologramScreen.class, "preparedNativeKey").set(screen, prepared);
+        SimpleAssert
+            .that(!view.localSubmitAvailable(), "an unfinished local controller target cannot admit native BUILD");
+        field(HologramScreen.class, "localControllerTarget").set(screen, ui.session.state());
+        SimpleAssert.that(
+            view.localSubmitAvailable(),
+            "a finalized local target admits native BUILD directly without server PREPARE");
         int[] attempts = { 0 };
         ui.review.submitLocalMaterials(settings -> {
             attempts[0]++;

@@ -83,8 +83,7 @@ final class HologramSnapshotPreparation {
         if (previous != null && previous.valid()) return;
         if (previous != null) cancel(previous);
         if (TASKS.size() >= MAX_TASKS) {
-            if (s.presentationTransition != null || s.selectionPublication != null
-                || HologramControllerOpen.pendingId(s) > 0)
+            if (s.presentationTransition != null || HologramControllerOpen.pendingId(s) > 0)
                 HologramNetwork.transportFailure(
                     s.player,
                     s.id,
@@ -112,8 +111,6 @@ final class HologramSnapshotPreparation {
         if (task == null) return false;
         if (!task.valid()) {
             cancel(task);
-            if (task.ticket.failed() && s.carriedDraft != null && s.carriedDraft.failQuick(s, "材料核算已中断，请重新放置。"))
-                return true;
             if (!task.ticket.failed() && HologramWorkspace.find(s.player.getUniqueID()) == s
                 && HologramSessionPolicy.tickValid(s)
                 && !s.cancelled) HologramSnapshots.send(s);
@@ -146,7 +143,6 @@ final class HologramSnapshotPreparation {
                         + "/"
                         + failedTotal,
                     failure));
-            if (s.carriedDraft != null) s.carriedDraft.failQuick(s, "材料核算失败，请重新放置。");
         }
         return true;
     }
@@ -329,11 +325,7 @@ final class HologramSnapshotPreparation {
                     progress("snapshot.prepare", "queued", 0, 0, false);
                     return;
                 }
-                if (s.carriedDraft != null) {
-                    state = HologramSnapshots.basicState(s);
-                    HologramLocalPlanRefresh.snapshotBegin(s);
-                    stage = 5;
-                } else if (capture != null && capture.projectionOnly) {
+                if (capture != null && capture.projectionOnly) {
                     state = HologramStructureProjection.header(s);
                     stage = 5; // Native material rows and quotes; no blueprint metadata/NBT processing.
                     HologramRuntimeMetrics
@@ -494,7 +486,7 @@ final class HologramSnapshotPreparation {
             }
             HologramSnapshots.CellRow observed = HologramSnapshots.cellRowData(s, index, draftOnly, rowContext);
             NBTTagCompound row = observed.row;
-            if (s.carriedDraft == null) cells.appendTag(row);
+            cells.appendTag(row);
             if (capture.projectionOnly && row.getBoolean("missingBlock")) renderUnknown++;
             if (draftOnly) {
                 if (!capture.projectionOnly) HologramLocalPlanRefresh.snapshotDraftCell(s, index, row);
@@ -526,7 +518,6 @@ final class HologramSnapshotPreparation {
                 && !HologramCellPolicy.decorationTarget(s, c)
                 && !(s.virtual && s.virtualPreset != null
                     && s.virtualPreset.schema >= 2
-                    && !HologramControllerSelection.mandatoryShell(s, pinned)
                     && HologramGtswnPlacementMaterials.freeShell(c.block, pinned))) {
                 ItemStack stack = HologramEssentia.shellMaterial(pinned);
                 stack.stackSize = 1;
@@ -539,8 +530,7 @@ final class HologramSnapshotPreparation {
                 }
                 req.setLong("required", Math.addExact(req.getLong("required"), 1L));
                 req.setLong("shellRequired", Math.addExact(req.getLong("shellRequired"), 1L));
-                if (!HologramControllerSelection.mandatoryShell(s, pinned) && !HologramRecovery.hasSeal(pinned)
-                    && HologramDecorationVoucher.covered(c.block, pinned))
+                if (!HologramRecovery.hasSeal(pinned) && HologramDecorationVoucher.covered(c.block, pinned))
                     req.setLong("voucherShellRequired", Math.addExact(req.getLong("voucherShellRequired"), 1L));
             }
             if (observed.inScope && "pending".equals(c.status) && s.mode != 2)
@@ -646,19 +636,6 @@ final class HologramSnapshotPreparation {
         }
 
         void finish() {
-            if (s.carriedDraft != null) {
-                TASKS.remove(s);
-                HologramNetwork.releaseMetadataTicket(ticket);
-                state.setInteger("total", total);
-                state.setInteger("protected", protectedCount);
-                state.setInteger("workTotal", workTotal);
-                HologramLocalPlanRefresh.snapshotComplete(s, state);
-                if (s.carriedDraft.finishQuick(s)) return;
-                s.open = true;
-                s.openPurpose = "placementReview";
-                HologramSnapshots.sendUi(s);
-                return;
-            }
             NBTTagCompound profile = new NBTTagCompound();
             profile.setInteger("tier", s.hatchTier);
             profile.setBoolean("downgrade", s.hatchDowngrade);
@@ -708,7 +685,6 @@ final class HologramSnapshotPreparation {
                     s.scanSelectedPositions.clear();
                 } else HologramLocalPlanRefresh.snapshotComplete(s, state);
                 s.jobPublication.published(s.player.worldObj.getTotalWorldTime(), s.planRevision, s.uiSequence);
-                HologramControllerSelection.published(s, ticket.sequence());
                 progress("snapshot.encode", "gzip", ticket.encodingBytes(), ticket.encodingBytes(), true);
                 TASKS.remove(s);
             });

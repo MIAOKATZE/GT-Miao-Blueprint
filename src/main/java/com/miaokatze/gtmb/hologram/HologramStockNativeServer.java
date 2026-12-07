@@ -34,6 +34,8 @@ final class HologramStockNativeServer {
         final Request request;
         final HologramRequestGate.Lease slot;
         final HologramNativeProjectionJob.TargetOffer offer;
+        HologramStockNativeEntry.Submission submission;
+        boolean beginOnReady;
         HologramNativeProjectionJob.Observation observation;
         HologramNativeProjectionJob.Preparation preparation;
 
@@ -273,6 +275,19 @@ final class HologramStockNativeServer {
         }
         try {
             var target = prepared.get(endpoint.actor);
+            if (ingress.submission().intent.projection()
+                .operation() == HologramStockNativeWire.Operation.BUILD
+                && (target == null || !target.matchesConfirmation(ingress.submission()))) {
+                forgetTarget(endpoint.actor);
+                waiting.submission = ingress.submission();
+                waiting.beginOnReady = true;
+                waiting.preparation = new HologramNativeProjectionJob.Preparation(
+                    ingress.submission(),
+                    waiting.offer,
+                    false);
+                preparing.put(endpoint.actor, waiting);
+                return advancePreparation(waiting, deadline);
+            }
             var entry = HologramStockNativeEntry.begin(ingress.submission(), target);
             forgetTarget(endpoint.actor);
             reporting.put(endpoint.actor, new Owned(endpoint, key, entry));
@@ -290,10 +305,20 @@ final class HologramStockNativeServer {
         try {
             if (!waiting.preparation.advance(deadline)) return false;
             if (!waiting.slot.active()) return true;
+            if (waiting.beginOnReady) {
+                var readyTarget = waiting.preparation.target();
+                if (!HologramBlueprintLimits.accepts(readyTarget.cellCount())) throw new IOException("确认范围超出单次施工上限。");
+                var entry = HologramStockNativeEntry.begin(waiting.submission, readyTarget);
+                forgetTarget(endpoint.actor);
+                reporting.put(endpoint.actor, new Owned(endpoint, key, entry));
+                emit(endpoint, new Reply(key, Phase.ACCEPTED, 0, ""));
+                return true;
+            }
             var observation = waiting.preparation.observation();
             publishPrepared(waiting, waiting.preparation.target(), observation, waiting.preparation.snapshot());
         } catch (IOException | RuntimeException | LinkageError failure) {
-            emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+            if (waiting.beginOnReady) remember(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+            else emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
         }
         return true;
     }

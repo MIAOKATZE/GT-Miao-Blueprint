@@ -191,26 +191,33 @@ final class HologramEditorShell {
                 .setEnabledIf(
                     w -> ui.host.parent()
                         .canChooseController() && ui.workspaces.hasProjectionContent()
-                        && !HologramCarriedEditor.editing(ui.session.state())));
+                        && !ui.host.parent()
+                            .carriedControllerMode()));
         viewport.child(
             chooseControllerButton().name("picker.change")
                 .leftRel(.5f, 0, .5f)
                 .top(54)
                 .setEnabledIf(
                     w -> ui.host.parent()
-                        .canChooseController() && HologramCarriedEditor.editing(ui.session.state())));
+                        .canChooseController()
+                        && ui.host.parent()
+                            .carriedControllerMode()));
         viewport.child(
             new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.prepare")
                 .variant(com.miaokatze.miaoui.widget.MiaoButton.Variant.PRIMARY)
                 .label(() -> HologramControllerPicker.word("prepare"))
-                .action(() -> HologramCarriedEditor.prepare(ui))
-                .availableIf(() -> HologramCarriedEditor.canPrepare(ui))
+                .action(
+                    () -> ui.host.parent()
+                        .prepareCarriedPlacement())
+                .availableIf(
+                    () -> ui.host.parent()
+                        .canPrepareCarriedPlacement())
                 .size(116, 21)
                 .leftRel(.5f, 0, .5f)
                 .top(31)
                 .setEnabledIf(
-                    w -> ui.workspaces.projection() && HologramCarriedEditor.editing(ui.session.state())
-                        && !ui.hatchPlacement.active()));
+                    w -> ui.workspaces.projection() && ui.host.parent()
+                        .carriedControllerMode() && !ui.hatchPlacement.active()));
         viewport.child(
             HologramEditorNativeTheme
                 .label(

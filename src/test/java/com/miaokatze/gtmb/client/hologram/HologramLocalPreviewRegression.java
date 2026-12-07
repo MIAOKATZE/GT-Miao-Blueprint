@@ -83,50 +83,69 @@ public final class HologramLocalPreviewRegression {
 
     private static void heldProjectionPolicy() throws ReflectiveOperationException {
         HologramLocalPlacement placement = new HologramLocalPlacement();
-        HologramHeldProjectionLifetime lifetime = new HologramHeldProjectionLifetime();
         HologramState target = new HologramState(new NBTTagCompound());
         var displayField = HologramLocalPlacement.class.getDeclaredField("display");
-        var lifetimeField = HologramLocalPlacement.class.getDeclaredField("lifetime");
-        displayField.setAccessible(true);
-        lifetimeField.setAccessible(true);
-        displayField.set(placement, target);
-        lifetimeField.set(placement, lifetime);
-        var submission = new HologramLocalPlacement.Submission(null, target, 0, HologramLocalPlacement.reviewOptions());
-        long away = HologramHeldProjectionLifetime.AWAY_NANOS;
-        SimpleAssert.that(
-            lifetime.observe(true, 0) && lifetime.observe(true, 100 * away)
-                && placement.worldDisplay(100 * away) == target,
-            "unfinished blueprint world projection stays visible while its original tool is held");
-        SimpleAssert.that(
-            lifetime.observe(false, 100 * away) && placement.worldDisplay(101 * away - 1) == target
-                && lifetime.observe(true, 101 * away - 1),
-            "returning before five seconds preserves the same blueprint placement");
-        placement.finish(submission, false);
-        SimpleAssert.that(
-            placement.worldDisplay(200 * away) == target,
-            "an unsuccessful construction retains its held blueprint projection");
-        SimpleAssert.that(
-            lifetime.observe(false, 200 * away) && !lifetime.observe(true, 201 * away)
-                && placement.worldDisplay(201 * away) == null,
-            "the blueprint projection expires exactly five seconds after switching away");
-        placement.finish(submission, false);
-        SimpleAssert.that(
-            !lifetime.observe(true, 202 * away) && placement.worldDisplay(202 * away) == null,
-            "a retry result or returning to the tool cannot resurrect an expired blueprint projection");
+        var lockedField = HologramLocalPlacement.class.getDeclaredField("locked");
+        var anchorField = HologramLocalPlacement.class.getDeclaredField("anchor");
+        var continuousField = HologramLocalPlacement.class.getDeclaredField("continuousController");
         var generation = HologramLocalPlacement.class.getDeclaredField("lockGeneration");
+        displayField.setAccessible(true);
+        lockedField.setAccessible(true);
+        anchorField.setAccessible(true);
+        continuousField.setAccessible(true);
         generation.setAccessible(true);
+        displayField.set(placement, target);
+        lockedField.setBoolean(placement, true);
+        anchorField.set(placement, new int[] { 10, 64, 10 });
+        var submission = new HologramLocalPlacement.Submission(null, target, 0, HologramLocalPlacement.reviewOptions());
+        SimpleAssert.that(
+            placement.active() && placement.worldDisplay(true) == target,
+            "active blueprint world projection stays visible while its original tool is held");
+        SimpleAssert.that(
+            placement.active() && placement.worldDisplay(false) == null,
+            "switching away from projector pauses and hides preview without destroying placement state");
+        SimpleAssert.that(
+            placement.active() && placement.worldDisplay(true) == target,
+            "returning to the same projector resumes placement seamlessly at any time");
+        placement.finish(submission, false);
+        SimpleAssert.that(
+            placement.active() && placement.worldDisplay(true) == target,
+            "an unsuccessful construction retains its placement projection");
         generation.setLong(placement, 1);
         placement.finish(submission, true);
         SimpleAssert.that(
             placement.display() == target,
             "an older lock generation cannot retire even the same source/display pair");
-        var current = new HologramLocalPlacement.Submission(null, target, 1, HologramLocalPlacement.reviewOptions());
-        placement.finish(current, true);
-        placement.finish(current, true);
-        placement.finish(current, false);
+        continuousField.set(placement, new net.minecraft.item.ItemStack(Blocks.stone));
+        var continuous = new HologramLocalPlacement.Submission(null, target, 1, HologramLocalPlacement.reviewOptions());
+        placement.finish(continuous, true, true);
         SimpleAssert.that(
-            !placement.active() && placement.worldDisplay(203 * away) == null,
-            "current retirement is idempotent and late retries never resurrect its held projection");
+            placement.active() && !placement.locked() && placement.display() == target,
+            "carried placement stays active and unlocked for continuous 2nd placement while controllers remain");
+        long nextGen = generation.getLong(placement);
+        var exhausted = new HologramLocalPlacement.Submission(
+            null,
+            target,
+            nextGen,
+            HologramLocalPlacement.reviewOptions());
+        placement.finish(exhausted, true, false);
+        SimpleAssert.that(
+            !placement.active() && placement.worldDisplay(true) == null,
+            "carried placement exits cleanly once controller stock is exhausted");
+        // Verify initial orientation toward player for all four cardinal look directions.
+        var north = HologramLocalPlacement.poseFacingPlayer(0.0F)
+            .apply(0, 0, -1);
+        var east = HologramLocalPlacement.poseFacingPlayer(90.0F)
+            .apply(0, 0, -1);
+        var south = HologramLocalPlacement.poseFacingPlayer(180.0F)
+            .apply(0, 0, -1);
+        var west = HologramLocalPlacement.poseFacingPlayer(-90.0F)
+            .apply(0, 0, -1);
+        SimpleAssert.that(
+            Arrays.equals(north, new int[] { 0, 0, -1 }) && Arrays.equals(east, new int[] { 1, 0, 0 })
+                && Arrays.equals(south, new int[] { 0, 0, 1 })
+                && Arrays.equals(west, new int[] { -1, 0, 0 }),
+            "carried placement faces the player by default from all four cardinal directions");
     }
 
     private static void rejectStaleAuthoringOwner() {
