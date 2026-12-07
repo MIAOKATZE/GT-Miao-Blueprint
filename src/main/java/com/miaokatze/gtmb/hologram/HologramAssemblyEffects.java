@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -26,6 +27,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.ChunkWatchEvent;
 import net.minecraftforge.event.world.WorldEvent;
@@ -33,6 +35,7 @@ import net.minecraftforge.event.world.WorldEvent;
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.hologram.HologramAssemblyLayout.Change;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Clock;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Mask;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
@@ -53,6 +56,15 @@ public final class HologramAssemblyEffects {
     // Two maximum-size blueprint jobs fit concurrently. On overload the normal world update always wins.
     private static final int MAX_RETAINED = 2 * HologramBlueprintLimits.MAX_CELLS;
     private static int retained;
+    // The network thread may only acknowledge a job and player already admitted by the world thread.
+    private static final Map<UUID, Map<EntityPlayerMP, Long>> awaiting = new ConcurrentHashMap<>();
+
+    static void ready(EntityPlayerMP peer, Clock clock) {
+        Map<EntityPlayerMP, Long> peers = awaiting.get(clock.job());
+        if (peers != null && clock.tick() >= 0 && peer.dimension == clock.dimension())
+            peers.replace(peer, -1L, clock.tick());
+    }
+
     private static final Map<UUID, Site> sites = new LinkedHashMap<>();
     // At most one frozen layout per admitted site. The worker receives only scalar snapshots.
     private static final ExecutorService worker = Executors.newSingleThreadExecutor(runnable -> {
@@ -187,6 +199,11 @@ public final class HologramAssemblyEffects {
         private List<Frame> frames;
         private int cursor, admittedCells;
         private long origin, expires, nextHeartbeat;
+        private final Map<Frame, Set<EntityPlayerMP>> prepared = new IdentityHashMap<>();
+        private final Set<EntityPlayerMP> warmPeers = Collections.newSetFromMap(new IdentityHashMap<>());
+        private Map<EntityPlayerMP, Long> replies;
+        private int warmCursor;
+        private long sealedAt;
         private int previousGroup = -1;
         private long groupStart;
         private boolean disposed;
@@ -299,8 +316,54 @@ public final class HologramAssemblyEffects {
 
         private void start(List<Frame> relative) {
             frames = relative;
-            origin = world.getTotalWorldTime() + 3;
+            HologramAssemblyWire.timing(id, "layout", world.getTotalWorldTime());
+        }
+
+        private boolean warm(long now, long deadline) {
+            int from = warmCursor;
+            while (warmCursor < frames.size() && frames.get(warmCursor)
+                .group() == 0 && (warmCursor == from || System.nanoTime() < deadline)) {
+                Frame frame = frames.get(warmCursor++);
+                if (warmCursor == 1) HologramAssemblyWire.timing(id, "firstPage", now);
+                var peers = Collections.newSetFromMap(new IdentityHashMap<EntityPlayerMP, Boolean>());
+                prepared.put(frame, peers);
+                audience(frame.chunkX(), frame.chunkZ(), peer -> {
+                    HologramAssemblyWire.preview(peer, frame);
+                    peers.add(peer);
+                    warmPeers.add(peer);
+                });
+            }
+            if (warmCursor < frames.size() && frames.get(warmCursor)
+                .group() == 0) return false;
+            if (replies == null) {
+                replies = new ConcurrentHashMap<>();
+                for (var peer : warmPeers) if (!(peer instanceof FakePlayer)) replies.put(peer, -1L);
+                awaiting.put(id, replies);
+                sealedAt = now;
+                HologramAssemblyWire.timing(id, "pagesSealed", now);
+                for (var peer : warmPeers) sendClock(peer, -1);
+            }
+            replies.keySet()
+                .removeIf(peer -> peer.worldObj != world || !world.playerEntities.contains(peer));
+            // An idle, disconnected or suspended renderer must never stall the world edit or subsequent groups.
+            if (now - sealedAt < 120 && replies.containsValue(-1L)) return false;
+            long latest = now;
+            for (long clientTick : replies.values()) latest = Math.max(latest, Math.min(now + 20, clientTick));
+            if (!replies.containsValue(-1L)) HologramAssemblyWire.timing(id, "ready", now);
+            origin = latest + 8;
             expires = origin;
+            HologramAssemblyWire.timing(id, "clock", origin);
+            for (var peer : warmPeers) sendClock(peer, origin);
+            awaiting.remove(id);
+            return true;
+        }
+
+        private void sendClock(EntityPlayerMP peer, long tick) {
+            try {
+                HologramAssemblyWire.clock(peer, new Clock(id, dimension, tick));
+            } catch (RuntimeException | LinkageError unavailable) {
+                GTMiaoBlueprint.LOG.debug("Assembly clock peer unavailable", unavailable);
+            }
         }
 
         private void release(Cell c) {
@@ -328,7 +391,7 @@ public final class HologramAssemblyEffects {
                 start(layout.join());
                 layout = null;
             }
-            if (frames == null) return;
+            if (frames == null || origin == 0 && !warm(now, deadline)) return;
             while (!playing.isEmpty() && playing.peekFirst()
                 .endTick() <= now) {
                 Frame ended = playing.removeFirst();
@@ -343,7 +406,7 @@ public final class HologramAssemblyEffects {
                 Frame relative = frames.get(cursor);
                 if (relative.group() != previousGroup) {
                     groupStart = origin + relative.startTick();
-                    if (now + 5 < groupStart) break;
+                    if (now + 84 < groupStart) break;
                     previousGroup = relative.group();
                 }
                 Frame frame = at(relative, id, dimension, origin);
@@ -351,7 +414,15 @@ public final class HologramAssemblyEffects {
                 showing.computeIfAbsent(chunk, ignored -> new ArrayList<>())
                     .add(frame);
                 playing.addLast(frame);
-                broadcast(frame);
+                var cached = prepared.remove(relative);
+                if (cached == null) broadcast(frame);
+                else audience(frame.chunkX(), frame.chunkZ(), peer -> {
+                    if (cached.contains(peer)) {
+                        delivered.computeIfAbsent(frame, unused -> Collections.newSetFromMap(new IdentityHashMap<>()))
+                            .add(peer);
+                        HologramAssemblyWire.observed(peer, frame);
+                    } else deliver(peer, frame);
+                });
                 for (Cell c : frame.cells()) release(c);
                 frames.set(cursor, null);
                 cursor++;
@@ -413,6 +484,11 @@ public final class HologramAssemblyEffects {
         }
 
         private void unwatch(EntityPlayerMP player, int cx, int cz) {
+            for (var entry : prepared.entrySet()) {
+                Frame part = entry.getKey();
+                if (part.chunkX() == cx && part.chunkZ() == cz) entry.getValue()
+                    .remove(player);
+            }
             var visible = showing.get(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
             if (visible != null) for (Frame f : visible) {
                 var recipients = delivered.get(f);
@@ -432,11 +508,15 @@ public final class HologramAssemblyEffects {
             releases.clear();
             showing.clear();
             playing.clear();
+            awaiting.remove(id);
+            warmPeers.clear();
+            prepared.clear();
             delivered.clear();
             frames = null;
         }
 
         void abort() {
+            for (var peer : warmPeers) sendClock(peer, -2);
             for (var chunk : holding.values()) if (!chunk.isEmpty()) {
                 Cell at = chunk.values()
                     .iterator()
@@ -456,22 +536,7 @@ public final class HologramAssemblyEffects {
     }
 
     private static Frame at(Frame f, UUID id, int dimension, long offset) {
-        return new Frame(
-            id,
-            dimension,
-            f.operation(),
-            f.group(),
-            f.groups(),
-            f.motion(),
-            f.startTick() + offset,
-            f.contactTick() + offset,
-            f.endTick() + offset,
-            f.bounds(),
-            f.overall(),
-            f.chunkX(),
-            f.chunkZ(),
-            f.part(),
-            f.cells());
+        return f.shifted(id, dimension, offset);
     }
 
     static void replay(WorldServer world, UUID actor, List<Frame> recorded) {

@@ -4,6 +4,7 @@ package com.miaokatze.gtmb.mixin.hologram;
 
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
+import net.minecraft.world.IBlockAccess;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
@@ -24,5 +25,18 @@ public abstract class MixinAssemblyWorldSlice {
         remap = false)
     private Block gtmb$assemblyTerrain(Block original, int x, int y, int z) {
         return original != Blocks.air && HologramAssemblyMask.hidden(x, y, z) ? Blocks.air : original;
+    }
+
+    // Celeritas' LightDataCache uses the packed IBlockAccess brightness to light terrain faces.
+    @ModifyReturnValue(
+        method = { "getLightBrightnessForSkyBlocks(IIII)I", "func_72802_i(IIII)I" },
+        at = @At("RETURN"),
+        require = 1,
+        remap = false)
+    private int gtmb$assemblyDaylight(int original, int x, int y, int z, int blockLight) {
+        if (!HologramAssemblyMask.lightActive()) return original;
+        boolean neighbor = ((IBlockAccess) (Object) this).getBlock(x, y, z)
+            .getUseNeighborBrightness();
+        return HologramAssemblyMask.terrainLight(original, x, y, z, blockLight, neighbor);
     }
 }

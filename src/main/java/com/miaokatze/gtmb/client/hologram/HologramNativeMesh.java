@@ -99,6 +99,12 @@ final class HologramNativeMesh implements AutoCloseable {
         }
     };
     private boolean strictMaterials;
+    private java.util.function.BiConsumer<int[], Integer> captureCasing;
+
+    void captureCasing(java.util.function.BiConsumer<int[], Integer> consumer) {
+        captureCasing = consumer;
+    }
+
     private int[] materialWitness;
     private final Thread owner = Thread.currentThread();
     private final boolean current;
@@ -447,27 +453,41 @@ final class HologramNativeMesh implements AutoCloseable {
 
     private void finishQuads(Tessellator tess) throws IllegalAccessException {
         if (!DRAWING.getBoolean(tess)) return;
-        if (strictMaterials) {
+        if (strictMaterials || captureCasing != null && MinecraftForgeClient.getRenderPass() == 0) {
             int count = VERTICES.getInt(tess);
             if (count > 0) {
-                materialWitness = HologramVertexData.read(tess, count, materialWitness);
-                var absent = Minecraft.getMinecraft()
-                    .getTextureMapBlocks()
-                    .getAtlasSprite("missingno");
-                for (int first = 0; first + 3 < count; first += 4) {
-                    double u = 0, v = 0;
-                    for (int at = first * 8; at < (first + 4) * 8; at += 8) {
-                        u += Float.intBitsToFloat(materialWitness[at + 3]) * .25;
-                        v += Float.intBitsToFloat(materialWitness[at + 4]) * .25;
-                    }
-                    if (u > absent.getMinU() + 1e-6 && u < absent.getMaxU() - 1e-6
-                        && v > absent.getMinV() + 1e-6
-                        && v < absent.getMaxV() - 1e-6)
-                        throw new IllegalStateException("Native blueprint batch uses missing atlas material");
+                try {
+                    materialWitness = HologramVertexData.read(tess, count, materialWitness);
+                    if (captureCasing != null && MinecraftForgeClient.getRenderPass() == 0)
+                        captureCasing.accept(materialWitness, count);
+                    if (strictMaterials) validateMaterials(count);
+                } catch (IllegalAccessException | RuntimeException unsupportedFormat) {
+                    if (strictMaterials) throw unsupportedFormat;
+                    // Renderers may extend the tessellator format. Their original draw is still valid.
+                    captureCasing = null;
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                        .debug("Assembly casing UV unavailable", unsupportedFormat);
                 }
             }
         }
         tess.draw();
+    }
+
+    private void validateMaterials(int count) {
+        var absent = Minecraft.getMinecraft()
+            .getTextureMapBlocks()
+            .getAtlasSprite("missingno");
+        for (int first = 0; first + 3 < count; first += 4) {
+            double u = 0, v = 0;
+            for (int at = first * 8; at < (first + 4) * 8; at += 8) {
+                u += Float.intBitsToFloat(materialWitness[at + 3]) * .25;
+                v += Float.intBitsToFloat(materialWitness[at + 4]) * .25;
+            }
+            if (u > absent.getMinU() + 1e-6 && u < absent.getMaxU() - 1e-6
+                && v > absent.getMinV() + 1e-6
+                && v < absent.getMaxV() - 1e-6)
+                throw new IllegalStateException("Native blueprint batch uses missing atlas material");
+        }
     }
 
     private void render(Section section, Entry entry, Block block, int meta,
@@ -619,7 +639,8 @@ final class HologramNativeMesh implements AutoCloseable {
                 dispatcher.field_147550_f = tile.getWorldObj();
                 dispatcher.field_147551_g = null;
                 prepareTexture();
-                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, 240, 240);
+                int light = access.getLightBrightnessForSkyBlocks(tile.xCoord, tile.yCoord, tile.zCoord, 0);
+                OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, light & 0xffff, light >>> 16);
                 renderer.renderTileEntityAt(tile, tile.xCoord, tile.yCoord, tile.zCoord, partialTicks);
             } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 failures.put(

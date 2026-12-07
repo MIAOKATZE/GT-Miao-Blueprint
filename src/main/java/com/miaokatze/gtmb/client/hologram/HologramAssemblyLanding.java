@@ -20,6 +20,11 @@ public final class HologramAssemblyLanding implements AutoCloseable {
         void gtmb$assemblyBuild(long serial, int x, int y, int z);
     }
 
+    public interface EmptyReceipt {
+
+        long gtmb$emptyAssemblyBuild();
+    }
+
     private static final Long2ObjectOpenHashMap<Section> waiting = new Long2ObjectOpenHashMap<>();
     private static volatile long serial;
 

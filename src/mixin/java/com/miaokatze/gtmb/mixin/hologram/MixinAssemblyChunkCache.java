@@ -30,4 +30,12 @@ public abstract class MixinAssemblyChunkCache implements HologramAssemblyMask.Te
         return gtmb$assemblyTerrain && original != Blocks.air && HologramAssemblyMask.hidden(x, y, z) ? Blocks.air
             : original;
     }
+
+    @ModifyReturnValue(method = "getLightBrightnessForSkyBlocks", at = @At("RETURN"), require = 1)
+    private int gtmb$assemblyDaylight(int original, int x, int y, int z, int blockLight) {
+        if (!gtmb$assemblyTerrain || !HologramAssemblyMask.lightActive()) return original;
+        boolean neighbor = ((ChunkCache) (Object) this).getBlock(x, y, z)
+            .getUseNeighborBrightness();
+        return HologramAssemblyMask.terrainLight(original, x, y, z, blockLight, neighbor);
+    }
 }

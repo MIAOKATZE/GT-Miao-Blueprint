@@ -29,6 +29,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramDedicatedAssemblyProbe;
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
+import com.miaokatze.gtmb.hologram.HologramDedicatedPerformance;
 import com.miaokatze.gtmb.hologram.HologramDedicatedPreviewSpec;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
@@ -53,6 +54,13 @@ public final class HologramDedicatedConstructionClient {
     private final HologramDedicatedPreviewSpec paidTarget;
     private final ArrayList<Long> frameGaps = new ArrayList<>();
     private long previousFrameAt, firstFrameAfterComplete;
+    private final boolean performanceOnly = HologramDedicatedPerformance.enabled();
+    private final ArrayList<Long> worldFrameGaps = new ArrayList<>();
+    private HologramDedicatedPerformance.HeapWindow constructionHeap, worldHeap;
+    private HologramAssemblyTrafficAudit assemblyTraffic;
+    private long firstVisibleSectionsAt, worldStartedAt, worldLastFrameAt, worldFinishedAt;
+    private long worldMaxGap, worldMaxGapAt;
+    private JsonObject worldInitialCamera;
     private JsonObject pendingPaidReceipt;
     private long firstCaptureAt, lastSettledFrameAt;
     private int settledRenderFrames;
@@ -146,11 +154,41 @@ public final class HologramDedicatedConstructionClient {
             }
             return;
         }
-        if (firstFrameAfterComplete != 0) return;
         long now = System.nanoTime();
+        if (firstFrameAfterComplete != 0) {
+            if (performanceOnly && firstVisibleSectionsAt != 0
+                && worldFinishedAt == 0
+                && mc.theWorld != null
+                && mc.currentScreen == null) samplePaidWorld(now);
+            return;
+        }
         if (previousFrameAt != 0) frameGaps.add(now - previousFrameAt);
         previousFrameAt = now;
-        if (nativeCompleteAt >= clickedAt) firstFrameAfterComplete = now;
+        if (nativeCompleteAt >= clickedAt) {
+            firstFrameAfterComplete = now;
+            if (performanceOnly) constructionHeap.finish();
+        } else if (performanceOnly) constructionHeap.sample();
+    }
+
+    private void samplePaidWorld(long now) {
+        if (worldStartedAt == 0) {
+            worldStartedAt = now;
+            worldLastFrameAt = now;
+            worldInitialCamera = paidCamera();
+            worldHeap.start();
+            return;
+        }
+        long gap = now - worldLastFrameAt;
+        worldFrameGaps.add(gap);
+        if (gap > worldMaxGap) {
+            worldMaxGap = gap;
+            worldMaxGapAt = now - worldStartedAt;
+        }
+        worldLastFrameAt = now;
+        if (now - worldStartedAt >= HologramDedicatedPerformance.WORLD_WINDOW_NANOS) {
+            worldHeap.finish();
+            worldFinishedAt = now;
+        } else worldHeap.sample();
     }
 
     @SubscribeEvent
@@ -246,7 +284,7 @@ public final class HologramDedicatedConstructionClient {
             if (mc.theWorld == null || mc.thePlayer == null || mc.getNetHandler() == null) return;
             if (HologramDedicatedAssemblyProbe.enabled()) {
                 if (assembly == null) assembly = new HologramDedicatedAssemblyClient(mc, output, run);
-                if (assembly.advance() && HologramDedicatedAssemblyProbe.area()) arm = 1;
+                if (assembly.advance(assemblyTraffic) && HologramDedicatedAssemblyProbe.area()) arm = 1;
                 if (HologramDedicatedAssemblyProbe.area()) return;
             }
             if (HologramDedicatedConstructionProbe.carried()) {
@@ -466,6 +504,12 @@ public final class HologramDedicatedConstructionClient {
             return;
         }
         begins = wire.beginCount();
+        if (performanceOnly) {
+            constructionHeap = new HologramDedicatedPerformance.HeapWindow();
+            worldHeap = new HologramDedicatedPerformance.HeapWindow();
+            assemblyTraffic = new HologramAssemblyTrafficAudit();
+            constructionHeap.start();
+        }
         clickedAt = System.nanoTime();
         click("materials.control.55");
         phase = 3;
@@ -497,6 +541,13 @@ public final class HologramDedicatedConstructionClient {
                 require(System.nanoTime() - nativeCompleteAt < 30_000_000_000L, "Visible paid section did not arrive");
                 return;
             }
+            if (performanceOnly) {
+                if (firstVisibleSectionsAt == 0) {
+                    firstVisibleSectionsAt = System.nanoTime();
+                    mc.displayGuiScreen(null);
+                }
+                if (worldFinishedAt == 0) return;
+            }
         }
         var result = new JsonObject();
         result.addProperty("runId", run);
@@ -516,7 +567,10 @@ public final class HologramDedicatedConstructionClient {
             result.addProperty("scenario", paidTarget.scenario);
             result.addProperty("visibleSections", visibleSections.length);
             firstCaptureAt = System.nanoTime();
-            result.addProperty("confirmToVisibleSectionsNanos", firstCaptureAt - clickedAt);
+            result.addProperty(
+                "confirmToVisibleSectionsNanos",
+                (performanceOnly ? firstVisibleSectionsAt : firstCaptureAt) - clickedAt);
+            if (performanceOnly) result.add("performance", performanceReceipt());
             result.addProperty("screenshot", savePaidPicture("gtmb-paid-complete.png"));
             if (paidTarget == HologramDedicatedPreviewSpec.FORGE) result.add("firstCaptureCamera", paidCamera());
             result.addProperty("confirmToFirstFrameAfterCompleteNanos", firstFrameAfterComplete - clickedAt);
@@ -551,6 +605,27 @@ public final class HologramDedicatedConstructionClient {
             return;
         }
         publishSample(result);
+    }
+
+    private JsonObject performanceReceipt() {
+        var world = new JsonObject();
+        Collections.sort(worldFrameGaps);
+        int count = worldFrameGaps.size();
+        world.addProperty("scope", "First unobstructed world frame after visible committed cells");
+        world.addProperty("durationNanos", worldFinishedAt - worldStartedAt);
+        world.addProperty("windowNanos", HologramDedicatedPerformance.WORLD_WINDOW_NANOS);
+        world.addProperty("confirmToStartNanos", worldStartedAt - clickedAt);
+        world.addProperty("frameIntervals", count);
+        world.addProperty("p95FrameGapNanos", worldFrameGaps.get((int) Math.ceil(count * .95) - 1));
+        world.addProperty("maxFrameGapNanos", worldMaxGap);
+        world.addProperty("maxFrameGapAtNanos", worldMaxGapAt);
+        world.add("initialCamera", worldInitialCamera);
+        world.add("finalCamera", paidCamera());
+        world.add("heap", worldHeap.receipt());
+        var result = new JsonObject();
+        result.add("confirmationToCompleteFrameHeap", constructionHeap.receipt());
+        result.add("postCompleteWorld", world);
+        return result;
     }
 
     private void finishPaidPictures() throws Exception {
@@ -635,6 +710,7 @@ public final class HologramDedicatedConstructionClient {
         }
         try {
             if (wire != null) wire.close();
+            if (assemblyTraffic != null) assemblyTraffic.close();
             var result = new JsonObject();
             result.addProperty("runId", run);
             result.addProperty("passed", failure == null);

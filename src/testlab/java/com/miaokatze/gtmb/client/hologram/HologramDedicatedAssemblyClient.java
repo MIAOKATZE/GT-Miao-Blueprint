@@ -42,6 +42,10 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         && System.getProperty("gtmb.testlab.formedAction") == null;
     private final JsonArray shots = new JsonArray();
     private final JsonArray sounds = new JsonArray();
+    private final JsonArray otherMovieSounds = new JsonArray();
+    private final JsonObject movieCameras = new JsonObject();
+    private final JsonArray sceneFrameGaps = new JsonArray();
+    private long scenePrevious;
     private final Set<String> captured = new HashSet<>();
     private final Map<String, Landing> landings = new LinkedHashMap<>();
     private final ArrayList<Long> frameGaps = new ArrayList<>();
@@ -51,6 +55,48 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
     private int activePeak, settleTicks, cameraTicks;
     private String role = "operator";
     private boolean areaReady, replayReady, done;
+    private HologramAssemblyMovie movie;
+    private boolean cameraFixed;
+    private final java.nio.FloatBuffer projection = org.lwjgl.BufferUtils.createFloatBuffer(16);
+    private final java.nio.FloatBuffer modelview = org.lwjgl.BufferUtils.createFloatBuffer(16);
+    private final java.nio.IntBuffer viewport = org.lwjgl.BufferUtils.createIntBuffer(16);
+    private final java.nio.FloatBuffer projected = org.lwjgl.BufferUtils.createFloatBuffer(3);
+    private double actualFov, markX, markY, markZ, pixelX, pixelY;
+
+    public static boolean fixedDev10Camera() {
+        return live != null && live.cameraFixed;
+    }
+
+    @cpw.mods.fml.common.eventhandler.SubscribeEvent(priority = cpw.mods.fml.common.eventhandler.EventPriority.HIGHEST)
+    public void measureCamera(net.minecraftforge.client.event.RenderWorldLastEvent event) {
+        if (!cameraFixed) return;
+        projection.clear();
+        modelview.clear();
+        viewport.clear();
+        projected.clear();
+        org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_PROJECTION_MATRIX, projection);
+        org.lwjgl.opengl.GL11.glGetFloat(org.lwjgl.opengl.GL11.GL_MODELVIEW_MATRIX, modelview);
+        org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_VIEWPORT, viewport);
+        actualFov = Math.toDegrees(2 * Math.atan(1.0 / projection.get(5)));
+        var eye = mc.renderViewEntity;
+        float pt = event.partialTicks;
+        double x = eye.lastTickPosX + (eye.posX - eye.lastTickPosX) * pt;
+        double y = eye.lastTickPosY + (eye.posY - eye.lastTickPosY) * pt;
+        double z = eye.lastTickPosZ + (eye.posZ - eye.lastTickPosZ) * pt;
+        if (org.lwjgl.util.glu.GLU.gluProject(
+            (float) (markX - x),
+            (float) (markY - y),
+            (float) (markZ - z),
+            modelview,
+            projection,
+            viewport,
+            projected)) {
+            pixelX = projected.get(0);
+            pixelY = mc.displayHeight - projected.get(1);
+        }
+    }
+
+    private final float originalFov;
 
     private static final class Landing {
 
@@ -67,13 +113,14 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         this.output = output;
         this.run = run;
         hudBefore = mc.gameSettings.hideGUI;
+        originalFov = mc.gameSettings.fovSetting;
         require(
             HologramAnimationConfig.enabled() == HologramDedicatedAssemblyProbe.expected(),
             "Windows client did not load the selected animation configuration");
         live = this;
     }
 
-    boolean advance() throws Exception {
+    boolean advance(HologramAssemblyTrafficAudit traffic) throws Exception {
         if (done) return true;
         if (!areaReady && HologramDedicatedAssemblyProbe.area()) {
             var path = output.resolve("server-2.json");
@@ -97,6 +144,19 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
                 ready.get("floorZ")
                     .getAsInt())
                 != Blocks.stone || ++cameraTicks < 16) return false;
+            if (HologramDedicatedAssemblyProbe.dev10()) {
+                mc.gameSettings.fovSetting = 62;
+                cameraFixed = true;
+                markX = ready.get("originX")
+                    .getAsDouble() - 2.5;
+                markY = ready.get("originY")
+                    .getAsDouble() + 4;
+                markZ = ready.get("originZ")
+                    .getAsDouble() + 13.5;
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(this);
+                mc.gameSettings.hideGUI = true;
+                if (Boolean.getBoolean("gtmb.testlab.captureMovie")) movie = new HologramAssemblyMovie(output);
+            }
             areaReady = true;
             acknowledge("client-2.json");
         }
@@ -146,21 +206,67 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         }
         receipt.add("screenshots", shots);
         receipt.add("sounds", sounds);
+        if (movie != null) receipt.add("otherMovieSounds", otherMovieSounds);
+        if (HologramDedicatedAssemblyProbe.dev10()) {
+            receipt.add("sceneFrameGaps", sceneFrameGaps);
+            receipt.add("movieCameras", movieCameras);
+        }
+        if (traffic != null) receipt.add("animationTraffic", traffic.receipt());
         write(output.resolve("client-90.json"), receipt);
         close();
         return true;
     }
 
-    void frame() {
+    void frame() throws java.io.IOException {
         if (done || mc.theWorld == null || mc.thePlayer == null || mc.currentScreen != null) return;
         frames++;
         long now = System.nanoTime();
+        if (movie != null) movie.frame(mc, role, now, actualFov, pixelX, pixelY);
+        if (areaReady && HologramDedicatedAssemblyProbe.dev10()) {
+            if (scenePrevious != 0 && "operator".equals(role)) {
+                var sample = new JsonArray();
+                sample.add(new com.google.gson.JsonPrimitive(mc.theWorld.getTotalWorldTime()));
+                sample.add(new com.google.gson.JsonPrimitive(now - scenePrevious));
+                sceneFrameGaps.add(sample);
+            }
+            scenePrevious = now;
+        }
         var view = HologramAssemblyAnimation.lastDraw();
         if (view == null || view.sequence() == sequence) {
             previousFrame = now;
             return;
         }
         sequence = view.sequence();
+        if (HologramDedicatedAssemblyProbe.dev10()) {
+            var key = role + "/" + view.operation();
+            if (!movieCameras.has(key)) {
+                var pose = new JsonObject();
+                pose.addProperty("x", mc.thePlayer.posX);
+                pose.addProperty("y", mc.thePlayer.posY);
+                pose.addProperty("z", mc.thePlayer.posZ);
+                pose.addProperty("yaw", mc.thePlayer.rotationYaw);
+                pose.addProperty("pitch", mc.thePlayer.rotationPitch);
+                pose.addProperty("fov", mc.gameSettings.fovSetting);
+                pose.addProperty("effectiveVerticalFov", actualFov);
+                var projectionMatrix = new JsonArray();
+                var modelviewMatrix = new JsonArray();
+                for (int i = 0; i < 16; i++) {
+                    projectionMatrix.add(new com.google.gson.JsonPrimitive(projection.get(i)));
+                    modelviewMatrix.add(new com.google.gson.JsonPrimitive(modelview.get(i)));
+                }
+                pose.add("worldProjection", projectionMatrix);
+                pose.add("worldModelview", modelviewMatrix);
+                pose.addProperty("landmarkWorldX", markX);
+                pose.addProperty("landmarkWorldY", markY);
+                pose.addProperty("landmarkWorldZ", markZ);
+                pose.addProperty("landmarkScreenX", pixelX);
+                pose.addProperty("landmarkScreenY", pixelY);
+                pose.addProperty("width", mc.displayWidth);
+                pose.addProperty("height", mc.displayHeight);
+                pose.addProperty("held", mc.thePlayer.getHeldItem() != null);
+                movieCameras.add(key, pose);
+            }
+        }
         double age = view.ageTicks();
         boolean dropContact = view.motion() == Motion.DROP && age >= 0 && age <= 4;
         boolean towerDrop = view.motion() == Motion.DROP && view.operation() == Operation.REPLACE
@@ -192,7 +298,7 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
             maximumParts = Math.max(maximumParts, view.receivedParts());
         }
         previousFrame = now;
-        if (performanceOnly || !visible && !landingGap) return;
+        if (performanceOnly || HologramDedicatedAssemblyProbe.dev10() || !visible && !landingGap) return;
         String phase;
         if (age < -3) phase = "approach";
         else if (towerDrop && age < 0 && view.lift() > 0 && view.lift() <= 4 && view.drawnBatches() > 0)
@@ -265,18 +371,22 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         var fixture = live;
         if (fixture == null || fixture.done || fixture.mc.theWorld == null || sound == null) return;
         var location = sound.getPositionedSoundLocation();
-        if (!"gtmb".equals(location.getResourceDomain())) return;
         String name = location.getResourcePath();
-        if (!name.startsWith("assembly.charge") && !name.startsWith("assembly.impact")) return;
+        boolean assembly = "gtmb".equals(location.getResourceDomain())
+            && (name.startsWith("assembly.charge") || name.startsWith("assembly.impact"));
+        if (!assembly && fixture.movie == null) return;
         var event = new JsonObject();
         event.addProperty("role", fixture.role);
-        event.addProperty("asset", name);
+        event.addProperty("asset", assembly ? name : location.toString());
+        event.addProperty("volume", sound.getVolume());
+        event.addProperty("pitch", sound.getPitch());
+        event.addProperty("nano", System.nanoTime());
         event.addProperty("registered", handler.getSound(location) != null);
         event.addProperty("worldTick", fixture.mc.theWorld.getTotalWorldTime());
         event.addProperty("x", sound.getXPosF());
         event.addProperty("y", sound.getYPosF());
         event.addProperty("z", sound.getZPosF());
-        fixture.sounds.add(event);
+        (assembly ? fixture.sounds : fixture.otherMovieSounds).add(event);
     }
 
     private void acknowledge(String name) throws Exception {
@@ -296,6 +406,9 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
 
     @Override
     public void close() {
+        if (cameraFixed) net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(this);
+        if (movie != null) movie.close();
+        mc.gameSettings.fovSetting = originalFov;
         mc.gameSettings.hideGUI = hudBefore;
         if (live == this) live = null;
     }

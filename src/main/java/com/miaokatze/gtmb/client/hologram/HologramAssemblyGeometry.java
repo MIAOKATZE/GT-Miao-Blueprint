@@ -4,16 +4,19 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
+
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 
 /** Sparse integer-cuboid counterpart of the workbench exterior, wake and floor-route profiles. */
 final class HologramAssemblyGeometry {
@@ -114,10 +117,22 @@ final class HologramAssemblyGeometry {
     final List<Wall> walls = new ArrayList<>(), rim = new ArrayList<>();
     final List<Path> arcs = new ArrayList<>(), floor = new ArrayList<>();
     final List<Path> runoff = new ArrayList<>();
+
+    @Desugar
+    record Receiver(P corner, P shoe, int electrode, double radius) {}
+
+    final List<Receiver> receivers = new ArrayList<>();
+    final Set<P> grounded = new HashSet<>();
+    private final Long2ByteOpenHashMap floorTiles = new Long2ByteOpenHashMap();
     final List<P> feet = new ArrayList<>();
 
     @Desugar
-    record Electrode(P pole, P foot, int side) {}
+    record Electrode(P pole, P foot, int side, int shoeSide) {
+
+        Electrode(P pole, P foot, int side) {
+            this(pole, foot, side, side);
+        }
+    }
 
     final List<Electrode> electrodes = new ArrayList<>();
     final int seed, roof, volume;
@@ -127,6 +142,11 @@ final class HologramAssemblyGeometry {
     private final Map<Long, Integer> caps = new HashMap<>();
 
     HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene) {
+        this(frame, cells, scene, null);
+    }
+
+    HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene,
+        List<Electrode> shared) {
         this.frame = frame;
         this.scene = scene;
         solids = cells;
@@ -170,17 +190,35 @@ final class HologramAssemblyGeometry {
             Comparator.<List<BlockPos>>comparingInt(List::size)
                 .reversed());
         int built = 0;
+        int limit = shared == null ? 8 : Math.max(8, shared.size());
         for (List<BlockPos> region : components) {
-            if (built == 8) break;
-            built += buildRegion(region, sky, built, 8 - built);
+            if (built == limit) break;
+            built += buildRegion(region, sky, built, limit - built, shared);
         }
         buildRunoff();
+        double radius = Math.min(4.6, 1.45 + Math.cbrt(volume) * .17);
+        Set<P> litShoes = new HashSet<>();
+        for (int i = 0; i < electrodes.size(); i++) {
+            P shoe = electrodes.get(i).foot;
+            if (!grounded.contains(shoe) || !litShoes.add(shoe)) continue;
+            int y = (int) Math.floor(shoe.y);
+            for (int x = (int) Math.floor(shoe.x - radius); x < shoe.x + radius; x++)
+                for (int z = (int) Math.floor(shoe.z - radius); z < shoe.z + radius; z++) {
+                    if (Math.hypot(x + .5 - shoe.x, z + .5 - shoe.z) > radius + .71 || receiverBlocked(x, y, z))
+                        continue;
+                    receivers.add(new Receiver(new P(x, y + .008, z), shoe, i, radius));
+                }
+        }
         for (Path p : floor) cachePlateSides(p);
         for (Path p : runoff) cachePlateSides(p);
     }
 
     private static long column(int x, int z) {
         return ((long) x << 32) | (z & 0xffffffffL);
+    }
+
+    boolean exposed(int x, int y, int z, int side) {
+        return solids.contains(new BlockPos(x, y, z)) && !occupied(x + DX[side], y + DY[side], z + DZ[side]);
     }
 
     private boolean occupied(int x, int y, int z) {
@@ -243,7 +281,7 @@ final class HologramAssemblyGeometry {
         return p.add(DX[s] * radial + DZ[s] * along, dy, DZ[s] * radial - DX[s] * along);
     }
 
-    private int buildRegion(List<BlockPos> region, Set<Long> sky, int index, int available) {
+    private int buildRegion(List<BlockPos> region, Set<Long> sky, int index, int available, List<Electrode> shared) {
         int x0 = Integer.MAX_VALUE, z0 = x0, y0 = x0, x1 = Integer.MIN_VALUE, y1 = x1, z1 = x1;
         List<BlockPos> roofs = new ArrayList<>();
         for (BlockPos p : region) {
@@ -265,12 +303,19 @@ final class HologramAssemblyGeometry {
             .min(6, Math.max(.20, .15 * Math.min(longAxis, 2 * bulk) + .09 * Math.min(y1 - y0, longAxis * 1.8)));
         List<P> chosen = new ArrayList<>();
         Set<Integer> sides = new HashSet<>();
+        List<Electrode> contacts = new ArrayList<>();
+        if (shared != null) {
+            Set<BlockPos> candidates = new HashSet<>(roofs);
+            for (Electrode e : shared) if (candidates.contains(owner(e))) contacts.add(e);
+            budget = Math.min(available, contacts.isEmpty() ? 1 : contacts.size());
+        }
         for (int i = 0; i < budget; i++) {
             int id = index + i, salt = seed + 97 * id;
             BlockPos tile = null;
             int side = 0;
             double rank = -Double.MAX_VALUE;
-            for (BlockPos p : roofs) for (int s = 0; s < 4; s++) {
+            Electrode contact = i < contacts.size() ? contacts.get(i) : null;
+            if (contact == null) for (BlockPos p : roofs) for (int s = 0; s < 4; s++) {
                 if (occupied(p.x + DX[s], p.y, p.z + DZ[s])) continue;
                 P pole = port(p, s, p.y + .78);
                 double space = chosen.stream()
@@ -288,6 +333,10 @@ final class HologramAssemblyGeometry {
                     tile = p;
                     side = s;
                 }
+            }
+            if (contact != null) {
+                tile = owner(contact);
+                side = contact.side;
             }
             if (tile == null) {
                 // A deck surrounded by taller adjacent groups can have only a sky-visible top.
@@ -307,7 +356,7 @@ final class HologramAssemblyGeometry {
             P pole = port(tile, side, tile.y + .78), top = new P(tile.x + .5, tile.y + 1 + EPS, tile.z + .5);
             P foot = null;
             double best = Double.MAX_VALUE;
-            if (y0 + frame.minY() == frame.overallMinY()) for (BlockPos p : region) {
+            if (shared == null && y0 + frame.minY() == frame.overallMinY()) for (BlockPos p : region) {
                 if (p.y != y0 || occupied(p.x + DX[side], p.y, p.z + DZ[side])) continue;
                 P f = out(port(p, side, y0 + .013), side, .12, 0, 0);
                 double distance = f.distance(pole);
@@ -316,6 +365,11 @@ final class HologramAssemblyGeometry {
                     foot = f;
                 }
             }
+            if (contact != null) {
+                pole = contact.pole;
+                foot = contact.foot;
+            }
+            int shoeSide = contact == null ? side : contact.shoeSide;
             double turn = noise(salt, 2) < .5 ? -1 : 1;
             int before = arcs.size();
             if (foot != null) {
@@ -323,22 +377,38 @@ final class HologramAssemblyGeometry {
                 P rimPoint = out(pole, side, .72 * reach, 0, 0);
                 P wing = out(pole, side, 1.42 * reach, .62 * turn * reach, -.35 * high);
                 P knee = out(pole.mix(foot, .52), side, .53 * reach, .24 * turn * reach, -.08 * high);
-                P ankle = out(foot, side, 1.06 * reach, -.41 * turn * reach, .20 * high);
-                P toe = out(foot, side, .31 * reach, 0, .042);
-                if (addArc(reach, salt, id, 0, false, pole, rimPoint, wing, knee, ankle, toe, foot)) {
-                    addArc(
-                        reach * .72,
-                        salt + 311,
-                        id,
-                        1,
-                        false,
-                        wing,
-                        out(wing, side, .06 * reach, .96 * turn * reach, -.08 * high),
-                        out(wing, side, .46 * reach, .96 * turn * reach, -.25 * high));
+                P ankle = out(foot, shoeSide, 1.06 * reach, -.41 * turn * reach, .20 * high);
+                P toe = out(foot, shoeSide, .31 * reach, 0, .042);
+                boolean main = addArc(reach, salt, id, 0, false, pole, rimPoint, wing, knee, ankle, toe, foot);
+                if (main) addArc(
+                    reach * .72,
+                    salt + 311,
+                    id,
+                    1,
+                    false,
+                    wing,
+                    out(wing, side, .06 * reach, .96 * turn * reach, -.08 * high),
+                    out(wing, side, .46 * reach, .96 * turn * reach, -.25 * high));
+                if (!main && shared != null) {
+                    // An overhanging shoulder may hide the direct descent. Keep both terminals and try the outer edge.
+                    for (int extra = 1; extra <= 3 && !main; extra++) {
+                        double distance = reach * extra;
+                        P upper = out(pole, side, distance, 0, .18 * reach);
+                        P lower = out(foot, shoeSide, distance, 0, .08);
+                        P middle = new P(lower.x, upper.y + .3 * reach, lower.z);
+                        main = addArc(reach, salt, id, 0, false, pole, upper, middle, lower, toe, foot);
+                    }
+                }
+                if (main || shared != null) {
                     roofBridge(top, rimPoint, side, reach, salt + 653, id);
-                    buildFloor(foot, side, reach, turn, salt, id, x1 - x0, z1 - z0);
-                    feet.add(foot);
-                    electrodes.add(new Electrode(pole, foot, side));
+                    if (!feet.contains(foot)) {
+                        if (onFloor(foot)) {
+                            grounded.add(foot);
+                            buildFloor(foot, shoeSide, reach, turn, salt, id, x1 - x0, z1 - z0);
+                        }
+                        feet.add(foot);
+                    }
+                    electrodes.add(new Electrode(pole, foot, side, shoeSide));
                 }
             }
             if (before == arcs.size()) {
@@ -359,6 +429,13 @@ final class HologramAssemblyGeometry {
             sides.add(side);
         }
         return chosen.size();
+    }
+
+    private static BlockPos owner(Electrode e) {
+        return new BlockPos(
+            (int) Math.floor(e.pole.x - DX[e.side] * .02),
+            (int) Math.floor(e.pole.y),
+            (int) Math.floor(e.pole.z - DZ[e.side] * .02));
     }
 
     private void roofBridge(P a, P b, int side, double reach, int salt, int id) {
@@ -454,11 +531,9 @@ final class HologramAssemblyGeometry {
             double d = (attempt / 2 + 1) * Math.max(1.1, .78 * reach), along = turn * (attempt % 2 == 0 ? 1 : -1);
             P a = out(shoe, side, d, along * span, 0), b = out(shoe, side, d * 1.32, along * .31 * span, 0);
             P knee = out(shoe, side, .32, 0, 0);
-            if (!clear(a, b) || !clear(b, knee) || !clear(knee, shoe)) continue;
             List<P> knots = new ArrayList<>();
-            Collections.addAll(knots, a, b, knee, shoe);
-            if (frame.motion() == com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion.CRUSH)
-                Collections.reverse(knots);
+            knots.add(a);
+            if (!route(knots, b) || !route(knots, knee) || !route(knots, shoe)) continue;
             Path main = metalTrace(knots, salt, id, 0);
             floor.add(main);
             for (int f = 0; f < 2; f++) {
@@ -474,9 +549,10 @@ final class HologramAssemblyGeometry {
                         r * (dir.x * turnPoint[0] - dir.z * turnPoint[1] * sign),
                         0,
                         r * (dir.z * turnPoint[0] + dir.x * turnPoint[1] * sign)));
-                if (clear(p, branch.get(1)) && clear(branch.get(1), branch.get(2))
-                    && clear(branch.get(2), branch.get(3))) {
-                    Path line = metalTrace(branch, salt + j, id, 1);
+                List<P> fork = new ArrayList<>();
+                fork.add(p);
+                if (route(fork, branch.get(1)) && route(fork, branch.get(2)) && route(fork, branch.get(3))) {
+                    Path line = metalTrace(fork, salt + j, id, 1);
                     line.delay = main.station[j] / (main.length / 24);
                     floor.add(line);
                 }
@@ -502,7 +578,7 @@ final class HologramAssemblyGeometry {
                     P q = p.add(-dir.z * tooth, 0, dir.x * tooth);
                     q = Math.abs(dir.x) > Math.abs(dir.z) ? q.add(0, 0, .45 * (Math.round(p.z) - p.z))
                         : q.add(.45 * (Math.round(p.x) - p.x), 0, 0);
-                    if (clear(points.get(points.size() - 1), q) && clear(q, a.mix(b, (j + 1.0) / n))) p = q;
+                    if (floorClear(points.get(points.size() - 1), q) && floorClear(q, a.mix(b, (j + 1.0) / n))) p = q;
                 }
                 station += points.get(points.size() - 1)
                     .distance(p);
@@ -582,16 +658,21 @@ final class HologramAssemblyGeometry {
 
     private void runoff(Electrode shoe, double size, double delay, double transit, double gauge, int salt,
         double[][] knots) {
+        if (!grounded.contains(shoe.foot)) return;
         List<P> points = new ArrayList<>();
         for (double[] k : knots) {
-            P p = out(shoe.foot, shoe.side, size * k[1], size * k[0], 0);
+            P p = out(shoe.foot, shoe.shoeSide, size * k[1], size * k[0], 0);
             if (points.isEmpty()) {
-                if (occupied((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z))) return;
+                if (!onFloor(p)) return;
                 points.add(p);
             } else {
                 P a = points.get(points.size() - 1);
-                if (!clear(a, p)) break;
-                channel(points, a, p, salt, points.size() * 181, 5);
+                if (!onFloor(p)) continue;
+                List<P> detour = new ArrayList<>();
+                detour.add(a);
+                if (!route(detour, p)) break;
+                for (int i = 1; i < detour.size(); i++)
+                    channel(points, detour.get(i - 1), detour.get(i), salt, points.size() * 181, 5);
             }
         }
         if (points.size() < 2) return;
@@ -600,6 +681,95 @@ final class HologramAssemblyGeometry {
         path.transit = transit;
         path.gauge = gauge;
         runoff.add(path);
+    }
+
+    private boolean onFloor(P p) {
+        return !floorBlocked((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z));
+    }
+
+    private boolean floorClear(P a, P b) {
+        return clear(a, b, this::floorBlocked);
+    }
+
+    private boolean receiverBlocked(int x, int y, int z) {
+        if (frame.motion() != Motion.DROP) return floorBlocked(x, y, z);
+        // The floor receives the light now. The descending mesh will occlude it in the depth buffer on arrival.
+        int wx = frame.minX() + x, wy = frame.minY() + y, wz = frame.minZ() + z;
+        return scene.terrainAt(wx, wy, wz) || !scene.supports(wx, wy - 1, wz);
+    }
+
+    private boolean floorBlocked(int x, int y, int z) {
+        // All plate paths occupy the one floor plane at the job's sole height.
+        long key = column(x, z);
+        byte state = floorTiles.get(key);
+        if (state == 0) {
+            boolean open = !occupied(x, y, z)
+                && scene.supports(frame.minX() + x, frame.minY() + y - 1, frame.minZ() + z);
+            state = (byte) (open ? 1 : -1);
+            floorTiles.put(key, state);
+        }
+        return state < 0;
+    }
+
+    @Desugar
+    private record Step(P p, Step parent, double cost, double estimate) {}
+
+    /** Plate-centre routing from the workbench. Only build a detour when the original segment crosses a plinth. */
+    private boolean route(List<P> knots, P to) {
+        P from = knots.get(knots.size() - 1);
+        if (floorClear(from, to)) {
+            knots.add(to);
+            return true;
+        }
+        int y = (int) Math.floor(from.y), fx = (int) Math.floor(from.x), fz = (int) Math.floor(from.z);
+        int tx = (int) Math.floor(to.x), tz = (int) Math.floor(to.z);
+        if (floorBlocked(fx, y, fz) || floorBlocked(tx, y, tz)) return false;
+        int pad = Math.min(12, 3 + (int) Math.ceil(from.distance(to) * .5));
+        int x0 = Math.min(fx, tx) - pad, x1 = Math.max(fx, tx) + pad, z0 = Math.min(fz, tz) - pad,
+            z1 = Math.max(fz, tz) + pad;
+        PriorityQueue<Step> open = new PriorityQueue<>(
+            Comparator.comparingDouble(Step::estimate)
+                .thenComparingDouble(n -> n.p.x)
+                .thenComparingDouble(n -> n.p.z));
+        Map<Long, Double> best = new HashMap<>();
+        P first = new P(fx + .5, from.y, fz + .5);
+        if (!floorClear(from, first)) return false;
+        open.add(new Step(first, null, 0, first.distance(to)));
+        best.put(column(fx, fz), 0.);
+        while (!open.isEmpty()) {
+            Step here = open.remove();
+            int hx = (int) Math.floor(here.p.x), hz = (int) Math.floor(here.p.z);
+            if (here.cost > best.get(column(hx, hz))) continue;
+            if (floorClear(here.p, to)) {
+                ArrayDeque<P> path = new ArrayDeque<>();
+                for (Step step = here; step != null; step = step.parent) path.addFirst(step.p);
+                path.addLast(to);
+                P anchor = from, previous = from;
+                for (P point : path) {
+                    if (!floorClear(anchor, point)) {
+                        knots.add(previous);
+                        anchor = previous;
+                    }
+                    previous = point;
+                }
+                knots.add(to);
+                return true;
+            }
+            for (int side = 0; side < 4; side++) {
+                int x = hx + DX[side], z = hz + DZ[side];
+                long key = column(x, z);
+                double cost = here.cost + 1;
+                if (x < x0 || x > x1
+                    || z < z0
+                    || z > z1
+                    || cost >= best.getOrDefault(key, Double.POSITIVE_INFINITY)
+                    || floorBlocked(x, y, z)) continue;
+                P next = new P(x + .5, from.y, z + .5);
+                best.put(key, cost);
+                open.add(new Step(next, here, cost, cost + next.distance(to)));
+            }
+        }
+        return false;
     }
 
     private void channel(List<P> out, P a, P b, int salt, int key, int depth) {
@@ -611,7 +781,7 @@ final class HologramAssemblyGeometry {
         P center = a.mix(b, .36 + .27 * noise(salt, key));
         double shift = Math.min(.31, span * .18);
         P m = center.add(shift * (2 * noise(salt, key + 1) - 1), 0, shift * (2 * noise(salt, key + 3) - 1));
-        if (!clear(a, m) || !clear(m, b)) m = center;
+        if (!floorClear(a, m) || !floorClear(m, b)) m = center;
         channel(out, a, m, salt, key + 17, depth - 1);
         channel(out, m, b, salt, key + 59, depth - 1);
     }

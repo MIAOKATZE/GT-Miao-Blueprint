@@ -7,8 +7,12 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureMap;
+
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL14;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
@@ -21,7 +25,7 @@ import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 final class HologramAssemblyFieldDraw {
 
     static final HologramAssemblyFieldDraw INSTANCE = new HologramAssemblyFieldDraw();
-    private static final int STRIDE = 12, QUAD = 4 * STRIDE;
+    private static final int STRIDE = 15, QUAD = 4 * STRIDE;
     private final FloatBuffer view = BufferUtils.createFloatBuffer(16), projection = BufferUtils.createFloatBuffer(16),
         matrix = BufferUtils.createFloatBuffer(16);
     private final IntBuffer viewport = BufferUtils.createIntBuffer(16);
@@ -29,13 +33,14 @@ final class HologramAssemblyFieldDraw {
     private long[] order = new long[256];
     private FloatBuffer upload = BufferUtils.createFloatBuffer(vertices.length);
     private IntBuffer indices = BufferUtils.createIntBuffer(order.length * 6);
+    private boolean textured;
     private int count, buffer, elements, vao;
     private final Program[] programs = new Program[2];
     private final boolean[] failed = new boolean[2];
 
     private static final class Program {
 
-        final int handle, pos, uv, fx, shape, matrix, motion, image, texel, origin;
+        final int handle, pos, uv, fx, shape, matrix, motion, image, texel, origin, surface, atlas;
 
         Program(boolean pressure) throws IOException {
             String vert = "assembly-impact.vert", frag = "assembly-impact.frag";
@@ -45,6 +50,8 @@ final class HologramAssemblyFieldDraw {
             uv = GL20.glGetAttribLocation(handle, "aUV");
             fx = GL20.glGetAttribLocation(handle, "aEffect");
             shape = GL20.glGetAttribLocation(handle, "aShape");
+            surface = GL20.glGetAttribLocation(handle, "aSurface");
+            atlas = GL20.glGetUniformLocation(handle, "blockAtlas");
             matrix = GL20.glGetUniformLocation(handle, "matrix");
             motion = GL20.glGetUniformLocation(handle, "sweptMotion");
             image = GL20.glGetUniformLocation(handle, "pressureScene");
@@ -68,6 +75,7 @@ final class HologramAssemblyFieldDraw {
 
     void begin() {
         count = 0;
+        textured = false;
     }
 
     int faces() {
@@ -86,6 +94,35 @@ final class HologramAssemblyFieldDraw {
             alpha,
             age,
             light);
+    }
+
+    void ground(P a, P shoe, double radius, double light, int seed) {
+        int old = count;
+        face(a, new P(1, 0, 0), new P(0, 0, 1), 2, seed, light, 0, light);
+        if (old == count) return;
+        for (int i = 0; i < 4; i++) {
+            int o = old * QUAD + i * STRIDE;
+            vertices[o + 3] = (float) (.5 + (vertices[o] - shoe.x()) / (2 * radius));
+            vertices[o + 4] = (float) (.5 + (vertices[o + 2] - shoe.z()) / (2 * radius));
+        }
+    }
+
+    void casing(P a, P across, P rise, float[] atlasUV, int u0, int t0, int u1, int t1, double kind, int seed,
+        double alpha, double spread, double tier, double light) {
+        int old = count;
+        face(a, across, rise, kind, seed, alpha, spread, tier);
+        if (count == old) return;
+        textured = true;
+        for (int i = 0; i < 4; i++) {
+            int o = old * QUAD + i * STRIDE;
+            // A CTM quarter keeps its native atlas orientation; the silver plate still spans the full block.
+            vertices[o + 3] = (i == 1 || i == 2 ? u1 : u0) / 256f;
+            vertices[o + 4] = (i >= 2 ? t1 : t0) / 256f;
+            vertices[o + 9] = vertices[o + 10] = 16;
+            vertices[o + 12] = atlasUV[2 * i];
+            vertices[o + 13] = atlasUV[2 * i + 1];
+            vertices[o + 14] = (float) light;
+        }
     }
 
     void strip(P a, P b, P left, P right, double kind, int seed, double alpha, double age, double light) {
@@ -125,6 +162,7 @@ final class HologramAssemblyFieldDraw {
             vertices[o + 9] = width;
             vertices[o + 10] = height;
             vertices[o + 11] = (float) light;
+            vertices[o + 12] = vertices[o + 13] = vertices[o + 14] = 0;
         }
     }
 
@@ -140,7 +178,8 @@ final class HologramAssemblyFieldDraw {
             GTMiaoBlueprint.LOG.warn("Could not load assembly impact shaders", e);
             return 0;
         }
-        try (var saved = new HologramAssemblyPost.DrawState(pressure ? 2 : -1)) {
+        try (var saved = new HologramAssemblyPost.DrawState(pressure ? 2 : -1);
+            var atlas = textured ? new HologramAssemblyPost.DrawState(1) : null) {
             if (saved.vaos && vao == 0) vao = HologramAssemblyPost.newVao();
             saved.vao(vao);
             if (buffer == 0) {
@@ -156,7 +195,16 @@ final class HologramAssemblyFieldDraw {
             GL14.glBlendEquation(GL14.GL_FUNC_ADD);
             GL14.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ZERO, GL11.GL_ONE);
             GL20.glUseProgram(p.handle);
+            if (textured) {
+                var texture = Minecraft.getMinecraft()
+                    .getTextureManager()
+                    .getTexture(TextureMap.locationBlocksTexture);
+                if (texture == null) return 0;
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture.getGlTextureId());
+                GL20.glUniform1i(p.atlas, 1);
+            }
             if (pressure) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE2);
                 int scene = HologramAssemblyPost.copyScene();
                 if (scene == 0) return 0;
                 GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
@@ -212,6 +260,7 @@ final class HologramAssemblyFieldDraw {
             attribute(p.uv, 2, 3);
             attribute(p.fx, 4, 5);
             attribute(p.shape, 3, 9);
+            attribute(p.surface, 3, 12);
             GL11.glDrawElements(GL11.GL_TRIANGLES, count * 6, GL11.GL_UNSIGNED_INT, 0L);
             return count;
         }

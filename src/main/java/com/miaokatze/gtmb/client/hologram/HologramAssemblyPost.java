@@ -127,10 +127,8 @@ final class HologramAssemblyPost {
         }
         body = nativeBody.toString();
         if (!core) return "#version 120\n" + body;
-        // No fixed attribute aliases in a native VAO. The field supplies local UV and uses the untextured material
-        // path.
-        body = body.replace("gl_MultiTexCoord0.xy", "aUV")
-            .replace("attribute ", "in ")
+        // All field inputs, including the native casing atlas coordinates, are explicit VAO attributes.
+        body = body.replace("attribute ", "in ")
             .replace("varying ", vertex ? "out " : "in ")
             .replace("texture2D(", "texture(");
         if (!vertex) body = "out vec4 impactColor;\n" + body.replace("gl_FragColor", "impactColor");

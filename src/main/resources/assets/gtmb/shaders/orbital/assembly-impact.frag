@@ -13,8 +13,7 @@ varying vec3 shape;  // width and height in block texels, face light
 uniform highp sampler2DArray blockAtlas;
 #else
 uniform sampler2D blockAtlas;
-uniform vec2 atlasPixel;
-uniform vec4 spriteBounds;
+varying float contactLight;
 varying vec2 nativeSpriteUV;
 #endif
 
@@ -28,10 +27,10 @@ float casingRelief(float layer, vec2 coord) {
     float center = dot(texture(blockAtlas,vec3(tile,slice)).rgb,luma);
     float neighbor = dot(texture(blockAtlas,vec3(clamp(tile+texel,0.0,1.0),slice)).rgb,luma);
 #else
-    if (atlasPixel.x<=0.0) return 1.0;
-    float center = dot(texture2D(blockAtlas,nativeSpriteUV).rgb,luma);
-    vec2 adjacent = clamp(nativeSpriteUV+atlasPixel,spriteBounds.xy,spriteBounds.zw);
-    float neighbor = dot(texture2D(blockAtlas,adjacent).rgb,luma);
+    vec4 native = texture2D(blockAtlas,nativeSpriteUV);
+    if (native.a < .5) discard;
+    float center = dot(native.rgb,luma);
+    float neighbor = center - clamp(dFdx(center) + dFdy(center), -.12, .12);
 #endif
     return clamp(.82+.28*center+1.50*(center-neighbor),.54,1.12);
 }
@@ -152,6 +151,15 @@ void main() {
         }
         float relief = casingRelief(floor(shape.z*.5)-1.0,st);
         color = gray * vec3(0.989, 1.0, 1.024) * mix(1.0,relief,age>0.0 ? 1.0 : .25);
+#ifndef ORBITAL_WORKBENCH
+        vec4 tex = texture2D(blockAtlas,nativeSpriteUV);
+        if (tex.a < .5) discard;
+        float texLuma = dot(tex.rgb,vec3(.21,.72,.07));
+        float light = clamp(contactLight,0.,1.);
+        // The same pulse that enters the shoe picks out bevels, rivets and seams in the captured atlas face.
+        vec3 lit = tex.rgb*(.64+.31*light) + vec3(.25,.45,.68)*(.35+.65*texLuma) + vec3(.24,.28,.32)*light;
+        color = mix(color,lit,kind<6.5 ? 1. : .25+.63*light);
+#endif
         float joint = step(min(st.x,1.0-st.x),.058);
         alpha *= 0.935 * (1.0 - step(.001,age)*joint*.47);
     } else if (kind < 8.5) {
@@ -166,7 +174,7 @@ void main() {
     } else if (kind < 9.5) {
         float charge = clamp(shape.z, 0.0, 1.0);
         float rim = 1.0 - smoothstep(0.05, 0.49, abs(uv.y - 0.5));
-        color = mix(vec3(0.22, 0.38, 0.61), vec3(0.42, 0.67, 0.86), charge);
+        color = mix(vec3(0.065, 0.13, 0.27), vec3(0.17, 0.35, 0.57), charge);
         alpha *= rim * rim * (0.70 + 0.30 * charge);
     } else if (kind < 10.5) {
         // A volume circuit is one thin plasma cylinder with a restrained

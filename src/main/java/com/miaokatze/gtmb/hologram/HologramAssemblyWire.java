@@ -14,6 +14,7 @@ import net.minecraft.network.INetHandler;
 
 import com.github.bsideup.jabel.Desugar;
 
+import cpw.mods.fml.common.network.ByteBufUtils;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
@@ -72,9 +73,54 @@ public final class HologramAssemblyWire {
     }
 
     @Desugar
+    public record Contact(int x, int y, int z, int side, int footX, int footZ, int shoeSide) {}
+
+    @Desugar
     public record Frame(UUID job, int dimension, Operation operation, int group, int groups, Motion motion,
         long startTick, long contactTick, long endTick, Bounds bounds, Bounds overall, int chunkX, int chunkZ, int part,
-        List<Cell> cells) {
+        List<Cell> cells, List<Contact> contacts) {
+
+        public Frame(UUID job, int dimension, Operation operation, int group, int groups, Motion motion, long startTick,
+            long contactTick, long endTick, Bounds bounds, Bounds overall, int chunkX, int chunkZ, int part,
+            List<Cell> cells) {
+            this(
+                job,
+                dimension,
+                operation,
+                group,
+                groups,
+                motion,
+                startTick,
+                contactTick,
+                endTick,
+                bounds,
+                overall,
+                chunkX,
+                chunkZ,
+                part,
+                cells,
+                Collections.emptyList());
+        }
+
+        public Frame shifted(UUID id, int dim, long offset) {
+            return new Frame(
+                id,
+                dim,
+                operation,
+                group,
+                groups,
+                motion,
+                startTick + offset,
+                contactTick + offset,
+                endTick + offset,
+                bounds,
+                overall,
+                chunkX,
+                chunkZ,
+                part,
+                cells,
+                contacts);
+        }
 
         public int minX() {
             return bounds.minX;
@@ -133,7 +179,32 @@ public final class HologramAssemblyWire {
     private static volatile BiConsumer<Mask, INetHandler> masks;
     private static volatile BiConsumer<EntityPlayerMP, Frame> observer;
     private static volatile BiConsumer<EntityPlayerMP, Mask> maskObserver;
+    private static volatile BiConsumer<Frame, INetHandler> previews;
+    private static volatile BiConsumer<Clock, INetHandler> clocks;
+    private static volatile Timing timing;
     private static SimpleNetworkWrapper channel;
+
+    @Desugar
+    public record Clock(UUID job, int dimension, long tick) {}
+
+    public interface Timing {
+
+        void record(UUID job, String phase, long worldTick);
+    }
+
+    public static void observeTiming(Timing observer) {
+        timing = observer;
+    }
+
+    static void timing(UUID job, String phase, long tick) {
+        var listener = timing;
+        if (listener != null) listener.record(job, phase, tick);
+    }
+
+    public static void listenPreparation(BiConsumer<Frame, INetHandler> preview, BiConsumer<Clock, INetHandler> clock) {
+        previews = preview;
+        clocks = clock;
+    }
 
     private HologramAssemblyWire() {}
 
@@ -158,6 +229,8 @@ public final class HologramAssemblyWire {
         channel = wire;
         wire.registerMessage(FrameHandler.class, FramePacket.class, 16, Side.CLIENT);
         wire.registerMessage(MaskHandler.class, MaskPacket.class, 17, Side.CLIENT);
+        wire.registerMessage(ClockHandler.class, ClockPacket.class, 18, Side.CLIENT);
+        wire.registerMessage(ReadyHandler.class, ReadyPacket.class, 19, Side.SERVER);
     }
 
     static boolean registered() {
@@ -167,6 +240,24 @@ public final class HologramAssemblyWire {
     static void send(EntityPlayerMP to, Frame value) {
         if (channel == null) return;
         channel.sendTo(new FramePacket(value), to);
+        observed(to, value);
+    }
+
+    static void preview(EntityPlayerMP to, Frame value) {
+        var packet = new FramePacket(value);
+        packet.preview = true;
+        channel.sendTo(packet, to);
+    }
+
+    static void clock(EntityPlayerMP to, Clock clock) {
+        channel.sendTo(new ClockPacket(clock), to);
+    }
+
+    public static void ready(Clock clock) {
+        if (channel != null) channel.sendToServer(new ReadyPacket(clock));
+    }
+
+    static void observed(EntityPlayerMP to, Frame value) {
         var hook = observer;
         if (hook != null) hook.accept(to, value);
     }
@@ -287,6 +378,7 @@ public final class HologramAssemblyWire {
     public static final class FramePacket implements IMessage {
 
         public Frame value;
+        boolean preview;
 
         public FramePacket() {}
 
@@ -302,6 +394,9 @@ public final class HologramAssemblyWire {
             long start = b.readLong(), contact = b.readLong(), end = b.readLong();
             Bounds bounds = readBounds(b), overall = readBounds(b);
             int cx = b.readInt(), cz = b.readInt(), part = b.readUnsignedShort();
+            boolean hasContacts = (operation & 128) != 0;
+            preview = (operation & 64) != 0;
+            operation &= 63;
             if (operation >= Operation.values().length || motion >= Motion.values().length
                 || group >= groups
                 || groups > 1024
@@ -313,6 +408,7 @@ public final class HologramAssemblyWire {
                 || !overall.contains(bounds.minX, bounds.minY, bounds.minZ)
                 || !overall.contains(bounds.maxX, bounds.maxY, bounds.maxZ))
                 throw new IllegalArgumentException("assembly frame");
+            List<Contact> contacts = hasContacts ? readContacts(b, overall) : Collections.emptyList();
             List<Cell> cells = readCells(b, cx, cz, bounds, false);
             if (cells.isEmpty()) throw new IllegalArgumentException("empty assembly frame");
             value = new Frame(
@@ -330,14 +426,15 @@ public final class HologramAssemblyWire {
                 cx,
                 cz,
                 part,
-                cells);
+                cells,
+                contacts);
         }
 
         @Override
         public void toBytes(ByteBuf b) {
             Frame f = value;
             header(b, f.job, f.dimension);
-            b.writeByte(f.operation.ordinal())
+            b.writeByte(f.operation.ordinal() | (f.contacts.isEmpty() ? 0 : 128) | (preview ? 64 : 0))
                 .writeShort(f.group)
                 .writeShort(f.groups)
                 .writeByte(f.motion.ordinal())
@@ -349,8 +446,34 @@ public final class HologramAssemblyWire {
             b.writeInt(f.chunkX)
                 .writeInt(f.chunkZ)
                 .writeShort(f.part);
+            if (!f.contacts.isEmpty()) {
+                b.writeByte(f.contacts.size());
+                for (Contact c : f.contacts) {
+                    ByteBufUtils.writeVarInt(b, c.x - f.overall.minX, 4);
+                    b.writeByte(c.y);
+                    ByteBufUtils.writeVarInt(b, c.z - f.overall.minZ, 4);
+                    b.writeByte(c.side | c.shoeSide << 2);
+                    ByteBufUtils.writeVarInt(b, c.footX - f.overall.minX, 4);
+                    ByteBufUtils.writeVarInt(b, c.footZ - f.overall.minZ, 4);
+                }
+            }
             cells(b, f.cells);
         }
+    }
+
+    private static List<Contact> readContacts(ByteBuf b, Bounds overall) {
+        int count = b.readUnsignedByte();
+        if (count == 0 || count > 12) throw new IllegalArgumentException("assembly contacts");
+        List<Contact> result = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int x = overall.minX + ByteBufUtils.readVarInt(b, 4), y = b.readUnsignedByte();
+            int z = overall.minZ + ByteBufUtils.readVarInt(b, 4), sides = b.readUnsignedByte();
+            int fx = overall.minX + ByteBufUtils.readVarInt(b, 4), fz = overall.minZ + ByteBufUtils.readVarInt(b, 4);
+            if (sides >= 16 || !overall.contains(x, y, z) || !overall.contains(fx, overall.minY, fz))
+                throw new IllegalArgumentException("assembly contact bounds");
+            result.add(new Contact(x, y, z, sides & 3, fx, fz, sides >> 2));
+        }
+        return Collections.unmodifiableList(result);
     }
 
     public static final class MaskPacket implements IMessage {
@@ -386,11 +509,62 @@ public final class HologramAssemblyWire {
         }
     }
 
+    public static class ClockPacket implements IMessage {
+
+        public Clock value;
+
+        public ClockPacket() {}
+
+        ClockPacket(Clock value) {
+            this.value = value;
+        }
+
+        @Override
+        public void fromBytes(ByteBuf b) {
+            value = new Clock(header(b), b.readInt(), b.readLong());
+            if (value.tick() < -2 || b.isReadable()) throw new IllegalArgumentException("assembly clock");
+        }
+
+        @Override
+        public void toBytes(ByteBuf b) {
+            header(b, value.job(), value.dimension());
+            b.writeLong(value.tick());
+        }
+    }
+
+    public static final class ReadyPacket extends ClockPacket {
+
+        public ReadyPacket() {}
+
+        ReadyPacket(Clock value) {
+            super(value);
+        }
+    }
+
+    public static final class ClockHandler implements IMessageHandler<ClockPacket, IMessage> {
+
+        @Override
+        public IMessage onMessage(ClockPacket m, MessageContext ctx) {
+            var listener = clocks;
+            if (listener != null) listener.accept(m.value, ctx.netHandler);
+            return null;
+        }
+    }
+
+    public static final class ReadyHandler implements IMessageHandler<ReadyPacket, IMessage> {
+
+        @Override
+        public IMessage onMessage(ReadyPacket m, MessageContext ctx) {
+            HologramAssemblyEffects.ready(ctx.getServerHandler().playerEntity, m.value);
+            return null;
+        }
+    }
+
     public static final class FrameHandler implements IMessageHandler<FramePacket, IMessage> {
 
         @Override
         public IMessage onMessage(FramePacket m, MessageContext ctx) {
-            var listener = receiver;
+            var listener = m.preview ? previews : receiver;
             if (listener != null) listener.accept(m.value, ctx.netHandler);
             return null;
         }

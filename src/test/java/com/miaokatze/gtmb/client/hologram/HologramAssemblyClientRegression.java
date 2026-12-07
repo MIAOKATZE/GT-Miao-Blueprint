@@ -26,6 +26,7 @@ public final class HologramAssemblyClientRegression {
     }
 
     public static void run() {
+        HologramAssemblyLightRegression.verify();
         landingHandoff();
         exteriorGeometry();
         double near = HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .05, 4612, 8);
@@ -118,8 +119,11 @@ public final class HologramAssemblyClientRegression {
             check(first.pending() == 0, "vertical sections hand off independently");
         }
         try (var reloaded = new HologramAssemblyLanding(Collections.singletonList(high))) {
-            HologramAssemblyLanding.uploaded(masked, -32, 16, 32);
+            check(reloaded.pending() == 2, "clearing blocks does not install the empty terrain result");
+            HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial() - 1, -32, 16, 32);
             check(reloaded.pending() == 2, "an upload from a previous world must not acknowledge a new ticket");
+            HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial(), -32, 16, 32);
+            check(reloaded.pending() == 0, "the installed empty terrain result acknowledges the current ticket");
         }
     }
 
@@ -142,6 +146,77 @@ public final class HologramAssemblyClientRegression {
             Collections.emptyList());
     }
 
+    private static void landingGroundLight(Frame crushFrame, Set<BlockPos> machine) {
+        Bounds b = crushFrame.bounds();
+        Frame dropFrame = new Frame(
+            crushFrame.job(),
+            crushFrame.dimension(),
+            Operation.BLUEPRINT,
+            0,
+            1,
+            Motion.DROP,
+            0,
+            41,
+            81,
+            b,
+            b,
+            b.minX() >> 4,
+            b.minZ() >> 4,
+            0,
+            Collections.emptyList());
+        var scene = new HologramAssemblyField.Occupied() {
+
+            public boolean at(int x, int y, int z) {
+                return terrainAt(x, y, z) || isPlannedCell(x, y, z);
+            }
+
+            public boolean terrainAt(int x, int y, int z) {
+                // An open pit at local (0, 0) and an already-present obstacle at local (4, 4).
+                int dx = x - b.minX(), dz = z - b.minZ();
+                return y == b.minY() - 1 && (dx != 0 || dz != 0) || y == b.minY() && dx == 4 && dz == 4;
+            }
+
+            private boolean isPlannedCell(int x, int y, int z) {
+                return machine.contains(new BlockPos(x - b.minX(), y - b.minY(), z - b.minZ()));
+            }
+        };
+        var drop = new HologramAssemblyGeometry(dropFrame, machine, scene);
+        var crush = new HologramAssemblyGeometry(crushFrame, machine, scene);
+        check(
+            drop.receivers.stream()
+                .anyMatch(r -> machine.contains(groundCell(r))),
+            "airborne destination must receive light inside its future footprint");
+        for (var r : drop.receivers) {
+            BlockPos tile = groundCell(r);
+            check(
+                scene.supports(tile.x() + b.minX(), b.minY() - 1, tile.z() + b.minZ())
+                    && !scene.terrainAt(tile.x() + b.minX(), b.minY(), tile.z() + b.minZ()),
+                "no receiver may be placed over unsupported air or inside real terrain");
+        }
+        check(
+            crush.receivers.stream()
+                .noneMatch(r -> machine.contains(groundCell(r))),
+            "crush keeps the previous machine-based grounding");
+        check(
+            drop.floor.stream()
+                .map(p -> p.points)
+                .collect(java.util.stream.Collectors.toList())
+                .equals(
+                    crush.floor.stream()
+                        .map(p -> p.points)
+                        .collect(java.util.stream.Collectors.toList())),
+            "the floor paths still route around the original footprint");
+    }
+
+    private static BlockPos groundCell(HologramAssemblyGeometry.Receiver r) {
+        return new BlockPos(
+            (int) r.corner()
+                .x(),
+            0,
+            (int) r.corner()
+                .z());
+    }
+
     private static void exteriorGeometry() {
         Bounds bounds = new Bounds(-18, 42, -9, -14, 46, -5);
         Frame frame = frame(bounds, bounds);
@@ -158,6 +233,23 @@ public final class HologramAssemblyClientRegression {
         HologramAssemblyGeometry a = new HologramAssemblyGeometry(frame, first, air);
         HologramAssemblyGeometry b = new HologramAssemblyGeometry(frame, second, air);
         check(!a.arcs.isEmpty() && !a.electrodes.isEmpty() && !a.walls.isEmpty(), "closed shell has a live exterior");
+        check(
+            a.floor.isEmpty() && a.runoff.isEmpty() && a.receivers.isEmpty(),
+            "empty air cannot receive a ground discharge");
+        HologramAssemblyField.Occupied island = (x, y, z) -> y == frame.minY() - 1 && x >= frame.minX() - 3
+            && x <= frame.maxX() + 3
+            && z >= frame.minZ() - 3
+            && z <= frame.maxZ() + 3;
+        landingGroundLight(frame, first);
+        var grounded = new HologramAssemblyGeometry(frame, first, island);
+        check(!grounded.floor.isEmpty() && !grounded.receivers.isEmpty(), "actual platform receives the field");
+        for (var paths : java.util.Arrays.asList(grounded.floor, grounded.runoff))
+            for (Path path : paths) for (int i = 1; i < path.points.size(); i++) check(
+                HologramAssemblyGeometry.clear(
+                    path.points.get(i - 1),
+                    path.points.get(i),
+                    (x, y, z) -> !island.at(x + frame.minX(), y + frame.minY() - 1, z + frame.minZ())),
+                "ground channel crossed the platform edge");
         check(
             a.walls.stream()
                 .allMatch(w -> w.cap() == 5),

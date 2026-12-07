@@ -50,6 +50,8 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
             mixins.add("hologram.MixinAssemblyWorldSlice");
             mixins.add("hologram.MixinAssemblyMeshingTask");
             mixins.add("hologram.MixinAssemblySectionUpload");
+            mixins.add("hologram.MixinAssemblyEmptyBuildOutput");
+            mixins.add("hologram.MixinAssemblyEmptySectionUpload");
         }
         return mixins;
     }

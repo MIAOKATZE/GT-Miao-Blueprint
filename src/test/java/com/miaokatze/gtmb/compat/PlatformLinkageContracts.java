@@ -39,16 +39,25 @@ public final class PlatformLinkageContracts {
     private final Map<String, ClassNode> platform = new HashMap<>();
     private final List<String> failures = new ArrayList<>();
     private final Set<String> compiledMixins = new HashSet<>();
-    private final Set<String> terrainSelectors = new HashSet<>();
+    private final Set<Set<?>> terrainSelectors = new HashSet<>();
     private int references, selectors, targets;
 
     private static final String SLICE = "com/gtnewhorizons/angelica/rendering/celeritas/world/WorldSlice";
     private static final String MESHER = "com/gtnewhorizons/angelica/rendering/celeritas/AngelicaChunkBuilderMeshingTask";
+    private static final String LIGHT_CACHE = "com/gtnewhorizons/angelica/rendering/celeritas/light/LightDataCache";
+    private static final String BLOCK_ACCESS = "net/minecraft/world/IBlockAccess";
     private static final String LOOKUP = "(III)Lnet/minecraft/block/Block;";
+    private static final String PACKED_LIGHT = "(IIII)I";
+    private static final String BLOCK_MCP = "getBlock";
+    private static final String BLOCK_SRG = "func_147439_a";
+    private static final String LIGHT_MCP = "getLightBrightnessForSkyBlocks";
+    private static final String LIGHT_SRG = "func_72802_i";
     private static final List<String> TERRAIN_HOOKS = Arrays.asList(
         "hologram.MixinAssemblyWorldSlice",
         "hologram.MixinAssemblyMeshingTask",
-        "hologram.MixinAssemblySectionUpload");
+        "hologram.MixinAssemblySectionUpload",
+        "hologram.MixinAssemblyEmptyBuildOutput",
+        "hologram.MixinAssemblyEmptySectionUpload");
     private static final String CELERITAS = "com/gtnewhorizons/angelica/rendering/celeritas/";
     private static final String CHUNKS = "org/embeddedt/embeddium/impl/render/chunk/";
 
@@ -67,7 +76,9 @@ public final class PlatformLinkageContracts {
                     if (!entry.getName()
                         .endsWith(".class")) continue;
                     try (InputStream in = jar.getInputStream(entry)) {
-                        ClassNode type = read(in, ClassReader.SKIP_CODE);
+                        int flags = entry.getName()
+                            .equals(LIGHT_CACHE + ".class") ? 0 : ClassReader.SKIP_CODE;
+                        ClassNode type = read(in, flags);
                         contract.platform.put(type.name, type);
                     }
                 }
@@ -159,23 +170,43 @@ public final class PlatformLinkageContracts {
 
     /** Check the actual declaring override in each namespace and the worker call that reaches it. */
     private void checkTerrainRenderer(File normal) throws Exception {
-        Set<String> aliases = new HashSet<>(Arrays.asList("getBlock" + LOOKUP, "func_147439_a" + LOOKUP));
-        if (!terrainSelectors.equals(aliases)) failures.add("WorldSlice selector pair changed: " + terrainSelectors);
-        checkTerrainOverride(platform.get(SLICE), "getBlock");
+        Set<Set<String>> aliases = new HashSet<>(
+            Arrays.asList(
+                new HashSet<>(Arrays.asList(BLOCK_MCP + LOOKUP, BLOCK_SRG + LOOKUP)),
+                new HashSet<>(Arrays.asList(LIGHT_MCP + PACKED_LIGHT, LIGHT_SRG + PACKED_LIGHT))));
+        if (!terrainSelectors.equals(aliases)) failures.add("WorldSlice selector pairs changed: " + terrainSelectors);
+        ClassNode devSlice = platform.get(SLICE);
+        checkTerrainOverride(devSlice, BLOCK_MCP, LOOKUP);
+        checkTerrainOverride(devSlice, LIGHT_MCP, PACKED_LIGHT);
+        checkTerrainLightConsumer(platform.get(LIGHT_CACHE), LIGHT_MCP);
         try (JarFile jar = new JarFile(normal)) {
-            checkTerrainOverride(entry(jar, SLICE + ".class"), "func_147439_a");
+            ClassNode releaseSlice = entry(jar, SLICE + ".class");
+            checkTerrainOverride(releaseSlice, BLOCK_SRG, LOOKUP);
+            checkTerrainOverride(releaseSlice, LIGHT_SRG, PACKED_LIGHT);
+            checkTerrainLightConsumer(entry(jar, LIGHT_CACHE + ".class"), LIGHT_SRG);
             checkLandingUpload(jar);
             for (String path : Arrays.asList(MESHER + ".class", "META-INF/versions/17/" + MESHER + ".class")) {
                 ClassNode worker = entry(jar, path);
                 boolean terrainRead = false;
                 for (MethodNode method : worker.methods)
                     if ("execute".equals(method.name)) for (AbstractInsnNode op : method.instructions.toArray())
-                        if (op instanceof MethodInsnNode call && "net/minecraft/world/IBlockAccess".equals(call.owner)
-                            && "func_147439_a".equals(call.name)
+                        if (op instanceof MethodInsnNode call && BLOCK_ACCESS.equals(call.owner)
+                            && BLOCK_SRG.equals(call.name)
                             && LOOKUP.equals(call.desc)) terrainRead = true;
                 if (!terrainRead) failures.add(normal.getName() + ": no terrain block lookup in " + path + " execute");
             }
         }
+    }
+
+    private void checkTerrainLightConsumer(ClassNode cache, String name) {
+        if (cache != null)
+            for (MethodNode method : cache.methods) if (method.name.equals("compute") && method.desc.equals("(III)I"))
+                for (AbstractInsnNode op : method.instructions.toArray())
+                    if (op instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKEINTERFACE
+                        && BLOCK_ACCESS.equals(call.owner)
+                        && name.equals(call.name)
+                        && PACKED_LIGHT.equals(call.desc)) return;
+        failures.add("Missing terrain brightness read in LightDataCache.compute: " + name + PACKED_LIGHT);
     }
 
     private void checkLandingUpload(JarFile jar) throws Exception {
@@ -192,17 +223,30 @@ public final class PlatformLinkageContracts {
                 .noneMatch(m -> m.name.equals("finalizeSection") && m.desc.equals(signature)))
                 failures.add(jar.getName() + " missing exact mesh finalizer in " + root + MESHER);
             ClassNode manager = entry(jar, root + CHUNKS + "RenderSectionManager.class");
-            boolean ordered = false;
+            boolean ordered = false, emptyOutput = false;
+            for (MethodNode method : manager.methods) if (method.name.equals("submitRebuildTasks")) {
+                boolean emptyData = false;
+                for (AbstractInsnNode op : method.instructions.toArray()) {
+                    if (op instanceof FieldInsnNode field && field.owner.equals(CHUNKS + "RenderSection")
+                        && field.name.equals("EMPTY_DATA")
+                        && field.getOpcode() == Opcodes.GETSTATIC) emptyData = true;
+                    if (op instanceof MethodInsnNode call && call.owner.equals(CHUNKS + "compile/ChunkBuildOutput")
+                        && call.name.equals("<init>")
+                        && emptyData) emptyOutput = true;
+                }
+            }
             for (MethodNode method : manager.methods) if (method.name.equals("processChunkBuildResults")) {
-                boolean uploaded = false;
+                boolean filtered = false, uploaded = false;
                 for (AbstractInsnNode op : method.instructions.toArray()) if (op instanceof MethodInsnNode call) {
-                    if (call.owner.equals(CHUNKS + "region/RenderRegionManager") && call.name.equals("uploadMeshes"))
-                        uploaded = true;
+                    if (call.owner.equals(manager.name) && call.name.equals("filterChunkBuildResults")) filtered = true;
+                    if (call.owner.equals(CHUNKS + "region/RenderRegionManager") && call.name.equals("uploadMeshes")
+                        && filtered) uploaded = true;
                     if (call.owner.equals(manager.name) && call.name.equals("updateSectionInfo") && uploaded)
                         ordered = true;
                 }
             }
             if (!ordered) failures.add(jar.getName() + " missing mesh upload before section publication in " + root);
+            if (!emptyOutput) failures.add(jar.getName() + " missing synchronous empty section output in " + root);
         }
         ClassNode renderer = entry(jar, CELERITAS + "AngelicaRenderSectionManager.class");
         boolean receipt = false;
@@ -222,12 +266,12 @@ public final class PlatformLinkageContracts {
         }
     }
 
-    private void checkTerrainOverride(ClassNode slice, String name) {
+    private void checkTerrainOverride(ClassNode slice, String name, String descriptor) {
         if (slice != null) for (MethodNode method : slice.methods) if (method.name.equals(name)
-            && method.desc.equals(LOOKUP)
+            && method.desc.equals(descriptor)
             && (method.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_PUBLIC)) == Opcodes.ACC_PUBLIC)
             return;
-        failures.add("Missing public WorldSlice override " + name + LOOKUP);
+        failures.add("Missing public WorldSlice override " + name + descriptor);
     }
 
     private static boolean owned(String owner) {
@@ -243,6 +287,7 @@ public final class PlatformLinkageContracts {
             || owner.startsWith("com/gtnewhorizon/gtnhlib/")
             || owner.startsWith("codechicken/nei/")
             || owner.startsWith("com/gtnewhorizons/angelica/")
+            || owner.startsWith(CHUNKS)
             || owner.startsWith("appeng/")
             || owner.startsWith("com/gtnewhorizons/modularui/")
             || owner.startsWith("com/gtnewhorizon/structurelib/")
@@ -376,14 +421,14 @@ public final class PlatformLinkageContracts {
                 Object values = annotation.values.get(i + 1);
                 List<?> alternatives = values instanceof List<?> ? (List<?>) values
                     : java.util.Collections.singletonList(values);
+                if (owner.equals(SLICE)
+                    && annotation.desc.equals("Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;"))
+                    terrainSelectors.add(new HashSet<>(alternatives));
                 for (Object value : alternatives) {
                     String selector = value.toString();
                     int descriptor = selector.indexOf('(');
                     String name = descriptor < 0 ? selector : selector.substring(0, descriptor);
                     String desc = descriptor < 0 ? null : selector.substring(descriptor);
-                    if (owner.equals(SLICE)
-                        && annotation.desc.equals("Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;"))
-                        terrainSelectors.add(selector);
                     // stable_12 mcp-srg.srg: these dual-name selectors intentionally support both namespaces.
                     // Only normalize a known alias when its exact MCP sibling is present in this annotation.
                     if ("func_145841_b".equals(name) && alternatives.contains("writeToNBT")) name = "writeToNBT";
@@ -391,8 +436,12 @@ public final class PlatformLinkageContracts {
                     if ("func_149749_a".equals(name) && alternatives.contains("breakBlock")) name = "breakBlock";
                     if ("func_145842_c".equals(name) && alternatives.contains("receiveClientEvent(II)Z"))
                         name = "receiveClientEvent";
-                    if (owner.equals(SLICE) && selector.equals("func_147439_a" + LOOKUP)
-                        && alternatives.contains("getBlock" + LOOKUP)) name = "getBlock";
+                    if (owner.equals(SLICE)) {
+                        if (selector.equals(BLOCK_SRG + LOOKUP) && alternatives.contains(BLOCK_MCP + LOOKUP))
+                            name = BLOCK_MCP;
+                        if (selector.equals(LIGHT_SRG + PACKED_LIGHT)
+                            && alternatives.contains(LIGHT_MCP + PACKED_LIGHT)) name = LIGHT_MCP;
+                    }
                     selectors++;
                     if (member(owner, name, desc, false, new HashSet<>()) == null)
                         failures.add(source + " Mixin selector missing: " + owner + "." + selector);

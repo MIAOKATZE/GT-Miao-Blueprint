@@ -10,11 +10,14 @@ varying float worldY;
 varying vec4 effect;
 varying vec3 shape;
 #ifndef ORBITAL_WORKBENCH
+attribute vec3 aSurface;
 varying vec2 nativeSpriteUV;
+varying float contactLight;
 #endif
 void main() {
 #ifndef ORBITAL_WORKBENCH
-    nativeSpriteUV = gl_MultiTexCoord0.xy;
+    nativeSpriteUV = aSurface.xy;
+    contactLight = aSurface.z;
 #endif
     uv = aUV;
     groundXZ = aPosition.xz;

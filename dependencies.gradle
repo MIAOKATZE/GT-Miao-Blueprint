@@ -21,6 +21,8 @@ dependencies {
     testImplementation("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     // The optional client Mixin uses the mapped Chisel renderer.
     compileOnly("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
+    // Empty terrain builds use renderer types in the optional client mixin only.
+    compileOnly("com.github.GTNewHorizons:Angelica:${packVersion("Angelica")}:dev") { transitive = false }
     // GT's native BlockMachines also links the Chisel interface during the demolition regression.
     testImplementation("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:CookingForBlockheads:${packVersion("CookingForBlockheads")}:dev") { transitive = false }

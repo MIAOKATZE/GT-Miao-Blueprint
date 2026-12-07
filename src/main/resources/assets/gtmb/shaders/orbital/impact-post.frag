@@ -47,5 +47,9 @@ void main() {
                           max(sceneLuma(uv+vec2(0.0,scatter.y)),sceneLuma(uv-vec2(0.0,scatter.y))));
         silver += .12 * strike * (1.0-silver) * smoothstep(.72,.96,crest);
     }
+    // Preserve separate daylight values for the upper sky, bright steel, and the white arc core.
+    float shoulder = smoothstep(.38,.92,luma);
+    float chroma = max(sampleColor.b,max(sampleColor.g,sampleColor.r)) - min(sampleColor.b,min(sampleColor.g,sampleColor.r));
+    silver -= shoulder * (.12 + .22*smoothstep(.025,.23,chroma));
     gl_FragColor = vec4(mix(sampleColor.rgb, vec3(clamp(silver, 0.0, 0.98)), weight), sampleColor.a);
 }

@@ -29,7 +29,9 @@ public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingP
             .isClient() && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && System.getProperty("miaotest.host.runId") != null
             && System.getProperty("gtmb.testlab.assembly") != null)
-            return Collections.singletonList("MixinDedicatedAssemblySound");
+            return "assembly-dev10".equals(System.getProperty("gtmb.testlab.dedicatedScenario"))
+                ? Arrays.asList("MixinDedicatedAssemblySound", "MixinDev10Camera")
+                : Collections.singletonList("MixinDedicatedAssemblySound");
         if (GtmbIntegratedCenterScenario.isDemolition(GtmbIntegratedCenterScenario.action()) && FMLLaunchHandler.side()
             .isClient()) return Collections.singletonList("MixinFormedCenterWorldWrites");
         boolean demolition = Boolean.getBoolean("gtmb.testlab.paidConstruction")

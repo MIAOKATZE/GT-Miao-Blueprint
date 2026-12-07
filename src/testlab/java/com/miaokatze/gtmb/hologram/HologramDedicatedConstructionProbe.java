@@ -85,6 +85,8 @@ public final class HologramDedicatedConstructionProbe {
     private final String topologyAction = formedTopologyAction();
     private final boolean observeWorldWrites = formedDemolition() || !topologyAction.isEmpty();
     private final long[] paidTickSpans;
+    private final long[] postCompleteTickSpans;
+    private final HologramDedicatedPerformance.HeapWindow paidHeap, postCompleteHeap;
     private final JsonArray samples = new JsonArray();
     private HologramFourMachineWorldFixture fixture;
     private volatile WorldServer world;
@@ -116,7 +118,8 @@ public final class HologramDedicatedConstructionProbe {
     private String paidEventFailure;
     private long paidAccepted, paidComplete, paidFirstPlace, paidLastPlace, paidFirstPlaceTick, paidLastPlaceTick;
     private long serverTickStart, paidFormationStart;
-    private int paidTickSamples;
+    private int paidTickSamples, postCompleteTickSamples;
+    private long postCompleteClosedAt;
 
     private HologramDedicatedConstructionProbe(boolean integrated) throws Exception {
         this.integrated = integrated;
@@ -139,6 +142,10 @@ public final class HologramDedicatedConstructionProbe {
             preview == null && paid == null || !Boolean.getBoolean(CANCELLATION),
             "Complete target fixtures cannot use the EBF cancellation arm");
         paidTickSpans = paid == null ? null : new long[8192];
+        boolean performance = HologramDedicatedPerformance.enabled();
+        paidHeap = performance ? new HologramDedicatedPerformance.HeapWindow() : null;
+        postCompleteHeap = performance ? new HologramDedicatedPerformance.HeapWindow() : null;
+        postCompleteTickSpans = performance ? new long[8192] : null;
         require(
             run.equals(
                 read(output.resolve("owner.json")).get("runId")
@@ -265,9 +272,14 @@ public final class HologramDedicatedConstructionProbe {
         if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
             probe.paidRequest = request;
             probe.paidAccepted = System.nanoTime();
+            if (probe.paidHeap != null) probe.paidHeap.start();
         } else if (request.equals(probe.paidRequest) && reply.phase() == HologramStockNativeWire.Phase.COMPLETE
             && probe.paidComplete == 0) {
                 probe.paidComplete = System.nanoTime();
+                if (probe.paidHeap != null) {
+                    probe.paidHeap.finish();
+                    probe.postCompleteHeap.start();
+                }
             }
     }
 
@@ -285,10 +297,11 @@ public final class HologramDedicatedConstructionProbe {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void serverTickStart(TickEvent.ServerTickEvent event) {
-        if (paid != null && staged
-            && !finished
-            && (paidComplete == 0 || topology != null)
-            && event.phase == TickEvent.Phase.START) serverTickStart = System.nanoTime();
+        if (!finished && event.phase == TickEvent.Phase.START
+            && ((paid != null && staged
+                && (paidComplete == 0 || topology != null || paidHeap != null && postCompleteClosedAt == 0))
+                || assembly != null && HologramDedicatedAssemblyProbe.dev10()))
+            serverTickStart = System.nanoTime();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -435,6 +448,7 @@ public final class HologramDedicatedConstructionProbe {
         ItemStack controller = quick ? HologramQuickVoucherEvidence.controller()
             : HologramFourMachineSpec.EBF.registeredController();
         if (!staged) {
+            if (assembly != null && !assembly.watchNativeAt(a[0], a[2])) return;
             if (carriedReference == null) {
                 var config = HologramLocalControllerCapture.toolSettings(actor.getHeldItem());
                 config.setBoolean("presetActive", true);
@@ -1118,10 +1132,23 @@ public final class HologramDedicatedConstructionProbe {
         serverTickStart = 0;
         if (start == 0) return;
         long end = System.nanoTime();
+        if (assembly != null && HologramDedicatedAssemblyProbe.dev10()) assembly.serverTick(end - start);
         if (topology != null) topology.serverTick(start, end);
-        else if (paidAccepted != 0) {
+        else if (paidAccepted != 0 && (paidComplete == 0 || start < paidComplete)) {
             require(paidTickSamples < paidTickSpans.length, "Paid server tick sample bound exceeded");
             paidTickSpans[paidTickSamples++] = end - start;
+            if (paidHeap != null && paidComplete == 0) paidHeap.sample();
+        } else if (postCompleteHeap != null && paidComplete != 0 && postCompleteClosedAt == 0) {
+            if (end - paidComplete >= HologramDedicatedPerformance.WORLD_WINDOW_NANOS) {
+                postCompleteHeap.finish();
+                postCompleteClosedAt = end;
+            } else {
+                require(
+                    postCompleteTickSamples < postCompleteTickSpans.length,
+                    "Post-complete tick sample bound exceeded");
+                postCompleteTickSpans[postCompleteTickSamples++] = end - start;
+                postCompleteHeap.sample();
+            }
         }
     }
 
@@ -1176,9 +1203,24 @@ public final class HologramDedicatedConstructionProbe {
         int writes = paidTarget.verifyWrites();
         long deducted = 0;
         var nativeStock = context(AE_SOURCE);
+        var paidBill = new JsonArray();
         for (var item : stock) {
             require(nativeStock.countLong(item, Long.MAX_VALUE) == 0, "Exact finite AE material was not debited");
             deducted += item.stackSize;
+            if (paidHeap != null) {
+                var entry = new JsonObject();
+                entry.addProperty(
+                    "item",
+                    GameRegistry.findUniqueIdentifierFor(item.getItem())
+                        .toString());
+                entry.addProperty("damage", item.getItemDamage());
+                entry.addProperty("count", item.stackSize);
+                if (item.hasTagCompound()) entry.addProperty(
+                    "nbt",
+                    item.getTagCompound()
+                        .toString());
+                paidBill.add(entry);
+            }
         }
         require(writes == expected && deducted == expected, "Paid world writes and finite AE debit differ");
         require(
@@ -1209,6 +1251,23 @@ public final class HologramDedicatedConstructionProbe {
             serverMspt(
                 Arrays.copyOf(paidTickSpans, paidTickSamples),
                 "FML ServerTick HIGHEST START to LOWEST END, paid ACCEPTED through COMPLETE submitted"));
+        if (paidHeap != null) {
+            require(postCompleteClosedAt != 0, "Client finished before the native server observation window");
+            var performance = new JsonObject();
+            performance.addProperty("seed", world.getSeed());
+            performance.add("anchor", new Gson().toJsonTree(fixture.anchor()));
+            performance.addProperty("controller", paidTarget.metaId());
+            performance.add("finiteAeDebits", paidBill);
+            performance.add("acceptedToCompleteHeap", paidHeap.receipt());
+            performance.add("postCompleteHeap", postCompleteHeap.receipt());
+            performance.addProperty("postCompleteDurationNanos", postCompleteClosedAt - paidComplete);
+            performance.add(
+                "postCompleteMspt",
+                serverMspt(
+                    Arrays.copyOf(postCompleteTickSpans, postCompleteTickSamples),
+                    "Full FML server ticks inside the fixed post-COMPLETE window"));
+            measured.add("performance", performance);
+        }
         measured.addProperty("publications", HologramConstructionJournal.publications - publications);
         measured.addProperty("publishNanos", HologramConstructionJournal.publishNanos - publishNanos);
         measured.add("client", client);
@@ -1291,6 +1350,10 @@ public final class HologramDedicatedConstructionProbe {
         paidSample.addProperty("nativeFormed", true);
         paidSample.addProperty("nativeSectors", sectors);
         paidSample.addProperty("formationAfterPortsNanos", elapsed);
+        if ((formedDemolition() || !topologyAction.isEmpty()) && assembly != null) {
+            var anchor = fixture.anchor();
+            if (!assembly.watchNativeAt(anchor[0], anchor[2])) return;
+        }
         if (!topologyAction.isEmpty()) {
             require(!integrated && paidWriteHookCalls > 0, "The dedicated topology witness did not see the paid body");
             topology = new HologramDedicatedTopologyScenario(

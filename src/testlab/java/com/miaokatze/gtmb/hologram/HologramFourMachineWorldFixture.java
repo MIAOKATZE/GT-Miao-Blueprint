@@ -106,7 +106,9 @@ public final class HologramFourMachineWorldFixture {
             empty >= 0 && actor.inventory.getStackInSlot(34) == null,
             "Owned projector and terminal slots unavailable");
         toolSlot = empty;
-        int[] base = fixtureAnchor(originalX, originalZ);
+        int[] base = HologramDedicatedAssemblyProbe.dev10() ? new int[] { -200, 80, -424 }
+            : HologramDedicatedPerformance.enabled() ? new int[] { -184, 80, -424 }
+                : fixtureAnchor(originalX, originalZ);
         x = base[0] + chunkOffsetX * 16;
         y = base[1];
         z = base[2];
@@ -724,6 +726,8 @@ public final class HologramFourMachineWorldFixture {
     }
 
     private int bankY() {
+        if (HologramDedicatedAssemblyProbe.dev10()) return world.getChunkFromBlockCoords(x + 34, z - 40)
+            .getHeightValue((x + 34) & 15, (z - 40) & 15) + 25;
         return paidConstruction ? y + 80 : y;
     }
 

@@ -10,8 +10,11 @@ import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
+import net.minecraft.world.World;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
+
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 
 /** Isolated, bounded render snapshot. Never exposes a live world or a live tile entity to renderers. */
 final class HologramBlockAccess implements IBlockAccess {
@@ -29,6 +32,37 @@ final class HologramBlockAccess implements IBlockAccess {
     private HologramRenderWorld renderWorld;
     private Block renderingBlock;
     private int renderingX, renderingY, renderingZ, renderingMetadata;
+
+    @FunctionalInterface
+    interface AssemblyCells {
+
+        Cell at(int x, int y, int z);
+    }
+
+    private World lightWorld;
+    private int originX, originZ;
+    private AssemblyCells assemblyCells;
+    private boolean stationaryAssembly;
+
+    void assemblyEnvironment(World world, int x, int z, AssemblyCells neighbors, boolean stationary) {
+        stationaryAssembly = stationary;
+        lightWorld = world;
+        originX = x;
+        originZ = z;
+        assemblyCells = neighbors;
+    }
+
+    private Cell assemblyNeighbor(int x, int y, int z) {
+        return assemblyCells == null || y < 0 || y >= 256 ? null : assemblyCells.at(originX + x, y, originZ + z);
+    }
+
+    private boolean naturalNeighbor(int x, int y, int z) {
+        return stationaryAssembly && lightWorld != null
+            && y >= 0
+            && y < 256
+            && !HologramAssemblyMask.hidden(originX + x, y, originZ + z);
+    }
+
     private boolean neighborRead;
     private int neighborX, neighborY, neighborZ;
     private HologramState.Cell neighbor;
@@ -97,14 +131,24 @@ final class HologramBlockAccess implements IBlockAccess {
     public Block getBlock(int x, int y, int z) {
         if (isRendering(x, y, z)) return renderingBlock;
         HologramState.Cell cell = neighborAt(x, y, z);
-        Block block = cell == null ? null : cell.block(actual(cell));
+        if (cell == null) {
+            Cell adjacent = assemblyNeighbor(x, y, z);
+            if (adjacent != null) return Block.getBlockById(adjacent.blockId());
+            return naturalNeighbor(x, y, z) ? lightWorld.getBlock(originX + x, y, originZ + z) : Blocks.air;
+        }
+        Block block = cell.block(actual(cell));
         return block == null ? Blocks.air : block;
     }
 
     public int getBlockMetadata(int x, int y, int z) {
         if (isRendering(x, y, z)) return renderingMetadata;
         HologramState.Cell cell = neighborAt(x, y, z);
-        return cell == null ? 0 : actual(cell) ? cell.meta : cell.wantMeta;
+        if (cell == null) {
+            Cell adjacent = assemblyNeighbor(x, y, z);
+            if (adjacent != null) return adjacent.meta();
+            return naturalNeighbor(x, y, z) ? lightWorld.getBlockMetadata(originX + x, y, originZ + z) : 0;
+        }
+        return actual(cell) ? cell.meta : cell.wantMeta;
     }
 
     public TileEntity getTileEntity(int x, int y, int z) {
@@ -186,7 +230,7 @@ final class HologramBlockAccess implements IBlockAccess {
     }
 
     boolean contains(int x, int y, int z) {
-        return cells.at(x, y, z) != null;
+        return cells.at(x, y, z) != null || assemblyNeighbor(x, y, z) != null;
     }
 
     void close() {
@@ -220,7 +264,15 @@ final class HologramBlockAccess implements IBlockAccess {
     }
 
     public int getLightBrightnessForSkyBlocks(int x, int y, int z, int minimum) {
-        return 0xf000f0;
+        if (lightWorld == null) return 0xf000f0;
+        int wx = originX + x, wz = originZ + z;
+        return HologramAssemblyMask.terrainLight(
+            lightWorld.getLightBrightnessForSkyBlocks(wx, y, wz, minimum),
+            wx,
+            y,
+            wz,
+            minimum,
+            getBlock(x, y, z).getUseNeighborBrightness());
     }
 
     public int isBlockProvidingPowerTo(int x, int y, int z, int side) {
@@ -232,7 +284,14 @@ final class HologramBlockAccess implements IBlockAccess {
     }
 
     public BiomeGenBase getBiomeGenForCoords(int x, int z) {
-        return BiomeGenBase.plains;
+        return lightWorld == null ? BiomeGenBase.plains : lightWorld.getBiomeGenForCoords(originX + x, originZ + z);
+    }
+
+    float brightness(int x, int y, int z) {
+        if (lightWorld == null) return 1;
+        int packed = getLightBrightnessForSkyBlocks(x, y, z, 0);
+        int level = Math.max((packed >>> 4) & 15, ((packed >>> 20) & 15) - lightWorld.skylightSubtracted);
+        return lightWorld.provider.lightBrightnessTable[level];
     }
 
     public int getHeight() {

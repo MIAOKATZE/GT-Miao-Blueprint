@@ -32,6 +32,7 @@ final class HologramAssemblyLayout {
     private final ForgeDirection front;
     private final Operation operation;
     private final Bounds overall;
+    private final List<HologramAssemblyWire.Contact> contacts;
     private final List<Frame> frames = new ArrayList<>();
     private long next;
 
@@ -54,6 +55,11 @@ final class HologramAssemblyLayout {
         base = cells.size() / count;
         extra = cells.size() % count;
         overall = bounds(cells);
+        contacts = HologramAssemblyContacts.select(
+            () -> cells.stream()
+                .map(Change::before)
+                .iterator(),
+            overall);
     }
 
     private static Bounds bounds(List<Change> cells) {
@@ -142,7 +148,8 @@ final class HologramAssemblyLayout {
                         at.x() >> 4,
                         at.z() >> 4,
                         i / HologramAssemblyWire.PAGE,
-                        cells));
+                        cells,
+                        i == 0 ? contacts : java.util.Collections.emptyList()));
             }
         }
         return !chunks.isEmpty();

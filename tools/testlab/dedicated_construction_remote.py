@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import importlib.util
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -36,6 +37,7 @@ CARRIED = 'carried-controller-ebf'
 CARRIED_CENTER = 'carried-controller-center'
 CARRIED_QUICK = 'carried-controller-quick'
 ASSEMBLY_AREA = 'assembly-area'
+DEV10 = 'assembly-dev10'
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
 FORMED_DEMOLITION_ACTIONS = ('creative-baseline', 'creative-demolish', 'survival-demolish')
@@ -52,7 +54,7 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
-        if job['scenario'] not in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA):
+        if job['scenario'] not in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA, DEV10):
             flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
@@ -269,7 +271,28 @@ def verify_assembly(receipt, client, mode, output=None):
     if operations and (operations != {'BLUEPRINT', 'CUT', 'PASTE', 'AREA_DEMOLISH'} or not witnessed['cancelIssued']):
         raise ValueError('Production did not complete all area actions and the cancellation arm')
     jobs = {row['job']: row for row in witnessed['jobs']}
+    if receipt['samples'] and 'performance' in receipt['samples'][0]:
+        verify_center_performance(receipt['samples'][0], witnessed, client, jobs, enabled)
     sounds = client['sounds']
+    if 'dev10' in witnessed:
+        ledger = [(v['operation'],v['changed'],v['unchanged']) for v in witnessed['dev10']]
+        if ledger != [('BUILD',4612,0),('DEMOLISH',4612,0),('REPLACE',4608,4)]:
+            raise ValueError('Native dev10 paid writes or retained machine positions differ')
+        build,demolish,replace=witnessed['dev10']
+        initial=build['bankBefore']
+        expected={k:v-((v+1)//2) for k,v in initial.items()}
+        if build['bankAfter']!=expected or demolish['bankBefore']!=expected or demolish['bankAfter']!=initial:
+            raise ValueError('Native dev10 build payment and dismantling recovery do not match the finite bank')
+        counts=replace['bankBefore'].copy()
+        for pair,count in replace['oldToNewMaterials'].items():
+            old,new=pair.split(' => ')
+            if old!=new:
+                counts[old]+=count
+                counts[new]-=count
+        if counts!=replace['bankAfter']:
+            raise ValueError('Actual dev10 replacement recovery and costs differ from the old/new appearances')
+        if not client['sceneFrameGaps']:
+            raise ValueError('No native dev10 frame intervals')
     if not enabled:
         if (jobs or sounds or any(client[key] for key in (
                 'effectFrames', 'fieldFrames', 'postFrames', 'receivedUniqueParts', 'receivedDuplicateParts'))
@@ -311,6 +334,33 @@ def verify_assembly(receipt, client, mode, output=None):
             matching = [row for row in jobs.values() if row['operation'] == proof['operation'] and not row['replay']]
             if len(matching) != 1 or matching[0]['actorCells'] != proof['changedCells']:
                 raise ValueError('Area world and exact outgoing appearance counts differ')
+    if 'dev10' in witnessed:
+        preparation = {}
+        for event in witnessed['serverPreparation']:
+            preparation.setdefault(event['job'], []).append(event)
+        if set(preparation) != set(jobs):
+            raise ValueError('Dev10 native viewers did not witness preparation for every job')
+        for job, events in preparation.items():
+            ticks = [event['worldTick'] for event in events]
+            if ([event['phase'] for event in events] != ['layout','firstPage','pagesSealed','ready','clock']
+                    or sorted(ticks) != ticks or ticks[-1] <= ticks[-2]):
+                raise ValueError('Missing ready acknowledgement or out-of-order dev10 start clock for ' + job)
+        for operation, count in (('BLUEPRINT',4612),('AREA_DEMOLISH',4612),('REPLACE',9216)):
+            for role in ('operator','observer-replay'):
+                replay = role=='observer-replay'
+                matches=[j for j in jobs.values() if j['replay']==replay and j['operation']==operation]
+                if len(matches)!=1 or matches[0]['actorCells']!=count or matches[0]['groups']!=1 or matches[0]['secondPackets']<=0:
+                    raise ValueError('Incorrect native dev10 cell/recipient/group count for '+operation+'/'+role)
+                camera=client['movieCameras'][role+'/'+operation]
+                baseline=client['movieCameras']['operator/BLUEPRINT']
+                x,y,z=witnessed['dev10Origin']
+                expected=(x+34,y+26,z+42,math.degrees(math.atan2(17,-25)),math.degrees(math.atan2(12,math.hypot(17,25))))
+                if any(abs(camera[k]-v)>.015 for k,v in zip(('x','y','z','yaw','pitch'),expected)):
+                    raise ValueError('Native dev10 camera differs from the approved absolute eye and aim')
+                if (camera['width'],camera['height'],camera['fov'])!=(960,450,62) or any(
+                        abs(camera[k]-baseline[k])>.015 for k in ('x','y','z','yaw','pitch')) or camera['held']==replay:
+                    raise ValueError('Dev10 camera or held item changed across rounds')
+        return
     verify_replacement_appearances(receipt, jobs, client)
     for operation in {row['operation'] for row in jobs.values() if row['replay']}:
         operator = [shot for shot in client['screenshots'] if shot['role'] == 'operator' and shot['operation'] == operation]
@@ -330,6 +380,39 @@ def verify_assembly(receipt, client, mode, output=None):
                     if not any(shot['phase'] == 'contact' and (shot['landedBatches'] or shot['terrainReadyParts'])
                                for shot in role_shots):
                         raise ValueError('The actual contact frame did not preserve landed geometry for ' + operation)
+
+
+def verify_center_performance(sample, witness, client, jobs, enabled):
+    server = sample['performance']
+    player = sample['client']['performance']
+    world = player['postCompleteWorld']
+    minimum = world['windowNanos']
+    if (minimum != 75_000_000_000 or world['durationNanos'] < minimum
+            or server['postCompleteDurationNanos'] < minimum or world['frameIntervals'] <= 0
+            or not 0 < world['p95FrameGapNanos'] <= world['maxFrameGapNanos']
+            or not 0 < world['maxFrameGapAtNanos'] <= world['durationNanos']
+            or server['postCompleteMspt']['samples'] <= 0
+            or sum(item['count'] for item in server['finiteAeDebits']) != sample['deducted']):
+        raise ValueError('Paid center performance windows or finite-stock identity did not match the fixture')
+    for heap in (server['acceptedToCompleteHeap'], server['postCompleteHeap'],
+                 player['confirmationToCompleteFrameHeap'], world['heap']):
+        if (heap['samples'] < 2 or heap['peakUsedBytes'] < max(heap['initialUsedBytes'], heap['finalUsedBytes'])
+                or min(heap['initialUsedBytes'], heap['finalUsedBytes']) <= 0
+                or min(heap['gcCollections'], heap['gcMillis']) < 0):
+            raise ValueError('Invalid heap sample or GC counters for a paid center window')
+    traffic = client['animationTraffic']
+    visual, mask, clock, ready = (traffic[key] for key in ('visualS2C', 'maskS2C', 'clockS2C', 'readyC2S'))
+    if not enabled:
+        if any(row['packets'] or row['payloadBytes'] for row in (visual, mask, clock, ready)):
+            raise ValueError('Animation-off sent an actual Forge visual, mask or clock payload')
+        return
+    job = jobs.get(sample['request'])
+    if (len(jobs) != 1 or not job or visual['packets'] < job['actorPackets']
+            or visual['payloadBytes'] != job['actorBytes'] or visual['payloadBytes'] <= 0
+            or mask['packets'] != witness['actorMaskPackets']
+            or mask['payloadBytes'] != witness['actorMaskPayloadBytes']
+            or min(clock['packets'], ready['packets']) <= 0):
+        raise ValueError('Forge payload counts did not agree with the paid center animation')
 
 
 def verify_replacement_appearances(receipt, jobs, client):
@@ -856,11 +939,13 @@ def verify_topology_client_frames(output, clients):
             raise ValueError(f'Center arm {number} did not render the exact native source')
 
 
-def server_settings(root, world, protected_run=None):
+def server_settings(root, world, protected_run=None, peaceful=False):
     values = host.properties(root / 'server.properties')
     values.update({'level-name': world.name, 'level-type': 'FLAT', 'level-seed': '61312138', 'online-mode': 'false',
                    'server-ip': '127.0.0.1', 'enable-query': 'false', 'enable-rcon': 'false',
                    'op-permission-level': '2', 'white-list': 'true', 'spawn-protection': '2' if protected_run else '0'})
+    if peaceful:
+        values['difficulty'] = '0'
     # Vanilla enables spawn protection only with a non-empty operator list. The tested player stays non-operator.
     operators = [{'uuid': str(uuid.uuid5(uuid.UUID(protected_run), 'unconnected-spawn-owner')),
                   'name': 'GtmbSpawnOwner', 'level': 1}] if protected_run else []
@@ -908,12 +993,14 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA)
+                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, CARRIED_CENTER, CARRIED_QUICK,
+                                                                            ASSEMBLY_AREA, DEV10)
                 or job.get('assembly') not in (None, 'on', 'off', 'baseline')
                 or type(job.get('protectGtsr', False)) is not bool
                 or job.get('assembly') and (not job['scenario'] or job['previewOnly'])
-                or job['scenario'] == ASSEMBLY_AREA and job.get('assembly') not in ('on', 'off')
-                or job['scenario'] in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) and job['previewOnly']
+                or job['scenario'] in (CARRIED_CENTER, CARRIED_QUICK) and job.get('assembly') is not None
+                or job['scenario'] in (ASSEMBLY_AREA, DEV10) and job.get('assembly') not in ('on', 'off')
+                or job['scenario'] in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA, DEV10) and job['previewOnly']
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or 'formedAction' not in job or job['formedAction'] not in (
@@ -935,10 +1022,13 @@ def run_server(work, run):
         host.require_memory()
         artifacts = host.bundle_artifacts(work / 'bundle.json', MODULE)
         candidate = next(row for row in artifacts if row['modId'] == MODULE)
-        port = int(host.properties(root / 'server.properties')['server-port'])
+        properties_path = root / 'server.properties'
+        port = int(host.properties(properties_path)['server-port'])
+        survival_demolish = job['formedAction'] == 'survival-demolish'
         result.update(instance=str(root), candidateSHA256=candidate['sha256'])
         host.write(output / 'owner.json', {'runId': run, 'module': MODULE})
         with host.lease(root, run, output, active) as (owner, lock):
+            original_properties_sha = host.sha(properties_path) if survival_demolish else None
             config_entries = None
             try:
                 if stop_requested(work, run):
@@ -949,7 +1039,20 @@ def run_server(work, run):
                 with ExitStack() as stack:
                     stack.enter_context(preparation.prepared(root, config_entries, run, output, active))
                     protected_run = run if job['scenario'] == CARRIED else None
-                    stack.enter_context(settings(root, server_settings(root, world, protected_run), output, active))
+                    peaceful = job['scenario'] == DEV10 or survival_demolish
+                    stack.enter_context(settings(root, server_settings(root, world, protected_run, peaceful),
+                                                 output, active))
+                    if survival_demolish:
+                        configured = host.properties(properties_path)
+                        if (configured.get('difficulty') != '0' or configured.get('gamemode', '0') != '0'
+                                or configured.get('level-name') != world.name):
+                            raise RuntimeError('Expected peaceful survival inside the owned demolition world')
+                        result['worldSettings'] = {
+                            'difficulty': 0,
+                            'gamemode': 0,
+                            'registeredPropertiesSHA256': original_properties_sha,
+                            'stagedPropertiesSHA256': host.sha(properties_path),
+                        }
                     stack.enter_context(host.installed(root, artifacts, output / 'server-jars', extra_alive=active))
                     helper = host.unredirected(root / 'mods' / HELPER)
                     with helper.open('xb') as target:
@@ -1000,6 +1103,10 @@ def run_server(work, run):
                         or not managed_files_restored(output, output, output / 'server-jars')
                         or (root / 'mods' / HELPER).exists()):
                     raise RuntimeError('Linux GTMB native recovery or server shutdown is incomplete')
+                if survival_demolish:
+                    cleanup['serverPropertiesRestored'] = host.sha(properties_path) == original_properties_sha
+                    if not cleanup['serverPropertiesRestored']:
+                        raise RuntimeError('Registered server.properties was not restored after survival demolition')
                 client_qa.delete_world(world, root, run)
                 cleanup.update(worldDeleted=True, managedFilesRestored=True, actorRestored=True)
                 if (receipt.get('passed') is not True
@@ -1007,7 +1114,7 @@ def run_server(work, run):
                     raise RuntimeError('Linux GTMB business or artifact assertions failed')
                 if job['previewOnly']:
                     verify_preview(receipt, run, job['scenario'], job['meshDiagnostics'])
-                elif job['scenario'] and job['scenario'] != ASSEMBLY_AREA:
+                elif job['scenario'] and job['scenario'] not in (ASSEMBLY_AREA, DEV10):
                     verify_paid(receipt, run, job['scenario'], job.get('formedAction'))
                     if job.get('formedAction'):
                         verify_formed_action(receipt, run, job['formedAction'])
@@ -1144,7 +1251,7 @@ def run_client(args):
         raise RuntimeError('Prepared client helper or instance path mismatch')
     artifacts = host.bundle_artifacts(args.bundle, MODULE)
     candidate = next(row for row in artifacts if row['modId'] == MODULE)
-    if args.scenario in FULL_CELLS and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
+    if (args.scenario in FULL_CELLS or args.scenario == DEV10) and not any(row['modId'] == 'gtsr' and row['variant'] == 'normal' for row in artifacts):
         raise ValueError('Include the matching GTSR runtime for the full scenario')
     if args.scenario and not args.preview_only:
         with zipfile.ZipFile(candidate['path']) as archive:
@@ -1193,9 +1300,19 @@ def run_client(args):
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
         report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
-    if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) or args.assembly:
+    if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA, DEV10) or args.assembly:
         report['windowsAvailableMiB'] = host.require_memory() // 1048576
         report['linuxReadiness'] = carried_server_readiness(remote)
+    if args.scenario == DEV10:
+        with zipfile.ZipFile(candidate['path']) as jar:
+            if 'gtmb-testlab/dev10-south.json.gz' not in jar.namelist():
+                raise ValueError('This candidate lacks the pinned native dev10 fixture')
+        report['constructionDisplay'].update(width=960,height=450,verticalFov=62)
+        report['captureMovie'] = bool(args.movie)
+        if args.movie_audio_reference and not args.movie_audio_reference.is_file():
+            raise ValueError('Approved score manifest is missing')
+        if args.movie and (not args.movie.is_file() or not args.movie_reference.is_dir()):
+            raise ValueError('Movie capture requires ffmpeg and the dev10 reference directory')
     if not args.execute:
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0
@@ -1246,7 +1363,7 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
-            if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) or args.assembly:
+            if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA, DEV10) or args.assembly:
                 splash = root / 'config/Betterloadingscreen/betterloadingscreen.cfg'
                 if splash.is_file():
                     configs.append(dict(path=str(splash), module=MODULE, category='general',
@@ -1269,9 +1386,26 @@ def run_client(args):
                 guide['properties']['placement.carried.skipConfirmation'] = 'false'
             stack.enter_context(preparation.prepared(root, configs, run, output / 'client-config', active))
             stack.enter_context(host.installed(root, artifacts, output / 'client-jars', extra_alive=active))
-            stack.enter_context(settings(root, {'options.txt': original + b'\nfullscreen:false\npauseOnLostFocus:false\n'
-                                                                          b'soundCategory_master:0.0\nrenderDistance:3\n'},
+            custom = {'fullscreen':'false', 'pauseOnLostFocus':'false', 'soundCategory_master':'1.0' if args.movie else '0.0',
+                      'renderDistance':'8' if args.scenario==DEV10 else '3'}
+            if args.scenario==DEV10:
+                custom.update(viewBobbing='false',fov='-0.2',soundCategory_music='0.0',
+                              soundCategory_weather='0.0',soundCategory_ambient='0.0',soundCategory_block='1.0',
+                              soundCategory_player='0.0',soundCategory_neutral='0.0',soundCategory_hostile='0.0',soundCategory_record='0.0',soundCategory_master='1.0' if args.movie else '0.0')
+            original = b'\n'.join(line for line in original.splitlines()
+                                  if line.partition(b':')[0].decode('ascii','ignore') not in custom)
+            options = original + b'\n' + ''.join(k+':'+v+'\n' for k,v in custom.items()).encode('ascii')
+            stack.enter_context(settings(root, {'options.txt': options},
                                          output / 'client-settings', active))
+            if args.movie:
+                applied = dict(line.split(':',1) for line in settings_file.read_text(encoding='utf-8').splitlines()
+                               if line.startswith('soundCategory_') and ':' in line)
+                expected_mix = {k:v for k,v in custom.items() if k.startswith('soundCategory_')}
+                if any(applied.get(k)!=v for k,v in expected_mix.items()):
+                    raise ValueError('Isolated game sound category levels differ from the planned capture')
+                report['recordedSoundCategories'] = expected_mix
+                host.write(output / 'wave-routing.json', {'levels': expected_mix, 'optionsSHA256': host.sha(settings_file),
+                           'backend':'wave', 'device': 'OpenAL Soft on Wave File Writer'})
             def tunnel_started(port, identity):
                 report['tunnel'] = {'localPort': port, 'remotePort': ready['port'], 'process': identity}
 
@@ -1280,7 +1414,8 @@ def run_client(args):
             stack.callback(api.CloseDesktop, desktop)
             report['privateDesktop'] = startup.lpDesktop
             command = client_qa.command_with(launch, {'--username': client_qa.ACTOR, '--uuid': client_qa.ACTOR_UUID,
-                                                       '--width': '1280', '--height': '720'})
+                                                       '--width': '960' if args.scenario==DEV10 else '1280',
+                                                       '--height': '450' if args.scenario==DEV10 else '720'})
             command = [value for value in command if not value.startswith('-Xmx')]
             command[1:1] = ['-Xmx4G', *fixture_flags(run, output, job),
                             '-Dmiaotest.host.port=' + str(port)]
@@ -1288,13 +1423,25 @@ def run_client(args):
                 command.insert(1, '-Dgtmb.testlab.coldOpenMeshDiagnostics=true')
             console = stack.enter_context((output / 'client-console.log').open('wb'))
             host.require_memory()
-            process = host.launch_private_desktop(command, cwd=root, startup=startup, stdout=console)
+            from runtime_windows import owned_windows
+            environment = None
+            if args.movie:
+                from assembly_movie import wave_environment
+                environment = wave_environment(output)
+                command.insert(1, '-Dgtmb.testlab.captureMovie=true')
+            process = host.launch_private_desktop(command, cwd=root, startup=startup, stdout=console, env=environment)
             stack.callback(stop_client)
             owner['child'] = host.identity(process.pid)
             host.write(lock, owner)
             sent = set()
             until = time.monotonic() + args.timeout
             while active() and time.monotonic() < until:
+                if 'gameWindow' not in report:
+                    name = startup.lpDesktop.rsplit('\\',1)[-1]
+                    windows = owned_windows(name, process.pid)
+                    if any(w['visible'] and (w['className']=='SDL_app' or 'GLFW' in w['className'] or 'LWJGL' in w['className']) for w in windows):
+                        report['gameWindow'] = dict(desktop=name,pid=process.pid,windows=windows)
+                        host.write(output/'private-window.json',report['gameWindow'])
                 fixture.synchronize(sent)
                 time.sleep(.4 if (output / 'server-0.json').exists() else 2)
             if active():
@@ -1308,13 +1455,20 @@ def run_client(args):
                                and result.get('artifact', {}).get('jarSha256') == candidate['sha256']
                                for result in (client_result, server_result))):
                 raise RuntimeError('GTMB Linux fixture business or artifact assertions failed')
+            if args.movie:
+                if 'gameWindow' not in report:
+                    raise ValueError('The game window was not witnessed on its private desktop')
+                mixer = (output/'openal.log').read_text(encoding='utf-8',errors='replace')
+                devices = re.findall(r'Created device [^\n]+',mixer)
+                if not devices or any('Wave File Writer' not in dev for dev in devices):
+                    raise ValueError('The client did not exclusively use the Wave File Writer')
             if args.preview_only:
                 sample = verify_preview(server_result, run, args.scenario, args.mesh_diagnostics)
                 screenshot = output / 'screenshots/gtmb-cold-open-complete.png'
                 if (sample != host.read(output / 'client-0.json') or sample['screenshot'] != screenshot.relative_to(output).as_posix()
                         or not screenshot.is_file()):
                     raise ValueError('Cold preview did not preserve the matching client receipt and complete frame')
-            elif args.scenario and args.scenario != ASSEMBLY_AREA:
+            elif args.scenario and args.scenario not in (ASSEMBLY_AREA, DEV10):
                 if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
                 if args.scenario in (CARRIED, CARRIED_QUICK) and args.assembly is None:
@@ -1351,7 +1505,7 @@ def run_client(args):
             if args.assembly in ('on', 'off'):
                 verify_assembly(server_result, host.read(output / 'client-90.json'), args.assembly, output)
         report['status'] = 'PASS'
-    except (OSError, RuntimeError, ValueError, KeyError) as error:
+    except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
     finally:
         if 'tunnel' in report:
@@ -1403,6 +1557,13 @@ def run_client(args):
             except (OSError, RuntimeError, ValueError, KeyError) as error:
                 cleanup['linuxServerCleanupError'] = remote.redact(str(error))
                 report.update(status='FAIL', error=report.get('error', cleanup['linuxServerCleanupError']))
+        if report.get('status') == 'PASS' and args.movie:
+            host.write(output / 'capture-recovered.json', {'runId': run, 'cleanup': cleanup, 'at': host.stamp()})
+            try:
+                from assembly_movie import movie
+                report['movies'] = movie(output, args.movie, args.movie_reference, audio_reference=args.movie_audio_reference)
+            except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                report.update(status='FAIL', error=remote.redact(str(error)))
         report['finishedAt'] = host.stamp()
         host.write(output / 'report.json', report)
     print(json.dumps({'runId': run, 'status': report['status'], 'evidence': str(output)}, ensure_ascii=False))

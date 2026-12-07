@@ -35,6 +35,9 @@ public final class HologramAssemblyWireRegression {
             List<Change> changes = shape(count, false);
             List<Frame> frames = build(changes, ForgeDirection.SOUTH);
             int groups = (count + 4611) / 4612;
+            var contacts = frames.get(0)
+                .contacts();
+            check(!contacts.isEmpty() && contacts.size() <= 12, "physical terminals");
             int[] sizes = new int[groups];
             Set<Cell> unique = new HashSet<>();
             Set<String> parts = new HashSet<>();
@@ -53,6 +56,12 @@ public final class HologramAssemblyWireRegression {
                         && f.endTick() - f.contactTick() == 56,
                     "drop clock");
                 check(parts.add(f.group() + "/" + f.chunkX() + "/" + f.chunkZ() + "/" + f.part()), "unique page");
+                check(
+                    f.part() == 0 ? f.contacts()
+                        .equals(contacts)
+                        : f.contacts()
+                            .isEmpty(),
+                    "every watched column can recover the same job terminals");
                 roundTrip(f);
                 for (Cell c : f.cells()) {
                     check(c.x() >> 4 == f.chunkX() && c.z() >> 4 == f.chunkZ(), "watched chunk only");
@@ -69,7 +78,13 @@ public final class HologramAssemblyWireRegression {
             if (count == 7441) {
                 Map<Integer, Integer> original = membership(frames, false);
                 Collections.shuffle(changes, new Random(191));
-                check(original.equals(membership(build(changes, ForgeDirection.SOUTH), false)), "input order");
+                var shuffled = build(changes, ForgeDirection.SOUTH);
+                check(original.equals(membership(shuffled, false)), "input order");
+                check(
+                    contacts.equals(
+                        shuffled.get(0)
+                            .contacts()),
+                    "terminal order");
                 check(
                     original.equals(membership(build(shape(count, true), ForgeDirection.EAST), true)),
                     "local facing");
@@ -108,6 +123,29 @@ public final class HologramAssemblyWireRegression {
             "removed only");
         check(build(Collections.emptyList(), ForgeDirection.SOUTH).isEmpty(), "empty");
         roundTrip(removed);
+        var preview = new HologramAssemblyWire.FramePacket(removed);
+        preview.preview = true;
+        var prepared = Unpooled.buffer();
+        preview.toBytes(prepared);
+        var restored = new HologramAssemblyWire.FramePacket();
+        restored.fromBytes(prepared);
+        check(restored.preview && removed.equals(restored.value), "cold preview carries exactly the native fragment");
+        prepared.release();
+        var shifted = removed.shifted(JOB, -9, 900);
+        check(
+            shifted.cells() == removed.cells() && shifted.contacts() == removed.contacts()
+                && shifted.contactTick() == removed.contactTick() + 900,
+            "common clock consumes retained geometry");
+        for (long tick : new long[] { -2, -1, 1024 }) {
+            var clock = new HologramAssemblyWire.Clock(JOB, -9, tick);
+            var wire = Unpooled.buffer();
+            new HologramAssemblyWire.ClockPacket(clock).toBytes(wire);
+            check(wire.readableBytes() == 29, "clock contains no second geometry payload");
+            var decoded = new HologramAssemblyWire.ClockPacket();
+            decoded.fromBytes(wire);
+            check(clock.equals(decoded.value), "preparation fence, cancellation and common start round-trip");
+            wire.release();
+        }
         var oldSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 187);
         var newSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 14763);
         check(!oldSkin.equals(newSkin), "skin-only change survives net-change coalescing");

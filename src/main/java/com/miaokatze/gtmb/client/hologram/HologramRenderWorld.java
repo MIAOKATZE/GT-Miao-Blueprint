@@ -74,17 +74,18 @@ final class HologramRenderWorld extends World {
 
     @Override
     public BiomeGenBase getBiomeGenForCoords(int x, int z) {
-        return BiomeGenBase.plains;
+        return access instanceof HologramBlockAccess view ? view.getBiomeGenForCoords(x, z) : BiomeGenBase.plains;
     }
 
     @Override
     public int getLightBrightnessForSkyBlocks(int x, int y, int z, int minimum) {
-        return 0xf000f0;
+        return access instanceof HologramBlockAccess view ? view.getLightBrightnessForSkyBlocks(x, y, z, minimum)
+            : 0xf000f0;
     }
 
     @Override
     public float getLightBrightness(int x, int y, int z) {
-        return 1;
+        return access instanceof HologramBlockAccess view ? view.brightness(x, y, z) : 1;
     }
 
     @Override

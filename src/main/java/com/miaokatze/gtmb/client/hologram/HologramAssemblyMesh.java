@@ -26,9 +26,20 @@ final class HologramAssemblyMesh implements AutoCloseable {
     private HologramState.Preparation preparation;
     private HologramNativeMesh mesh;
     private final int ox, oz;
+    private final HologramAssemblyCasing casing;
+    private final HologramBlockAccess.AssemblyCells neighbors;
+    private final boolean stationary;
     private final AxisAlignedBB bounds;
 
     HologramAssemblyMesh(Collection<Cell> cells) {
+        this(cells, null, null, true);
+    }
+
+    HologramAssemblyMesh(Collection<Cell> cells, HologramAssemblyCasing casing,
+        HologramBlockAccess.AssemblyCells neighbors, boolean stationary) {
+        this.stationary = stationary;
+        this.neighbors = neighbors;
+        this.casing = casing;
         pending = cells.iterator();
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
@@ -48,6 +59,10 @@ final class HologramAssemblyMesh implements AutoCloseable {
     boolean visible(Frustrum frustum, double dy) {
         return frustum
             .isBoxInFrustum(bounds.minX, bounds.minY + dy, bounds.minZ, bounds.maxX, bounds.maxY + dy, bounds.maxZ);
+    }
+
+    boolean complete() {
+        return pending == null && preparation == null && (mesh == null || mesh.complete());
     }
 
     void prepare(long deadline) {
@@ -96,6 +111,14 @@ final class HologramAssemblyMesh implements AutoCloseable {
                 true,
                 1,
                 false);
+            mesh.access()
+                .assemblyEnvironment(
+                    net.minecraft.client.Minecraft.getMinecraft().theWorld,
+                    ox,
+                    oz,
+                    neighbors,
+                    stationary);
+            if (casing != null) mesh.captureCasing((vertices, count) -> casing.add(vertices, count, ox, oz));
             preparation = null;
         }
         if (mesh != null && !mesh.complete()) mesh.advance(deadline, 256);

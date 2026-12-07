@@ -19,7 +19,9 @@ import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.Electrode;
 import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.P;
 import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.Path;
 import com.miaokatze.gtmb.client.hologram.HologramAssemblyGeometry.Wall;
+import com.miaokatze.gtmb.hologram.HologramAssemblyContacts;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Contact;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 
@@ -30,10 +32,20 @@ final class HologramAssemblyField {
     interface Occupied {
 
         boolean at(int worldX, int worldY, int worldZ);
+
+        default boolean terrainAt(int x, int y, int z) {
+            return at(x, y, z);
+        }
+
+        default boolean supports(int x, int y, int z) {
+            return at(x, y, z);
+        }
     }
 
     private final Frame frame;
     private final Occupied scene;
+    private final Standby network;
+    final HologramAssemblyCasing casing = new HologramAssemblyCasing();
     private final Set<BlockPos> cells = new HashSet<>();
     private HologramAssemblyGeometry geometry;
     private final Map<Integer, List<FlightPiece>> flightBands = new HashMap<>();
@@ -43,6 +55,11 @@ final class HologramAssemblyField {
     private final boolean crush;
     private P eye;
     private int wakeFaces, floorFaces, arcFaces;
+    int casingFaces, receiverFaces;
+
+    int electrodes() {
+        return geometry == null ? 0 : geometry.electrodes.size();
+    }
 
     int wakeFaces() {
         return wakeFaces;
@@ -57,7 +74,12 @@ final class HologramAssemblyField {
     }
 
     HologramAssemblyField(Frame frame, Occupied scene) {
+        this(frame, scene, null);
+    }
+
+    HologramAssemblyField(Frame frame, Occupied scene, Standby network) {
         this.frame = frame;
+        this.network = network;
         this.scene = scene;
         crush = frame.motion() == Motion.CRUSH;
         for (int i = 0; i < 4; i++) rims.add(new ArrayList<>());
@@ -87,13 +109,22 @@ final class HologramAssemblyField {
         for (List<Wall> rim : rims) rim.clear();
     }
 
-    int draw(double ageTicks, double lift, double remaining, double cameraX, double cameraY, double cameraZ) {
-        wakeFaces = floorFaces = arcFaces = 0;
-        if (cells.isEmpty() || ageTicks < (crush ? -41 : -28) || ageTicks >= (crush ? 40 : 48)) return 0;
+    void prepare() {
         if (geometry == null) {
-            geometry = new HologramAssemblyGeometry(frame, cells, scene);
+            geometry = new HologramAssemblyGeometry(
+                frame,
+                cells,
+                scene,
+                network == null ? null : network.contacts(frame));
             linkRim();
         }
+        casing.select(frame, geometry);
+    }
+
+    int draw(double ageTicks, double lift, double remaining, double cameraX, double cameraY, double cameraZ) {
+        wakeFaces = floorFaces = arcFaces = casingFaces = receiverFaces = 0;
+        if (cells.isEmpty() || ageTicks < (crush ? -41 : -28) || ageTicks >= (crush ? 40 : 48)) return 0;
+        prepare();
         eye = new P(cameraX - frame.minX(), cameraY - frame.minY(), cameraZ - frame.minZ());
         draw.begin();
         double age = ageTicks / 20, rate = crush ? 3.5 : 1, seconds = age + 1.40 / rate;
@@ -107,15 +138,21 @@ final class HologramAssemblyField {
             }
         }
         if (crush && age > -2.05 && age < .10) exterior(age);
+        int beforeSkin = draw.faces();
+        casing.draw(frame, geometry, eye, age, crush ? 0 : lift, remaining, crush);
+        casingFaces = draw.faces() - beforeSkin;
         if (!crush && age < 0) traction(age, lift);
-        arcFaces = draw.faces() - wakeFaces;
+        if (!crush && age < .68) bodyArcs(age, lift);
+        arcFaces = draw.faces() - wakeFaces - casingFaces;
         boolean pressure = crush && age > -.40 && age < .10;
         if (pressure) pressure(age);
         int start = draw.faces();
+        groundLight(age);
+        receiverFaces = draw.faces() - start;
         floor(ageTicks);
         floorFaces = draw.faces() - start;
         int submitted = draw.finish(eye, rate, pressure);
-        if (submitted == 0) wakeFaces = floorFaces = arcFaces = 0;
+        if (submitted == 0) wakeFaces = floorFaces = arcFaces = casingFaces = receiverFaces = 0;
         return submitted;
     }
 
@@ -522,6 +559,36 @@ final class HologramAssemblyField {
                 }
             }
             ribbons(run);
+            P shell = e.pole()
+                .add(0, lift, 0);
+            double capture = smooth((catchLift + 40 - lift) / 40);
+            if (capture > 0 && shell.distance(prev) > .07) {
+                run.clear();
+                P origin = shell, tip = prev;
+                double reachDown = .14 + .86 * capture;
+                for (int j = 1; j <= 12; j++) {
+                    double u = j / 12. * reachDown;
+                    double bend = Math.sin(Math.PI * u) * Math.min(2, shell.distance(tip) * .15);
+                    P knot = shell.mix(tip, u)
+                        .add(
+                            nx * bend * (.6 + .5 * broken(u, 7, key + 37)) + nz * bend * .58 * broken(u, 9, key + 17),
+                            0,
+                            nz * bend * (.6 + .5 * broken(u, 7, key + 37)) - nx * bend * .58 * broken(u, 9, key + 17));
+                    stroke(
+                        eye,
+                        run,
+                        origin,
+                        knot,
+                        .11 + .07 * capture,
+                        .62 + .37 * capture,
+                        (.35 + .58 * capture) * (1 - .35 * u),
+                        .83,
+                        key + j * 29,
+                        age);
+                    origin = knot;
+                }
+                ribbons(run);
+            }
             if (fork != null && extent > forkAt + .025 && stroke < .83) {
                 run.clear();
                 prev = fork;
@@ -554,32 +621,64 @@ final class HologramAssemblyField {
         return t * t * (3 - 2 * t);
     }
 
-    private void floor(double ticks) {
-        double age = crush ? ticks : ticks + 24;
-        if (age > 0 && age < 40) {
-            double mainSpeed = 1;
-            for (Path p : geometry.floor) {
-                if (p.branch == 0) mainSpeed = p.length / 24;
-                plateChannel(
-                    p,
-                    age,
-                    mainSpeed * (p.branch == 0 ? 1 : .55),
-                    p.branch == 0 ? 1.20 : .58,
-                    clamp((40 - age) / 11));
-            }
+    static double current(double age, boolean crush, int index) {
+        double buildup = smooth((age + (crush ? 2.05 : 1.4)) / .45);
+        double tick = age * 20 - index * .47, pilot = .5 + .5 * Math.cos(tick * .81 + index * 1.9);
+        double strike = Math.exp(-Math.abs(tick) * .39), echo = Math.exp(-Math.abs(tick - 10) * .47);
+        double sustain = age < 0 ? .25 + .32 * pilot * pilot : .20 * Math.exp(-age * 3);
+        return clamp(buildup * (sustain + .94 * strike + .78 * echo));
+    }
+
+    private void groundLight(double age) {
+        for (var r : geometry.receivers) {
+            double light = current(age, crush, r.electrode());
+            if (light > .035) draw.ground(r.corner(), r.shoe(), r.radius(), light, geometry.seed + r.electrode());
         }
+    }
+
+    private void bodyArcs(double age, double lift) {
+        for (Path p : geometry.arcs) {
+            if (!p.roof) continue;
+            double power = current(age, false, p.route);
+            List<Stroke> run = new ArrayList<>();
+            for (int j = 1; j < p.points.size(); j++) {
+                double u = p.station[j] / p.length;
+                double wave = .5 + .5 * Math.cos(u * 14 - age * 19 + p.seed);
+                double heat = power * (.26 + .74 * wave * wave);
+                stroke(
+                    eye,
+                    run,
+                    p.points.get(j - 1)
+                        .add(0, lift, 0),
+                    p.points.get(j)
+                        .add(0, lift, 0),
+                    (.075 + .14 * heat) * Math.min(1.45, .6 + p.reach * .18),
+                    heat,
+                    .34 * power + .72 * heat,
+                    .82,
+                    p.seed + j * 31,
+                    age);
+            }
+            ribbons(run);
+        }
+    }
+
+    private void floor(double ticks) {
+        if (!crush && ticks < 5) floorCircuit(ticks + 24, false, 1 - smooth(ticks / 5));
+        if (ticks >= 0) floorCircuit(ticks, true, 1);
         double t = crush ? ticks * 1.2 : ticks;
         if (t < 0 || t >= 48) return;
         if (!crush && t < 25) {
             double mass = Math.min(1.62, .83 + .053 * Math.cbrt(geometry.volume));
             for (int i = 0; i < Math.min(4, geometry.electrodes.size()); i++) {
                 double tick = Math.floor(t) - (i == 0 ? 0 : 1 + i % 2);
-                if (tick >= 0) shoeImpact(geometry.electrodes.get(i), tick, mass, i);
+                Electrode electrode = geometry.electrodes.get(i);
+                if (tick >= 0 && geometry.grounded.contains(electrode.foot())) shoeImpact(electrode, tick, mass, i);
             }
         }
         for (Path p : geometry.runoff)
             plateChannel(p, t, p.length / p.transit, p.gauge, crush ? 1 - smooth((ticks - 34) / 5) : 1);
-        if (t < 27 && !geometry.feet.isEmpty()) {
+        if (t < 27 && !geometry.feet.isEmpty() && geometry.grounded.contains(geometry.feet.get(0))) {
             P p = geometry.feet.get(0);
             double power = (.48 + .44 * Math.exp(-t * .42) + .50 * Math.exp(-Math.abs(t - 10.4) * .60))
                 * clamp((27 - t) / 12);
@@ -617,7 +716,7 @@ final class HologramAssemblyField {
 
     private void shoeImpact(Electrode electrode, double t, double mass, int index) {
         P shoe = electrode.foot();
-        int side = electrode.side(), seed = geometry.seed + 97 * index, key = Math.floorMod(seed, 3071);
+        int side = electrode.shoeSide(), seed = geometry.seed + 97 * index, key = Math.floorMod(seed, 3071);
         P normal = new P(HologramAssemblyGeometry.DX[side], 0, HologramAssemblyGeometry.DZ[side]);
         P tangent = new P(normal.z(), 0, -normal.x());
         double load = index == 0 ? 1 : .67 + .14 * noise(seed, 152), width = .94 + .30 * mass;
@@ -696,14 +795,40 @@ final class HologramAssemblyField {
         }
     }
 
+    private void floorCircuit(double age, boolean returning, double strength) {
+        if (age <= 0 || age >= 40) return;
+        double mainSpeed = 1;
+        for (Path p : geometry.floor) {
+            boolean main = p.branch == 0;
+            if (main) mainSpeed = p.length / 24;
+            // A short tributary remains attached to its original knot in both directions.
+            double delay = returning && !main ? 24 - p.delay : p.delay;
+            plateChannel(
+                p,
+                age,
+                mainSpeed * (main ? 1 : .55),
+                main ? 1.20 : .58,
+                strength * clamp((40 - age) / 11),
+                returning && main,
+                delay);
+        }
+    }
+
     private void plateChannel(Path p, double age, double speed, double gauge, double power) {
-        double head = (age - p.delay) * speed;
+        plateChannel(p, age, speed, gauge, power, false, p.delay);
+    }
+
+    private void plateChannel(Path p, double age, double speed, double gauge, double power, boolean reverse,
+        double delay) {
+        double head = (age - delay) * speed;
         if (head <= 0 || speed <= 0) return;
         double strength = power * clamp((47.7 - age) / 6.4);
         P tip = null;
         double lag = 0;
         for (int j = 1; j < p.points.size(); j++) {
-            double from = p.station[j - 1], to = p.station[j];
+            int start = reverse ? p.points.size() - j : j - 1, end = reverse ? start - 1 : j;
+            double from = reverse ? p.length - p.station[start] : p.station[start],
+                to = reverse ? p.length - p.station[end] : p.station[end];
             if (from >= head || to <= from) break;
             double u = clamp((head - from) / (to - from)), since = (head - .5 * (from + Math.min(to, head))) / speed;
             double charge = Math.exp(-.42 * since), fleck = noise(p.seed, (int) Math.floor(.95 * to) + 121);
@@ -712,15 +837,15 @@ final class HologramAssemblyField {
                 * Math.exp(-.006 * since)
                 * clamp((47.8 - 2.8 * (1 - fleck) - age) / 4.8);
             double alpha = strength * clamp(.94 * charge + tail), w = (.43 + .16 * charge) * gauge * Math.sqrt(p.reach);
-            P a = p.points.get(j - 1)
+            P a = p.points.get(start)
                 .add(0, .016, 0),
                 b = a.mix(
-                    p.points.get(j)
+                    p.points.get(end)
                         .add(0, .016, 0),
                     u);
             double nose = Math.max(.07, clamp((head - (from + u * (to - from))) / .24)),
                 neck = Math.max(.07, clamp((head - from) / .24));
-            P left = p.plateSides[j - 1].mul(w * neck), right = p.plateSides[j - 1].mix(p.plateSides[j], u)
+            P left = p.plateSides[start].mul(w * neck), right = p.plateSides[start].mix(p.plateSides[end], u)
                 .mul(w * nose);
             int key = Math.floorMod(p.seed, 3071);
             draw.strip(a, b, left, right, 12, key, alpha, since, charge);
@@ -774,7 +899,7 @@ final class HologramAssemblyField {
     static final class Standby {
 
         @Desugar
-        private record Port(P face, P foot, P node) {}
+        private record Port(P face, P foot, P node, int side) {}
 
         @Desugar
         private record Link(Port a, Port b, List<P> points, boolean feed, int seed) {}
@@ -782,6 +907,31 @@ final class HologramAssemblyField {
         private final Occupied occupied;
         private final Supplier<? extends Iterable<Cell>> members;
         private List<Link> links;
+        private List<Contact> fixed;
+
+        void bind(List<Contact> stations) {
+            if (!stations.isEmpty() && !stations.equals(fixed)) {
+                fixed = stations;
+                invalidate();
+            }
+        }
+
+        private final List<Electrode> contacts = new ArrayList<>();
+
+        List<Electrode> contacts(Frame f) {
+            if (links == null) prepare(f);
+            P offset = new P(f.overallMinX() - f.minX(), f.overallMinY() - f.minY(), f.overallMinZ() - f.minZ());
+            List<Electrode> local = new ArrayList<>(contacts.size());
+            for (Electrode e : contacts) local.add(
+                new Electrode(
+                    e.pole()
+                        .plus(offset),
+                    e.foot()
+                        .plus(offset),
+                    e.side(),
+                    e.shoeSide()));
+            return local;
+        }
 
         Standby(Occupied occupied, Supplier<? extends Iterable<Cell>> members) {
             this.occupied = occupied;
@@ -806,7 +956,7 @@ final class HologramAssemblyField {
             if (links.isEmpty()) return 0;
             P eye = new P(x - firstDrop.overallMinX(), y - firstDrop.overallMinY(), z - firstDrop.overallMinZ());
             draw.begin();
-            double seconds = (now - first) / 20;
+            double seconds = now / 20;
             for (Link link : links) {
                 double active = 0;
                 for (Frame f : drops) if (f.motion() == Motion.DROP && now >= f.startTick()
@@ -850,74 +1000,36 @@ final class HologramAssemblyField {
 
         private void prepare(Frame f) {
             links = new ArrayList<>();
-            int x0 = f.overallMinX(), y0 = f.overallMinY(), z0 = f.overallMinZ();
-            Map<Long, BlockPos> columns = new HashMap<>();
-            Set<BlockPos> soles = new HashSet<>();
-            for (Cell c : members.get()) {
-                int x = c.x() - x0, y = c.y() - y0, z = c.z() - z0;
-                BlockPos p = new BlockPos(x, y, z);
-                long key = ((long) x << 32) | (z & 0xffffffffL);
-                BlockPos prior = columns.get(key);
-                if (prior == null || y > prior.y()) columns.put(key, p);
-                if (y == 0) soles.add(p);
+            contacts.clear();
+            List<Contact> sites = fixed != null ? fixed : HologramAssemblyContacts.select(members.get(), f.overall());
+            List<Port> feet = new ArrayList<>(), rim = new ArrayList<>();
+            for (Contact c : sites) {
+                Port roof = port(f, c.x(), c.y(), c.z(), c.side());
+                Port foot = port(f, c.footX(), f.overallMinY(), c.footZ(), c.shoeSide());
+                if (!feet.contains(foot)) feet.add(foot);
+                if (!rim.contains(roof)) rim.add(roof);
+                contacts.add(new Electrode(roof.face, foot.foot, c.side(), c.shoeSide()));
+                connect(f, foot, roof, foot.node, roof.node, false);
             }
-            if (soles.isEmpty() || columns.isEmpty()) return;
-            double cx = 0, cz = 0;
-            for (BlockPos p : soles) {
-                cx += p.x() + .5;
-                cz += p.z() + .5;
-            }
-            cx /= soles.size();
-            cz /= soles.size();
-            int n = Math.min(12, Math.max(4, (int) Math.ceil(Math.sqrt(columns.size()) * .48)));
-            Port[] outer = new Port[n], inner = new Port[n];
-            selectPorts(f, columns.values(), cx, cz, outer);
-            selectPorts(f, soles, cx, cz, inner);
-            List<Port> rim = new ArrayList<>(), feet = new ArrayList<>();
-            for (Port p : outer) if (p != null) rim.add(p);
-            for (Port p : inner) if (p != null) feet.add(p);
-            if (feet.isEmpty()) return;
             for (int i = 0; i < feet.size(); i++) {
                 Port a = feet.get(i), b = feet.get((i + 1) % feet.size());
                 connect(f, a, a, a.foot, a.node, true);
                 if (i > 0 || feet.size() > 2) connect(f, a, b, a.node, b.node, false);
             }
-            for (int i = 0; i < rim.size(); i++) {
-                Port a = rim.get(i), b = rim.get((i + 1) % rim.size()), foot = feet.get(0);
-                for (Port candidate : feet)
-                    if (candidate.foot.distance(a.node) < foot.foot.distance(a.node)) foot = candidate;
-                connect(f, foot, a, foot.node, a.node, false);
-                if (i > 0 || rim.size() > 2) connect(f, a, b, a.node, b.node, false);
+            for (int i = 0; i < rim.size(); i++) if (i > 0 || rim.size() > 2) {
+                Port a = rim.get(i), b = rim.get((i + 1) % rim.size());
+                connect(f, a, b, a.node, b.node, false);
             }
         }
 
-        private void selectPorts(Frame f, Iterable<BlockPos> cells, double cx, double cz, Port[] targets) {
-            double[] scores = new double[targets.length];
-            java.util.Arrays.fill(scores, -1);
-            for (BlockPos cell : cells) {
-                double x = cell.x() + .5, z = cell.z() + .5, dx = x - cx, dz = z - cz;
-                int bin = (int) Math.floor((Math.atan2(dz, dx) + Math.PI) / (2 * Math.PI) * targets.length)
-                    % targets.length;
-                int side = Math.abs(dx) >= Math.abs(dz) ? (dx < 0 ? 0 : 1) : (dz < 0 ? 2 : 3);
-                int nx = HologramAssemblyGeometry.DX[side], nz = HologramAssemblyGeometry.DZ[side];
-                double score = dx * dx + dz * dz + .0001 * cell.y();
-                Port previous = targets[bin];
-                if (score < scores[bin] || (score == scores[bin] && previous != null
-                    && (x > previous.face.x() || (x == previous.face.x() && z >= previous.face.z())))) continue;
-                P face = new P(x, cell.y() + .5, z);
-                P foot = new P(x + nx * .62, .022, z + nz * .62);
-                P node = new P(x + nx * 1.13, .82, z + nz * 1.13);
-                if (blocked(f, foot) || blocked(f, node)) continue;
-                scores[bin] = score;
-                targets[bin] = new Port(face, foot, node);
-            }
-        }
-
-        private boolean blocked(Frame f, P p) {
-            return occupied.at(
-                f.overallMinX() + (int) Math.floor(p.x()),
-                f.overallMinY() + (int) Math.floor(p.y()),
-                f.overallMinZ() + (int) Math.floor(p.z()));
+        private static Port port(Frame f, int x, int y, int z, int side) {
+            int nx = HologramAssemblyGeometry.DX[side], nz = HologramAssemblyGeometry.DZ[side];
+            double cx = x - f.overallMinX() + .5, cz = z - f.overallMinZ() + .5;
+            return new Port(
+                new P(cx + nx * .501, y - f.overallMinY() + .78, cz + nz * .501),
+                new P(cx + nx * .62, .022, cz + nz * .62),
+                new P(cx + nx * 1.13, .82, cz + nz * 1.13),
+                side);
         }
 
         private boolean open(Frame f, P a, P b) {
