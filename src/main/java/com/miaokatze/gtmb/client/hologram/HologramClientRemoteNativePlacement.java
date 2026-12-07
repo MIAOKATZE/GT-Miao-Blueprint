@@ -133,6 +133,7 @@ public final class HologramClientRemoteNativePlacement {
         req.pose = opts.getIntArray("previewPose");
         req.sources = opts.getInteger("reviewedSources");
         req.voucher = opts.getBoolean("voucherRequested");
+        req.strictPayment = opts.getBoolean("strictPayment");
         req.bindingSlots = opts.getIntArray("savedBindingSlots");
         task.ticket = HologramBackgroundTasks
             .beginOwnedPlacement(req.id, HologramNativeUiText.reason("原生蓝图施工"), task::cancel);
@@ -322,8 +323,8 @@ public final class HologramClientRemoteNativePlacement {
                             m.satisfied,
                             m.total),
                         HologramNativeUiText.reason(m.message));
-                    if (accepted) HologramLocalPlacement.INSTANCE.finish(source, true);
                     retire();
+                    if (accepted) HologramLocalPlacement.INSTANCE.finish(source, true, m.offset > 0);
                 }
                 case FAILED, CANCELLED -> finish(
                     m.op == FAILED ? Outcome.FAILED : Outcome.CANCELLED,

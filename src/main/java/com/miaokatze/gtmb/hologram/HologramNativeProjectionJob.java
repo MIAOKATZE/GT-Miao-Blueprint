@@ -233,7 +233,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 && allows(operation, (MTEEnhancedMultiBlockBase<?>) actual.getMetaTileEntity());
         }
 
-        private boolean matchesConfirmation(HologramStockNativeEntry.Submission submission) {
+        boolean matchesConfirmation(HologramStockNativeEntry.Submission submission) {
             var p = publisher.intent;
             var n = submission.intent;
             var old = p.projection();
@@ -250,10 +250,10 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 && old.controller() == next.controller()
                 && old.targetRevision() == next.targetRevision()
                 && (operation != Operation.DEMOLISH || old.destination() == next.destination())
-                && n.request()
+                && (publisher == submission && operation == Operation.BUILD || n.request()
                     .sequence()
                     > p.request()
-                        .sequence()
+                        .sequence())
                 && operation == next.operation()
                 && submission.current();
         }
@@ -300,6 +300,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         private final BaseMetaTileEntity controller;
         private final NBTTagCompound settings;
         private final Operation operation;
+        private final boolean emitSnapshot;
         private HologramFormedActionPreparation formed;
         private HologramLocalControllerCapture capture;
         private PreparedTarget target;
@@ -309,7 +310,13 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         private HologramNativeMaterialDelta importedDemand;
 
         Preparation(HologramStockNativeEntry.Submission submission, TargetOffer local) throws IOException {
+            this(submission, local, true);
+        }
+
+        Preparation(HologramStockNativeEntry.Submission submission, TargetOffer local, boolean emitSnapshot)
+            throws IOException {
             this.submission = submission;
+            this.emitSnapshot = emitSnapshot;
             var request = submission.intent;
             var projection = request.projection();
             operation = projection.operation();
@@ -389,7 +396,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
             if (display == null) return false;
             var cells = capture.executionCells();
             if (cells.isEmpty()) throw new IOException("原生目标没有可施工范围。");
-            snapshot = capture.takeCompactTarget(display, operation);
+            if (emitSnapshot) snapshot = capture.takeCompactTarget(display, operation);
             ready(cells, display.materialDelta());
             return target != null;
         }
@@ -493,6 +500,7 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
         var config = intent.configuration();
         config.removeTag("readSiteSettings");
         config.removeTag(HologramStockNativeWire.SITE_DISPLAY_REVISION);
+        config.removeTag(HologramStockNativeWire.USE_DECORATION_VOUCHER);
         config.setInteger("main", request.main());
         config.setBoolean("mainExplicit", request.mainExplicit());
         config.setBoolean("noHatches", request.noHatches());

@@ -64,6 +64,18 @@ final class HologramNativeControllerState {
         targetReason = failure;
     }
 
+    void assumeLocalUnformed() {
+        observed = true;
+        stage = Stage.UNFORMED;
+        action = Operation.BUILD;
+        formedReadOnly = false;
+        formationRevision = 0;
+        formedActionReason = "";
+        reason = "";
+        targetReady = false;
+        targetReason = projectorOr("native.ui.reading_the_local_native_structure", "正在读取本地标准结构…");
+    }
+
     void invalidateObservation() {
         observed = false;
         targetReady = false;

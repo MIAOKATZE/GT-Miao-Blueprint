@@ -229,7 +229,7 @@ public final class HologramFormedStructure {
         }
         var facing = machine.getExtendedFacing();
         if (!machine.mMachine) {
-            if (starting && (tracked == null || !tracked.checked(facing))) return null;
+            if (starting) return null;
             return new Observation(Stage.UNFORMED, new NBTTagCompound(), "");
         }
         if (provider) return observeProvider(controller, machine, facing);

@@ -386,6 +386,7 @@ public final class HologramStockNativeClientRegression {
                     .contains("等待") && recorded.sent.isEmpty(),
                 "blocked confirm explains current request, no network bytes");
             field(HologramUiSession.class, "state").set(ui.session, displayed);
+            field(HologramScreen.class, "localControllerTarget").set(screen, displayed);
             ui.review.closeLocalMaterials();
             SimpleAssert.that(
                 ui.review.openNativeLocalMaterials(),
@@ -394,9 +395,6 @@ public final class HologramStockNativeClientRegression {
             SimpleAssert.that(
                 recorded.sent.size() == 1 && command(recorded.sent.get(0)) == Command.BEGIN,
                 "actual existing material button emits exactly one confirmed BEGIN");
-            var projectionConfig = recorded.sent.get(0)
-                .getCompoundTag("projectionConfiguration");
-            SimpleAssert.that(projectionConfig.hasNoTags(), "BEGIN reuses the already prepared preset");
             SimpleAssert.that(
                 ui.config.configuration()
                     .hasKey("scope")
@@ -404,13 +402,13 @@ public final class HologramStockNativeClientRegression {
                         .hasKey("materialMain")
                     && recorded.sent.get(0)
                         .getLong("targetRevision") == nativeState.targetRevision()
-                    && !recorded.sent.get(0)
+                    && recorded.sent.get(0)
                         .hasKey("main")
                     && !recorded.sent.get(0)
-                        .hasKey("projectionChannels")
+                        .hasKey("cells")
                     && !recorded.sent.get(0)
-                        .hasKey("projectionHatches"),
-                "the real confirmation carries the finalized revision and payment inputs without transmitting geometry choices");
+                        .hasKey("nativeTargetDigest"),
+                "direct BUILD BEGIN carries finalized build configuration and payment inputs without requiring prior PREPARE");
             SimpleAssert.that(
                 client.currentScreen == screen && player.closedScreens == 0
                     && ui.review.localFrame() != null

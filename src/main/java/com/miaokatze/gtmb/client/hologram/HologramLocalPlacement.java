@@ -3,30 +3,32 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.nio.file.Files;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.github.bsideup.jabel.Desugar;
+import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
 
-/** Disposable local display intent. It never grants a server session, material quote or construction permission. */
+/** Disposable local display intent. Unified across saved blueprints and carried-controller native blueprints. */
 final class HologramLocalPlacement {
 
     static final HologramLocalPlacement INSTANCE = new HologramLocalPlacement();
-    private HologramState display, carriedDraft;
-    private long reviewIntent;
+    private HologramState display;
     private com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition.Lease nativeLease;
     private HologramLibraryClient.DisplaySource source;
     private HologramLibraryClient library;
     private Object world, connection, player;
+    private int dimension;
     private boolean locked, submitting;
     private long lockGeneration;
-    private HologramHeldProjectionLifetime lifetime = new HologramHeldProjectionLifetime();
-    private int toolSlot;
     private String toolId = "";
     private ItemStack unlinkedTool;
-    private int[] anchor, carriedPivot;
+    private ItemStack continuousController;
+    private int[] anchor;
     private int[] lastAim;
     private HologramPreviewPose pose = new HologramPreviewPose();
     private final com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat[] nudgeKeys = {
@@ -37,7 +39,7 @@ final class HologramLocalPlacement {
 
     void input(boolean inWorld, boolean contextChanged) {
         Minecraft mc = Minecraft.getMinecraft();
-        boolean enabled = inWorld && locked && !submitting && anchor != null;
+        boolean enabled = inWorld && locked && !submitting && anchor != null && holdsStartingTool(mc);
         int[] keys = { org.lwjgl.input.Keyboard.KEY_UP, org.lwjgl.input.Keyboard.KEY_DOWN,
             org.lwjgl.input.Keyboard.KEY_LEFT, org.lwjgl.input.Keyboard.KEY_RIGHT };
         int fired = -1, pressed = 0;
@@ -72,6 +74,10 @@ final class HologramLocalPlacement {
         return display != null;
     }
 
+    boolean activeHeld() {
+        return active() && currentContext() && holdsStartingTool(Minecraft.getMinecraft());
+    }
+
     boolean submitting() {
         return submitting;
     }
@@ -85,7 +91,12 @@ final class HologramLocalPlacement {
     }
 
     HologramState worldDisplay(long now) {
-        return lifetime.visible(now) ? display : null;
+        Minecraft client = Minecraft.getMinecraft();
+        return worldDisplay(client != null && currentContext(client) && holdsStartingTool(client));
+    }
+
+    HologramState worldDisplay(boolean held) {
+        return display != null && held ? display : null;
     }
 
     void reviewClosed(Submission frozen) {
@@ -115,11 +126,19 @@ final class HologramLocalPlacement {
     }
 
     int[] pivot() {
-        return carriedPivot == null ? localPivot(display) : carriedPivot.clone();
+        return localPivot(display);
     }
 
     HologramPreviewPose previewPose() {
         return pose;
+    }
+
+    /** Compute horizontal turns from NORTH so the structure front faces the player on initial placement. */
+    static HologramPreviewPose poseFacingPlayer(float rotationYaw) {
+        int turns = Math.floorMod((int) Math.floor((rotationYaw % 360.0F + 45.0F) / 90.0F), 4);
+        HologramPreviewPose result = new HologramPreviewPose();
+        for (int i = 0; i < turns; i++) result = result.turn(false);
+        return result;
     }
 
     void rotateGl() {
@@ -148,33 +167,49 @@ final class HologramLocalPlacement {
     }
 
     void install(HologramLibraryClient library, HologramLibraryClient.DisplaySource prepared) {
+        install(library, prepared, null, new HologramPreviewPose());
+    }
+
+    void installCarriedBlueprint(HologramLibraryClient library, HologramLibraryClient.DisplaySource prepared,
+        ItemStack controller) {
+        Minecraft mc = Minecraft.getMinecraft();
+        HologramPreviewPose initialPose = mc != null && mc.thePlayer != null
+            ? poseFacingPlayer(mc.thePlayer.rotationYaw)
+            : new HologramPreviewPose();
+        install(library, prepared, controller == null ? null : controller.copy(), initialPose);
+    }
+
+    private void install(HologramLibraryClient library, HologramLibraryClient.DisplaySource prepared,
+        ItemStack controller, HologramPreviewPose initialPose) {
         clear();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.thePlayer == null) return;
         nativeLease = prepared.pinNative();
         source = prepared;
         this.library = library;
+        continuousController = controller;
+        pose = initialPose == null ? new HologramPreviewPose() : initialPose;
         bind(mc, prepared.state);
+        if (!mc.isIntegratedServerRunning() && library != null) library.ensureServerConfig();
         HologramClientRemoteNativePlacement.prepare(library, prepared, mc);
     }
 
-    void installCarried(HologramState draft) {
-        clear();
-        carriedDraft = draft;
-        var sample = draft.cells.get(0);
-        carriedPivot = new int[] { sample.x - sample.dx, sample.y - sample.dy, sample.z - sample.dz };
-        bind(Minecraft.getMinecraft(), draft);
+    void onServerConfigReady(HologramLibraryClient owner) {
+        if (!active() || source == null || library != owner) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!currentContext(mc)) return;
+        HologramClientRemoteNativePlacement.prepare(owner, source, mc);
     }
 
     private void bind(Minecraft mc, HologramState model) {
         world = mc.theWorld;
         connection = mc.getNetHandler();
         player = mc.thePlayer;
-        toolSlot = mc.thePlayer.inventory.currentItem;
+        dimension = mc.thePlayer.dimension;
         ItemStack held = mc.thePlayer.getHeldItem();
         toolId = heldToolId(held);
         unlinkedTool = toolId.isEmpty() ? held : null;
-        display = displayForPlacement(model, mc.thePlayer.dimension);
+        display = displayForPlacement(model, dimension);
         mc.displayGuiScreen(null);
     }
 
@@ -195,19 +230,29 @@ final class HologramLocalPlacement {
     void tick() {
         if (!active()) return;
         Minecraft mc = Minecraft.getMinecraft();
-        if (!currentContext(mc) || carried()
-            && (!HologramCarriedEditor.sameDraft(carriedDraft, HologramClient.state) || !holdsStartingTool(mc))) {
+        if (!currentContext(mc)) {
             clear();
             return;
         }
-        if (!lifetime.observe(holdsStartingTool(mc), System.nanoTime())) clear();
+        // Switching away from the projector pauses input and hides the ghost without tearing down placement.
+        // Returning to the same projector in the same world seamlessly resumes placement.
     }
 
     private boolean holdsStartingTool(Minecraft client) {
+        if (client == null || client.thePlayer == null) return false;
         ItemStack held = client.thePlayer.getHeldItem();
-        return com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)
-            && client.thePlayer.inventory.currentItem == toolSlot
-            && (toolId.isEmpty() ? held == unlinkedTool : toolId.equals(heldToolId(held)));
+        if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)) return false;
+        String currentId = heldToolId(held);
+        if (toolId.isEmpty()) {
+            if (!currentId.isEmpty() && unlinkedTool != null
+                && HologramScreen.sameToolWithFirstIdentity(unlinkedTool, held)) {
+                toolId = currentId;
+                unlinkedTool = null;
+                return true;
+            }
+            return held == unlinkedTool;
+        }
+        return toolId.equals(currentId);
     }
 
     private static String heldToolId(ItemStack stack) {
@@ -225,17 +270,18 @@ final class HologramLocalPlacement {
             && mc.thePlayer != null
             && mc.theWorld == world
             && mc.getNetHandler() == connection
-            && mc.thePlayer == player;
+            && mc.thePlayer == player
+            && mc.thePlayer.dimension == dimension;
     }
 
     void turn(boolean vertical) {
-        if (!active() || submitting) return;
+        if (!activeHeld() || submitting) return;
         pose = pose.turn(vertical);
         lockGeneration++;
     }
 
     void use(boolean shift) {
-        if (display == null || submitting) return;
+        if (!activeHeld() || submitting) return;
         if (shift && locked) {
             locked = false;
             anchor = null;
@@ -247,8 +293,6 @@ final class HologramLocalPlacement {
                 return;
             }
             lock(aim);
-        } else if (carried()) {
-            reviewCarried();
         } else {
             Minecraft client = Minecraft.getMinecraft();
             if (client.currentScreen != null) return;
@@ -263,104 +307,76 @@ final class HologramLocalPlacement {
     }
 
     void lock(int[] aim) {
-        if (submitting || !active() || !currentContext() || !holdsStartingTool(Minecraft.getMinecraft())) return;
+        if (submitting || !activeHeld()) return;
         lastAim = anchor = aim.clone();
         locked = true;
         lockGeneration++;
     }
 
     boolean carried() {
-        return carriedDraft != null;
+        return continuousController != null;
     }
 
     void cancel() {
-        if (carried() && HologramCarriedEditor.held(carriedDraft)) {
-            HologramCarriedEditor.sendWorld("cancelBlueprintPlacement", new NBTTagCompound());
-        }
         clear();
     }
 
     void quick() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!carried() || submitting
-            || mc.currentScreen != null
-            || !HologramCarriedEditor.held(carriedDraft)
-            || !HologramCarriedEditor.sameDraft(carriedDraft, HologramClient.state)) return;
+        if (!carried() || submitting || mc.currentScreen != null || !activeHeld()) return;
         var visible = MiaoVisonLiteRenderer.lastWorldRenderWitness();
-        int[] at = locked ? anchor : visible != null && visible.state == display ? visible.anchor() : null;
+        int[] at = locked ? anchor
+            : visible != null && visible.state == display ? visible.anchor() : HologramClient.localPlacementAnchor();
         if (at == null) {
             HologramClient.invalidCameraTarget();
             return;
         }
-        var intent = new QuickIntent(
-            display,
-            lockGeneration,
-            HologramClient.state.data.getLong("planRevision"),
-            at[0],
-            at[1],
-            at[2],
-            pose);
+        var intent = new QuickIntent(display, lockGeneration, at[0], at[1], at[2], pose);
         if (HologramEditorPreferences.get(mc.mcDataDir)
             .quickControllerPlacementSuppressed()) submitQuick(intent, false);
         else new HologramQuickControllerScreen(intent).openFrom(null);
     }
 
     @Desugar
-    record QuickIntent(HologramState display, long generation, long revision, int x, int y, int z,
-        HologramPreviewPose pose) {
+    record QuickIntent(HologramState display, long generation, int x, int y, int z, HologramPreviewPose pose) {
 
         boolean current(HologramLocalPlacement owner) {
-            HologramState server = HologramClient.state;
             return owner.display == display && owner.lockGeneration == generation
                 && !owner.submitting
-                && owner.currentContext()
-                && owner.holdsStartingTool(Minecraft.getMinecraft())
-                && owner.carried()
-                && HologramCarriedEditor.held(owner.carriedDraft)
-                && HologramCarriedEditor.sameDraft(owner.carriedDraft, server)
-                && server.data.getLong("planRevision") == revision
-                && server.data.getBoolean("virtualPlacement");
+                && owner.activeHeld()
+                && owner.carried();
         }
     }
 
     void submitQuick(QuickIntent intent, boolean remember) {
         if (!intent.current(this)) return;
-        var request = new NBTTagCompound();
-        request.setInteger("x", intent.x());
-        request.setInteger("y", intent.y());
-        request.setInteger("z", intent.z());
-        request.setIntArray(
-            "previewPose",
-            intent.pose()
-                .recipe());
+        Minecraft mc = Minecraft.getMinecraft();
         anchor = new int[] { intent.x(), intent.y(), intent.z() };
         locked = true;
-        if (remember) HologramEditorPreferences.get(Minecraft.getMinecraft().mcDataDir)
+        pose = intent.pose();
+        lockGeneration++;
+        if (remember) HologramEditorPreferences.get(mc.mcDataDir)
             .suppressQuickControllerPlacement();
-        sendCarriedIntent("quickControllerPlacement", request);
+        NBTTagCompound options = reviewOptions();
+        options.setBoolean("strictPayment", true);
+        options.setBoolean("voucherRequested", autoVoucher(mc));
+        Submission frozen = freeze(options);
+        if (frozen == null || !submitFrozen(frozen, true)) {
+            locked = false;
+            anchor = null;
+            lockGeneration++;
+            HologramClient.selectionNotice("未能提交快放施工，请检查权限、材料来源或稍后重试。");
+        }
     }
 
-    private void reviewCarried() {
-        Submission frozen = freeze(reviewOptions());
-        if (frozen == null || !frozen.current() || !HologramCarriedEditor.held(carriedDraft)) return;
-        sendCarriedIntent("reviewControllerPlacement", frozen.intent());
-    }
-
-    private void sendCarriedIntent(String op, NBTTagCompound request) {
-        reviewIntent = ++lockGeneration;
-        request.setLong("intentId", reviewIntent);
-        submitting = true;
-        HologramCarriedEditor.sendWorld(op, request);
-    }
-
-    void carriedSnapshot(HologramState state) {
-        if (!carried()) return;
-        if (!HologramCarriedEditor.sameDraft(carriedDraft, state) || !state.data.getBoolean("virtualPlacement")
-            || state.data.getBoolean("blueprintAwaitingConfirmation")
-            || state.data.getInteger("job") == 1) clear();
-        else if (submitting && state.data.getLong("controllerIntentId") == reviewIntent
-            && !state.data.getBoolean("placementValidating")
-            && !state.data.getBoolean("controllerQuickPending")) submitting = false;
+    private boolean autoVoucher(Minecraft mc) {
+        if (mc == null || mc.thePlayer == null || mc.thePlayer.capabilities.isCreativeMode) return false;
+        NBTTagCompound cfg = library == null ? new NBTTagCompound() : library.config();
+        boolean enabled = mc.isIntegratedServerRunning() ? HologramDecorationVoucher.enabled()
+            : !cfg.hasKey("nativeDecorationVoucher", 1) || cfg.getBoolean("nativeDecorationVoucher");
+        if (!enabled) return false;
+        return java.util.Arrays.stream(mc.thePlayer.inventory.mainInventory)
+            .anyMatch(HologramDecorationVoucher::isVoucher);
     }
 
     boolean submitFrozen(Submission submission, boolean direct) {
@@ -371,13 +387,33 @@ final class HologramLocalPlacement {
 
     void retry() {
         submitting = false;
-        if (source != null && currentContext())
+        if (source != null && world != null && currentContext())
             HologramClientRemoteNativePlacement.prepare(library, source, Minecraft.getMinecraft());
     }
 
     /** A settled task may change only the exact projection frozen for that submission. */
     void finish(Submission submission, boolean retire) {
         if (!submission.owns(this)) return;
+        if (retire) clear();
+        else retry();
+    }
+
+    /** Completed construction: carried controllers continue placing until stock runs out or Esc is pressed. */
+    void finish(Submission submission, boolean retire, boolean controllerRemaining) {
+        if (!submission.owns(this)) return;
+        if (retire && continuousController != null) {
+            if (controllerRemaining && (world == null || currentContext())) {
+                locked = false;
+                anchor = null;
+                lockGeneration++;
+                retry();
+            } else {
+                boolean live = world != null;
+                clear();
+                if (live) HologramClient.localPlacementNotice("库存已无剩余控制器，已结束放置。");
+            }
+            return;
+        }
         if (retire) clear();
         else retry();
     }
@@ -402,6 +438,7 @@ final class HologramLocalPlacement {
         request.setInteger("placementZ", at[2]);
         request.setInteger("side", 1);
         request.setIntArray("previewPose", pose.recipe());
+        if (carried()) request.setBoolean("strictPayment", true);
         if (source != null && source.nativeReceipt != null) {
             var held = Minecraft.getMinecraft().thePlayer.getHeldItem();
             request.setInteger(
@@ -426,6 +463,7 @@ final class HologramLocalPlacement {
         boolean current(HologramLocalPlacement owner, Minecraft client) {
             return owns(owner) && owner.locked
                 && owner.currentContext(client)
+                && (owner.toolId.isEmpty() && owner.unlinkedTool == null || owner.holdsStartingTool(client))
                 && display.data.getInteger("dimension") == client.thePlayer.dimension;
         }
 
@@ -440,13 +478,11 @@ final class HologramLocalPlacement {
     }
 
     void clear() {
+        var dying = source;
         if (display != null) HologramRenderer.releaseWorldFor(display);
-        if (source != null) HologramClientRemoteNativePlacement.release(source);
-        display = carriedDraft = null;
-        carriedPivot = null;
-        reviewIntent = 0;
-        lifetime = new HologramHeldProjectionLifetime();
-        toolSlot = -1;
+        if (dying != null) HologramClientRemoteNativePlacement.release(dying);
+        display = null;
+        continuousController = null;
         toolId = "";
         unlinkedTool = null;
         source = null;
@@ -455,7 +491,14 @@ final class HologramLocalPlacement {
             nativeLease.close();
             nativeLease = null;
         }
+        if (dying != null && dying.temporary && dying.nativeReceipt != null) {
+            try {
+                Files.deleteIfExists(dying.nativeReceipt.source);
+                Files.deleteIfExists(dying.nativeReceipt.png);
+            } catch (Exception ignored) {}
+        }
         world = connection = player = null;
+        dimension = 0;
         locked = submitting = false;
         lockGeneration++;
         anchor = null;

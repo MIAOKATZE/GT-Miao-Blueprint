@@ -434,10 +434,11 @@ final class HologramUiBuildReview implements LocalView {
     void submitLocalMaterials() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         if (root != null) submitLocalMaterials(
-            settings -> ui.session.state().nativeViewport != null
-                || ui.session.localDocument() && ui.session.state().compactViewport != null
-                    ? ui.library.placeNativeSaved()
-                    : root.confirmStockNative(settings, localStockSite));
+            settings -> root.carriedControllerMode() ? root.prepareCarriedPlacement()
+                : ui.session.state().nativeViewport != null
+                    || ui.session.localDocument() && ui.session.state().compactViewport != null
+                        ? ui.library.placeNativeSaved()
+                        : root.confirmStockNative(settings, localStockSite));
     }
 
     void stockNativeNotice(String message) {
@@ -744,8 +745,7 @@ final class HologramUiBuildReview implements LocalView {
             case 54:
                 dismissConfirmation();
                 if (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation")) {
-                    if (!ui.session.state().data.getBoolean("controllerSelectionPlacement"))
-                        ui.library.libraryDrawer(true);
+                    ui.library.libraryDrawer(true);
                     ui.session.send("cancelBlueprintPlacement", null, true);
                 }
                 return true;

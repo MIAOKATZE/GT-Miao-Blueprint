@@ -330,7 +330,7 @@ public final class HologramClient {
 
     /** Local geometry owns its gestures throughout selection and placement. */
     static boolean blueprintInputBusy() {
-        return localArea != null || HologramLocalPlacement.INSTANCE.active()
+        return localArea != null || HologramLocalPlacement.INSTANCE.activeHeld()
             || state != null && HologramCutInput.blueprintBusy(state.data);
     }
 
@@ -340,7 +340,7 @@ public final class HologramClient {
             || localAreaFinishing
             || state != null && state.data.getBoolean("areaImporting")) return false;
         return areaProjectorWorld(automaticPause) || HologramCutClient.INSTANCE.cameraContext()
-            || HologramLocalPlacement.INSTANCE.active()
+            || HologramLocalPlacement.INSTANCE.activeHeld()
             || worldStage() == HologramWorldFlow.Stage.MOVING
             || worldStage() == HologramWorldFlow.Stage.LOCKED;
     }
@@ -379,7 +379,7 @@ public final class HologramClient {
     }
 
     private static HologramWorldFlow.Stage worldStage() {
-        if (HologramLocalPlacement.INSTANCE.active())
+        if (HologramLocalPlacement.INSTANCE.activeHeld())
             return HologramLocalPlacement.INSTANCE.locked() ? HologramWorldFlow.Stage.LOCKED
                 : HologramWorldFlow.Stage.MOVING;
         if (localArea != null) return HologramWorldFlow.Stage.AREA;
@@ -450,8 +450,7 @@ public final class HologramClient {
             invalidCameraTarget();
             return;
         }
-        if (HologramLocalPlacement.INSTANCE.active()
-            && (!HologramLocalPlacement.INSTANCE.submitting() || HologramLocalPlacement.INSTANCE.carried())) {
+        if (HologramLocalPlacement.INSTANCE.activeHeld() && !HologramLocalPlacement.INSTANCE.submitting()) {
             if (usePressFence.consume()) HologramLocalPlacement.INSTANCE.use(shiftHeld());
             return;
         }
@@ -538,12 +537,6 @@ public final class HologramClient {
                     .begin(state.data, anchor, HologramBackgroundTasks.commandSequence(state.session), input)) return;
             } else {
                 if (intent == HologramWorldFlow.Intent.OPEN) {
-                    if (worldStage() == HologramWorldFlow.Stage.LOCKED
-                        && state.data.getBoolean("controllerSelectionPlacement")) {
-                        // The reviewed target is the locked projection, even when the crosshair hits another block.
-                        worldAction("useAir");
-                        return;
-                    }
                     TileEntity tile = air ? null
                         : mc.theWorld
                             .getTileEntity(input.getInteger("x"), input.getInteger("y"), input.getInteger("z"));
@@ -611,7 +604,7 @@ public final class HologramClient {
         usePressFence.observe(false, false);
         if (HologramCutClient.INSTANCE.cameraClick(button)) return;
         if (!projectorWorld()) return;
-        if (HologramLocalPlacement.INSTANCE.active() && !HologramLocalPlacement.INSTANCE.submitting()) {
+        if (HologramLocalPlacement.INSTANCE.activeHeld() && !HologramLocalPlacement.INSTANCE.submitting()) {
             if (usePressFence.consume()) HologramLocalPlacement.INSTANCE.use(shiftHeld());
             return;
         }
@@ -673,14 +666,14 @@ public final class HologramClient {
     }
 
     private static boolean cameraPositioning() {
-        return HologramLocalPlacement.INSTANCE.active() ? !HologramLocalPlacement.INSTANCE.locked()
+        return HologramLocalPlacement.INSTANCE.activeHeld() ? !HologramLocalPlacement.INSTANCE.locked()
             : HologramCutClient.INSTANCE.cameraContext()
                 ? HologramCutClient.INSTANCE.aiming() && !HologramCutClient.INSTANCE.selecting()
                 : worldStage() == HologramWorldFlow.Stage.MOVING;
     }
 
     static boolean cameraPlacementClickAllowed() {
-        boolean placement = HologramLocalPlacement.INSTANCE.active()
+        boolean placement = HologramLocalPlacement.INSTANCE.activeHeld()
             || HologramCutClient.INSTANCE.cameraContext() && !HologramCutClient.INSTANCE.selecting()
             || worldStage() == HologramWorldFlow.Stage.MOVING
             || worldStage() == HologramWorldFlow.Stage.LOCKED;
@@ -701,6 +694,7 @@ public final class HologramClient {
             && projectorWorld()
             && altHeld()
             && !shiftHeld()
+            && HologramLocalPlacement.INSTANCE.activeHeld()
             && HologramLocalPlacement.INSTANCE.carried()
             && !HologramIsometricCamera.INSTANCE.blocksWorldInput()) {
             if (usePressFence.consume()) HologramLocalPlacement.INSTANCE.quick();
@@ -886,7 +880,7 @@ public final class HologramClient {
             cameraGuide(lines, event.resolution);
             return;
         }
-        if (projectorWorld() && HologramLocalPlacement.INSTANCE.active()
+        if (projectorWorld() && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting()) {
             if (HologramIsometricCamera.INSTANCE.active()) {
                 lines.add(
@@ -1041,7 +1035,7 @@ public final class HologramClient {
         } else if (HologramCutClient.INSTANCE.cameraContext()) {
             HologramCutClient.INSTANCE.guide(lines);
         } else {
-            boolean locked = HologramLocalPlacement.INSTANCE.active() ? HologramLocalPlacement.INSTANCE.locked()
+            boolean locked = HologramLocalPlacement.INSTANCE.activeHeld() ? HologramLocalPlacement.INSTANCE.locked()
                 : worldStage() == HologramWorldFlow.Stage.LOCKED;
             lines.add(
                 text(locked ? "camera.placementLocked" : "camera.placementMoving", "Left: lock / confirm placement"));
@@ -1142,7 +1136,7 @@ public final class HologramClient {
             lockedNudge(mc, true);
             return;
         }
-        if (HologramLocalPlacement.INSTANCE.active()) {
+        if (HologramLocalPlacement.INSTANCE.activeHeld()) {
             HologramLocalPlacement.INSTANCE.input(projectorWorld(), changed);
             if (projectorWorld() && rotate && !HologramIsometricCamera.INSTANCE.active())
                 HologramLocalPlacement.INSTANCE.turn(controlHeld());
@@ -1280,7 +1274,7 @@ public final class HologramClient {
         previewDistance.sync(false, null, "");
         if (HologramCutClient.INSTANCE.escape(event)) return;
         if (event.gui instanceof GuiIngameMenu && projectorWorld()
-            && HologramLocalPlacement.INSTANCE.active()
+            && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting()) {
             HologramLocalPlacement.INSTANCE.cancel();
             event.setCanceled(true);
@@ -1910,7 +1904,6 @@ public final class HologramClient {
                     == result.transportSequence)
                 opening.closeControllerOpening();
             snapshotHandled(result, false);
-            HologramControllerPicker.decodingFailed(result.transportSequence);
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Hologram snapshot decoding failed", result.failure);
             decodeNotice("decodeError", "Hologram snapshot decoding failed; the previous preview was retained.");
             return;
@@ -1930,11 +1923,6 @@ public final class HologramClient {
             return;
         }
         if (!validSnapshotIdentity(nbt)) {
-            snapshotHandled(result, true);
-            return;
-        }
-        if (nbt.hasKey("selectionRequestId", 4) && HologramControllerPicker
-            .prepareSnapshot(nbt, prepared -> installSnapshot(nbt, prepared, result.transportSequence))) {
             snapshotHandled(result, true);
             return;
         }
@@ -2168,12 +2156,6 @@ public final class HologramClient {
     }
 
     private static void installSnapshot(NBTTagCompound nbt, HologramState prepared, long transportSequence) {
-        if (nbt.hasKey("selectionRequestId", 4)) {
-            NBTTagCompound incoming = nbt;
-            if (HologramControllerPicker
-                .awaitServerCommit(incoming, prepared, () -> installSnapshot(incoming, prepared, transportSequence)))
-                return;
-        }
         long controllerRequest = nbt.getLong("controllerOpenId");
         boolean openingCutWorkspace = "cutWorkspace".equals(nbt.getString("openPurpose"));
         if (openingCutWorkspace && !acceptsCutWorkspaceOpening(nbt)) return;
@@ -2313,8 +2295,6 @@ public final class HologramClient {
         if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
-        if (next.data.hasKey("selectionRequestId", 4)) HologramControllerPicker.published(next);
-        if (HologramCarriedEditor.snapshot(next)) return;
         if (constructionStarted && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();
             return;
@@ -2406,7 +2386,7 @@ public final class HologramClient {
     }
 
     private static void restorePlacementDeidentification(HologramState snapshot) {
-        if (!snapshot.data.getBoolean("virtualPlacement") || snapshot.data.getBoolean("controllerSelectionPlacement")) {
+        if (!snapshot.data.getBoolean("virtualPlacement")) {
             placementIdentitySync.clear();
             return;
         }
@@ -2560,8 +2540,7 @@ public final class HologramClient {
         if (pendingPositionLock.cancelling(state.data)) return;
         if (localSelection == null && state.data.getBoolean("areaSelecting"))
             HologramAreaOverlay.render(state, event.partialTicks);
-        if (!worldPreview || !serverVisible
-            || state.data.getBoolean("controllerSelectionPlacement") && state.data.getInteger("job") == 0) return;
+        if (!worldPreview || !serverVisible) return;
         if (state.data.getBoolean("virtual") && !state.data.getBoolean("virtualPlacement")) return;
         if (!HologramInputContext.worldProjection(
             state,

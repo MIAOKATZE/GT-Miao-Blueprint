@@ -48,13 +48,37 @@ public final class HologramLocalBlueprintInputs {
             source.getInteger("z"));
     }
 
-    /** Both local imports and server-owned selections convert the same finalized native rows. */
+    /**
+     * Converts a finalized client-edited carried controller into a grounded native blueprint (anchorY = minY)
+     * ready for the standard HologramLocalPlacement and HologramNativeLocalConstruction pipeline.
+     */
+    public static com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration.Result encodeCarriedController(
+        NBTTagCompound source, int cellCount, java.util.function.IntFunction<NBTTagCompound> cells,
+        ItemStack controllerStack, java.util.function.BooleanSupplier current) throws IOException {
+        var input = new ControllerInput(source, cellCount);
+        input.draft.schema = 2;
+        input.draft.controllerId = -1;
+        input.draft.controllerFacing = null;
+        input.draft.controllerType = "area";
+        input.draft.deidentificationChosen = true;
+        input.carriedController = controllerStack;
+        for (int i = 0; i < cellCount; i++) {
+            if (!current.getAsBoolean()) throw new IOException("已取消准备放置");
+            NBTTagCompound row = cells.apply(i);
+            if (row == null || HologramNativeSourceWater.previewRow(row)) continue;
+            input.add(row);
+        }
+        return new HologramLocalBlueprintCodec().writeNativeGrounded(input.finish(), current);
+    }
+
+    /** Both local imports and carried controller placement convert the same finalized native rows. */
     static final class ControllerInput {
 
         final HologramPresets.Preset draft = new HologramPresets.Preset();
         final HologramPresets.Structure structure = new HologramPresets.Structure();
         final Map<String, HologramPresets.Cell> palette = new LinkedHashMap<>();
         final String id;
+        ItemStack carriedController;
 
         ControllerInput(NBTTagCompound source, int cellCount) throws IOException {
             draft.name = source.getString("title");
@@ -92,7 +116,8 @@ public final class HologramLocalBlueprintInputs {
             cell.z = row.getInteger("dz");
             cell.block = emptyAsNull(row.getString("wantId"));
             cell.metadata = row.getInteger("wantMeta");
-            cell.facing = row.hasKey("targetFacing", 3) ? row.getInteger("targetFacing") : -1;
+            boolean gtMachine = material != null && material.getItem() instanceof ItemMachines;
+            cell.facing = gtMachine && row.hasKey("targetFacing", 3) ? row.getInteger("targetFacing") : -1;
             cell.controller = row.getBoolean("anchor");
             cell.excluded = row.getBoolean("excluded") || row.getBoolean("iconOnly") || row.getBoolean("missingBlock");
             cell.structureRole = emptyAsNull(row.getString("role"));
@@ -108,8 +133,25 @@ public final class HologramLocalBlueprintInputs {
             Block block = cell.block();
             if (block != null && display.hasKey("nativeTile", 10)) cell.tileNbt = HologramBlueprintNbt
                 .encodeCapturedWithSize(block, display.getCompoundTag("nativeTile")).value;
-            if (block != null && material != null && material.hasTagCompound())
-                cell.itemNbt = HologramBlueprintNbt.encodeCapturedWithSize(block, material.getTagCompound()).value;
+            else if (carriedController != null && block != null
+                && material != null
+                && material.getItem() instanceof ItemMachines
+                && (display.hasKey("eRotation") || display.hasKey("eFlip") || display.hasKey("textureIndex"))) {
+                    NBTTagCompound data = new NBTTagCompound();
+                    data.setShort("mID", (short) material.getItemDamage());
+                    if (cell.facing >= 0) data.setShort("mFacing", (short) cell.facing);
+                    for (String key : new String[] { "eRotation", "eFlip", "texturePage", "textureIndex" })
+                        if (display.hasKey(key)) data.setTag(
+                            key,
+                            display.getTag(key)
+                                .copy());
+                    cell.tileNbt = HologramBlueprintNbt.encodeCapturedWithSize(block, data).value;
+                }
+            ItemStack itemSource = cell.controller && carriedController != null ? carriedController : material;
+            if (block != null && itemSource != null
+                && itemSource.hasTagCompound()
+                && (gtMachine || HologramNativePlacement.supported(block, null)))
+                cell.itemNbt = HologramBlueprintNbt.encodeCapturedWithSize(block, itemSource.getTagCompound()).value;
             NBTTagList candidates = row.getTagList("candidates", 10);
             List<ItemStack> allowed = new ArrayList<>(candidates.tagCount());
             for (int c = 0; c < candidates.tagCount(); c++) {

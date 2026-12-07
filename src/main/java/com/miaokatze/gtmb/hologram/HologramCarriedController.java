@@ -24,7 +24,18 @@ import gregtech.common.blocks.ItemMachines;
 
 /** Item identity and native controller declaration. No probe receives the player's world. */
 @Desugar
-record HologramCarriedController(Block block, int metadata, int metaTileId, String sourceClass) {
+public record HologramCarriedController(Block block, int metadata, int metaTileId, String sourceClass) {
+
+    public static HologramLocalControllerCapture openLocal(ItemStack sample, ItemStack tool, NBTTagCompound settings,
+        ExtendedFacing facing) throws IOException {
+        HologramCarriedController descriptor = new Resolver().resolve(sample);
+        if (descriptor == null) throw new IOException("请重新选择控制器。");
+        return settings == null ? descriptor.open(sample, tool, facing) : descriptor.open(sample, settings, facing);
+    }
+
+    public static boolean supportsLocal(ItemStack sample) {
+        return new Resolver().resolve(sample) != null;
+    }
 
     /**
      * StructureLib indexes external declarations by tile class, without a reverse item registration.
@@ -109,12 +120,12 @@ record HologramCarriedController(Block block, int metadata, int metaTileId, Stri
         return true;
     }
 
-    static final class Resolver {
+    public static final class Resolver {
 
         private final Map<Block, Map<Integer, HologramCarriedController>> blocks = new java.util.IdentityHashMap<>();
         private HologramResourceWorld probe;
 
-        HologramCarriedController resolve(ItemStack sample) {
+        public HologramCarriedController resolve(ItemStack sample) {
             if (sample == null || !(sample.getItem() instanceof ItemBlock item)) return null;
             if (item instanceof ItemMachines) {
                 int id = sample.getItemDamage();
@@ -160,11 +171,12 @@ record HologramCarriedController(Block block, int metadata, int metaTileId, Stri
         }
     }
 
-    HologramLocalControllerCapture open(ItemStack sample, ItemStack tool, ExtendedFacing facing) throws IOException {
+    public HologramLocalControllerCapture open(ItemStack sample, ItemStack tool, ExtendedFacing facing)
+        throws IOException {
         return open(sample, HologramLocalControllerCapture.toolSettings(tool), facing);
     }
 
-    HologramLocalControllerCapture open(ItemStack sample, NBTTagCompound settings, ExtendedFacing facing)
+    public HologramLocalControllerCapture open(ItemStack sample, NBTTagCompound settings, ExtendedFacing facing)
         throws IOException {
         NBTTagCompound state = sample.getTagCompound();
         if (HologramRecovery.hasSeal(sample)) {

@@ -36,7 +36,7 @@ public final class HologramPrivateNativeWire {
     public static class Request implements IMessage {
 
         public int op, dimension, x, y, z, sources, offset, length;
-        public boolean voucher;
+        public boolean voucher, strictPayment;
         public long intent;
         public UUID id, tool;
         public String sha = "";
@@ -71,8 +71,9 @@ public final class HologramPrivateNativeWire {
                 z = b.readInt();
                 sources = b.readUnsignedByte();
                 int v = b.readUnsignedByte();
-                ok(v <= 1);
-                voucher = v == 1;
+                ok(v <= 3);
+                voucher = (v & 1) != 0;
+                strictPayment = (v & 2) != 0;
                 int n = b.readUnsignedByte();
                 ok(n <= HologramPreviewPose.MAX_RECIPE_LENGTH);
                 pose = new int[n];
@@ -119,7 +120,7 @@ public final class HologramPrivateNativeWire {
                     .writeInt(y)
                     .writeInt(z)
                     .writeByte(sources)
-                    .writeByte(voucher ? 1 : 0);
+                    .writeByte((voucher ? 1 : 0) | (strictPayment ? 2 : 0));
                 b.writeByte(pose.length);
                 for (int axis : pose) b.writeByte(axis);
                 ok(HologramSavedBindingChoices.valid(bindingSlots));

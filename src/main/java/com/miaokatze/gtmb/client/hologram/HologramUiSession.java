@@ -481,14 +481,6 @@ final class HologramUiSession {
             return;
         }
         if (controllerOpening()) return;
-        if (HologramCarriedEditor.editing(state)) {
-            NBTTagCompound config = HologramCarriedEditor.configuration(ui, op, request);
-            if (config != null) {
-                if (config.hasNoTags()) return;
-                op = "configureCarriedController";
-                request = config;
-            }
-        }
         if (ui.library.openingLocalSource() && !"close".equals(op)
             && !"cancelSourceSwitch".equals(op)
             && !"switchEditorWorkspace".equals(op)) return;
@@ -670,10 +662,7 @@ final class HologramUiSession {
     }
 
     HologramProgress progress() {
-        if (controllerOpening()) {
-            var reading = ui.host == null ? null : HologramControllerPicker.readingProgress(ui.host.parent());
-            return reading != null ? reading : HologramClient.controllerOpen.progress();
-        }
+        if (controllerOpening()) return HologramClient.controllerOpen.progress();
         if (HologramBackgroundTasks.busy()) return HologramBackgroundTasks.progress();
         HologramProgress server = HologramClientProgress.view("server", state.session);
         if (server != null && !server.complete) return server;

@@ -182,11 +182,21 @@ final class HologramNativeProjectionWireRegression {
                 "confirmation carries revision and payment choices only");
             begin.setString("nativeTargetDigest", String.join("", Collections.nCopies(64, "a")));
             SimpleAssert.that(HologramStockNativeWire.readRequest(begin) == null, "old digest is rejected");
-            try {
-                HologramStockNativeWire.confirm(cold);
-                throw new AssertionError("A configuration was accepted in BEGIN");
-            } catch (HologramStockNativeWire.InvalidConfirmation expected) {
-                // Configuration belongs to PREPARE; BEGIN can only consume a prepared version.
+            if (operation == Operation.BUILD) {
+                var directBuild = HologramStockNativeWire.confirm(cold);
+                var parsedDirect = HologramStockNativeWire.readRequest(directBuild);
+                SimpleAssert.that(
+                    parsedDirect != null && parsedDirect.command() == HologramStockNativeWire.Command.BEGIN
+                        && parsedDirect.confirmation()
+                            .equals(cold),
+                    "BUILD BEGIN carries full build configuration without requiring a prior PREPARE");
+            } else {
+                try {
+                    HologramStockNativeWire.confirm(cold);
+                    throw new AssertionError("A configuration was accepted in BEGIN for " + operation);
+                } catch (HologramStockNativeWire.InvalidConfirmation expected) {
+                    // REPLACE/DEMOLISH configuration belongs to PREPARE; BEGIN consumes only the prepared version.
+                }
             }
             SimpleAssert.eq(
                 operation.wireId(),

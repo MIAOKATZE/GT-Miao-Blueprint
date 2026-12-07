@@ -310,7 +310,8 @@ final class HologramPrivateNativeServer implements AutoCloseable {
             b.pose,
             b.sources,
             b.voucher,
-            b.bindingSlots);
+            b.bindingSlots,
+            b.strictPayment);
     }
 
     private void emit(Active a, int op, int placed, int satisfied, int total, String why) {
@@ -388,7 +389,10 @@ final class HologramPrivateNativeServer implements AutoCloseable {
             var r = a.attempt.result();
             switch (r.phase) {
                 case PREPARING, EXECUTING -> progress(a, r);
-                case COMPLETE -> end(a, COMPLETE, r.placed, r.satisfied, r.total, r.detail);
+                case COMPLETE -> {
+                    a.offset = r.controllerRemaining ? 1 : 0;
+                    end(a, COMPLETE, r.placed, r.satisfied, r.total, r.detail);
+                }
                 case CANCELLED -> end(a, CANCELLED, r.placed, r.satisfied, r.total, r.detail);
                 case FAILED -> end(a, FAILED, r.placed, r.satisfied, r.total, r.detail);
                 default -> {}

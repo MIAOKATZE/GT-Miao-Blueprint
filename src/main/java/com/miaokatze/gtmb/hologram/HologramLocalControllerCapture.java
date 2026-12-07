@@ -308,6 +308,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     }
 
     public boolean controllerContextMatches(World current, int dimension) {
+        if (alreadyDetached) return current != null && !tile.isInvalid();
         return current == world && current != null
             && (current.isRemote || compactTargetRevision > 0)
             && this.dimension == dimension

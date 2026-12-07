@@ -92,6 +92,7 @@ final class HologramLibraryClient {
     private boolean refreshingServer, deletingServer;
     private int serverCatalogReplies;
     private long pendingConfigRevision = -1;
+    private long configRequestedGeneration = -1, configRequestedAtNanos;
     private byte[] outgoing;
     private HologramLibraryProtocol.UploadWindow uploadWindow;
     private PublicUpload publicUpload;
@@ -335,6 +336,7 @@ final class HologramLibraryClient {
         HologramSavedMaterialSource savedMaterials;
         // Stays attached to these exact bytes when the transient geometry is released after browsing.
         boolean compactSource;
+        boolean temporary;
         private boolean checkedStoredUse; // set only by the single IO worker for these immutable bytes
         volatile HologramState state;
         String hash;
@@ -832,6 +834,17 @@ final class HologramLibraryClient {
 
     void refreshServerConfig() {
         HologramNetwork.sendLibrary(request("configGet"));
+    }
+
+    void ensureServerConfig() {
+        if (!dedicated() || config.getInteger("nativeSavedProtocol")
+            == com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION) return;
+        long now = System.nanoTime();
+        if (configRequestedGeneration == generation && now - configRequestedAtNanos < TimeUnit.SECONDS.toNanos(2))
+            return;
+        configRequestedGeneration = generation;
+        configRequestedAtNanos = now;
+        refreshServerConfig();
     }
 
     private void ensureStore() {
@@ -3017,6 +3030,123 @@ final class HologramLibraryClient {
         return false;
     }
 
+    private static byte[] minimalPreviewPng() throws java.io.IOException {
+        return com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPng.blankPreview();
+    }
+
+    /**
+     * Author a finalized client-edited carried controller into a grounded temporary native blueprint
+     * and hand it straight to the standard HologramLocalPlacement pipeline.
+     */
+    void prepareCarriedPlacement(HologramState targetState, ItemStack controllerStack, Runnable onInstalled,
+        java.util.function.Consumer<String> onFailure) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (targetState == null || targetState.cells.isEmpty()
+            || controllerStack == null
+            || mc.theWorld == null
+            || mc.thePlayer == null) {
+            onFailure.accept("当前结构尚未准备好，请稍候重试。");
+            return;
+        }
+        ensureServerConfig();
+        long token = generation;
+        Object expectedWorld = mc.theWorld;
+        Object expectedConnection = mc.getNetHandler();
+        java.util.UUID expectedActor = mc.thePlayer.getUniqueID();
+        ItemStack controllerCopy = controllerStack.copy();
+        java.nio.file.Path tempDir = mc.mcDataDir.toPath()
+            .resolve("gtmb-cache")
+            .resolve("carried-placement");
+        work(() -> {
+            java.util.function.BooleanSupplier live = () -> token == generation;
+            var encoded = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.encodeCarriedController(
+                targetState.data,
+                targetState.cells.size(),
+                index -> targetState.cells.get(index)
+                    .tag(),
+                controllerCopy,
+                live);
+            String tempId = "local_" + UUID.randomUUID()
+                .toString();
+            var receipt = NativeBlueprintPairStore.writeTemporary(tempDir, tempId, encoded.bytes, minimalPreviewPng());
+            var index = new HologramNativeViewport.Index();
+            var definition = NativeBlueprintPairStore.openExact(
+                receipt.source,
+                receipt.png,
+                receipt.physicalHash,
+                receipt.pngHash,
+                null,
+                frame -> index.collect(frame, live));
+            boolean handedOff = false;
+            try {
+                HologramState state = nativeDisplayModel(definition, tempId, receipt, index, live);
+                String stamp = nativePairStamp(receipt);
+                DisplaySource source = new DisplaySource(
+                    "carried:" + tempId,
+                    stamp,
+                    null,
+                    null,
+                    tempId,
+                    "",
+                    receipt.physicalHash,
+                    receipt.physicalHash,
+                    null,
+                    true,
+                    receipt);
+                source.temporary = true;
+                source.state = state;
+                source.nativeVersion = NativeBlueprintPairStore.watchTemporary(receipt);
+                DisplaySource readySource = source;
+                main(() -> {
+                    try {
+                        Minecraft client = Minecraft.getMinecraft();
+                        if (token != generation || client.theWorld != expectedWorld
+                            || client.getNetHandler() != expectedConnection
+                            || client.thePlayer == null
+                            || !expectedActor.equals(client.thePlayer.getUniqueID())) {
+                            closeQuietly(definition);
+                            try {
+                                java.nio.file.Files.deleteIfExists(receipt.source);
+                                java.nio.file.Files.deleteIfExists(receipt.png);
+                            } catch (Exception ignored) {}
+                            onFailure.accept("上下文已变化，请重新准备放置。");
+                            return;
+                        }
+                        HologramLocalPlacement.INSTANCE.installCarriedBlueprint(this, readySource, controllerCopy);
+                        closeQuietly(definition);
+                        onInstalled.run();
+                    } catch (RuntimeException failure) {
+                        closeQuietly(definition);
+                        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Carried placement install failed", failure);
+                        onFailure.accept(
+                            failure.getMessage() == null || failure.getMessage()
+                                .isEmpty() ? "准备无控制器放置失败，请重试。" : failure.getMessage());
+                    }
+                });
+                handedOff = true;
+            } finally {
+                if (!handedOff) {
+                    closeQuietly(definition);
+                    try {
+                        java.nio.file.Files.deleteIfExists(receipt.source);
+                        java.nio.file.Files.deleteIfExists(receipt.png);
+                    } catch (Exception ignored) {}
+                }
+            }
+        }, failure -> {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Carried placement preparation failed", failure);
+            String message = failure.getMessage();
+            onFailure.accept(message == null || message.isEmpty() ? "准备无控制器放置失败，请重试。" : message);
+        });
+    }
+
+    private static void closeQuietly(com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition definition) {
+        if (definition == null) return;
+        try {
+            definition.close();
+        } catch (java.io.IOException ignored) {}
+    }
+
     void projectedWork(Job job, java.util.function.Consumer<Exception> failure) {
         work(job, failure);
     }
@@ -3262,6 +3392,9 @@ final class HologramLibraryClient {
                 .isEmpty()) settingsProgress.finish(System.nanoTime());
             else if (confirmsWrite) settingsProgress.clear();
             config = (NBTTagCompound) reply.copy();
+            if (config.getInteger("nativeSavedProtocol")
+                == com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION)
+                HologramLocalPlacement.INSTANCE.onServerConfigReady(this);
             if (!canReadPublic()) {
                 publicArtifacts.clear();
                 publicArtifactBytes = 0;

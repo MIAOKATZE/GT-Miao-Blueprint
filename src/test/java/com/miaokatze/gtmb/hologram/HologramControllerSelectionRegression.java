@@ -2,17 +2,14 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.util.ArrayDeque;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Queue;
-import java.util.concurrent.Executor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
+import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -24,7 +21,7 @@ import net.minecraft.tileentity.TileEntityChest;
 
 import com.gtnewhorizon.structurelib.StructureLib;
 import com.gtnewhorizon.structurelib.alignment.constructable.IMultiblockInfoContainer;
-import com.miaokatze.gtmb.client.hologram.HologramControllerPickerPublicationRegression;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -33,14 +30,16 @@ import appeng.api.config.Actionable;
 import appeng.api.networking.security.PlayerSource;
 import appeng.api.storage.data.IAEItemStack;
 import appeng.api.storage.data.IItemList;
-import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.relauncher.Side;
 import io.netty.buffer.Unpooled;
 
-/** Exercises the carried selector's authenticated wire with detached native declarations and storage. */
+/**
+ * Exercises the converged carried-controller pipeline: read-only catalog, grounded native blueprint, and strict
+ * construction.
+ */
 public final class HologramControllerSelectionRegression {
 
     private static final int VARIANTS = 100;
@@ -52,15 +51,11 @@ public final class HologramControllerSelectionRegression {
 
     public static void main(String[] args) throws Exception {
         if (!MinecraftTestBootstrap.enter(HologramControllerSelectionRegression.class, args)) return;
-        HologramControllerPickerPublicationRegression.run();
-        HologramNativeSavedWorldRegression.withConnectedWorld(
-            5,
-            world -> HologramNativeSavedWorldRegression.withConnectedWorld(0, other -> check(world, other)));
+        HologramNativeSavedWorldRegression.withConnectedWorld(0, HologramControllerSelectionRegression::check);
         System.out.println("PASS carried controller selection");
     }
 
-    private static void check(HologramNativeSavedWorldRegression.ConnectedWorld world,
-        HologramNativeSavedWorldRegression.ConnectedWorld other) throws Exception {
+    private static void check(HologramNativeSavedWorldRegression.ConnectedWorld world) throws Exception {
         var actor = world.nativeActor();
         var original = HologramWorkspace.create(actor, 0, 64, 0, false, 2);
         original.virtual = true;
@@ -78,127 +73,35 @@ public final class HologramControllerSelectionRegression {
         Object previousTrigger = trigger.get(null);
         var channel = field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);
-        var executor = field(HologramSnapshotEncoding.class, "executor");
-        Object previousExecutor = executor.get(null);
-        Queue<Runnable> encoding = new ArrayDeque<>();
         var wire = createWire(actor);
-        var secondWire = createWire(other.nativeActor());
-        wire.encoding = secondWire.encoding = encoding;
-        wire.peer = secondWire;
-        secondWire.peer = wire;
         var me = new Stock(actor);
-        try (var terminal = new HologramProjectedMeFixture(actor, () -> me.allowed, me::monitor)) {
+        Path tempDir = Files.createTempDirectory("gtmb-carried-regression");
+        try {
             channel.set(null, wire);
-            executor.set(null, (Executor) encoding::add);
             trigger.set(null, Items.stick);
             IMultiblockInfoContainer
                 .registerTileClass(TileEntityChest.class, new HologramLocalBlueprintStructureRegression.Source(false));
-            actor.inventory.mainInventory[3] = actor.inventory.mainInventory[2].copy();
-            checkCatalog(world, wire, tool, me, original);
-            checkCancelledPublication(world, other, wire, tool, original, channel);
-            checkPlacement(world, wire, tool, me, original);
-            checkQuick(world, wire, me);
-            System.out.println(
-                "PASS carried quick construction: ordinary and voucher debits, stale intents, permission loss, stock races, and draft reuse");
+            try (var terminal = new HologramProjectedMeFixture(actor, () -> me.allowed, me::monitor)) {
+                actor.inventory.mainInventory[3] = actor.inventory.mainInventory[2].copy();
+                checkCatalog(world, wire, tool, me, original);
+            }
+            actor.inventory.mainInventory[2] = null;
+            actor.inventory.mainInventory[3] = null;
+            checkStrictWireCodec();
+            checkGroundedCarriedConstruction(world, tool, tempDir);
         } finally {
             HologramNetwork.clearServerQueues();
             HologramControllerSelection.reset();
             HologramWorkspace.clear();
-            executor.set(null, previousExecutor);
             channel.set(null, previousChannel);
             trigger.set(null, previousTrigger);
             if (previous == null) IMultiblockInfoContainer.MULTIBLOCK_MAP.remove(declaration);
             else IMultiblockInfoContainer.MULTIBLOCK_MAP.put(declaration, previous);
+            try (var files = Files.list(tempDir)) {
+                for (Path p : files.toArray(Path[]::new)) Files.deleteIfExists(p);
+            }
+            Files.deleteIfExists(tempDir);
         }
-    }
-
-    private static void checkCancelledPublication(HologramNativeSavedWorldRegression.ConnectedWorld world,
-        HologramNativeSavedWorldRegression.ConnectedWorld other, Wire wire, String tool, HologramSession original,
-        Field channel) throws Exception {
-        var second = other.nativeActor();
-        second.inventory.mainInventory[4] = new ItemStack(Blocks.chest);
-        var secondOriginal = HologramWorkspace.create(second, 0, 64, 0, false, 2);
-        secondOriginal.virtual = true;
-        HologramWorkspace.activate(second.getUniqueID(), secondOriginal);
-        String secondTool = HologramSession.ensureToolId(second, second.getHeldItem());
-        long firstEpoch = original.editorWorkspaceEpoch, secondEpoch = secondOriginal.editorWorkspaceEpoch;
-        list(world, wire, 4, tool);
-        String firstTarget = select(world, wire, tool, 4, 5);
-        channel.set(null, wire.peer);
-        list(other, wire.peer, 4, secondTool);
-        String secondTarget = select(other, wire.peer, secondTool, 4, 5);
-        cancel(other, secondTool, 4, 6);
-        install(other, secondTool, 4, 5, 7, secondTarget);
-        SimpleAssert.that(
-            HologramWorkspace.find(second.getUniqueID()) == secondOriginal
-                && secondOriginal.editorWorkspaceEpoch == secondEpoch
-                && HologramWorkspace.find(
-                    world.nativeActor()
-                        .getUniqueID())
-                    != original,
-            "cancel and a late installation receipt restore only their own old projection");
-        channel.set(null, wire);
-        cancel(world, tool, 4, 6);
-        install(world, tool, 4, 5, 7, firstTarget);
-        SimpleAssert.that(
-            HologramWorkspace.find(
-                world.nativeActor()
-                    .getUniqueID())
-                == original && original.editorWorkspaceEpoch == firstEpoch
-                && HologramWorkspace.find(second.getUniqueID()) == secondOriginal
-                && world.writes() == 0
-                && other.writes() == 0,
-            "both canceled candidates retain their original projection and reject late installation");
-
-        list(world, wire, 8, tool);
-        firstTarget = select(world, wire, tool, 8, 9);
-        channel.set(null, wire.peer);
-        list(other, wire.peer, 8, secondTool);
-        secondTarget = select(other, wire.peer, secondTool, 8, 9);
-        var secondSettings = HologramMaterials.read(second.getHeldItem());
-        secondSettings.main = false;
-        HologramMaterials.write(second.getHeldItem(), secondSettings);
-        install(other, secondTool, 8, 9, 10, secondTarget);
-        SimpleAssert.that(
-            !wire.peer.last()
-                .getBoolean("installed") && wire.peer.last()
-                    .hasKey("statusKey"),
-            "installation is rejected when its source preferences have changed");
-
-        channel.set(null, wire);
-        var first = world.nativeActor();
-        var controller = first.inventory.mainInventory[4];
-        first.inventory.mainInventory[4] = null;
-        install(world, tool, 8, 9, 10, firstTarget);
-        SimpleAssert.that(
-            !wire.last()
-                .getBoolean("installed") && wire.last()
-                    .hasKey("statusKey"),
-            "installation is rejected when its controller stock has disappeared");
-        first.inventory.mainInventory[4] = controller;
-        openPrevious(world, original, firstEpoch, wire);
-        channel.set(null, wire.peer);
-        openPrevious(other, secondOriginal, secondEpoch, wire.peer);
-        channel.set(null, wire);
-    }
-
-    private static void openPrevious(HologramNativeSavedWorldRegression.ConnectedWorld world, HologramSession previous,
-        long epoch, Wire wire) {
-        wire.openedSession = "";
-        var use = new NBTTagCompound();
-        use.setString("action", "useAir");
-        action(world, use);
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!previous.id.equals(wire.openedSession) && System.nanoTime() < deadline) advanceWire(wire);
-        SimpleAssert.that(
-            HologramWorkspace.find(
-                world.nativeActor()
-                    .getUniqueID())
-                == previous && previous.id.equals(wire.openedSession)
-                && previous.editorWorkspaceEpoch == epoch
-                && world.writes() == 0
-                && !world.pendingPayment(),
-            "the restored projection still opens on the original epoch without world changes or payment");
     }
 
     private static void checkCatalog(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, String tool,
@@ -223,10 +126,10 @@ public final class HologramControllerSelectionRegression {
                     SimpleAssert.that(index >= 96, "named candidate is available after the old catalog cap");
                     SimpleAssert.eq(LARGE, row.getLong("available"), "wire preserves the exact long count");
                     SimpleAssert.that(
-                        !icon.getTagCompound()
+                        icon.hasTagCompound() && icon.getTagCompound()
                             .getCompoundTag("display")
                             .hasKey("color"),
-                        "catalog icon excludes private payment data");
+                        "read-only catalog preserves exact controller NBT for client-local preview");
                     lateIndex = index;
                 }
             }
@@ -234,16 +137,6 @@ public final class HologramControllerSelectionRegression {
         SimpleAssert.that(
             next == VARIANTS + 1 && lateIndex >= 96 && wire.replies.size() >= 4,
             "duplicate terminals do not multiply rows and later pages still carry searchable identity");
-        me.allowed = false;
-        SimpleAssert.that(
-            HologramControllerSelection.select(2, tool, actor.inventory.currentItem, actor.dimension, 1, lateIndex),
-            "late row selection uses registered action");
-        world.serverQueue();
-        SimpleAssert.eq(
-            "controller_selection.missing",
-            wire.last()
-                .getString("statusKey"),
-            "revoked extraction authority makes the previously listed controller unavailable");
         SimpleAssert.that(
             HologramControllerSelection.cancel(3, tool, actor.inventory.currentItem, actor.dimension, 1),
             "cancel uses registered action");
@@ -253,524 +146,206 @@ public final class HologramControllerSelectionRegression {
                 && !world.pendingPayment()
                 && me.debits == 0
                 && actor.inventory.mainInventory[4].stackSize == 1,
-            "listing, declined selection and cancellation leave the old projection and stock intact");
+            "listing and cancellation leave the old projection and stock intact");
     }
 
-    private static void checkPlacement(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, String tool,
-        Stock me, HologramSession original) {
-        var actor = world.nativeActor();
-        list(world, wire, 11, tool);
-        SimpleAssert.that(
-            wire.replies.size() == 1 && wire.last()
-                .getTagList("rows", 10)
-                .tagCount() == 1
-                && wire.last()
-                    .getTagList("rows", 10)
-                    .getCompoundTagAt(0)
-                    .getLong("available") == 1,
-            "revoked AE authority leaves only the same candidate held in the inventory");
-        String selectedSession = select(world, wire, tool, 11, 12);
-        var session = HologramWorkspace.find(actor.getUniqueID());
-        SimpleAssert.that(
-            session.id.equals(selectedSession) && session != original
-                && session.selectionController != null
-                && !session.virtualPlacement
-                && session.capture == null
-                && wire.projection.getBoolean("controllerSelectionEditing")
-                && HologramSnapshotPalette.isCompact(wire.projection),
-            "the selected native model opens in the editor without probing a placement site");
-        action(world, request(session, "prepareControllerPlacement"));
-        SimpleAssert
-            .that(!session.virtualPlacement && world.writes() == 0, "a provisional draft cannot start placement");
-        install(world, tool, 11, 12, 13, selectedSession);
-        SimpleAssert.that(
-            wire.last()
-                .getBoolean("installed"),
-            "the matching complete snapshot acknowledges installation");
-        int replies = wire.replies.size();
-        install(world, tool, 11, 12, 13, selectedSession);
-        SimpleAssert.that(
-            wire.replies.size() == replies + 1 && wire.last()
-                .getBoolean("installed"),
-            "an identical installation retry returns the same acceptance without republishing");
-        var model = HologramSnapshotPalette.compactSource(wire.projection);
-        int anchors = 0;
-        for (int i = 0; i < model.size(); i++) if (model.descriptor(i)
-            .getBoolean("anchor")) anchors++;
-        SimpleAssert.eq(1, anchors, "one native controller anchors the shared model");
-        var controller = actor.inventory.mainInventory[4];
-        var prepare = request(session, "prepareControllerPlacement");
-        actor.inventory.mainInventory[4] = null;
-        action(world, prepare);
-        SimpleAssert.that(!session.virtualPlacement && world.writes() == 0, "prepare checks the selected exact item");
-        actor.inventory.mainInventory[4] = controller;
-        action(world, prepare);
-        SimpleAssert.that(
-            session.virtualPlacement && !session.virtualLocked && session.capture == null,
-            "preparing the world preview does not inspect the world or rebuild the target");
-        action(world, request(session, "confirmBlueprintPlacement"));
-        SimpleAssert.that(
-            session.job == 0 && world.writes() == 0 && !world.pendingPayment(),
-            "unreviewed placement cannot spend materials");
-        var old = review(world, session, wire, 1, 0, new int[0]);
-        action(world, request(session, "cancelBlueprintPlacement"));
-        action(world, old);
-        SimpleAssert.that(
-            !session.virtualPlacement && session.capture == null
-                && !session.placementReviewIssued
-                && session.job == 0
-                && world.writes() == 0
-                && controllerCount(actor) == 1,
-            "cancel returns to the same draft and revokes its review");
-        controller.stackSize = 3;
-        action(world, request(session, "prepareControllerPlacement"));
-        var confirm = review(world, session, wire, 2, 0, new int[] { 0 });
-        int facing = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.values()[session.facing]
-            .getDirection()
-            .ordinal();
-        int controllerRows = 0;
-        var materialRows = wire.materialReview.getTagList("rows", 10);
-        for (int i = 0; i < materialRows.tagCount(); i++) {
-            var row = materialRows.getCompoundTagAt(i);
-            var quoted = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
-            if (!HologramValues.same(quoted, controller)) continue;
-            controllerRows++;
-            SimpleAssert.eq(1L, row.getLong("required"), "the reviewed structure requires one exact controller");
+    private static void checkStrictWireCodec() {
+        for (boolean voucher : new boolean[] { false, true }) {
+            for (boolean strict : new boolean[] { false, true }) {
+                var sent = new HologramPrivateNativeWire.Request();
+                sent.op = HologramPrivateNativeWire.BEGIN;
+                sent.id = UUID.randomUUID();
+                sent.tool = UUID.randomUUID();
+                sent.dimension = 0;
+                sent.x = 12;
+                sent.y = 65;
+                sent.z = -8;
+                sent.sources = 7;
+                sent.voucher = voucher;
+                sent.strictPayment = strict;
+                sent.intent = 42L;
+                var buf = Unpooled.buffer();
+                try {
+                    sent.toBytes(buf);
+                    var received = new HologramPrivateNativeWire.Request();
+                    received.fromBytes(buf);
+                    SimpleAssert.eq(voucher, received.voucher, "voucher bit round-trips");
+                    SimpleAssert.eq(strict, received.strictPayment, "strictPayment bit round-trips");
+                } finally {
+                    buf.release();
+                }
+            }
         }
-        SimpleAssert.that(
-            controllerRows == 1 && session.planMissing == 0 && controllerCount(actor) == 3,
-            "the full material review for one structure accepts three held controllers and one set of blocks");
-        actor.inventory.mainInventory[4] = null;
-        confirm.setBoolean("forceExplicit", true);
-        action(world, confirm);
-        SimpleAssert.that(
-            session.job == 0 && world.writes() == 0 && !world.pendingPayment() && world.stock() == 5,
-            "force placement cannot proceed if the selected controller is gone");
-
-        actor.inventory.mainInventory[4] = controller;
-        action(world, request(session, "cancelBlueprintPlacement"));
-        action(world, request(session, "prepareControllerPlacement"));
-        var approved = review(world, session, wire, 3, 0, new int[] { 0 });
-        ((HologramPlacementFixtureWorld) actor.worldObj).armWithTiles();
-        action(world, approved);
-        action(world, approved);
-        SimpleAssert.that(
-            session.job == 1,
-            "the locked and reviewed request starts actual paid construction: " + session.status);
-        for (int frame = 0; frame < 200 && session.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
-        var placed = actor.worldObj.getTileEntity(0, 64, 0);
-        SimpleAssert.that(
-            session.job == 0 && !session.virtualPlacement
-                && session.capture == null
-                && world.at(0, 64, 0, Blocks.chest)
-                && placed instanceof TileEntityChest chest
-                && CARRIED_NAME.equals(chest.getInventoryName())
-                && actor.worldObj.getBlockMetadata(0, 64, 0) == facing
-                && world.writes() == 6
-                && world.stock() == 0
-                && controllerCount(actor) == 2
-                && !world.pendingPayment(),
-            "one structure uses exactly one of three controllers and five construction blocks: " + session.status
-                + "; writes="
-                + world.writes()
-                + ", stones="
-                + world.stock()
-                + ", controllers="
-                + controllerCount(actor)
-                + ", journal="
-                + world.pendingPayment()
-                + HologramConstructionJournal.scopedStatus(
-                    actor,
-                    HologramConstructionJournal.owner(actor)
-                        .getCompoundTag(HologramConstructionJournal.KEY)));
-        action(world, approved);
-        SimpleAssert.that(
-            world.writes() == 6 && controllerCount(actor) == 2 && !world.pendingPayment(),
-            "a repeated request cannot debit or write again");
-
-        actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
-        action(world, request(session, "prepareControllerPlacement"));
-        var second = review(world, session, wire, 4, 8, new int[0]);
-        action(world, approved);
-        SimpleAssert.that(session.job == 0 && world.writes() == 6, "the previous site's approval cannot pay again");
-        action(world, second);
-        for (int frame = 0; frame < 200 && session.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
-        SimpleAssert.that(
-            session.job == 0 && !session.virtualPlacement
-                && world.at(8, 64, 0, Blocks.chest)
-                && world.writes() == 12
-                && world.stock() == 0
-                && controllerCount(actor) == 1
-                && !world.pendingPayment(),
-            "the same draft builds at another anchor and charges a second complete set: " + session.status);
     }
 
-    private static void checkQuick(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, Stock me)
-        throws Exception {
+    private static void checkGroundedCarriedConstruction(HologramNativeSavedWorldRegression.ConnectedWorld world,
+        String tool, Path tempDir) throws Exception {
         var actor = world.nativeActor();
-        var session = HologramWorkspace.find(actor.getUniqueID());
-        var oldVoucher = com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher;
-        var voucher = new com.miaokatze.gtmb.common.items.hologram.ItemDecorationVoucher();
-        var view = field(DecorationVoucherConfig.class, "current");
-        var oldRules = view.get(null);
-        var empty = java.util.Collections.<String>emptyList();
-        // This declaration has five identical shells; a server can explicitly allow this block.
-        var allowed = new DecorationVoucherConfig.View(
-            true,
-            empty,
-            java.util.Collections.singleton("minecraft:stone"),
-            empty,
-            empty,
-            empty,
-            empty);
-        try {
-            view.set(null, allowed);
-            com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher = voucher;
-            var controller = actor.inventory.mainInventory[4];
-            controller.stackSize = 6;
-            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
-            var first = quick(world, session, wire, 5, 16);
-            action(world, first);
-            awaitQuick(session, wire);
-            SimpleAssert.that(
-                session.job == 1 && session.jobVoucherRequested,
-                "quick admits the eligible voucher: " + session.status);
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == 18 && world.at(16, 64, 0, Blocks.chest)
-                    && controllerCount(actor) == 5
-                    && HologramDecorationVoucher.available(actor) == 1
-                    && world.stock() == 0
-                    && !world.pendingPayment(),
-                "five covered changes consume one voucher and one exact named controller: " + session.status);
-            action(world, first);
-            SimpleAssert.that(
-                !session.virtualPlacement && world.writes() == 18 && HologramDecorationVoucher.available(actor) == 1,
-                "completed intent replay cannot consume a second voucher");
+        actor.capabilities.isCreativeMode = false;
+        actor.capabilities.allowEdit = true;
+        var sources = HologramMaterials.read(actor.getHeldItem());
+        sources.main = true;
+        sources.containers = false;
+        sources.me = false;
+        HologramMaterials.write(actor.getHeldItem(), sources);
+        int reviewedSources = HologramProjectedMainPolicy.savedPlacementKey(sources, false);
 
-            actor.inventory.mainInventory[5] = null;
-            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
-            var second = quick(world, session, wire, 6, 24);
-            awaitQuick(session, wire);
-            SimpleAssert.that(
-                session.job == 1 && !session.jobVoucherRequested,
-                "without a voucher the ordinary ledger is used");
-            finishJob(session);
-            SimpleAssert.that(
-                world.at(24, 64, 0, Blocks.chest) && world.writes() == 24
-                    && world.stock() == 0
-                    && controllerCount(actor) == 4
-                    && !world.pendingPayment(),
-                "a second quick placement pays the full price");
+        // Build a synthetic carried structure whose base sits at dy = -1 (like Reinforced Blast Furnace)
+        // beneath a controller at dy = 0. Grounded encoding must set anchorY = -1 so nothing sinks into the floor.
+        ItemStack controllerStack = new ItemStack(Blocks.iron_block);
+        List<NBTTagCompound> rows = new ArrayList<>();
+        NBTTagCompound ctrlRow = new NBTTagCompound();
+        ctrlRow.setBoolean("anchor", true);
+        ctrlRow.setInteger("dx", 0);
+        ctrlRow.setInteger("dy", 0);
+        ctrlRow.setInteger("dz", 0);
+        ctrlRow.setString("wantId", "minecraft:iron_block");
+        ctrlRow.setInteger("wantMeta", 0);
+        ctrlRow.setInteger("targetFacing", 2);
+        ctrlRow.setTag("targetStack", controllerStack.writeToNBT(new NBTTagCompound()));
+        rows.add(ctrlRow);
+        for (int dx = -1; dx <= 1; dx++) {
+            NBTTagCompound baseRow = new NBTTagCompound();
+            baseRow.setInteger("dx", dx);
+            baseRow.setInteger("dy", -1);
+            baseRow.setInteger("dz", 0);
+            baseRow.setString("wantId", "minecraft:stone");
+            baseRow.setInteger("wantMeta", 0);
+            baseRow.setTag("targetStack", new ItemStack(Blocks.stone).writeToNBT(new NBTTagCompound()));
+            rows.add(baseRow);
+        }
+        NBTTagCompound data = new NBTTagCompound();
+        data.setString("title", "Carried Grounded Test");
+        var encoded = HologramLocalBlueprintInputs
+            .encodeCarriedController(data, rows.size(), rows::get, controllerStack, () -> true);
+        var receipt = NativeBlueprintPairStore.writeTemporary(
+            tempDir,
+            "carried_grounded",
+            encoded.bytes,
+            com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPng.blankPreview());
 
-            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 4);
-            quick(world, session, wire, 7, 32);
-            awaitQuick(session, wire);
+        try (var def = NativeBlueprintPairStore
+            .openExact(receipt.source, receipt.png, receipt.physicalHash, receipt.pngHash, null, null)) {
+            SimpleAssert.eq(
+                -1,
+                def.frame().anchorY,
+                "grounded carried blueprint sets anchorY = minY (-1) to prevent floor occlusion");
+            var draft = new HologramNativeBlueprintDraft(
+                new com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintEdits(def));
+            var prepared = HologramNativeLocalConstruction
+                .preparePinned(draft, NativeBlueprintPairStore.watchTemporary(receipt), () -> true);
+
+            // 1) Missing controller -> refused before writing any block or consuming any stone.
+            clearInventorySlots(actor);
+            actor.inventory.mainInventory[5] = new ItemStack(Blocks.stone, 3);
+            int writesBefore = world.writes();
+            var missingCtrl = runNative(world, prepared, tool, new int[] { 20, 64, 20 }, reviewedSources);
+            SimpleAssert.eq(
+                HologramNativeLocalConstruction.Phase.FAILED,
+                missingCtrl.phase,
+                "missing controller fails strict carried placement");
+            SimpleAssert.eq(writesBefore, world.writes(), "missing controller writes zero blocks");
+            SimpleAssert.eq(3, countBlock(actor, Blocks.stone), "missing controller debits zero body stock");
+
+            // 2) Missing body material -> refused before writing controller or any block.
+            clearInventorySlots(actor);
+            actor.inventory.mainInventory[4] = controllerStack.copy();
+            actor.inventory.mainInventory[5] = new ItemStack(Blocks.stone, 2);
+            var missingBody = runNative(world, prepared, tool, new int[] { 20, 64, 20 }, reviewedSources);
+            SimpleAssert.eq(
+                HologramNativeLocalConstruction.Phase.FAILED,
+                missingBody.phase,
+                "missing body material fails strict carried placement");
+            SimpleAssert.eq(writesBefore, world.writes(), "missing body material writes zero blocks");
+            SimpleAssert.eq(1, countBlock(actor, Blocks.iron_block), "missing body material keeps controller intact");
+            SimpleAssert.eq(2, countBlock(actor, Blocks.stone), "missing body material keeps stone intact");
             SimpleAssert.that(
-                session.job == 0 && !session.virtualPlacement
-                    && world.writes() == 24
-                    && world.stock() == 4
-                    && controllerCount(actor) == 4
-                    && !world.pendingPayment()
-                    && session.status.contains("补齐"),
-                "quick ignores the forged force flag and rejects insufficient stock");
+                !world.pendingPayment() && !HologramPrepaidMaterials.pending(actor),
+                "missingBody left pending payment: detail=" + missingBody.detail
+                    + " status="
+                    + HologramPrepaidMaterials.status(actor));
 
-            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
-            quick(world, session, wire, 8, 32);
-            awaitQuick(session, wire);
-            SimpleAssert.that(session.job == 1, "voucher initially covers the shortfall");
-            actor.inventory.mainInventory[5] = null;
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == 24 && world.stock() == 4 && controllerCount(actor) == 4 && !world.pendingPayment(),
-                "a removed voucher with insufficient substitutes stops before the controller is placed");
-
-            actor.inventory.mainInventory[5] = new ItemStack(voucher, 1);
-            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
-            quick(world, session, wire, 9, 32);
-            awaitQuick(session, wire);
-            actor.inventory.mainInventory[5] = null;
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == 30 && world.stock() == 0 && controllerCount(actor) == 3 && !world.pendingPayment(),
-                "a removed voucher falls back to all five ordinary shells: " + session.status);
-
-            checkQuickDenials(world, wire, session, me, second);
-
-            actor.worldObj.setBlock(-24, 64, 0, Blocks.furnace, 0, 3);
-            int occupied = world.writes();
-            quick(world, session, wire, 14, -24);
-            awaitQuick(session, wire);
-            SimpleAssert.that(
-                world.writes() == occupied && world.at(-24, 64, 0, Blocks.furnace)
-                    && controllerCount(actor) == 3
-                    && world.stock() == 4
-                    && !session.status.isEmpty()
-                    && !world.pendingPayment(),
-                "an unrelated machine at the anchor neither pays for nor becomes the requested controller");
-
-            // Existing matching shells need neither a voucher nor materials. Only the controller is missing.
-            var model = HologramSnapshotPalette.compactSource(wire.projection);
-            for (int i = 0; i < model.size(); i++) if (!model.descriptor(i)
-                .getBoolean("anchor"))
-                actor.worldObj.setBlock(48 + model.dx(i), 64 + model.dy(i), model.dz(i), Blocks.stone, 0, 3);
-            int before = world.writes();
-            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
-            quick(world, session, wire, 15, 48);
-            awaitQuick(session, wire);
+            // 3) Full stock with 2 controllers -> builds cleanly at y=64 (base) & y=65 (controller), reports
+            // controllerRemaining=true.
+            world.arm();
+            clearInventorySlots(actor);
+            actor.inventory.mainInventory[4] = controllerStack.copy();
+            actor.inventory.mainInventory[4].stackSize = 2;
+            actor.inventory.mainInventory[5] = new ItemStack(Blocks.stone, 6);
+            var first = runNative(world, prepared, tool, new int[] { 20, 64, 20 }, reviewedSources);
+            SimpleAssert.eq(
+                HologramNativeLocalConstruction.Phase.COMPLETE,
+                first.phase,
+                "first grounded carried build completes cleanly: " + first.detail
+                    + " status="
+                    + HologramPrepaidMaterials.status(actor));
             SimpleAssert
-                .that(session.job == 1 && !session.jobVoucherRequested, "matched shells have no eligible demand");
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == before + 1 && world.at(48, 64, 0, Blocks.chest)
-                    && HologramDecorationVoucher.available(actor) == 2
-                    && world.stock() == 4
-                    && controllerCount(actor) == 2
-                    && !world.pendingPayment(),
-                "a carried controller remains payable while matched decorative blocks leave both held vouchers intact");
+                .eq(true, first.controllerRemaining, "first build reports remaining controller for continuous mode");
+            SimpleAssert.eq(
+                Blocks.stone,
+                actor.worldObj.getBlock(19, 64, 20),
+                "base sits on anchor y=64 rather than sinking into y=63");
+            SimpleAssert.eq(Blocks.iron_block, actor.worldObj.getBlock(20, 65, 20), "controller sits cleanly at y=65");
+            SimpleAssert.eq(1, countBlock(actor, Blocks.iron_block), "first build deducts exactly one controller");
+            SimpleAssert.eq(3, countBlock(actor, Blocks.stone), "first build deducts exact body stock");
 
-            var fixture = (HologramPlacementFixtureWorld) actor.worldObj;
-            before = world.writes();
-            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
-            quick(world, session, wire, 16, 56);
-            awaitQuick(session, wire);
-            fixture.afterNextBlockWrite = () -> actor.inventory.mainInventory[5] = null;
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == before + 6 && world.stock() == 0
-                    && controllerCount(actor) == 1
-                    && !world.pendingPayment(),
-                "losing the voucher after the controller write reprices all outstanding decorated shells");
-
-            before = world.writes();
-            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 4);
-            actor.inventory.mainInventory[5] = new ItemStack(voucher, 1);
-            quick(world, session, wire, 17, -16);
-            awaitQuick(session, wire);
-            fixture.afterNextBlockWrite = () -> actor.inventory.mainInventory[5] = null;
-            finishJob(session);
-            SimpleAssert.that(
-                world.writes() == before + 1 && world.at(-16, 64, 0, Blocks.chest)
-                    && world.stock() == 4
-                    && controllerCount(actor) == 0
-                    && !world.pendingPayment()
-                    && session.status.contains("已放置 1 格")
-                    && session.status.contains("普通材料不足"),
-                "insufficient replacement shells stop at the already paid controller without spending the remaining stock");
-            actor.inventory.mainInventory[4] = new ItemStack(Blocks.chest).setStackDisplayName(CARRIED_NAME);
-            action(world, request(session, "prepareControllerPlacement"));
-            SimpleAssert.that(
-                session.virtualPlacement && !session.virtualLocked
-                    && session.capture == null
-                    && world.writes() == before + 1,
-                "the paid partial job returns its reusable edit draft");
-            action(world, request(session, "cancelBlueprintPlacement"));
-        } finally {
-            com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher = oldVoucher;
-            view.set(null, oldRules);
+            // 4) Second continuous placement consumes final controller -> completes with controllerRemaining=false.
+            var second = runNative(world, prepared, tool, new int[] { 30, 64, 20 }, reviewedSources);
+            SimpleAssert.eq(
+                HologramNativeLocalConstruction.Phase.COMPLETE,
+                second.phase,
+                "second continuous carried build completes cleanly: " + second.detail);
+            SimpleAssert.eq(
+                false,
+                second.controllerRemaining,
+                "second build reports no remaining controllers so placement exits cleanly");
+            SimpleAssert.eq(
+                Blocks.iron_block,
+                actor.worldObj.getBlock(30, 65, 20),
+                "second controller placed at second anchor");
+            SimpleAssert.eq(0, countBlock(actor, Blocks.iron_block), "final controller consumed");
+            SimpleAssert.eq(0, countBlock(actor, Blocks.stone), "remaining body stock consumed");
         }
     }
 
-    private static void checkQuickDenials(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire,
-        HologramSession s, Stock me, NBTTagCompound previous) {
-        var actor = world.nativeActor();
-        var fixture = (HologramPlacementFixtureWorld) actor.worldObj;
-        actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
-        action(world, request(s, "prepareControllerPlacement"));
-        action(world, previous);
-        SimpleAssert
-            .that(s.virtualPlacement && !s.virtualLocked && s.job == 0, "old intent cannot lock a fresh preview");
-        action(world, request(s, "cancelBlueprintPlacement"));
-        quick(world, s, wire, 10, 40);
-        fixture.denyMine = true;
-        awaitQuick(s, wire);
-        fixture.denyMine = false;
-        SimpleAssert.that(
-            world.writes() == 30 && world.stock() == 5
-                && controllerCount(actor) == 3
-                && !world.pendingPayment()
-                && !s.virtualPlacement,
-            "lost world permission is checked by the native plan");
-
-        quick(world, s, wire, 11, 24);
-        awaitQuick(s, wire);
-        SimpleAssert.that(
-            world.writes() == 30 && world.stock() == 5
-                && controllerCount(actor) == 3
-                && !world.pendingPayment()
-                && !s.virtualPlacement,
-            "an existing controller cannot be overwritten");
-
-        var saved = actor.inventory.mainInventory[4];
-        me.allowed = true;
-        actor.inventory.mainInventory[4] = null;
-        int debits = me.debits;
-        quick(world, s, wire, 12, 40);
-        me.allowed = false;
-        awaitQuick(s, wire);
-        SimpleAssert.that(
-            world.writes() == 30 && world.stock() == 5
-                && me.debits == debits
-                && !s.virtualPlacement
-                && !world.pendingPayment(),
-            "revoking access to the selected ME controller prevents the job");
-        actor.inventory.mainInventory[4] = saved;
-
-        quick(world, s, wire, 13, 40);
-        awaitQuick(s, wire);
-        SimpleAssert.that(s.job == 1, "new estimate was admitted before subsequent inventory contention");
-        actor.inventory.mainInventory[1].stackSize = 4;
-        finishJob(s);
-        SimpleAssert.that(
-            world.writes() == 30 && world.stock() == 4
-                && controllerCount(actor) == 3
-                && !world.pendingPayment()
-                && !s.virtualPlacement,
-            "stock lost during native preparation cannot leave a partial structure");
+    private static void clearInventorySlots(EntityPlayerMP actor) {
+        for (int i = 0; i < actor.inventory.mainInventory.length; i++)
+            if (i != actor.inventory.currentItem) actor.inventory.mainInventory[i] = null;
     }
 
-    private static NBTTagCompound quick(HologramNativeSavedWorldRegression.ConnectedWorld world,
-        HologramSession session, Wire wire, long intent, int x) {
-        ((HologramPlacementFixtureWorld) world.nativeActor().worldObj).advanceClock();
-        action(world, request(session, "prepareControllerPlacement"));
-        var submit = request(session, "quickControllerPlacement");
-        submit.setLong("controllerEditRevision", wire.projection.getLong("controllerEditRevision"));
-        submit.setLong("intentId", intent);
-        submit.setInteger("x", x);
-        submit.setInteger("y", 64);
-        submit.setInteger("z", 0);
-        submit.setIntArray("previewPose", new int[0]);
-        submit.setBoolean("forceExplicit", true);
-        submit.setBoolean("allowEmptyCache", true);
-        submit.setBoolean("useDecorationVoucher", false);
-        wire.materialReview = null;
-        action(world, submit);
-        SimpleAssert.that(
-            session.virtualLocked && session.carriedDraft.quickPending(),
-            "the wire accepted quick intent " + intent + ": " + session.status);
-        return submit;
+    private static int countBlock(EntityPlayerMP actor, net.minecraft.block.Block block) {
+        int total = 0;
+        var expected = net.minecraft.item.Item.getItemFromBlock(block);
+        for (ItemStack stack : actor.inventory.mainInventory)
+            if (stack != null && stack.getItem() == expected) total += stack.stackSize;
+        return total;
     }
 
-    private static void awaitQuick(HologramSession s, Wire wire) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (s.virtualPlacement && s.job == 0 && System.nanoTime() < deadline) advanceWire(wire);
-        SimpleAssert.that(
-            (s.job == 1 || !s.virtualPlacement) && wire.materialReview == null,
-            "quick completes its own quote without opening material review: " + s.status + ", " + s.localPlanError);
-    }
-
-    private static void finishJob(HologramSession s) {
-        for (int frame = 0; frame < 200 && s.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
-        SimpleAssert
-            .that(s.job == 0 && !s.virtualPlacement, "finished job returns the editable selection: " + s.status);
-    }
-
-    private static NBTTagCompound review(HologramNativeSavedWorldRegression.ConnectedWorld world,
-        HologramSession session, Wire wire, long intent, int x, int[] pose) {
-        var use = request(session, "reviewControllerPlacement");
-        use.setInteger("x", x);
-        use.setInteger("y", 64);
-        use.setInteger("z", 0);
-        use.setLong("controllerEditRevision", wire.projection.getLong("controllerEditRevision"));
-        use.setLong("intentId", intent);
-        use.setIntArray("previewPose", pose);
-        wire.materialReview = null;
-        action(world, use);
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while ((wire.materialReview == null
-            || wire.materialReview.getLong("placementReviewNonce") != session.placementReviewNonce)
-            && session.localPlanError.isEmpty()
-            && System.nanoTime() < deadline) advanceWire(wire);
-        var quote = wire.materialReview;
-        SimpleAssert.that(
-            session.placementReviewIssued && session.localPlanError.isEmpty()
-                && quote != null
-                && session.id.equals(quote.getString("session"))
-                && quote.getLong("placementReviewNonce") == session.placementReviewNonce,
-            "the actual plan provided a material review: " + session.status);
-        var result = request(session, "confirmBlueprintPlacement");
-        result.setLong("planRevision", quote.getLong("planRevision"));
-        result.setLong("placementReviewNonce", quote.getLong("placementReviewNonce"));
-        return result;
-    }
-
-    private static void action(HologramNativeSavedWorldRegression.ConnectedWorld world, NBTTagCompound tag) {
-        HologramNetwork.sendAction(tag);
+    private static HologramNativeLocalConstruction.Result runNative(
+        HologramNativeSavedWorldRegression.ConnectedWorld world, HologramNativeLocalConstruction.Prepared prepared,
+        String tool, int[] anchor, int reviewedSources) {
+        var attempt = new HologramNativeLocalConstruction.Attempt(HologramNetwork.nextConstructionIntentSequence());
+        HologramNativeLocalConstruction.submit(
+            attempt,
+            prepared,
+            world::nativeActor,
+            tool,
+            world.nativeActor().dimension,
+            anchor,
+            new int[0],
+            reviewedSources,
+            false,
+            new int[0],
+            true);
         world.serverQueue();
-    }
-
-    private static int controllerCount(EntityPlayerMP actor) {
-        var stack = actor.inventory.mainInventory[4];
-        return stack == null ? 0 : stack.stackSize;
-    }
-
-    private static NBTTagCompound request(HologramSession session, String op) {
-        var tag = new NBTTagCompound();
-        tag.setString("session", session.id);
-        tag.setString("op", op);
-        tag.setLong("planRevision", session.planRevision);
-        tag.setLong("placementReviewNonce", session.placementReviewNonce);
-        return tag;
-    }
-
-    private static String select(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, String tool,
-        long catalog, long request) {
-        var actor = world.nativeActor();
-        wire.projection = null;
-        SimpleAssert.that(
-            HologramControllerSelection.select(request, tool, actor.inventory.currentItem, actor.dimension, catalog, 0),
-            "select routes through the authenticated selector");
-        world.serverQueue();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while ((!wire.last()
-            .getBoolean("selected") || wire.projection == null) && !wire.last()
-                .hasKey("statusKey")
-            && System.nanoTime() < deadline) advanceWire(wire);
-        String session = wire.last()
-            .getString("session");
-        SimpleAssert.that(
-            wire.last()
-                .getBoolean("selected") && wire.projection != null
-                && !session.isEmpty()
-                && session.equals(wire.projection.getString("session"))
-                && wire.projection.getLong("selectionRequestId") == request
-                && wire.last()
-                    .getLong("snapshotSequence") == wire.projectionSequence,
-            "the selected response and decoded full model carry the same session and request: " + wire.last());
-        return session;
-    }
-
-    private static void advanceWire(Wire wire) {
-        ((HologramPlacementFixtureWorld) wire.actor.worldObj).advanceClock();
-        HologramControllerSelection.tick(Long.MAX_VALUE);
-        HologramWorkspaceScheduler.tick();
-        while (!wire.encoding.isEmpty()) wire.encoding.remove()
-            .run();
-        var tick = new TickEvent.ServerTickEvent(TickEvent.Phase.END);
-        wire.transport.tick(tick);
-        wire.sendFlowControls();
-        wire.peer.sendFlowControls();
-        com.miaokatze.gtmb.util.ServerTaskScheduler.INSTANCE.onServerTick(tick);
-        LockSupport.parkNanos(100_000L);
-    }
-
-    private static void cancel(HologramNativeSavedWorldRegression.ConnectedWorld world, String tool, long catalog,
-        long request) {
-        var actor = world.nativeActor();
-        SimpleAssert.that(
-            HologramControllerSelection.cancel(request, tool, actor.inventory.currentItem, actor.dimension, catalog),
-            "cancel uses the chooser wire");
-        world.serverQueue();
-    }
-
-    private static void install(HologramNativeSavedWorldRegression.ConnectedWorld world, String tool, long catalog,
-        long selection, long request, String session) {
-        var actor = world.nativeActor();
-        SimpleAssert.that(
-            HologramControllerSelection
-                .installed(request, tool, actor.inventory.currentItem, actor.dimension, catalog, selection, session),
-            "the rendered model sends the matching installation receipt");
-        world.serverQueue();
+        for (int i = 0; i < 40; i++) {
+            var phase = attempt.result().phase;
+            if (phase == HologramNativeLocalConstruction.Phase.COMPLETE
+                || phase == HologramNativeLocalConstruction.Phase.FAILED
+                || phase == HologramNativeLocalConstruction.Phase.CANCELLED) break;
+            HologramNativeLocalConstruction.tick(Long.MAX_VALUE);
+        }
+        return attempt.result();
     }
 
     private static void list(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, long id, String tool) {
@@ -802,10 +377,6 @@ public final class HologramControllerSelectionRegression {
         wire.context = ctor.newInstance(actor.playerNetServerHandler, Side.SERVER);
         wire.actor = actor;
         wire.replies = new ArrayList<>();
-        wire.assembly = new HologramSnapshotAssembly();
-        wire.transport = new HologramNetwork.TransportTicks();
-        wire.flowControls = new ArrayDeque<>();
-        wire.openedSession = "";
         return wire;
     }
 
@@ -813,17 +384,7 @@ public final class HologramControllerSelectionRegression {
 
         MessageContext context;
         EntityPlayerMP actor;
-        Wire peer;
         List<NBTTagCompound> replies;
-        HologramSnapshotAssembly assembly;
-        HologramNetwork.TransportTicks transport;
-        Queue<Runnable> encoding;
-        Queue<NBTTagCompound> flowControls;
-        long flowGeneration;
-        String openedSession;
-        NBTTagCompound projection;
-        long projectionSequence;
-        NBTTagCompound materialReview;
 
         Wire() {
             super("gtmb_controller_selection_fixture");
@@ -838,70 +399,12 @@ public final class HologramControllerSelectionRegression {
 
         @Override
         public void sendTo(IMessage message, EntityPlayerMP owner) {
-            if (owner != actor) {
-                SimpleAssert
-                    .that(peer != null && peer.actor == owner, "selector response needs an authenticated owner");
-                peer.sendTo(message, owner);
-                return;
-            }
+            if (owner != actor) return;
             if (message instanceof HologramNetwork.State) {
                 var state = new HologramNetwork.State();
                 copy(message, state);
                 if (state.tag.hasKey(HologramControllerSelection.MARKER)) replies.add(state.tag);
-                else observeState(state.tag, 0);
-            } else if (message instanceof HologramNetwork.Fragment) {
-                acceptFragment(message);
             }
-        }
-
-        private void acceptFragment(IMessage message) {
-            var buffer = Unpooled.buffer();
-            try {
-                message.toBytes(buffer);
-                long sequence = buffer.readLong();
-                int total = buffer.readInt(), index = buffer.readInt(), length = buffer.readInt();
-                byte[] piece = new byte[length];
-                buffer.readBytes(piece);
-                byte[] completed = assembly.accept(sequence, total, index, piece, System.nanoTime());
-                if (completed == null) return;
-                observeState(HologramSnapshotCodec.decode(completed), sequence);
-                var consumed = new NBTTagCompound();
-                consumed.setString("op", "snapshotConsumed");
-                consumed.setLong("snapshotFlowGeneration", flowGeneration);
-                consumed.setLong("transportSequence", sequence);
-                consumed.setBoolean("success", true);
-                flowControls.add(consumed);
-            } catch (IOException invalid) {
-                throw new AssertionError("controller selection snapshot", invalid);
-            } finally {
-                buffer.release();
-            }
-        }
-
-        private void observeState(NBTTagCompound state, long sequence) {
-            if (state.getBoolean("controllerSelectionPlacement") && HologramSnapshotPalette.isCompact(state)
-                && state.hasKey("selectionRequestId", 4)) {
-                projection = state;
-                projectionSequence = sequence;
-            }
-            if (state.getBoolean("progressOnly")) state = state.getCompoundTag("progress");
-            if (state.getBoolean("workspaceUiOnly") && state.getBoolean("open"))
-                openedSession = state.getString("session");
-            if ("offer".equals(state.getString("snapshotFlowStatus"))) {
-                flowGeneration = state.getLong("snapshotFlowGeneration");
-                var ready = new NBTTagCompound();
-                ready.setString("op", "snapshotFlow");
-                ready.setLong("snapshotFlowGeneration", flowGeneration);
-                ready.setBoolean("ready", true);
-                flowControls.add(ready);
-            }
-            var quote = state.getCompoundTag("materialQuote");
-            if (quote.getBoolean("complete") && state.getBoolean("blueprintAwaitingConfirmation"))
-                materialReview = quote;
-        }
-
-        void sendFlowControls() {
-            while (!flowControls.isEmpty()) sendToServer(new HologramNetwork.Action(flowControls.remove()));
         }
 
         NBTTagCompound last() {

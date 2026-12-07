@@ -205,8 +205,10 @@ final class HologramDedicatedColdCenterAudit {
             "Cold client receipt does not belong to the prepared controller");
         require(freshUnformed ? !target.machine().mMachine : readyAfterReload > 0, "Native state did not settle");
         require(
-            replies.size() >= 1 && probeStarts.size() >= 1,
-            "No server observation was returned for the actual cold opening");
+            freshUnformed ? replies.size() == 0 && probeStarts.size() == 0
+                : replies.size() >= 1 && probeStarts.size() >= 1,
+            freshUnformed ? "Cold unformed opening unexpectedly triggered a server observation"
+                : "No server observation was returned for the actual cold opening");
         var result = diagnostics();
         result.add("client", client);
         return result;

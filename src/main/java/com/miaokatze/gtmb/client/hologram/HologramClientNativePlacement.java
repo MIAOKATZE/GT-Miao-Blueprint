@@ -66,7 +66,8 @@ final class HologramClientNativePlacement {
             options.getIntArray("previewPose"),
             options.getInteger("reviewedSources"),
             options.getBoolean("voucherRequested"),
-            options.getIntArray("savedBindingSlots"));
+            options.getIntArray("savedBindingSlots"),
+            options.getBoolean("strictPayment"));
         return true;
     }
 
@@ -120,10 +121,10 @@ final class HologramClientNativePlacement {
                         result.satisfied,
                         result.total),
                     HologramNativeUiText.reason(result.placed == 0 ? "没有需要放置的方块" : result.detail));
-                if (accepted) HologramLocalPlacement.INSTANCE.finish(job.source, true);
                 job.unpin();
                 job.retired = true;
                 active = null;
+                if (accepted) HologramLocalPlacement.INSTANCE.finish(job.source, true, result.controllerRemaining);
             }
             case CANCELLED, FAILED -> job.finish(
                 result.phase == HologramNativeLocalConstruction.Phase.CANCELLED ? Outcome.CANCELLED : Outcome.FAILED,

@@ -603,13 +603,6 @@ final class HologramState {
                 && (source.getBoolean("nativeSiteSnapshot") || source.getBoolean("nativeTargetSnapshot"));
         }
 
-        boolean canDetachCarriedIndex() {
-            return cellCount > HologramClientPreparation.SYNCHRONOUS_INDEX_ROWS && compactViewport != null
-                && HologramSnapshotPalette.isCompact(source)
-                && source.getBoolean("controllerSelectionEditing")
-                && source.getLong("selectionRequestId") > 0;
-        }
-
         DetachedIndex detachSiteIndex(long nanos) {
             checkClientOwner();
             int descriptors = compactViewport.unresolvedDescriptors();
@@ -1051,13 +1044,8 @@ final class HologramState {
         if (same && receipt.getLong("areaSelectionSequence") <= base.data.getLong("areaSelectionSequence")) return base;
         NBTTagCompound changes = metadata(receipt);
         changes.setTag("areaSelectionReceipt", metadata(receipt));
-        boolean sameCarriedModel = same && !base.cells.isEmpty()
-            && base.data.getBoolean("controllerSelectionPlacement")
-            && receipt.getBoolean("controllerSelectionPlacement")
-            && receipt.hasKey("controllerEditRevision", 4)
-            && base.data.getLong("controllerEditRevision") == receipt.getLong("controllerEditRevision");
         boolean shell = !same || base.data.getBoolean("areaSelectionShell")
-            || !sameCarriedModel && base.data.getLong("planRevision") != receipt.getLong("planRevision");
+            || base.data.getLong("planRevision") != receipt.getLong("planRevision");
         if (receipt.getBoolean("workspaceUiOnly")) {
             changes.setBoolean("capturePending", receipt.getBoolean("workspaceCapturePending"));
             if (receipt.getBoolean("workspaceCapturePending")) shell = true;

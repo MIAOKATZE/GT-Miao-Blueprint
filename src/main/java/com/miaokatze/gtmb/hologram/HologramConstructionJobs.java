@@ -345,8 +345,7 @@ final class HologramConstructionJobs {
             diagnosticId = request.getLeastSignificantBits();
             startedAt = source.startedAt();
             var visualOperation = switch (source.operation()) {
-                case BUILD -> session.virtual && session.selectionController == null
-                    ? HologramAssemblyWire.Operation.BLUEPRINT
+                case BUILD -> session.virtual ? HologramAssemblyWire.Operation.BLUEPRINT
                     : HologramAssemblyWire.Operation.STRUCTURE;
                 case DEMOLISH -> wholeMachineDemolition ? HologramAssemblyWire.Operation.STRUCTURE_DEMOLISH
                     : HologramAssemblyWire.Operation.AREA_DEMOLISH;
@@ -487,7 +486,7 @@ final class HologramConstructionJobs {
                                 if (!source.exhausted()) return;
                                 continue;
                             }
-                            if (cell.controller && session.selectionController == null) {
+                            if (cell.controller) {
                                 if (selectionOnly && !continueWithAuthority()) return;
                                 controllers.add(cell);
                                 continue;
@@ -520,14 +519,6 @@ final class HologramConstructionJobs {
                             continue;
                         }
                         source.retired(cell);
-                        if (cell.controller && session.selectionController != null
-                            && outcome != HologramNativeConstruction.Outcome.PLACED) {
-                            blocked++;
-                            finish(
-                                HologramConstructionJournal.pending(player) ? End.RECOVERY_PENDING : End.FAILED,
-                                "控制器未能放置，结构施工已停止。");
-                            return;
-                        }
                         if (wholeMachineDemolition && outcome != HologramNativeConstruction.Outcome.PLACED) {
                             blocked++;
                             finish(End.PARTIAL, "施工受阻，已提交结果保留。");
