@@ -27,7 +27,7 @@ def arguments():
     parser.add_argument("--cancel-after-one", action="store_true", help="Append a Linux joint-source cancellation arm")
     parser.add_argument("--preview-only", action="store_true", help="Open a complete target on an unformed controller")
     parser.add_argument("--scenario", choices=("forge-full", "center-full", "carried-controller-ebf",
-                                               "carried-controller-center", "assembly-area"))
+                                               "carried-controller-center", "carried-controller-quick", "assembly-area"))
     parser.add_argument("--assembly", choices=("on", "off", "baseline"),
                         help="Observe construction effects or measure the tagged pre-effects baseline")
     parser.add_argument("--formed-action",
@@ -37,10 +37,10 @@ def arguments():
                         help="Run a native action after the owned paid center fixture")
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
     args = parser.parse_args()
-    if args.scenario in ("carried-controller-ebf", "carried-controller-center", "assembly-area") and args.preview_only:
+    if args.scenario in ("carried-controller-ebf", "carried-controller-center", "carried-controller-quick", "assembly-area") and args.preview_only:
         parser.error("The selected scenario supplies its own client and server fixture")
-    if args.scenario == "carried-controller-center" and args.assembly:
-        parser.error("The carried center scenario measures selection and nudges before construction")
+    if args.scenario in ("carried-controller-center", "carried-controller-quick") and args.assembly:
+        parser.error("Use the dedicated carried and animation scenarios for independent timing")
     if args.assembly and (not args.scenario or not args.remote_linux or args.preview_only):
         parser.error("--assembly requires a Linux world-edit scenario")
     if args.assembly == "baseline" and (args.scenario != "center-full" or args.formed_action):

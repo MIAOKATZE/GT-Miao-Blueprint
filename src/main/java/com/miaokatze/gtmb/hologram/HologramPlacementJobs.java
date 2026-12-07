@@ -71,6 +71,11 @@ final class HologramPlacementJobs {
         if (!HologramMaterialWorkflow.recheckBuild(s, action)) return false;
         if (s.planMissing > 0 && (!s.virtual || !s.forcePlacementReady)) {
             s.forcePlacementReady = false;
+            if (s.carriedDraft != null && s.carriedDraft.quickPending()) {
+                s.status = s.blueprintResourceMissing.isEmpty() ? "施工材料不足，请补齐后重新放置。"
+                    : s.blueprintResourceMissing + "，请补齐后重新放置。";
+                return false;
+            }
             s.status = s.virtual
                 ? (s.blueprintResourceMissing.isEmpty() ? "蓝图材料不足" : s.blueprintResourceMissing)
                     + "；请核对仅放已有材料的方案后明确确认，权限与占位保护仍有效"
@@ -137,7 +142,7 @@ final class HologramPlacementJobs {
         final int controllerX, controllerY, controllerZ, controllerId, controllerFront, controllerMetadata;
         HologramConstructionJobs.Target finalAnchor;
         boolean anchorOffered, anchorRemoved, startedWriting;
-        final boolean creative;
+        final boolean creative, quickPlacement;
         final int mode;
         final long revision, started = System.nanoTime();
         int prepared, cursor;
@@ -154,6 +159,7 @@ final class HologramPlacementJobs {
             inventory = s.player.inventory;
             slots = inventory.mainInventory;
             creative = s.player.capabilities.isCreativeMode;
+            quickPlacement = s.carriedDraft != null && s.carriedDraft.quickPending();
             endpoint = HologramWorkspace.captureActionEndpoint(s.player.playerNetServerHandler);
             controller = !s.virtual ? s.target : null;
             sessionMachine = controller == null ? null : s.machine;
@@ -413,7 +419,16 @@ final class HologramPlacementJobs {
             if (!startedWriting) {
                 String refusal = HologramPlanPolicy.legacyOperationRefusal(s);
                 if (!refusal.isEmpty()) throw new java.io.IOException(refusal);
-            }
+                if (quickPlacement) s.carriedDraft.recheckQuickPayment(s);
+            } else if (quickPlacement && s.jobVoucherRequested
+                && !s.jobVoucherConsumed
+                && target.prepared != null
+                && HologramNativeConstruction.usesVoucher(s, target.prepared)
+                && HologramDecorationVoucher.available(s.player) == 0) {
+                    if (s.materialQuoteCache == null || !s.materialQuoteCache.canReplaceMissingVoucher(s))
+                        throw new java.io.IOException("抵用券已移走，普通材料不足，剩余施工已停止。");
+                    s.jobVoucherRequested = false;
+                }
             if (creative || target.prepared == null || target.prepared.assets.isEmpty()) return;
             if (!budgeted.contains(com.gtnewhorizon.gtnhlib.util.CoordinatePacker.pack(target.x, target.y, target.z))
                 && !HologramNativeConstruction.matches(s, target.prepared, target.x, target.y, target.z)) {
@@ -461,7 +476,9 @@ final class HologramPlacementJobs {
             s.job = job.end == HologramConstructionJobs.End.COMPLETE ? 3
                 : job.end == HologramConstructionJobs.End.PARTIAL ? 5 : 4;
             s.phase = s.job == 3 ? "COMPLETE" : "STOPPED";
-            s.status = job.reason;
+            s.status = quickPlacement && job.completed > 0 && job.end != HologramConstructionJobs.End.COMPLETE
+                ? "已放置 " + job.completed + " 格。" + job.reason
+                : job.reason;
             s.blueprintAwaitingConfirmation = false;
             HologramSnapshots.sendStoppedJob(s);
             if (s.carriedDraft != null) s.carriedDraft.edit(s);

@@ -112,6 +112,8 @@ final class HologramSnapshotPreparation {
         if (task == null) return false;
         if (!task.valid()) {
             cancel(task);
+            if (task.ticket.failed() && s.carriedDraft != null && s.carriedDraft.failQuick(s, "材料核算已中断，请重新放置。"))
+                return true;
             if (!task.ticket.failed() && HologramWorkspace.find(s.player.getUniqueID()) == s
                 && HologramSessionPolicy.tickValid(s)
                 && !s.cancelled) HologramSnapshots.send(s);
@@ -144,6 +146,7 @@ final class HologramSnapshotPreparation {
                         + "/"
                         + failedTotal,
                     failure));
+            if (s.carriedDraft != null) s.carriedDraft.failQuick(s, "材料核算失败，请重新放置。");
         }
         return true;
     }
@@ -650,6 +653,7 @@ final class HologramSnapshotPreparation {
                 state.setInteger("protected", protectedCount);
                 state.setInteger("workTotal", workTotal);
                 HologramLocalPlanRefresh.snapshotComplete(s, state);
+                if (s.carriedDraft.finishQuick(s)) return;
                 s.open = true;
                 s.openPurpose = "placementReview";
                 HologramSnapshots.sendUi(s);

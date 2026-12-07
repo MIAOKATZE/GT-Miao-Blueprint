@@ -48,11 +48,16 @@ public final class HologramDedicatedConstructionProbe {
     public static final String PROFILE = "gtmb.testlab.dedicatedConstruction";
     public static final String PAID_CONSTRUCTION = "gtmb.testlab.paidConstruction";
     public static final String CARRIED = "carried-controller-ebf";
+    public static final String CARRIED_QUICK = "carried-controller-quick";
     public static final String CARRIED_CENTER = "carried-controller-center";
 
     public static boolean carried() {
         String scenario = System.getProperty("gtmb.testlab.dedicatedScenario");
-        return CARRIED.equals(scenario) || CARRIED_CENTER.equals(scenario);
+        return CARRIED.equals(scenario) || CARRIED_CENTER.equals(scenario) || CARRIED_QUICK.equals(scenario);
+    }
+
+    public static boolean quickPlacement() {
+        return CARRIED_QUICK.equals(System.getProperty("gtmb.testlab.dedicatedScenario"));
     }
 
     public static String formedAction() {
@@ -87,6 +92,9 @@ public final class HologramDedicatedConstructionProbe {
     private List<ItemStack> stock;
     private List<int[]> positions;
     private List<int[]> repeatPositions;
+    private int[] quickSupport;
+    private HologramQuickVoucherEvidence quickVoucher;
+    private List<int[]> shortageScope;
     private int arm;
     private int placementEvents;
     private long publications, publishNanos;
@@ -387,9 +395,11 @@ public final class HologramDedicatedConstructionProbe {
                         || restoration.getBoolean("originalStateUnchanged"));
             }
             if (restored && paidTarget != null) paidTarget.clear();
+            if (restored) clearQuickSupport();
             if (restored && carried() && staged) {
                 clearCarriedCells(positions);
                 clearCarriedCells(repeatPositions);
+                clearCarriedCells(shortageScope);
             }
         } catch (Exception restoring) {
             restored = false;
@@ -421,7 +431,9 @@ public final class HologramDedicatedConstructionProbe {
             carriedCenter(a);
             return;
         }
-        ItemStack controller = HologramFourMachineSpec.EBF.registeredController();
+        boolean quick = quickPlacement();
+        ItemStack controller = quick ? HologramQuickVoucherEvidence.controller()
+            : HologramFourMachineSpec.EBF.registeredController();
         if (!staged) {
             if (carriedReference == null) {
                 var config = HologramLocalControllerCapture.toolSettings(actor.getHeldItem());
@@ -435,12 +447,14 @@ public final class HologramDedicatedConstructionProbe {
             }
             if (!carriedReference.advance(System.nanoTime() + 2_000_000L)) return;
             stock = new ArrayList<>();
+            if (quick) quickVoucher = new HologramQuickVoucherEvidence();
             int hatchCells = 0;
             int bodies = 0;
             for (var cell : carriedReference.cells()) {
                 var item = cell.material();
                 if (cell.requiredAir() || item == null || item.isItemEqual(controller)) continue;
                 bodies++;
+                if (quick) quickVoucher.capture(cell);
                 if (HologramCellPolicy.hatchTier(item) != Integer.MAX_VALUE) hatchCells++;
                 var key = HologramValues.stackKey(item);
                 var existing = stock.stream()
@@ -452,16 +466,21 @@ public final class HologramDedicatedConstructionProbe {
                 else stock.add(withAmount(item, 1));
             }
             require(
-                bodies == 33 && hatchCells >= 6,
-                "Incomplete independent EBF declaration " + bodies + "/" + hatchCells);
+                quick ? bodies == HologramQuickVoucherEvidence.SOLID_CELLS - 1 && hatchCells >= 3
+                    : bodies == 33 && hatchCells >= 6,
+                "Incomplete independent machine declaration " + bodies + "/" + hatchCells);
+            if (quick) quickVoucher.declaration(carriedReceipt);
             carriedReference.close();
             carriedReference = null;
             positions = new ArrayList<>();
-            for (int y = 0; y < 4; y++) for (int z = 0; z < 3; z++) for (int x = -1; x <= 1; x++) {
-                int[] p = { a[0] + x, a[1] + y, a[2] + z };
-                require(world.isAirBlock(p[0], p[1], p[2]), "Carried EBF site was occupied");
-                if (!(x == 0 && z == 1 && (y == 1 || y == 2))) positions.add(p);
-            }
+            int width = quick ? 5 : 3, height = quick ? 5 : 4;
+            for (int y = 0; y < height; y++)
+                for (int z = 0; z < width; z++) for (int x = -width / 2; x <= width / 2; x++) {
+                    int[] p = { a[0] + x, a[1] + y, a[2] + z };
+                    require(world.isAirBlock(p[0], p[1], p[2]), "Carried construction site was occupied");
+                    if (x == -width / 2 || x == width / 2 || z == 0 || z == width - 1 || y == 0 || y == height - 1)
+                        positions.add(p);
+                }
             var held = actor.getHeldItem();
             HologramMaterials.write(held, settings(7));
             HologramService.initializeHeldProjectorIdentity(actor, world, fixture.toolSlot(), held);
@@ -513,9 +532,28 @@ public final class HologramDedicatedConstructionProbe {
             ready.addProperty("runId", run);
             ready.addProperty("actor", actorId.toString());
             ready.add("anchor", new Gson().toJsonTree(a));
-            ready.addProperty("machine", "ebf");
+            ready.addProperty("machine", quick ? "large-molecular-assembler" : "ebf");
+            ready.addProperty("footprintWidth", width);
+            ready.addProperty("footprintHeight", height);
+            if (quick) {
+                long vouchers = HologramDecorationVoucher.available(actor);
+                require(vouchers == 0, "First molecular assembler must start without a voucher");
+                carriedReceipt.addProperty("vouchersBefore", vouchers);
+            }
+            ready.addProperty("quick", quickPlacement());
+            if (quickPlacement()) {
+                var p = new int[] { a[0], a[1] - 1, a[2] };
+                require(world.isAirBlock(p[0], p[1], p[2]), "Quick aim support must be test-owned");
+                require(world.setBlock(p[0], p[1], p[2], net.minecraft.init.Blocks.stone), "Quick aim support failed");
+                quickSupport = p;
+                fixture.standAt(a[0], a[1], a[2] - 3);
+                float pitch = (float) Math.toDegrees(Math.atan2(actor.getEyeHeight(), 3.0));
+                actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, 0, pitch);
+                ready.add("aimSupport", new Gson().toJsonTree(p));
+            }
+            if (quickPlacement()) ready.add("thirdAnchor", new Gson().toJsonTree(new int[] { a[0] + 10, a[1], a[2] }));
             ready.addProperty("controllerDamage", controller.getItemDamage());
-            ready.addProperty("expectedCells", 34);
+            ready.addProperty("expectedCells", positions.size());
             if (assembly == null) {
                 repeatPositions = new ArrayList<>();
                 for (int[] p : positions) {
@@ -538,7 +576,8 @@ public final class HologramDedicatedConstructionProbe {
             return;
         }
         var session = HologramWorkspace.find(actorId);
-        if (!carriedReceipt.has("materialsBeforeConfirm") && session != null
+        if (!quickPlacement() && !carriedReceipt.has("materialsBeforeConfirm")
+            && session != null
             && session.virtualLocked
             && session.placementReviewIssued) {
             for (int[] p : positions) require(world.isAirBlock(p[0], p[1], p[2]), "Preview wrote a world block");
@@ -601,7 +640,7 @@ public final class HologramDedicatedConstructionProbe {
         if (!(base.getMetaTileEntity() instanceof MTEMultiBlockBase machine)) return;
         int placed = 0;
         for (int[] p : positions) if (!world.isAirBlock(p[0], p[1], p[2])) placed++;
-        if (placed != 34) return;
+        if (placed != positions.size()) return;
         if (!carriedReceipt.has("controllersAfter")) {
             var remaining = context(7);
             for (var item : stock) require(remaining.countLong(item, 64) == 0, "EBF body stock was not consumed");
@@ -609,6 +648,10 @@ public final class HologramDedicatedConstructionProbe {
             require(counts[0] + counts[1] + counts[2] == 2, "Expected one paid controller");
             carriedReceipt.add("controllersAfter", new Gson().toJsonTree(counts));
             carriedReceipt.add("stockAfter", carriedStock());
+            if (quick) {
+                carriedReceipt.addProperty("vouchersAfter", HologramDecorationVoucher.available(actor));
+                carriedReceipt.addProperty("physicalLamps", quickVoucher.verifyWorld(world, a[0], a[1], a[2]));
+            }
             carriedReceipt.addProperty("bodyCells", placed - 1);
             carriedReceipt.addProperty(
                 "facing",
@@ -616,7 +659,7 @@ public final class HologramDedicatedConstructionProbe {
                     .name());
         }
         carriedReceipt.addProperty("nativeFormed", machine.mMachine);
-        carriedReceipt.addProperty("scenario", CARRIED);
+        carriedReceipt.addProperty("scenario", quickPlacement() ? CARRIED_QUICK : CARRIED);
         if (!machine.mMachine) {
             if (paidFormationStart == 0) paidFormationStart = world.getTotalWorldTime();
             require(
@@ -643,6 +686,7 @@ public final class HologramDedicatedConstructionProbe {
         if (assembly != null && !assembly.replayCarried()) return;
         if (carriedReceipt.has("ownerDiskAfterDeniedDebit")) {
             if (!observeRepeatedEbf(controller, a)) return;
+            if (quickPlacement() && !observeShortage(controller, a)) return;
             finishCarried();
             return;
         }
@@ -680,12 +724,24 @@ public final class HologramDedicatedConstructionProbe {
         checkControllerRefund(1, controller);
         if (repeatPositions != null) {
             // Give the player one more exact bill only after measuring the first complete transaction.
-            fixture.supply(stock, true);
-            fixture.watch(repeatPositions.toArray(new int[0][]), "second-ebf");
-            fixture.standAtController(
-                new int[] { a[0] + 5, a[1], a[2] },
-                net.minecraftforge.common.util.ForgeDirection.NORTH);
-            actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, 0, -5);
+            List<ItemStack> charged = stock;
+            if (quick) {
+                charged = new ArrayList<>();
+                for (var item : stock) if (!quickVoucher.covered(item)) charged.add(item);
+                fixture.supply(java.util.Collections.singletonList(HologramDecorationVoucher.stack()), false);
+                long vouchers = HologramDecorationVoucher.available(actor);
+                require(vouchers == 1, "Second molecular assembler needs exactly one registered voucher");
+                carriedReceipt.addProperty("secondVouchersBefore", vouchers);
+                carriedReceipt.add("secondControllersBefore", new Gson().toJsonTree(carriedCounts(controller)));
+            }
+            fixture.supply(charged, true);
+            if (quick) carriedReceipt.add("secondStockBefore", carriedStock());
+            fixture.watch(repeatPositions.toArray(new int[0][]), "second-carried-machine");
+            var cameraSide = quickPlacement() ? net.minecraftforge.common.util.ForgeDirection.EAST
+                : net.minecraftforge.common.util.ForgeDirection.NORTH;
+            fixture.standAtController(new int[] { a[0] + 5, a[1], a[2] }, cameraSide);
+            actor.playerNetServerHandler
+                .setPlayerLocation(actor.posX, actor.posY, actor.posZ, quickPlacement() ? 90 : 0, -5);
             var ready = new JsonObject();
             ready.addProperty("runId", run);
             ready.add("stock", carriedStock());
@@ -717,6 +773,12 @@ public final class HologramDedicatedConstructionProbe {
             second.addProperty("physicalBlocks", repeatPositions.size());
             second.add("controllersAfter", new Gson().toJsonTree(counts));
             second.add("stockAfter", carriedStock());
+            if (quickVoucher != null) {
+                long vouchers = HologramDecorationVoucher.available(actor);
+                require(vouchers == 0, "The second build did not spend its one voucher");
+                second.addProperty("vouchersAfter", vouchers);
+                second.addProperty("physicalLamps", quickVoucher.verifyWorld(world, x, first[1], first[2]));
+            }
             carriedReceipt.add("second", second);
             write(result, second);
         }
@@ -725,9 +787,79 @@ public final class HologramDedicatedConstructionProbe {
         var secondClient = read(client);
         require(
             secondClient.get("visiblePhysicalBlocks")
-                .getAsInt() == 34,
-            "Second EBF was not fully visible");
+                .getAsInt() == repeatPositions.size(),
+            "Second carried machine was not fully visible");
         carriedReceipt.add("secondClient", secondClient);
+        return true;
+    }
+
+    private boolean observeShortage(ItemStack controller, int[] first) throws Exception {
+        Path ready = output.resolve("server-4.json");
+        if (!Files.isRegularFile(ready)) {
+            int[] target = { first[0] + 10, first[1], first[2] };
+            var scope = new ArrayList<int[]>(125);
+            for (int y = 0; y < 5; y++) for (int z = 0; z < 5; z++) for (int x = -2; x <= 2; x++) {
+                var p = new int[] { target[0] + x, target[1] + y, target[2] + z };
+                require(world.isAirBlock(p[0], p[1], p[2]), "Shortage site was occupied");
+                scope.add(p);
+            }
+            shortageScope = scope;
+            fixture.watch(scope.toArray(new int[0][]), "quick-shortage");
+            fixture.standAtController(target, net.minecraftforge.common.util.ForgeDirection.NORTH);
+            actor.playerNetServerHandler.setPlayerLocation(actor.posX, actor.posY, actor.posZ, 0, -5);
+            var shortage = new JsonObject();
+            shortage.addProperty("runId", run);
+            shortage.add("anchor", new Gson().toJsonTree(target));
+            fixture.supply(java.util.Collections.singletonList(HologramDecorationVoucher.stack()), false);
+            long vouchers = HologramDecorationVoucher.available(actor);
+            require(vouchers == 1, "Shortage must have a valid unused voucher");
+            var sentinel = new ItemStack(GregTechAPI.sBlockCasings4, 1, 0);
+            require(
+                stock.stream()
+                    .anyMatch(item -> item.isItemEqual(sentinel) && item.stackSize > 1)
+                    && !quickVoucher.covered(sentinel),
+                "Missing industrial tungstensteel casing declaration");
+            fixture.supply(java.util.Collections.singletonList(sentinel), true);
+            require(context(7).countLong(sentinel, 64) == 1, "Third bill needs one real, insufficient casing");
+            shortage.addProperty("sentinelItem", HologramQuickVoucherEvidence.key(sentinel));
+            shortage.addProperty("watchedCells", scope.size());
+            shortage.addProperty("vouchersBefore", vouchers);
+            shortage.add("stockBefore", carriedStock());
+            shortage.add("controllersBefore", new Gson().toJsonTree(carriedCounts(controller)));
+            write(ready, shortage);
+            return false;
+        }
+        var finished = output.resolve("client-2.json");
+        if (!Files.isRegularFile(finished)) return false;
+        var result = read(finished);
+        require(
+            run.equals(
+                result.get("runId")
+                    .getAsString()),
+            "Quick shortage receipt belongs to another run");
+        var after = new Gson().toJsonTree(carriedCounts(controller));
+        var shortage = read(ready);
+        require(after.equals(shortage.get("controllersBefore")), "Shortage consumed the final controller");
+        var afterStock = carriedStock();
+        long afterVouchers = HologramDecorationVoucher.available(actor);
+        require(
+            shortage.get("stockBefore")
+                .equals(afterStock)
+                && afterVouchers == shortage.get("vouchersBefore")
+                    .getAsLong(),
+            "Failed industrial bill changed materials or voucher");
+        shortage.addProperty("vouchersAfter", afterVouchers);
+        shortage.add("stockAfter", afterStock);
+        carriedReceipt.add("shortage", shortage);
+        quickVoucher.finish(carriedReceipt);
+        var writes = fixture.worldWrites();
+        require(
+            writes.getBoolean("complete") && writes.getTagList("writes", 10)
+                .tagCount() == 0,
+            "Shortage changed the world");
+        carriedReceipt.add("shortageClient", result);
+        carriedReceipt.addProperty("shortageWrites", 0);
+        carriedReceipt.add("controllersAfterShortage", after);
         return true;
     }
 
@@ -801,9 +933,20 @@ public final class HologramDedicatedConstructionProbe {
             "Carried actor recovery remained pending");
         clearCarriedCells(positions);
         clearCarriedCells(repeatPositions);
+        clearCarriedCells(shortageScope);
+        clearQuickSupport();
         carriedReceipt.addProperty("restored", true);
         samples.add(carriedReceipt);
         finishReport();
+    }
+
+    private void clearQuickSupport() {
+        if (quickSupport == null) return;
+        int x = quickSupport[0], y = quickSupport[1], z = quickSupport[2];
+        require(
+            world.getBlock(x, y, z) == net.minecraft.init.Blocks.stone && world.setBlockToAir(x, y, z),
+            "Owned quick aim support changed before cleanup");
+        quickSupport = null;
     }
 
     private void clearCarriedCells(List<int[]> cells) {
@@ -865,6 +1008,11 @@ public final class HologramDedicatedConstructionProbe {
                 GameRegistry.findUniqueIdentifierFor(item.getItem())
                     .toString());
             row.addProperty("damage", item.getItemDamage());
+            if (quickVoucher != null) {
+                row.addProperty("demand", item.stackSize);
+                row.addProperty("covered", quickVoucher.covered(item));
+                row.addProperty("hatch", HologramCellPolicy.hatchTier(item) != Integer.MAX_VALUE);
+            }
             row.addProperty("name", item.getDisplayName());
             row.addProperty("inventory", inventory.countLong(item, 64));
             row.addProperty("backpack", backpack.countLong(item, 64));

@@ -34,6 +34,7 @@ CLIENT_FILE = re.compile(r'client-[0-9]+\.json')
 FULL_CELLS = {'forge-full': 7561, 'center-full': 160544}
 CARRIED = 'carried-controller-ebf'
 CARRIED_CENTER = 'carried-controller-center'
+CARRIED_QUICK = 'carried-controller-quick'
 ASSEMBLY_AREA = 'assembly-area'
 FORMED_CENTER_GTSR_CONFIGS = ('config/gtsr/gtsr.cfg', 'config/gtsr.cfg')
 FORMED_CENTER_PROFILE_FILE = 'gtmb-profile.py'
@@ -51,7 +52,7 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.dedicatedCancellation=true')
     if job.get('scenario'):
         flags.append('-Dgtmb.testlab.dedicatedScenario=' + job['scenario'])
-        if job['scenario'] not in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA):
+        if job['scenario'] not in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA):
             flags.append('-Dgtmb.testlab.previewOnly=true' if job['previewOnly'] else '-Dgtmb.testlab.paidConstruction=true')
     if job.get('formedAction'):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
@@ -377,9 +378,69 @@ def verify_replacement_appearances(receipt, jobs, client):
                 raise ValueError('The actual new piece landed in different camera views')
 
 
+def verify_quick_carried(receipt, run):
+    sample, = receipt['samples']
+    first, second, third = (sample[k] for k in ('client', 'secondClient', 'shortageClient'))
+    paid, shortage = sample['second'], sample['shortage']
+    if (any(not valid_run(value, run) for value in (first, second, third, paid, shortage))
+            or sample['scenario'] != CARRIED_QUICK or not sample['restored']
+            or any(c['actor'] != receipt['actor'] or c['scenario'] != CARRIED_QUICK for c in (first, second, third))
+            or not first['quickFloatingCancelled'] or not first['quickEscapeCancelled']
+            or first['quickRepeatedUseCallbacks'] != 6 or not second['quickPreferencePersisted']
+            or not second['secondPrepareAttached'] or not third['quickSkippedDialog']
+            or not 0 < first['quickConfirmedIntent'] < second['quickLockedSkipIntent'] < third['quickRejectedIntent']
+            or second['quickNativeRPresses'] != 4 or second['quickRotatedFacing'] != 5
+            or second['quickRestoredFacing'] != 2 or second['formedControllerFacing'] != second['quickRestoredFacing']
+            or second['quickRotatedScreenshot'] != 'screenshots/carried-second-rotated-front.png'):
+        raise ValueError('Quick confirmations, native rotation, intent sequence or actor recovery differ')
+    if (sample['controllerItem'].lower() != 'gregtech:gt.blockmachines@14101'
+            or sample['lampItem'].lower() != 'appliedenergistics2:tile.blockquartzlamp@0'
+            or sample['voucherItem'].lower() != 'gtmb:decoration_voucher@0'
+            or not sample['defaultLampRule'] or sample['voucherPolicyBefore'] != sample['voucherPolicyAfter']
+            or not sample['nativeFormed'] or not paid['nativeFormed'] or sample['bodyCells'] != 97
+            or first['visiblePhysicalBlocks'] != 98 or paid['physicalBlocks'] != 98 or second['visiblePhysicalBlocks'] != 98
+            or [sample['physicalLamps'], paid['physicalLamps']] != [54, 54] or sample['nativeReferenceHatches'] < 3
+            or [sum(sample['controllersBefore']), sum(sample['controllersAfter']),
+                sum(sample['secondControllersBefore']), sum(paid['controllersAfter'])] != [3, 2, 2, 1]
+            or shortage['controllersBefore'] != paid['controllersAfter'] or sample['controllersAfterShortage'] != paid['controllersAfter']
+            or [sample['vouchersBefore'], sample['vouchersAfter'], sample['secondVouchersBefore'],
+                paid['vouchersAfter'], shortage['vouchersBefore'], shortage['vouchersAfter']] != [0, 0, 1, 0, 1, 1]
+            or shortage['sentinelItem'].lower() != 'gregtech:gt.blockcasings4@0' or shortage['watchedCells'] != 125
+            or sample['shortageWrites'] != 0 or shortage['stockBefore'] != shortage['stockAfter']):
+        raise ValueError('Molecular assembler registration, world, voucher, controller or shortage settlement differs')
+
+    def by_item(rows):
+        result = {(row['item'].lower(), row['damage']): row for row in rows}
+        if len(result) != len(rows):
+            raise ValueError('Duplicate independently declared item')
+        return result
+
+    def count(row):
+        return sum(row[key] for key in ('inventory', 'backpack', 'ae'))
+
+    bills = [by_item(rows) for rows in (sample['stockBefore'], sample['stockAfter'], sample['secondStockBefore'],
+                                        paid['stockAfter'], shortage['stockBefore'])]
+    initial = bills[0]
+    lamp = ('appliedenergistics2:tile.blockquartzlamp', 0)
+    if (any(bill.keys() != initial.keys() for bill in bills) or sum(r['demand'] for r in initial.values()) != 97
+            or {key for key, row in initial.items() if row['covered']} != {lamp} or initial[lamp]['demand'] != 54
+            or sum(r['demand'] for r in initial.values() if r['hatch']) != sample['nativeReferenceHatches']):
+        raise ValueError('Independent item or hatch identities are missing or incorrectly classified')
+    sentinel = ('gregtech:gt.blockcasings4', 0)
+    if sentinel not in initial or initial[sentinel]['demand'] <= 1:
+        raise ValueError('Insufficient tungstensteel casing sentinel is missing from the native bill')
+    for key, row in initial.items():
+        expected = [row['demand'], 0, 0 if key == lamp else row['demand'], 0, int(key == sentinel)]
+        if [count(bill[key]) for bill in bills] != expected:
+            raise ValueError(f'Unexpected per-material net payment for {key}: {row}')
+    return first
+
+
 def verify_paid(receipt, run, scenario, action=None):
     if scenario == CARRIED:
         return verify_carried(receipt, run)
+    if scenario == CARRIED_QUICK:
+        return verify_quick_carried(receipt, run)
     if scenario == CARRIED_CENTER:
         sample, = receipt['samples']
         client = sample['client']
@@ -847,12 +908,12 @@ def run_server(work, run):
         if (not valid_run(job, run) or type(job['timeout']) is not int or not 1 <= job['timeout'] <= 3600
                 or type(job['cancelAfterOne']) is not bool
                 or type(job['previewOnly']) is not bool or type(job['meshDiagnostics']) is not bool
-                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, CARRIED_CENTER, ASSEMBLY_AREA)
+                or job['scenario'] is not None and job['scenario'] not in (*FULL_CELLS, CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA)
                 or job.get('assembly') not in (None, 'on', 'off', 'baseline')
                 or type(job.get('protectGtsr', False)) is not bool
                 or job.get('assembly') and (not job['scenario'] or job['previewOnly'])
                 or job['scenario'] == ASSEMBLY_AREA and job.get('assembly') not in ('on', 'off')
-                or job['scenario'] in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) and job['previewOnly']
+                or job['scenario'] in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) and job['previewOnly']
                 or job['previewOnly'] and not job['scenario']
                 or job['scenario'] and job['cancelAfterOne'] or job['meshDiagnostics'] and not job['previewOnly']
                 or 'formedAction' not in job or job['formedAction'] not in (
@@ -1088,7 +1149,7 @@ def run_client(args):
     if args.scenario and not args.preview_only:
         with zipfile.ZipFile(candidate['path']) as archive:
             classes = set(archive.namelist())
-            if args.scenario in (CARRIED, CARRIED_CENTER) and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
+            if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK) and 'com/miaokatze/gtmb/client/hologram/HologramCarriedControllerClient.class' not in classes:
                 raise ValueError('Selected Testlab JAR lacks the carried controller client fixture')
             if args.assembly in ('on', 'off') and not {
                     'com/miaokatze/gtmb/hologram/HologramDedicatedAssemblyProbe.class',
@@ -1132,7 +1193,7 @@ def run_client(args):
         report['formedCenterProfileSHA256'] = job['formedCenterProfileSHA256']
     if args.scenario:
         report['coldOpenDisplay' if args.preview_only else 'constructionDisplay'] = {'frameLimit': 30, 'width': 1280, 'height': 720, 'fullscreen': False}
-    if args.scenario in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) or args.assembly:
+    if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) or args.assembly:
         report['windowsAvailableMiB'] = host.require_memory() // 1048576
         report['linuxReadiness'] = carried_server_readiness(remote)
     if not args.execute:
@@ -1185,7 +1246,7 @@ def run_client(args):
             settings_file = root / 'options.txt'
             original = settings_file.read_bytes() if settings_file.is_file() else b''
             configs = preparation.changes(root, MODULE, client=True)
-            if args.scenario in (CARRIED, CARRIED_CENTER, ASSEMBLY_AREA) or args.assembly:
+            if args.scenario in (CARRIED, CARRIED_CENTER, CARRIED_QUICK, ASSEMBLY_AREA) or args.assembly:
                 splash = root / 'config/Betterloadingscreen/betterloadingscreen.cfg'
                 if splash.is_file():
                     configs.append(dict(path=str(splash), module=MODULE, category='general',
@@ -1203,6 +1264,9 @@ def run_client(args):
                 diagnostics.pop('kind', None)
                 diagnostics.update(category='diagnostics', properties={'detailedCheckpoints': (
                     'B', 'true' if args.mesh_diagnostics or args.formed_action in FORMED_TOPOLOGY_ACTIONS else 'false')})
+            if args.scenario == CARRIED_QUICK:
+                guide = next(entry for entry in configs if entry.get('kind') == 'gtmb-guide-seen')
+                guide['properties']['placement.carried.skipConfirmation'] = 'false'
             stack.enter_context(preparation.prepared(root, configs, run, output / 'client-config', active))
             stack.enter_context(host.installed(root, artifacts, output / 'client-jars', extra_alive=active))
             stack.enter_context(settings(root, {'options.txt': original + b'\nfullscreen:false\npauseOnLostFocus:false\n'
@@ -1253,13 +1317,20 @@ def run_client(args):
             elif args.scenario and args.scenario != ASSEMBLY_AREA:
                 if verify_paid(server_result, run, args.scenario, args.formed_action) != host.read(output / 'client-0.json'):
                     raise ValueError('Full construction did not preserve its original client receipt')
-                if args.scenario == CARRIED and args.assembly is None:
+                if args.scenario in (CARRIED, CARRIED_QUICK) and args.assembly is None:
                     sample, = server_result['samples']
                     second = sample['second']
-                    if (not valid_run(second, run) or not second['nativeFormed'] or second['physicalBlocks'] != 34
+                    cells = 98 if args.scenario == CARRIED_QUICK else 34
+                    if (not valid_run(second, run) or not second['nativeFormed'] or second['physicalBlocks'] != cells
                             or sum(second['controllersAfter']) != 1 or sample['secondClient'] != host.read(output / 'client-1.json')
-                            or sample['secondClient']['visiblePhysicalBlocks'] != 34):
-                        raise ValueError('Second construction did not prove another complete EBF and exact payment')
+                            or sample['secondClient']['visiblePhysicalBlocks'] != cells):
+                        raise ValueError('Second carried construction did not fully form and pay')
+                    if args.scenario == CARRIED_QUICK:
+                        if sample['shortageClient'] != host.read(output / 'client-2.json'):
+                            raise ValueError('Third quick refusal does not match the local client receipt')
+                        for evidence in ('quickRotatedScreenshot', 'formedScreenshot'):
+                            if not (output / sample['secondClient'][evidence]).is_file():
+                                raise ValueError(f'Missing quick molecular assembler photo: {evidence}')
                 if args.scenario == CARRIED and not (output / 'screenshots/carried-formed.png').is_file():
                     raise ValueError('Missing screenshot from the client after native EBF formation')
                 if args.formed_action:

@@ -280,14 +280,77 @@ final class HologramLocalPlacement {
         clear();
     }
 
+    void quick() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!carried() || submitting
+            || mc.currentScreen != null
+            || !HologramCarriedEditor.held(carriedDraft)
+            || !HologramCarriedEditor.sameDraft(carriedDraft, HologramClient.state)) return;
+        var visible = MiaoVisonLiteRenderer.lastWorldRenderWitness();
+        int[] at = locked ? anchor : visible != null && visible.state == display ? visible.anchor() : null;
+        if (at == null) {
+            HologramClient.invalidCameraTarget();
+            return;
+        }
+        var intent = new QuickIntent(
+            display,
+            lockGeneration,
+            HologramClient.state.data.getLong("planRevision"),
+            at[0],
+            at[1],
+            at[2],
+            pose);
+        if (HologramEditorPreferences.get(mc.mcDataDir)
+            .quickControllerPlacementSuppressed()) submitQuick(intent, false);
+        else new HologramQuickControllerScreen(intent).openFrom(null);
+    }
+
+    @Desugar
+    record QuickIntent(HologramState display, long generation, long revision, int x, int y, int z,
+        HologramPreviewPose pose) {
+
+        boolean current(HologramLocalPlacement owner) {
+            HologramState server = HologramClient.state;
+            return owner.display == display && owner.lockGeneration == generation
+                && !owner.submitting
+                && owner.currentContext()
+                && owner.holdsStartingTool(Minecraft.getMinecraft())
+                && owner.carried()
+                && HologramCarriedEditor.held(owner.carriedDraft)
+                && HologramCarriedEditor.sameDraft(owner.carriedDraft, server)
+                && server.data.getLong("planRevision") == revision
+                && server.data.getBoolean("virtualPlacement");
+        }
+    }
+
+    void submitQuick(QuickIntent intent, boolean remember) {
+        if (!intent.current(this)) return;
+        var request = new NBTTagCompound();
+        request.setInteger("x", intent.x());
+        request.setInteger("y", intent.y());
+        request.setInteger("z", intent.z());
+        request.setIntArray(
+            "previewPose",
+            intent.pose()
+                .recipe());
+        anchor = new int[] { intent.x(), intent.y(), intent.z() };
+        locked = true;
+        if (remember) HologramEditorPreferences.get(Minecraft.getMinecraft().mcDataDir)
+            .suppressQuickControllerPlacement();
+        sendCarriedIntent("quickControllerPlacement", request);
+    }
+
     private void reviewCarried() {
         Submission frozen = freeze(reviewOptions());
         if (frozen == null || !frozen.current() || !HologramCarriedEditor.held(carriedDraft)) return;
+        sendCarriedIntent("reviewControllerPlacement", frozen.intent());
+    }
+
+    private void sendCarriedIntent(String op, NBTTagCompound request) {
         reviewIntent = ++lockGeneration;
-        NBTTagCompound request = frozen.intent();
         request.setLong("intentId", reviewIntent);
         submitting = true;
-        HologramCarriedEditor.sendWorld("reviewControllerPlacement", request);
+        HologramCarriedEditor.sendWorld(op, request);
     }
 
     void carriedSnapshot(HologramState state) {
@@ -296,7 +359,8 @@ final class HologramLocalPlacement {
             || state.data.getBoolean("blueprintAwaitingConfirmation")
             || state.data.getInteger("job") == 1) clear();
         else if (submitting && state.data.getLong("controllerIntentId") == reviewIntent
-            && !state.data.getBoolean("placementValidating")) submitting = false;
+            && !state.data.getBoolean("placementValidating")
+            && !state.data.getBoolean("controllerQuickPending")) submitting = false;
     }
 
     boolean submitFrozen(Submission submission, boolean direct) {

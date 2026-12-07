@@ -32,10 +32,12 @@ final class HologramCarriedControllerClient {
     private final JsonObject receipt = new JsonObject();
     private int damage, expectedCells, nudgeCount, presetStep;
     private int[] secondAnchor;
+    private int footprintWidth = 3, footprintHeight = 4;
     private com.google.gson.JsonArray counterSamples;
     private int digitPhoto;
     private Float priorGlow;
-    private boolean center, second, centerCancelled;
+    private boolean center, second, centerCancelled, third;
+    private HologramCarriedQuickProbe quick;
     private long loadAt, prepareAt, cancelAt, pickedRevision, readyRevision;
     private HologramState cancelledModel;
     private boolean materialsOpened;
@@ -150,10 +152,18 @@ final class HologramCarriedControllerClient {
                     "actor",
                     ready.get("actor")
                         .getAsString());
+                if ("carried-controller-quick".equals(System.getProperty("gtmb.testlab.dedicatedScenario"))
+                    || ready.has("quick") && ready.get("quick")
+                        .getAsBoolean())
+                    quick = new HologramCarriedQuickProbe(mc, receipt, output);
                 center = ready.has("machine") && "center".equals(
                     ready.get("machine")
                         .getAsString());
                 counterSamples = ready.getAsJsonArray("counterSamples");
+                if (ready.has("footprintWidth")) footprintWidth = ready.get("footprintWidth")
+                    .getAsInt();
+                if (ready.has("footprintHeight")) footprintHeight = ready.get("footprintHeight")
+                    .getAsInt();
                 damage = ready.has("controllerDamage") ? ready.get("controllerDamage")
                     .getAsInt() : 1000;
                 expectedCells = center ? ready.get("expectedCells")
@@ -162,8 +172,9 @@ final class HologramCarriedControllerClient {
                     secondAnchor = new Gson().fromJson(ready.get("secondAnchor"), int[].class);
                 receipt.addProperty(
                     "scenario",
-                    center ? HologramDedicatedConstructionProbe.CARRIED_CENTER
-                        : HologramDedicatedConstructionProbe.CARRIED);
+                    quick != null ? "carried-controller-quick"
+                        : center ? HologramDedicatedConstructionProbe.CARRIED_CENTER
+                            : HologramDedicatedConstructionProbe.CARRIED);
                 HologramRuntimeMetrics.setEnabled(true);
                 receipt.addProperty("runId", run);
                 screen = HologramScreen.localWorkspace(held, mc.thePlayer.dimension);
@@ -261,6 +272,12 @@ final class HologramCarriedControllerClient {
                 prepareAt = System.nanoTime();
             }
             case 5 -> {
+                if (quick != null) {
+                    if (!quick.advance(anchor, second, third)) return false;
+                    phase = third ? 13 : 7;
+                    phaseStarted = ticks;
+                    return false;
+                }
                 var local = HologramLocalPlacement.INSTANCE;
                 if (mc.currentScreen != null || !local.carried()) return false;
                 var state = HologramClient.state;
@@ -406,13 +423,18 @@ final class HologramCarriedControllerClient {
                             .getAsBoolean(),
                     "The native formation signal belongs to another world");
                 int visible = 0;
-                for (int y = 0; y < 4; y++) for (int z = 0; z < 3; z++) for (int x = -1; x <= 1; x++)
-                    if (!mc.theWorld.isAirBlock(anchor[0] + x, anchor[1] + y, anchor[2] + z)) visible++;
+                for (int y = 0; y < footprintHeight; y++) for (int z = 0; z < footprintWidth; z++)
+                    for (int x = -footprintWidth / 2; x <= footprintWidth / 2; x++)
+                        if (!mc.theWorld.isAirBlock(anchor[0] + x, anchor[1] + y, anchor[2] + z)) visible++;
                 if (visible != state.get("physicalBlocks")
                     .getAsInt() || !presented("formed")) return false;
                 var placed = (BaseMetaTileEntity) mc.theWorld.getTileEntity(anchor[0], anchor[1], anchor[2]);
                 int formedFacing = placed.getFrontFacing()
                     .ordinal();
+                if (second && quick != null) require(
+                    formedFacing == receipt.get("quickRestoredFacing")
+                        .getAsInt(),
+                    "Second paid controller differs from the restored preview front");
                 if (lockedFacing >= 0) require(formedFacing == lockedFacing, "Placed controller changed front");
                 receipt.addProperty("formedControllerFacing", formedFacing);
                 shot("formed");
@@ -432,6 +454,11 @@ final class HologramCarriedControllerClient {
                 }
                 HologramDedicatedConstructionProbe
                     .write(output.resolve(second ? "client-1.json" : "client-0.json"), receipt);
+                if (second && quick != null) {
+                    phase = 12;
+                    phaseStarted = ticks;
+                    return false;
+                }
                 if (secondAnchor == null || second) return true;
             }
             case 11 -> {
@@ -449,6 +476,32 @@ final class HologramCarriedControllerClient {
                 phase = 4;
                 phaseStarted = ticks;
                 return false;
+            }
+            case 12 -> {
+                if (!Files.isRegularFile(output.resolve("server-4.json"))) return false;
+                var ready = HologramDedicatedConstructionProbe.read(output.resolve("server-4.json"));
+                require(
+                    run.equals(
+                        ready.get("runId")
+                            .getAsString()),
+                    "Third site belongs to another run");
+                anchor = new Gson().fromJson(ready.get("anchor"), int[].class);
+                third = true;
+                phase = 4;
+                phaseStarted = ticks;
+                return false;
+            }
+            case 13 -> {
+                var state = HologramClient.state;
+                if (!HologramCarriedEditor.editing(state)
+                    || state.data.getLong("controllerIntentId") <= receipt.get("quickLockedSkipIntent")
+                        .getAsLong())
+                    return false;
+                require(mc.theWorld.isAirBlock(anchor[0], anchor[1], anchor[2]), "Rejected placement wrote an anchor");
+                receipt.addProperty("quickRejectedIntent", state.data.getLong("controllerIntentId"));
+                receipt.addProperty("quickRejectStatus", state.data.getString("status"));
+                HologramDedicatedConstructionProbe.write(output.resolve("client-2.json"), receipt);
+                return true;
             }
             default -> throw new IllegalStateException("Unknown carried EBF step");
         }

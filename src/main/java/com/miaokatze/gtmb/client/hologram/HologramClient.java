@@ -697,6 +697,16 @@ public final class HologramClient {
             // A fresh native press proves an external release occurred even when no release event reached Minecraft.
             usePressFence.observe(false, false);
         }
+        if (event.button == 1 && event.buttonstate
+            && projectorWorld()
+            && altHeld()
+            && !shiftHeld()
+            && HologramLocalPlacement.INSTANCE.carried()
+            && !HologramIsometricCamera.INSTANCE.blocksWorldInput()) {
+            if (usePressFence.consume()) HologramLocalPlacement.INSTANCE.quick();
+            event.setCanceled(true);
+            return;
+        }
         if (HologramIsometricCamera.INSTANCE.active() && (event.button == 1
             && !(controlHeld() && (areaProjectorWorld() || HologramCutClient.INSTANCE.selecting()))
             || event.button == 0 && !controlHeld()
@@ -893,6 +903,7 @@ public final class HologramClient {
                     : HologramLocalPlacement.INSTANCE.locked() ? "位置已锁定；右键核对材料，Shift + 右键解锁" : "移动鼠标预览位置；右键锁定位置");
             lines.add("R：水平旋转 · Ctrl + R：垂直旋转 · Esc：取消");
             if (HologramLocalPlacement.INSTANCE.locked()) lines.add("方向键：微调位置 · Alt + 上/下：高度");
+            if (HologramLocalPlacement.INSTANCE.carried()) lines.add(HologramControllerPicker.word("quick_help"));
             HologramWorldGuide.draw(lines, event.resolution);
             return;
         }

@@ -322,7 +322,7 @@ public final class HologramControllerSelection {
     /** Only the server-declared grid and its rigid transform may enter this placement confirmation. */
     static boolean acceptsOperation(String op) {
         return switch (op) {
-            case "confirmBlueprintPlacement", "cancelBlueprintPlacement", "prepareControllerPlacement", "reviewControllerPlacement", "configureCarriedController", "carriedCellOffers", "refreshMaterialQuote", "orderMissingMaterials", "cancelMaterialOrder", "setDecorativeVoucher", "close", "open", "cancel", "clearWorkspace", "requestFullSnapshot", "switchEditorWorkspace", "dismissPresetBrowse" -> true;
+            case "confirmBlueprintPlacement", "cancelBlueprintPlacement", "prepareControllerPlacement", "reviewControllerPlacement", "quickControllerPlacement", "configureCarriedController", "carriedCellOffers", "refreshMaterialQuote", "orderMissingMaterials", "cancelMaterialOrder", "setDecorativeVoucher", "close", "open", "cancel", "clearWorkspace", "requestFullSnapshot", "switchEditorWorkspace", "dismissPresetBrowse" -> true;
             default -> false;
         };
     }

@@ -48,6 +48,14 @@ final class HologramEditorPreferences {
         put("selection.discard.suppressed", "true");
     }
 
+    boolean quickControllerPlacementSuppressed() {
+        return Boolean.parseBoolean(values.getProperty("placement.carried.skipConfirmation", "false"));
+    }
+
+    void suppressQuickControllerPlacement() {
+        put("placement.carried.skipConfirmation", "true");
+    }
+
     boolean seen(String topic) {
         return values.containsKey(LESSON_PREFIX + topic);
     }

@@ -64,7 +64,7 @@ public final class HologramColdOpenTiming {
     }
 
     public static boolean ownedSyntheticFocus() {
-        return inputOwner == Thread.currentThread();
+        return inputOwner == Thread.currentThread() || HologramCarriedTurnProbe.samplingInput();
     }
 
     public static boolean ownedSyntheticSneak() {
@@ -93,6 +93,10 @@ public final class HologramColdOpenTiming {
     }
 
     static boolean stopPlacementByNativeMouse() throws Exception {
+        return nativeRightMouse(true);
+    }
+
+    static boolean nativeRightMouse(boolean sneak) throws Exception {
         require(inputOwner == null, "A private desktop click is already active");
         var event = new MouseEvent();
         var button = MouseEvent.class.getDeclaredField("button");
@@ -102,7 +106,7 @@ public final class HologramColdOpenTiming {
         button.setInt(event, 1);
         pressed.setBoolean(event, true);
         inputOwner = Thread.currentThread();
-        ownedSyntheticSneak = true;
+        ownedSyntheticSneak = sneak;
         try {
             MinecraftForge.EVENT_BUS.post(event);
             return event.isCanceled();

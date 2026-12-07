@@ -41,13 +41,30 @@ public final class HologramMaterialQuote {
             capture = s.capture;
             this.ordinary = ordinary;
             this.voucher = voucher;
-            Map<HologramBlueprintResources.ExactKey, Long> reduced = new LinkedHashMap<>();
+            eligibleDemand = waivedItems(null);
+        }
+
+        /**
+         * Before the first voucher-backed mutation all waived items are still outstanding, even if other cells
+         * committed.
+         */
+        boolean canReplaceMissingVoucher(HologramSession s) {
+            if (!current(s)) return false;
+            List<NBTTagCompound> rows = new ArrayList<>();
+            waivedItems(rows);
+            var inventory = new QuoteCounter(s, rows);
+            for (var row : rows) if (inventory.count(row) < quantity(row, "required")) return false;
+            return true;
+        }
+
+        private long waivedItems(List<NBTTagCompound> costs) {
+            Map<HologramBlueprintResources.ExactKey, NBTTagCompound> reduced = new LinkedHashMap<>();
             NBTTagList waivedRows = voucher.getTagList("rows", 10);
             for (int i = 0; i < waivedRows.tagCount(); i++) {
                 NBTTagCompound row = waivedRows.getCompoundTagAt(i);
                 ItemStack item = readItem(row);
                 if ("item".equals(row.getString("kind")) && item != null)
-                    reduced.put(new HologramBlueprintResources.ExactKey(item, null), quantity(row, "required"));
+                    reduced.put(new HologramBlueprintResources.ExactKey(item, null), row);
             }
             long demand = 0;
             NBTTagList normalRows = ordinary.getTagList("rows", 10);
@@ -56,13 +73,20 @@ public final class HologramMaterialQuote {
                 if (!"item".equals(row.getString("kind"))) continue;
                 ItemStack item = readItem(row);
                 if (item == null) continue;
-                long waived = Math.max(
-                    0L,
-                    quantity(row, "required")
-                        - reduced.getOrDefault(new HologramBlueprintResources.ExactKey(item, null), 0L));
+                var retained = reduced.get(new HologramBlueprintResources.ExactKey(item, null));
+                long waived = Math
+                    .max(0L, quantity(row, "required") - (retained == null ? 0 : quantity(retained, "required")));
                 demand = Math.addExact(demand, waived);
+                if (waived > 0 && costs != null) {
+                    var cost = item.writeToNBT(new NBTTagCompound());
+                    cost.setLong("required", waived);
+                    long shells = quantity(row, "shellRequired")
+                        - (retained == null ? 0 : quantity(retained, "shellRequired"));
+                    cost.setLong("shellRequired", Math.max(0L, Math.min(waived, shells)));
+                    costs.add(cost);
+                }
             }
-            eligibleDemand = demand;
+            return demand;
         }
 
         boolean current(HologramSession s) {

@@ -97,6 +97,9 @@ public final class HologramControllerSelectionRegression {
             checkCatalog(world, wire, tool, me, original);
             checkCancelledPublication(world, other, wire, tool, original, channel);
             checkPlacement(world, wire, tool, me, original);
+            checkQuick(world, wire, me);
+            System.out.println(
+                "PASS carried quick construction: ordinary and voucher debits, stale intents, permission loss, stock races, and draft reuse");
         } finally {
             HologramNetwork.clearServerQueues();
             HologramControllerSelection.reset();
@@ -400,6 +403,266 @@ public final class HologramControllerSelectionRegression {
                 && controllerCount(actor) == 1
                 && !world.pendingPayment(),
             "the same draft builds at another anchor and charges a second complete set: " + session.status);
+    }
+
+    private static void checkQuick(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire, Stock me)
+        throws Exception {
+        var actor = world.nativeActor();
+        var session = HologramWorkspace.find(actor.getUniqueID());
+        var oldVoucher = com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher;
+        var voucher = new com.miaokatze.gtmb.common.items.hologram.ItemDecorationVoucher();
+        var view = field(DecorationVoucherConfig.class, "current");
+        var oldRules = view.get(null);
+        var empty = java.util.Collections.<String>emptyList();
+        // This declaration has five identical shells; a server can explicitly allow this block.
+        var allowed = new DecorationVoucherConfig.View(
+            true,
+            empty,
+            java.util.Collections.singleton("minecraft:stone"),
+            empty,
+            empty,
+            empty,
+            empty);
+        try {
+            view.set(null, allowed);
+            com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher = voucher;
+            var controller = actor.inventory.mainInventory[4];
+            controller.stackSize = 6;
+            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
+            var first = quick(world, session, wire, 5, 16);
+            action(world, first);
+            awaitQuick(session, wire);
+            SimpleAssert.that(
+                session.job == 1 && session.jobVoucherRequested,
+                "quick admits the eligible voucher: " + session.status);
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == 18 && world.at(16, 64, 0, Blocks.chest)
+                    && controllerCount(actor) == 5
+                    && HologramDecorationVoucher.available(actor) == 1
+                    && world.stock() == 0
+                    && !world.pendingPayment(),
+                "five covered changes consume one voucher and one exact named controller: " + session.status);
+            action(world, first);
+            SimpleAssert.that(
+                !session.virtualPlacement && world.writes() == 18 && HologramDecorationVoucher.available(actor) == 1,
+                "completed intent replay cannot consume a second voucher");
+
+            actor.inventory.mainInventory[5] = null;
+            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
+            var second = quick(world, session, wire, 6, 24);
+            awaitQuick(session, wire);
+            SimpleAssert.that(
+                session.job == 1 && !session.jobVoucherRequested,
+                "without a voucher the ordinary ledger is used");
+            finishJob(session);
+            SimpleAssert.that(
+                world.at(24, 64, 0, Blocks.chest) && world.writes() == 24
+                    && world.stock() == 0
+                    && controllerCount(actor) == 4
+                    && !world.pendingPayment(),
+                "a second quick placement pays the full price");
+
+            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 4);
+            quick(world, session, wire, 7, 32);
+            awaitQuick(session, wire);
+            SimpleAssert.that(
+                session.job == 0 && !session.virtualPlacement
+                    && world.writes() == 24
+                    && world.stock() == 4
+                    && controllerCount(actor) == 4
+                    && !world.pendingPayment()
+                    && session.status.contains("补齐"),
+                "quick ignores the forged force flag and rejects insufficient stock");
+
+            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
+            quick(world, session, wire, 8, 32);
+            awaitQuick(session, wire);
+            SimpleAssert.that(session.job == 1, "voucher initially covers the shortfall");
+            actor.inventory.mainInventory[5] = null;
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == 24 && world.stock() == 4 && controllerCount(actor) == 4 && !world.pendingPayment(),
+                "a removed voucher with insufficient substitutes stops before the controller is placed");
+
+            actor.inventory.mainInventory[5] = new ItemStack(voucher, 1);
+            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
+            quick(world, session, wire, 9, 32);
+            awaitQuick(session, wire);
+            actor.inventory.mainInventory[5] = null;
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == 30 && world.stock() == 0 && controllerCount(actor) == 3 && !world.pendingPayment(),
+                "a removed voucher falls back to all five ordinary shells: " + session.status);
+
+            checkQuickDenials(world, wire, session, me, second);
+
+            actor.worldObj.setBlock(-24, 64, 0, Blocks.furnace, 0, 3);
+            int occupied = world.writes();
+            quick(world, session, wire, 14, -24);
+            awaitQuick(session, wire);
+            SimpleAssert.that(
+                world.writes() == occupied && world.at(-24, 64, 0, Blocks.furnace)
+                    && controllerCount(actor) == 3
+                    && world.stock() == 4
+                    && !session.status.isEmpty()
+                    && !world.pendingPayment(),
+                "an unrelated machine at the anchor neither pays for nor becomes the requested controller");
+
+            // Existing matching shells need neither a voucher nor materials. Only the controller is missing.
+            var model = HologramSnapshotPalette.compactSource(wire.projection);
+            for (int i = 0; i < model.size(); i++) if (!model.descriptor(i)
+                .getBoolean("anchor"))
+                actor.worldObj.setBlock(48 + model.dx(i), 64 + model.dy(i), model.dz(i), Blocks.stone, 0, 3);
+            int before = world.writes();
+            actor.inventory.mainInventory[5] = new ItemStack(voucher, 2);
+            quick(world, session, wire, 15, 48);
+            awaitQuick(session, wire);
+            SimpleAssert
+                .that(session.job == 1 && !session.jobVoucherRequested, "matched shells have no eligible demand");
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == before + 1 && world.at(48, 64, 0, Blocks.chest)
+                    && HologramDecorationVoucher.available(actor) == 2
+                    && world.stock() == 4
+                    && controllerCount(actor) == 2
+                    && !world.pendingPayment(),
+                "a carried controller remains payable while matched decorative blocks leave both held vouchers intact");
+
+            var fixture = (HologramPlacementFixtureWorld) actor.worldObj;
+            before = world.writes();
+            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
+            quick(world, session, wire, 16, 56);
+            awaitQuick(session, wire);
+            fixture.afterNextBlockWrite = () -> actor.inventory.mainInventory[5] = null;
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == before + 6 && world.stock() == 0
+                    && controllerCount(actor) == 1
+                    && !world.pendingPayment(),
+                "losing the voucher after the controller write reprices all outstanding decorated shells");
+
+            before = world.writes();
+            actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 4);
+            actor.inventory.mainInventory[5] = new ItemStack(voucher, 1);
+            quick(world, session, wire, 17, -16);
+            awaitQuick(session, wire);
+            fixture.afterNextBlockWrite = () -> actor.inventory.mainInventory[5] = null;
+            finishJob(session);
+            SimpleAssert.that(
+                world.writes() == before + 1 && world.at(-16, 64, 0, Blocks.chest)
+                    && world.stock() == 4
+                    && controllerCount(actor) == 0
+                    && !world.pendingPayment()
+                    && session.status.contains("已放置 1 格")
+                    && session.status.contains("普通材料不足"),
+                "insufficient replacement shells stop at the already paid controller without spending the remaining stock");
+            actor.inventory.mainInventory[4] = new ItemStack(Blocks.chest).setStackDisplayName(CARRIED_NAME);
+            action(world, request(session, "prepareControllerPlacement"));
+            SimpleAssert.that(
+                session.virtualPlacement && !session.virtualLocked
+                    && session.capture == null
+                    && world.writes() == before + 1,
+                "the paid partial job returns its reusable edit draft");
+            action(world, request(session, "cancelBlueprintPlacement"));
+        } finally {
+            com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher = oldVoucher;
+            view.set(null, oldRules);
+        }
+    }
+
+    private static void checkQuickDenials(HologramNativeSavedWorldRegression.ConnectedWorld world, Wire wire,
+        HologramSession s, Stock me, NBTTagCompound previous) {
+        var actor = world.nativeActor();
+        var fixture = (HologramPlacementFixtureWorld) actor.worldObj;
+        actor.inventory.mainInventory[1] = new ItemStack(Blocks.stone, 5);
+        action(world, request(s, "prepareControllerPlacement"));
+        action(world, previous);
+        SimpleAssert
+            .that(s.virtualPlacement && !s.virtualLocked && s.job == 0, "old intent cannot lock a fresh preview");
+        action(world, request(s, "cancelBlueprintPlacement"));
+        quick(world, s, wire, 10, 40);
+        fixture.denyMine = true;
+        awaitQuick(s, wire);
+        fixture.denyMine = false;
+        SimpleAssert.that(
+            world.writes() == 30 && world.stock() == 5
+                && controllerCount(actor) == 3
+                && !world.pendingPayment()
+                && !s.virtualPlacement,
+            "lost world permission is checked by the native plan");
+
+        quick(world, s, wire, 11, 24);
+        awaitQuick(s, wire);
+        SimpleAssert.that(
+            world.writes() == 30 && world.stock() == 5
+                && controllerCount(actor) == 3
+                && !world.pendingPayment()
+                && !s.virtualPlacement,
+            "an existing controller cannot be overwritten");
+
+        var saved = actor.inventory.mainInventory[4];
+        me.allowed = true;
+        actor.inventory.mainInventory[4] = null;
+        int debits = me.debits;
+        quick(world, s, wire, 12, 40);
+        me.allowed = false;
+        awaitQuick(s, wire);
+        SimpleAssert.that(
+            world.writes() == 30 && world.stock() == 5
+                && me.debits == debits
+                && !s.virtualPlacement
+                && !world.pendingPayment(),
+            "revoking access to the selected ME controller prevents the job");
+        actor.inventory.mainInventory[4] = saved;
+
+        quick(world, s, wire, 13, 40);
+        awaitQuick(s, wire);
+        SimpleAssert.that(s.job == 1, "new estimate was admitted before subsequent inventory contention");
+        actor.inventory.mainInventory[1].stackSize = 4;
+        finishJob(s);
+        SimpleAssert.that(
+            world.writes() == 30 && world.stock() == 4
+                && controllerCount(actor) == 3
+                && !world.pendingPayment()
+                && !s.virtualPlacement,
+            "stock lost during native preparation cannot leave a partial structure");
+    }
+
+    private static NBTTagCompound quick(HologramNativeSavedWorldRegression.ConnectedWorld world,
+        HologramSession session, Wire wire, long intent, int x) {
+        ((HologramPlacementFixtureWorld) world.nativeActor().worldObj).advanceClock();
+        action(world, request(session, "prepareControllerPlacement"));
+        var submit = request(session, "quickControllerPlacement");
+        submit.setLong("controllerEditRevision", wire.projection.getLong("controllerEditRevision"));
+        submit.setLong("intentId", intent);
+        submit.setInteger("x", x);
+        submit.setInteger("y", 64);
+        submit.setInteger("z", 0);
+        submit.setIntArray("previewPose", new int[0]);
+        submit.setBoolean("forceExplicit", true);
+        submit.setBoolean("allowEmptyCache", true);
+        submit.setBoolean("useDecorationVoucher", false);
+        wire.materialReview = null;
+        action(world, submit);
+        SimpleAssert.that(
+            session.virtualLocked && session.carriedDraft.quickPending(),
+            "the wire accepted quick intent " + intent + ": " + session.status);
+        return submit;
+    }
+
+    private static void awaitQuick(HologramSession s, Wire wire) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (s.virtualPlacement && s.job == 0 && System.nanoTime() < deadline) advanceWire(wire);
+        SimpleAssert.that(
+            (s.job == 1 || !s.virtualPlacement) && wire.materialReview == null,
+            "quick completes its own quote without opening material review: " + s.status + ", " + s.localPlanError);
+    }
+
+    private static void finishJob(HologramSession s) {
+        for (int frame = 0; frame < 200 && s.job == 1; frame++) HologramConstructionJobs.tick(Long.MAX_VALUE);
+        SimpleAssert
+            .that(s.job == 0 && !s.virtualPlacement, "finished job returns the editable selection: " + s.status);
     }
 
     private static NBTTagCompound review(HologramNativeSavedWorldRegression.ConnectedWorld world,

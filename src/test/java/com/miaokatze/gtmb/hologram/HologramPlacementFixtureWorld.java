@@ -39,6 +39,7 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
     private boolean armed;
     private boolean nativeTiles;
     private long tick;
+    Runnable afterNextBlockWrite;
 
     void advanceClock() {
         tick++;
@@ -145,6 +146,11 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
             }
         }
         writes.add(position);
+        if (afterNextBlockWrite != null) {
+            var callback = afterNextBlockWrite;
+            afterNextBlockWrite = null;
+            callback.run();
+        }
         return true;
     }
 

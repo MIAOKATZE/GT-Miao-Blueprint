@@ -17,6 +17,7 @@ final class HologramTestLabKey implements AutoCloseable {
 
         CONTROL(Keyboard.KEY_LCONTROL, "LCONTROL", "LCTRL"),
         ALT(Keyboard.KEY_LMENU, "LMENU", "LALT"),
+        ROTATE(Keyboard.KEY_R, "R", "R"),
         UP(Keyboard.KEY_UP, "UP", "UP"),
         DOWN(Keyboard.KEY_DOWN, "DOWN", "DOWN"),
         LEFT(Keyboard.KEY_LEFT, "LEFT", "LEFT"),

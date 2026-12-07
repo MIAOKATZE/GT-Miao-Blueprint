@@ -27,6 +27,7 @@ final class HologramCarriedDraft {
     private NBTTagCompound revisedWire;
     private long revision, intent;
     private Review review;
+    private boolean quick;
 
     HologramCarriedDraft(HologramSession s, HologramLocalControllerCapture capture,
         HologramControllerTarget.Projection display) throws IOException {
@@ -88,6 +89,12 @@ final class HologramCarriedDraft {
         state.setBoolean("virtualPlacement", s.virtualPlacement);
         state.setBoolean("virtualLocked", s.virtualLocked);
         state.setBoolean("carriedPreparing", busy());
+        state.setBoolean("controllerQuickPending", quick);
+        if (quick) {
+            state.setBoolean("open", false);
+            state.setString("openPurpose", "");
+            state.setBoolean("blueprintAwaitingConfirmation", false);
+        }
         if (state.getBoolean("workspaceUiOnly")) {
             state.setBoolean("workspaceHasCapture", true);
             state.setBoolean("snapshotPending", false);
@@ -150,6 +157,17 @@ final class HologramCarriedDraft {
             () -> HologramControllerSelection.published(s, ticket.sequence()));
     }
 
+    boolean failQuick(HologramSession s, String reason) {
+        if (!quick) return false;
+        s.status = reason;
+        edit(s);
+        return true;
+    }
+
+    boolean quickPending() {
+        return quick;
+    }
+
     boolean busy() {
         return review != null || editing != null;
     }
@@ -172,8 +190,11 @@ final class HologramCarriedDraft {
     }
 
     boolean action(HologramSession s, NBTTagCompound action, String op) {
+        if (quick && !"cancelBlueprintPlacement".equals(op)) return true;
+        if ("quickControllerPlacement".equals(op) && action.hasKey("intentId", 4)
+            && action.getLong("intentId") <= intent) return true;
         switch (op) {
-            case "prepareControllerPlacement", "reviewControllerPlacement", "configureCarriedController", "carriedCellOffers", "cancelBlueprintPlacement" -> {}
+            case "prepareControllerPlacement", "reviewControllerPlacement", "quickControllerPlacement", "configureCarriedController", "carriedCellOffers", "cancelBlueprintPlacement" -> {}
             default -> {
                 return false;
             }
@@ -188,12 +209,13 @@ final class HologramCarriedDraft {
                 return true;
             }
             if (busy()) throw new IOException("正在准备结构，请稍候。");
-            if ("reviewControllerPlacement".equals(op)) {
+            if ("reviewControllerPlacement".equals(op) || "quickControllerPlacement".equals(op)) {
                 if (!s.virtualPlacement || s.virtualLocked
                     || !action.hasKey("intentId", 4)
                     || action.getLong("intentId") <= intent) return true;
                 if (!action.hasKey("controllerEditRevision", 4)) throw new IOException("请重新准备放置。");
                 intent = action.getLong("intentId");
+                quick = "quickControllerPlacement".equals(op);
                 requireStock(s);
                 review = new Review(s, action);
                 s.virtualLocked = true;
@@ -217,7 +239,8 @@ final class HologramCarriedDraft {
             }
         } catch (IOException | RuntimeException bad) {
             s.status = bad.getMessage();
-            HologramSnapshots.sendUi(s);
+            if (quick) edit(s);
+            else HologramSnapshots.sendUi(s);
         }
         return true;
     }
@@ -364,8 +387,11 @@ final class HologramCarriedDraft {
     }
 
     boolean advance(HologramSession s) {
-        if (!busy()) return false;
         try {
+            if (quick
+                && (!HologramSessionPolicy.valid(s) || !s.player.capabilities.allowEdit || !s.localPlanError.isEmpty()))
+                throw new IOException(s.localPlanError.isEmpty() ? "投影仪或施工权限已更改，请重新准备放置。" : s.localPlanError);
+            if (!busy()) return false;
             if (!HologramSessionPolicy.valid(s) || !HologramControllerSelection.declarationCurrent(s))
                 throw new IOException("投影仪或控制器已更改，请重新选择。");
             long budget = Math.max(1, HologramWorkBudget.remainingNanos(HologramWorkBudget.SLICE_NANOS));
@@ -382,7 +408,9 @@ final class HologramCarriedDraft {
                 review = null;
                 requireStock(s);
                 if (!HologramControllerSelection.controllerReady(s)) throw new IOException(s.status);
-                HologramProjectorWorkflow.openPlacementReview(s, s.player);
+                if (!HologramProjectorWorkflow.openPlacementReview(s, s.player) || !s.blueprintAwaitingConfirmation)
+                    throw new IOException("当前不能施工，请重新准备放置。");
+                if (quick && s.placementReviewIssued && HologramMaterialQuote.cached(s)) finishQuick(s);
             }
         } catch (IOException | RuntimeException | LinkageError bad) {
             if (editing != null) editing.close();
@@ -395,7 +423,49 @@ final class HologramCarriedDraft {
         return true;
     }
 
+    /** Uses only the server's completed world differential and material quote for this intent. */
+    boolean finishQuick(HologramSession s) {
+        if (!quick) return false;
+        try {
+            requireStock(s);
+            if (!s.player.capabilities.allowEdit || !s.virtualLocked
+                || !s.placementReviewIssued
+                || !HologramMaterialQuote.cached(s)) throw new IOException("施工条件已更改，请重新准备放置。");
+            s.jobVoucherRequested = !s.player.capabilities.isCreativeMode && HologramMaterialAccess.voucherSupported(s)
+                && HologramDecorationVoucher.enabled()
+                && s.materialQuoteCache.eligibleDemand > 0
+                && HologramDecorationVoucher.available(s.player) > 0;
+            HologramMaterialQuote.project(s);
+            var approval = new NBTTagCompound();
+            approval.setString("session", s.id);
+            approval.setLong("planRevision", s.planRevision);
+            approval.setLong("placementReviewNonce", s.placementReviewNonce);
+            approval.setBoolean("useDecorationVoucher", s.jobVoucherRequested);
+            HologramMaterialWorkflow.validateConfirmation(s, approval);
+            HologramBuildPreparation.reviewedBuild(s, approval);
+            if (s.job != 1) throw new IOException(s.status);
+            s.blueprintAwaitingConfirmation = s.placementReviewIssued = s.open = false;
+            s.openPurpose = "";
+            quick = false;
+            HologramSnapshots.sendUi(s);
+        } catch (IOException | RuntimeException bad) {
+            s.status = bad.getMessage();
+            edit(s);
+        }
+        return true;
+    }
+
+    /** Slice preparation can outlive the inventory connection used for the quote. Recount before the first write. */
+    void recheckQuickPayment(HologramSession s) throws IOException {
+        requireStock(s);
+        s.materialContext = new HologramMaterials.Context(s.player, s.materialSettings, s.slot);
+        if (s.jobVoucherRequested && HologramDecorationVoucher.available(s.player) == 0) s.jobVoucherRequested = false;
+        HologramMaterialQuote.recheck(s);
+        if (s.planMissing > 0) throw new IOException("施工材料不足，请补齐后重新放置。");
+    }
+
     void edit(HologramSession s) {
+        quick = false;
         review = null;
         HologramDeferredPlanRefresh.cancel(s);
         HologramSnapshotPreparation.cancel(s);

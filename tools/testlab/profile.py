@@ -99,4 +99,6 @@ def prepared_bytes(entry, original):
     if entry['kind'] == 'gtmb-guide-pending':
         return None
     # Preserve Java Properties duplicate-key and trailing-continuation semantics.
-    return (original or b'') + b'\n\ntutorial.v2.blueprint=skipped\n'
+    properties = entry.get('properties', {'tutorial.v2.blueprint': 'skipped'})
+    overrides = ''.join(f'{key}={value}\n' for key, value in properties.items()).encode('ascii')
+    return (original or b'') + b'\n\n' + overrides

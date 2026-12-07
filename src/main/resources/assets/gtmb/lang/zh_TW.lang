@@ -1954,6 +1954,10 @@ gtmb.hologram.projector.native.structure_list.select=點選可選取整個結構
 gtmb.hologram.projector.native.structure_list.selection=在清單選取結構，在預覽選取單格。
 gtmb.hologram.projector.native.structure_list.title=結構清單 · %1$s
 
+gtmb.hologram.projector.controller_selection.quick_help=Alt + 右鍵：快速放置
+gtmb.hologram.projector.controller_selection.quick_title=快速放置
+gtmb.hologram.projector.controller_selection.quick_detail=在 %2$s, %3$s, %4$s 建造%1$s？將扣除控制器和材料，優先使用可用的裝飾兌換券。
+gtmb.hologram.projector.controller_selection.quick_skip=不再提示
 gtmb.hologram.projector.controller_selection.choose=選擇結構
 gtmb.hologram.projector.controller_selection.search=搜尋控制器名稱
 gtmb.hologram.projector.controller_selection.clear=清空

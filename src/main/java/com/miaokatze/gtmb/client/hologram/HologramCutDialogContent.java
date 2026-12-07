@@ -50,9 +50,14 @@ final class HologramCutDialogContent {
 
     static void confirmation(ModularPanel panel, Supplier<String> title, Supplier<String> detail, boolean allowSkip,
         BiConsumer<Boolean, Boolean> finish) {
+        confirmation(panel, title, detail, allowSkip, () -> text("placement.confirmWithoutPrompt"), finish);
+    }
+
+    static void confirmation(ModularPanel panel, Supplier<String> title, Supplier<String> detail, boolean allowSkip,
+        Supplier<String> skipLabel, BiConsumer<Boolean, Boolean> finish) {
         HologramMuiTheme.header(panel, title, 306);
         panel.child(HologramMuiTheme.label(detail, 14, 41, 278, 66, HologramMuiTheme.TEXT));
-        confirmationActions(panel, allowSkip, 120, "confirm", finish);
+        confirmationActions(panel, allowSkip, 120, "confirm", skipLabel, finish);
     }
 
     static void demolitionConfirmation(ModularPanel panel, int width, boolean wide, int[] bounds, IntValue destination,
@@ -183,6 +188,11 @@ final class HologramCutDialogContent {
 
     private static void confirmationActions(ModularPanel panel, boolean allowSkip, int y, String confirmKey,
         BiConsumer<Boolean, Boolean> finish) {
+        confirmationActions(panel, allowSkip, y, confirmKey, () -> text("placement.confirmWithoutPrompt"), finish);
+    }
+
+    private static void confirmationActions(ModularPanel panel, boolean allowSkip, int y, String confirmKey,
+        Supplier<String> skipLabel, BiConsumer<Boolean, Boolean> finish) {
         if (!allowSkip) {
             panel.child(
                 HologramMuiTheme
@@ -199,14 +209,7 @@ final class HologramCutDialogContent {
                 HologramMuiTheme.primaryButton(() -> text(confirmKey), 74, y, 56, 22, () -> finish.accept(true, false))
                     .name("cut_confirm"));
             panel.child(
-                HologramMuiTheme
-                    .button(
-                        () -> text("placement.confirmWithoutPrompt"),
-                        136,
-                        y,
-                        158,
-                        22,
-                        () -> finish.accept(true, true))
+                HologramMuiTheme.button(skipLabel, 136, y, 158, 22, () -> finish.accept(true, true))
                     .name("cut_confirm_skip"));
         }
     }
