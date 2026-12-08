@@ -64,6 +64,18 @@ class GtmbBoundariesTests(unittest.TestCase):
             self.assertIn("docs.followup_chronicle", rules)
             self.assertIn("docs.stale_api_version", rules)
 
+    def test_catches_core_version_drift_in_mod_annotation_and_readme(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_gtmb(root)
+            mod_java = root / "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java"
+            mod_java.parent.mkdir(parents=True, exist_ok=True)
+            mod_java.write_text('dependencies = "required-after:miaokatzecore@[1.0.3,)"\n', encoding="utf-8")
+            (root / "README.md").write_text("必需依赖：MIAOKATZE Core 1.0.3 或更新版本\n", encoding="utf-8")
+            rules = {f.rule for f in VERIFIER.verify_gtmb_repo(root)}
+            self.assertIn("mod_annotation.core_version_drift", rules)
+            self.assertIn("readme.core_version_drift", rules)
+
 
 if __name__ == "__main__":
     unittest.main()

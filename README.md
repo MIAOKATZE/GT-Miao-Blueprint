@@ -391,7 +391,7 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 | **目标整包 / Target pack** | **GTNH 2.9.2**；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
 | **游戏与加载器 / Game & loader** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装位置 / Install on** | **客户端与服务端均需安装 / Both client and server** |
-| **必需依赖 / Required mods** | **MIAOKATZE Core 1.0.3 或更新版本**；另需目标整包中的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 **2.3.97-1.7.10**。 |
+| **必需依赖 / Required mods** | **MIAOKATZE Core 1.0.4 或更新版本**；另需目标整包中的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 **2.3.97-1.7.10**。 |
 | **可选模组 / Optional mod** | **GTIT**；兼容版本可提供猫猫机兑换。 / Compatible versions add the vending-machine exchange. |
 | **下载 / Download** | [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) |
 
