@@ -170,14 +170,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ERROR] {f.rule} {f.path}: {f.message}")
         return 1
 
-    print("GTMB_BOUNDARIES_OK")
     if args.with_mod_lint:
-        mod_lint = repo.parent / "tools" / "mod_lint.py"
-        if mod_lint.is_file():
-            proc = subprocess.run(
-                [sys.executable, "-B", "-X", "utf8", str(mod_lint), "--repo", str(repo), "--check-lang-copy"]
-            )
+        mod_lint = next((p / "tools" / "mod_lint.py" for p in [repo.parent, *repo.parents] if (p / "tools" / "mod_lint.py").is_file()), None)
+        if mod_lint is None:
+            print("[ERROR] --with-mod-lint requested, but sibling CodeGT tools/mod_lint.py was not found")
+            return 2
+        proc = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", str(mod_lint), "--repo", str(repo), "--check-lang-copy"]
+        )
+        if proc.returncode != 0:
             return proc.returncode
+    print("GTMB_BOUNDARIES_OK")
     return 0
 
 

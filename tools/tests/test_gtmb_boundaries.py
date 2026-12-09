@@ -76,6 +76,14 @@ class GtmbBoundariesTests(unittest.TestCase):
             self.assertIn("mod_annotation.core_version_drift", rules)
             self.assertIn("readme.core_version_drift", rules)
 
+    def test_with_mod_lint_fails_when_shared_tools_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "standalone"
+            repo.mkdir()
+            _seed_gtmb(repo)
+            self.assertEqual(VERIFIER.main(["--repo", str(repo)]), 0)
+            self.assertEqual(VERIFIER.main(["--repo", str(repo), "--with-mod-lint"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
