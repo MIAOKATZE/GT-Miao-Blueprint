@@ -102,3 +102,12 @@ def prepared_bytes(entry, original):
     properties = entry.get('properties', {'tutorial.v2.blueprint': 'skipped'})
     overrides = ''.join(f'{key}={value}\n' for key, value in properties.items()).encode('ascii')
     return (original or b'') + b'\n\n' + overrides
+
+
+def recover_world(registry, evidence_root, run_id, execute, case=None, bundle=None, timeout=900):
+    import importlib.util
+    path = Path(__file__).with_name('ebf_recovery.py')
+    spec = importlib.util.spec_from_file_location('gtmb_ebf_recovery', path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.recover_gtmb_world(registry, evidence_root, run_id, execute, case=case, bundle=bundle, timeout=timeout)
