@@ -37,7 +37,9 @@ class GtmbFinding:
     message: str
 
 
-def _git_ls(repo: Path, *paths: str) -> list[str]:
+def _git_ls(repo: Path, *paths: str) -> tuple[list[str], str | None]:
+    if not (repo / ".git").exists():
+        return [], None
     proc = subprocess.run(
         ["git", "-c", "core.quotepath=false", "-C", str(repo), "ls-files", *paths],
         capture_output=True,
@@ -46,8 +48,9 @@ def _git_ls(repo: Path, *paths: str) -> list[str]:
         errors="replace",
     )
     if proc.returncode != 0:
-        return []
-    return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+        detail = (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
+        return [], f"git ls-files failed (exit {proc.returncode}): {detail}"
+    return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()], None
 
 
 def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[GtmbFinding]:
@@ -129,15 +132,19 @@ def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[Gtm
 
     # 3. No tracked chronicle markdown under tools/hologram/followup/
     if not allow_followup_md:
-        followup_mds = [r for r in _git_ls(repo, "tools/hologram/followup") if r.lower().endswith(".md")]
-        for rel in followup_mds:
-            findings.append(
-                GtmbFinding(
-                    "docs.followup_chronicle",
-                    rel,
-                    "Tracked followup chronicle markdown should be pruned (use Git commits + CodeGT-Knowledge)",
+        tracked_followup, git_err = _git_ls(repo, "tools/hologram/followup")
+        if git_err:
+            findings.append(GtmbFinding("git.ls_files_failed", "tools/hologram/followup", git_err))
+        else:
+            followup_mds = [r for r in tracked_followup if r.lower().endswith(".md")]
+            for rel in followup_mds:
+                findings.append(
+                    GtmbFinding(
+                        "docs.followup_chronicle",
+                        rel,
+                        "Tracked followup chronicle markdown should be pruned (use Git commits + CodeGT-Knowledge)",
+                    )
                 )
-            )
 
     # 4. API.md stale version check (when present)
     api_md = repo / "API.md"
@@ -159,6 +166,14 @@ def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[Gtm
 def _find_codegt_tools(repo: Path) -> Path | None:
     for parent in repo.parents:
         candidate = parent / "tools" / "mod_lint.py"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _find_player_copy_lint(repo: Path) -> Path | None:
+    for parent in repo.parents:
+        candidate = parent / "tools" / "player_copy_lint.py"
         if candidate.is_file():
             return candidate
     return None
@@ -188,6 +203,21 @@ def main(argv: list[str] | None = None) -> int:
         )
         if proc.returncode != 0:
             return proc.returncode
+        tooltip_dir = repo / "src" / "main" / "resources" / "assets" / "gtmb" / "tooltip"
+        tooltip_files = sorted(p for p in tooltip_dir.glob("*.json") if p.is_file()) if tooltip_dir.is_dir() else []
+        if tooltip_files:
+            copy_lint = _find_player_copy_lint(repo)
+            if copy_lint is None:
+                print(
+                    "[ERROR] --with-mod-lint found tooltip JSON files, but sibling CodeGT tools/player_copy_lint.py was not found",
+                    file=sys.stderr,
+                )
+                return 2
+            copy_proc = subprocess.run(
+                [sys.executable, "-B", "-X", "utf8", str(copy_lint), "--carrier", "ui", *(str(p) for p in tooltip_files)]
+            )
+            if copy_proc.returncode != 0:
+                return copy_proc.returncode
     print("GTMB_BOUNDARIES_OK")
     return 0
 
