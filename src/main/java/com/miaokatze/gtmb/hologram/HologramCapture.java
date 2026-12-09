@@ -208,8 +208,14 @@ public final class HologramCapture {
             cell.renderKind = "icons";
             cell.hintIcons = new String[6];
             // Texture names are descriptors only. Never retain atlas objects or serialize IIcon instances.
-            if (icons != null) for (int side = 0; side < Math.min(6, icons.length); side++) {
-                if (icons[side] != null) cell.hintIcons[side] = icons[side].getIconName();
+            if (icons != null && !HologramSafeReflection.isDedicatedServer()) {
+                for (int side = 0; side < Math.min(6, icons.length); side++) {
+                    if (icons[side] != null) try {
+                        cell.hintIcons[side] = icons[side].getIconName();
+                    } catch (LinkageError unavailableOnServer) {
+                        break;
+                    }
+                }
             }
             cell.hintTint = tint == null ? null : tint.clone();
             if (capture.projectionOnly)
@@ -1091,8 +1097,7 @@ public final class HologramCapture {
     private static boolean reviewedHintLeaf(IStructureElement<?> element) {
         if (element == StructureUtility.isAir() || element == StructureUtility.notAir()
             || element == StructureUtility.error()) return true;
-        java.lang.reflect.Method factory = element.getClass()
-            .getEnclosingMethod();
+        java.lang.reflect.Method factory = HologramDeclarationWrappers.factory(element.getClass());
         if (factory == null) return false;
         // Both builder leaves emit only the fixed marker; their adder/filter callbacks are check/placement-only.
         if (factory.getDeclaringClass() == gregtech.api.util.HatchElementBuilder.class

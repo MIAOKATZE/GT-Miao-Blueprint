@@ -5,14 +5,12 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -61,25 +59,20 @@ final class HologramProjectorSimulation implements AutoCloseable {
     @Desugar
     record NativePreset(int slotLimit, int casingTexture, List<ItemStack> requiredModels) {
 
-        private static final ClassValue<Optional<Method>> ACCESSOR = new ClassValue<>() {
+        private static final ClassValue<HologramSafeReflection.ResolvedMethod> ACCESSOR = new ClassValue<>() {
 
             @Override
-            protected Optional<Method> computeValue(Class<?> type) {
-                try {
-                    var method = type.getMethod("getProjectionHatchPreset", ItemStack.class);
-                    return method.getReturnType() == NBTTagCompound.class ? Optional.of(method) : Optional.empty();
-                } catch (NoSuchMethodException | LinkageError absent) {
-                    return Optional.empty();
-                }
+            protected HologramSafeReflection.ResolvedMethod computeValue(Class<?> type) {
+                return HologramSafeReflection
+                    .findPublicVirtual(type, "getProjectionHatchPreset", NBTTagCompound.class, ItemStack.class);
             }
         };
 
         static NativePreset read(Object controller, ItemStack trigger) {
-            Method method = ACCESSOR.get(controller.getClass())
-                .orElse(null);
-            if (method == null) return null;
+            var resolved = ACCESSOR.get(controller.getClass());
+            if (!resolved.isPresent()) return null;
             try {
-                var nativeRules = (NBTTagCompound) method.invoke(controller, trigger.copy());
+                var nativeRules = (NBTTagCompound) resolved.handle.invoke(controller, trigger.copy());
                 if (nativeRules == null || !nativeRules.getBoolean("directConstruct")
                     || !nativeRules.hasKey("slotLimit", 3)
                     || !nativeRules.hasKey("casingTexture", 3)) return null;
@@ -94,7 +87,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
                     required.add(model);
                 }
                 return new NativePreset(limit, texture, java.util.Collections.unmodifiableList(required));
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            } catch (Throwable unavailable) {
+                if (unavailable instanceof VirtualMachineError error) throw error;
                 return null;
             }
         }
@@ -474,7 +468,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
             IStructureDefinition<?> supplied = constructable.getStructureDefinition();
             if (supplied != null) definition = supplied;
         } catch (RuntimeException | LinkageError ignored) {}
-        if (!option("rangeOnly")) try {
+        if (!option("rangeOnly") && !HologramSafeReflection.isDedicatedServer()) try {
             String[] lines = constructable.getStructureDescription(trigger.copy());
             if (lines != null) for (int n = 0; n < Math.min(32, lines.length); n++) if (lines[n] != null)
                 description.appendTag(new NBTTagString(lines[n].substring(0, Math.min(512, lines[n].length()))));

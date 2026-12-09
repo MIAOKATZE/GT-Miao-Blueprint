@@ -178,6 +178,9 @@ public final class HologramRegressionTest {
             "local_controller_hatch_facing_proof_tracks_exact_candidates_and_restore",
             com.miaokatze.gtmb.client.hologram.HologramControllerDetailsRegression::hatchFacings);
         cases.put(
+            "dedicated_server_safe_reflection_survives_unrelated_stripped_client_methods",
+            HologramSafeReflectionRegression::run);
+        cases.put(
             "completed_area_capture_retires_local_gestures_before_the_next_blueprint",
             com.miaokatze.gtmb.client.hologram.HologramAreaSelectionLifecycleRegression::run);
         cases.put("server_work_budgets_packet_metrics_and_job_deltas", HologramServerLoadRegression::run);

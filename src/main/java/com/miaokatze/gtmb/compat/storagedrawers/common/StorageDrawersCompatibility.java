@@ -419,9 +419,15 @@ public final class StorageDrawersCompatibility {
 
     private static Object call(Object source, String name, Class<?>[] parameters, Object... arguments)
         throws ReflectiveOperationException {
-        return source.getClass()
-            .getMethod(name, parameters)
-            .invoke(source, arguments);
+        try {
+            return source.getClass()
+                .getMethod(name, parameters)
+                .invoke(source, arguments);
+        } catch (LinkageError failure) {
+            NoSuchMethodException wrapped = new NoSuchMethodException(name);
+            wrapped.initCause(failure);
+            throw wrapped;
+        }
     }
 
     private static Object callDeclared(Object source, String name, Class<?>[] parameters, Object... arguments)
@@ -431,7 +437,11 @@ public final class StorageDrawersCompatibility {
                 Method method = type.getDeclaredMethod(name, parameters);
                 method.setAccessible(true);
                 return method.invoke(source, arguments);
-            } catch (NoSuchMethodException absent) {}
+            } catch (NoSuchMethodException absent) {} catch (LinkageError failure) {
+                NoSuchMethodException wrapped = new NoSuchMethodException(name);
+                wrapped.initCause(failure);
+                throw wrapped;
+            }
         }
         throw new NoSuchMethodException(name);
     }

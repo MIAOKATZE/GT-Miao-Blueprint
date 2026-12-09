@@ -1051,7 +1051,7 @@ public final class HologramAeBlueprint {
                             throw new IOException("Native AE host rejected a retained facade");
                     }
                 }
-            } catch (ReflectiveOperationException invalid) {
+            } catch (ReflectiveOperationException | LinkageError invalid) {
                 throw new IOException("AE CableBus persistence contract changed", invalid);
             }
         }
@@ -1072,7 +1072,7 @@ public final class HologramAeBlueprint {
                         .getMethod("getPart", ForgeDirection.class)
                         .invoke(tile, side);
                     if (part != null) preparePart(part, actor);
-                } catch (ReflectiveOperationException failure) {
+                } catch (ReflectiveOperationException | LinkageError failure) {
                     throw new IOException("AE part owner reset failed", failure);
                 }
             }
@@ -1081,7 +1081,7 @@ public final class HologramAeBlueprint {
         try {
             multipartTile = Class
                 .forName("codechicken.multipart.TileMultipart", false, HologramAeBlueprint.class.getClassLoader());
-        } catch (ClassNotFoundException absentOptionalMultipart) {
+        } catch (ClassNotFoundException | LinkageError absentOptionalMultipart) {
             return;
         }
         // MultipartGenerator also creates tiles outside the base class's package.
@@ -2802,7 +2802,7 @@ public final class HologramAeBlueprint {
                 if (!(cards instanceof appeng.items.contents.CellUpgrades))
                     throw new IOException("GTIT fluid cell inventory is outside its reviewed schema");
                 return (IInventory) cards;
-            } catch (ReflectiveOperationException failure) {
+            } catch (ReflectiveOperationException | LinkageError failure) {
                 throw new IOException("GTIT fluid cell workbench API changed", failure);
             }
         }
@@ -2840,7 +2840,7 @@ public final class HologramAeBlueprint {
                 return (IInventory) method.invoke(host, name);
             } catch (NoSuchMethodException absent) {
                 return null;
-            } catch (ReflectiveOperationException failure) {
+            } catch (ReflectiveOperationException | LinkageError failure) {
                 throw new IOException("AE native inventory schema changed", failure);
             }
         }
@@ -2853,7 +2853,7 @@ public final class HologramAeBlueprint {
                 return config instanceof IAEStackInventory ? ((IAEStackInventory) config).getSizeInventory() : 0;
             } catch (NoSuchMethodException absent) {
                 return 0;
-            } catch (ReflectiveOperationException failure) {
+            } catch (ReflectiveOperationException | LinkageError failure) {
                 throw new IOException("AE ghost inventory schema changed", failure);
             }
         }

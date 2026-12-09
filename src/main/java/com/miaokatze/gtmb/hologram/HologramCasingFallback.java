@@ -74,7 +74,7 @@ final class HologramCasingFallback {
             seen.put(element, Boolean.TRUE);
             try {
                 Class<?> type = element.getClass();
-                Method enclosing = type.getEnclosingMethod();
+                Method enclosing = HologramDeclarationWrappers.factory(type);
                 if (enclosing != null && enclosing.getDeclaringClass() == StructureUtility.class
                     && enclosing.getName()
                         .equals("ofBlock")) {

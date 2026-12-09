@@ -123,11 +123,15 @@ final class HologramGtswnQuantumAccess {
             uuid = type.getMethod("getPlacerUUID");
         } catch (NoSuchMethodException legacy) {
             // Both getters are absent in the reviewed legacy format.
+        } catch (LinkageError failure) {
+            throw new Failure(failure);
         }
         try {
             name = type.getMethod("getPlacerName");
         } catch (NoSuchMethodException legacy) {
             // A partially present format below is an interface error, never a legacy fallback.
+        } catch (LinkageError failure) {
+            throw new Failure(failure);
         }
         if (uuid == null && name == null) return false;
         if (uuid == null || name == null
@@ -146,7 +150,7 @@ final class HologramGtswnQuantumAccess {
                 .getMethod("gtswn$getControllerIdentity");
             if (getter.getReturnType() != String.class) throw new NoSuchMethodException("controller identity type");
             return (String) invoke(getter, tile);
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             throw new Failure(failure);
         }
     }
@@ -195,7 +199,7 @@ final class HologramGtswnQuantumAccess {
                 result,
                 api.resolvedCursor.getLong(resolution),
                 api.generation == null ? "" : (String) api.generation.get(resolution));
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             throw new Failure(failure);
         }
     }
@@ -211,7 +215,7 @@ final class HologramGtswnQuantumAccess {
             if (canonical == null || api.canonicalPosition.getLong(canonical) != position
                 || !generation.equals(api.canonicalGeneration.get(canonical)))
                 throw new IOException("原量子网络世代已不可用，不能沿用相同坐标上的其他网络");
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             throw new Failure(failure);
         }
     }

@@ -33,8 +33,7 @@ final class HologramReplacementFamily {
         if (element == null || target == null || target.hasTileEntity(targetMeta)) return null;
         Family found = null;
         for (IStructureElement<?> part : HologramElementCatalog.parts(element)) {
-            Method method = part.getClass()
-                .getEnclosingMethod();
+            Method method = HologramDeclarationWrappers.factory(part.getClass());
             if (method == null) continue;
             Family candidate = null;
             if (method.getDeclaringClass() == GTStructureUtility.class && "ofCoil".equals(method.getName())

@@ -137,7 +137,7 @@ final class HologramCellPolicy {
                     (name.equals("ofCoil") || name.equals("ofFrame")) ? "gregtech.api.util.GTStructureUtility"
                         : "com.gtnewhorizon.structurelib.structure.StructureUtility"))
             return true;
-        for (java.lang.reflect.Field field : type.getDeclaredFields())
+        for (java.lang.reflect.Field field : HologramSafeReflection.safeDeclaredFields(type))
             if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())
                 && IStructureElement.class.isAssignableFrom(field.getType())) {
                     try {

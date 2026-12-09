@@ -127,7 +127,7 @@ final class HologramNativePreviewItems implements IItemSource {
         }
         // Dedicated servers have no NEI catalog. Enumerate an item's variants only on an unresolved
         // native predicate, stopping at the first match; high metadata is not truncated to 0..15.
-        if (!neiCatalog) for (Object entry : Item.itemRegistry) {
+        if (!neiCatalog && !HologramSafeReflection.isDedicatedServer()) for (Object entry : Item.itemRegistry) {
             if (!(entry instanceof ItemBlock item) || item instanceof ItemMachines) continue;
             List<ItemStack> variants = new ArrayList<>();
             try {
@@ -274,6 +274,7 @@ final class HologramNativePreviewItems implements IItemSource {
     }
 
     private static List<ItemStack> readNeiCatalog() {
+        if (HologramSafeReflection.isDedicatedServer()) return null;
         try {
             Class<?> itemList = Class.forName("codechicken.nei.ItemList");
             if (!itemList.getField("loadFinished")

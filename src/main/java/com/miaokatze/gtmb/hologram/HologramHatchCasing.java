@@ -21,7 +21,7 @@ final class HologramHatchCasing {
         @Override
         protected Access computeValue(Class<?> type) {
             try {
-                Method factory = type.getEnclosingMethod();
+                Method factory = HologramDeclarationWrappers.factory(type);
                 if (factory == null || factory.getDeclaringClass() != HatchElementBuilder.class
                     || !"build".equals(factory.getName())) return UNAVAILABLE;
                 Field enclosing = type.getDeclaredField("this$0");

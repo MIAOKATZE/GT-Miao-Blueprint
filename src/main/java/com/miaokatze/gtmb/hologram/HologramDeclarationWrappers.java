@@ -41,7 +41,7 @@ final class HologramDeclarationWrappers {
         @Override
         protected Factory computeValue(Class<?> type) {
             // A legitimate null is immutable metadata too. Failed resolution escapes and is retried later.
-            return new Factory(type.getEnclosingMethod());
+            return new Factory(HologramSafeReflection.safeEnclosingMethod(type));
         }
     };
 
@@ -104,7 +104,7 @@ final class HologramDeclarationWrappers {
         if (!type.isSynthetic() || !(hatchChain || standardChain)) return null;
         // buildAndChain and ofChain capture one array; both native lambda bodies are only `return array`.
         Field array = null;
-        for (Field field : type.getDeclaredFields()) {
+        for (Field field : HologramSafeReflection.safeDeclaredFields(type)) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             if (array != null || field.getType() != IStructureElement[].class) return null;
             array = field;
@@ -206,8 +206,7 @@ final class HologramDeclarationWrappers {
         if (!type.isSynthetic() || type.getClassLoader() != owner.getClassLoader()
             || !(name.startsWith(prefix + "$") || name.startsWith(prefix + "/"))) return null;
         Field captured = null;
-        for (Field field : lambda.getClass()
-            .getDeclaredFields()) {
+        for (Field field : HologramSafeReflection.safeDeclaredFields(lambda.getClass())) {
             if (Modifier.isStatic(field.getModifiers())) continue;
             if (captured != null) return null;
             captured = field;

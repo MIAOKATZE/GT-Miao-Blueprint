@@ -94,8 +94,7 @@ public final class HologramHatchPolicy {
     }
 
     private static synchronized boolean completeMarkerLeaf(IStructureElement<?> element) {
-        Method factory = element.getClass()
-            .getEnclosingMethod();
+        Method factory = HologramDeclarationWrappers.factory(element.getClass());
         List<IHatchElement<?>> types = ELEMENT_DECLARED.get(element);
         return factory != null && factory.getDeclaringClass() == gregtech.api.util.HatchElementBuilder.class
             && "build".equals(factory.getName())

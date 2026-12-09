@@ -16,7 +16,11 @@ public final class NativeFields {
                 Field field = current.getDeclaredField(name);
                 field.setAccessible(true);
                 return field;
-            } catch (NoSuchFieldException absent) {}
+            } catch (NoSuchFieldException absent) {} catch (LinkageError failure) {
+                NoSuchFieldException wrapped = new NoSuchFieldException(name);
+                wrapped.initCause(failure);
+                throw wrapped;
+            }
         }
         throw new NoSuchFieldException(name);
     }

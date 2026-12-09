@@ -806,7 +806,7 @@ final class HologramNetworkBindings {
             tile.getClass()
                 .getMethod("setPlacer", EntityPlayer.class)
                 .invoke(tile, player);
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             throw new IOException("Quantum node binding schema changed", failure);
         }
     }
