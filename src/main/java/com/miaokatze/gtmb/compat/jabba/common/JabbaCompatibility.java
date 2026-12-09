@@ -400,9 +400,15 @@ public final class JabbaCompatibility {
 
     private static Object call(Object source, String name, Class<?>[] parameters, Object... arguments)
         throws ReflectiveOperationException {
-        Method method = source.getClass()
-            .getMethod(name, parameters);
-        return method.invoke(source, arguments);
+        try {
+            Method method = source.getClass()
+                .getMethod(name, parameters);
+            return method.invoke(source, arguments);
+        } catch (LinkageError failure) {
+            NoSuchMethodException wrapped = new NoSuchMethodException(name);
+            wrapped.initCause(failure);
+            throw wrapped;
+        }
     }
 
     private static IOException unsupported(String detail) {

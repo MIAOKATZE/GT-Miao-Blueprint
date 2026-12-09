@@ -26,6 +26,7 @@ public final class ClientRendering {
 
     private ClientRendering() {}
 
+    @SideOnly(Side.CLIENT)
     public interface Adapter {
 
         boolean supports(Block block);
@@ -57,6 +58,7 @@ public final class ClientRendering {
         }
     }
 
+    @SideOnly(Side.CLIENT)
     public interface MultipartAdapter {
 
         boolean supports(String type, Object detachedPart);
@@ -66,6 +68,7 @@ public final class ClientRendering {
         default void prepare(Object detachedPart) throws ReflectiveOperationException {}
     }
 
+    @SideOnly(Side.CLIENT)
     private abstract static class NativeBridge implements HologramNativeRenderRegistry.Adapter {
 
         private final boolean deferredWorldOccupancy;

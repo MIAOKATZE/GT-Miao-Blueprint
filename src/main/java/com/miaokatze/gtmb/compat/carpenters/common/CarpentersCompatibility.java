@@ -126,10 +126,14 @@ public final class CarpentersCompatibility {
     }
 
     private static Object call(Object target, String name, Class<?>[] types, Object... args) throws Exception {
-        Method method = target.getClass()
-            .getMethod(name, types);
-        method.setAccessible(true);
-        return method.invoke(target, args);
+        try {
+            Method method = target.getClass()
+                .getMethod(name, types);
+            method.setAccessible(true);
+            return method.invoke(target, args);
+        } catch (LinkageError failure) {
+            throw unsupported(name + ": " + failure.getMessage());
+        }
     }
 
     private static IOException unsupported(String detail) {

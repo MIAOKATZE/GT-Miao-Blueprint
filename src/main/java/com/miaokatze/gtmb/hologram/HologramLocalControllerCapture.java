@@ -1049,7 +1049,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             copy = tile.getClass()
                 .getDeclaredConstructor()
                 .newInstance();
-        } catch (ReflectiveOperationException failure) {
+        } catch (ReflectiveOperationException | LinkageError failure) {
             throw new IOException("LOCAL_NATIVE_CONTROLLER_UNAVAILABLE", failure);
         }
         if (copy == tile || copy.getClass() != tile.getClass()

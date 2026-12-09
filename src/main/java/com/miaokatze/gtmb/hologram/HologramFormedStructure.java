@@ -3,8 +3,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
+import java.lang.invoke.MethodHandle;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -44,18 +43,12 @@ public final class HologramFormedStructure {
     @Desugar
     private record DetachedCheck(Object machine, Tracker tracker) {}
 
-    private static final ClassValue<java.util.Optional<Method>> PROVIDER = new ClassValue<>() {
+    private static final ClassValue<HologramSafeReflection.ResolvedMethod> PROVIDER = new ClassValue<>() {
 
         @Override
-        protected java.util.Optional<Method> computeValue(Class<?> type) {
-            try {
-                Method method = type.getMethod("visitFormedStructure", BiConsumer.class);
-                return method.getReturnType() == NBTTagCompound.class && !Modifier.isStatic(method.getModifiers())
-                    ? java.util.Optional.of(method)
-                    : java.util.Optional.empty();
-            } catch (NoSuchMethodException absent) {
-                return java.util.Optional.empty();
-            }
+        protected HologramSafeReflection.ResolvedMethod computeValue(Class<?> type) {
+            return HologramSafeReflection
+                .findPublicVirtual(type, "visitFormedStructure", NBTTagCompound.class, BiConsumer.class);
         }
     };
 
@@ -313,9 +306,9 @@ public final class HologramFormedStructure {
     /** Optional GTSR API. Both signals are needed because unknown loaded chunks can outlast recovery grace. */
     private static final class Recovery {
 
-        private static final List<Method> METHODS = methods();
+        private static final List<MethodHandle> METHODS = methods();
 
-        private static List<Method> methods() {
+        private static List<MethodHandle> methods() {
             Class<?> type;
             try {
                 type = Class.forName(
@@ -325,24 +318,21 @@ public final class HologramFormedStructure {
             } catch (ClassNotFoundException | LinkageError absent) {
                 return Collections.emptyList();
             }
-            var result = new ArrayList<Method>(2);
+            var result = new ArrayList<MethodHandle>(2);
             for (String name : new String[] { "isRecovering", "isUnknownStructurePause" }) {
-                try {
-                    var method = type.getMethod(name, MTEMultiBlockBase.class);
-                    if (method.getReturnType() == boolean.class && Modifier.isStatic(method.getModifiers()))
-                        result.add(method);
-                } catch (NoSuchMethodException absent) {
-                    // Older versions may expose only one of the signals.
-                }
+                var resolved = HologramSafeReflection
+                    .findPublicStatic(type, name, boolean.class, MTEMultiBlockBase.class);
+                if (resolved.isPresent()) result.add(resolved.handle);
             }
             return result;
         }
 
         private static boolean pending(MTEMultiBlockBase machine) throws IOException {
             try {
-                for (var method : METHODS) if (Boolean.TRUE.equals(method.invoke(null, machine))) return true;
+                for (var method : METHODS) if (Boolean.TRUE.equals(method.invoke(machine))) return true;
                 return false;
-            } catch (ReflectiveOperationException | LinkageError failure) {
+            } catch (Throwable failure) {
+                if (failure instanceof VirtualMachineError error) throw error;
                 throw new IOException(UNAVAILABLE, failure);
             }
         }
@@ -460,12 +450,15 @@ public final class HologramFormedStructure {
 
     private static Proof readAvailable(MTEEnhancedMultiBlockBase<?> machine,
         BiConsumer<String, ChunkCoordinates> visitor) throws IOException {
-        var method = PROVIDER.get(machine.getClass())
-            .orElseThrow(() -> new IOException("NATIVE_SITE_FORMATION_UNAVAILABLE"));
+        var resolved = PROVIDER.get(machine.getClass());
+        if (resolved.isLinkageFailed())
+            throw new IOException("NATIVE_SITE_FORMATION_PROVIDER_FAILED", resolved.failure);
+        if (!resolved.isPresent()) throw new IOException("NATIVE_SITE_FORMATION_UNAVAILABLE");
         Object received;
         try {
-            received = method.invoke(machine, (Object) visitor);
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            received = resolved.handle.invoke(machine, visitor);
+        } catch (Throwable failure) {
+            if (failure instanceof VirtualMachineError error) throw error;
             throw new IOException("NATIVE_SITE_FORMATION_PROVIDER_FAILED", failure);
         }
         if (received == null) return null;

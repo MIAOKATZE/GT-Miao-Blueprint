@@ -44,9 +44,12 @@ final class HologramNativeConstruction {
         @Override
         protected Boolean computeValue(Class<?> type) {
             boolean found = false;
-            for (String name : new String[] { "onItemUse", "func_77648_a" }) try {
-                var method = type.getMethod(
+            for (String name : new String[] { "onItemUse", "func_77648_a" }) {
+                Boolean inherited = HologramSafeReflection.publicVirtualDeclaredBy(
+                    type,
                     name,
+                    ItemBlock.class,
+                    boolean.class,
                     ItemStack.class,
                     EntityPlayer.class,
                     World.class,
@@ -57,10 +60,9 @@ final class HologramNativeConstruction {
                     float.class,
                     float.class,
                     float.class);
+                if (inherited == null) continue;
                 found = true;
-                if (method.getDeclaringClass() != ItemBlock.class) return false;
-            } catch (NoSuchMethodException absentAlias) {
-                // Exactly one public MCP/SRG alias normally exists in a given runtime.
+                if (!inherited) return false;
             }
             return found;
         }

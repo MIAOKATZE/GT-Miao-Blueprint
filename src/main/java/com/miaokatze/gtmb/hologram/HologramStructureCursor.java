@@ -23,28 +23,50 @@ final class HologramStructureCursor {
         return value >= -4096 && value <= 4096;
     }
 
+    private static final Class<?> ITERATE_RETURN_TYPE = resolveIterateReturnType();
+
+    private static Class<?> resolveIterateReturnType() {
+        try {
+            return IStructureDefinition.class
+                .getMethod(
+                    "iterate",
+                    String.class,
+                    World.class,
+                    ExtendedFacing.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    IStructureWalker.class)
+                .getReturnType();
+        } catch (NoSuchMethodException | LinkageError changedContract) {
+            return null;
+        }
+    }
+
     private static final ClassValue<Boolean> NATIVE_ITERATION = new ClassValue<Boolean>() {
 
         @Override
         protected Boolean computeValue(Class<?> type) {
-            try {
-                return type
-                    .getMethod(
-                        "iterate",
-                        String.class,
-                        World.class,
-                        ExtendedFacing.class,
-                        int.class,
-                        int.class,
-                        int.class,
-                        int.class,
-                        int.class,
-                        int.class,
-                        IStructureWalker.class)
-                    .getDeclaringClass() == IStructureDefinition.class;
-            } catch (NoSuchMethodException changedContract) {
-                return false;
-            }
+            if (ITERATE_RETURN_TYPE == null) return false;
+            return Boolean.TRUE.equals(
+                HologramSafeReflection.publicVirtualDeclaredBy(
+                    type,
+                    "iterate",
+                    IStructureDefinition.class,
+                    ITERATE_RETURN_TYPE,
+                    String.class,
+                    World.class,
+                    ExtendedFacing.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    int.class,
+                    IStructureWalker.class));
         }
     };
 

@@ -206,7 +206,8 @@ final class HologramStructureHintData {
                     }
                 }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                 return result[0];
-            } catch (IOException | IllegalArgumentException | UnsupportedOperationException unreadableClass) {
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException
+                | LinkageError unreadableClass) {
                 return NONE;
             }
         }
