@@ -17,9 +17,9 @@
 | 前置 / Requirement | 版本 / Version |
 | --- | --- |
 | GTNH | 2.9.2 |
-| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 1.0.3 或更新版本 / 1.0.3 or later |
+| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 1.0.4 或更新版本 / 1.0.4 or later |
 
-客户端和服务端均须手动安装 Core 1.0.3 或更新版本的普通 JAR。
+客户端和服务端均须手动安装 Core 1.0.4 或更新版本的普通 JAR。
 
 <p align="center">
   <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases">下载 / Download</a> ·

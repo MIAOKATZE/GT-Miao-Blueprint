@@ -77,30 +77,56 @@ def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[Gtm
             core_ver = m_core.group(1)
 
     if core_ver:
-        mod_java = repo / "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java"
-        if mod_java.is_file():
+        mod_java_rel = "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java"
+        mod_java = repo / mod_java_rel
+        if not mod_java.is_file():
+            findings.append(
+                GtmbFinding("mod_annotation.missing_mod_file", mod_java_rel, "Missing GTMiaoBlueprint.java")
+            )
+        else:
             mod_src = mod_java.read_text(encoding="utf-8", errors="replace")
             m_dep = re.search(r"required-after:miaokatzecore@\[([^,\]]+),", mod_src)
-            if m_dep and m_dep.group(1) != core_ver:
+            if not m_dep:
+                findings.append(
+                    GtmbFinding(
+                        "mod_annotation.missing_core_dep",
+                        mod_java_rel,
+                        "@Mod dependencies missing required-after:miaokatzecore@[X,)",
+                    )
+                )
+            elif m_dep.group(1) != core_ver:
                 findings.append(
                     GtmbFinding(
                         "mod_annotation.core_version_drift",
-                        "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java",
+                        mod_java_rel,
                         f"@Mod miaokatzecore min '{m_dep.group(1)}' != gradle.properties miaokatzeCoreVersion '{core_ver}'",
                     )
                 )
         readme = repo / "README.md"
         if readme.is_file():
             r_text = readme.read_text(encoding="utf-8", errors="replace")
-            m_rm = re.search(r"MIAOKATZE Core\s+(\d+\.\d+\.\d+)", r_text)
-            if m_rm and m_rm.group(1) != core_ver:
+            rm_vers = re.findall(
+                r"(?:\[MIAOKATZE Core\]\([^)]+\)\s*\|\s*|MIAOKATZE Core\s+|Core\s+)(\d+\.\d+\.\d+)",
+                r_text,
+            )
+            if not rm_vers:
                 findings.append(
                     GtmbFinding(
-                        "readme.core_version_drift",
+                        "readme.missing_core_version",
                         "README.md",
-                        f"README.md states MIAOKATZE Core {m_rm.group(1)}, but gradle.properties declares {core_ver}",
+                        "README.md missing MIAOKATZE Core version reference",
                     )
                 )
+            else:
+                for ver in sorted(set(rm_vers)):
+                    if ver != core_ver:
+                        findings.append(
+                            GtmbFinding(
+                                "readme.core_version_drift",
+                                "README.md",
+                                f"README.md states MIAOKATZE Core {ver}, but gradle.properties declares {core_ver}",
+                            )
+                        )
 
     for rel in REQUIRED_LEGAL_FILES:
         if not (repo / rel).is_file():
