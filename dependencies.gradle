@@ -7,6 +7,10 @@ project.ext.gtmbPackVersions = gtmbPackMatrix[gtmbTarget]
 def packVersion = { String name -> gtmbPackMatrix[gtmbTarget][name] }
 
 dependencies {
+    // JUnit 5 Platform + jqwik property-based testing (Java 8 & Gradle 9 compatible).
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testImplementation("net.jqwik:jqwik:1.9.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     // Default GTNH 2.9.2; -PgtmbTargetGtnh=2.9.0/2.9.1 selects an independent graph.
     // 仅保留投影仪及 GregTech 签名的实际依赖。
     api("com.github.GTNewHorizons:GT5-Unofficial:${packVersion("GT5-Unofficial")}") { transitive = false }

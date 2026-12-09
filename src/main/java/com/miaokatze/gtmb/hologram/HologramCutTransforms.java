@@ -5,7 +5,9 @@ package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.nbt.NBTTagCompound;
@@ -50,7 +52,7 @@ public final class HologramCutTransforms {
     /** Check known vanilla orientations before running any adapter, permission callback or world edit. */
     static NBTTagCompound applyForPlacement(NBTTagCompound original, CutTransforms.Transform transform, int ox, int oy,
         int oz) throws IOException {
-        if (transform.identity()) return apply(original, transform, ox, oy, oz);
+        if (transform.identity()) return apply(original, transform, ox, oy, oz, null);
         HologramCutEntry.validate(original);
         NBTTagList cells = original.getTagList("cells", 10);
         int[] checked = new int[cells.tagCount()];
@@ -76,11 +78,12 @@ public final class HologramCutTransforms {
         result.setInteger("sizeY", size[1]);
         result.setInteger("sizeZ", size[2]);
         NBTTagList cells = original.getTagList("cells", 10), changed = new NBTTagList(), warnings = new NBTTagList();
-        java.util.Set<String> reported = new java.util.LinkedHashSet<>();
+        Set<String> reported = new LinkedHashSet<>();
         List<CutTransforms.Adapter> adapters;
         synchronized (ADAPTERS) {
             adapters = new ArrayList<>(ADAPTERS);
         }
+        int baseX = original.getInteger("x"), baseY = original.getInteger("y"), baseZ = original.getInteger("z");
         for (int i = 0; i < cells.tagCount(); i++) {
             NBTTagCompound source = cells.getCompoundTagAt(i), cell = (NBTTagCompound) source.copy();
             int x = source.getInteger("x"), y = source.getInteger("y"), z = source.getInteger("z");
@@ -89,22 +92,16 @@ public final class HologramCutTransforms {
             cell.setInteger("y", position[1]);
             cell.setInteger("z", position[2]);
             if (checked != null && checked[i] >= 0) {
-                // For these exact vanilla schemes only, keep the native payload and use the pinned metadata.
                 cell.setInteger("meta", checked[i]);
                 changed.appendTag(cell);
                 continue;
             }
-            Block block = Block.getBlockFromName(source.getString("block"));
+            String blockId = source.getString("block");
             CutTransforms.State state = new CutTransforms.State(
-                block,
+                Block.getBlockFromName(blockId),
                 source.getInteger("meta"),
                 source.hasKey("tile", 10) ? source.getCompoundTag("tile") : null,
-                original.getInteger("x") + x,
-                original.getInteger("y") + y,
-                original.getInteger("z") + z,
-                ox + position[0],
-                oy + position[1],
-                oz + position[2]);
+                baseX + x, baseY + y, baseZ + z, ox + position[0], oy + position[1], oz + position[2]);
             try {
                 boolean handled = false;
                 for (CutTransforms.Adapter adapter : adapters) if (adapter.accepts(state.copy())) {
@@ -112,17 +109,16 @@ public final class HologramCutTransforms {
                     handled = true;
                     break;
                 }
-                if (!handled) handled = HologramCutTransformDirections.apply(state, transform);
-                if (!handled) {
+                if (!handled && !HologramCutTransformDirections.apply(state, transform)) {
                     // The raw API only; never enter blueprint string codecs, materials or native schema approval.
-                    state = legacyRotations(state, transform);
-                    if (state.tile != null || transform.mirror != 0) reported.add(source.getString("block"));
+                    legacyRotations(state, transform);
+                    if (state.tile != null || transform.mirror != 0) reported.add(blockId);
                 }
                 cell.setInteger("meta", state.metadata);
                 if (state.tile != null) cell.setTag("tile", state.tile.copy());
             } catch (IOException | RuntimeException | LinkageError unsupportedSpatialSchema) {
                 // WE/MM retain unknown spatial data. Discard partial adapter edits, keep the entire original payload.
-                reported.add(source.getString("block"));
+                reported.add(blockId);
             }
             changed.appendTag(cell);
         }
@@ -132,25 +128,22 @@ public final class HologramCutTransforms {
         return result;
     }
 
-    private static CutTransforms.State legacyRotations(CutTransforms.State state, CutTransforms.Transform pose)
-        throws IOException {
-        if (pose.mirror != 0) return state;
-        for (int i = 0; i < pose.turnX; i++) state = turn(state, true, 1);
-        for (int i = 0; i < pose.rotation; i++) state = turn(state, false, 1);
+    private static void legacyRotations(CutTransforms.State state, CutTransforms.Transform pose) throws IOException {
+        if (pose.mirror != 0) return;
+        for (int i = 0; i < pose.turnX; i++) turn(state, true, 1);
+        for (int i = 0; i < pose.rotation; i++) turn(state, false, 1);
         // Z = Y^-1 X Y, using the existing raw quarter-turn contract.
         for (int i = 0; i < pose.turnZ; i++) {
-            state = turn(state, false, 3);
-            state = turn(state, true, 1);
-            state = turn(state, false, 1);
+            turn(state, false, 3);
+            turn(state, true, 1);
+            turn(state, false, 1);
         }
-        return state;
     }
 
-    private static CutTransforms.State turn(CutTransforms.State state, boolean vertical, int turns) throws IOException {
+    private static void turn(CutTransforms.State state, boolean vertical, int turns) throws IOException {
         HologramBlockTransformApi.RotationResult result = HologramBlockTransformApi
             .rotate(state.block, state.metadata, state.tile, vertical, turns);
         state.metadata = result.metadata;
         state.tile = result.tile;
-        return state;
     }
 }

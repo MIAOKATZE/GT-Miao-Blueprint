@@ -47,8 +47,12 @@ tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfTestl
     extraSrgEntries.addAll(productionReobf.flatMap { it.extraSrgEntries })
 }
 
-tasks.test {
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
     failOnNoDiscoveredTests = false
+    include("**/*Test.class")
+    exclude("**/HologramRegressionTest*.class")
 }
 
 val hologramTestClasspath = sourceSets.getByName("test").runtimeClasspath +

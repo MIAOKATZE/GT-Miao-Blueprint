@@ -189,17 +189,9 @@ def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[Gtm
     return findings
 
 
-def _find_codegt_tools(repo: Path) -> Path | None:
+def _find_codegt_tool(repo: Path, filename: str) -> Path | None:
     for parent in repo.parents:
-        candidate = parent / "tools" / "mod_lint.py"
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _find_player_copy_lint(repo: Path) -> Path | None:
-    for parent in repo.parents:
-        candidate = parent / "tools" / "player_copy_lint.py"
+        candidate = parent / "tools" / filename
         if candidate.is_file():
             return candidate
     return None
@@ -220,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.with_mod_lint:
-        mod_lint = _find_codegt_tools(repo)
+        mod_lint = _find_codegt_tool(repo, "mod_lint.py")
         if mod_lint is None:
             print("[ERROR] --with-mod-lint requested, but sibling CodeGT tools/mod_lint.py was not found", file=sys.stderr)
             return 2
@@ -232,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         tooltip_dir = repo / "src" / "main" / "resources" / "assets" / "gtmb" / "tooltip"
         tooltip_files = sorted(p for p in tooltip_dir.glob("*.json") if p.is_file()) if tooltip_dir.is_dir() else []
         if tooltip_files:
-            copy_lint = _find_player_copy_lint(repo)
+            copy_lint = _find_codegt_tool(repo, "player_copy_lint.py")
             if copy_lint is None:
                 print(
                     "[ERROR] --with-mod-lint found tooltip JSON files, but sibling CodeGT tools/player_copy_lint.py was not found",

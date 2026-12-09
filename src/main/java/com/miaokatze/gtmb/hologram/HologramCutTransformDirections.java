@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.io.IOException;
+
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -16,72 +18,66 @@ import com.miaokatze.gtmb.api.CutTransforms;
 /** Exact documented spatial fields. No inventory/owner traversal, prefix guessing or cache stripping. */
 final class HologramCutTransformDirections {
 
+    static final CutTransforms.Transform Y90 = new CutTransforms.Transform(1, 0, 0, 0);
+    static final CutTransforms.Transform X90 = new CutTransforms.Transform(0, 1, 0, 0);
+
     private HologramCutTransformDirections() {}
+
+    static CutTransforms.Transform step(boolean vertical) {
+        return vertical ? X90 : Y90;
+    }
 
     static boolean apply(CutTransforms.State state, CutTransforms.Transform pose) {
         NBTTagCompound tag = state.tile;
-        if (tag != null && (tag.getString("id")
-            .equals("BaseMetaTileEntity")
-            || tag.getString("id")
-                .equals("BaseMetaPipeEntity")
-            || type(state, "gregtech."))) {
-            gt(tag, pose);
-            return true;
-        }
-        if (tag != null && (tag.getString("id")
-            .equals("savedMultipart") || type(state, "codechicken.multipart."))) {
-            HologramCutTransformMultipart.apply(tag, pose);
-            return true;
-        }
-        if (tag != null && type(state, "appeng.")) {
-            ae(tag, pose);
-            return true;
+        if (tag != null) {
+            String id = tag.getString("id");
+            if ("BaseMetaTileEntity".equals(id) || "BaseMetaPipeEntity".equals(id) || type(state, "gregtech.")) {
+                gt(tag, pose);
+                return true;
+            }
+            if ("savedMultipart".equals(id) || type(state, "codechicken.multipart.")) {
+                HologramCutTransformMultipart.apply(tag, pose);
+                return true;
+            }
+            if (type(state, "appeng.")) {
+                ae(tag, pose);
+                return true;
+            }
         }
         return HologramCutTransformMetadata.apply(state, pose);
     }
 
     private static boolean type(CutTransforms.State state, String prefix) {
-        for (Class<?> type = state.block == null ? null : state.block.getClass(); type
-            != null; type = type.getSuperclass())
-            if (type.getName()
-                .startsWith(prefix)) return true;
+        for (Class<?> c = state.block == null ? null : state.block.getClass(); c != null; c = c.getSuperclass())
+            if (c.getName().startsWith(prefix)) return true;
         return false;
     }
 
-    private static void gt(NBTTagCompound tag, CutTransforms.Transform pose) {
+    static void gt(NBTTagCompound tag, CutTransforms.Transform pose) {
+        if (tag == null) return;
         if (tag.hasKey("mFacing")) {
             int front = tag.getShort("mFacing");
             if (front >= 0 && front < 6 && (tag.hasKey("eRotation") || tag.hasKey("eFlip"))) {
-                ExtendedFacing original = ExtendedFacing.of(
+                ExtendedFacing orig = ExtendedFacing.of(
                     ForgeDirection.getOrientation(front),
                     Rotation.byIndex(tag.getByte("eRotation")),
                     Flip.byIndex(tag.getByte("eFlip")));
-                for (ExtendedFacing candidate : ExtendedFacing.values()) {
-                    if (candidate.getDirection()
-                        .ordinal()
-                        != pose.direction(
-                            original.getDirection()
-                                .ordinal())
-                        || candidate.getRelativeLeftInWorld()
-                            .ordinal()
-                            != pose.direction(
-                                original.getRelativeLeftInWorld()
-                                    .ordinal())
-                        || candidate.getRelativeDownInWorld()
-                            .ordinal()
-                            != pose.direction(
-                                original.getRelativeDownInWorld()
-                                    .ordinal()))
-                        continue;
-                    tag.setByte(
-                        "eRotation",
-                        (byte) candidate.getRotation()
-                            .getIndex());
-                    tag.setByte(
-                        "eFlip",
-                        (byte) candidate.getFlip()
-                            .getIndex());
-                    break;
+                int dir = pose.direction(orig.getDirection().ordinal()),
+                    left = pose.direction(orig.getRelativeLeftInWorld().ordinal()),
+                    down = pose.direction(orig.getRelativeDownInWorld().ordinal());
+                ExtendedFacing matched = null;
+                for (ExtendedFacing c : ExtendedFacing.values()) {
+                    if (c.getDirection().ordinal() != dir || c.getRelativeLeftInWorld().ordinal() != left
+                        || c.getRelativeDownInWorld().ordinal() != down) continue;
+                    if (c.getFlip() == orig.getFlip()) {
+                        matched = c;
+                        break;
+                    }
+                    if (matched == null) matched = c;
+                }
+                if (matched != null) {
+                    tag.setByte("eRotation", (byte) matched.getRotation().getIndex());
+                    tag.setByte("eFlip", (byte) matched.getFlip().getIndex());
                 }
             }
             tag.setShort("mFacing", (short) pose.direction(front));
@@ -94,40 +90,55 @@ final class HologramCutTransformDirections {
             NBTTagCompound cover = covers.getCompoundTagAt(i);
             if (cover.hasKey("s")) cover.setByte("s", (byte) pose.direction(cover.getByte("s")));
         }
-        int id = tag.getInteger("mID");
-        Object nativeType = id >= 0 && id < gregtech.api.GregTechAPI.METATILEENTITIES.length
-            ? gregtech.api.GregTechAPI.METATILEENTITIES[id]
-            : null;
-        if (nativeType instanceof gregtech.api.metatileentity.implementations.MTEFluidPipe) {
-            for (String key : new String[] { "mLastReceivedFrom", "mDisableInput" })
-                if (tag.hasKey(key)) tag.setByte(key, (byte) mask(tag.getByte(key) & 255, pose));
-        } else if (nativeType instanceof gregtech.api.metatileentity.implementations.MTEItemPipe
-            && tag.hasKey("mLastReceivedFrom"))
-            tag.setByte("mLastReceivedFrom", (byte) pose.direction(tag.getByte("mLastReceivedFrom")));
+        if (tag.hasKey("mID")) {
+            int id = tag.getInteger("mID");
+            Object nativeType = id >= 0 && id < gregtech.api.GregTechAPI.METATILEENTITIES.length
+                ? gregtech.api.GregTechAPI.METATILEENTITIES[id]
+                : null;
+            if (nativeType instanceof gregtech.api.metatileentity.implementations.MTEFluidPipe) {
+                for (String key : new String[] { "mLastReceivedFrom", "mDisableInput" })
+                    if (tag.hasKey(key)) tag.setByte(key, (byte) mask(tag.getByte(key) & 255, pose));
+            } else if (nativeType instanceof gregtech.api.metatileentity.implementations.MTEItemPipe
+                && tag.hasKey("mLastReceivedFrom"))
+                tag.setByte("mLastReceivedFrom", (byte) pose.direction(tag.getByte("mLastReceivedFrom")));
+        }
     }
 
     static void ae(NBTTagCompound tag, CutTransforms.Transform pose) {
+        try {
+            ae(tag, pose, false);
+        } catch (IOException ignored) { /* Non-strict CUT path preserves unrecognized native values. */ }
+    }
+
+    static void ae(NBTTagCompound tag, CutTransforms.Transform pose, boolean strict) throws IOException {
+        if (tag == null) return;
         for (String key : new String[] { "orientation_forward", "orientation_up" }) if (tag.hasKey(key, 8)) {
             try {
-                tag.setString(
-                    key,
-                    ForgeDirection.getOrientation(
-                        pose.direction(
-                            ForgeDirection.valueOf(tag.getString(key))
-                                .ordinal()))
-                        .name());
-            } catch (IllegalArgumentException unknownNativeValue) { /* Preserve unrecognized native values. */ }
+                int side = ForgeDirection.valueOf(tag.getString(key)).ordinal();
+                tag.setString(key, ForgeDirection.getOrientation(pose.direction(side)).name());
+            } catch (IllegalArgumentException invalid) {
+                if (strict) throw new IOException("Invalid AE2 orientation: " + tag.getString(key), invalid);
+            }
         }
         for (int side = 0; side < 6; side++) {
             NBTTagCompound extra = tag.getCompoundTag("extra:" + side);
             if (extra.hasKey("spin")) extra.setByte("spin", (byte) spin(side, extra.getByte("spin"), pose));
         }
-        for (String prefix : new String[] { "def:", "extra:", "facade:" }) sideKeys(tag, prefix, pose);
-        // Central cable extra:6 (including its native grid identity) is deliberately untouched.
+        for (String prefix : new String[] { "def:", "extra:", "facade:" }) sideKeys(tag, prefix, false, pose);
+        // Central cable def:6/extra:6 (including its native grid identity) is deliberately untouched.
+        if (tag.hasKey("gtmb.aeCableVisual", 10)) {
+            NBTTagCompound visual = tag.getCompoundTag("gtmb.aeCableVisual");
+            visual.setInteger("connections", mask(visual.getInteger("connections"), pose));
+            int channels = visual.getInteger("channels"), next = channels & 0xff000000;
+            for (int side = 0; side < 6; side++)
+                next |= ((channels >>> (side * 4)) & 15) << (pose.direction(side) * 4);
+            visual.setInteger("channels", next);
+        }
     }
 
-    private static int spin(int side, int spin, CutTransforms.Transform pose) {
+    static int spin(int side, int spin, CutTransforms.Transform pose) {
         int[] localUp = { 2, 3, 1, 1, 1, 1 }, codes = { 0, 1, 3, 2 };
+        if (spin < 0 || spin > 3) return spin;
         int up = localUp[side], count = 0;
         for (int i = 0; i < 4; i++) if (codes[i] == spin) count = i;
         for (int i = 0; i < count; i++) up = around(up, side);
@@ -140,7 +151,7 @@ final class HologramCutTransformDirections {
         return spin;
     }
 
-    private static int around(int direction, int axis) {
+    static int around(int direction, int axis) {
         ForgeDirection d = ForgeDirection.getOrientation(direction), a = ForgeDirection.getOrientation(axis);
         for (ForgeDirection n : ForgeDirection.VALID_DIRECTIONS)
             if (n.offsetX == a.offsetY * d.offsetZ - a.offsetZ * d.offsetY
@@ -149,23 +160,27 @@ final class HologramCutTransformDirections {
         return direction;
     }
 
-    private static void sideKeys(NBTTagCompound tag, String prefix, CutTransforms.Transform pose) {
+    static void sideKeys(NBTTagCompound tag, String prefix, boolean names, CutTransforms.Transform pose) {
         NBTBase[] values = new NBTBase[6];
         for (int i = 0; i < 6; i++) {
-            values[i] = tag.getTag(prefix + i);
-            tag.removeTag(prefix + i);
+            String key = prefix + (names ? ForgeDirection.getOrientation(i).name() : i);
+            values[i] = tag.getTag(key);
+            tag.removeTag(key);
         }
-        for (int i = 0; i < 6; i++) if (values[i] != null) tag.setTag(prefix + pose.direction(i), values[i]);
+        for (int i = 0; i < 6; i++) if (values[i] != null) {
+            int next = pose.direction(i);
+            tag.setTag(prefix + (names ? ForgeDirection.getOrientation(next).name() : next), values[i]);
+        }
     }
 
-    private static void bytes(NBTTagCompound tag, String key, CutTransforms.Transform pose) {
+    static void bytes(NBTTagCompound tag, String key, CutTransforms.Transform pose) {
         if (!tag.hasKey(key, 7) || tag.getByteArray(key).length != 6) return;
         byte[] source = tag.getByteArray(key), target = source.clone();
         for (int i = 0; i < 6; i++) target[pose.direction(i)] = source[i];
         tag.setByteArray(key, target);
     }
 
-    private static int mask(int source, CutTransforms.Transform pose) {
+    static int mask(int source, CutTransforms.Transform pose) {
         int target = source & ~63;
         for (int i = 0; i < 6; i++) if ((source & (1 << i)) != 0) target |= 1 << pose.direction(i);
         return target;
