@@ -156,6 +156,14 @@ def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[Gtm
     return findings
 
 
+def _find_codegt_tools(repo: Path) -> Path | None:
+    for parent in repo.parents:
+        candidate = parent / "tools" / "mod_lint.py"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify GTMB public API boundaries and doc hygiene")
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]), help="GTMB repo root")
@@ -167,13 +175,13 @@ def main(argv: list[str] | None = None) -> int:
     findings = verify_gtmb_repo(repo, allow_followup_md=args.allow_followup_md)
     if findings:
         for f in findings:
-            print(f"[ERROR] {f.rule} {f.path}: {f.message}")
+            print(f"[ERROR] {f.rule} {f.path}: {f.message}", file=sys.stderr)
         return 1
 
     if args.with_mod_lint:
-        mod_lint = next((p / "tools" / "mod_lint.py" for p in [repo.parent, *repo.parents] if (p / "tools" / "mod_lint.py").is_file()), None)
+        mod_lint = _find_codegt_tools(repo)
         if mod_lint is None:
-            print("[ERROR] --with-mod-lint requested, but sibling CodeGT tools/mod_lint.py was not found")
+            print("[ERROR] --with-mod-lint requested, but sibling CodeGT tools/mod_lint.py was not found", file=sys.stderr)
             return 2
         proc = subprocess.run(
             [sys.executable, "-B", "-X", "utf8", str(mod_lint), "--repo", str(repo), "--check-lang-copy"]
