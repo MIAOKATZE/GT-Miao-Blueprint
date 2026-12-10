@@ -425,6 +425,9 @@ val testlabSourceDirty = providers.exec { commandLine("git", "status", "--porcel
 tasks.withType<Jar>().configureEach {
     manifest.attributes("Miaokatze-Source-Commit" to testlabSourceCommit.get(), "Miaokatze-Source-Dirty" to testlabSourceDirty.get())
 }
+if (providers.gradleProperty("skipTestlabJar").orNull?.toBoolean() != true) {
+    tasks.named("assemble") { dependsOn("reobfTestlabJar") }
+}
 
 tasks.register<JavaExec>("runTestlabContracts") {
     group = "verification"

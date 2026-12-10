@@ -87,20 +87,66 @@ dependencies {
     }
 }
 
-// Use the matching sibling build for local Core integration before trying the published coordinate.
+// Prefer explicit -P properties, then auto-detect sibling ../MIAOKATZE-Core/build/libs/ builds, then fall back to Maven.
 def coreVersion = providers.gradleProperty("miaokatzeCoreVersion").get()
-def coreDevJar = providers.gradleProperty("miaokatzeCoreDevJar").orNull
-def siblingDevJar = file("../MIAOKATZE-Core/build/libs/miaokatzecore-v${coreVersion}-dev.jar")
-def coreArtifact = "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:dev"
-if (coreDevJar != null) {
-    coreArtifact = file(coreDevJar)
-    if (!coreArtifact.isFile()) throw new GradleException("Core development JAR does not exist: " + coreArtifact)
-} else if (!providers.gradleProperty("miaokatzeCoreRepository").isPresent() && siblingDevJar.isFile()) {
-    coreArtifact = siblingDevJar
+def resolveLocalCoreJar = { String explicitProp, String exactName, Closure<Boolean> fallbackFilter ->
+    def explicit = providers.gradleProperty(explicitProp).orNull
+    if (explicit != null) {
+        def explicitFile = file(explicit)
+        if (!explicitFile.isFile()) {
+            throw new GradleException("Core JAR (${explicitProp}) does not exist: " + explicitFile)
+        }
+        return explicitFile
+    }
+    if (providers.gradleProperty("miaokatzeCoreRepository").isPresent()) {
+        return null
+    }
+    def siblingLibs = file("../MIAOKATZE-Core/build/libs")
+    if (!siblingLibs.isDirectory()) {
+        return null
+    }
+    def candidates = siblingLibs.listFiles()?.findAll { File f -> f.isFile() && fallbackFilter(f.name) } ?: []
+    if (!candidates.isEmpty()) {
+        candidates.sort { File a, File b ->
+            int cmp = Long.compare(b.lastModified(), a.lastModified())
+            if (cmp != 0) return cmp
+            if (a.name == exactName) return -1
+            if (b.name == exactName) return 1
+            return b.name <=> a.name
+        }
+        return candidates[0]
+    }
+    def exact = new File(siblingLibs, exactName)
+    return exact.isFile() ? exact : null
 }
+def coreDevJar = resolveLocalCoreJar(
+    "miaokatzeCoreDevJar",
+    "miaokatzecore-v${coreVersion}-dev.jar",
+    { String n -> n.startsWith("miaokatzecore-v") && n.endsWith("-dev.jar") && !n.endsWith("-testlab-dev.jar") }
+)
+def coreTestlabDevJar = resolveLocalCoreJar(
+    "miaokatzeCoreTestlabDevJar",
+    "miaokatzecore-v${coreVersion}-testlab-dev.jar",
+    { String n -> n.startsWith("miaokatzecore-v") && n.endsWith("-testlab-dev.jar") }
+)
+def coreArtifact = coreDevJar != null ? coreDevJar : "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:dev"
 project.ext.gtmbCoreArtifact = coreArtifact
 
 dependencies {
     if (coreArtifact instanceof File) api(files(coreArtifact))
     else api(coreArtifact) { transitive = false }
+    if (coreTestlabDevJar != null) {
+        testImplementation(files(coreTestlabDevJar))
+    } else {
+        testImplementation("com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:testlab-dev") { transitive = false }
+    }
+}
+configurations.matching { it.name == "testlabImplementation" }.configureEach {
+    if (coreTestlabDevJar != null) {
+        project.dependencies.add("testlabImplementation", project.files(coreTestlabDevJar))
+    } else {
+        project.dependencies.add("testlabImplementation", "com.miaokatze.miaokatzecore:miaokatzecore:${coreVersion}:testlab-dev") {
+            transitive = false
+        }
+    }
 }
