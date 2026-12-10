@@ -465,8 +465,7 @@ public final class HologramQuantumGroupsScreen extends HologramMuiCanvasScreen {
     }
 
     private static void requireSmoke() {
-        if (!Boolean.getBoolean("gtmb.hologram.realInteractionSmoke")
-            && !Boolean.getBoolean("gtmb.hologram.sulfurLineClient"))
+        if (!Boolean.getBoolean("gtmb.hologram.realInteractionSmoke"))
             throw new IllegalStateException("Real interaction smoke is disabled");
     }
 

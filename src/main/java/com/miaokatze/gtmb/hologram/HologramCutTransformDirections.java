@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.util.Arrays;
 
 import net.minecraft.nbt.NBTBase;
 import net.minecraft.nbt.NBTTagCompound;
@@ -36,7 +37,7 @@ final class HologramCutTransformDirections {
                 return true;
             }
             if ("savedMultipart".equals(id) || type(state, "codechicken.multipart.")) {
-                HologramCutTransformMultipart.apply(tag, pose);
+                multipart(tag, pose);
                 return true;
             }
             if (type(state, "appeng.")) {
@@ -58,23 +59,12 @@ final class HologramCutTransformDirections {
         if (tag.hasKey("mFacing")) {
             int front = tag.getShort("mFacing");
             if (front >= 0 && front < 6 && (tag.hasKey("eRotation") || tag.hasKey("eFlip"))) {
-                ExtendedFacing orig = ExtendedFacing.of(
-                    ForgeDirection.getOrientation(front),
-                    Rotation.byIndex(tag.getByte("eRotation")),
-                    Flip.byIndex(tag.getByte("eFlip")));
-                int dir = pose.direction(orig.getDirection().ordinal()),
-                    left = pose.direction(orig.getRelativeLeftInWorld().ordinal()),
-                    down = pose.direction(orig.getRelativeDownInWorld().ordinal());
-                ExtendedFacing matched = null;
-                for (ExtendedFacing c : ExtendedFacing.values()) {
-                    if (c.getDirection().ordinal() != dir || c.getRelativeLeftInWorld().ordinal() != left
-                        || c.getRelativeDownInWorld().ordinal() != down) continue;
-                    if (c.getFlip() == orig.getFlip()) {
-                        matched = c;
-                        break;
-                    }
-                    if (matched == null) matched = c;
-                }
+                ExtendedFacing matched = extendedFacing(
+                    ExtendedFacing.of(
+                        ForgeDirection.getOrientation(front),
+                        Rotation.byIndex(tag.getByte("eRotation")),
+                        Flip.byIndex(tag.getByte("eFlip"))),
+                    pose);
                 if (matched != null) {
                     tag.setByte("eRotation", (byte) matched.getRotation().getIndex());
                     tag.setByte("eFlip", (byte) matched.getFlip().getIndex());
@@ -184,5 +174,66 @@ final class HologramCutTransformDirections {
         int target = source & ~63;
         for (int i = 0; i < 6; i++) if ((source & (1 << i)) != 0) target |= 1 << pose.direction(i);
         return target;
+    }
+
+    static ExtendedFacing extendedFacing(ExtendedFacing original, CutTransforms.Transform pose) {
+        int dir = pose.direction(original.getDirection().ordinal()),
+            left = pose.direction(original.getRelativeLeftInWorld().ordinal()),
+            down = pose.direction(original.getRelativeDownInWorld().ordinal());
+        ExtendedFacing matched = null;
+        for (ExtendedFacing c : ExtendedFacing.values()) {
+            if (c.getDirection().ordinal() != dir || c.getRelativeLeftInWorld().ordinal() != left
+                || c.getRelativeDownInWorld().ordinal() != down) continue;
+            if (c.getFlip() == original.getFlip()) return c;
+            if (matched == null) matched = c;
+        }
+        return matched;
+    }
+
+    static void multipart(NBTTagCompound tag, CutTransforms.Transform pose) {
+        try {
+            multipart(tag, pose, false);
+        } catch (IOException ignored) { /* Non-strict CUT mode skips unknown/invalid parts. */ }
+    }
+
+    static void multipart(NBTTagCompound tag, CutTransforms.Transform pose, boolean strict) throws IOException {
+        if (tag == null) return;
+        NBTTagList parts = tag.getTagList("parts", 10);
+        for (int i = 0; i < parts.tagCount(); i++) {
+            NBTTagCompound part = parts.getCompoundTagAt(i);
+            String id = part.getString("id");
+            if ("ae2_cablebus".equals(id)) {
+                ae(part, pose, strict);
+                continue;
+            }
+            int shape = part.getByte("shape") & 255, slot = shape & 15, next = -1;
+            if ("mcr_face".equals(id) || "mcr_hllw".equals(id)) next = pose.direction(slot);
+            else if ("mcr_cnr".equals(id)) {
+                int[] v = pose.vector((slot & 4) == 0 ? -1 : 1, (slot & 1) == 0 ? -1 : 1, (slot & 2) == 0 ? -1 : 1);
+                next = (v[0] > 0 ? 4 : 0) | (v[1] > 0 ? 1 : 0) | (v[2] > 0 ? 2 : 0);
+            } else if ("mcr_post".equals(id)) {
+                if (slot > 2 && reject(strict, "Invalid FMP post axis")) continue;
+                int pair = pose.direction(new int[] { 1, 3, 5 }[slot]) >> 1;
+                next = pair == 0 ? 0 : pair == 1 ? 1 : 2;
+            } else if ("mcr_edge".equals(id)) {
+                if (slot >= 12 && reject(strict, "Invalid FMP edge slot")) continue;
+                int[] v = edge(slot), wanted = pose.vector(v[0], v[1], v[2]);
+                for (int n = 0; n < 12; n++) if (Arrays.equals(edge(n), wanted)) next = n;
+                if (next < 0 && reject(strict, "FMP edge has no transformed slot")) continue;
+            } else if (reject(strict, "Unsupported FMP part transform: " + id)) continue;
+            part.setByte("shape", (byte) ((shape & 240) | next));
+        }
+    }
+
+    private static boolean reject(boolean strict, String message) throws IOException {
+        if (strict) throw new IOException(message);
+        return true;
+    }
+
+    private static int[] edge(int slot) {
+        int axis = slot >> 2,
+            bits = axis == 0 ? (slot & 3) << 1 : axis == 1 ? ((slot & 2) >> 1) | ((slot & 1) << 2) : slot & 3;
+        return new int[] { axis == 2 ? 0 : (bits & 4) == 0 ? -1 : 1, axis == 0 ? 0 : (bits & 1) == 0 ? -1 : 1,
+            axis == 1 ? 0 : (bits & 2) == 0 ? -1 : 1 };
     }
 }

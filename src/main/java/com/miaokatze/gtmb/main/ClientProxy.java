@@ -50,16 +50,6 @@ public final class ClientProxy extends CommonProxy {
         com.miaokatze.gtmb.main.OptionalTestLab
             .call("com.miaokatze.gtmb.client.hologram.HologramInteractionClientSmoke", "install");
         com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramV011AreaClientSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramV011ProcessingClientProbe", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramV011WorkbenchClientSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramSulfurLineSmokeClientProbe", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramProductionPreviewSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
             .call("com.miaokatze.gtmb.client.hologram.HologramLibrarySocketClientProbe", "install");
     }
 }

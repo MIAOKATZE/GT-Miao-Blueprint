@@ -136,9 +136,7 @@ final class HologramBlockTransforms {
                 data.x,
                 data.y,
                 data.z);
-            if (HologramCutTransformMetadata.apply(
-                state,
-                new com.miaokatze.gtmb.api.CutTransforms.Transform(vertical ? 0 : 1, vertical ? 1 : 0, 0, 0))) {
+            if (HologramCutTransformMetadata.apply(state, HologramCutTransformDirections.step(vertical))) {
                 data.metadata = state.metadata;
                 return true;
             }

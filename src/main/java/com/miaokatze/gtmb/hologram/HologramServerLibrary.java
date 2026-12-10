@@ -1329,13 +1329,6 @@ final class HologramServerLibrary {
             NBTTagCompound done = HologramLibraryProtocol.reply("downloadDone");
             done.setLong("clientTaskToken", download.clientTaskToken);
             done.setString("transfer", download.transfer);
-            if (Boolean.getBoolean("gtmb.hologram.libraryDownloadTrace")) {
-                done.setLong("transferNanos", System.nanoTime() - download.startedAt);
-                done.setInteger("chunks", download.index);
-                done.setInteger("wireBytes", download.bytes.length);
-                done.setInteger("decodedBytes", download.payload.decodedTotal);
-                done.setInteger("budgetPolls", download.budgetPolls);
-            }
             send(peer, done);
             clearDownload(peer);
         }

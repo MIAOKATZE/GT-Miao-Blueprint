@@ -74,6 +74,7 @@ public final class HologramConstructionPerformanceProbe {
     }
 
     public boolean step() {
+        if (session.job == 3) return true;
         int cursor = session.cursor;
         long start = System.nanoTime(), writes = HologramConstructionJournal.publications;
         HologramTestLabConstructionDriver.step(session);

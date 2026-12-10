@@ -673,10 +673,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 .bindTexture(TextureMap.locationBlocksTexture);
             GL11.glPushMatrix();
             try {
-                if (assets == HologramPreviewAssets.EDITOR) com.miaokatze.gtmb.main.OptionalTestLab.call(
-                    "com.miaokatze.gtmb.client.hologram.HologramSourcePreviewReference",
-                    "captureCamera",
-                    128 / boundsExtent);
                 nativeCameraMatrix(state, projectedFrame, x + width / 2.0, y + height / 2.0);
                 var basis = projectedFrame.basis;
                 double cx = state.data.getInteger("x") + projectedFrame.pose.anchorX()

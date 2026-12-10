@@ -49,12 +49,6 @@ public class CommonProxy {
         com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.hologram.HologramCutNativeSmoke", "install");
         com.miaokatze.gtmb.main.OptionalTestLab
             .call("com.miaokatze.gtmb.hologram.HologramCutNativeServerProbe", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramV011InteractionFixture", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.hologram.HologramV011WorldSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.hologram.HologramV011WorkbenchFixture", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab.call("com.miaokatze.gtmb.hologram.HologramSulfurLineSmoke", "install");
         engineReady = true;
     }
 

@@ -13,41 +13,22 @@ final class HologramVirtualTransform {
     private HologramVirtualTransform() {}
 
     static int[] turn(int x, int y, int z, boolean vertical) {
-        return vertical ? new int[] { x, -z, y } : new int[] { -z, y, x };
+        return HologramCutTransformDirections.step(vertical)
+            .vector(x, y, z);
     }
 
     static int front(int facing, boolean vertical) {
-        if (facing < 0 || facing > 5) return facing;
-        ForgeDirection direction = ForgeDirection.getOrientation(facing);
-        int[] vector = turn(direction.offsetX, direction.offsetY, direction.offsetZ, vertical);
-        for (ForgeDirection candidate : ForgeDirection.VALID_DIRECTIONS)
-            if (candidate.offsetX == vector[0] && candidate.offsetY == vector[1] && candidate.offsetZ == vector[2])
-                return candidate.ordinal();
-        throw new IllegalStateException("quarter turn did not preserve a direction");
+        return HologramCutTransformDirections.step(vertical)
+            .direction(facing);
     }
 
     static ExtendedFacing alignment(ExtendedFacing original, boolean vertical) {
-        int direction = front(
-            original.getDirection()
-                .ordinal(),
-            vertical);
-        int left = front(
-            original.getRelativeLeftInWorld()
-                .ordinal(),
-            vertical);
-        int down = front(
-            original.getRelativeDownInWorld()
-                .ordinal(),
-            vertical);
         // Preserve handedness/flip; matching only front would lose roll when pitching an east/west controller.
-        for (ExtendedFacing candidate : ExtendedFacing.values()) if (candidate.getDirection()
-            .ordinal() == direction && candidate.getFlip() == original.getFlip()
-            && candidate.getRelativeLeftInWorld()
-                .ordinal() == left
-            && candidate.getRelativeDownInWorld()
-                .ordinal() == down)
-            return candidate;
-        throw new IllegalStateException("quarter turn did not preserve controller alignment");
+        ExtendedFacing matched = HologramCutTransformDirections
+            .extendedFacing(original, HologramCutTransformDirections.step(vertical));
+        if (matched == null || matched.getFlip() != original.getFlip())
+            throw new IllegalStateException("quarter turn did not preserve controller alignment");
+        return matched;
     }
 
     static ExtendedFacing controller(HologramPresets.Preset preset) {

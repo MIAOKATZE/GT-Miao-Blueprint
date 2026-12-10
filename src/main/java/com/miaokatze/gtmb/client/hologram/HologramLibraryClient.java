@@ -594,8 +594,7 @@ final class HologramLibraryClient {
     }
 
     private void traceSave(String phase) {
-        if (!Boolean.getBoolean("gtmb.hologram.librarySaveTrace")
-            && !Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")) return;
+        if (!Boolean.getBoolean("gtmb.hologram.previewCaptureWitness")) return;
         NBTTagCompound observed = saveState();
         observed.setString("phase", phase);
         lastSaveTransition = observed;

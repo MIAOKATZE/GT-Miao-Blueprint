@@ -69,22 +69,6 @@ final class LegacyProbeCatalog {
                 true));
         cases.add(
             new LabCase(
-                "legacy-HologramBackgroundNativeProbe",
-                "HologramBackgroundNativeProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramBackgroundNativeProbe",
-                        "jvm:gtmb.hologram.backgroundProbe",
-                        "jvm:gtmb.hologram.backgroundProbeDir",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
                 "legacy-HologramClientSmoke",
                 "HologramClientSmoke",
                 "client",
@@ -103,23 +87,6 @@ final class LegacyProbeCatalog {
                         "jvm:gtmb.hologram.nativeStartupSeconds",
                         "jvm:gtmb.hologram.referenceClient",
                         "jvm:gtmb.hologram.v010GuiSmoke",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramCutNativeClientProbe",
-                "HologramCutNativeClientProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramCutNativeClientProbe",
-                        "jvm:gtmb.hologram.cutNativeAddress",
-                        "jvm:gtmb.hologram.cutNativeClient",
-                        "jvm:gtmb.hologram.nativeStartupSeconds",
                         "method:install")),
                 false,
                 true));
@@ -161,25 +128,6 @@ final class LegacyProbeCatalog {
                         "explicit-launch-profile",
                         "entry:com.miaokatze.gtmb.client.hologram.HologramFloodLightsPreviewSmoke",
                         "jvm:gtmb.hologram.extendedCompatibilitySmoke")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramGuidanceNativeClientProbe",
-                "HologramGuidanceNativeClientProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramGuidanceNativeClientProbe",
-                        "jvm:gtmb.hologram.guidanceNativeAddress",
-                        "jvm:gtmb.hologram.guidanceNativeClient",
-                        "jvm:gtmb.hologram.nativeStartupSeconds",
-                        "jvm:gtmb.hologram.realInteractionSmoke",
-                        "jvm:gtmb.hologram.sulfurLineClient",
-                        "method:install")),
                 false,
                 true));
         cases.add(
@@ -331,35 +279,6 @@ final class LegacyProbeCatalog {
                 true));
         cases.add(
             new LabCase(
-                "legacy-HologramNetworkBindingUiSmoke",
-                "HologramNetworkBindingUiSmoke",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramNetworkBindingUiSmoke",
-                        "jvm:gtmb.hologram.clientSmoke")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramNetworkInteractionClientSmoke",
-                "HologramNetworkInteractionClientSmoke",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramNetworkInteractionClientSmoke",
-                        "jvm:gtmb.hologram.packagedProbeDir",
-                        "jvm:gtmb.hologram.productionPreviewOutput")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
                 "legacy-HologramPlacementReviewClientSmoke",
                 "HologramPlacementReviewClientSmoke",
                 "client",
@@ -386,62 +305,6 @@ final class LegacyProbeCatalog {
                 true));
         cases.add(
             new LabCase(
-                "legacy-HologramProductionPreviewSmoke",
-                "HologramProductionPreviewSmoke",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramProductionPreviewSmoke",
-                        "jvm:gtmb.hologram.energyNetworkSmoke",
-                        "jvm:gtmb.hologram.followupNormalDecor",
-                        "jvm:gtmb.hologram.networkInteractionSmoke",
-                        "jvm:gtmb.hologram.packagedProbeDir",
-                        "jvm:gtmb.hologram.productionAdjacentPreview",
-                        "jvm:gtmb.hologram.productionPreviewOutput",
-                        "jvm:gtmb.hologram.productionPreviewSmoke",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramQuantumAnnotationClientProbe",
-                "HologramQuantumAnnotationClientProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramQuantumAnnotationClientProbe")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmokeClientProbe",
-                "HologramSulfurLineSmokeClientProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramSulfurLineSmokeClientProbe",
-                        "jvm:gtmb.hologram.clientSmoke",
-                        "jvm:gtmb.hologram.followupWorkbenchClient",
-                        "jvm:gtmb.hologram.realInteractionSmoke",
-                        "jvm:gtmb.hologram.sulfurLineAddress",
-                        "jvm:gtmb.hologram.sulfurLineClient",
-                        "jvm:gtmb.hologram.sulfurLineDimension",
-                        "jvm:gtmb.hologram.sulfurLineIntent",
-                        "jvm:gtmb.hologram.sulfurLineRole",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
                 "legacy-HologramV010GuiSmoke",
                 "HologramV010GuiSmoke",
                 "client",
@@ -457,73 +320,6 @@ final class LegacyProbeCatalog {
                         "jvm:gtmb.hologram.v010GuiSmoke",
                         "jvm:gtmb.hologram.v010MovingWheelSmoke",
                         "jvm:gtmb.hologram.v010ReceiptDir")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011AreaClientSmoke",
-                "HologramV011AreaClientSmoke",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramV011AreaClientSmoke",
-                        "jvm:gtmb.hologram.followupAddress",
-                        "jvm:gtmb.hologram.followupAreaClient",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011NormalDecorProbe",
-                "HologramV011NormalDecorProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramV011NormalDecorProbe",
-                        "jvm:gtmb.hologram.followupNormalDecor",
-                        "jvm:gtmb.hologram.previewCaptureWitness")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011ProcessingClientProbe",
-                "HologramV011ProcessingClientProbe",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramV011ProcessingClientProbe",
-                        "jvm:gtmb.hologram.followupProductionFlow",
-                        "jvm:gtmb.hologram.followupWorkbenchClient",
-                        "jvm:gtmb.hologram.productionPreviewSmoke",
-                        "method:install")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011WorkbenchClientSmoke",
-                "HologramV011WorkbenchClientSmoke",
-                "client",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.client.hologram.HologramV011WorkbenchClientSmoke",
-                        "jvm:gtmb.hologram.clientSmoke",
-                        "jvm:gtmb.hologram.followupAddress",
-                        "jvm:gtmb.hologram.followupWorkbenchClient",
-                        "jvm:gtmb.hologram.previewCaptureWitness",
-                        "jvm:gtmb.hologram.realInteractionSmoke",
-                        "method:install")),
                 false,
                 true));
         cases.add(
@@ -673,19 +469,6 @@ final class LegacyProbeCatalog {
                 false));
         cases.add(
             new LabCase(
-                "legacy-HologramCoordinateServiceSmoke",
-                "HologramCoordinateServiceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramCoordinateServiceSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
                 "legacy-HologramCutAeDataNativeSmoke",
                 "HologramCutAeDataNativeSmoke",
                 "jvm",
@@ -787,23 +570,6 @@ final class LegacyProbeCatalog {
                 false));
         cases.add(
             new LabCase(
-                "legacy-HologramDecorSourceSmoke",
-                "HologramDecorSourceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramDecorSourceSmoke",
-                        "jvm:gtmb.hologram.followupNormalDecor",
-                        "jvm:gtmb.hologram.networkInteractionSmoke",
-                        "jvm:gtmb.hologram.productionAdjacentPreview",
-                        "jvm:gtmb.hologram.productionPreviewSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
                 "legacy-HologramDynamicDefinitionNativeSmoke",
                 "HologramDynamicDefinitionNativeSmoke",
                 "jvm",
@@ -834,75 +600,6 @@ final class LegacyProbeCatalog {
                         "method:registerIfEnabled")),
                 false,
                 false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramEssentiaMeSmoke",
-                "HologramEssentiaMeSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramEssentiaMeSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramEssentiaNativeSmoke",
-                "HologramEssentiaNativeSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramEssentiaNativeSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramGtswnCacheNativeSmoke",
-                "HologramGtswnCacheNativeSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramGtswnCacheNativeSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramGtswnNativeMaterialsSmoke",
-                "HologramGtswnNativeMaterialsSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramGtswnNativeMaterialsSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramGuidanceNativeServerProbe",
-                "HologramGuidanceNativeServerProbe",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramGuidanceNativeServerProbe",
-                        "jvm:gtmb.hologram.guidanceNativeServer",
-                        "jvm:gtmb.hologram.nativeStartupSeconds",
-                        "jvm:gtmb.hologram.sulfurLineServer",
-                        "method:install")),
-                false,
-                true));
         cases.add(
             new LabCase(
                 "legacy-HologramInteractionSmoke",
@@ -992,23 +689,6 @@ final class LegacyProbeCatalog {
                 false));
         cases.add(
             new LabCase(
-                "legacy-HologramNetworkInteractionSmoke",
-                "HologramNetworkInteractionSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramNetworkInteractionSmoke",
-                        "jvm:gtmb.hologram.networkBindingSmoke",
-                        "jvm:gtmb.hologram.networkInteractionSmoke",
-                        "jvm:gtmb.hologram.packagedProbeDir",
-                        "jvm:gtmb.hologram.productionPreviewOutput")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
                 "legacy-HologramPartialPlacementSmoke",
                 "HologramPartialPlacementSmoke",
                 "jvm",
@@ -1038,19 +718,6 @@ final class LegacyProbeCatalog {
                 false));
         cases.add(
             new LabCase(
-                "legacy-HologramQuantumClearNativeSmoke",
-                "HologramQuantumClearNativeSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramQuantumClearNativeSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
                 "legacy-HologramSmokeTest",
                 "HologramSmokeTest",
                 "jvm",
@@ -1070,77 +737,6 @@ final class LegacyProbeCatalog {
                         "jvm:gtmb.hologram.smoketest",
                         "jvm:gtmb.hologram.v010WorldSmoke",
                         "method:registerIfEnabled")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmoke",
-                "HologramSulfurLineSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramSulfurLineSmoke",
-                        "jvm:gtmb.hologram.sulfurLineDimension",
-                        "jvm:gtmb.hologram.sulfurLineIntent",
-                        "jvm:gtmb.hologram.sulfurLineMaxTicks",
-                        "jvm:gtmb.hologram.sulfurLinePhase",
-                        "jvm:gtmb.hologram.sulfurLineServer")),
-                false,
-                true));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmokeBank",
-                "HologramSulfurLineSmokeBank",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramSulfurLineSmokeBank")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmokeDecor",
-                "HologramSulfurLineSmokeDecor",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramSulfurLineSmokeDecor",
-                        "jvm:gtmb.hologram.sulfurLineServer")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmokeNative",
-                "HologramSulfurLineSmokeNative",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramSulfurLineSmokeNative")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramSulfurLineSmokeOldIssues",
-                "HologramSulfurLineSmokeOldIssues",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramSulfurLineSmokeOldIssues")),
                 false,
                 false));
         cases.add(
@@ -1168,105 +764,6 @@ final class LegacyProbeCatalog {
                         "explicit-launch-profile",
                         "entry:com.miaokatze.gtmb.hologram.HologramV010WorldSmoke",
                         "jvm:gtmb.hologram.v010WorldSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV0115AcceptanceSmoke",
-                "HologramV0115AcceptanceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV0115AcceptanceSmoke",
-                        "jvm:gtmb.v0115.acceptanceSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV0115HubAcceptanceSmoke",
-                "HologramV0115HubAcceptanceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV0115HubAcceptanceSmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV0116AeQuoteAcceptanceSmoke",
-                "HologramV0116AeQuoteAcceptanceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV0116AeQuoteAcceptanceSmoke",
-                        "jvm:gtmb.v0116.aeQuoteAcceptance")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV0116MaterialAcceptanceProbe",
-                "HologramV0116MaterialAcceptanceProbe",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV0116MaterialAcceptanceProbe",
-                        "jvm:gtmb.v0116.blueprintInput",
-                        "jvm:gtmb.v0116.materialProbe")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV0116StructureAcceptanceSmoke",
-                "HologramV0116StructureAcceptanceSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV0116StructureAcceptanceSmoke",
-                        "jvm:gtmb.v0116.structureAcceptance")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011AssetPrioritySmoke",
-                "HologramV011AssetPrioritySmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV011AssetPrioritySmoke")),
-                false,
-                false));
-        cases.add(
-            new LabCase(
-                "legacy-HologramV011WorldSmoke",
-                "HologramV011WorldSmoke",
-                "jvm",
-                new java.util.LinkedHashSet<String>(
-                    java.util.Arrays.asList(
-                        "legacy",
-                        "isolated-jvm",
-                        "explicit-launch-profile",
-                        "entry:com.miaokatze.gtmb.hologram.HologramV011WorldSmoke",
-                        "jvm:gtmb.hologram.followupProfile",
-                        "jvm:gtmb.hologram.followupWorldServer",
-                        "method:install")),
                 false,
                 false));
         cases.add(

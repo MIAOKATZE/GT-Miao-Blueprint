@@ -292,10 +292,6 @@ public final class HologramClient {
             .register(listener);
         com.miaokatze.gtmb.main.OptionalTestLab
             .call("com.miaokatze.gtmb.client.hologram.HologramClientSmoke", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramCutNativeClientProbe", "install");
-        com.miaokatze.gtmb.main.OptionalTestLab
-            .call("com.miaokatze.gtmb.client.hologram.HologramBackgroundNativeProbe", "install");
     }
 
     private static long lastUseTick = Long.MIN_VALUE;

@@ -138,7 +138,7 @@ final class HologramBlockTransformAdapters {
     }
 
     static void multipart(NBTTagCompound tag, boolean vertical) throws IOException {
-        HologramCutTransformMultipart.apply(tag, HologramCutTransformDirections.step(vertical), true);
+        HologramCutTransformDirections.multipart(tag, HologramCutTransformDirections.step(vertical), true);
     }
 
     static void architecture(NBTTagCompound tag, boolean vertical) throws IOException {
