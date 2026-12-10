@@ -20,11 +20,29 @@ import com.miaokatze.miaokatzecore.api.testlab.LabCase;
 import com.miaokatze.miaokatzecore.api.testlab.LabEvents;
 import com.miaokatze.miaokatzecore.api.testlab.LabModule;
 import com.miaokatze.miaokatzecore.api.testlab.LabResult;
+import com.miaokatze.miaokatzecore.testlab.MiaoTestCommand;
+import com.miaokatze.miaokatzecore.testlab.base.DimensionSnapshot;
+import com.miaokatze.miaokatzecore.testlab.base.PlayerAccessPolicy;
 
 /** Stateless adapter: existing runtime remains the sole actor, ownership, lease and backend authority. */
 final class TestLabModule implements LabModule {
 
     static final TestLabModule INSTANCE = new TestLabModule();
+    private static final MiaoTestCommand.OpisHoldHook OPIS_HOLD_HOOK = new MiaoTestCommand.OpisHoldHook() {
+
+        @Override
+        public void acquireHold(String reason) {
+            TestLabRuntime runtime = TestLab.runtime();
+            if (runtime != null) runtime.acquireOpisHold(reason);
+        }
+
+        @Override
+        public void releaseHold(String reason) {
+            TestLabRuntime runtime = TestLab.runtime();
+            if (runtime != null) runtime.releaseOpisHold(reason);
+        }
+    };
+
     private final List<LabCase> catalog;
 
     private TestLabModule() {
@@ -60,6 +78,14 @@ final class TestLabModule implements LabModule {
                 false));
         LegacyProbeCatalog.addTo(cases);
         catalog = Collections.unmodifiableList(cases);
+    }
+
+    static void registerOpisHold() {
+        MiaoTestCommand.registerOpisHoldHook(INSTANCE.id(), OPIS_HOLD_HOOK);
+    }
+
+    static void unregisterOpisHold() {
+        MiaoTestCommand.unregisterOpisHoldHook(INSTANCE.id());
     }
 
     private static java.util.Set<String> tags(String kind) {
@@ -147,11 +173,36 @@ final class TestLabModule implements LabModule {
         return Collections.unmodifiableMap((Map<String, Object>) TestLabReport.json(facts));
     }
 
+    @Override
+    public Map<String, Object> dimensionInfo() {
+        TestLabConfig cfg = TestLab.rawConfig();
+        int dimId = cfg == null ? TestLabConfig.DEFAULT_DIMENSION : cfg.dimension;
+        int providerId = cfg == null ? TestLabConfig.DEFAULT_DIMENSION : cfg.provider;
+        boolean hasAllowlistedActor = cfg != null
+            && ((cfg.composite && !cfg.compositeActorUuid.isEmpty())
+                || (cfg.nativePlatforms && !cfg.nativeActorUuid.isEmpty()));
+        PlayerAccessPolicy policy = hasAllowlistedActor ? PlayerAccessPolicy.ALLOWLIST_ONLY
+            : PlayerAccessPolicy.DENY_ALL_REAL;
+        TestLabRuntime rt = TestLab.runtime();
+        DimensionSnapshot.Builder builder = DimensionSnapshot.builder()
+            .dimensionId(dimId)
+            .providerId(providerId)
+            .saveFolder("DIM" + dimId)
+            .registered(TestLab.isEnabled())
+            .loaded(TestLab.isEnabled() && DimensionManager.getWorld(dimId) != null)
+            .accessPolicy(policy)
+            .activeTickets(rt == null ? 0 : rt.activeTicketCount())
+            .cleanupPending(rt != null && rt.cleanupPending());
+        TestLabZone entrance = TestLab.configuredEntrance();
+        if (entrance != null) {
+            builder.spawnPos(entrance.x + 8, entrance.y + 1, entrance.z + 8);
+        }
+        return builder.build()
+            .toMap();
+    }
+
+    @Override
     public boolean ownsWorld(World world) {
-        return TestLab.isEnabled() && world != null
-            && world.provider instanceof TestLabWorldProvider
-            && DimensionManager.getWorld(world.provider.dimensionId) == world
-            && world.provider.dimensionId == TestLab.configuration().dimension
-            && DimensionManager.getProviderType(world.provider.dimensionId) == TestLab.configuration().provider;
+        return TestLab.ownsWorld(world);
     }
 }

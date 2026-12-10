@@ -10,64 +10,116 @@ import java.util.Set;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.ForgeChunkManager;
 
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.miaokatzecore.testlab.runtime.ChunkTicketGuard;
 
-/** Own transient tickets only. Reset/release never deletes region files or touches other dimension tickets. */
+/** Own transient tickets only via Core ChunkTicketGuard. Never deletes region files or touches other dimensions. */
 final class TestLabLease {
 
-    private ForgeChunkManager.Ticket ticket;
+    private final ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket> guard;
     private final Set<ChunkCoordIntPair> chunks = new LinkedHashSet<>();
     private final WorldServer world;
-    private final TestLabConfig config;
-    private final TestLabOwnership ownership;
-    private final String run;
     private final int maxChunks;
 
     TestLabLease(WorldServer world, TestLabConfig config, TestLabOwnership ownership, String run) {
         this(world, config, ownership, run, config.maxChunks);
     }
 
-    TestLabLease(WorldServer world, TestLabConfig config, TestLabOwnership ownership, String run, int maxChunks) {
+    TestLabLease(WorldServer world, TestLabConfig config, final TestLabOwnership ownership, final String run,
+        int maxChunks) {
         this.world = world;
-        this.config = config;
-        this.ownership = ownership;
-        this.run = run;
         this.maxChunks = maxChunks;
+        this.guard = new ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket>(
+            createForgeBridge(ownership, run),
+            Integer.MAX_VALUE,
+            "gtmb");
+    }
+
+    static ChunkTicketGuard.ChunkBridge<WorldServer, ForgeChunkManager.Ticket> createForgeBridge(
+        final TestLabOwnership ownership, final String run) {
+        return new ChunkTicketGuard.ChunkBridge<WorldServer, ForgeChunkManager.Ticket>() {
+
+            @Override
+            public ForgeChunkManager.Ticket requestTicket(WorldServer target) {
+                if (target == null) return null;
+                ForgeChunkManager.Ticket ticket = ForgeChunkManager
+                    .requestTicket(GTMiaoBlueprint.instance, target, ForgeChunkManager.Type.NORMAL);
+                if (ticket != null && ticket.getModData() != null) {
+                    ticket.getModData()
+                        .setBoolean("gtmbTestLab", true);
+                    ticket.getModData()
+                        .setString("miaoOwner", "gtmb");
+                    if (ownership != null && ownership.owner != null) {
+                        ticket.getModData()
+                            .setString("labOwner", ownership.owner.toString());
+                    }
+                    if (run != null) {
+                        ticket.getModData()
+                            .setString("run", run);
+                    }
+                }
+                return ticket;
+            }
+
+            @Override
+            public void releaseTicket(ForgeChunkManager.Ticket ticket) {
+                if (ticket != null) ForgeChunkManager.releaseTicket(ticket);
+            }
+
+            @Override
+            public int maxChunkDepth(ForgeChunkManager.Ticket ticket) {
+                return ticket == null ? 0 : ticket.getMaxChunkListDepth();
+            }
+
+            @Override
+            public void forceChunk(ForgeChunkManager.Ticket ticket, ChunkCoordIntPair chunk) {
+                ForgeChunkManager.forceChunk(ticket, chunk);
+            }
+
+            @Override
+            public void unforceChunk(ForgeChunkManager.Ticket ticket, ChunkCoordIntPair chunk) {
+                ForgeChunkManager.unforceChunk(ticket, chunk);
+            }
+
+            @Override
+            public Chunk loadChunk(WorldServer target, int chunkX, int chunkZ) {
+                if (target == null || target.theChunkProviderServer == null) return null;
+                return target.theChunkProviderServer.loadChunk(chunkX, chunkZ);
+            }
+        };
     }
 
     void acquire(TestLabZone... zones) throws IOException {
         release();
-        ticket = ForgeChunkManager.requestTicket(GTMiaoBlueprint.instance, world, ForgeChunkManager.Type.NORMAL);
-        if (ticket == null) throw new IOException("Forge refused a bounded lab ticket");
-        ticket.getModData()
-            .setBoolean("gtmbTestLab", true);
-        ticket.getModData()
-            .setString("labOwner", ownership.owner.toString());
-        ticket.getModData()
-            .setString("run", run);
-        int limit = ticket.getChunkListDepth() <= 0 ? maxChunks : Math.min(maxChunks, ticket.getChunkListDepth());
-        try {
-            for (TestLabZone zone : zones) for (int x = zone.x >> 4; x <= (zone.x + zone.sizeX - 1) >> 4; x++)
+        Set<ChunkCoordIntPair> requested = new LinkedHashSet<>();
+        for (TestLabZone zone : zones) {
+            for (int x = zone.x >> 4; x <= (zone.x + zone.sizeX - 1) >> 4; x++) {
                 for (int z = zone.z >> 4; z <= (zone.z + zone.sizeZ - 1) >> 4; z++) {
-                    if (chunks.size() >= limit) throw new IOException("Lab chunk lease budget exceeded");
-                    ChunkCoordIntPair point = new ChunkCoordIntPair(x, z);
-                    chunks.add(point);
-                    Chunk loaded = world.theChunkProviderServer.loadChunk(x, z);
-                    if (loaded == null || loaded instanceof EmptyChunk || !loaded.isChunkLoaded)
-                        throw new IOException("Lab fixture chunk did not load natively");
-                    ForgeChunkManager.forceChunk(ticket, point);
+                    requested.add(new ChunkCoordIntPair(x, z));
+                    if (requested.size() > maxChunks) throw new IOException("Lab chunk lease budget exceeded");
                 }
-        } catch (RuntimeException | IOException failure) {
+            }
+        }
+        try {
+            for (ChunkCoordIntPair point : requested) {
+                guard.loadAndVerifyChunk(world, point.chunkXPos, point.chunkZPos);
+            }
+            guard.forceChunks(world, requested);
+            chunks.addAll(requested);
+        } catch (RuntimeException failure) {
             release();
-            throw failure;
+            throw new IOException("Lab chunk lease failed: " + failure.getMessage(), failure);
         }
     }
 
     int size() {
-        return chunks.size();
+        return Math.max(chunks.size(), guard.forcedChunkCount());
+    }
+
+    int activeTicketCount() {
+        return guard.activeTicketCount();
     }
 
     boolean covers(int x, int z, int sx, int sz) {
@@ -76,14 +128,19 @@ final class TestLabLease {
         return true;
     }
 
-    void release() {
-        if (ticket != null) {
-            for (ChunkCoordIntPair chunk : chunks) ForgeChunkManager.unforceChunk(ticket, chunk);
-            ForgeChunkManager.releaseTicket(ticket);
-            ticket = null;
+    void onWorldUnload(boolean isRemote, boolean serverRunning) {
+        guard.onWorldUnload(isRemote, serverRunning);
+        if (!isRemote) {
+            chunks.clear();
         }
-        for (ChunkCoordIntPair chunk : chunks)
-            world.theChunkProviderServer.unloadChunksIfNotNearSpawn(chunk.chunkXPos, chunk.chunkZPos);
+    }
+
+    void release() {
+        guard.releaseAll();
+        if (!guard.isServerShuttingDown()) {
+            for (ChunkCoordIntPair chunk : chunks)
+                world.theChunkProviderServer.unloadChunksIfNotNearSpawn(chunk.chunkXPos, chunk.chunkZPos);
+        }
         chunks.clear();
     }
 }

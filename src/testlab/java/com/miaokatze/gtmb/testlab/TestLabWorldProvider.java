@@ -4,24 +4,30 @@
 package com.miaokatze.gtmb.testlab;
 
 import net.minecraft.util.ChunkCoordinates;
-import net.minecraft.world.WorldProvider;
-import net.minecraft.world.biome.BiomeGenBase;
-import net.minecraft.world.biome.WorldChunkManagerHell;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.IChunkProvider;
+
+import com.miaokatze.miaokatzecore.testlab.base.TestLabWorldProviderBase;
 
 /** Inert canvas. No weather writes to WorldServerMulti's shared overworld WorldInfo. */
-public final class TestLabWorldProvider extends WorldProvider {
+public final class TestLabWorldProvider extends TestLabWorldProviderBase {
 
     @Override
-    protected void registerWorldChunkManager() {
-        worldChunkMgr = new WorldChunkManagerHell(BiomeGenBase.plains, 0.5F);
-        hasNoSky = true;
+    protected float defaultRainfall() {
+        return 0.5F;
     }
 
     @Override
-    public IChunkProvider createChunkGenerator() {
-        return new TestLabChunkProvider(worldObj);
+    protected boolean hasNoSkyDefault() {
+        return true;
+    }
+
+    @Override
+    protected boolean initializeVoidBiomes() {
+        return true;
+    }
+
+    @Override
+    protected String chunkProviderLabel() {
+        return "GTMB owned testlab void canvas";
     }
 
     @Override
@@ -30,30 +36,7 @@ public final class TestLabWorldProvider extends WorldProvider {
     }
 
     @Override
-    public boolean canRespawnHere() {
-        return false;
-    }
-
-    @Override
-    public boolean isSurfaceWorld() {
-        return false;
-    }
-
-    @Override
-    public void updateWeather() {}
-
-    @Override
-    public boolean canDoRainSnowIce(Chunk chunk) {
-        return false;
-    }
-
-    @Override
-    public boolean canDoLightning(Chunk chunk) {
-        return false;
-    }
-
-    @Override
-    public ChunkCoordinates getEntrancePortalLocation() {
+    protected ChunkCoordinates entrancePortalLocation() {
         TestLabZone zone = TestLab.configuredEntrance();
         return zone == null ? null : new ChunkCoordinates(zone.x + 8, zone.y + 1, zone.z + 8);
     }

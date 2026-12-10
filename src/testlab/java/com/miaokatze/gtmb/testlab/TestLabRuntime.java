@@ -4,6 +4,8 @@
 package com.miaokatze.gtmb.testlab;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -12,12 +14,16 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.world.WorldEvent;
 
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 import com.miaokatze.miaokatzecore.testkit.Deadline;
+import com.miaokatze.miaokatzecore.testlab.runtime.ChunkTicketGuard;
+import com.miaokatze.miaokatzecore.testlab.runtime.ReportRetryWriter;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
@@ -26,6 +32,11 @@ import cpw.mods.fml.common.gameevent.TickEvent;
 public final class TestLabRuntime {
 
     private final TestLabConfig config;
+    private final ReportRetryWriter reportWriter = new ReportRetryWriter();
+    private final ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket> opisGuard = new ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket>(
+        TestLabLease.createForgeBridge(null, "opis-hold"),
+        1,
+        "gtmb-opis");
     private TestLabOwnership ownership;
     private WorldServer world;
     private TestLabLease lease;
@@ -39,6 +50,7 @@ public final class TestLabRuntime {
     private boolean reportPersisted;
     private String persistedRunId = "";
     private long reportWriteNanos;
+    private int pendingReportCompletedBaseline = -1;
     private long ticks;
     private NBTTagCompound lastActor = new NBTTagCompound();
     private boolean cleanupPending;
@@ -77,6 +89,39 @@ public final class TestLabRuntime {
 
     boolean active() {
         return task != null;
+    }
+
+    int activeTicketCount() {
+        return (lease == null ? 0 : lease.activeTicketCount()) + opisGuard.activeTicketCount();
+    }
+
+    boolean cleanupPending() {
+        return cleanupPending;
+    }
+
+    /** Pins an already-loaded lab dimension during OPIS profiling without eagerly loading an unloaded dimension. */
+    void acquireOpisHold(String reason) {
+        if (!TestLab.isEnabled()) return;
+        WorldServer loaded = DimensionManager.getWorld(config.dimension);
+        if (loaded == null || !TestLab.ownsWorld(loaded)) return;
+        TestLabZone entrance = config.zones.get(0);
+        opisGuard.acquireHold(loaded, entrance.x >> 4, entrance.z >> 4, reason);
+    }
+
+    void releaseOpisHold(String reason) {
+        opisGuard.releaseHold(reason);
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(WorldEvent.Unload event) {
+        if (event == null || event.world == null || event.world.isRemote) return;
+        if (event.world.provider == null || event.world.provider.dimensionId != config.dimension) return;
+        MinecraftServer server = MinecraftServer.getServer();
+        boolean serverRunning = server != null && server.isServerRunning();
+        if (lease != null) {
+            lease.onWorldUnload(event.world.isRemote, serverRunning);
+        }
+        opisGuard.onWorldUnload(event.world.isRemote, serverRunning);
     }
 
     void start(String requestedKind) throws Exception {
@@ -182,7 +227,27 @@ public final class TestLabRuntime {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || task == null) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        if (reportWriter.pendingJobCount() > 0) {
+            int remaining = reportWriter.tick();
+            if (remaining == 0 && pendingReportCompletedBaseline >= 0) {
+                boolean succeeded = reportWriter.completedJobCount() > pendingReportCompletedBaseline;
+                pendingReportCompletedBaseline = -1;
+                if (succeeded) {
+                    persistedRunId = runId;
+                    reportPersisted = true;
+                    if (report != null) report.event("report.written", "", null, "retry-succeeded");
+                } else if (report != null) {
+                    report.data.setString("reportPersistenceError", "ReportRetryWriter exhausted retries");
+                    report.event(
+                        "report.failed",
+                        "",
+                        com.miaokatze.miaokatzecore.api.testlab.LabResult.FAIL,
+                        "ReportRetryWriter exhausted retries");
+                }
+            }
+        }
+        if (task == null) return;
         long start = System.nanoTime();
         Deadline deadline = Deadline.startingAt(start, config.tickMillis * 1000000L);
         ticks++;
@@ -356,6 +421,10 @@ public final class TestLabRuntime {
             cleanupResources();
             if (report != null) persistSafely();
         }
+        if ("Server stopping".equals(reason)) {
+            opisGuard.releaseAll();
+            reportWriter.shutdown(1000L);
+        }
     }
 
     private void finish(String result, String detail) {
@@ -480,10 +549,21 @@ public final class TestLabRuntime {
         long start = System.nanoTime();
         reportPersisted = false;
         try {
-            ownership.report(report.snapshot());
-            persistedRunId = runId;
-            reportPersisted = true;
-            report.event("report.written", "", null, "");
+            Map<Path, byte[]> targets = ownership.encodeReport(report.snapshot());
+            int completedBefore = reportWriter.completedJobCount();
+            if (reportWriter.enqueue(targets)) {
+                pendingReportCompletedBaseline = -1;
+                persistedRunId = runId;
+                reportPersisted = true;
+                report.event("report.written", "", null, "");
+            } else {
+                pendingReportCompletedBaseline = completedBefore;
+                if (reportWriter.pendingJobCount() == 0) {
+                    pendingReportCompletedBaseline = -1;
+                    throw new IOException("Lab report persistence failed");
+                }
+                report.event("report.retry_queued", "", null, "pending=" + reportWriter.pendingJobCount());
+            }
         } finally {
             reportWriteNanos = System.nanoTime() - start;
         }

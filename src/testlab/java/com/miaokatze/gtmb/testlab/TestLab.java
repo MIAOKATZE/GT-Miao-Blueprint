@@ -13,9 +13,11 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.World;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.MinecraftForge;
 
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.miaokatzecore.testlab.base.TestLabDimensionBase;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
@@ -24,6 +26,7 @@ import cpw.mods.fml.common.event.FMLServerStartingEvent;
 public final class TestLab {
 
     private static TestLabConfig config;
+    private static TestLabDimensionBase dimension;
     private static TestLabRuntime runtime;
     private static boolean dimensionRegistered, providerRegistered, handlerRegistered;
     private static volatile boolean serverLifecycleActive;
@@ -45,23 +48,29 @@ public final class TestLab {
 
     public static void init() {
         if (config == null || !config.enabled || providerRegistered) return;
-        if (DimensionManager.isDimensionRegistered(config.dimension)) {
-            reason = "Dimension ID occupied; lab disabled";
+        TestLabDimensionBase candidate = new TestLabDimensionBase(
+            config.dimension,
+            config.provider,
+            TestLabWorldProvider.class,
+            false,
+            "GTMB Agent TestLab");
+        if (!candidate.registerProviderOnly(true)) {
+            reason = candidate.problem() != null ? candidate.problem()
+                : "Dimension/Provider ID occupied; lab disabled";
             return;
         }
-        if (!DimensionManager.registerProviderType(config.provider, TestLabWorldProvider.class, false)) {
-            reason = "Provider ID occupied; lab disabled";
-            return;
-        }
-        providerRegistered = true;
+        dimension = candidate;
+        providerRegistered = dimension.isProviderRegistered();
         com.miaokatze.miaokatzecore.api.testlab.LabRegistry.register(TestLabModule.INSTANCE);
         try {
             com.miaokatze.gtmb.util.ProbeChunkTickets.ensureRegistered();
             // Registering the dimension during init would make loadAllWorlds eagerly create it.
             reason = "Provider configured; awaiting save ownership validation after normal worlds load";
         } catch (RuntimeException failure) {
-            DimensionManager.unregisterProviderType(config.provider);
-            dimensionRegistered = providerRegistered = false;
+            dimension.rollbackProvider("Registration failed: " + failure);
+            dimensionRegistered = dimension.isRegistered();
+            providerRegistered = dimension.isProviderRegistered();
+            dimension = null;
             reason = "Registration failed: " + failure;
             GTMiaoBlueprint.LOG.error("GTMB testlab registration rolled back", failure);
         }
@@ -74,7 +83,8 @@ public final class TestLab {
     }
 
     public static void serverStarting(FMLServerStartingEvent event) {
-        if (config == null || !config.enabled || !providerRegistered || dimensionRegistered) return;
+        if (config == null || !config.enabled || !providerRegistered || dimension == null || dimensionRegistered)
+            return;
         try {
             if (DimensionManager.isDimensionRegistered(config.dimension))
                 throw new IOException("Dimension ID became occupied; lab disabled for this save");
@@ -89,26 +99,38 @@ public final class TestLab {
                     .toPath(),
                 config);
             // FMLServerStarting follows loadAllWorlds. Register only after the actual save was validated.
-            DimensionManager.registerDimension(config.dimension, config.provider);
-            dimensionRegistered = true;
+            if (!dimension.registerDimensionOnServerStart()) {
+                providerRegistered = dimension.isProviderRegistered();
+                dimensionRegistered = dimension.isRegistered();
+                throw new IOException(
+                    dimension.problem() != null ? dimension.problem() : "Dimension registration refused");
+            }
+            dimensionRegistered = dimension.isRegistered();
             runtime = new TestLabRuntime(config);
             FMLCommonHandler.instance()
                 .bus()
                 .register(runtime);
+            MinecraftForge.EVENT_BUS.register(runtime);
             handlerRegistered = true;
+            TestLabModule.registerOpisHold();
             if (config.performance) HologramRuntimeMetrics.setEnabled(true);
             event.registerServerCommand(new TestLabCommand(runtime));
             com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.install();
             reason = "Enabled for the validated save; world remains unloaded until an operation or durable cut redo";
         } catch (Exception failure) {
-            if (handlerRegistered && runtime != null) FMLCommonHandler.instance()
-                .bus()
-                .unregister(runtime);
+            TestLabModule.unregisterOpisHold();
+            if (handlerRegistered && runtime != null) {
+                FMLCommonHandler.instance()
+                    .bus()
+                    .unregister(runtime);
+                MinecraftForge.EVENT_BUS.unregister(runtime);
+            }
             handlerRegistered = false;
             runtime = null;
             if (config.performance) HologramRuntimeMetrics.setEnabled(false);
-            if (dimensionRegistered) DimensionManager.unregisterDimension(config.dimension);
-            dimensionRegistered = false;
+            if (dimension != null && dimension.isRegistered()) dimension.unregisterDimensionOnServerStop();
+            dimensionRegistered = dimension != null && dimension.isRegistered();
+            providerRegistered = dimension != null && dimension.isProviderRegistered();
             reason = "Save registration refused: " + failure.getMessage();
             GTMiaoBlueprint.LOG.error("GTMB testlab stays unavailable for this save", failure);
         }
@@ -116,11 +138,13 @@ public final class TestLab {
 
     public static void serverStopping() {
         com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe.stop();
+        TestLabModule.unregisterOpisHold();
         if (runtime == null) return;
         runtime.stop("Server stopping");
         FMLCommonHandler.instance()
             .bus()
             .unregister(runtime);
+        MinecraftForge.EVENT_BUS.unregister(runtime);
         handlerRegistered = false;
         runtime = null;
         if (config.performance) HologramRuntimeMetrics.setEnabled(false);
@@ -130,10 +154,12 @@ public final class TestLab {
     public static void serverStopped() {
         serverLifecycleActive = false;
         if (!dimensionRegistered || config == null) return;
-        if (DimensionManager.isDimensionRegistered(config.dimension)
-            && DimensionManager.getProviderType(config.dimension) == config.provider)
-            DimensionManager.unregisterDimension(config.dimension);
-        dimensionRegistered = false;
+        if (dimension != null) {
+            dimension.unregisterDimensionOnServerStop();
+            dimensionRegistered = dimension.isRegistered();
+        } else {
+            dimensionRegistered = false;
+        }
         reason = "Server stopped; provider retained, next save requires a fresh ownership validation";
     }
 
@@ -170,11 +196,23 @@ public final class TestLab {
     }
 
     public static boolean isEnabled() {
-        return config != null && config.enabled && dimensionRegistered;
+        return config != null && config.enabled
+            && (dimensionRegistered || (dimension != null && dimension.isRegistered()));
+    }
+
+    /** Exact 4-layer world ownership verification delegated to Core {@link TestLabDimensionBase}. */
+    public static boolean ownsWorld(World world) {
+        if (!isEnabled() || world == null) return false;
+        if (dimension != null) return dimension.ownsWorld(world);
+        return TestLabDimensionBase.ownsWorld(world, config.dimension, config.provider, TestLabWorldProvider.class);
     }
 
     static TestLabRuntime runtime() {
         return runtime;
+    }
+
+    static TestLabConfig rawConfig() {
+        return config;
     }
 
     static TestLabConfig configuration() {

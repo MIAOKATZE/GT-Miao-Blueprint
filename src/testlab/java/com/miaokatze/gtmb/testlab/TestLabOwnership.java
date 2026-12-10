@@ -3,18 +3,19 @@
 
 package com.miaokatze.gtmb.testlab;
 
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.miaokatze.gtmb.hologram.HologramSnapshotCodec;
+import com.miaokatze.miaokatzecore.testlab.runtime.ReportRetryWriter;
 
 /** A durable save-local ownership claim, checked before loading an existing DIM directory. */
 final class TestLabOwnership {
@@ -210,17 +211,10 @@ final class TestLabOwnership {
     }
 
     static void write(Path file, byte[] bytes) throws IOException {
-        Files.createDirectories(file.getParent());
-        Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp.toFile())) {
-            out.write(bytes);
-            out.getFD()
-                .sync();
-        }
-        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        ReportRetryWriter.DEFAULT_PUBLISHER.publish(file, bytes);
     }
 
-    void report(NBTTagCompound report) throws IOException {
+    Map<Path, byte[]> encodeReport(NBTTagCompound report) throws IOException {
         byte[] nbt = HologramSnapshotCodec.compress(report);
         String json = new com.google.gson.GsonBuilder().setPrettyPrinting()
             .create()
@@ -228,7 +222,15 @@ final class TestLabOwnership {
         byte[] text = json.getBytes(StandardCharsets.UTF_8);
         if (nbt.length > 512 * 1024 || text.length > 512 * 1024)
             throw new IOException("Lab report exceeds 512KiB artifact budget");
-        write(directory.resolve("latest-report.nbt"), nbt);
-        write(directory.resolve("latest-report.json"), text);
+        Map<Path, byte[]> targets = new LinkedHashMap<>();
+        targets.put(directory.resolve("latest-report.nbt"), nbt);
+        targets.put(directory.resolve("latest-report.json"), text);
+        return targets;
+    }
+
+    void report(NBTTagCompound report) throws IOException {
+        for (Map.Entry<Path, byte[]> entry : encodeReport(report).entrySet()) {
+            write(entry.getKey(), entry.getValue());
+        }
     }
 }
