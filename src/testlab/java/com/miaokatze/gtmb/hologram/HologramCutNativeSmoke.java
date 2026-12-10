@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -303,12 +304,6 @@ public final class HologramCutNativeSmoke {
         request.setString("action", action);
         request.setString("requestId", id.toString());
         return request;
-    }
-
-    private static NBTTagCompound snapshot(TileEntity tile) {
-        NBTTagCompound result = new NBTTagCompound();
-        tile.writeToNBT(result);
-        return result;
     }
 
     private static void success(NBTTagCompound response, String label) {

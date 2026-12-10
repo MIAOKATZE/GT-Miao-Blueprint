@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1031,13 +1033,4 @@ final class HologramCenterConstructionTiming {
         return active == null ? null : (Attempt) field(active.getClass(), "attempt").get(active);
     }
 
-    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

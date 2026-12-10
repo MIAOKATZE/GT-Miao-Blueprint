@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,7 +121,4 @@ final class HologramQuickVoucherEvidence {
         return Item.itemRegistry.getNameForObject(stack.getItem()) + "@" + stack.getItemDamage();
     }
 
-    private static void require(boolean valid, String reason) {
-        if (!valid) throw new IllegalStateException(reason);
-    }
 }

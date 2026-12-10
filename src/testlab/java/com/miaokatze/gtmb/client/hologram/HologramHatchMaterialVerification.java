@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -245,9 +247,7 @@ public final class HologramHatchMaterialVerification {
         tile.setFrontFacing(ForgeDirection.getOrientation(FRONT));
         tile.setActive(active);
         try {
-            Method capture = Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot")
-                .getDeclaredMethod("capture", TileEntity.class);
-            capture.setAccessible(true);
+            Method capture = TestLabCommonOps.method(Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot"), "capture", TileEntity.class);
             NBTTagCompound display = (NBTTagCompound) capture.invoke(null, tile);
             require(
                 display.getInteger("texturePage") == PAGE && display.getInteger("textureIndex") == casing
@@ -404,7 +404,4 @@ public final class HologramHatchMaterialVerification {
         return !name.contains("missingno") && !name.contains("error_rendering") && !name.contains("rendering_error");
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

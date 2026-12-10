@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -235,13 +237,10 @@ public final class HologramAeInteractionServerProbe {
 
     private void assertConfirmedPrivateFile(String stage) throws IOException {
         try {
-            java.lang.reflect.Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            sessions.setAccessible(true);
+            Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
             Object session = ((java.util.Map<?, ?>) sessions.get(null)).get(actor.getUniqueID());
             require(session != null, stage + ": missing actual server session");
-            java.lang.reflect.Field localId = session.getClass()
-                .getDeclaredField("libraryLocalId");
-            localId.setAccessible(true);
+            java.lang.reflect.Field localId = TestLabCommonOps.field(session.getClass(), "libraryLocalId");
             String id = HologramLibraryService.localId((String) localId.get(session), false);
             java.util.Map<String, String> after = localFiles();
             String digest = after.get(id + ".json");
@@ -261,9 +260,7 @@ public final class HologramAeInteractionServerProbe {
                     && actor.getCommandSenderName()
                         .equals(actual.authorName),
                 stage + ": private file creator mismatch");
-            java.lang.reflect.Field presetField = session.getClass()
-                .getDeclaredField("libraryPrivatePreset");
-            presetField.setAccessible(true);
+            java.lang.reflect.Field presetField = TestLabCommonOps.field(session.getClass(), "libraryPrivatePreset");
             HologramPresets.Preset expected = (HologramPresets.Preset) presetField.get(session);
             require(expected != null, stage + ": missing reviewed canonical draft");
             com.google.gson.Gson gson = new com.google.gson.Gson();
@@ -292,9 +289,7 @@ public final class HologramAeInteractionServerProbe {
     /** Freeze the real paid draft before its world position changes; never derives a substitute configuration. */
     void freezePaidReview(Object session, HologramCapture capture) throws Exception {
         require(paidReview.isEmpty(), "paid review witness already frozen");
-        java.lang.reflect.Field presetField = session.getClass()
-            .getDeclaredField("virtualPreset");
-        presetField.setAccessible(true);
+        java.lang.reflect.Field presetField = TestLabCommonOps.field(session.getClass(), "virtualPreset");
         HologramPresets.Preset preset = (HologramPresets.Preset) presetField.get(session);
         java.lang.reflect.Method retainMethod = HologramSessionPolicy.class
             .getDeclaredMethod("placementRetainCovers", session.getClass());
@@ -669,7 +664,4 @@ public final class HologramAeInteractionServerProbe {
         }
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

@@ -73,8 +73,7 @@ public final class HologramServerLoadRegression {
     }
 
     private static void projectorIdentityInventoryLifecycle() throws ReflectiveOperationException {
-        Field access = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        access.setAccessible(true);
+        Field access = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) access.get(null);
         var world = HologramPlacementFixtureWorld.create(unsafe);
         EntityPlayerMP player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "InventoryIdentity");
@@ -105,8 +104,7 @@ public final class HologramServerLoadRegression {
                     return super.getNetHandler();
                 }
             };
-            Field channelField = NetworkManager.class.getDeclaredField("channel");
-            channelField.setAccessible(true);
+            Field channelField = TestSupport.field(NetworkManager.class, "channel");
             channelField.set(network, channel);
             new NetHandlerPlayServer(null, network, player);
             player.inventory.decrementAnimations();
@@ -208,8 +206,7 @@ public final class HologramServerLoadRegression {
             world.isRemote = false;
             SimpleAssert.that(!old.hasTagCompound(), "a client-side tick cannot mint the server identity");
 
-            Field fakeId = Entity.class.getDeclaredField("entityUniqueID");
-            fakeId.setAccessible(true);
+            Field fakeId = TestSupport.field(Entity.class, "entityUniqueID");
             fakeId.set(fake, UUID.randomUUID());
             fake.worldObj = world;
             fake.inventory = new InventoryPlayer(fake);
@@ -257,8 +254,7 @@ public final class HologramServerLoadRegression {
 
     private static void assertVanillaToolIdentity(S2FPacketSetSlot delta, Item registered, String identity)
         throws ReflectiveOperationException {
-        Field contents = S2FPacketSetSlot.class.getDeclaredField("field_149178_c");
-        contents.setAccessible(true);
+        Field contents = TestSupport.field(S2FPacketSetSlot.class, "field_149178_c");
         ItemStack received = vanillaSlotRoundTrip(delta, contents);
         SimpleAssert.that(
             received != null && received.getItem() == registered,
@@ -482,8 +478,7 @@ public final class HologramServerLoadRegression {
     }
 
     private static void fairRounds() throws ReflectiveOperationException {
-        Field cursor = HologramWorkspaceScheduler.class.getDeclaredField("nextSession");
-        cursor.setAccessible(true);
+        Field cursor = TestSupport.field(HologramWorkspaceScheduler.class, "nextSession");
         int previous = cursor.getInt(null);
         try {
             SimpleAssert.eq(
@@ -533,8 +528,7 @@ public final class HologramServerLoadRegression {
         SimpleAssert.that(
             !HologramWorkBudget.beginCaptureRequest(clock::get),
             "detached controller calls cannot acquire a game tick quota");
-        Field started = HologramWorkBudget.class.getDeclaredField("serverTickStarted");
-        started.setAccessible(true);
+        Field started = TestSupport.field(HologramWorkBudget.class, "serverTickStarted");
         HologramWorkBudget.startServerTick();
         started.setLong(null, 0L);
         try {
@@ -599,8 +593,7 @@ public final class HologramServerLoadRegression {
             5 * ms,
             HologramWorkBudget.tickNanos(100 * ms, 160 * ms),
             "busy tick retains only a minimum progress slice");
-        Field cursor = HologramWorkspaceScheduler.class.getDeclaredField("nextSession");
-        cursor.setAccessible(true);
+        Field cursor = TestSupport.field(HologramWorkspaceScheduler.class, "nextSession");
         int previous = cursor.getInt(null);
         try {
             cursor.setInt(null, 0);
@@ -670,22 +663,14 @@ public final class HologramServerLoadRegression {
     }
 
     private static void productionJobDeltas() throws ReflectiveOperationException {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-            "player",
-            sun.misc.Unsafe.class,
-            HologramServiceEditRegression.ReadOnlyWorld.class,
-            java.util.UUID.class,
-            String.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) factory
             .invoke(null, unsafe, world, java.util.UUID.randomUUID(), "LoadFixture");
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previous = channel.get(null);
         try {
             SimpleAssert
@@ -1006,8 +991,7 @@ public final class HologramServerLoadRegression {
 
     @SuppressWarnings("unchecked")
     private static void taskScheduling() throws ReflectiveOperationException {
-        Field field = ServerTaskScheduler.class.getDeclaredField("SERVER_TASKS");
-        field.setAccessible(true);
+        Field field = TestSupport.field(ServerTaskScheduler.class, "SERVER_TASKS");
         Queue<Runnable> queue = (Queue<Runnable>) field.get(null);
         List<Runnable> previous = new ArrayList<>();
         Runnable task;
@@ -1036,30 +1020,20 @@ public final class HologramServerLoadRegression {
 
     @SuppressWarnings("unchecked")
     private static void callbackPendingCapacity() throws ReflectiveOperationException {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-            "player",
-            sun.misc.Unsafe.class,
-            HologramServiceEditRegression.ReadOnlyWorld.class,
-            java.util.UUID.class,
-            String.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
         List<net.minecraft.entity.player.EntityPlayerMP> peers = new ArrayList<>();
-        Field queueField = ServerTaskScheduler.class.getDeclaredField("SERVER_TASKS");
-        queueField.setAccessible(true);
+        Field queueField = TestSupport.field(ServerTaskScheduler.class, "SERVER_TASKS");
         Queue<Runnable> queue = (Queue<Runnable>) queueField.get(null);
         List<Runnable> saved = new ArrayList<>();
         Runnable pending;
         while ((pending = queue.poll()) != null) saved.add(pending);
-        Field gateField = HologramLibraryFacade.class.getDeclaredField("callbacks");
-        gateField.setAccessible(true);
+        Field gateField = TestSupport.field(HologramLibraryFacade.class, "callbacks");
         HologramRequestGate gate = (HologramRequestGate) gateField.get(null);
-        Field busyField = HologramBusyReplies.class.getDeclaredField("pending");
-        busyField.setAccessible(true);
+        Field busyField = TestSupport.field(HologramBusyReplies.class, "pending");
         java.util.Map<Object, Object> busy = (java.util.Map<Object, Object>) busyField.get(null);
         java.util.Map<Object, Object> savedBusy = new java.util.IdentityHashMap<>(busy);
         try {

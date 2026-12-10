@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -144,9 +145,7 @@ final class HologramMuiProbeInput {
         boolean modal = owner.ui.shell.hasModalPanel();
         evidence.put("modalPresent", modal);
         if (disabled) {
-            Method available = target.getClass()
-                .getDeclaredMethod("available");
-            available.setAccessible(true);
+            Method available = TestLabCommonOps.method(target.getClass(), "available");
             if (!Boolean.FALSE.equals(available.invoke(target)))
                 throw new IllegalStateException("Native action is not visibly unavailable: " + key);
             evidence.put("available", false);

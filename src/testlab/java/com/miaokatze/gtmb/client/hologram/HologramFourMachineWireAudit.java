@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -267,9 +268,4 @@ final class HologramFourMachineWireAudit {
         return (HologramNetwork.StockNativeReplies) field(HologramNetwork.class, "stockNativeReplies").get(null);
     }
 
-    private static Field field(Class<?> type, String name) throws ReflectiveOperationException {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
 }

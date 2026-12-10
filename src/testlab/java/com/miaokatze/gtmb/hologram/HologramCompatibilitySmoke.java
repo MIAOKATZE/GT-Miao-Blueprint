@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
 import java.lang.reflect.Field;
 import java.util.Map;
 import java.util.UUID;
@@ -602,16 +603,8 @@ public final class HologramCompatibilitySmoke {
     }
 
     private static Object session(EntityPlayerMP player) throws Exception {
-        Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         return ((Map<?, ?>) sessions.get(null)).get(player.getUniqueID());
-    }
-
-    private static Object get(Object session, String name) throws Exception {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(session);
     }
 
     private static NBTTagCompound action(Object session, String op) throws Exception {

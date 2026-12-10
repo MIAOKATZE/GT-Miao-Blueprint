@@ -63,8 +63,7 @@ final class HologramPlacementFixtureWorld extends HologramServiceEditRegression.
     }
 
     private static void setWorldField(World world, String name, Object value) throws ReflectiveOperationException {
-        Field field = World.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(World.class, name);
         field.set(world, value);
     }
 

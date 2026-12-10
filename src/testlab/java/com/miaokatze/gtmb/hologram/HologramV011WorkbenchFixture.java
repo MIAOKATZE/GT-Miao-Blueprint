@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
@@ -185,12 +186,6 @@ public final class HologramV011WorkbenchFixture {
             rows.appendTag(row);
         }
         return rows;
-    }
-
-    private static NBTTagCompound snapshot(TileEntity tile) {
-        NBTTagCompound tag = new NBTTagCompound();
-        tile.writeToNBT(tag);
-        return tag;
     }
 
     private static void require(boolean condition, String message) {

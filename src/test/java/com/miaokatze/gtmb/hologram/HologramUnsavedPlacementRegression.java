@@ -59,8 +59,7 @@ public final class HologramUnsavedPlacementRegression {
 
         Fixture() throws ReflectiveOperationException {
             HologramWorkspace.clear();
-            Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            singleton.setAccessible(true);
+            Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             unsafe = (sun.misc.Unsafe) singleton.get(null);
             world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);

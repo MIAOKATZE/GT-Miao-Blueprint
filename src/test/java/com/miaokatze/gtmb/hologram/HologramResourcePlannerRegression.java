@@ -105,8 +105,7 @@ public final class HologramResourcePlannerRegression {
         }
         SimpleAssert.that(sparse.result() == HologramHatchGeometry.Exterior.EMPTY, "no over-limit occupancy retained");
         for (String name : new String[] { "occupied", "queue" }) {
-            Field retained = HologramExteriorTask.class.getDeclaredField(name);
-            retained.setAccessible(true);
+            Field retained = TestSupport.field(HologramExteriorTask.class, name);
             SimpleAssert.that(retained.get(sparse) == null, "no over-limit " + name + " allocated");
         }
     }
@@ -319,8 +318,7 @@ public final class HologramResourcePlannerRegression {
     }
 
     private static void stagedParity() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -1448,8 +1446,7 @@ public final class HologramResourcePlannerRegression {
             HologramDeferredPlanRefresh.cancel(s);
             if (previous != null) HologramWorkspace.activate(owner, previous);
             else {
-                Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-                sessions.setAccessible(true);
+                Field sessions = TestSupport.field(HologramWorkspace.class, "SESSIONS");
                 ((java.util.Map<?, ?>) sessions.get(null)).remove(owner);
             }
         }

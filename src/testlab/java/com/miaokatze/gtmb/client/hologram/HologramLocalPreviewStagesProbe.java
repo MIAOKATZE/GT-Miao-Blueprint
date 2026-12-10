@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
@@ -1864,13 +1866,4 @@ final class HologramLocalPreviewStagesProbe {
         return true;
     }
 
-    private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
-        Field value = owner.getDeclaredField(name);
-        value.setAccessible(true);
-        return value;
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

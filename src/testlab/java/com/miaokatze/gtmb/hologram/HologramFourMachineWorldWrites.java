@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -129,7 +130,4 @@ final class HologramFourMachineWorldWrites {
         return result;
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

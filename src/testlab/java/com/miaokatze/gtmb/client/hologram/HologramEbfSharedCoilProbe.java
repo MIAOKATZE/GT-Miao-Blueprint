@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
@@ -183,7 +184,4 @@ final class HologramEbfSharedCoilProbe {
         return observedRefusal;
     }
 
-    private static void require(boolean valid, String message) {
-        if (!valid) throw new IllegalStateException(message);
-    }
 }

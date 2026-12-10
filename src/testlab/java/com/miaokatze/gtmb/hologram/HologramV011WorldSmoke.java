@@ -3,8 +3,10 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -803,20 +805,6 @@ public final class HologramV011WorldSmoke {
         }
     }
 
-    private static Object field(Object owner, String name) throws Exception {
-        Field value = owner.getClass()
-            .getDeclaredField(name);
-        value.setAccessible(true);
-        return value.get(owner);
-    }
-
-    private static void set(Object owner, String name, Object value) throws Exception {
-        Field target = owner.getClass()
-            .getDeclaredField(name);
-        target.setAccessible(true);
-        target.set(owner, value);
-    }
-
     private static void creative(EntityPlayerMP actor, boolean value) {
         actor.theItemInWorldManager.setGameType(
             value ? net.minecraft.world.WorldSettings.GameType.CREATIVE
@@ -893,12 +881,6 @@ public final class HologramV011WorldSmoke {
         row.setBoolean("passed", true);
         HologramV011Evidence.write(row.getString("scenario") + ".nbt", row);
         System.out.println("[GTMB-FOLLOWUP-WORLD] PASS " + row.getString("scenario"));
-    }
-
-    private static NBTTagCompound snapshot(TileEntity tile) {
-        NBTTagCompound tag = new NBTTagCompound();
-        tile.writeToNBT(tag);
-        return tag;
     }
 
     private static String nativeCarpenterOwner(EntityPlayerMP actor) throws Exception {

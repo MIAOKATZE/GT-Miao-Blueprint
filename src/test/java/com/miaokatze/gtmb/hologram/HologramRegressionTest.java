@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -37,37 +38,6 @@ public final class HologramRegressionTest {
         if (!MinecraftTestBootstrap.enter(HologramRegressionTest.class, args)) return;
         HologramConstructionJournal.STORAGE_ROOT
             .set(java.nio.file.Files.createTempDirectory("gtmb-construction-contracts-"));
-        if (java.util.Arrays.asList(args)
-            .contains("--native-channel-capabilities")) {
-            HologramNativeChannelCapabilitiesRegression.run();
-            System.out
-                .println("PASS native channel capture publication: discovered, declared, saved and inherited signals");
-            return;
-        }
-        if (java.util.Arrays.asList(args)
-            .contains("--littletiles-material-alias")) {
-            HologramLittleTilesMaterialAliasesRegression.run();
-            return;
-        }
-        if (java.util.Arrays.asList(args)
-            .contains("--saved-creative-placement")) {
-            HologramNativeSavedWorldRegression.runNativeLocalPlacement();
-            com.miaokatze.gtmb.client.hologram.HologramClientSavedPlacementRegression.runNativeRemoteConnected();
-            return;
-        }
-        if (java.util.Arrays.asList(args)
-            .contains("--saved-material-identities")) {
-            HologramNativeItemIdsRegression.run();
-            HologramSavedPlacementAdapterRegression.unboundMaterial();
-            System.out.println("PASS portable saved blueprint materials, display and no-debit refusal");
-            return;
-        }
-        if (java.util.Arrays.asList(args)
-            .contains("--blueprint-preview-input")) {
-            com.miaokatze.gtmb.client.hologram.HologramLocalPreviewRegression.run();
-            System.out.println("PASS blueprint preview input and detached display");
-            return;
-        }
         Map<String, Runnable> cases = new LinkedHashMap<>();
         cases.put(
             "native_preparation_reuses_actor_and_avoids_unrelated_catalog_work",
@@ -713,18 +683,11 @@ public final class HologramRegressionTest {
         Object previous = null;
         net.minecraft.entity.player.EntityPlayerMP owner = null, reconnect = null;
         try {
-            java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-            java.lang.reflect.Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-                "player",
-                sun.misc.Unsafe.class,
-                HologramServiceEditRegression.ReadOnlyWorld.class,
-                java.util.UUID.class,
-                String.class);
-            factory.setAccessible(true);
+            java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
             owner = (net.minecraft.entity.player.EntityPlayerMP) factory
                 .invoke(null, unsafe, world, actor, "DraftOwner");
             reconnect = (net.minecraft.entity.player.EntityPlayerMP) factory
@@ -739,32 +702,23 @@ public final class HologramRegressionTest {
                 int.class);
             constructor.setAccessible(true);
             Object session = constructor.newInstance(owner, 0, 64, 0, false, 2);
-            java.lang.reflect.Field sessionMap = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            sessionMap.setAccessible(true);
+            Field sessionMap = TestSupport.field(HologramWorkspace.class, "SESSIONS");
             sessions = (Map<java.util.UUID, Object>) sessionMap.get(null);
             previous = sessions.put(actor, session);
-            java.lang.reflect.Method set = HologramLibraryServiceRegression.class
-                .getDeclaredMethod("set", Object.class, String.class, Object.class);
-            java.lang.reflect.Method get = HologramLibraryServiceRegression.class
-                .getDeclaredMethod("get", Object.class, String.class);
-            set.setAccessible(true);
-            get.setAccessible(true);
-            set.invoke(null, session, "libraryUiActive", true);
-            set.invoke(null, session, "planRevision", 42L);
-            set.invoke(null, session, "blueprintSaveRevision", 42L);
+            TestSupport.set(session, "libraryUiActive", true);
+            TestSupport.set(session, "planRevision", 42L);
+            TestSupport.set(session, "blueprintSaveRevision", 42L);
             String receipt = java.util.UUID.randomUUID()
                 .toString(), local = "local_" + java.util.UUID.randomUUID();
-            set.invoke(null, session, "blueprintSaveReceipt", receipt);
-            set.invoke(null, session, "blueprintSaveLocalId", local);
-            set.invoke(null, session, "blueprintDirty", false);
+            TestSupport.set(session, "blueprintSaveReceipt", receipt);
+            TestSupport.set(session, "blueprintSaveLocalId", local);
+            TestSupport.set(session, "blueprintDirty", false);
             NBTTagCompound proof = new NBTTagCompound();
-            proof.setString("session", (String) get.invoke(null, session, "id"));
+            proof.setString("session", (String) TestSupport.get(session, "id"));
             proof.setLong("planRevision", 42L);
             proof.setString("saveReceipt", receipt);
             proof.setString("replaceLocalId", local);
-            java.lang.reflect.Field queue = com.miaokatze.gtmb.util.ServerTaskScheduler.class
-                .getDeclaredField("SERVER_TASKS");
-            queue.setAccessible(true);
+            java.lang.reflect.Field queue = TestSupport.field(com.miaokatze.gtmb.util.ServerTaskScheduler.class, "SERVER_TASKS");
             tasks = (java.util.Queue<Runnable>) queue.get(null);
             Runnable previousTask;
             while ((previousTask = tasks.poll()) != null) previousTasks.add(previousTask);
@@ -777,7 +731,7 @@ public final class HologramRegressionTest {
                     .run();
                 SimpleAssert.eq(
                     receipt,
-                    get.invoke(null, session, "blueprintSaveReceipt"),
+                    TestSupport.get(session, "blueprintSaveReceipt"),
                     "failed encoding cannot revoke another " + field);
             }
             HologramLibraryFacade.draftPreparationFailed(reconnect, proof, "encode failure");
@@ -785,7 +739,7 @@ public final class HologramRegressionTest {
                 .run();
             SimpleAssert.eq(
                 receipt,
-                get.invoke(null, session, "blueprintSaveReceipt"),
+                TestSupport.get(session, "blueprintSaveReceipt"),
                 "a reconnected actor cannot revoke the old owner capability");
             owner.worldObj = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -794,19 +748,19 @@ public final class HologramRegressionTest {
                 .run();
             SimpleAssert.eq(
                 receipt,
-                get.invoke(null, session, "blueprintSaveReceipt"),
+                TestSupport.get(session, "blueprintSaveReceipt"),
                 "a reloaded world cannot revoke another world capability");
             owner.worldObj = world;
             HologramLibraryFacade.draftPreparationFailed(owner, proof, "encode failure");
             SimpleAssert.eq(
                 receipt,
-                get.invoke(null, session, "blueprintSaveReceipt"),
+                TestSupport.get(session, "blueprintSaveReceipt"),
                 "the worker never mutates the server owner before its queued callback");
             tasks.remove()
                 .run();
             SimpleAssert.that(
-                ((String) get.invoke(null, session, "blueprintSaveReceipt")).isEmpty()
-                    && (Boolean) get.invoke(null, session, "blueprintDirty"),
+                ((String) TestSupport.get(session, "blueprintSaveReceipt")).isEmpty()
+                    && (Boolean) TestSupport.get(session, "blueprintDirty"),
                 "the exact issued capability is retired before preview verification and its draft stays dirty");
         } catch (Exception failure) {
             throw new RuntimeException(failure);
@@ -829,8 +783,7 @@ public final class HologramRegressionTest {
     private static void hatchMatching() {
         gregtech.api.interfaces.metatileentity.IMetaTileEntity tile;
         try {
-            java.lang.reflect.Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             tile = (gregtech.api.interfaces.metatileentity.IMetaTileEntity) ((sun.misc.Unsafe) field.get(null))
                 .allocateInstance(gregtech.api.metatileentity.implementations.MTEHatchInput.class);
         } catch (ReflectiveOperationException failure) {
@@ -1111,9 +1064,7 @@ public final class HologramRegressionTest {
                 .hasTagCompound(),
             "template never clones source NBT");
         try {
-            java.lang.reflect.Method validate = HologramPresets.class
-                .getDeclaredMethod("validateCell", HologramPresets.Cell.class);
-            validate.setAccessible(true);
+            java.lang.reflect.Method validate = TestSupport.method(HologramPresets.class, "validateCell", HologramPresets.Cell.class);
             validate.invoke(null, cell);
             cell.x = Integer.MIN_VALUE;
             try {
@@ -1461,12 +1412,10 @@ public final class HologramRegressionTest {
 
     private static net.minecraft.entity.player.EntityPlayerMP materialPlayer() {
         try {
-            java.lang.reflect.Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) ((sun.misc.Unsafe) field
                 .get(null)).allocateInstance(net.minecraft.entity.player.EntityPlayerMP.class);
-            java.lang.reflect.Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
-            identity.setAccessible(true);
+            Field identity = TestSupport.field(net.minecraft.entity.Entity.class, "entityUniqueID");
             identity.set(player, java.util.UUID.randomUUID());
             player.inventory = new net.minecraft.entity.player.InventoryPlayer(player);
             player.inventoryContainer = new net.minecraft.inventory.Container() {
@@ -1546,8 +1495,7 @@ public final class HologramRegressionTest {
 
     private static void frames() {
         try {
-            java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             // Avoid a global GameRegistry mutation: these tested methods use no instance fields.
             gregtech.common.blocks.BlockFrameBox frame = (gregtech.common.blocks.BlockFrameBox) unsafe
@@ -1749,8 +1697,7 @@ public final class HologramRegressionTest {
 
     private static void retiredControlPackets() {
         try {
-            java.lang.reflect.Field receiver = HologramNetwork.class.getDeclaredField("receiver");
-            receiver.setAccessible(true);
+            Field receiver = TestSupport.field(HologramNetwork.class, "receiver");
             Object previous = receiver.get(null);
             int[] snapshots = { 0 };
             HologramNetwork.setClientReceiver(ignored -> snapshots[0]++);

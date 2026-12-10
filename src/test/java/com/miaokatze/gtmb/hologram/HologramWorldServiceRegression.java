@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -29,8 +31,7 @@ public final class HologramWorldServiceRegression {
 
     public static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(FeedbackPlayer.class);
             UUID actorId = UUID.fromString("204d8323-b5d7-42db-8d11-273ce72bc4a5");
@@ -78,8 +79,7 @@ public final class HologramWorldServiceRegression {
             settings.containers = false;
             settings.me = false;
             set(session, "materialContext", new HologramMaterials.Context(player, settings));
-            Method populate = HologramBlueprintProjection.class.getDeclaredMethod("populateVirtual", type);
-            populate.setAccessible(true);
+            Method populate = TestSupport.method(HologramBlueprintProjection.class, "populateVirtual", type);
             populate.invoke(null, session);
             unavailableQuickSelectionKeepsDraft(session, player);
             completedJobQuickPlacementGuards(session, player);
@@ -87,9 +87,7 @@ public final class HologramWorldServiceRegression {
             cancelledExecutionRetiresItsScreen(player);
             retiredControllerOpening(session, player, world);
             replacementActorCannotReuseSession(unsafe, player, world, ctor);
-            Method action = HologramAuthoringWorkflow.class
-                .getDeclaredMethod("blueprintAction", type, NBTTagCompound.class, String.class);
-            action.setAccessible(true);
+            Method action = TestSupport.method(HologramAuthoringWorkflow.class, "blueprintAction", type, NBTTagCompound.class, String.class);
             NBTTagCompound request = new NBTTagCompound();
             request.setString("session", (String) get(session, "id"));
             request.setLong("planRevision", (Long) get(session, "planRevision"));
@@ -335,8 +333,7 @@ public final class HologramWorldServiceRegression {
     /** Exercise the retired controller block entry and the still-available ordinary air entry. */
     private static void retiredControllerOpening(Object session, EntityPlayerMP player,
         HologramServiceEditRegression.ReadOnlyWorld world) throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object previous = sessions.put(player.getUniqueID(), session);
@@ -409,8 +406,7 @@ public final class HologramWorldServiceRegression {
         s.placementReviewNonce = 17;
         s.executionRequestId = UUID.randomUUID()
             .toString();
-        Field field = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) field.get(null);
         UUID actor = player.getUniqueID();
@@ -445,8 +441,7 @@ public final class HologramWorldServiceRegression {
 
     private static void cancelLockedPlacementKeepsDraft(Object session, EntityPlayerMP player)
         throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object originalSession = sessions.put(player.getUniqueID(), session);
@@ -553,8 +548,7 @@ public final class HologramWorldServiceRegression {
     /** Pure guard coverage; full preset reload and fresh material contexts are exercised by the FML/socket suites. */
     private static void completedJobQuickPlacementGuards(Object session, EntityPlayerMP player)
         throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object originalSession = sessions.get(player.getUniqueID());
@@ -640,8 +634,7 @@ public final class HologramWorldServiceRegression {
 
     private static void unavailableQuickSelectionKeepsDraft(Object session, EntityPlayerMP player)
         throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object previous = sessions.put(player.getUniqueID(), session);
@@ -706,8 +699,7 @@ public final class HologramWorldServiceRegression {
 
     private static void positionLockRequiresSeparateWorldReview(Object session, EntityPlayerMP player,
         NBTTagCompound request, Method action) throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object previous = sessions.put(player.getUniqueID(), session);
@@ -779,9 +771,7 @@ public final class HologramWorldServiceRegression {
             SimpleAssert.that(
                 !planning.localPlanPending && planning.placementReviewIssued,
                 "budgeted placement validation finishes before policy edits receive review authority");
-            Method dismiss = HologramProjectorWorkflow.class
-                .getDeclaredMethod("dismissPresetBrowse", session.getClass());
-            dismiss.setAccessible(true);
+            Method dismiss = TestSupport.method(HologramProjectorWorkflow.class, "dismissPresetBrowse", session.getClass());
             dismiss.invoke(null, session);
             SimpleAssert.eq(
                 true,
@@ -825,8 +815,7 @@ public final class HologramWorldServiceRegression {
             "replacement actor has the same nonnull player UUID");
         Object oldSession = constructor.newInstance(owner, 0, 64, 0, false, 2);
         set(oldSession, "open", true);
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         java.util.Map<UUID, Object> sessions = (java.util.Map<UUID, Object>) sessionsField.get(null);
         Object previous = sessions.put(identity, oldSession);
@@ -867,17 +856,13 @@ public final class HologramWorldServiceRegression {
         world.occupant = new TileEntityChest();
         TileEntityChest original = (TileEntityChest) world.occupant;
         Class<?> type = session.getClass();
-        Method populate = HologramBlueprintProjection.class.getDeclaredMethod("populateVirtual", type);
-        populate.setAccessible(true);
+        Method populate = TestSupport.method(HologramBlueprintProjection.class, "populateVirtual", type);
         populate.invoke(null, session);
         HologramCapture.Cell cell = ((HologramCapture) get(session, "capture")).cells.get(0);
-        Method harvest = HologramCellPolicy.class.getDeclaredMethod("recoverable", type, HologramCapture.Cell.class);
-        harvest.setAccessible(true);
+        Method harvest = TestSupport.method(HologramCellPolicy.class, "recoverable", type, HologramCapture.Cell.class);
         SimpleAssert
             .eq(false, harvest.invoke(null, session, cell), "ordinary chest has no destructive harvest authority");
-        Method classify = HologramPlanPolicy.class
-            .getDeclaredMethod("classify", type, HologramCapture.Cell.class, int.class);
-        classify.setAccessible(true);
+        Method classify = TestSupport.method(HologramPlanPolicy.class, "classify", type, HologramCapture.Cell.class, int.class);
         SimpleAssert.eq(
             "satisfied",
             classify.invoke(null, session, cell, 0),
@@ -932,16 +917,12 @@ public final class HologramWorldServiceRegression {
         java.util.Set<Integer> selection = (java.util.Set<Integer>) get(session, "selectedIndices");
         selection.clear();
         selection.add(0);
-        Method scope = HologramSessionPolicy.class
-            .getDeclaredMethod("inScope", session.getClass(), HologramCapture.Cell.class, int.class);
-        scope.setAccessible(true);
+        Method scope = TestSupport.method(HologramSessionPolicy.class, "inScope", session.getClass(), HologramCapture.Cell.class, int.class);
         SimpleAssert.eq(
             true,
             scope.invoke(null, session, other, 1),
             "locked placement reviews the other structure even while inspecting one selected cell");
-        Method edit = HologramSessionPolicy.class
-            .getDeclaredMethod("editableStructureCell", session.getClass(), HologramCapture.Cell.class);
-        edit.setAccessible(true);
+        Method edit = TestSupport.method(HologramSessionPolicy.class, "editableStructureCell", session.getClass(), HologramCapture.Cell.class);
         SimpleAssert.eq(
             false,
             edit.invoke(null, session, other),
@@ -978,17 +959,4 @@ public final class HologramWorldServiceRegression {
         SimpleAssert.eq(false, scope.invoke(null, session, other, 1), "normal structure selection retains batch scope");
     }
 
-    private static Object get(Object session, String key) throws ReflectiveOperationException {
-        Field field = session.getClass()
-            .getDeclaredField(key);
-        field.setAccessible(true);
-        return field.get(session);
-    }
-
-    private static void set(Object session, String key, Object value) throws ReflectiveOperationException {
-        Field field = session.getClass()
-            .getDeclaredField(key);
-        field.setAccessible(true);
-        field.set(session, value);
-    }
 }

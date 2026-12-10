@@ -52,9 +52,7 @@ final class HologramLazyDeclarationRegression {
                 "hint capture never evaluates unreviewed deferred controller supplier");
 
             // StructureLib caches an already resolved declaration. Read that exact leaf without re-running its factory.
-            Field initialized = deferred.getClass()
-                .getDeclaredField("elem");
-            initialized.setAccessible(true);
+            Field initialized = TestSupport.field(deferred.getClass(), "elem");
             initialized.set(deferred, StructureUtility.ofBlock(Blocks.stone, 0));
             IStructureElement<Object> casing = StructureUtility.onElementPass(
                 context -> { throw new AssertionError("casing counter must not execute during declaration capture"); },
@@ -89,14 +87,12 @@ final class HologramLazyDeclarationRegression {
     }
 
     private static void inertFrames(ItemStack signal) throws ReflectiveOperationException {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         // Avoid the GT++ registration constructor; exercise the actual block implementation and native TE contract.
         BlockBaseModular frame = (BlockBaseModular) unsafe.allocateInstance(BlockBaseModular.class);
         frame.blockType = BasicBlock.BlockTypes.FRAME;
-        Field provider = Block.class.getDeclaredField("isTileProvider");
-        provider.setAccessible(true);
+        Field provider = TestSupport.field(Block.class, "isTileProvider");
         provider.setBoolean(frame, true);
         SimpleAssert.that(
             frame.hasTileEntity(0) && frame.createNewTileEntity(null, 0) == null,
@@ -111,9 +107,7 @@ final class HologramLazyDeclarationRegression {
             "fixed declaration recovers the native inert GT++ frame");
         HologramCapture.Cell cell = new HologramCapture.Cell(declared, 0, 0, 0);
         cell.block = frame;
-        Method destructive = HologramCellPolicy.class
-            .getDeclaredMethod("destructive", HologramCapture.Cell.class, Block.class, int.class);
-        destructive.setAccessible(true);
+        Method destructive = TestSupport.method(HologramCellPolicy.class, "destructive", HologramCapture.Cell.class, Block.class, int.class);
         SimpleAssert
             .eq(true, destructive.invoke(null, cell, frame, 0), "declared native inert frame can be dismantled");
         SimpleAssert.eq(false, destructive.invoke(null, cell, frame, 1), "undeclared frame metadata stays protected");

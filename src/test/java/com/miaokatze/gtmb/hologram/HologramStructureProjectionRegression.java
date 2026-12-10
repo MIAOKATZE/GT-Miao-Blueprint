@@ -35,8 +35,7 @@ final class HologramStructureProjectionRegression {
         Thread.currentThread()
             .setName("Server thread");
         try {
-            Field access = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            access.setAccessible(true);
+            Field access = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) access.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -165,9 +164,7 @@ final class HologramStructureProjectionRegression {
 
     private static void nativeHintProtocol(sun.misc.Unsafe unsafe,
         HologramDynamicDefinitionRegression.DynamicController controller) throws ReflectiveOperationException {
-        java.lang.reflect.Method players = HologramControllerCaptureRegression.class
-            .getDeclaredMethod("player", sun.misc.Unsafe.class);
-        players.setAccessible(true);
+        java.lang.reflect.Method players = TestSupport.method(HologramControllerCaptureRegression.class, "player", sun.misc.Unsafe.class);
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) players
             .invoke(null, unsafe);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) player.worldObj;
@@ -292,8 +289,7 @@ final class HologramStructureProjectionRegression {
         SimpleAssert.that(
             HologramDeclarationPurity.contextFree(stable) && !HologramDeclarationPurity.contextFree(contextual),
             "projection uses the existing declaration stability boundary");
-        Field proxy = StructureLib.class.getDeclaredField("proxy");
-        proxy.setAccessible(true);
+        Field proxy = TestSupport.field(StructureLib.class, "proxy");
         Object previous = proxy.get(null);
         ContextHints hints = (ContextHints) unsafe.allocateInstance(ContextHints.class);
         proxy.set(null, hints);

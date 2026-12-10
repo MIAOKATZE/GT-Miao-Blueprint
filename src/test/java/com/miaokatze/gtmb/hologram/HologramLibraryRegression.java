@@ -89,18 +89,14 @@ public final class HologramLibraryRegression {
 
     @SuppressWarnings("unchecked")
     private static void integratedSaveIngress() throws Exception {
-        Field global = MinecraftServer.class.getDeclaredField("mcServer");
-        global.setAccessible(true);
+        Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object previous = global.get(null);
-        Field queueField = HologramLibraryFacade.class.getDeclaredField("inbound");
-        queueField.setAccessible(true);
+        Field queueField = TestSupport.field(HologramLibraryFacade.class, "inbound");
         java.util.Queue<Object> queue = (java.util.Queue<Object>) queueField.get(null);
-        Field pendingField = HologramLibraryFacade.class.getDeclaredField("pending");
-        pendingField.setAccessible(true);
+        Field pendingField = TestSupport.field(HologramLibraryFacade.class, "pending");
         Map<UUID, HologramLibraryProtocol.RequestQuota> pending = (Map<UUID, HologramLibraryProtocol.RequestQuota>) pendingField
             .get(null);
-        Field quotaField = HologramLibraryFacade.class.getDeclaredField("inboundQuota");
-        quotaField.setAccessible(true);
+        Field quotaField = TestSupport.field(HologramLibraryFacade.class, "inboundQuota");
         HologramLibraryProtocol.RequestQuota globalQuota = (HologramLibraryProtocol.RequestQuota) quotaField.get(null);
         SimpleAssert.that(queue.isEmpty(), "integrated ingress starts with no unrelated queued requests");
         EntityPlayerMP actor = player(UUID.randomUUID(), "IntegratedPrivateOwner");
@@ -995,8 +991,7 @@ public final class HologramLibraryRegression {
     }
 
     private static void publicDownloadPreservesPortableArtifact() throws Exception {
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previous = channel.get(null);
         Path directory = Files.createTempDirectory("gtmb-public-download-");
         List<Channel> channels = new ArrayList<>();
@@ -1077,9 +1072,7 @@ public final class HologramLibraryRegression {
 
             HologramLibraryDownload.Assembly assembly = new HologramLibraryDownload.Assembly(
                 header.getInteger("total"));
-            Method sendDownload = HologramServerLibrary.class
-                .getDeclaredMethod("sendDownload", reader.getClass(), long.class);
-            sendDownload.setAccessible(true);
+            Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", reader.getClass(), long.class);
             long now = System.nanoTime();
             for (int i = 0; i < 8 && get(reader, "download") != null; i++) {
                 long poll = now + TimeUnit.MILLISECONDS.toNanos(100L * i);
@@ -1155,8 +1148,7 @@ public final class HologramLibraryRegression {
     private static void publicCopySurvivesPeerEviction(HologramServerLibrary store, LibraryReplyCapture capture,
         NBTTagCompound request, List<Channel> channels) throws Exception {
         EntityPlayerMP reader = connectedLibraryPlayer("CopyChurnReader", channels);
-        Method pump = HologramServerLibrary.class.getDeclaredMethod("pump");
-        pump.setAccessible(true);
+        Method pump = TestSupport.method(HologramServerLibrary.class, "pump");
         @SuppressWarnings("unchecked")
         Map<UUID, Object> peers = (Map<UUID, Object>) get(store, "peers");
         int capacity = (Integer) get(store, "MAX_PEERS");
@@ -1172,9 +1164,7 @@ public final class HologramLibraryRegression {
             Object originalPeer = peers.get(reader.getUniqueID());
             SimpleAssert.that(originalPeer != null, "real submit acquired a mailbox for the authenticated reader");
             pump.invoke(store);
-            Method sendDownload = HologramServerLibrary.class
-                .getDeclaredMethod("sendDownload", originalPeer.getClass(), long.class);
-            sendDownload.setAccessible(true);
+            Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", originalPeer.getClass(), long.class);
             long now = System.nanoTime();
             for (int i = 0; i < 8 && get(originalPeer, "download") != null; i++)
                 sendDownload.invoke(store, originalPeer, now + TimeUnit.MILLISECONDS.toNanos(100L * i));
@@ -1663,8 +1653,7 @@ public final class HologramLibraryRegression {
                     .that(store.uploadAdmitted(actor, chunk), "late old cancellation cannot revoke replacement task");
                 Object current = get(peer, "upload");
                 set(current, "lastActivity", System.nanoTime() - HologramLibraryProtocol.TIMEOUT_NANOS - 1);
-                Method pump = HologramServerLibrary.class.getDeclaredMethod("pump");
-                pump.setAccessible(true);
+                Method pump = TestSupport.method(HologramServerLibrary.class, "pump");
                 pump.invoke(store);
                 SimpleAssert.that(
                     get(peer, "upload") == null && !store.uploadAdmitted(actor, chunk),
@@ -1900,8 +1889,7 @@ public final class HologramLibraryRegression {
     }
 
     private static void publicationLeavesPageRefreshToClient() throws Exception {
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previous = channel.get(null);
         Path directory = Files.createTempDirectory("gtmb-public-pagination-");
         HologramServerLibrary store = new HologramServerLibrary(
@@ -1961,10 +1949,8 @@ public final class HologramLibraryRegression {
             Constructor<?> create = clientType.getDeclaredConstructor();
             create.setAccessible(true);
             Object client = create.newInstance();
-            Method receive = clientType.getDeclaredMethod("receive", NBTTagCompound.class);
-            receive.setAccessible(true);
-            Method deleteSelected = clientType.getDeclaredMethod("deleteSelected", boolean.class);
-            deleteSelected.setAccessible(true);
+            Method receive = TestSupport.method(clientType, "receive", NBTTagCompound.class);
+            Method deleteSelected = TestSupport.method(clientType, "deleteSelected", boolean.class);
             receive.invoke(client, capture.replies.remove(0));
             // Page two survives 14 -> 13, then clamps to page one on 13 -> 12. Also verify 1 -> 0.
             for (int count = entryCount + 1; count > 0; count--) {
@@ -2200,8 +2186,7 @@ public final class HologramLibraryRegression {
                     new HologramLibraryPermissions.Group("too_many", "超限", true, true, 10, members))),
             "member count is bounded");
 
-        Field global = MinecraftServer.class.getDeclaredField("mcServer");
-        global.setAccessible(true);
+        Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object beforeServer = global.get(null);
         HologramServerLibrary store = null;
         List<Channel> channels = new ArrayList<>();
@@ -2248,9 +2233,7 @@ public final class HologramLibraryRegression {
                     groups.get(1)));
             runWorker(active, () -> ((HologramLibraryConfig) get(active, "config")).update(true, 3, 20, 30, revoked));
             runWorker(active, () -> {
-                Method sendDownload = HologramServerLibrary.class
-                    .getDeclaredMethod("sendDownload", publisher.getClass(), long.class);
-                sendDownload.setAccessible(true);
+                Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", publisher.getClass(), long.class);
                 sendDownload.invoke(active, publisher, System.nanoTime());
             });
             SimpleAssert
@@ -2296,8 +2279,7 @@ public final class HologramLibraryRegression {
 
     private static void permissions() throws Exception {
         sun.misc.Unsafe unsafe = unsafe();
-        Field global = MinecraftServer.class.getDeclaredField("mcServer");
-        global.setAccessible(true);
+        Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object previous = global.get(null);
         try {
             DedicatedServer server = (DedicatedServer) unsafe.allocateInstance(DedicatedServer.class);
@@ -2548,14 +2530,12 @@ public final class HologramLibraryRegression {
     }
 
     private static sun.misc.Unsafe unsafe() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         return (sun.misc.Unsafe) field.get(null);
     }
 
     private static void handle(HologramServerLibrary store, Object peer, NBTTagCompound request) throws Exception {
-        Method method = HologramServerLibrary.class.getDeclaredMethod("handle", peer.getClass(), NBTTagCompound.class);
-        method.setAccessible(true);
+        Method method = TestSupport.method(HologramServerLibrary.class, "handle", peer.getClass(), NBTTagCompound.class);
         try {
             method.invoke(store, peer, request);
         } catch (InvocationTargetException failure) {
@@ -2564,8 +2544,7 @@ public final class HologramLibraryRegression {
     }
 
     private static void invoke(HologramServerLibrary store, String name, Object peer) throws Exception {
-        Method method = HologramServerLibrary.class.getDeclaredMethod(name, peer.getClass());
-        method.setAccessible(true);
+        Method method = TestSupport.method(HologramServerLibrary.class, name, peer.getClass());
         method.invoke(store, peer);
     }
 
@@ -2589,8 +2568,7 @@ public final class HologramLibraryRegression {
     private static Object get(Object object, String name) throws Exception {
         for (Class<?> type = object.getClass(); type != null; type = type.getSuperclass()) {
             try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
+                Field field = TestSupport.field(type, name);
                 return field.get(object);
             } catch (NoSuchFieldException absent) {}
         }
@@ -2600,8 +2578,7 @@ public final class HologramLibraryRegression {
     private static void set(Object object, String name, Object value) throws Exception {
         for (Class<?> type = object.getClass(); type != null; type = type.getSuperclass()) {
             try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
+                Field field = TestSupport.field(type, name);
                 field.set(object, value);
                 return;
             } catch (NoSuchFieldException absent) {}

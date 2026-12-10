@@ -154,8 +154,7 @@ public final class HologramFourMachineWorldAudit {
     private static int integer(Object value, String name) {
         for (Class<?> type = value.getClass(); type != null; type = type.getSuperclass()) {
             try {
-                Field field = type.getDeclaredField(name);
-                field.setAccessible(true);
+                Field field = TestLabCommonOps.field(type, name);
                 Object data = field.get(value);
                 if (!(data instanceof Number))
                     throw new IllegalStateException("Native hatch skin field is not numeric");

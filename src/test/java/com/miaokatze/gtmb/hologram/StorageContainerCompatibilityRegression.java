@@ -417,8 +417,7 @@ public final class StorageContainerCompatibilityRegression {
     }
 
     private static void mapping(Class<?> type, String id) throws Exception {
-        Method method = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
-        method.setAccessible(true);
+        Method method = TestSupport.method(TileEntity.class, "addMapping", Class.class, String.class);
         method.invoke(null, type, id);
     }
 
@@ -439,16 +438,13 @@ public final class StorageContainerCompatibilityRegression {
     }
 
     private static void add(Object registry, int slot, String name, Object value) throws Exception {
-        Method method = cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class
-            .getDeclaredMethod("add", int.class, String.class, Object.class, BitSet.class);
-        method.setAccessible(true);
+        Method method = TestSupport.method(cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class, "add", int.class, String.class, Object.class, BitSet.class);
         method.invoke(registry, slot, name, value, new BitSet());
     }
 
     private static Field field(Class<?> type, String name) throws NoSuchFieldException {
         for (Class<?> current = type; current != null; current = current.getSuperclass()) try {
-            Field field = current.getDeclaredField(name);
-            field.setAccessible(true);
+            Field field = TestSupport.field(current, name);
             return field;
         } catch (NoSuchFieldException absent) {}
         throw new NoSuchFieldException(name);

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
@@ -170,10 +171,6 @@ public final class HologramConstructionRecoverySmoke {
             "coverage",
             "actual world/main inventory; sparse durable suspend/restart/resolve; unrelated slot preserved; native chest-backed extraction fault; adjudication; no writer restoration-catch or live AE grid claim");
         return result;
-    }
-
-    private static void require(boolean valid, String message) {
-        if (!valid) throw new IllegalStateException(message);
     }
 
     private static void rejects(Runnable action, String message) {

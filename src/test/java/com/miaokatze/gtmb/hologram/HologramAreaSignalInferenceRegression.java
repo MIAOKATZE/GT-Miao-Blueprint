@@ -58,8 +58,7 @@ public final class HologramAreaSignalInferenceRegression {
             HintedStone.class,
             element -> new HologramDeclarationAdapters.Declaration(
                 new HologramPureElementsRegression.Leaf(true, Blocks.stone, null)))) {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             SceneWorld world = (SceneWorld) ((sun.misc.Unsafe) field.get(null)).allocateInstance(SceneWorld.class);
             world.blocks = new HashMap<>();
             SceneController source = (SceneController) HologramDetachedController.create(id, ExtendedFacing.DEFAULT);
@@ -103,8 +102,7 @@ public final class HologramAreaSignalInferenceRegression {
         SimpleAssert.that(polls < 512, "inference completes within resumable work slices");
         String diagnostic = "";
         if (height != ChannelDataAccessor.getChannelData(inference.capture().trigger, "height")) {
-            Field machineField = HologramAreaSignalInference.class.getDeclaredField("machine");
-            machineField.setAccessible(true);
+            Field machineField = TestSupport.field(HologramAreaSignalInference.class, "machine");
             MTEEnhancedMultiBlockBase<?> cloned = (MTEEnhancedMultiBlockBase<?>) machineField.get(inference);
             diagnostic = "; source=" + source.getBaseMetaTileEntity()
                 .getXCoord()

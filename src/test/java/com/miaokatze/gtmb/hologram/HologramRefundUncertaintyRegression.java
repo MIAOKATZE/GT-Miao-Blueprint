@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -62,9 +63,7 @@ public final class HologramRefundUncertaintyRegression {
         HologramRecoveryDeliveryRegression.Fixture fixture = new HologramRecoveryDeliveryRegression.Fixture();
         fixture.player.inventory.mainInventory[1] = null;
         reloaded.setBoolean("gtmbRecoveryMeFirst", true);
-        java.lang.reflect.Method enqueue = HologramMaterials.Context.class
-            .getDeclaredMethod("enqueueRecovery", NBTTagCompound.class);
-        enqueue.setAccessible(true);
+        java.lang.reflect.Method enqueue = TestSupport.method(HologramMaterials.Context.class, "enqueueRecovery", NBTTagCompound.class);
         enqueue.invoke(fixture.context, reloaded);
         enqueue.invoke(fixture.context, reloaded.copy());
         expectFailure(fixture.context::flushRecovery);
@@ -192,10 +191,6 @@ public final class HologramRefundUncertaintyRegression {
             action.run();
             throw new AssertionError("Expected native/quarantine failure");
         } catch (IllegalStateException expected) {}
-    }
-
-    private static void require(boolean value, String message) {
-        if (!value) throw new AssertionError(message);
     }
 
     private static final class FluidAccess implements HologramMaterials.FluidAccess {

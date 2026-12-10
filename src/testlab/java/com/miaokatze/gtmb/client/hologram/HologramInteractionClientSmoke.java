@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Field;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -1571,8 +1573,7 @@ public final class HologramInteractionClientSmoke {
                     : held.getTagCompound()
                         .getString("gtitHologramToolId"));
         }
-        java.lang.reflect.Field distance = HologramClient.class.getDeclaredField("previewDistance");
-        distance.setAccessible(true);
+        Field distance = TestLabCommonOps.field(HologramClient.class, "previewDistance");
         observation.setInteger(
             "previewDistance",
             ((com.miaokatze.gtmb.hologram.HologramWorldFlow.PreviewDistance) distance.get(null)).distance());
@@ -2065,8 +2066,7 @@ public final class HologramInteractionClientSmoke {
     }
 
     private static void keyboard(int key, boolean down) throws Exception {
-        java.lang.reflect.Field buffer = Keyboard.class.getDeclaredField("keyDownBuffer");
-        buffer.setAccessible(true);
+        Field buffer = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         ((java.nio.ByteBuffer) buffer.get(null)).put(key, (byte) (down ? 1 : 0));
     }
 
@@ -2136,8 +2136,7 @@ public final class HologramInteractionClientSmoke {
     }
 
     private static Object observedKeyboardBuffer() throws Exception {
-        java.lang.reflect.Field field = Keyboard.class.getDeclaredField("keyDownBuffer");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         return field.get(null);
     }
 

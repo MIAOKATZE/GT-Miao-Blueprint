@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,8 +56,7 @@ public final class HologramControllerCaptureRegression {
         Thread.currentThread()
             .setName("Server thread");
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             orderedAdmissionSlices();
             rejectsNativeFamilyChoices();
@@ -227,8 +227,7 @@ public final class HologramControllerCaptureRegression {
         java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong();
         List<String> order = new ArrayList<>();
         int[] continuations = { 0 };
-        Field nextSession = HologramWorkspaceScheduler.class.getDeclaredField("nextSession");
-        nextSession.setAccessible(true);
+        Field nextSession = TestSupport.field(HologramWorkspaceScheduler.class, "nextSession");
         int previousSession = nextSession.getInt(null);
         try {
             nextSession.setInt(null, 0);
@@ -401,9 +400,7 @@ public final class HologramControllerCaptureRegression {
             }));
         com.gtnewhorizon.structurelib.structure.IStructureElement<Object> lazy = StructureUtility
             .lazy(controller -> { throw new AssertionError("projection ran lazy factory"); });
-        Field initialized = lazy.getClass()
-            .getDeclaredField("elem");
-        initialized.setAccessible(true);
+        Field initialized = TestSupport.field(lazy.getClass(), "elem");
         initialized.set(lazy, StructureUtility.ofBlock(Blocks.wool, 8));
         com.gtnewhorizon.structurelib.structure.IStructureElement<Object> uninitialized = StructureUtility
             .lazy(controller -> { throw new IllegalStateException("native output unavailable"); });
@@ -433,8 +430,7 @@ public final class HologramControllerCaptureRegression {
             .addShape("factories", new String[][] { { "ABCDEFGHIJ" } });
         for (int i = 0; i < elements.size(); i++) definition.addElement((char) ('A' + i), elements.get(i));
         com.gtnewhorizon.structurelib.structure.IStructureDefinition<Object> frozen = definition.build();
-        Field proxy = com.gtnewhorizon.structurelib.StructureLib.class.getDeclaredField("proxy");
-        proxy.setAccessible(true);
+        Field proxy = TestSupport.field(com.gtnewhorizon.structurelib.StructureLib.class, "proxy");
         Object oldProxy = proxy.get(null);
         proxy.set(null, unsafe.allocateInstance(ProjectionProxy.class));
         try (com.miaokatze.gtmb.api.GTMBExtensions.Registration source = com.miaokatze.gtmb.api.StructureSources
@@ -658,8 +654,7 @@ public final class HologramControllerCaptureRegression {
             request,
             java.util.Collections.emptyList());
         var next = new HologramAeCraftingOrders.Order(s.player, null, null, request, java.util.Collections.emptyList());
-        Field field = HologramAeCraftingOrders.class.getDeclaredField("ORDERS");
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramAeCraftingOrders.class, "ORDERS");
         Map<UUID, HologramAeCraftingOrders.Order> orders = (Map<UUID, HologramAeCraftingOrders.Order>) field.get(null);
         UUID owner = s.player.getUniqueID();
         SimpleAssert.that(!orders.containsKey(owner), "cancellation fixture starts without an active order");
@@ -702,8 +697,7 @@ public final class HologramControllerCaptureRegression {
 
     private static void projectionMarkerBoundary(HologramSession s,
         com.gtnewhorizon.structurelib.structure.IStructureElement<?> unknown) throws ReflectiveOperationException {
-        Field marker = com.gtnewhorizon.structurelib.StructureLib.class.getDeclaredField("blockHint");
-        marker.setAccessible(true);
+        Field marker = TestSupport.field(com.gtnewhorizon.structurelib.StructureLib.class, "blockHint");
         Object previous = marker.get(null);
         marker.set(null, Blocks.glass);
         try {
@@ -774,8 +768,7 @@ public final class HologramControllerCaptureRegression {
         net.minecraft.block.Block previousBlock = GregTechAPI.sBlockMachines;
         gregtech.api.interfaces.metatileentity.IMetaTileEntity previousEnergy = GregTechAPI.METATILEENTITIES[energyId],
             previousMuffler = GregTechAPI.METATILEENTITIES[mufflerId];
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);
         Field proxy = com.gtnewhorizon.structurelib.StructureLib.class.getDeclaredField("proxy"),
             marker = com.gtnewhorizon.structurelib.StructureLib.class.getDeclaredField("blockHint");
@@ -814,16 +807,13 @@ public final class HologramControllerCaptureRegression {
             Map<gregtech.api.interfaces.IHatchElement<?>, Integer> quotas = new java.util.LinkedHashMap<>();
             quotas.put(gregtech.api.enums.HatchElement.Energy, 2);
             quotas.put(gregtech.api.enums.HatchElement.Muffler, 1);
-            java.lang.reflect.Method fixture = HologramSemanticSafetyRegression.class
-                .getDeclaredMethod("presetSession", sun.misc.Unsafe.class, Map.class, ItemStack[].class);
-            fixture.setAccessible(true);
+            java.lang.reflect.Method fixture = TestSupport.method(HologramSemanticSafetyRegression.class, "presetSession", sun.misc.Unsafe.class, Map.class, ItemStack[].class);
             HologramSession s = (HologramSession) fixture
                 .invoke(null, unsafe, quotas, new ItemStack[] { energy, muffler });
             s.player.posY = 64;
             s.player.capabilities.allowEdit = true;
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) s.player.worldObj;
-            Field storage = net.minecraft.world.World.class.getDeclaredField("perWorldStorage");
-            storage.setAccessible(true);
+            Field storage = TestSupport.field(net.minecraft.world.World.class, "perWorldStorage");
             storage.set(world, new net.minecraft.world.storage.MapStorage(null));
             HologramDynamicDefinitionRegression.DynamicController machine = new HologramDynamicDefinitionRegression.DynamicController();
             HologramDynamicDefinitionRegression.NativeTile base = (HologramDynamicDefinitionRegression.NativeTile) unsafe
@@ -1352,11 +1342,9 @@ public final class HologramControllerCaptureRegression {
         Object collector = constructor.newInstance(s, null);
         // Full DTO preparation initializes its row cache after metadata, before the native cell stage.
         if (!s.capture.projectionOnly) HologramLocalPlanRefresh.snapshotBegin(s);
-        java.lang.reflect.Method cell = type.getDeclaredMethod("addCell", int.class);
-        cell.setAccessible(true);
+        Method cell = TestSupport.method(type, "addCell", int.class);
         for (int index = 0; index < s.capture.cells.size(); index++) cell.invoke(collector, index);
-        Field requirements = type.getDeclaredField("requirements");
-        requirements.setAccessible(true);
+        Field requirements = TestSupport.field(type, "requirements");
         @SuppressWarnings("unchecked")
         Map<HologramBlueprintResources.ExactKey, NBTTagCompound> rows = (Map<HologramBlueprintResources.ExactKey, NBTTagCompound>) requirements
             .get(collector);
@@ -1401,8 +1389,7 @@ public final class HologramControllerCaptureRegression {
 
     private static CountingCells count(HologramCapture capture) throws ReflectiveOperationException {
         CountingCells cells = new CountingCells(capture.cells);
-        Field field = HologramCapture.class.getDeclaredField("cells");
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramCapture.class, "cells");
         field.set(capture, cells);
         return cells;
     }
@@ -1521,8 +1508,7 @@ public final class HologramControllerCaptureRegression {
         work.beginFinish();
         SimpleAssert.that(!work.step(s, 7, Long.MAX_VALUE), "signal fixture yields during candidate resolution");
         SimpleAssert.eq("capture.candidates", work.phase(), "fixture really retains a pending candidate tail");
-        Field cursor = HologramControllerCapture.FinishWork.class.getDeclaredField("cursor");
-        cursor.setAccessible(true);
+        Field cursor = TestSupport.field(HologramControllerCapture.FinishWork.class, "cursor");
         int next = cursor.getInt(work);
         int[] callbacks = { 0 };
         HologramCapture.Cell tripwire = new HologramCapture.Cell(new HologramPureElementsRegression.Leaf(true) {
@@ -1633,8 +1619,7 @@ public final class HologramControllerCaptureRegression {
     private static final List<NBTTagCompound> WIRE = new ArrayList<>();
 
     private static void lifecycle(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previous = channel.get(null);
         try {
             channel.set(null, unsafe.allocateInstance(RecordingChannel.class));
@@ -1681,8 +1666,7 @@ public final class HologramControllerCaptureRegression {
     private static EntityPlayerMP controllerPlayer(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
         EntityPlayerMP player = player(unsafe);
         // Unsafe bypasses World's constructor; the production open/finish path owns a real draft store.
-        Field storage = net.minecraft.world.World.class.getDeclaredField("perWorldStorage");
-        storage.setAccessible(true);
+        Field storage = TestSupport.field(net.minecraft.world.World.class, "perWorldStorage");
         storage.set(player.worldObj, new net.minecraft.world.storage.MapStorage(null));
         player.posY = 64;
         connect(player);
@@ -1833,8 +1817,7 @@ public final class HologramControllerCaptureRegression {
         HologramExtensionSnapshots.CaptureTask extension = new HologramExtensionSnapshots.CaptureTask(previous.capture);
         java.util.concurrent.FutureTask<com.miaokatze.gtmb.api.BlueprintSnapshots.Snapshot> future = new java.util.concurrent.FutureTask<>(
             () -> null);
-        Field result = HologramExtensionSnapshots.CaptureTask.class.getDeclaredField("result");
-        result.setAccessible(true);
+        Field result = TestSupport.field(HologramExtensionSnapshots.CaptureTask.class, "result");
         result.set(extension, future);
         previous.capture.extensionTask = extension;
         replacement.captureWork = new HologramControllerCapture.FinishWork(new HashMap<>());

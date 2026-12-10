@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -50,8 +51,7 @@ public final class HologramNativeSavedWorldRegression {
     }
 
     private static void isolated(IsolatedWork work) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         // This detached suite has no FML mod-discovery phase. Native AE/StructureLib source registries still
         // read Loader's mod map during static initialization; provide the empty discovered-mod set, not a
@@ -69,8 +69,7 @@ public final class HologramNativeSavedWorldRegression {
         appeng.core.AEConfig previousAeConfig = appeng.core.AEConfig.instance;
         if (previousAeConfig == null) {
             var config = (appeng.core.AEConfig) unsafe.allocateInstance(appeng.core.AEConfig.class);
-            Field flags = appeng.core.AEConfig.class.getDeclaredField("featureFlags");
-            flags.setAccessible(true);
+            Field flags = TestSupport.field(appeng.core.AEConfig.class, "featureFlags");
             flags.set(config, java.util.EnumSet.noneOf(appeng.core.features.AEFeature.class));
             config.grinderOres = new String[0];
             appeng.core.AEConfig.instance = config;
@@ -859,8 +858,7 @@ public final class HologramNativeSavedWorldRegression {
         throws ReflectiveOperationException {
         EntityPlayerMP player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "projected-packet-fix");
         // Unsafe skips native initialization of the player's health watcher.
-        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
-        watcherField.setAccessible(true);
+        Field watcherField = TestSupport.field(Entity.class, "dataWatcher");
         DataWatcher watcher = new DataWatcher(player);
         watcher.addObject(6, 20.0F);
         watcherField.set(player, watcher);
@@ -873,7 +871,4 @@ public final class HologramNativeSavedWorldRegression {
         return player;
     }
 
-    private static void require(boolean pass, String message) {
-        if (!pass) throw new AssertionError(message);
-    }
 }

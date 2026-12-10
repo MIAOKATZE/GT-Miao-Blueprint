@@ -176,8 +176,7 @@ public final class HologramNativeConfigurationRegression {
                     .hasKey(HologramNativeConfiguration.TAG),
                 "opaque template never enters raw native load");
 
-            Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            singleton.setAccessible(true);
+            Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             EntityPlayer player = (EntityPlayer) ((sun.misc.Unsafe) singleton.get(null))
                 .allocateInstance(EntityPlayerMP.class);
             machine.copiedValue = 7;

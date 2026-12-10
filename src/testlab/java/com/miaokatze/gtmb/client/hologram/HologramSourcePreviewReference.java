@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -143,13 +145,7 @@ public final class HologramSourcePreviewReference {
         GL11.glLoadMatrix(projection);
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glLoadMatrix(model);
-        Method matrix = MiaoVisonLiteRenderer.class.getDeclaredMethod(
-            "nativeCameraMatrix",
-            HologramState.class,
-            HologramEditorCameraFrame.class,
-            double.class,
-            double.class);
-        matrix.setAccessible(true);
+        Method matrix = TestLabCommonOps.method(MiaoVisonLiteRenderer.class, "nativeCameraMatrix", HologramState.class, HologramEditorCameraFrame.class, double.class, double.class);
         matrix.invoke(
             HologramRenderer.editor(),
             state,
@@ -186,7 +182,4 @@ public final class HologramSourcePreviewReference {
         return field.get(HologramRenderer.editor());
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

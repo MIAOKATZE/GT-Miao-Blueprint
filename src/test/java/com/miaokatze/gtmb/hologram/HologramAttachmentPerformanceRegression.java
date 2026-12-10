@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -163,8 +165,7 @@ public final class HologramAttachmentPerformanceRegression {
     }
 
     private static void overloadAndRecovery() throws Exception {
-        java.lang.reflect.Field field = HologramAttachmentGeometry.class.getDeclaredField("WORKER");
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramAttachmentGeometry.class, "WORKER");
         ThreadPoolExecutor worker = (ThreadPoolExecutor) field.get(null);
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         HologramTextBox source = text(16, 16);
@@ -226,8 +227,7 @@ public final class HologramAttachmentPerformanceRegression {
 
     @SuppressWarnings("unchecked")
     private static void decodingReservation() throws Exception {
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) unsafe
             .allocateInstance(net.minecraft.entity.player.EntityPlayerMP.class);
@@ -243,15 +243,11 @@ public final class HologramAttachmentPerformanceRegression {
                 field.set(player, new com.mojang.authlib.GameProfile(id, "AttachmentReservation"));
             }
         HologramSession session = (HologramSession) unsafe.allocateInstance(HologramSession.class);
-        java.lang.reflect.Field playerField = HologramSession.class.getDeclaredField("player");
-        playerField.setAccessible(true);
-        playerField.set(session, player);
+        TestSupport.set(HologramSession.class, session, "player", player);
         session.id = id.toString();
-        java.lang.reflect.Field incomingField = HologramAttachmentUpload.class.getDeclaredField("INCOMING");
-        incomingField.setAccessible(true);
+        Field incomingField = TestSupport.field(HologramAttachmentUpload.class, "INCOMING");
         Map<java.util.UUID, Object> incoming = (Map<java.util.UUID, Object>) incomingField.get(null);
-        java.lang.reflect.Field reserved = HologramAttachmentUpload.class.getDeclaredField("reservedBytes");
-        reserved.setAccessible(true);
+        Field reserved = TestSupport.field(HologramAttachmentUpload.class, "reservedBytes");
         SimpleAssert.that(incoming.isEmpty() && reserved.getInt(null) == 0, "isolated upload accounting starts empty");
         Class<?> incomingType = Class.forName(HologramAttachmentUpload.class.getName() + "$Incoming");
         java.lang.reflect.Constructor<?> constructor = incomingType.getDeclaredConstructor(
@@ -259,11 +255,8 @@ public final class HologramAttachmentPerformanceRegression {
             net.minecraft.world.World.class,
             HologramAttachmentUpload.Fragment.class);
         constructor.setAccessible(true);
-        java.lang.reflect.Field decoding = incomingType.getDeclaredField("decoding");
-        decoding.setAccessible(true);
-        java.lang.reflect.Method release = HologramAttachmentUpload.class
-            .getDeclaredMethod("release", java.util.UUID.class, incomingType);
-        release.setAccessible(true);
+        Field decoding = TestSupport.field(incomingType, "decoding");
+        java.lang.reflect.Method release = TestSupport.method(HologramAttachmentUpload.class, "release", java.util.UUID.class, incomingType);
         try {
             HologramAttachmentUpload.Fragment fragment = new HologramAttachmentUpload.Fragment(
                 session.id,
@@ -325,8 +318,7 @@ public final class HologramAttachmentPerformanceRegression {
             SimpleAssert.that(
                 incoming.get(id) == decodingUpload && reserved.getInt(null) == fragment.total,
                 "server teardown cannot release a still-running decoder reservation");
-            java.lang.reflect.Field decoded = incomingType.getDeclaredField("decoded");
-            decoded.setAccessible(true);
+            Field decoded = TestSupport.field(incomingType, "decoded");
             decoded.setBoolean(decodingUpload, true);
             HologramAttachmentUpload.clearServer();
             SimpleAssert.that(
@@ -352,8 +344,7 @@ public final class HologramAttachmentPerformanceRegression {
 
     /** Exercise the actual preparation continuation with 102400 retained positions, without native world claims. */
     private static void boundedPreparation() throws Exception {
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramTextWorkflow.Task task = (HologramTextWorkflow.Task) unsafe
             .allocateInstance(HologramTextWorkflow.Task.class);
@@ -370,8 +361,7 @@ public final class HologramAttachmentPerformanceRegression {
         setTask(task, "preset", new HologramPresets.Preset());
         setTask(task, "retained", new java.util.ArrayList<>());
         setTask(task, "remove", removed);
-        java.lang.reflect.Method prepare = HologramTextWorkflow.Task.class.getDeclaredMethod("prepare", long.class);
-        prepare.setAccessible(true);
+        Method prepare = TestSupport.method(HologramTextWorkflow.Task.class, "prepare", long.class);
         int calls = 0, maxUnits = 0;
         long maxNanos = 0;
         while (getTask(task, "geometry") == null) {
@@ -398,14 +388,12 @@ public final class HologramAttachmentPerformanceRegression {
     }
 
     private static Object getTask(HologramTextWorkflow.Task task, String name) throws Exception {
-        java.lang.reflect.Field field = HologramTextWorkflow.Task.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramTextWorkflow.Task.class, name);
         return field.get(task);
     }
 
     private static void setTask(HologramTextWorkflow.Task task, String name, Object value) throws Exception {
-        java.lang.reflect.Field field = HologramTextWorkflow.Task.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramTextWorkflow.Task.class, name);
         field.set(task, value);
     }
 

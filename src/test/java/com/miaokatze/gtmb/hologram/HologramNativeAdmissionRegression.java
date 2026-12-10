@@ -77,8 +77,7 @@ final class HologramNativeAdmissionRegression {
             BlockCasings5 coil = registered instanceof BlockCasings5 ? (BlockCasings5) registered : null;
             if (coil == null) {
                 coil = (BlockCasings5) unsafe().allocateInstance(BlockCasings5.class);
-                Field delegate = Block.class.getDeclaredField("delegate");
-                delegate.setAccessible(true);
+                Field delegate = TestSupport.field(Block.class, "delegate");
                 delegate.set(
                     coil,
                     ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Block.blockRegistry)
@@ -659,12 +658,10 @@ final class HologramNativeAdmissionRegression {
             field.set(player, identity);
         }
         Scene world = (Scene) unsafe().allocateInstance(Scene.class);
-        Field provider = World.class.getDeclaredField("provider");
-        provider.setAccessible(true);
+        Field provider = TestSupport.field(World.class, "provider");
         provider.set(world, new WorldProviderSurface());
         world.capturedBlockSnapshots = new ArrayList<>();
-        Field observers = World.class.getDeclaredField("worldAccesses");
-        observers.setAccessible(true);
+        Field observers = TestSupport.field(World.class, "worldAccesses");
         observers.set(world, new ArrayList<>());
         player.worldObj = world;
         player.inventory = new InventoryPlayer(player);
@@ -678,8 +675,7 @@ final class HologramNativeAdmissionRegression {
     }
 
     private static sun.misc.Unsafe unsafe() throws ReflectiveOperationException {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         return (sun.misc.Unsafe) field.get(null);
     }
 

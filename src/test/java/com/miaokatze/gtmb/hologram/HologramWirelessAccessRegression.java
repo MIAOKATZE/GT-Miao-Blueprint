@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -35,14 +36,12 @@ final class HologramWirelessAccessRegression {
 
     static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             RangeWorld world = (RangeWorld) unsafe.allocateInstance(RangeWorld.class);
             set(World.class, world, "provider", new net.minecraft.world.WorldProviderSurface());
             world.tick = 1;
-            Method factory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-            factory.setAccessible(true);
+            Method factory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
             EntityPlayerMP player = (EntityPlayerMP) factory.invoke(null);
             player.worldObj = world;
             player.posY = 64;
@@ -210,8 +209,7 @@ final class HologramWirelessAccessRegression {
 
     private static void set(Class<?> type, Object target, String name, Object value)
         throws ReflectiveOperationException {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(type, name);
         field.set(target, value);
     }
 
@@ -219,7 +217,4 @@ final class HologramWirelessAccessRegression {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] { type }, handler));
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-    }
 }

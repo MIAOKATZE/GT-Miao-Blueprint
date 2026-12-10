@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
 import java.util.Collections;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -46,8 +47,7 @@ public final class HologramDemolitionDestinationRegression {
     /** Reuse the existing scoped real Loader/MUI prerequisites without changing their ownership or restoration. */
     static AutoCloseable nativeClassScope() throws Exception {
         Class<?> scope = Class.forName(HologramBlueprintResourcesRegression.class.getName() + "$RawNativeUiScope");
-        java.lang.reflect.Method open = scope.getDeclaredMethod("open");
-        open.setAccessible(true);
+        Method open = TestSupport.method(scope, "open");
         return (AutoCloseable) open.invoke(null);
     }
 
@@ -280,9 +280,7 @@ public final class HologramDemolitionDestinationRegression {
         @Override
         public IAEItemStack create(ItemStack stack) {
             try {
-                java.lang.reflect.Method model = HologramMaterialQuoteRegression.class
-                    .getDeclaredMethod("aeStackFixture", ItemStack.class, long.class);
-                model.setAccessible(true);
+                java.lang.reflect.Method model = TestSupport.method(HologramMaterialQuoteRegression.class, "aeStackFixture", ItemStack.class, long.class);
                 return (IAEItemStack) model.invoke(null, stack, (long) stack.stackSize);
             } catch (ReflectiveOperationException failure) {
                 throw new AssertionError("existing AE interface model", failure);

@@ -424,8 +424,7 @@ public final class HologramPartialPlacementSmoke {
             field.set(manager, transport);
         }
         player.playerNetServerHandler = new NetHandlerPlayServer(MinecraftServer.getServer(), manager, player);
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestLabCommonOps.field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);
         NativeExtraFixture adapter = new NativeExtraFixture();
         String presetId = null;
@@ -434,8 +433,7 @@ public final class HologramPartialPlacementSmoke {
         byte[] libraryBefore = Files.exists(library)
             ? HologramBlueprintSharing.readBytes(library, HologramPresets.MAX_LIBRARY_BYTES)
             : null;
-        Field cache = HologramPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestLabCommonOps.field(HologramPresets.class, "cached");
         Object cacheBefore = cache.get(null);
         boolean libraryTouched = false;
         HologramService.clear();
@@ -830,8 +828,7 @@ public final class HologramPartialPlacementSmoke {
 
     @SuppressWarnings("unchecked")
     private static void removeAdapter(HologramNativePlacement.Adapter expected) throws Exception {
-        Field field = HologramNativePlacement.class.getDeclaredField("ADAPTERS");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(HologramNativePlacement.class, "ADAPTERS");
         synchronized (HologramNativePlacement.class) {
             Map<String, HologramNativePlacement.Adapter> adapters = (Map<String, HologramNativePlacement.Adapter>) field
                 .get(null);

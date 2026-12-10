@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.LinkedHashSet;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -344,7 +345,4 @@ public final class HologramEbfSharedCoilFixture {
         return new int[] { point.posX, point.posY, point.posZ };
     }
 
-    private static void require(boolean valid, String message) {
-        if (!valid) throw new IllegalStateException(message);
-    }
 }

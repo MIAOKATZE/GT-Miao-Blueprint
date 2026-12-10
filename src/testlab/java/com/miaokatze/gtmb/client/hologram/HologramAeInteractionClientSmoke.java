@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -1171,8 +1174,7 @@ final class HologramAeInteractionClientSmoke {
 
         HologramState state = (HologramState) ((Object) HologramTestLabUiDiagnostics
             .readDiagnosticField(parent, "state"));
-        java.lang.reflect.Field renderedState = MiaoVisonLiteRenderer.class.getDeclaredField("previewState");
-        renderedState.setAccessible(true);
+        Field renderedState = TestLabCommonOps.field(MiaoVisonLiteRenderer.class, "previewState");
         require(
             renderedState.get(HologramRenderer.editor()) == state,
             "AE preview verification must observe the actual rendered state");
@@ -1313,8 +1315,7 @@ final class HologramAeInteractionClientSmoke {
 
     private String childNavigationDiagnostic() throws ReflectiveOperationException {
         HologramAeContainerScreen screen = child();
-        java.lang.reflect.Field group = HologramAeContainerScreen.class.getDeclaredField("group");
-        group.setAccessible(true);
+        Field group = TestLabCommonOps.field(HologramAeContainerScreen.class, "group");
         return "groups=" + screen.smokeGroups()
             + " activeGroup="
             + group.getInt(screen)
@@ -1602,8 +1603,7 @@ final class HologramAeInteractionClientSmoke {
         delta.setInt(wheel, amount);
         button.setInt(wheel, -1);
         buttonState.setBoolean(wheel, false);
-        java.lang.reflect.Field keyboardBuffer = Keyboard.class.getDeclaredField("keyDownBuffer");
-        keyboardBuffer.setAccessible(true);
+        Field keyboardBuffer = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         ByteBuffer keys = (ByteBuffer) keyboardBuffer.get(null);
         byte previousAlt = keys.get(Keyboard.KEY_LMENU);
         NBTTagCompound observed = new NBTTagCompound();
@@ -1641,18 +1641,13 @@ final class HologramAeInteractionClientSmoke {
     }
 
     private static int previewDistance() throws Exception {
-        java.lang.reflect.Field field = HologramClient.class.getDeclaredField("previewDistance");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(HologramClient.class, "previewDistance");
         return ((HologramWorldFlow.PreviewDistance) field.get(null)).distance();
     }
 
     private static void key(int code, boolean down) throws Exception {
-        java.lang.reflect.Field field = Keyboard.class.getDeclaredField("keyDownBuffer");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         ((ByteBuffer) field.get(null)).put(code, (byte) (down ? 1 : 0));
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

@@ -34,8 +34,7 @@ public final class HologramConstructionJobsRegression {
 
     public static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             var unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             var world = HologramPlacementFixtureWorld.create(unsafe);
             var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "UnifiedConstruction");
@@ -185,8 +184,7 @@ public final class HologramConstructionJobsRegression {
         var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "DemolitionPreflight");
         var watcher = new net.minecraft.entity.DataWatcher(player);
         watcher.addObject(6, 20.0F);
-        Field watched = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
-        watched.setAccessible(true);
+        Field watched = TestSupport.field(net.minecraft.entity.Entity.class, "dataWatcher");
         watched.set(player, watcher);
         player.capabilities.allowEdit = true;
         player.posY = 64;
@@ -590,8 +588,7 @@ public final class HologramConstructionJobsRegression {
             var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "PaidOrder-" + inventory);
             var watcher = new net.minecraft.entity.DataWatcher(player);
             watcher.addObject(6, 20.0F);
-            Field watched = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
-            watched.setAccessible(true);
+            Field watched = TestSupport.field(net.minecraft.entity.Entity.class, "dataWatcher");
             watched.set(player, watcher);
             player.posX = anchorX;
             player.posY = anchorY;
@@ -1146,14 +1143,10 @@ public final class HologramConstructionJobsRegression {
                             try {
                                 if (change == 0) world.occupants.remove("0,64,0");
                                 else if (change == 1) {
-                                    Field facing = gregtech.api.metatileentity.BaseMetaTileEntity.class
-                                        .getDeclaredField("mFacing");
-                                    facing.setAccessible(true);
+                                    Field facing = TestSupport.field(gregtech.api.metatileentity.BaseMetaTileEntity.class, "mFacing");
                                     facing.set(s.target, net.minecraftforge.common.util.ForgeDirection.EAST);
                                 } else {
-                                    Field allow = s.machine.getClass()
-                                        .getDeclaredField("allow");
-                                    allow.setAccessible(true);
+                                    Field allow = TestSupport.field(s.machine.getClass(), "allow");
                                     allow.setBoolean(s.machine, false);
                                 }
                             } catch (ReflectiveOperationException error) {
@@ -1202,15 +1195,9 @@ public final class HologramConstructionJobsRegression {
             .allocateInstance(machineType);
         tile.setWorldObj(world);
         tile.yCoord = 64;
-        Field front = gregtech.api.metatileentity.BaseMetaTileEntity.class.getDeclaredField("mFacing");
-        front.setAccessible(true);
-        front.set(tile, net.minecraftforge.common.util.ForgeDirection.NORTH);
-        Field orientation = gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase.class
-            .getDeclaredField("mExtendedFacing");
-        orientation.setAccessible(true);
-        orientation.set(machine, com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT);
-        Field allow = machineType.getDeclaredField("allow");
-        allow.setAccessible(true);
+        TestSupport.set(gregtech.api.metatileentity.BaseMetaTileEntity.class, tile, "mFacing", net.minecraftforge.common.util.ForgeDirection.NORTH);
+        TestSupport.set(gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase.class, machine, "mExtendedFacing", com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT);
+        Field allow = TestSupport.field(machineType, "allow");
         allow.setBoolean(machine, true);
         machine.setBaseMetaTileEntity(tile);
         world.occupants = new java.util.HashMap<>();
@@ -1246,8 +1233,7 @@ public final class HologramConstructionJobsRegression {
 
     @SuppressWarnings("unchecked")
     private static void updates(HologramSession session) throws Exception {
-        Field handlers = RunnableMachineUpdate.class.getDeclaredField("perWorldHandler");
-        handlers.setAccessible(true);
+        Field handlers = TestSupport.field(RunnableMachineUpdate.class, "perWorldHandler");
         Map<net.minecraft.world.World, RunnableMachineUpdate> nativeQueue = (Map<net.minecraft.world.World, RunnableMachineUpdate>) handlers
             .get(null);
         var saved = new java.util.HashMap<>(nativeQueue);

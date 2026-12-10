@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
@@ -376,8 +378,7 @@ public final class HologramGiantNativeEditProbe {
     private void openEditor(Minecraft mc) throws ReflectiveOperationException {
         if (mc.currentScreen != null || HologramBackgroundTasks.busy()) return;
         verifyStockInventory(mc);
-        Field draft = HologramClient.class.getDeclaredField("localWorkspaceDraft");
-        draft.setAccessible(true);
+        Field draft = TestLabCommonOps.field(HologramClient.class, "localWorkspaceDraft");
         require(draft.get(null) == null, "An automatic previous-document resume would invalidate this row benchmark");
         load = new LinkedHashMap<>();
         load.put("arm", loads.isEmpty() ? "cold" : firstWrite ? "saved-reopen" : "warm");
@@ -429,8 +430,7 @@ public final class HologramGiantNativeEditProbe {
             return;
         NBTTagList rows = screen.ui.library.nativeRows();
         if (rows.tagCount() != 1 || screen.ui.shell.targetBounds("library.row.0") == null) return;
-        Method binding = HologramUiLibrary.class.getDeclaredMethod("visibleLibraryRow", int.class);
-        binding.setAccessible(true);
+        Method binding = TestLabCommonOps.method(HologramUiLibrary.class, "visibleLibraryRow", int.class);
         NBTTagCompound row = (NBTTagCompound) binding.invoke(screen.ui.library, 14_000);
         require(
             fixtureId.equals(row.getString("id")) && row.getInteger("cells") == fixtureCells
@@ -955,7 +955,4 @@ public final class HologramGiantNativeEditProbe {
             .getAsJsonObject();
     }
 
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalStateException(message);
-    }
 }

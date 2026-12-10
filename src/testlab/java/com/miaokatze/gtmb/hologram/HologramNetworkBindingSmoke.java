@@ -3,7 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -299,16 +299,8 @@ public final class HologramNetworkBindingSmoke {
     }
 
     private static Object fixture(String name, Class<?>[] parameters, Object... arguments) throws Exception {
-        Method method = HologramNativePlacementSmoke.class.getDeclaredMethod(name, parameters);
-        method.setAccessible(true);
+        Method method = TestLabCommonOps.method(HologramNativePlacementSmoke.class, name, parameters);
         return method.invoke(null, arguments);
-    }
-
-    private static Object field(Object target, String name) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
     }
 
     private static void require(boolean condition, String name) {

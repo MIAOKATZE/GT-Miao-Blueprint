@@ -39,8 +39,7 @@ public final class HologramCutTilesRegression {
             eventAccess("HologramCutAeDataNativeSmoke");
             eventAccess("HologramCutNativeSmoke");
             eventAccess("HologramCutNativeServerProbe");
-            Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            singleton.setAccessible(true);
+            Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             WorldServer world = (WorldServer) ((sun.misc.Unsafe) singleton.get(null))
                 .allocateInstance(WorldServer.class);
             Map<String, Class<?>> types = (Map<String, Class<?>>) ReflectionHelper

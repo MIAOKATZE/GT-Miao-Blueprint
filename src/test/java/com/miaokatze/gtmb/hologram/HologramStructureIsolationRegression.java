@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -49,8 +51,7 @@ final class HologramStructureIsolationRegression {
             GregTechAPI.sBlockCasings1 = casing(4089, "isolation_heatproof");
             GregTechAPI.sBlockCasings5 = casing(4088, "isolation_coils");
             GregTechAPI.sBlockCasings8 = casing(4087, "isolation_inert");
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(EntityPlayerMP.class);
             for (Field field : EntityPlayer.class.getDeclaredFields())
@@ -430,8 +431,7 @@ final class HologramStructureIsolationRegression {
 
     private static void mandatoryHatchHint(EntityPlayerMP player, MTEElectricBlastFurnace furnace)
         throws ReflectiveOperationException, java.io.IOException {
-        Field hintField = com.gtnewhorizon.structurelib.StructureLib.class.getDeclaredField("blockHint");
-        hintField.setAccessible(true);
+        Field hintField = TestSupport.field(com.gtnewhorizon.structurelib.StructureLib.class, "blockHint");
         Block oldHint = (Block) hintField.get(null), oldMachines = GregTechAPI.sBlockMachines;
         gregtech.api.interfaces.metatileentity.IMetaTileEntity[] oldRegistry = GregTechAPI.METATILEENTITIES.clone();
         try {
@@ -453,8 +453,7 @@ final class HologramStructureIsolationRegression {
                 .addObject(4049, "gtmb:isolation_muffler_machines", new gregtech.common.blocks.ItemMachines(machines));
             GregTechAPI.sBlockMachines = machines;
             Arrays.fill(GregTechAPI.METATILEENTITIES, null);
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             GregTechAPI.METATILEENTITIES[32001] = (DeclaredMuffler) unsafe.allocateInstance(DeclaredMuffler.class);
 
@@ -654,20 +653,6 @@ final class HologramStructureIsolationRegression {
         Method method = HologramEngineInspection.declaredMethod(name, parameters);
         method.setAccessible(true);
         return method;
-    }
-
-    private static Object get(Object object, String name) throws ReflectiveOperationException {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
-    }
-
-    private static void set(Object object, String name, Object value) throws ReflectiveOperationException {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(object, value);
     }
 
     @SuppressWarnings("unchecked")

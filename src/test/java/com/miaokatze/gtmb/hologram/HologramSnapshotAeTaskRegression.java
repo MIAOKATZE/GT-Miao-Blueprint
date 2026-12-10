@@ -213,8 +213,7 @@ public final class HologramSnapshotAeTaskRegression {
     }
 
     static void analyze(HologramSnapshotAeTask task, HologramCapture.Cell cell) throws Exception {
-        Method method = HologramSnapshotAeTask.class.getDeclaredMethod("analyze", HologramCapture.Cell.class);
-        method.setAccessible(true);
+        Method method = TestSupport.method(HologramSnapshotAeTask.class, "analyze", HologramCapture.Cell.class);
         try {
             method.invoke(task, cell);
         } catch (InvocationTargetException failure) {
@@ -271,8 +270,7 @@ public final class HologramSnapshotAeTaskRegression {
     }
 
     private static sun.misc.Unsafe unsafe() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         return (sun.misc.Unsafe) field.get(null);
     }
 

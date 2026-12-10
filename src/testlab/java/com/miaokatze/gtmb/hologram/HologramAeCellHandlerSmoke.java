@@ -40,12 +40,8 @@ public final class HologramAeCellHandlerSmoke {
                 .getName()
                 .equals("appeng.core.features.registries.CellRegistry"),
             "pinned_official_registry");
-        Field handlersField = registry.getClass()
-            .getDeclaredField("handlers");
-        handlersField.setAccessible(true);
-        Field basicField = registry.getClass()
-            .getDeclaredField("basicCellHandler");
-        basicField.setAccessible(true);
+        Field handlersField = TestLabCommonOps.field(registry.getClass(), "handlers");
+        Field basicField = TestLabCommonOps.field(registry.getClass(), "basicCellHandler");
         List<ICellHandler> actual = (List<ICellHandler>) handlersField.get(registry);
         List<ICellHandler> saved = new ArrayList<>(actual);
         ICellHandler basic = (ICellHandler) basicField.get(registry);

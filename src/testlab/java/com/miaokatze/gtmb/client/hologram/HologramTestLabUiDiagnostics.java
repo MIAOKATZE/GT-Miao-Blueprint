@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import static com.miaokatze.gtmb.client.hologram.HologramUiCanvas.*;
 import static net.minecraft.client.gui.Gui.*;
 
@@ -2110,9 +2111,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         if (target instanceof HologramScreen && "pendingSequence".equals(name))
             return ((HologramScreen) target).ui.session.pendingSequence();
         Object owner = diagnosticFieldOwner(target, name);
-        java.lang.reflect.Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
+        java.lang.reflect.Field field = TestLabCommonOps.field(owner.getClass(), name);
         return field.get(owner);
     }
 
@@ -2122,18 +2121,14 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             return;
         }
         Object owner = diagnosticFieldOwner(target, name);
-        java.lang.reflect.Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
+        java.lang.reflect.Field field = TestLabCommonOps.field(owner.getClass(), name);
         field.set(owner, value);
     }
 
     static Object invokeDiagnostic(Object target, String name, Class<?>[] signature, Object... arguments)
         throws ReflectiveOperationException {
         Object owner = diagnosticMethodOwner(target, name);
-        java.lang.reflect.Method method = owner.getClass()
-            .getDeclaredMethod(name, signature);
-        method.setAccessible(true);
+        java.lang.reflect.Method method = TestLabCommonOps.method(owner.getClass(), name, signature);
         return method.invoke(owner, arguments);
     }
 }

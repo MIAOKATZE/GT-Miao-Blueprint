@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram.gtnb;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -405,7 +406,4 @@ public final class NativeBlueprintCodecRegression {
         throw new AssertionError("accepted " + name);
     }
 
-    private static void require(boolean b, String s) {
-        if (!b) throw new AssertionError(s);
-    }
 }

@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -519,8 +521,7 @@ public final class HologramV010GuiSmoke {
     }
 
     private static Object staticField(Class<?> owner, String name) throws Exception {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(owner, name);
         return field.get(null);
     }
 
@@ -537,12 +538,6 @@ public final class HologramV010GuiSmoke {
     private static boolean contains(int[] values, int wanted) {
         for (int value : values) if (value == wanted) return true;
         return false;
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     private static void require(boolean condition, String label) {

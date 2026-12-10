@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -1160,16 +1161,8 @@ public final class HologramSulfurLineSmoke {
     }
 
     private Object liveSession() throws Exception {
-        Field field = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         return ((Map<?, ?>) field.get(null)).get(actor.getUniqueID());
-    }
-
-    private static Object field(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
     }
 
     private static Object call(Object object, String name, Object... arguments) throws Exception {

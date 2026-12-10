@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -21,18 +22,14 @@ public final class HologramBwMaterialCompatibilityRegression {
 
     public static void main(String[] args) throws Exception {
         if (!MinecraftTestBootstrap.enter(HologramBwMaterialCompatibilityRegression.class, args)) return;
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         BWMetaGeneratedBlocksCasing block = (BWMetaGeneratedBlocksCasing) ((sun.misc.Unsafe) field.get(null))
             .allocateInstance(BWMetaGeneratedBlocksCasing.class);
         Field delegate = Block.class.getField("delegate");
         delegate.setAccessible(true);
         delegate.set(block, new cpw.mods.fml.common.registry.RegistryDelegate.Delegate<Block>(block, Block.class));
-        java.lang.reflect.Method mainData = cpw.mods.fml.common.registry.GameData.class.getDeclaredMethod("getMain");
-        mainData.setAccessible(true);
-        java.lang.reflect.Method register = cpw.mods.fml.common.registry.GameData.class
-            .getDeclaredMethod("registerBlock", Block.class, String.class, int.class);
-        register.setAccessible(true);
+        Method mainData = TestSupport.method(cpw.mods.fml.common.registry.GameData.class, "getMain");
+        java.lang.reflect.Method register = TestSupport.method(cpw.mods.fml.common.registry.GameData.class, "registerBlock", Block.class, String.class, int.class);
         // No mod-discovery phase exists here; use the native registry insertion after FML's prefix selection.
         register.invoke(mainData.invoke(null), block, "bartworks:bw.werkstoffblockscasing.01", 3490);
         NBTTagCompound entry = entry();

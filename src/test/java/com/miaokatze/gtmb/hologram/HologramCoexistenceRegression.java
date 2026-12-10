@@ -147,8 +147,7 @@ public final class HologramCoexistenceRegression {
             GameData.processIdRematches(Collections.singletonList(old), true, sandbox, new HashMap<>())
                 .isEmpty(),
             "native_forge_rematch_resolves_old_numeric_id_in_sandbox");
-        Field itemRegistry = GameData.class.getDeclaredField("iItemRegistry");
-        itemRegistry.setAccessible(true);
+        Field itemRegistry = TestSupport.field(GameData.class, "iItemRegistry");
         Object registry = itemRegistry.get(sandbox);
         require(
             registry.getClass()

@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -585,8 +587,7 @@ public final class HologramNetworkInteractionSmoke {
         receipt.setBoolean("rawLiveAreaNormalizedBeforePlacement", true);
         receipt.setBoolean("rawLiveAreaRequiresBinding", true);
         receipt.setString("normalizedPresetId", portable.id);
-        Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         ((Map<UUID, Object>) sessions.get(null)).put(actor.getUniqueID(), session);
         // Fixture setup finishes through the ordinary production world-opening path. That path
         // issues the material review, its nonce and its opening snapshot together.
@@ -654,14 +655,12 @@ public final class HologramNetworkInteractionSmoke {
     }
 
     private static Object liveSession() throws Exception {
-        Field field = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         return ((Map<?, ?>) field.get(null)).get(actor.getUniqueID());
     }
 
     private static Object fixture(String name, Class<?>[] parameters, Object... args) throws Exception {
-        Method method = HologramNativePlacementSmoke.class.getDeclaredMethod(name, parameters);
-        method.setAccessible(true);
+        Method method = TestLabCommonOps.method(HologramNativePlacementSmoke.class, name, parameters);
         return method.invoke(null, args);
     }
 
@@ -669,20 +668,6 @@ public final class HologramNetworkInteractionSmoke {
         Method method = HologramEngineInspection.declaredMethod(name, session.getClass());
         method.setAccessible(true);
         return method.invoke(null, session);
-    }
-
-    private static Object field(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
-    }
-
-    private static void set(Object object, String name, Object value) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(object, value);
     }
 
     private static void write(String name, NBTTagCompound data) throws Exception {

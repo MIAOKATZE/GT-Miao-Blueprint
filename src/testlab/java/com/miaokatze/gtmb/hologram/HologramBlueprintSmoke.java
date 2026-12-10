@@ -103,8 +103,7 @@ public final class HologramBlueprintSmoke {
             field.set(manager, transport);
         }
         player.playerNetServerHandler = new NetHandlerPlayServer(MinecraftServer.getServer(), manager, player);
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestLabCommonOps.field(HologramNetwork.class, "channel");
         Object previous = channel.get(null);
         channel.set(null, capture);
         if (HologramLibraryFacade.enabled()) {

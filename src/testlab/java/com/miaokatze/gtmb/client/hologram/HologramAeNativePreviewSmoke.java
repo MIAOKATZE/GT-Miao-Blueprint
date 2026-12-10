@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.util.List;
 
@@ -315,14 +316,12 @@ final class HologramAeNativePreviewSmoke {
 
     private static void set(Class<?> owner, Object target, String name, Object value)
         throws ReflectiveOperationException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(owner, name);
         field.set(target, value);
     }
 
     private static Object get(Class<?> owner, Object target, String name) throws ReflectiveOperationException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(owner, name);
         return field.get(target);
     }
 

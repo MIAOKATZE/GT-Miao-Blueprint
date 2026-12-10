@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Field;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -224,8 +226,7 @@ public final class HologramTestLabUiProfile {
                     "permissionGroups",
                     com.miaokatze.gtmb.hologram.HologramLibraryPermissions.defaults(10)
                         .tag());
-                java.lang.reflect.Field field = HologramLibraryClient.class.getDeclaredField("config");
-                field.setAccessible(true);
+                Field field = TestLabCommonOps.field(HologramLibraryClient.class, "config");
                 field.set(HologramLibraryClient.INSTANCE, config);
                 screen.ui.library.openLibraryAdmin();
                 permissionsEditor = screen.ui.library.adminEditor();
@@ -717,8 +718,7 @@ public final class HologramTestLabUiProfile {
         try {
             Minecraft mc = Minecraft.getMinecraft();
             if (previousLibraryConfig != null) {
-                java.lang.reflect.Field field = HologramLibraryClient.class.getDeclaredField("config");
-                field.setAccessible(true);
+                Field field = TestLabCommonOps.field(HologramLibraryClient.class, "config");
                 field.set(HologramLibraryClient.INSTANCE, previousLibraryConfig);
             }
             if (originalDisplayWidth > 0) mc.resize(originalDisplayWidth, originalDisplayHeight);

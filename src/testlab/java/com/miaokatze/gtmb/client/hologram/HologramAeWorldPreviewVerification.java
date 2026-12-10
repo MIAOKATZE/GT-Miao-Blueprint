@@ -3,7 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.util.EnumSet;
 import java.util.List;
 
@@ -158,12 +158,6 @@ public final class HologramAeWorldPreviewVerification {
                     .getMethod("getCableBus")
                     .invoke(part);
         return null;
-    }
-
-    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field result = owner.getDeclaredField(name);
-        result.setAccessible(true);
-        return result;
     }
 
     private static void require(boolean valid, String message) {

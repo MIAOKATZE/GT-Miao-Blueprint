@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -138,8 +139,7 @@ final class HologramBlueprintSourceMaterialRegression {
         SimpleAssert.that(
             !HologramBlueprintSourceMaterial.plainReplay(session, log, new ItemStack(Blocks.log, 1, 2)),
             "native axis folding does not authorize a different wood material");
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         gregtech.common.blocks.ItemMachines machines = (gregtech.common.blocks.ItemMachines) ((sun.misc.Unsafe) unsafeField
             .get(null)).allocateInstance(gregtech.common.blocks.ItemMachines.class);
         ItemStack invalidMachine = new ItemStack(machines, 1, gregtech.api.GregTechAPI.METATILEENTITIES.length);

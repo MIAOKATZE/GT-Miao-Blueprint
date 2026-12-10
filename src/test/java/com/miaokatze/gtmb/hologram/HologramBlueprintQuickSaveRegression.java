@@ -18,8 +18,7 @@ final class HologramBlueprintQuickSaveRegression {
     private HologramBlueprintQuickSaveRegression() {}
 
     static void run() throws Exception {
-        Field cache = HologramPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestSupport.field(HologramPresets.class, "cached");
         Object previous = cache.get(null);
         try {
             HologramSession valid = savedFixture(cache);
@@ -106,9 +105,7 @@ final class HologramBlueprintQuickSaveRegression {
         HologramPresets.Preset exported = HologramBlueprintProjection.blueprint(s, "Rotated preview");
         HologramBlueprintVersions.stampSaved(exported);
         byte[] json = HologramDraftEncoding.encode(exported, (done, total) -> {});
-        Method decode = com.miaokatze.gtmb.client.hologram.HologramBlueprintPreview.class
-            .getDeclaredMethod("snapshot", byte[].class);
-        decode.setAccessible(true);
+        Method decode = TestSupport.method(com.miaokatze.gtmb.client.hologram.HologramBlueprintPreview.class, "snapshot", byte[].class);
         NBTTagCompound preview = (NBTTagCompound) decode.invoke(null, (Object) json);
         NBTTagCompound offset = preview.getTagList("cells", 10)
             .getCompoundTagAt(1);
@@ -126,8 +123,7 @@ final class HologramBlueprintQuickSaveRegression {
     }
 
     private static HologramSession savedFixture(Field cache) throws Exception {
-        Method factory = HologramGeometryEditRegression.class.getDeclaredMethod("fixture", int.class);
-        factory.setAccessible(true);
+        Method factory = TestSupport.method(HologramGeometryEditRegression.class, "fixture", int.class);
         HologramSession s = (HologramSession) factory.invoke(null, 2);
         NBTTagCompound nativeData = new NBTTagCompound();
         nativeData.setString("id", "BaseMetaTileEntity");

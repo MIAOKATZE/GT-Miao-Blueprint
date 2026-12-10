@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -622,8 +625,7 @@ final class HologramMaterialQuoteRegression {
 
     private static void preparedQuotesUseObservedBudgetsAndFenceTheNextBlueprint() throws Exception {
         EntityPlayerMP player = materialPlayer();
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         player.worldObj = (HologramServiceEditRegression.ReadOnlyWorld) ((sun.misc.Unsafe) unsafeField.get(null))
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
         player.capabilities = new net.minecraft.entity.player.PlayerCapabilities();
@@ -799,18 +801,15 @@ final class HologramMaterialQuoteRegression {
     }
 
     private static void voucherSelectionAndCommittedPlacement(boolean creative, boolean controller) throws Exception {
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         CreativeVoucherWorld world = (CreativeVoucherWorld) unsafe.allocateInstance(CreativeVoucherWorld.class);
-        java.lang.reflect.Field provider = net.minecraft.world.World.class.getDeclaredField("provider");
-        provider.setAccessible(true);
+        Field provider = TestSupport.field(net.minecraft.world.World.class, "provider");
         provider.set(world, new net.minecraft.world.WorldProviderSurface());
         world.capturedBlockSnapshots = new java.util.ArrayList<>();
         EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(PlacementPlayer.class);
         player.inventory = new net.minecraft.entity.player.InventoryPlayer(player);
-        java.lang.reflect.Field watcherField = net.minecraft.entity.Entity.class.getDeclaredField("dataWatcher");
-        watcherField.setAccessible(true);
+        Field watcherField = TestSupport.field(net.minecraft.entity.Entity.class, "dataWatcher");
         net.minecraft.entity.DataWatcher watcher = new net.minecraft.entity.DataWatcher(player);
         watcher.addObject(0, (byte) 0);
         watcherField.set(player, watcher);
@@ -820,9 +819,7 @@ final class HologramMaterialQuoteRegression {
                 field.setAccessible(true);
                 field.set(player, new com.mojang.authlib.GameProfile(identity, "CreativeVoucher"));
             }
-        java.lang.reflect.Field entityIdentity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
-        entityIdentity.setAccessible(true);
-        entityIdentity.set(player, identity);
+        TestSupport.set(net.minecraft.entity.Entity.class, player, "entityUniqueID", identity);
         player.worldObj = world;
         player.posY = 64;
         player.capabilities = new net.minecraft.entity.player.PlayerCapabilities();
@@ -830,8 +827,7 @@ final class HologramMaterialQuoteRegression {
         player.capabilities.allowEdit = true;
         player.inventory.mainInventory[2] = new ItemStack(net.minecraft.init.Blocks.stone, 64);
         player.inventory.mainInventory[0] = new ItemStack(Items.feather);
-        java.lang.reflect.Field config = DecorationVoucherConfig.class.getDeclaredField("current");
-        config.setAccessible(true);
+        Field config = TestSupport.field(DecorationVoucherConfig.class, "current");
         Object previousConfig = config.get(null);
         com.miaokatze.gtmb.common.items.hologram.ItemDecorationVoucher previousVoucher = com.miaokatze.gtmb.register.DecorationVoucherRegistry.voucher;
         try {
@@ -1184,8 +1180,7 @@ final class HologramMaterialQuoteRegression {
     }
 
     private static EntityPlayerMP materialPlayer() throws Exception {
-        java.lang.reflect.Method factory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-        factory.setAccessible(true);
+        Method factory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
         EntityPlayerMP player = (EntityPlayerMP) factory.invoke(null);
         Arrays.fill(player.inventory.mainInventory, null);
         return player;
@@ -1234,12 +1229,10 @@ final class HologramMaterialQuoteRegression {
         String registry = "gtmb:material_quote_sensor_fixture";
         Item registered = (Item) Item.itemRegistry.getObject(registry);
         if (registered != null) return registered;
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         Item card = (Item) ((sun.misc.Unsafe) unsafeField.get(null))
             .allocateInstance(Class.forName("gregtech.common.items.ItemSensorCard"));
-        java.lang.reflect.Field delegate = Item.class.getDeclaredField("delegate");
-        delegate.setAccessible(true);
+        Field delegate = TestSupport.field(Item.class, "delegate");
         delegate.set(
             card,
             ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Item.itemRegistry)
@@ -1633,7 +1626,4 @@ final class HologramMaterialQuoteRegression {
         return row;
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new AssertionError(message);
-    }
 }

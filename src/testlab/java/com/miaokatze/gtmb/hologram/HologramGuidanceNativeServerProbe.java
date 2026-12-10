@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.Map;
@@ -210,8 +211,7 @@ public final class HologramGuidanceNativeServerProbe {
     }
 
     private void observeSession() throws Exception {
-        Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         Object live = ((Map<?, ?>) sessions.get(null)).get(actor.getUniqueID());
         if (live == null) return;
         HologramPresets.Preset preset = (HologramPresets.Preset) field(live, "virtualPreset");
@@ -278,13 +278,6 @@ public final class HologramGuidanceNativeServerProbe {
         NBTTagCompound proof = new NBTTagCompound();
         tile.writeToNBT(proof);
         return proof;
-    }
-
-    private static Object field(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
     }
 
     private static void require(boolean value, String message) {

@@ -3,8 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
@@ -487,20 +488,6 @@ public final class HologramGtswnCacheNativeSmoke {
     @SuppressWarnings("unchecked")
     private static Map<Object, ItemStack> map(Object owner, String name) throws Exception {
         return (Map<Object, ItemStack>) field(owner, name);
-    }
-
-    private static Object field(Object owner, String name) throws Exception {
-        Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(owner);
-    }
-
-    private static void set(Object owner, String name, Object value) throws Exception {
-        Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(owner, value);
     }
 
     private static Object invoke(String name, Object session, Object... args) throws Exception {

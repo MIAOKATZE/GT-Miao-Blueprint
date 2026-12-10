@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -633,7 +634,4 @@ final class HologramCarriedControllerClient {
         return renderedFrames - firstFrame >= 2;
     }
 
-    private static void require(boolean accepted, String message) {
-        if (!accepted) throw new IllegalStateException(message);
-    }
 }

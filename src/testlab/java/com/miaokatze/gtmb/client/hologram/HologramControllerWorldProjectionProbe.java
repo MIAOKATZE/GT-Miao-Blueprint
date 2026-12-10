@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -111,7 +112,4 @@ final class HologramControllerWorldProjectionProbe {
         return false;
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

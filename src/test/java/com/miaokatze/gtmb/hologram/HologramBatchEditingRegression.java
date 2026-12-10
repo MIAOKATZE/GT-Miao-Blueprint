@@ -28,24 +28,16 @@ public final class HologramBatchEditingRegression {
         Map<UUID, HologramSession> sessions = null;
         HologramSession previous = null;
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
             // Reuse the established native player/network fixture, including its real projector identity.
-            Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-                "player",
-                sun.misc.Unsafe.class,
-                HologramServiceEditRegression.ReadOnlyWorld.class,
-                UUID.class,
-                String.class);
-            factory.setAccessible(true);
+            Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
             player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "BatchEditorFixture");
             player.capabilities.allowEdit = true;
             player.inventory.mainInventory[1] = new ItemStack(Blocks.dirt, 32);
-            Field registry = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            registry.setAccessible(true);
+            Field registry = TestSupport.field(HologramWorkspace.class, "SESSIONS");
             sessions = (Map<UUID, HologramSession>) registry.get(null);
             HologramSession s = fixture(player);
             previous = sessions.put(player.getUniqueID(), s);

@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -536,12 +539,10 @@ public final class HologramMaterialVisualSmoke {
         require(
             found != null && found.enabled && found.accent == expectedAccent,
             "expected enabled real website control");
-        java.lang.reflect.Field buttonsField = HologramMuiCanvasScreen.class.getDeclaredField("buttons");
-        buttonsField.setAccessible(true);
+        Field buttonsField = TestLabCommonOps.field(HologramMuiCanvasScreen.class, "buttons");
         Object nativeButton = ((java.util.Map<?, ?>) buttonsField.get(screen)).get(309);
         require(nativeButton != null, "the real native MUI button must exist");
-        java.lang.reflect.Field frameField = HologramMuiCanvasScreen.class.getDeclaredField("nativeFrame");
-        frameField.setAccessible(true);
+        Field frameField = TestLabCommonOps.field(HologramMuiCanvasScreen.class, "nativeFrame");
         require(
             ((Long) HologramTestLabUiDiagnostics.readDiagnosticField(nativeButton, "frame")).longValue()
                 == frameField.getLong(screen)
@@ -1072,7 +1073,4 @@ public final class HologramMaterialVisualSmoke {
         return state;
     }
 
-    private static void require(boolean condition, String detail) {
-        if (!condition) throw new IllegalStateException(detail);
-    }
 }

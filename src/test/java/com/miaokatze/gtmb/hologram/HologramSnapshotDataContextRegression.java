@@ -397,14 +397,12 @@ public final class HologramSnapshotDataContextRegression {
 
     @SuppressWarnings("unchecked")
     private static Map<String, NBTTagCompound> decoded(HologramSnapshotDataContext context) throws Exception {
-        Field field = HologramSnapshotDataContext.class.getDeclaredField("decoded");
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramSnapshotDataContext.class, "decoded");
         return (Map<String, NBTTagCompound>) field.get(context);
     }
 
     static long counter(HologramSnapshotDataContext context, String name) throws Exception {
-        Field field = HologramSnapshotDataContext.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(HologramSnapshotDataContext.class, name);
         return field.getLong(context);
     }
 }

@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
@@ -2037,8 +2039,7 @@ public final class HologramV011WorkbenchClientSmoke {
     }
 
     private static void key(int code, boolean down) throws Exception {
-        Field field = Keyboard.class.getDeclaredField("keyDownBuffer");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         ((ByteBuffer) field.get(null)).put(code, (byte) (down ? 1 : 0));
     }
 
@@ -2225,12 +2226,6 @@ public final class HologramV011WorkbenchClientSmoke {
             failure.addSuppressed(evidenceFailure);
         }
         mc.shutdown();
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     private static void require(boolean condition, String message) {

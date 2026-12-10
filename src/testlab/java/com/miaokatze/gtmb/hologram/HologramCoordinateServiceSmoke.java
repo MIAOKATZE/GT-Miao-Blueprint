@@ -3,8 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 
@@ -405,20 +406,6 @@ public final class HologramCoordinateServiceSmoke {
         NBTTagCompound tag = new NBTTagCompound();
         tile.writeToNBT(tag);
         return tag;
-    }
-
-    private static Object get(Object target, String name) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static Object invoke(String name, Object session) throws Exception {

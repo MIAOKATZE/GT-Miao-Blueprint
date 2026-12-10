@@ -3,8 +3,10 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -669,20 +671,6 @@ public final class HologramEssentiaMeSmoke {
         }
     }
 
-    private static Object field(Object owner, String name) throws Exception {
-        Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(owner);
-    }
-
-    private static void set(Object owner, String name, Object value) throws Exception {
-        Field field = owner.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(owner, value);
-    }
-
     private static NBTTagList inventory(EntityPlayerMP actor) {
         NBTTagList result = new NBTTagList();
         for (int i = 0; i < actor.inventory.mainInventory.length; i++) {
@@ -691,12 +679,6 @@ public final class HologramEssentiaMeSmoke {
             stack.setInteger("slot", i);
             result.appendTag(stack);
         }
-        return result;
-    }
-
-    private static NBTTagCompound snapshot(TileEntity tile) {
-        NBTTagCompound result = new NBTTagCompound();
-        tile.writeToNBT(result);
         return result;
     }
 

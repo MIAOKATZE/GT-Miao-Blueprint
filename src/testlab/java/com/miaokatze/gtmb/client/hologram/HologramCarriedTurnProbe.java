@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.file.Path;
 import java.util.Arrays;
 
@@ -136,7 +137,4 @@ public final class HologramCarriedTurnProbe {
         }
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

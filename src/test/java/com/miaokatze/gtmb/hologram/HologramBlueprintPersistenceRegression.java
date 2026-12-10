@@ -92,8 +92,7 @@ public final class HologramBlueprintPersistenceRegression {
     }
 
     private static void metadataLabelsDoNotReadPayload() throws Exception {
-        Field cache = HologramPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestSupport.field(HologramPresets.class, "cached");
         Object previous = cache.get(null);
         HologramPresets.Preset preset = blueprint();
         preset.cells = new java.util.AbstractList<HologramPresets.Cell>() {
@@ -170,8 +169,7 @@ public final class HologramBlueprintPersistenceRegression {
         HologramPresets.validate(upgraded);
         expectIo(() -> HologramPresets.validate(old));
 
-        Field cacheField = HologramPresets.class.getDeclaredField("cached");
-        cacheField.setAccessible(true);
+        Field cacheField = TestSupport.field(HologramPresets.class, "cached");
         Path file = HologramPresets.libraryPath();
         Object previousCache = cacheField.get(null);
         byte[] previousBytes = Files.exists(file) ? Files.readAllBytes(file) : null;
@@ -399,8 +397,7 @@ public final class HologramBlueprintPersistenceRegression {
         preset.schema = 1;
         expectIo(() -> HologramPresets.validate(preset));
 
-        Method decode = HologramPresets.class.getDeclaredMethod("decode", String.class);
-        decode.setAccessible(true);
+        Method decode = TestSupport.method(HologramPresets.class, "decode", String.class);
         HologramPresets.Preset internalTemplate = new HologramPresets.Preset();
         HologramBlueprintVersions.stamp(internalTemplate);
         com.google.gson.JsonObject nativeFile = new com.google.gson.JsonParser()
@@ -411,9 +408,7 @@ public final class HologramBlueprintPersistenceRegression {
             .getAsJsonObject()
             .add("nativeBlueprint", new com.google.gson.Gson().toJsonTree(internalTemplate.nativeBlueprint));
         Object file = decode.invoke(null, nativeFile.toString());
-        Field entries = file.getClass()
-            .getDeclaredField("presets");
-        entries.setAccessible(true);
+        Field entries = TestSupport.field(file.getClass(), "presets");
         HologramPresets.Preset legacy = ((List<HologramPresets.Preset>) entries.get(file)).get(0);
         SimpleAssert.eq(1, legacy.schema, "current native template defaults to internal schema 1 semantics");
         SimpleAssert.that(legacy.retainNbt && legacy.retainCovers, "missing optional settings have safe defaults");

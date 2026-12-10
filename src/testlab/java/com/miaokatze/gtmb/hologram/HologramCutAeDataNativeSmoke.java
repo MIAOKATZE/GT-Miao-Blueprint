@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
@@ -704,12 +705,6 @@ public final class HologramCutAeDataNativeSmoke {
             .getName()
             .equals(name)) return (Block) block;
         throw new AssertionError("required native block missing " + name);
-    }
-
-    private static NBTTagCompound snapshot(TileEntity tile) {
-        NBTTagCompound tag = new NBTTagCompound();
-        tile.writeToNBT(tag);
-        return tag;
     }
 
     private static NBTTagCompound request(String action) {

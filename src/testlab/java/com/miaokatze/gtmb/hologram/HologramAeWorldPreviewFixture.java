@@ -304,9 +304,7 @@ public final class HologramAeWorldPreviewFixture {
                     .append(event.itemInHand);
                 if (event.isCanceled()) {
                     try {
-                        java.lang.reflect.Field id = MinecraftForge.EVENT_BUS.getClass()
-                            .getDeclaredField("busID");
-                        id.setAccessible(true);
+                        java.lang.reflect.Field id = TestLabCommonOps.field(MinecraftForge.EVENT_BUS.getClass(), "busID");
                         result.append(" registeredHandlers=");
                         for (Object handler : event.getListenerList()
                             .getListeners(id.getInt(MinecraftForge.EVENT_BUS)))

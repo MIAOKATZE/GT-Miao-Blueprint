@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -513,10 +514,6 @@ final class HologramSulfurLineSmokeDecor {
                 && material.equals(tag.getString("material"))) return;
         }
         throw new IllegalStateException("missing native microblock geometry/material " + id);
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
     }
 
     public static final class Created {

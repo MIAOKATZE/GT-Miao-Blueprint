@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -201,7 +202,4 @@ public final class HologramEbfNativeCandidateContextWitness {
         return sample != null && predicate.test(sample.copy());
     }
 
-    private static void require(boolean condition, String problem) {
-        if (!condition) throw new IllegalStateException(problem);
-    }
 }

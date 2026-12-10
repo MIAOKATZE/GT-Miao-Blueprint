@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
@@ -110,7 +111,4 @@ final class HologramTestLabKey implements AutoCloseable {
         require(Keyboard.isKeyDown(key.code) == pressed, "Native Keyboard did not observe " + key + "=" + pressed);
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

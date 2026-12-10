@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Field;
@@ -1778,8 +1779,7 @@ public final class HologramSulfurLineSmokeClientProbe {
             "actual source corner fits the native floating cursor distance");
         key(Keyboard.KEY_LMENU, true);
         HologramClient.areaSelectionAnchor();
-        Field distanceField = HologramClient.class.getDeclaredField("previewDistance");
-        distanceField.setAccessible(true);
+        Field distanceField = TestLabCommonOps.field(HologramClient.class, "previewDistance");
         HologramWorldFlow.PreviewDistance distance = (HologramWorldFlow.PreviewDistance) distanceField.get(null);
         int beforeDistance = distance.distance();
         if (beforeDistance != targetDistance) {
@@ -1878,8 +1878,7 @@ public final class HologramSulfurLineSmokeClientProbe {
     }
 
     private static void key(int code, boolean down) throws Exception {
-        Field buffer = Keyboard.class.getDeclaredField("keyDownBuffer");
-        buffer.setAccessible(true);
+        Field buffer = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         ((ByteBuffer) buffer.get(null)).put(code, (byte) (down ? 1 : 0));
     }
 

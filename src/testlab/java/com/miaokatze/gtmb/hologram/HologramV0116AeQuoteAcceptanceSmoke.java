@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -185,8 +186,7 @@ public final class HologramV0116AeQuoteAcceptanceSmoke implements AutoCloseable 
         } finally {
             // Ordinary WorkspaceScheduler retires disconnected FakePlayers and clears their work list.
             // This explicit native fixture drives real slices; leave no disconnected business slot between ticks.
-            Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            sessions.setAccessible(true);
+            Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
             Map<?, ?> current = (Map<?, ?>) sessions.get(null);
             if (current.get(actor.getUniqueID()) == session) current.remove(actor.getUniqueID());
         }
@@ -548,13 +548,6 @@ public final class HologramV0116AeQuoteAcceptanceSmoke implements AutoCloseable 
             result.cells.add(cell);
         }
         return result;
-    }
-
-    private static Object field(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
     }
 
     private static final class Observation {

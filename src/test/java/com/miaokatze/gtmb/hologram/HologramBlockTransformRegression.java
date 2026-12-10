@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -357,16 +359,13 @@ final class HologramBlockTransformRegression {
     }
 
     private static void serviceAtomicFailure() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(EntityPlayerMP.class);
         player.inventory = new InventoryPlayer(player);
         player.worldObj = (net.minecraft.world.World) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        Method sessionFactory = HologramVirtualRotationRegression.class
-            .getDeclaredMethod("session", EntityPlayerMP.class);
-        sessionFactory.setAccessible(true);
+        Method sessionFactory = TestSupport.method(HologramVirtualRotationRegression.class, "session", EntityPlayerMP.class);
         Object session = sessionFactory.invoke(null, player);
         HologramPresets.Preset preset = new HologramPresets.Preset();
         preset.schema = 2;
@@ -440,20 +439,6 @@ final class HologramBlockTransformRegression {
                 && automatic.get(0) == pinned
                 && targets.get(0) == pinned,
             "late rejection keeps every indexed/coordinate/frozen/planned target unmodified");
-    }
-
-    private static Object get(Object instance, String name) throws Exception {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(instance);
-    }
-
-    private static void set(Object instance, String name, Object value) throws Exception {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(instance, value);
     }
 
     private static NBTTagCompound payload() {

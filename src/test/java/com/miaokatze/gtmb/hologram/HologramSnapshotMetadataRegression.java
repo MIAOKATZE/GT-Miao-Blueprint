@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.UUID;
@@ -41,8 +42,7 @@ final class HologramSnapshotMetadataRegression {
             frozenWorkerContext();
             repeatedPayloadSlices();
             coordinateMembershipComplexity();
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -109,10 +109,8 @@ final class HologramSnapshotMetadataRegression {
             SimpleAssert.that(session.processingSource == null, "metadata constructor does no source projection");
             long deadline = System.nanoTime() + 10_000_000_000L;
             int batches = 0;
-            Field contextField = HologramSnapshotMetadataTask.class.getDeclaredField("dataContext");
-            contextField.setAccessible(true);
-            Field stageField = HologramSnapshotMetadataTask.class.getDeclaredField("stage");
-            stageField.setAccessible(true);
+            Field contextField = TestSupport.field(HologramSnapshotMetadataTask.class, "dataContext");
+            Field stageField = TestSupport.field(HologramSnapshotMetadataTask.class, "stage");
             HologramSnapshotDataContext context = (HologramSnapshotDataContext) contextField.get(task);
             Long captureOwnerDecodes = null;
             boolean captureChecked = false;
@@ -394,8 +392,7 @@ final class HologramSnapshotMetadataRegression {
         collector.clear();
         first.reads = second.reads = 0;
         for (int i = 0; i < 1100; i++) collector.collect(chain, null, null, i, 64, 0, "", signal, null);
-        Field size = HologramDeclarationCollector.class.getDeclaredField("size");
-        size.setAccessible(true);
+        Field size = TestSupport.field(HologramDeclarationCollector.class, "size");
         SimpleAssert.that(
             size.getInt(collector) <= 1024,
             "contextual and raw hatch entries share the existing total cache budget");
@@ -537,14 +534,11 @@ final class HologramSnapshotMetadataRegression {
             .getDeclaredConstructor(HologramSession.class, HologramNetwork.SnapshotTicket.class);
         constructor.setAccessible(true);
         Object collector = constructor.newInstance(session, null);
-        java.lang.reflect.Method cell = type.getDeclaredMethod("addCell", int.class);
-        cell.setAccessible(true);
+        Method cell = TestSupport.method(type, "addCell", int.class);
         cell.invoke(collector, 1);
-        java.lang.reflect.Method resource = type.getDeclaredMethod("addResource", ItemStack.class);
-        resource.setAccessible(true);
+        Method resource = TestSupport.method(type, "addResource", ItemStack.class);
         resource.invoke(collector, new ItemStack(net.minecraft.init.Items.stick, 256));
-        Field field = type.getDeclaredField("requirements");
-        field.setAccessible(true);
+        Field field = TestSupport.field(type, "requirements");
         @SuppressWarnings("unchecked")
         java.util.Map<HologramBlueprintResources.ExactKey, NBTTagCompound> rows = (java.util.Map<HologramBlueprintResources.ExactKey, NBTTagCompound>) field
             .get(collector);
@@ -629,9 +623,7 @@ final class HologramSnapshotMetadataRegression {
                 else continue;
                 scalars.add(field);
             }
-            java.lang.reflect.Method copy = HologramSnapshotMetadataSource.class
-                .getDeclaredMethod("copyScalars", type, type);
-            copy.setAccessible(true);
+            java.lang.reflect.Method copy = TestSupport.method(HologramSnapshotMetadataSource.class, "copyScalars", type, type);
             copy.invoke(null, source, target);
             SimpleAssert.that(scalars.size() >= 5, "typed DTO oracle covers all scalar values");
             for (Field field : scalars) SimpleAssert.eq(
@@ -702,8 +694,7 @@ final class HologramSnapshotMetadataRegression {
                 && state.getTagList("blueprintResources", 10)
                     .tagCount() == 0,
             "failed partial plans cannot publish nonempty material or cache quotes");
-        Field resourceTask = HologramSnapshotMetadataTask.class.getDeclaredField("resources");
-        resourceTask.setAccessible(true);
+        Field resourceTask = TestSupport.field(HologramSnapshotMetadataTask.class, "resources");
         SimpleAssert
             .that(resourceTask.get(task) == null, "draft error metadata never creates a native resource quote task");
         SimpleAssert.that(

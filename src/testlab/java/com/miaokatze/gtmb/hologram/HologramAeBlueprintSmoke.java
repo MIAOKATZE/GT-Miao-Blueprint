@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -724,14 +725,9 @@ public final class HologramAeBlueprintSmoke {
                 fixtures.actor,
                 first,
                 fixtures.sample(0));
-            Field presetField = session.getClass()
-                .getDeclaredField("virtualPreset");
-            presetField.setAccessible(true);
-            presetField.set(session, draft.preset);
+            TestLabCommonOps.set(session.getClass(), session, "virtualPreset", draft.preset);
             ItemStack[] playerBefore = inventory(fixtures.actor);
-            Method populate = HologramBlueprintProjection.class
-                .getDeclaredMethod("populateVirtual", session.getClass());
-            populate.setAccessible(true);
+            Method populate = TestLabCommonOps.method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
             populate.invoke(null, session);
             HologramCapture capture = (HologramCapture) field(session, "capture");
             check(
@@ -759,9 +755,7 @@ public final class HologramAeBlueprintSmoke {
             request.setInteger("z", hidden.z);
             request.setString("structureId", (String) field(session, "blueprintActiveStructure"));
             request.setLong("planRevision", (Long) field(session, "planRevision"));
-            Method action = HologramAuthoringWorkflow.class
-                .getDeclaredMethod("aeAction", session.getClass(), NBTTagCompound.class, String.class);
-            action.setAccessible(true);
+            Method action = TestLabCommonOps.method(HologramAuthoringWorkflow.class, "aeAction", session.getClass(), NBTTagCompound.class, String.class);
             check(
                 (Boolean) action.invoke(null, session, request, "aePreviewOpen"),
                 "actual_service_handles_hidden35_preview_open");
@@ -777,8 +771,7 @@ public final class HologramAeBlueprintSmoke {
                 if ("patterns/#35".equals(row.getString("id"))) hiddenPreviewSlot = !row.getBoolean("enabled");
             }
             check(hiddenPreviewSlot, "actual_service_preview_exposes_disabled_hidden35_for_explicit_repair");
-            Method ready = HologramBuildPreparation.class.getDeclaredMethod("aeReady", session.getClass());
-            ready.setAccessible(true);
+            Method ready = TestLabCommonOps.method(HologramBuildPreparation.class, "aeReady", session.getClass());
             check(!(Boolean) ready.invoke(null, session), "blocked_virtual_admission_still_rejects_actual_placement");
             boolean rejectedCost = false;
             try {
@@ -851,9 +844,7 @@ public final class HologramAeBlueprintSmoke {
             cell,
             sample);
         HologramPresets.Preset preset = (HologramPresets.Preset) field(session, "virtualPreset");
-        Field policy = preset.getClass()
-            .getDeclaredField("aePolicyVersion");
-        policy.setAccessible(true);
+        Field policy = TestLabCommonOps.field(preset.getClass(), "aePolicyVersion");
         policy.setInt(preset, HologramAeBlueprint.POLICY_VERSION);
         actor.setPosition(targetX + 0.5, fixtures.y, fixtures.z + 0.5);
         List<ItemStack> shortCosts = new ArrayList<>(costs);
@@ -964,9 +955,7 @@ public final class HologramAeBlueprintSmoke {
         ItemStack sample, NBTTagCompound canonical) throws Exception {
         ItemStack[] inventoryBefore = inventory(fixtures.actor);
         byte[] sourceBefore = bytes(fixtures.captured(index));
-        Method classify = HologramPlanPolicy.class
-            .getDeclaredMethod("classify", session.getClass(), HologramCapture.Cell.class, int.class);
-        classify.setAccessible(true);
+        Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", session.getClass(), HologramCapture.Cell.class, int.class);
         check(
             "pending".equals(classify.invoke(null, session, cell, 0)),
             "actual_service_classifies_funded_empty_native_destination_pending_" + index);
@@ -1014,8 +1003,7 @@ public final class HologramAeBlueprintSmoke {
                 false,
                 "canonical_persistent_blocker");
         }
-        Method refresh = HologramResourcePlanner.class.getDeclaredMethod("refreshPlan", session.getClass());
-        refresh.setAccessible(true);
+        Method refresh = TestLabCommonOps.method(HologramResourcePlanner.class, "refreshPlan", session.getClass());
         refresh.invoke(null, session);
         List<?> statuses = (List<?>) field(session, "planStatus");
         List<?> targets = (List<?>) field(session, "planTargets");
@@ -1026,17 +1014,11 @@ public final class HologramAeBlueprintSmoke {
                 && targets.get(0) instanceof ItemStack
                 && ((ItemStack) targets.get(0)).isItemEqual(sample),
             "actual_service_refresh_plan_retains_native_pending_primary_" + index);
-        Field placement = session.getClass()
-            .getDeclaredField("virtualPlacement");
-        placement.setAccessible(true);
+        Field placement = TestLabCommonOps.field(session.getClass(), "virtualPlacement");
         placement.setBoolean(session, true);
-        Field locked = session.getClass()
-            .getDeclaredField("virtualLocked");
-        locked.setAccessible(true);
+        Field locked = TestLabCommonOps.field(session.getClass(), "virtualLocked");
         locked.setBoolean(session, true);
-        Method direct = HologramBuildPreparation.class
-            .getDeclaredMethod("directBuild", session.getClass(), boolean.class);
-        direct.setAccessible(true);
+        Method direct = TestLabCommonOps.method(HologramBuildPreparation.class, "directBuild", session.getClass(), boolean.class);
         direct.invoke(null, session, false);
         List<?> work = (List<?>) field(session, "work");
         check(
@@ -1081,9 +1063,7 @@ public final class HologramAeBlueprintSmoke {
         ((HologramPresets.Preset) field(
             negative,
             "virtualPreset")).aePolicyVersion = HologramAeBlueprint.POLICY_VERSION;
-        Method classify = HologramPlanPolicy.class
-            .getDeclaredMethod("classify", negative.getClass(), HologramCapture.Cell.class, int.class);
-        classify.setAccessible(true);
+        Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", negative.getClass(), HologramCapture.Cell.class, int.class);
         check(
             "unsupported".equals(classify.invoke(null, negative, candidate, 0)),
             "actual_service_native_classification_rejects_" + scenario + "_" + index);
@@ -1180,9 +1160,7 @@ public final class HologramAeBlueprintSmoke {
                 && emptyInventoryTag(selected, "config", "#", 9, false)
                 && !selected.hasKey("proxy"),
             "filtered_off_native_payload_omits_source_inventories_ghosts_and_identity_" + index);
-        Method planMethod = HologramCellPolicy.class
-            .getDeclaredMethod("resourcePlan", session.getClass(), HologramCapture.Cell.class);
-        planMethod.setAccessible(true);
+        Method planMethod = TestLabCommonOps.method(HologramCellPolicy.class, "resourcePlan", session.getClass(), HologramCapture.Cell.class);
         HologramBlueprintResources.Plan extras = (HologramBlueprintResources.Plan) planMethod
             .invoke(null, session, cell);
         HologramBlueprintResources.Plan full = HologramAeBlueprint.resourcePlan(cell.block, cell.meta, selected, null);
@@ -1446,10 +1424,8 @@ public final class HologramAeBlueprintSmoke {
             paths.add("tile");
         }
         check(!hosts.isEmpty(), "socket_placed_native_grid_hosts_exist");
-        Field ready = AENetworkProxy.class.getDeclaredField("isReady");
-        ready.setAccessible(true);
-        Field nodeField = AENetworkProxy.class.getDeclaredField("node");
-        nodeField.setAccessible(true);
+        Field ready = TestLabCommonOps.field(AENetworkProxy.class, "isReady");
+        Field nodeField = TestLabCommonOps.field(AENetworkProxy.class, "node");
         int owner = appeng.core.worlddata.WorldData.instance()
             .playerData()
             .getPlayerID(placingActor.getGameProfile());
@@ -1567,8 +1543,7 @@ public final class HologramAeBlueprintSmoke {
     }
 
     private static Object proxyField(AENetworkProxy proxy, String name) throws Exception {
-        Field field = AENetworkProxy.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(AENetworkProxy.class, name);
         return field.get(proxy);
     }
 
@@ -1747,8 +1722,7 @@ public final class HologramAeBlueprintSmoke {
     }
 
     private static Object smokeCall(String name, Class<?>[] types, Object... args) throws Exception {
-        Method method = HologramNativePlacementSmoke.class.getDeclaredMethod(name, types);
-        method.setAccessible(true);
+        Method method = TestLabCommonOps.method(HologramNativePlacementSmoke.class, name, types);
         try {
             return method.invoke(null, args);
         } catch (InvocationTargetException failed) {
@@ -1756,13 +1730,6 @@ public final class HologramAeBlueprintSmoke {
             if (failed.getCause() instanceof Error) throw (Error) failed.getCause();
             throw failed;
         }
-    }
-
-    private static Object field(Object target, String name) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
     }
 
     private static Block registeredBlock(String type) {

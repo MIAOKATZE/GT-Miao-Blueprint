@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -108,8 +109,7 @@ public final class DecorationVoucherRegression {
     }
 
     private static void enderIoGlass() throws ReflectiveOperationException {
-        java.lang.reflect.Field config = DecorationVoucherConfig.class.getDeclaredField("current");
-        config.setAccessible(true);
+        Field config = TestSupport.field(DecorationVoucherConfig.class, "current");
         Object previous = config.get(null);
         try {
             config.set(null, DecorationVoucherConfig.defaults());
@@ -214,9 +214,7 @@ public final class DecorationVoucherRegression {
             && (Item.getItemById(free) != null || Block.getBlockById(free) != net.minecraft.init.Blocks.air)) free--;
         if (free == 0) throw new AssertionError("No isolated glass fixture registry slot");
         // Vanilla's addObject routes through GameData and prefixes minecraft: outside an active Mod container.
-        java.lang.reflect.Method add = cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class
-            .getDeclaredMethod("add", int.class, String.class, Object.class, java.util.BitSet.class);
-        add.setAccessible(true);
+        java.lang.reflect.Method add = TestSupport.method(cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class, "add", int.class, String.class, Object.class, java.util.BitSet.class);
         add.invoke(Block.blockRegistry, free, name, block, new java.util.BitSet());
         add.invoke(Item.itemRegistry, free, name, new ItemBlock(block), new java.util.BitSet());
         return block;

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
 import java.io.File;
 import java.io.FileOutputStream;
 
@@ -258,8 +259,7 @@ public final class HologramInteractionSmoke {
                 sources.appendTag(row);
             }
             n.setTag("aeActualSourceCells", sources);
-            java.lang.reflect.Field areaMap = HologramWorkspace.class.getDeclaredField("AREAS");
-            areaMap.setAccessible(true);
+            Field areaMap = TestLabCommonOps.field(HologramWorkspace.class, "AREAS");
             HologramArea area = (HologramArea) ((java.util.Map<?, ?>) areaMap.get(null)).get(player.getUniqueID());
             if (area != null) {
                 NBTTagCompound observed = new NBTTagCompound();
@@ -416,8 +416,7 @@ public final class HologramInteractionSmoke {
             aeProbe.assertVirtualEpoch("actual natural import busy/cancel inputs");
             if (new File(receipts, "ae-busy-check-cancel.txt").isFile()) {
                 Object cancelled = interactionSession();
-                java.lang.reflect.Field areas = HologramWorkspace.class.getDeclaredField("AREAS");
-                areas.setAccessible(true);
+                Field areas = TestLabCommonOps.field(HologramWorkspace.class, "AREAS");
                 HologramArea currentArea = (HologramArea) ((java.util.Map<?, ?>) areas.get(null))
                     .get(player.getUniqueID());
                 if (cancelled == null || (Boolean) sessionField(cancelled, "open")
@@ -513,8 +512,7 @@ public final class HologramInteractionSmoke {
     }
 
     private Object interactionSession() throws Exception {
-        java.lang.reflect.Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         return ((java.util.Map<?, ?>) sessions.get(null)).get(player.getUniqueID());
     }
 
@@ -531,12 +529,7 @@ public final class HologramInteractionSmoke {
         tag.removeTag("Count");
         // Compound iteration order is not item identity. Reuse the pure typed wire writer without
         // encodeCanonical's registry projection; every nested field, numeric type and list order remains exact.
-        java.lang.reflect.Method canonical = HologramBlueprintNbt.class.getDeclaredMethod(
-            "writeCanonicalPayload",
-            net.minecraft.nbt.NBTBase.class,
-            java.io.DataOutput.class,
-            int.class);
-        canonical.setAccessible(true);
+        java.lang.reflect.Method canonical = TestLabCommonOps.method(HologramBlueprintNbt.class, "writeCanonicalPayload", net.minecraft.nbt.NBTBase.class, java.io.DataOutput.class, int.class);
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         try (java.io.DataOutputStream output = new java.io.DataOutputStream(bytes)) {
             output.writeByte(10);
@@ -628,8 +621,7 @@ public final class HologramInteractionSmoke {
 
     /** Observe authoritative locked capture coordinates; client claims never choose the receipt's world cells. */
     private void observeBlueprintSession(NBTTagCompound receipt) throws Exception {
-        java.lang.reflect.Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         Object session = ((java.util.Map<?, ?>) sessions.get(null)).get(player.getUniqueID());
         if (session == null) return;
         NBTTagCompound observed = new NBTTagCompound();
@@ -705,8 +697,7 @@ public final class HologramInteractionSmoke {
     public void blueprintPlaced(net.minecraftforge.event.world.BlockEvent.PlaceEvent event) throws Exception {
         if (player == null || event.player != player
             || event.world.getBlock(event.x, event.y, event.z) != net.minecraft.init.Blocks.stone) return;
-        java.lang.reflect.Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessions.setAccessible(true);
+        Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
         Object session = ((java.util.Map<?, ?>) sessions.get(null)).get(player.getUniqueID());
         if (session == null || !((Boolean) sessionField(session, "virtualPlacement"))
             || !((Boolean) sessionField(session, "virtualLocked")))
@@ -720,9 +711,7 @@ public final class HologramInteractionSmoke {
     }
 
     private static Object sessionField(Object session, String name) throws ReflectiveOperationException {
-        java.lang.reflect.Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
+        java.lang.reflect.Field field = TestLabCommonOps.field(session.getClass(), name);
         return field.get(session);
     }
 

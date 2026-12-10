@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -679,7 +680,4 @@ final class HologramGiantFirstWrite {
         return HologramTestLabUiDiagnostics.readDiagnosticField(owner, field);
     }
 
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalStateException(message);
-    }
 }

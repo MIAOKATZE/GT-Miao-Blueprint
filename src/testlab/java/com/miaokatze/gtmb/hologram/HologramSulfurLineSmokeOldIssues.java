@@ -3,8 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -579,20 +580,6 @@ public final class HologramSulfurLineSmokeOldIssues {
         for (byte value : MessageDigest.getInstance("SHA-256")
             .digest(bytes)) result.append(String.format("%02x", value & 255));
         return result.toString();
-    }
-
-    private static Object field(Object target, String name) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static Object call(String name, Object session, Object... arguments) throws Exception {

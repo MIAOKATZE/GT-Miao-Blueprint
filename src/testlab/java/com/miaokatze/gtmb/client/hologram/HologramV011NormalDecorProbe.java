@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.Field;
@@ -424,15 +426,8 @@ final class HologramV011NormalDecorProbe {
 
     private static Object field(Object owner, String name) throws Exception {
         if (owner instanceof HologramScreen) return HologramTestLabUiDiagnostics.readDiagnosticField(owner, name);
-        Field value = (owner instanceof Class ? (Class<?>) owner : owner.getClass()).getDeclaredField(name);
-        value.setAccessible(true);
+        Field value = TestLabCommonOps.field((owner instanceof Class ? (Class<?>) owner : owner.getClass()), name);
         return value.get(owner instanceof Class ? null : owner);
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     private static void require(boolean condition, String message) {

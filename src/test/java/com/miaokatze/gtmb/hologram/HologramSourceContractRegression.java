@@ -215,8 +215,7 @@ public final class HologramSourceContractRegression {
     }
 
     private static int guardCount(HologramCapture capture) throws Exception {
-        Method method = HologramCapture.class.getDeclaredMethod("sourceGuards");
-        method.setAccessible(true);
+        Method method = TestSupport.method(HologramCapture.class, "sourceGuards");
         int count = ((java.util.Set<?>) method.invoke(capture)).size();
         return count - 1; // The composite's empty own guard is not an inherited source.
     }
@@ -1072,8 +1071,7 @@ public final class HologramSourceContractRegression {
     }
 
     private static HologramSession session(Fixture fixture, HologramCapture capture) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         EntityPlayerMP player = (EntityPlayerMP) ((sun.misc.Unsafe) field.get(null))
             .allocateInstance(EntityPlayerMP.class);
         UUID identity = UUID.fromString("d5d5f836-c283-4e5c-a144-edc4eb331246");
@@ -1163,8 +1161,7 @@ public final class HologramSourceContractRegression {
     }
 
     private static Fixture fixture() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);

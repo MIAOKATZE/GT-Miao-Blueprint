@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -414,13 +415,9 @@ final class HologramRecoveryDeliveryRegression {
         throws ReflectiveOperationException {
         var watcher = new DataWatcher(fixture.player);
         watcher.addObject(6, 20.0F);
-        Field watcherField = Entity.class.getDeclaredField("dataWatcher");
-        watcherField.setAccessible(true);
-        watcherField.set(fixture.player, watcher);
+        TestSupport.set(Entity.class, fixture.player, "dataWatcher", watcher);
         var network = new NetworkManager(false);
-        Field channelField = NetworkManager.class.getDeclaredField("channel");
-        channelField.setAccessible(true);
-        channelField.set(network, channel);
+        TestSupport.set(NetworkManager.class, network, "channel", channel);
         new NetHandlerPlayServer(null, network, fixture.player);
         HologramWorkspace.publishActionEndpoint(fixture.player, false);
         fixture.world.dropChunk = new Chunk(
@@ -450,18 +447,14 @@ final class HologramRecoveryDeliveryRegression {
         }
 
         Fixture(Class<? extends RecoveryWorld> worldType) throws ReflectiveOperationException {
-            Method factory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-            factory.setAccessible(true);
+            Method factory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
             player = (EntityPlayerMP) factory.invoke(null);
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             world = (RecoveryWorld) unsafe.allocateInstance(worldType);
-            Field players = World.class.getDeclaredField("playerEntities");
-            players.setAccessible(true);
+            Field players = TestSupport.field(World.class, "playerEntities");
             players.set(world, new ArrayList<>());
-            Field provider = World.class.getDeclaredField("provider");
-            provider.setAccessible(true);
+            Field provider = TestSupport.field(World.class, "provider");
             provider.set(world, new net.minecraft.world.WorldProviderSurface());
             world.drops = new ArrayList<>();
             world.acceptedSpawns = Integer.MAX_VALUE;
@@ -697,7 +690,4 @@ final class HologramRecoveryDeliveryRegression {
         }
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-    }
 }

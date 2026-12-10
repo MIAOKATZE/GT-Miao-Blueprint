@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -29,8 +31,7 @@ public final class HologramNudgeServiceRegression {
 
     public static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(EntityPlayerMP.class);
             for (Field field : EntityPlayer.class.getDeclaredFields()) if (field.getType() == GameProfile.class) {
@@ -71,12 +72,9 @@ public final class HologramNudgeServiceRegression {
             settings.main = true;
             settings.containers = settings.me = false;
             set(session, "materialContext", new HologramMaterials.Context(player, settings));
-            java.lang.reflect.Method populate = HologramBlueprintProjection.class
-                .getDeclaredMethod("populateVirtual", type);
-            populate.setAccessible(true);
+            java.lang.reflect.Method populate = TestSupport.method(HologramBlueprintProjection.class, "populateVirtual", type);
             populate.invoke(null, session);
-            Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            sessionsField.setAccessible(true);
+            Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
             @SuppressWarnings("unchecked")
             Map<UUID, Object> sessions = (Map<UUID, Object>) sessionsField.get(null);
             Object prior = sessions.put(player.getUniqueID(), session);
@@ -182,9 +180,7 @@ public final class HologramNudgeServiceRegression {
                 SimpleAssert.that(
                     HologramWorldPlacementWorkflow.moveVirtual((HologramSession) session, 1, 65, 0, 1),
                     "remaining material checks restore both the anchor and capture together");
-                java.lang.reflect.Method blueprintAction = HologramAuthoringWorkflow.class
-                    .getDeclaredMethod("blueprintAction", type, NBTTagCompound.class, String.class);
-                blueprintAction.setAccessible(true);
+                java.lang.reflect.Method blueprintAction = TestSupport.method(HologramAuthoringWorkflow.class, "blueprintAction", type, NBTTagCompound.class, String.class);
                 blueprintAction.invoke(null, session, request(session, 0, 1, 0), "confirmBlueprintPlacement");
                 SimpleAssert.eq(0, get(session, "job"), "old or forged confirmation cannot build after a nudge");
                 SimpleAssert.eq(3, player.inventory.mainInventory[1].stackSize, "preview changes consume no material");
@@ -257,20 +253,6 @@ public final class HologramNudgeServiceRegression {
         request.setInteger("dy", dy);
         request.setInteger("dz", dz);
         return request;
-    }
-
-    private static Object get(Object target, String name) throws ReflectiveOperationException {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
-    }
-
-    private static void set(Object target, String name, Object value) throws ReflectiveOperationException {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static final class ReadOnlyNudgeWorld extends WorldServer {

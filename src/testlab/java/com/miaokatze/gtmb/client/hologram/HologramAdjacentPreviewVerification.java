@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 
 import net.minecraft.block.Block;
@@ -106,7 +107,4 @@ public final class HologramAdjacentPreviewVerification {
         return ReflectionHelper.findField(type, name);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

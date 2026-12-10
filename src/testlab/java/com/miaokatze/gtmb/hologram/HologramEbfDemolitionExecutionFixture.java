@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -287,7 +288,4 @@ public final class HologramEbfDemolitionExecutionFixture {
             AxisAlignedBB.getBoundingBox(p[0] - 18, 0, p[2] - 18, p[0] + 19, world.getActualHeight(), p[2] + 19));
     }
 
-    private static void require(boolean valid, String message) {
-        if (!valid) throw new IllegalStateException(message);
-    }
 }

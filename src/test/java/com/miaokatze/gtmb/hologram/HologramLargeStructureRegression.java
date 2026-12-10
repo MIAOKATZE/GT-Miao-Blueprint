@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -31,13 +33,11 @@ final class HologramLargeStructureRegression {
 
     static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-            Field storage = net.minecraft.world.World.class.getDeclaredField("perWorldStorage");
-            storage.setAccessible(true);
+            Field storage = TestSupport.field(net.minecraft.world.World.class, "perWorldStorage");
             storage.set(world, new MapStorage(null));
             captureBatches(unsafe, world);
             draftRoundTrip(unsafe, world);
@@ -69,8 +69,7 @@ final class HologramLargeStructureRegression {
             int.class,
             int.class);
         walk.setAccessible(true);
-        Field activeField = HologramCapture.class.getDeclaredField("ACTIVE");
-        activeField.setAccessible(true);
+        Field activeField = TestSupport.field(HologramCapture.class, "ACTIVE");
         @SuppressWarnings("unchecked")
         ThreadLocal<HologramCapture> active = (ThreadLocal<HologramCapture>) activeField.get(null);
         int batches = 0;
@@ -186,20 +185,6 @@ final class HologramLargeStructureRegression {
         Method method = HologramEngineInspection.declaredMethod(name, parameters);
         method.setAccessible(true);
         return method;
-    }
-
-    private static Object get(Object object, String name) throws ReflectiveOperationException {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
-    }
-
-    private static void set(Object object, String name, Object value) throws ReflectiveOperationException {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(object, value);
     }
 
 }

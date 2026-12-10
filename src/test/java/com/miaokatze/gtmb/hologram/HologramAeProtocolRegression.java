@@ -308,8 +308,7 @@ public final class HologramAeProtocolRegression {
         java.lang.reflect.Constructor<?> workCtor = workType.getDeclaredConstructor(NBTTagCompound.class);
         workCtor.setAccessible(true);
         Object work = workCtor.newInstance(new NBTTagCompound());
-        Field slots = workType.getDeclaredField("slots");
-        slots.setAccessible(true);
+        Field slots = TestSupport.field(workType, "slots");
         ((List<HologramAeBlueprint.Slot>) slots.get(work)).add(slot);
         java.lang.reflect.Constructor<?> analysisCtor = HologramAeBlueprint.Analysis.class
             .getDeclaredConstructor(workType);
@@ -353,8 +352,7 @@ public final class HologramAeProtocolRegression {
     /** Exercise production target bookkeeping without a native tile, grid or writable world. */
     @SuppressWarnings("unchecked")
     private static void serviceShellRebind() throws Exception {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -370,9 +368,7 @@ public final class HologramAeProtocolRegression {
         profile.setAccessible(true);
         UUID actorIdentity = UUID.fromString("d4b28489-65e0-4a41-9e51-e25a263ac314");
         profile.set(player, new com.mojang.authlib.GameProfile(actorIdentity, "AeProtocol"));
-        Field entityIdentity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
-        entityIdentity.setAccessible(true);
-        entityIdentity.set(player, actorIdentity);
+        TestSupport.set(net.minecraft.entity.Entity.class, player, "entityUniqueID", actorIdentity);
         SimpleAssert
             .eq(actorIdentity, player.getUniqueID(), "service fixture entity identity matches its real profile");
         SimpleAssert.eq("AeProtocol", player.getCommandSenderName(), "service fixture supplies its real actor name");
@@ -409,28 +405,19 @@ public final class HologramAeProtocolRegression {
         sourceTag.setString("source", "unchanged");
         source.setTagCompound(sourceTag);
         for (String fieldName : new String[] { "pins", "autoTargets" }) {
-            Field field = sessionType.getDeclaredField(fieldName);
-            field.setAccessible(true);
+            Field field = TestSupport.field(sessionType, fieldName);
             ((java.util.Map<Integer, net.minecraft.item.ItemStack>) field.get(session))
                 .put(0, new net.minecraft.item.ItemStack(net.minecraft.init.Items.paper));
         }
         for (String fieldName : new String[] { "coordinatePins", "frozenAutoTargets" }) {
-            Field field = sessionType.getDeclaredField(fieldName);
-            field.setAccessible(true);
+            Field field = TestSupport.field(sessionType, fieldName);
             ((java.util.Map<String, net.minecraft.item.ItemStack>) field.get(session))
                 .put("1,64,0", new net.minecraft.item.ItemStack(net.minecraft.init.Items.paper));
         }
-        Field targetsField = sessionType.getDeclaredField("planTargets");
-        targetsField.setAccessible(true);
+        Field targetsField = TestSupport.field(sessionType, "planTargets");
         List<net.minecraft.item.ItemStack> targets = (List<net.minecraft.item.ItemStack>) targetsField.get(session);
         targets.add(new net.minecraft.item.ItemStack(net.minecraft.init.Items.paper));
-        Method rebind = HologramAuthoringWorkflow.class.getDeclaredMethod(
-            "rebindAeShell",
-            sessionType,
-            HologramCapture.Cell.class,
-            int.class,
-            net.minecraft.item.ItemStack.class);
-        rebind.setAccessible(true);
+        Method rebind = TestSupport.method(HologramAuthoringWorkflow.class, "rebindAeShell", sessionType, HologramCapture.Cell.class, int.class, net.minecraft.item.ItemStack.class);
         rebind.invoke(null, session, cell, 0, source);
         SimpleAssert.eq("minecraft:arrow", cell.blueprintItem, "surviving shell replaces old blueprint material");
         SimpleAssert.eq(7, cell.meta, "part identity does not reinterpret native host metadata");
@@ -438,8 +425,7 @@ public final class HologramAeProtocolRegression {
         SimpleAssert.eq("immutable canonical payload", cell.tileNbt, "rebind preserves sanitized host payload");
         SimpleAssert.eq("preserved structure", cell.structureId, "rebind preserves exact structure ownership");
         for (String fieldName : new String[] { "pins", "autoTargets", "coordinatePins", "frozenAutoTargets" }) {
-            Field field = sessionType.getDeclaredField(fieldName);
-            field.setAccessible(true);
+            Field field = TestSupport.field(sessionType, fieldName);
             java.util.Map<?, net.minecraft.item.ItemStack> map = (java.util.Map<?, net.minecraft.item.ItemStack>) field
                 .get(session);
             net.minecraft.item.ItemStack rebound = map.values()
@@ -473,8 +459,7 @@ public final class HologramAeProtocolRegression {
         SimpleAssert.eq("", cell.blueprintItem, "empty host has no payable main");
         SimpleAssert.that(targets.get(0) == null, "empty host has no paid target");
         for (String fieldName : new String[] { "pins", "autoTargets", "coordinatePins", "frozenAutoTargets" }) {
-            Field field = sessionType.getDeclaredField(fieldName);
-            field.setAccessible(true);
+            Field field = TestSupport.field(sessionType, fieldName);
             SimpleAssert
                 .that(((java.util.Map<?, ?>) field.get(session)).isEmpty(), "empty host removes every stale target");
         }
@@ -489,8 +474,7 @@ public final class HologramAeProtocolRegression {
             sessionType,
             session,
             "player");
-        Field areasField = HologramWorkspace.class.getDeclaredField("AREAS");
-        areasField.setAccessible(true);
+        Field areasField = TestSupport.field(HologramWorkspace.class, "AREAS");
         java.util.Map<UUID, HologramArea> areas = (java.util.Map<UUID, HologramArea>) areasField.get(null);
         UUID actor = player.getUniqueID();
         HologramArea previousArea = areas.get(actor);
@@ -608,8 +592,7 @@ public final class HologramAeProtocolRegression {
             sessionType,
             session,
             "player");
-        Field areasField = HologramWorkspace.class.getDeclaredField("AREAS");
-        areasField.setAccessible(true);
+        Field areasField = TestSupport.field(HologramWorkspace.class, "AREAS");
         java.util.Map<UUID, HologramArea> areas = (java.util.Map<UUID, HologramArea>) areasField.get(null);
         UUID actor = player.getUniqueID();
         HologramArea previousArea = areas.get(actor);
@@ -694,14 +677,12 @@ public final class HologramAeProtocolRegression {
     }
 
     private static Object value(Class<?> type, Object instance, String name) throws Exception {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(type, name);
         return field.get(instance);
     }
 
     private static void setValue(Class<?> type, Object instance, String name, Object value) throws Exception {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(type, name);
         field.set(instance, value);
     }
 
@@ -783,8 +764,7 @@ public final class HologramAeProtocolRegression {
             !HologramBlueprintNbt.decode(first.preset.cells.get(0).tileNbt)
                 .hasKey("unreviewed"),
             "unsafe source field is omitted rather than kept as a recoverable NBT shadow");
-        Field cache = HologramPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestSupport.field(HologramPresets.class, "cached");
         Object previous = cache.get(null);
         try {
             cache.set(null, new ArrayList<>(Collections.singletonList(first.preset)));
@@ -1014,9 +994,7 @@ public final class HologramAeProtocolRegression {
                 .getCompoundTagAt(1)
                 .equals(ae),
             "cover option does not recursively strip legal AE encoded recipe tags");
-        Method filter = HologramBlueprintNbt.class
-            .getDeclaredMethod("filter", NBTTagCompound.class, List.class, boolean.class);
-        filter.setAccessible(true);
+        Method filter = TestSupport.method(HologramBlueprintNbt.class, "filter", NBTTagCompound.class, List.class, boolean.class);
         NBTTagCompound selected = (NBTTagCompound) filter
             .invoke(null, source, Collections.singletonList("parts"), true);
         SimpleAssert.that(

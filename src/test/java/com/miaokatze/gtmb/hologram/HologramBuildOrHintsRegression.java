@@ -200,8 +200,7 @@ final class HologramBuildOrHintsRegression {
     }
 
     private static Controller controller() throws ReflectiveOperationException {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -292,8 +291,7 @@ final class HologramBuildOrHintsRegression {
             constructions++;
             if (expireDeclaration) {
                 try {
-                    Field field = HologramCapture.class.getDeclaredField("ACTIVE");
-                    field.setAccessible(true);
+                    Field field = TestSupport.field(HologramCapture.class, "ACTIVE");
                     @SuppressWarnings("unchecked")
                     ThreadLocal<HologramCapture> active = (ThreadLocal<HologramCapture>) field.get(null);
                     active.get().deadline = Long.MIN_VALUE;

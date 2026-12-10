@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -36,8 +38,7 @@ final class HologramServiceEditRegression {
 
     static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             ReadOnlyWorld world = (ReadOnlyWorld) unsafe.allocateInstance(ReadOnlyWorld.class);
             EntityPlayerMP player = (EntityPlayerMP) unsafe.allocateInstance(EntityPlayerMP.class);
@@ -93,11 +94,8 @@ final class HologramServiceEditRegression {
             targets.add(new ItemStack(Blocks.cobblestone));
             targets.add(new ItemStack(Blocks.stone));
             targets.add(new ItemStack(Blocks.stone));
-            Method edit = HologramBlueprintEditor.class
-                .getDeclaredMethod("edit", sessionType, NBTTagCompound.class, String.class);
-            edit.setAccessible(true);
-            Method refresh = HologramResourcePlanner.class.getDeclaredMethod("refreshPlan", sessionType);
-            refresh.setAccessible(true);
+            Method edit = TestSupport.method(HologramBlueprintEditor.class, "edit", sessionType, NBTTagCompound.class, String.class);
+            Method refresh = TestSupport.method(HologramResourcePlanner.class, "refreshPlan", sessionType);
             Class<?> stateType = Class.forName("com.miaokatze.gtmb.hologram.HologramEditState");
             Constructor<?> snapshot = stateType.getDeclaredConstructor(sessionType);
             snapshot.setAccessible(true);
@@ -127,9 +125,7 @@ final class HologramServiceEditRegression {
             assertTarget(session, 1, Blocks.cobblestone);
             assertTarget(session, 2, Blocks.dirt);
             SimpleAssert.eq(2, map(session, "pins").size(), "cut only restores source shell");
-            Method configure = HologramActionDispatcher.class
-                .getDeclaredMethod("configure", sessionType, NBTTagCompound.class);
-            configure.setAccessible(true);
+            Method configure = TestSupport.method(HologramActionDispatcher.class, "configure", sessionType, NBTTagCompound.class);
             NBTTagCompound selection = new NBTTagCompound();
             selection.setInteger("main", 1);
             selection.setTag("channels", new NBTTagCompound());
@@ -193,8 +189,7 @@ final class HologramServiceEditRegression {
             assertTarget(session, 0, Blocks.stone);
             assertTarget(session, 1, Blocks.cobblestone);
             assertTarget(session, 3, Blocks.dirt);
-            Method apply = stateType.getDeclaredMethod("apply", sessionType);
-            apply.setAccessible(true);
+            Method apply = TestSupport.method(stateType, "apply", sessionType);
             apply.invoke(original, session);
             refresh.invoke(null, session);
             assertTarget(session, 0, Blocks.dirt);
@@ -397,9 +392,7 @@ final class HologramServiceEditRegression {
         set(session, "mode", 1);
         Object preset = get(session, "virtualPreset");
         Map<Integer, ItemStack> before = new HashMap<>(map(session, "pins"));
-        Method select = HologramPresetWorkflow.class
-            .getDeclaredMethod("selectPreset", session.getClass(), String.class);
-        select.setAccessible(true);
+        Method select = TestSupport.method(HologramPresetWorkflow.class, "selectPreset", session.getClass(), String.class);
         select.invoke(null, session, "another-template");
         SimpleAssert.that(get(session, "capture") == capture, "selection preserves the live editing capture");
         SimpleAssert.that(get(session, "virtualPreset") == preset, "selection never replaces an unsaved draft");
@@ -409,8 +402,7 @@ final class HologramServiceEditRegression {
         SimpleAssert.eq(false, get(session, "virtualPlacement"), "selection cannot authorize placement");
         set(session, "virtualLocked", true);
         Object jobBefore = get(session, "job");
-        Method build = HologramBuildPreparation.class.getDeclaredMethod("directBuild", session.getClass());
-        build.setAccessible(true);
+        Method build = TestSupport.method(HologramBuildPreparation.class, "directBuild", session.getClass());
         build.invoke(null, session);
         SimpleAssert.that(
             ((String) get(session, "status")).contains("蓝图仅支持建造"),
@@ -420,15 +412,11 @@ final class HologramServiceEditRegression {
         SimpleAssert.eq(before, map(session, "pins"), "refused build preserves all target overrides");
         SimpleAssert.eq(false, get(session, "virtualPlacement"), "stale lock cannot authorize placement");
         SimpleAssert.eq(true, get(session, "virtualLocked"), "refusal does not reinterpret a stale lock as placement");
-        Method allowed = HologramPlanPolicy.class.getDeclaredMethod("constructionAllowed", session.getClass());
-        allowed.setAccessible(true);
+        Method allowed = TestSupport.method(HologramPlanPolicy.class, "constructionAllowed", session.getClass());
         SimpleAssert.eq(false, allowed.invoke(null, session), "all construction paths require placement authority");
-        Method moving = HologramSessionPolicy.class.getDeclaredMethod("virtualMoving", session.getClass());
-        moving.setAccessible(true);
+        Method moving = TestSupport.method(HologramSessionPolicy.class, "virtualMoving", session.getClass());
         SimpleAssert.eq(false, moving.invoke(null, session), "pure editing never emits a moving snapshot");
-        Method begin = HologramWorldPlacementWorkflow.class
-            .getDeclaredMethod("beginVirtualPlacement", session.getClass(), int.class, int.class, int.class, int.class);
-        begin.setAccessible(true);
+        Method begin = TestSupport.method(HologramWorldPlacementWorkflow.class, "beginVirtualPlacement", session.getClass(), int.class, int.class, int.class, int.class);
         set(session, "mode", 0);
         set(session, "scope", 0);
         for (ItemStack pin : HologramServiceEditRegression.<Integer, ItemStack>map(session, "pins")
@@ -453,8 +441,7 @@ final class HologramServiceEditRegression {
         select.invoke(null, session, "ordinary-selected");
         SimpleAssert
             .eq(false, moving.invoke(null, session), "ordinary selection in a browse session cannot start placement");
-        Method dismiss = HologramProjectorWorkflow.class.getDeclaredMethod("dismissPresetBrowse", session.getClass());
-        dismiss.setAccessible(true);
+        Method dismiss = TestSupport.method(HologramProjectorWorkflow.class, "dismissPresetBrowse", session.getClass());
         dismiss.invoke(null, session);
         SimpleAssert
             .eq(false, get(session, "virtualPlacement"), "dismissing an empty Alt browser revokes placement authority");
@@ -468,8 +455,7 @@ final class HologramServiceEditRegression {
         Block previous = gregtech.api.GregTechAPI.sBlockCasings5;
         gregtech.common.blocks.BlockCasings5 coil = (gregtech.common.blocks.BlockCasings5) unsafe
             .allocateInstance(gregtech.common.blocks.BlockCasings5.class);
-        Field delegate = Block.class.getDeclaredField("delegate");
-        delegate.setAccessible(true);
+        Field delegate = TestSupport.field(Block.class, "delegate");
         delegate.set(
             coil,
             ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Block.blockRegistry)
@@ -586,8 +572,7 @@ final class HologramServiceEditRegression {
             int.class,
             int.class);
         walk.setAccessible(true);
-        Field activeField = HologramCapture.class.getDeclaredField("ACTIVE");
-        activeField.setAccessible(true);
+        Field activeField = TestSupport.field(HologramCapture.class, "ACTIVE");
         ThreadLocal<HologramCapture> active = (ThreadLocal<HologramCapture>) activeField.get(null);
         capture.deadline = System.nanoTime() + 100_000_000L;
         active.set(capture);
@@ -651,9 +636,7 @@ final class HologramServiceEditRegression {
         @SuppressWarnings("unchecked")
         java.util.Set<String> edited = (java.util.Set<String>) get(session, "virtualEdited");
         edited.add(calibrationPosition(capture.cells.get(1)));
-        Method serialize = HologramBlueprintProjection.class
-            .getDeclaredMethod("editedVirtualPreset", session.getClass(), String.class);
-        serialize.setAccessible(true);
+        Method serialize = TestSupport.method(HologramBlueprintProjection.class, "editedVirtualPreset", session.getClass(), String.class);
         HologramPresets.Preset result = (HologramPresets.Preset) serialize.invoke(null, session, "Edited");
         SimpleAssert
             .eq(original.controllerType, result.controllerType, "serialization retains server controller identity");
@@ -708,20 +691,6 @@ final class HologramServiceEditRegression {
         ItemStack target = HologramServiceEditRegression.<ItemStack>list(session, "planTargets")
             .get(index);
         SimpleAssert.that(target != null && Block.getBlockFromItem(target.getItem()) == block, "target at " + index);
-    }
-
-    private static Object get(Object instance, String name) throws ReflectiveOperationException {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(instance);
-    }
-
-    private static void set(Object instance, String name, Object value) throws ReflectiveOperationException {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(instance, value);
     }
 
     @SuppressWarnings("unchecked")

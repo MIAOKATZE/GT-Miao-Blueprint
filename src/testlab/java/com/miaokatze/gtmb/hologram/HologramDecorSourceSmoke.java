@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import net.minecraft.block.Block;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
@@ -312,10 +313,6 @@ public final class HologramDecorSourceSmoke {
             .getName()
             .equals(type)) return (Block) entry;
         throw new IllegalStateException("production probe requires installed block " + type);
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
     }
 
     /** Independent source evidence only. The probe must obtain preview rows from HologramService. */

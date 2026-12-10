@@ -2,7 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -133,8 +134,7 @@ final class HologramColdCompileProbe {
         var entry = entryType
             .getDeclaredConstructor(int.class, int.class, int.class, int.class, HologramState.Cell.class);
         entry.setAccessible(true);
-        Method compile = HologramNativeMesh.class.getDeclaredMethod("compile", sectionType, List.class);
-        compile.setAccessible(true);
+        Method compile = TestLabCommonOps.method(HologramNativeMesh.class, "compile", sectionType, List.class);
         @SuppressWarnings("unchecked")
         var sections = (Map<HologramRegionCache.Key, Object>) field(HologramNativeMesh.class, "sections").get(mesh);
         sections.clear();
@@ -188,12 +188,6 @@ final class HologramColdCompileProbe {
         GL11.glDepthMask(false);
         mesh.draw(1, cx, cy, cz);
         mesh.drawDynamic(1, 0);
-    }
-
-    private static Field field(Class<?> owner, String name) throws ReflectiveOperationException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
     }
 
     private static Class<?> nested(String name) throws ClassNotFoundException {

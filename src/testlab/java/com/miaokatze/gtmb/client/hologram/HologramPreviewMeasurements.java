@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -660,8 +661,7 @@ final class HologramPreviewMeasurements {
 
     private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
         for (Class<?> type = owner; type != null; type = type.getSuperclass()) try {
-            Field field = type.getDeclaredField(name);
-            field.setAccessible(true);
+            Field field = TestLabCommonOps.field(type, name);
             return field;
         } catch (NoSuchFieldException absent) {}
         throw new NoSuchFieldException(name);
@@ -673,8 +673,7 @@ final class HologramPreviewMeasurements {
 
     private static Method method(Class<?> type, String name, Class<?>... args) throws Exception {
         for (; type != null; type = type.getSuperclass()) try {
-            Method value = type.getDeclaredMethod(name, args);
-            value.setAccessible(true);
+            Method value = TestLabCommonOps.method(type, name, args);
             return value;
         } catch (NoSuchMethodException absent) {}
         throw new NoSuchMethodException(name);

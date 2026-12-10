@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -322,8 +324,7 @@ final class HologramGiantCellHistory {
         applySource = screen.ui.session.state();
         beforeSerial = materialSerial();
         workspace = observe(screen.ui.library, "localWorkspace");
-        Field deferred = HologramMuiScreen.class.getDeclaredField("deferredAction");
-        deferred.setAccessible(true);
+        Field deferred = TestLabCommonOps.field(HologramMuiScreen.class, "deferredAction");
         queue = deferred.get(screen);
         require(
             idle() && draft.packedAuthoring()
@@ -498,7 +499,4 @@ final class HologramGiantCellHistory {
         return HologramTestLabUiDiagnostics.readDiagnosticField(owner, field);
     }
 
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalStateException(message);
-    }
 }

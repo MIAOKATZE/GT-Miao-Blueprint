@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
@@ -102,8 +103,7 @@ final class HologramFourMachineRewardPreparation {
         long tick = world.getTotalWorldTime();
         require(tick - started <= Math.max(200, interval * 8), "Natural EBF reward preparation timed out");
         if (seededAt < 0) {
-            Field statesField = scanner.getDeclaredField("SERVER_STATES");
-            statesField.setAccessible(true);
+            Field statesField = TestLabCommonOps.field(scanner, "SERVER_STATES");
             Object state = ((Map<?, ?>) statesField.get(null)).get(actor.getUniqueID());
             if (state == null || !state.getClass()
                 .getField("seeded")
@@ -204,10 +204,6 @@ final class HologramFourMachineRewardPreparation {
         int count = 0;
         for (ItemStack stack : actor.inventory.mainInventory) if (stack != null && stack.stackSize > 0) count++;
         return count;
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
     }
 
     private static NBTTagCompound artifact(Class<?> anchor) {

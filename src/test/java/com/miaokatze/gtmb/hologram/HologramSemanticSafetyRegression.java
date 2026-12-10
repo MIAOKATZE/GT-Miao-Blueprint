@@ -56,8 +56,7 @@ final class HologramSemanticSafetyRegression {
             previousMuffler = GregTechAPI.METATILEENTITIES[mufflerId],
             previousOtherEnergy = GregTechAPI.METATILEENTITIES[otherEnergyId];
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             Block machines = new Block(net.minecraft.block.material.Material.iron) {};
             Block.blockRegistry.addObject(4056, "gtmb:preset_fixture_machines", machines);
@@ -561,8 +560,7 @@ final class HologramSemanticSafetyRegression {
         IMetaTileEntity previousEnergy = GregTechAPI.METATILEENTITIES[energyId],
             previousMuffler = GregTechAPI.METATILEENTITIES[mufflerId];
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             Block machines = new Block(net.minecraft.block.material.Material.iron) {};
             Block.blockRegistry.addObject(4057, "gtmb:union_fixture_machines", machines);

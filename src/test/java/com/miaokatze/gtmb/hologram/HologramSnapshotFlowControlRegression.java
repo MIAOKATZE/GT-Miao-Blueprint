@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.field;
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -88,13 +89,7 @@ public final class HologramSnapshotFlowControlRegression {
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-            "player",
-            sun.misc.Unsafe.class,
-            HologramServiceEditRegression.ReadOnlyWorld.class,
-            UUID.class,
-            String.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
         EntityPlayerMP player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "FlowFixture");
         Field channel = field(HologramNetwork.class, "channel"),
             executor = field(HologramSnapshotEncoding.class, "executor"),
@@ -219,12 +214,6 @@ public final class HologramSnapshotFlowControlRegression {
         request.setLong("transportSequence", sequence);
         request.setBoolean("success", true);
         HologramNetwork.snapshotFlowAction(player, request);
-    }
-
-    private static Field field(Class<?> type, String name) throws NoSuchFieldException {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
     }
 
     private static int fragments(Class<?> type) {

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;
@@ -216,7 +217,4 @@ final class HologramAeActualInputProbe {
         HologramMuiProbeInput.release(screen, point[0], point[1], button);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

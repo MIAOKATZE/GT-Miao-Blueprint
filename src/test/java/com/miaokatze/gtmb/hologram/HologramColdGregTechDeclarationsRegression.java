@@ -51,8 +51,7 @@ final class HologramColdGregTechDeclarationsRegression {
     private HologramColdGregTechDeclarationsRegression() {}
 
     static void run(sun.misc.Unsafe unsafe) throws ReflectiveOperationException {
-        Field cachedBlock = Casings.class.getDeclaredField("block");
-        cachedBlock.setAccessible(true);
+        Field cachedBlock = TestSupport.field(Casings.class, "block");
         Casings[] casings = { Casings.MVSolenoidSuperconductorCoil, Casings.SteelPipeCasing, Casings.TitaniumPipeCasing,
             Casings.TurbineShaft, Casings.ReinforcedSteamTurbineCasing, Casings.ReinforcedHPSteamTurbineCasing };
         Map<Casings, Object> previousCasings = new LinkedHashMap<>();
@@ -71,15 +70,13 @@ final class HologramColdGregTechDeclarationsRegression {
         proxy.setAccessible(true);
         marker.setAccessible(true);
         Object previousProxy = proxy.get(null), previousMarker = marker.get(null);
-        Field lazyCache = HologramDeclarationWrappers.class.getDeclaredField("FIXED_LAZY");
-        lazyCache.setAccessible(true);
+        Field lazyCache = TestSupport.field(HologramDeclarationWrappers.class, "FIXED_LAZY");
         @SuppressWarnings("unchecked")
         Map<IStructureElement<?>, IStructureElement<?>> fixed = (Map<IStructureElement<?>, IStructureElement<?>>) lazyCache
             .get(null);
         Map<IStructureElement<?>, IStructureElement<?>> previousFixed = new IdentityHashMap<>(fixed);
         Map<IStructureElement<?>, Object[]> originals = new IdentityHashMap<>();
-        Field casingCount = MTEXLTurbineBase.class.getDeclaredField("casingAmount");
-        casingCount.setAccessible(true);
+        Field casingCount = TestSupport.field(MTEXLTurbineBase.class, "casingAmount");
         int previousCount = casingCount.getInt(null);
         try {
             for (Casings casing : casings) {
@@ -189,8 +186,7 @@ final class HologramColdGregTechDeclarationsRegression {
     private static HologramSession capture(sun.misc.Unsafe unsafe, MTEXLTurbineBase machine,
         IStructureDefinition<MTEXLTurbineBase> definition, Casings rotor, Materials material, Casings casing,
         int hatchId) throws ReflectiveOperationException {
-        Method players = HologramControllerCaptureRegression.class.getDeclaredMethod("player", sun.misc.Unsafe.class);
-        players.setAccessible(true);
+        Method players = TestSupport.method(HologramControllerCaptureRegression.class, "player", sun.misc.Unsafe.class);
         EntityPlayerMP player = (EntityPlayerMP) players.invoke(null, unsafe);
         player.posY = 100;
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) player.worldObj;
@@ -310,12 +306,9 @@ final class HologramColdGregTechDeclarationsRegression {
                 || !method.getName()
                     .equals("build"))
                 continue;
-            Field enclosing = part.getClass()
-                .getDeclaredField("this$0");
-            enclosing.setAccessible(true);
+            Field enclosing = TestSupport.field(part.getClass(), "this$0");
             Object builder = enclosing.get(part);
-            Field description = HatchElementBuilder.class.getDeclaredField("mDescriptionNames");
-            description.setAccessible(true);
+            Field description = TestSupport.field(HatchElementBuilder.class, "mDescriptionNames");
             Object supplier = description.get(builder);
             for (Field field : supplier.getClass()
                 .getDeclaredFields()) {
@@ -334,8 +327,7 @@ final class HologramColdGregTechDeclarationsRegression {
         Object existing = Block.blockRegistry.getObject(key);
         if (existing instanceof Block && existing != Blocks.air) return (Block) existing;
         BlockFrameBox frame = (BlockFrameBox) unsafe.allocateInstance(BlockFrameBox.class);
-        Field delegate = Block.class.getDeclaredField("delegate");
-        delegate.setAccessible(true);
+        Field delegate = TestSupport.field(Block.class, "delegate");
         delegate.set(
             frame,
             ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Block.blockRegistry)

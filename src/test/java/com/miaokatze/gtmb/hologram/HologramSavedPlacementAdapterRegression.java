@@ -482,8 +482,7 @@ final class HologramSavedPlacementAdapterRegression {
     }
 
     private static sun.misc.Unsafe unsafe() throws ReflectiveOperationException {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         return (sun.misc.Unsafe) field.get(null);
     }
 
@@ -528,9 +527,7 @@ final class HologramSavedPlacementAdapterRegression {
         }
 
         private static void set(World world, String field, Object value) throws ReflectiveOperationException {
-            Field declared = World.class.getDeclaredField(field);
-            declared.setAccessible(true);
-            declared.set(world, value);
+            TestSupport.set(World.class, world, field, value);
         }
 
         private static String key(int x, int y, int z) {

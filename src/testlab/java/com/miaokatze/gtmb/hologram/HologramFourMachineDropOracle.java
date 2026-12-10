@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -169,8 +170,7 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
 
     @SuppressWarnings("unchecked")
     private static ThreadLocal<Object> temporaryTile() throws ReflectiveOperationException {
-        Field field = BlockMachines.class.getDeclaredField("mTemporaryTileEntity");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(BlockMachines.class, "mTemporaryTileEntity");
         return (ThreadLocal<Object>) field.get(null);
     }
 
@@ -214,7 +214,4 @@ final class HologramFourMachineDropOracle extends HologramResourceWorld {
         return true;
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

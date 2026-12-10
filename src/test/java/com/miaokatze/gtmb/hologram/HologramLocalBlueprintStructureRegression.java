@@ -46,8 +46,7 @@ final class HologramLocalBlueprintStructureRegression {
         String type = TileEntityChest.class.getCanonicalName();
         IMultiblockInfoContainer<?> previous = IMultiblockInfoContainer.MULTIBLOCK_MAP.get(type);
         try {
-            Field trigger = StructureLib.class.getDeclaredField("itemConstructableTrigger");
-            trigger.setAccessible(true);
+            Field trigger = TestSupport.field(StructureLib.class, "itemConstructableTrigger");
             Object item = trigger.get(null);
             try {
                 trigger.set(null, Items.stick);
@@ -234,9 +233,7 @@ final class HologramLocalBlueprintStructureRegression {
 
     private static String capturedOffsets(HologramLocalBlueprintDocument.StructureTask task, String stage) {
         try {
-            Field field = task.getClass()
-                .getDeclaredField(stage);
-            field.setAccessible(true);
+            Field field = TestSupport.field(task.getClass(), stage);
             NBTTagCompound snapshot = (NBTTagCompound) field.get(task);
             if (snapshot == null) return "<reused or not captured>";
             NBTTagList rows = snapshot.getTagList("cells", 10);

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.UUID;
@@ -254,12 +255,10 @@ public final class HologramRecoveryQueueRegression {
         }
         new NetHandlerPlayServer(null, connection, fixture.player);
         EmptyWorld world = (EmptyWorld) fixture.world;
-        Field worldInfo = net.minecraft.world.World.class.getDeclaredField("worldInfo");
-        worldInfo.setAccessible(true);
+        Field worldInfo = TestSupport.field(net.minecraft.world.World.class, "worldInfo");
         worldInfo.set(world, new net.minecraft.world.storage.WorldInfo(new NBTTagCompound()));
         world.provider.worldObj = world;
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         world.chunks = (EmptyProvider) unsafe.allocateInstance(EmptyProvider.class);
         HologramAreaSelection selection = new HologramAreaSelection();
@@ -347,13 +346,6 @@ public final class HologramRecoveryQueueRegression {
 
     private static void enqueue(HologramRecoveryDeliveryRegression.Fixture fixture, ItemStack stack) {
         fixture.context.recoverWorldAtPlayer(Collections.singletonList(stack));
-    }
-
-    private static void set(Object target, String name, Object value) throws ReflectiveOperationException {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static CountingList observe(NBTTagList source) {

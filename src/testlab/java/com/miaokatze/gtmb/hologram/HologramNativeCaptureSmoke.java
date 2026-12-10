@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -345,24 +348,12 @@ public final class HologramNativeCaptureSmoke {
         }
     }
 
-    private static Object get(Object target, String name) throws Exception {
-        return field(target.getClass(), name).get(target);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        field(target.getClass(), name).set(target, value);
-    }
-
     private static Field field(Class<?> type, String name) throws NoSuchFieldException {
         for (Class<?> owner = type; owner != null; owner = owner.getSuperclass()) try {
-            Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
+            Field field = TestLabCommonOps.field(owner, name);
             return field;
         } catch (NoSuchFieldException absent) {}
         throw new NoSuchFieldException(type.getName() + "." + name);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

@@ -1267,9 +1267,7 @@ public final class HologramAeBlueprintCoreRegression {
         String type = part.getClass()
             .getName();
         String declaring = type.contains("ToggleBus") ? "appeng.parts.misc.PartToggleBus" : type;
-        Field outer = Class.forName(declaring)
-            .getDeclaredField("outerProxy");
-        outer.setAccessible(true);
+        Field outer = TestSupport.field(Class.forName(declaring), "outerProxy");
         AENetworkProxy secondary = (AENetworkProxy) outer.get(part);
         NBTTagCompound source = new NBTTagCompound(), node = new NBTTagCompound();
         node.setInteger("p", 9);
@@ -1279,18 +1277,13 @@ public final class HologramAeBlueprintCoreRegression {
         source.setTag("outer", node.copy());
         NBTTagCompound saved = (NBTTagCompound) source.copy();
         part.readFromNBT(source);
-        Field data = AENetworkProxy.class.getDeclaredField("data");
-        data.setAccessible(true);
+        Field data = TestSupport.field(AENetworkProxy.class, "data");
         check(data.get(secondary) != null, type + " native read supplies pending secondary data");
-        Method prepare = HologramAeBlueprint.class.getDeclaredMethod("preparePart", Object.class, EntityPlayerMP.class);
-        prepare.setAccessible(true);
+        Method prepare = TestSupport.method(HologramAeBlueprint.class, "preparePart", Object.class, EntityPlayerMP.class);
         prepare.invoke(null, part, actor);
-        Field owner = AENetworkProxy.class.getDeclaredField("owner");
-        owner.setAccessible(true);
-        Field ready = AENetworkProxy.class.getDeclaredField("isReady");
-        ready.setAccessible(true);
-        Field nativeNode = AENetworkProxy.class.getDeclaredField("node");
-        nativeNode.setAccessible(true);
+        Field owner = TestSupport.field(AENetworkProxy.class, "owner");
+        Field ready = TestSupport.field(AENetworkProxy.class, "isReady");
+        Field nativeNode = TestSupport.field(AENetworkProxy.class, "node");
         for (AENetworkProxy proxy : Arrays.asList(((IGridProxyable) part).getProxy(), secondary)) {
             check(
                 data.get(proxy) == null && owner.get(proxy) == actor,

@@ -29,8 +29,7 @@ final class HologramSparseAirRegression {
     private HologramSparseAirRegression() {}
 
     static void run(EntityPlayerMP player) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         SparseWorld world = (SparseWorld) ((sun.misc.Unsafe) field.get(null)).allocateInstance(SparseWorld.class);
         World originalWorld = player.worldObj;
         boolean creative = player.capabilities.isCreativeMode;
@@ -117,16 +116,14 @@ final class HologramSparseAirRegression {
             .getDeclaredConstructor(HologramSession.class, HologramNetwork.SnapshotTicket.class);
         constructor.setAccessible(true);
         Object task = constructor.newInstance(s, null);
-        Method add = type.getDeclaredMethod("addCell", int.class);
-        add.setAccessible(true);
+        Method add = TestSupport.method(type, "addCell", int.class);
         s.materialContext = null;
         world.reads = 0;
         for (int i = 0; i < AIR; i++) add.invoke(task, i);
         SimpleAssert.eq(0L, world.reads, "real DTO preparation never observes occupied blueprint air positions");
         SimpleAssert.that(s.materialContext == null, "air DTO collection never opens an inventory source");
         for (int i = AIR; i < AIR + SOLID; i++) add.invoke(task, i);
-        Field requirements = type.getDeclaredField("requirements");
-        requirements.setAccessible(true);
+        Field requirements = TestSupport.field(type, "requirements");
         @SuppressWarnings("unchecked")
         Map<HologramBlueprintResources.ExactKey, NBTTagCompound> rows = (Map<HologramBlueprintResources.ExactKey, NBTTagCompound>) requirements
             .get(task);

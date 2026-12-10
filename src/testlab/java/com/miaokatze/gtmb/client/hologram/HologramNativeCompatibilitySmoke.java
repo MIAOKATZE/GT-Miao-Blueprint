@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -266,7 +267,4 @@ final class HologramNativeCompatibilitySmoke {
         throw new IllegalStateException("Strict native smoke requires installed block " + name);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

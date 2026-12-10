@@ -132,8 +132,7 @@ final class DecorationVoucherConfigRegression {
         }
 
         Field field(String name) throws NoSuchFieldException {
-            Field field = DecorationVoucherConfig.class.getDeclaredField(name);
-            field.setAccessible(true);
+            Field field = TestSupport.field(DecorationVoucherConfig.class, name);
             return field;
         }
 

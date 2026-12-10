@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -405,12 +406,6 @@ public final class HologramV011ProcessingClientProbe {
             : flow.policy()
                 .getTagList("confirmedStages", 8)
                 .tagCount();
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     private static void require(boolean condition, String message) {

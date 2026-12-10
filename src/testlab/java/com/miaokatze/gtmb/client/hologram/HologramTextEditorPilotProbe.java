@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -626,10 +627,6 @@ public final class HologramTextEditorPilotProbe {
                 .asMap());
         return new Gson().toJsonTree(results)
             .getAsJsonObject();
-    }
-
-    private static void require(boolean condition, String reason) {
-        if (!condition) throw new IllegalStateException(reason);
     }
 
     private enum Stage {

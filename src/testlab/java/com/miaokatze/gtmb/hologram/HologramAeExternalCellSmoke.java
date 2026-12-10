@@ -93,8 +93,7 @@ public final class HologramAeExternalCellSmoke {
             .invoke(null);
         check(manager != null, "actual_world_external_storage_manager_initialized");
         Method save = managerClass.getMethod("writeToNBT", NBTTagCompound.class);
-        Field disksField = managerClass.getDeclaredField("disks");
-        disksField.setAccessible(true);
+        Field disksField = TestLabCommonOps.field(managerClass, "disks");
         Map<Object, Object> originalMap = (Map<Object, Object>) disksField.get(manager);
         check(!originalMap.isEmpty(), "real_external_bucket_exists_before_analysis");
         NBTTagCompound bucketBefore = new NBTTagCompound();

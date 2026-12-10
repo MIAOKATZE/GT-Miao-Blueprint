@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -740,7 +741,4 @@ public final class HologramEbfDemolitionExecutionProbe implements AutoCloseable 
         HologramClient.worldPreview = originalWorldPreview;
     }
 
-    private static void require(boolean valid, String message) {
-        if (!valid) throw new IllegalStateException(message);
-    }
 }

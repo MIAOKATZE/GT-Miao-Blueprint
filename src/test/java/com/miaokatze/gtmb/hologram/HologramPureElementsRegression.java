@@ -208,8 +208,7 @@ final class HologramPureElementsRegression {
     }
 
     private static HologramSession session(World world) throws ReflectiveOperationException {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         EntityPlayerMP player = (EntityPlayerMP) ((sun.misc.Unsafe) field.get(null))
             .allocateInstance(EntityPlayerMP.class);
         UUID identity = UUID.fromString("52ba46f2-a7f2-4002-a891-258f50f2e132");

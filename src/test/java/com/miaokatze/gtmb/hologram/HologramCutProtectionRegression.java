@@ -103,13 +103,11 @@ public final class HologramCutProtectionRegression {
         Thread.currentThread()
             .setName("Server thread");
         try {
-            Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            singleton.setAccessible(true);
+            Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) singleton.get(null);
             Path directory = Files.createTempDirectory("gtmb-cut-protection-");
             Scene world = (Scene) unsafe.allocateInstance(Scene.class);
-            Field provider = World.class.getDeclaredField("provider");
-            provider.setAccessible(true);
+            Field provider = TestSupport.field(World.class, "provider");
             provider.set(world, new WorldProviderSurface());
             world.provider.hasNoSky = true;
             world.loadedTileEntityList = new ArrayList<>();
@@ -117,8 +115,7 @@ public final class HologramCutProtectionRegression {
             world.deniedX = Integer.MIN_VALUE;
             world.theChunkProviderServer = new Provider(world, new Writer(world.save.getWorldDirectory()));
             if (packIndex) {
-                Field index = ChunkProviderServer.class.getDeclaredField("loadedChunkHashMap");
-                index.setAccessible(true);
+                Field index = TestSupport.field(ChunkProviderServer.class, "loadedChunkHashMap");
                 net.minecraft.util.LongHashMap realIndex = (net.minecraft.util.LongHashMap) Class
                     .forName("com.mitchej123.hodgepodge.util.ServerThreadLongHashMap")
                     .getConstructor()
@@ -135,19 +132,15 @@ public final class HologramCutProtectionRegression {
                     .join();
                 SimpleAssert.that(wrongThreadRefused, "an off-thread snapshot cannot authorize a cut");
             }
-            Field chunkProvider = World.class.getDeclaredField("chunkProvider");
-            chunkProvider.setAccessible(true);
+            Field chunkProvider = TestSupport.field(World.class, "chunkProvider");
             chunkProvider.set(world, world.theChunkProviderServer);
             UUID owner = UUID.randomUUID();
             Actor player = actor(unsafe, world, owner);
-            Field global = MinecraftServer.class.getDeclaredField("mcServer");
-            global.setAccessible(true);
+            Field global = TestSupport.field(MinecraftServer.class, "mcServer");
             Object previousServer = global.get(null);
-            Field recoveredServer = HologramCutService.class.getDeclaredField("recoveredServer");
-            recoveredServer.setAccessible(true);
+            Field recoveredServer = TestSupport.field(HologramCutService.class, "recoveredServer");
             Object previousRecoveredServer = recoveredServer.get(null);
-            Field worldsField = DimensionManager.class.getDeclaredField("worlds");
-            worldsField.setAccessible(true);
+            Field worldsField = TestSupport.field(DimensionManager.class, "worlds");
             Map<Integer, WorldServer> worlds = (Map<Integer, WorldServer>) worldsField.get(null);
             WorldServer previousWorld = worlds.put(0, world);
             global.set(null, unsafe.allocateInstance(DedicatedServer.class));
@@ -159,8 +152,7 @@ public final class HologramCutProtectionRegression {
                 .get(null);
             Class<?> previousType = types.put(TILE, ObservedChest.class);
             String previousName = names.put(ObservedChest.class, TILE);
-            Field channel = HologramNetwork.class.getDeclaredField("channel");
-            channel.setAccessible(true);
+            Field channel = TestSupport.field(HologramNetwork.class, "channel");
             Object previousChannel = channel.get(null);
             CutCapture capture = new CutCapture(player);
             channel.set(null, capture);
@@ -361,8 +353,7 @@ public final class HologramCutProtectionRegression {
                 .resolve(player.getUniqueID() + ".nbt");
             byte[] held = Files.readAllBytes(file);
             preview.removeTag("tile");
-            Field encoder = HologramCutPreviewTransfers.class.getDeclaredField("encoder");
-            encoder.setAccessible(true);
+            Field encoder = TestSupport.field(HologramCutPreviewTransfers.class, "encoder");
             ExecutorService worker = (ExecutorService) encoder.get(null);
             CountDownLatch release = new CountDownLatch(1);
             worker.submit(() -> release.await(10, TimeUnit.SECONDS));
@@ -1603,8 +1594,7 @@ public final class HologramCutProtectionRegression {
                     }
                     if (throwPlace) throw new IllegalStateException("synthetic placement listener failure");
                     if (cancelPlace) {
-                        Field cancelled = Event.class.getDeclaredField("isCanceled");
-                        cancelled.setAccessible(true);
+                        Field cancelled = TestSupport.field(Event.class, "isCanceled");
                         cancelled.setBoolean(event, true);
                     }
                 } catch (ReflectiveOperationException | IOException failure) {

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.io.IOException;
 import java.lang.reflect.Field;
 
@@ -55,9 +56,7 @@ public final class HologramGtMeShadowRegression {
             pattern.setTagCompound(recipe);
             Object nativeSlot = allocate(Class.forName(owner.getName() + "$PatternSlot"));
             for (String fieldName : new String[] { "pattern", "itemInventory", "fluidInventory" }) {
-                Field field = nativeSlot.getClass()
-                    .getDeclaredField(fieldName);
-                field.setAccessible(true);
+                Field field = TestSupport.field(nativeSlot.getClass(), fieldName);
                 Object value = fieldName.equals("pattern") ? pattern
                     : fieldName.equals("itemInventory")
                         ? new java.util.ArrayList<>(java.util.Arrays.asList(new ItemStack(Items.diamond, 5000)))
@@ -357,16 +356,8 @@ public final class HologramGtMeShadowRegression {
     }
 
     private static Object allocate(Class<?> type) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         return ((sun.misc.Unsafe) field.get(null)).allocateInstance(type);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static Fluid liquid() {

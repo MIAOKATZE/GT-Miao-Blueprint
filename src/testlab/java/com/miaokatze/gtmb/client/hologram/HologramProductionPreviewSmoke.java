@@ -3,9 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import java.io.File;
 import java.io.FileOutputStream;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -704,12 +704,6 @@ public final class HologramProductionPreviewSmoke {
     private static Object read(Object target, String name) throws ReflectiveOperationException {
         require(target != null, "missing probe state for " + name);
         return HologramTestLabUiDiagnostics.readDiagnosticField(target, name);
-    }
-
-    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field result = owner.getDeclaredField(name);
-        result.setAccessible(true);
-        return result;
     }
 
     private void write(String name, NBTTagCompound data) throws Exception {

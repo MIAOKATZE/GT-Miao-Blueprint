@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -1696,13 +1698,4 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         return result;
     }
 
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
-    }
-
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

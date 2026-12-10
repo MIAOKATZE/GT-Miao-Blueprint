@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Field;
 import java.util.Collections;
 
 import net.minecraft.init.Blocks;
@@ -16,8 +17,7 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 final class HologramVoucherCoverageRegression {
 
     static void run() throws Exception {
-        java.lang.reflect.Field config = DecorationVoucherConfig.class.getDeclaredField("current");
-        config.setAccessible(true);
+        Field config = TestSupport.field(DecorationVoucherConfig.class, "current");
         Object original = config.get(null);
         try {
             config.set(null, DecorationVoucherConfig.defaults());

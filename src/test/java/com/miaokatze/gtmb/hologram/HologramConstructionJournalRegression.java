@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,8 +44,7 @@ public final class HologramConstructionJournalRegression {
             retiredAdmission(root);
             legacySettledCompaction(root);
             prepaidStoreCoverage(root);
-            Field identity = net.minecraft.entity.Entity.class.getDeclaredField("entityUniqueID");
-            identity.setAccessible(true);
+            Field identity = TestSupport.field(net.minecraft.entity.Entity.class, "entityUniqueID");
             identity.set(f.player, java.util.UUID.randomUUID());
             ItemStack[] original = HologramMaterialAccess.copyInventory(f.player);
             NBTTagCompound journal = HologramConstructionJournal
@@ -975,12 +975,10 @@ public final class HologramConstructionJournalRegression {
     }
 
     private static HologramSession session(HologramRecoveryDeliveryRegression.Fixture fixture) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         HologramSession session = (HologramSession) ((sun.misc.Unsafe) field.get(null))
             .allocateInstance(HologramSession.class);
-        Field player = HologramSession.class.getDeclaredField("player");
-        player.setAccessible(true);
+        Field player = TestSupport.field(HologramSession.class, "player");
         player.set(session, fixture.player);
         session.job = 1;
         return session;
@@ -995,7 +993,4 @@ public final class HologramConstructionJournalRegression {
         throw new AssertionError("Expected fail-closed rejection");
     }
 
-    private static void require(boolean condition, String detail) {
-        if (!condition) throw new AssertionError(detail);
-    }
 }

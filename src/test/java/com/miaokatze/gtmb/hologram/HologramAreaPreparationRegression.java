@@ -38,8 +38,7 @@ final class HologramAreaPreparationRegression {
 
     static void run() {
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             CountingWorld world = (CountingWorld) unsafe.allocateInstance(CountingWorld.class);
             cursorOracle(world);
@@ -418,8 +417,7 @@ final class HologramAreaPreparationRegression {
             else HologramWorkspace.AREAS.put(identity, oldArea);
             if (oldSession != null) HologramWorkspace.activate(identity, oldSession);
             else {
-                Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-                sessions.setAccessible(true);
+                Field sessions = TestSupport.field(HologramWorkspace.class, "SESSIONS");
                 ((Map<UUID, HologramSession>) sessions.get(null)).remove(identity);
             }
         }

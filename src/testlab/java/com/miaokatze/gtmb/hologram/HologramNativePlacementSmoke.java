@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -847,8 +849,7 @@ public final class HologramNativePlacementSmoke {
         } finally {
             if (previousWorkspace != null) HologramWorkspace.activate(player.getUniqueID(), previousWorkspace);
             else {
-                Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-                sessions.setAccessible(true);
+                Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
                 ((Map<?, ?>) sessions.get(null)).remove(player.getUniqueID());
             }
             player.inventory.currentItem = originalSlot;
@@ -947,9 +948,7 @@ public final class HologramNativePlacementSmoke {
                 z);
             Object session = session(player, placeholder, primary);
             set(session, "virtualPreset", area.blueprint);
-            Method populate = HologramBlueprintProjection.class
-                .getDeclaredMethod("populateVirtual", session.getClass());
-            populate.setAccessible(true);
+            Method populate = TestLabCommonOps.method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
             populate.invoke(null, session);
             HologramCapture capture = (HologramCapture) get(session, "capture");
             require(!capture.incomplete && capture.cells.size() == 1, "real_area_virtual_population_" + kind);
@@ -960,8 +959,7 @@ public final class HologramNativePlacementSmoke {
             if (kind == 3) {
                 ((java.util.Map<?, ?>) get(session, "pins")).clear();
                 ((java.util.Map<?, ?>) get(session, "coordinatePins")).clear();
-                Method refresh = HologramResourcePlanner.class.getDeclaredMethod("refreshPlan", session.getClass());
-                refresh.setAccessible(true);
+                Method refresh = TestLabCommonOps.method(HologramResourcePlanner.class, "refreshPlan", session.getClass());
                 refresh.invoke(null, session);
                 @SuppressWarnings("unchecked")
                 List<ItemStack> restoredTargets = (List<ItemStack>) get(session, "planTargets");
@@ -970,9 +968,7 @@ public final class HologramNativePlacementSmoke {
                         .getItemDamage() == reactorId && "pending".equals(target.status),
                     "cleared_reactor_pin_keeps_registered_default_target_and_pending_cost");
                 target.sourceWarning = "fixture invalid controller source";
-                Method classify = HologramPlanPolicy.class
-                    .getDeclaredMethod("classify", session.getClass(), HologramCapture.Cell.class, int.class);
-                classify.setAccessible(true);
+                Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", session.getClass(), HologramCapture.Cell.class, int.class);
                 require(
                     "unsupported".equals(classify.invoke(null, session, target, 0)),
                     "cleared_reactor_pin_does_not_bypass_source_identity_warning");
@@ -1445,16 +1441,8 @@ public final class HologramNativePlacementSmoke {
         return HologramTestLabConstructionDriver.write((HologramSession) session, cell, 0);
     }
 
-    private static Object get(Object target, String name) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(target);
-    }
-
     private static Object storageCache(String name) throws Exception {
-        Field field = net.minecraft.world.World.class.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(net.minecraft.world.World.class, name);
         return field.get(null);
     }
 
@@ -1463,13 +1451,6 @@ public final class HologramNativePlacementSmoke {
         require(
             storageCache("s_savehandler") == save && storageCache("s_mapStorage") == map && world.mapStorage == live,
             name);
-    }
-
-    private static void set(Object target, String name, Object value) throws Exception {
-        Field field = target.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(target, value);
     }
 
     private static NBTTagCompound snapshot(TileEntity tile) throws java.io.IOException {

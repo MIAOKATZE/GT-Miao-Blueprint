@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -227,7 +228,4 @@ public final class HologramBackgroundNativeProbe {
         CompressedStreamTools.write(receipt, new File(directory, "background-save-native.nbt"));
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

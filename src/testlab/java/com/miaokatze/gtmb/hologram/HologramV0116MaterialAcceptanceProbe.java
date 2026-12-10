@@ -3,8 +3,10 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -461,13 +463,6 @@ public final class HologramV0116MaterialAcceptanceProbe implements AutoCloseable
         return result;
     }
 
-    private static Object get(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
-    }
-
     private static String digest(NBTTagCompound tag) throws Exception {
         return hex(
             MessageDigest.getInstance("SHA-256")
@@ -481,12 +476,6 @@ public final class HologramV0116MaterialAcceptanceProbe implements AutoCloseable
             for (int n; (n = stream.read(bytes)) >= 0;) if (n > 0) digest.update(bytes, 0, n);
         }
         return hex(digest.digest());
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     @Override
@@ -511,7 +500,4 @@ public final class HologramV0116MaterialAcceptanceProbe implements AutoCloseable
         }
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

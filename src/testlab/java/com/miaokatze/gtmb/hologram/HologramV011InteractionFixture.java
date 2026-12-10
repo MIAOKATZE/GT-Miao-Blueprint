@@ -249,8 +249,7 @@ public final class HologramV011InteractionFixture {
     }
 
     private static Object field(Object owner, String name) throws Exception {
-        Field field = (owner instanceof Class ? (Class<?>) owner : owner.getClass()).getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field((owner instanceof Class ? (Class<?>) owner : owner.getClass()), name);
         return field.get(owner instanceof Class ? null : owner);
     }
 

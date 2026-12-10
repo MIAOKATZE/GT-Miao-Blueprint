@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -620,7 +621,4 @@ public final class HologramEditorIssuesProbe {
             .getBytes(StandardCharsets.UTF_8);
     }
 
-    private static void require(boolean condition, String reason) {
-        if (!condition) throw new IllegalStateException(reason);
-    }
 }

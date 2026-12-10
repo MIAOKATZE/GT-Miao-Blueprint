@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.field;
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -66,8 +69,7 @@ final class HologramVirtualRotationRegression {
         Thread.currentThread()
             .setName("Server thread");
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             AlignmentController controller = new AlignmentController();
             alignmentLimits(controller, (d, r, f) -> f == Flip.NONE);
@@ -211,18 +213,15 @@ final class HologramVirtualRotationRegression {
             HologramPresets.Preset saved = (HologramPresets.Preset) serialize.invoke(null, session, "Rotated");
             saved.id = original.id;
             SimpleAssert.eq(pitched.ordinal(), saved.controllerFacing, "save includes full roll");
-            Method validate = HologramPresets.class.getDeclaredMethod("validate", HologramPresets.Preset.class);
-            validate.setAccessible(true);
+            Method validate = TestSupport.method(HologramPresets.class, "validate", HologramPresets.Preset.class);
             validate.invoke(null, saved);
             cache = field(HologramPresets.class, "cached");
             oldCache = cache.get(null);
-            Method write = HologramPresets.class.getDeclaredMethod("write", Path.class, List.class);
-            write.setAccessible(true);
+            Method write = TestSupport.method(HologramPresets.class, "write", Path.class, List.class);
             directory = Files.createTempDirectory("gtmb-rotation-preset-");
             Path file = directory.resolve("presets.json");
             write.invoke(null, file, java.util.Collections.singletonList(saved));
-            Method decode = HologramPresets.class.getDeclaredMethod("decode", String.class);
-            decode.setAccessible(true);
+            Method decode = TestSupport.method(HologramPresets.class, "decode", String.class);
             String json = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
             Object data = decode.invoke(null, json);
             @SuppressWarnings("unchecked")
@@ -300,8 +299,7 @@ final class HologramVirtualRotationRegression {
         Class<?> nativeTile = gregtech.api.metatileentity.BaseMetaTileEntity.class;
         boolean addMapping = !names.containsKey(nativeTile);
         if (addMapping) {
-            Method mapping = TileEntity.class.getDeclaredMethod("addMapping", Class.class, String.class);
-            mapping.setAccessible(true);
+            Method mapping = TestSupport.method(TileEntity.class, "addMapping", Class.class, String.class);
             mapping.invoke(null, nativeTile, "BaseMetaTileEntity");
         }
         try {
@@ -665,20 +663,6 @@ final class HologramVirtualRotationRegression {
         Method method = HologramEngineInspection.declaredMethod(name, parameters);
         method.setAccessible(true);
         return method;
-    }
-
-    private static Field field(Class<?> type, String name) throws Exception {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
-        return field;
-    }
-
-    private static Object get(Object instance, String name) throws Exception {
-        return field(instance.getClass(), name).get(instance);
-    }
-
-    private static void set(Object instance, String name, Object value) throws Exception {
-        field(instance.getClass(), name).set(instance, value);
     }
 
     @SuppressWarnings("unchecked")

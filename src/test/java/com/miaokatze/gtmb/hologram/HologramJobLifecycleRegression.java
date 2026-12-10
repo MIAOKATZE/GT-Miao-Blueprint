@@ -43,20 +43,12 @@ public final class HologramJobLifecycleRegression {
     }
 
     private static void lifecycle() throws ReflectiveOperationException {
-        Field access = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        access.setAccessible(true);
+        Field access = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) access.get(null);
         var world = HologramPlacementFixtureWorld.create(unsafe);
-        Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-            "player",
-            sun.misc.Unsafe.class,
-            HologramServiceEditRegression.ReadOnlyWorld.class,
-            UUID.class,
-            String.class);
-        factory.setAccessible(true);
+        Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
         EntityPlayerMP player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "JobFixture");
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);
         try {
             WIRE.clear();
@@ -302,8 +294,7 @@ public final class HologramJobLifecycleRegression {
     }
 
     private static void closeDuringAdmission() throws ReflectiveOperationException {
-        Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        singleton.setAccessible(true);
+        Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         var unsafe = (sun.misc.Unsafe) singleton.get(null);
         for (int mode = 0; mode < 4; mode++) {
             var world = HologramPlacementFixtureWorld.create(unsafe);

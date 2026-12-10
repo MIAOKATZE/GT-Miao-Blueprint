@@ -154,8 +154,7 @@ public final class HologramBlueprintVersionsRegression {
     }
 
     private static void collectionRejectsOldFiles() throws Exception {
-        Method decode = HologramPresets.class.getDeclaredMethod("decode", String.class);
-        decode.setAccessible(true);
+        Method decode = TestSupport.method(HologramPresets.class, "decode", String.class);
         HologramPresets.Preset internal = blueprint();
         String old = "{\"schema\":2,\"presets\":[" + GSON.toJson(internal) + "]}";
         expectIo(() -> invokeDecode(decode, old));

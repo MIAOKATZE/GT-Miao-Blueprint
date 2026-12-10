@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
@@ -319,7 +320,4 @@ public final class HologramMachineReference {
         return cell.x + "," + cell.y + "," + cell.z;
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-    }
 }

@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.field;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
@@ -217,12 +218,6 @@ public final class HologramNativeSiteSnapshotRegression {
         var install = HologramClient.class.getDeclaredMethod("installDecoded", result);
         install.setAccessible(true);
         install.invoke(null, constructor.newInstance(root, null, sequence));
-    }
-
-    private static Field field(Class<?> type, String name) throws ReflectiveOperationException {
-        Field value = type.getDeclaredField(name);
-        value.setAccessible(true);
-        return value;
     }
 
     private static final class RecordingWire extends SimpleNetworkWrapper {

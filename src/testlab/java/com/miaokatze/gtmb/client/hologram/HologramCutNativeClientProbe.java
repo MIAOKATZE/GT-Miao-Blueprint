@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
@@ -1216,8 +1218,7 @@ public final class HologramCutNativeClientProbe {
     }
 
     private static Object staticField(Class<?> type, String name) throws Exception {
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(type, name);
         return field.get(null);
     }
 
@@ -2082,13 +2083,6 @@ public final class HologramCutNativeClientProbe {
             HologramV011Evidence.write(label + ".nbt", proof);
             return true;
         });
-    }
-
-    private static Object field(Object object, String name) throws Exception {
-        Field field = object.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(object);
     }
 
     private NBTTagCompound snapshot(Minecraft mc) throws Exception {

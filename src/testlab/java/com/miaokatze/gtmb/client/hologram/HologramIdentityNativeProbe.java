@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,8 +67,7 @@ public final class HologramIdentityNativeProbe {
                 Files.createDirectories(output.resolve("screenshots"));
                 previous = mc.currentScreen;
                 previousScale = mc.gameSettings.guiScale;
-                java.lang.reflect.Field memory = HologramDeidentificationMemory.class.getDeclaredField("client");
-                memory.setAccessible(true);
+                Field memory = TestLabCommonOps.field(HologramDeidentificationMemory.class, "client");
                 previousMemory = memory.get(null);
                 memoryCaptured = true;
                 memory.set(
@@ -158,9 +160,7 @@ public final class HologramIdentityNativeProbe {
         mc.resize(mc.displayWidth, mc.displayHeight);
         GuiScreen parent = mc.currentScreen;
         screen = new HologramScreen(new HologramState(data));
-        java.lang.reflect.Field capture = HologramTestLabUiDiagnostics.class
-            .getDeclaredField("captureRenderSmokeAction");
-        capture.setAccessible(true);
+        java.lang.reflect.Field capture = TestLabCommonOps.field(HologramTestLabUiDiagnostics.class, "captureRenderSmokeAction");
         capture.setBoolean(screen.ui.diagnostics, true);
         screen.openFrom(parent);
         screen.ui.shell.selectDockPage(2);
@@ -198,8 +198,7 @@ public final class HologramIdentityNativeProbe {
         GuiScreen parent = Minecraft.getMinecraft().currentScreen;
         screen = new HologramScreen(new HologramState(data));
         // Probe-only transport capture. No ACK is invented and no server result is applied to the snapshot.
-        java.lang.reflect.Field sink = HologramUiSession.class.getDeclaredField("tutorialSink");
-        sink.setAccessible(true);
+        Field sink = TestLabCommonOps.field(HologramUiSession.class, "tutorialSink");
         sink.set(screen.ui.session, (java.util.function.BiConsumer<String, NBTTagCompound>) (op, request) -> {
             if (!"configurePlacementDeidentification".equals(op)) return;
             NBTTagCompound copy = (NBTTagCompound) request.copy();
@@ -249,9 +248,7 @@ public final class HologramIdentityNativeProbe {
                 require(viewport != null, "identity viewport is visible");
                 // ScrollWidget reads the context's native wheel value, rather than the dispatch direction argument.
                 // Set only this probe event's context and restore it immediately after synthetic MUI dispatch.
-                java.lang.reflect.Field wheel = com.cleanroommc.modularui.screen.viewport.GuiContext.class
-                    .getDeclaredField("mouseWheel");
-                wheel.setAccessible(true);
+                java.lang.reflect.Field wheel = TestLabCommonOps.field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
                 Object context = screen.getScreen()
                     .getContext();
                 int previousWheel = wheel.getInt(context);
@@ -334,10 +331,6 @@ public final class HologramIdentityNativeProbe {
         receipt.put("clientRenderVerified", true);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
-
     private void finish(boolean passed, String detail) {
         if (finished) return;
         finished = true;
@@ -353,8 +346,7 @@ public final class HologramIdentityNativeProbe {
             }
             if (screen != null && mc.currentScreen == screen) mc.displayGuiScreen(previous);
             if (memoryCaptured) {
-                java.lang.reflect.Field memory = HologramDeidentificationMemory.class.getDeclaredField("client");
-                memory.setAccessible(true);
+                Field memory = TestLabCommonOps.field(HologramDeidentificationMemory.class, "client");
                 memory.set(null, previousMemory);
             }
             receipt.put("screenRestored", mc.currentScreen == previous);

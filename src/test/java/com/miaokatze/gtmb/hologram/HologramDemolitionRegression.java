@@ -73,8 +73,7 @@ public final class HologramDemolitionRegression {
         try {
             geometry();
             nativePreviewConfirmation();
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             resultReceipts(unsafe);
             Scene world = scene(unsafe);
@@ -246,11 +245,9 @@ public final class HologramDemolitionRegression {
 
     private static Scene scene(sun.misc.Unsafe unsafe) throws Exception {
         Scene scene = (Scene) unsafe.allocateInstance(Scene.class);
-        Field random = World.class.getDeclaredField("rand");
-        random.setAccessible(true);
+        Field random = TestSupport.field(World.class, "rand");
         random.set(scene, new Random(1));
-        Field providerField = World.class.getDeclaredField("provider");
-        providerField.setAccessible(true);
+        Field providerField = TestSupport.field(World.class, "provider");
         WorldProviderSurface provider = new WorldProviderSurface();
         provider.worldObj = scene;
         providerField.set(scene, provider);
@@ -820,14 +817,12 @@ public final class HologramDemolitionRegression {
                         initialized.setAccessible(true);
                         initialized.set(machines, initialized.get(vanillaDefaults));
                     }
-            Field delegate = Block.class.getDeclaredField("delegate");
-            delegate.setAccessible(true);
+            Field delegate = TestSupport.field(Block.class, "delegate");
             delegate.set(
                 machines,
                 ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Block.blockRegistry)
                     .getDelegate(machines, Block.class));
-            Field material = Block.class.getDeclaredField("blockMaterial");
-            material.setAccessible(true);
+            Field material = TestSupport.field(Block.class, "blockMaterial");
             material.set(machines, Material.iron);
             machines.setHardness(1);
             int blockId = 4094;
@@ -835,8 +830,7 @@ public final class HologramDemolitionRegression {
             Block.blockRegistry.addObject(blockId, name, machines);
             Item.itemRegistry.addObject(blockId, name, new ItemMachines(machines));
         }
-        Field temporaryField = BlockMachines.class.getDeclaredField("mTemporaryTileEntity");
-        temporaryField.setAccessible(true);
+        Field temporaryField = TestSupport.field(BlockMachines.class, "mTemporaryTileEntity");
         ThreadLocal<Object> temporary = (ThreadLocal<Object>) temporaryField.get(null);
         Object previousTemporary = temporary.get();
         Block previousMachines = GregTechAPI.sBlockMachines;
@@ -897,8 +891,7 @@ public final class HologramDemolitionRegression {
                 "ordinary GT bus contents are native independent drops rather than sealed full-TE payload");
 
             BaseMetaTileEntity configured = nativeHatch(unsafe, world, 71, null);
-            Field color = CommonBaseMetaTileEntity.class.getDeclaredField("mColor");
-            color.setAccessible(true);
+            Field color = TestSupport.field(CommonBaseMetaTileEntity.class, "mColor");
             color.setByte(configured, (byte) 5);
             world.block = machines;
             world.metadata = 0;
@@ -993,8 +986,7 @@ public final class HologramDemolitionRegression {
         throws Exception {
         BaseMetaTileEntity tile = new BaseMetaTileEntity();
         MTEHatchInputBus hatch = (MTEHatchInputBus) unsafe.allocateInstance(MTEHatchInputBus.class);
-        Field inventory = CommonMetaTileEntity.class.getDeclaredField("mInventory");
-        inventory.setAccessible(true);
+        Field inventory = TestSupport.field(CommonMetaTileEntity.class, "mInventory");
         inventory.set(hatch, new ItemStack[] { cargo, null });
         hatch.setBaseMetaTileEntity(tile);
         tile.setMetaTileID((short) 28);

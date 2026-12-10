@@ -41,8 +41,7 @@ final class HologramNativeControllerAccessRegression {
 
     static void run() {
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             var unsafe = (sun.misc.Unsafe) field.get(null);
             UUID actor = UUID.randomUUID();
             var player = (EntityPlayerMP) unsafe.allocateInstance(EntityPlayerMP.class);

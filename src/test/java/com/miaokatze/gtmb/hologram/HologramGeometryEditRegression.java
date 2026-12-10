@@ -159,8 +159,7 @@ final class HologramGeometryEditRegression {
     }
 
     private static HologramSession fixture(int count) throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
         HologramLocalEditRegression.CountingWorld world = (HologramLocalEditRegression.CountingWorld) unsafe
             .allocateInstance(HologramLocalEditRegression.CountingWorld.class);

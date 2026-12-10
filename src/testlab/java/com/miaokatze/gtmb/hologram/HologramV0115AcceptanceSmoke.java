@@ -291,8 +291,7 @@ public final class HologramV0115AcceptanceSmoke {
     }
 
     private static Object helper(String name, Class<?>[] parameters, Object... values) throws Exception {
-        Method method = HologramNativePlacementSmoke.class.getDeclaredMethod(name, parameters);
-        method.setAccessible(true);
+        Method method = TestLabCommonOps.method(HologramNativePlacementSmoke.class, name, parameters);
         return method.invoke(null, values);
     }
 

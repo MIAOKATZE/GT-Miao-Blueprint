@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -42,17 +44,14 @@ final class HologramLibraryServiceRegression {
         Object previous = null;
         EntityPlayerMP owner = null, other = null, reconnect = null;
         try {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
             owner = player(unsafe, world, ownerId, "LibraryFixture");
             other = player(unsafe, world, UUID.randomUUID(), "OtherFixture");
             reconnect = player(unsafe, world, ownerId, "LibraryFixture");
-            Method authenticated = HologramLibraryService.class
-                .getDeclaredMethod("connectedProjector", EntityPlayerMP.class);
-            authenticated.setAccessible(true);
+            Method authenticated = TestSupport.method(HologramLibraryService.class, "connectedProjector", EntityPlayerMP.class);
             SimpleAssert
                 .that((Boolean) authenticated.invoke(null, owner), "connected server projector fixture authenticated");
             Class<?> type = Class.forName("com.miaokatze.gtmb.hologram.HologramSession");
@@ -67,8 +66,7 @@ final class HologramLibraryServiceRegression {
             Object session = ctor.newInstance(owner, 0, 64, 0, false, 2);
             set(session, "open", true);
             set(session, "planRevision", 42L);
-            Field map = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            map.setAccessible(true);
+            Field map = TestSupport.field(HologramWorkspace.class, "SESSIONS");
             sessions = (Map<UUID, Object>) map.get(null);
             previous = sessions.put(ownerId, session);
             NBTTagCompound request = new NBTTagCompound();
@@ -339,9 +337,7 @@ final class HologramLibraryServiceRegression {
     private static void retiredDraftSaveActions(HologramSession session) throws ReflectiveOperationException {
         EntityPlayerMP player = session.player;
         EmbeddedChannel channel = (EmbeddedChannel) player.playerNetServerHandler.netManager.channel();
-        Method dispatch = HologramNetwork.class
-            .getDeclaredMethod("dispatch", EntityPlayerMP.class, NBTTagCompound.class);
-        dispatch.setAccessible(true);
+        Method dispatch = TestSupport.method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
         channel.runPendingTasks();
         while (channel.readOutbound() != null) {}
         String receipt = session.blueprintSaveReceipt;
@@ -397,12 +393,9 @@ final class HologramLibraryServiceRegression {
         EntityPlayerMP player = session.player;
         UUID owner = player.getUniqueID();
         String publicId = "public_" + UUID.randomUUID();
-        Field global = MinecraftServer.class.getDeclaredField("mcServer");
-        global.setAccessible(true);
+        Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object originalServer = global.get(null);
-        Method dispatch = HologramNetwork.class
-            .getDeclaredMethod("dispatch", EntityPlayerMP.class, NBTTagCompound.class);
-        dispatch.setAccessible(true);
+        Method dispatch = TestSupport.method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
         EmbeddedChannel channel = (EmbeddedChannel) player.playerNetServerHandler.netManager.channel();
         SimpleAssert.that(
             sessions.get(owner) == session && !session.cancelled && channel.isOpen(),
@@ -748,24 +741,18 @@ final class HologramLibraryServiceRegression {
     @SuppressWarnings("unchecked")
     private static void retiredDraftBypassesFullReceive(sun.misc.Unsafe unsafe, EntityPlayerMP owner,
         NBTTagCompound activeProof, EmbeddedChannel connection) throws ReflectiveOperationException {
-        Field global = MinecraftServer.class.getDeclaredField("mcServer");
-        global.setAccessible(true);
+        Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object originalServer = global.get(null);
-        Field ingress = HologramLibraryFacade.class.getDeclaredField("inbound");
-        ingress.setAccessible(true);
+        Field ingress = TestSupport.field(HologramLibraryFacade.class, "inbound");
         java.util.Queue<Object> queue = (java.util.Queue<Object>) ingress.get(null);
-        Field peers = HologramLibraryFacade.class.getDeclaredField("pending");
-        peers.setAccessible(true);
+        Field peers = TestSupport.field(HologramLibraryFacade.class, "pending");
         Map<UUID, HologramLibraryProtocol.RequestQuota> pending = (Map<UUID, HologramLibraryProtocol.RequestQuota>) peers
             .get(null);
-        Field globalBudget = HologramLibraryFacade.class.getDeclaredField("inboundQuota");
-        globalBudget.setAccessible(true);
+        Field globalBudget = TestSupport.field(HologramLibraryFacade.class, "inboundQuota");
         HologramLibraryProtocol.RequestQuota total = (HologramLibraryProtocol.RequestQuota) globalBudget.get(null);
-        Field busyReplies = HologramBusyReplies.class.getDeclaredField("pending");
-        busyReplies.setAccessible(true);
+        Field busyReplies = TestSupport.field(HologramBusyReplies.class, "pending");
         Map<EntityPlayerMP, Object> busy = (Map<EntityPlayerMP, Object>) busyReplies.get(null);
-        Field noticesField = HologramLibraryFacade.class.getDeclaredField("retiredDraftNotices");
-        noticesField.setAccessible(true);
+        Field noticesField = TestSupport.field(HologramLibraryFacade.class, "retiredDraftNotices");
         Map<UUID, Object> notices = (Map<UUID, Object>) noticesField.get(null);
         UUID actor = HologramLibraryFacade.actorId(owner);
         SimpleAssert.that(
@@ -790,8 +777,7 @@ final class HologramLibraryServiceRegression {
             SimpleAssert.that(
                 pending.get(actor) == full && !busy.containsKey(owner) && notices.containsKey(actor),
                 "the active disk token cannot leak into generic busy/error handling");
-            Method flush = HologramLibraryFacade.class.getDeclaredMethod("flushRetiredDraftNotices");
-            flush.setAccessible(true);
+            Method flush = TestSupport.method(HologramLibraryFacade.class, "flushRetiredDraftNotices");
             flush.invoke(null);
             assertPublicHydrationNotice(connection, "coalesced retired export with an active positive disk token");
             SimpleAssert.that(
@@ -817,8 +803,7 @@ final class HologramLibraryServiceRegression {
     private static void exerciseLocalReceipt(sun.misc.Unsafe unsafe, EntityPlayerMP owner, EntityPlayerMP other,
         EntityPlayerMP reconnect, Object session, NBTTagCompound base, String local, String jsonHash, String pngHash)
         throws ReflectiveOperationException, java.io.IOException {
-        Field resultsField = HologramLibraryFacade.class.getDeclaredField("savedResults");
-        resultsField.setAccessible(true);
+        Field resultsField = TestSupport.field(HologramLibraryFacade.class, "savedResults");
         Map<UUID, Object> results = (Map<UUID, Object>) resultsField.get(null);
         Object previous = results.remove(owner.getUniqueID());
         try {
@@ -838,9 +823,7 @@ final class HologramLibraryServiceRegression {
             set(session, "blueprintSaveJsonSha256", jsonHash);
             set(session, "blueprintSavePreviewSha256", "");
             set(session, "blueprintDirty", true);
-            Method remember = HologramLibraryFacade.class
-                .getDeclaredMethod("rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
-            remember.setAccessible(true);
+            Method remember = TestSupport.method(HologramLibraryFacade.class, "rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
             remember.invoke(null, owner, proof, (byte[]) null);
             Object activeResult = results.get(owner.getUniqueID());
             NBTTagCompound activeProof = (NBTTagCompound) get(activeResult, "proof");
@@ -961,8 +944,7 @@ final class HologramLibraryServiceRegression {
                     .toString());
             set(session, "blueprintSaveReceipt", proof.getString("saveReceipt"));
             remember.invoke(null, owner, proof, (byte[]) null);
-            Field queueField = com.miaokatze.gtmb.util.ServerTaskScheduler.class.getDeclaredField("SERVER_TASKS");
-            queueField.setAccessible(true);
+            Field queueField = TestSupport.field(com.miaokatze.gtmb.util.ServerTaskScheduler.class, "SERVER_TASKS");
             java.util.Queue<Runnable> tasks = (java.util.Queue<Runnable>) queueField.get(null);
             java.util.List<Runnable> previousTasks = new java.util.ArrayList<>();
             Runnable task;
@@ -977,8 +959,7 @@ final class HologramLibraryServiceRegression {
                     .run();
                 SimpleAssert
                     .eq("", get(session, "blueprintSaveReceipt"), "failed admission revokes exact owner source");
-                Method prune = HologramLibraryFacade.class.getDeclaredMethod("pruneSavedResults");
-                prune.setAccessible(true);
+                Method prune = TestSupport.method(HologramLibraryFacade.class, "pruneSavedResults");
                 prune.invoke(null);
                 SimpleAssert.eq(
                     "saveRejected",
@@ -1015,8 +996,7 @@ final class HologramLibraryServiceRegression {
                 get(session, "blueprintSaveReceipt"),
                 "exact callback rejection retires its save even when a later busy notice is coalesced");
             SimpleAssert.that((Boolean) get(session, "blueprintDirty"), "callback rejection retains unsaved workspace");
-            Method prune = HologramLibraryFacade.class.getDeclaredMethod("pruneSavedResults");
-            prune.setAccessible(true);
+            Method prune = TestSupport.method(HologramLibraryFacade.class, "pruneSavedResults");
             prune.invoke(null);
             SimpleAssert.eq(
                 "saveRejected",
@@ -1035,9 +1015,7 @@ final class HologramLibraryServiceRegression {
             set(session, "blueprintSaveJsonSha256", reviewedHash);
             set(session, "blueprintSavePreviewSha256", "");
             set(session, "blueprintDirty", true);
-            Method rememberSource = HologramLibraryFacade.class
-                .getDeclaredMethod("rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
-            rememberSource.setAccessible(true);
+            Method rememberSource = TestSupport.method(HologramLibraryFacade.class, "rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
             rememberSource.invoke(null, owner, proof, reviewed);
             NBTTagCompound boundAck = (NBTTagCompound) proof.copy();
             boundAck.setString("op", "ackBlueprintSaved");
@@ -1118,17 +1096,4 @@ final class HologramLibraryServiceRegression {
             .close();
     }
 
-    private static void set(Object session, String name, Object value) throws ReflectiveOperationException {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(session, value);
-    }
-
-    private static Object get(Object session, String name) throws ReflectiveOperationException {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(session);
-    }
 }

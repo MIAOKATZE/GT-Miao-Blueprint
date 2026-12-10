@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -1280,7 +1281,4 @@ final class HologramEbfFixedControls {
         return state.data.getString("generation");
     }
 
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalStateException(message);
-    }
 }

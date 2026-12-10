@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.io.File;
 import java.util.Arrays;
 
@@ -149,7 +150,4 @@ final class HologramCarriedQuickProbe {
         return HologramEditorPreferences.get(mc.mcDataDir);
     }
 
-    private static void require(boolean value, String message) {
-        if (!value) throw new IllegalStateException(message);
-    }
 }

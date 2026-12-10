@@ -2,6 +2,8 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -59,9 +61,7 @@ final class HologramFourMachinePalette {
 
     private static int constant(HologramFourMachineSpec spec, String name, int expected) {
         try {
-            java.lang.reflect.Field field = Class.forName(spec.className)
-                .getDeclaredField(name);
-            field.setAccessible(true);
+            java.lang.reflect.Field field = TestLabCommonOps.field(Class.forName(spec.className), name);
             int actual = field.getInt(null);
             require(actual == expected, "Actual native casing constant differs from reviewed .265");
             return actual;
@@ -70,7 +70,4 @@ final class HologramFourMachinePalette {
         }
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

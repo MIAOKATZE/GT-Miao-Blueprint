@@ -291,29 +291,15 @@ public final class HologramBlueprintProcessingRegression {
             java.lang.reflect.Constructor<?> constructor = reviewsType.getDeclaredConstructor();
             constructor.setAccessible(true);
             Object reviews = constructor.newInstance();
-            Method select = reviewsType.getDeclaredMethod(
-                "select",
-                HologramPresets.Cell.class,
-                String.class,
-                String.class,
-                NBTTagCompound.class);
-            select.setAccessible(true);
+            Method select = TestSupport.method(reviewsType, "select", HologramPresets.Cell.class, String.class, String.class, NBTTagCompound.class);
             NBTTagCompound tag = new NBTTagCompound();
             tag.setTag("testData", new NBTTagCompound());
             String encoded = HologramBlueprintNbt.encodeCanonical(tag);
             Object selected = select.invoke(reviews, cell, "tile", encoded, tag);
             select.invoke(reviews, cell, "tile", encoded, tag);
-            Field preserved = selected.getClass()
-                .getDeclaredField("preserved");
-            preserved.setAccessible(true);
+            Field preserved = TestSupport.field(selected.getClass(), "preserved");
             SimpleAssert.that(preserved.get(selected) == null, "ordinary scopes record no preservation payload");
-            Method finish = reviewsType.getDeclaredMethod(
-                "finish",
-                HologramPresets.Cell.class,
-                String.class,
-                selected.getClass(),
-                String.class);
-            finish.setAccessible(true);
+            Method finish = TestSupport.method(reviewsType, "finish", HologramPresets.Cell.class, String.class, selected.getClass(), String.class);
             finish.invoke(reviews, cell, "tile", selected, encoded);
             SimpleAssert.eq(1, scans[0], "identical selections and their final save reuse one actual planner result");
             tag.getCompoundTag("testData")
@@ -738,12 +724,10 @@ public final class HologramBlueprintProcessingRegression {
         String registry = "gtmb:processing_native_sensor_fixture";
         Item card = (Item) Item.itemRegistry.getObject(registry);
         if (card == null) {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             card = (Item) unsafe.allocateInstance(Class.forName("gregtech.common.items.ItemSensorCard"));
-            Field delegate = Item.class.getDeclaredField("delegate");
-            delegate.setAccessible(true);
+            Field delegate = TestSupport.field(Item.class, "delegate");
             delegate.set(
                 card,
                 ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Item.itemRegistry)
@@ -904,8 +888,7 @@ public final class HologramBlueprintProcessingRegression {
         pipe.setString("id", "BaseMetaPipeEntity");
         HologramPresets.validateGtPayload(pipe, 23, "BaseMetaPipeEntity");
         expectIo(() -> HologramPresets.validateGtPayload(pipe, 23, "BaseMetaTileEntity"));
-        Method validate = HologramPresets.class.getDeclaredMethod("validateBlueprintCell", HologramPresets.Cell.class);
-        validate.setAccessible(true);
+        Method validate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
         HologramPresets.Cell spoof = HologramPresets.cell(new ItemStack(Blocks.stone), 0, 0, 0, -1, false);
         spoof.block = "minecraft:dirt";
         try {
@@ -929,8 +912,7 @@ public final class HologramBlueprintProcessingRegression {
     }
 
     private static void ordinaryMaterialVariantBoundary() throws Exception {
-        Method validate = HologramPresets.class.getDeclaredMethod("validateBlueprintCell", HologramPresets.Cell.class);
-        validate.setAccessible(true);
+        Method validate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
         variant(validate, Blocks.wool, 15, 15);
         rejectVariant(validate, Blocks.wool, 15, 0);
         for (int meta = 0; meta < 16; meta++) {
@@ -957,8 +939,7 @@ public final class HologramBlueprintProcessingRegression {
             HologramPresets.materialDamage(Blocks.dirt, 2),
             "native common pick callback preserves podzol payment");
 
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         Block casing = registeredVariantBlock(
             "processing_variant_casing",
@@ -981,9 +962,7 @@ public final class HologramBlueprintProcessingRegression {
         rejectVariant(validate, directional, 2, 1);
 
         HologramPresets.Cell candidate = HologramPresets.cell(new ItemStack(Blocks.wool, 1, 15), 0, 0, 0, -1, false);
-        Method paletteValidate = HologramPresets.class
-            .getDeclaredMethod("validateBlueprintCell", HologramPresets.Cell.class, boolean.class);
-        paletteValidate.setAccessible(true);
+        Method paletteValidate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class, boolean.class);
         paletteValidate.invoke(null, candidate, false);
         SimpleAssert.eq(
             15,
@@ -1087,8 +1066,7 @@ public final class HologramBlueprintProcessingRegression {
         if (existing instanceof Block && existing != Blocks.air) return (Block) existing;
         // Unsafe skips Forge's final delegate initializer; install the same native registry delegate before admission.
         if (prototype.delegate == null) {
-            Field delegate = Block.class.getDeclaredField("delegate");
-            delegate.setAccessible(true);
+            Field delegate = TestSupport.field(Block.class, "delegate");
             delegate.set(
                 prototype,
                 ((cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry) Block.blockRegistry)
@@ -1131,8 +1109,7 @@ public final class HologramBlueprintProcessingRegression {
     private static void automaticHintsFollowActualProcessing() throws Exception {
         Block previous = gregtech.api.GregTechAPI.sBlockMachines;
         ItemStack coverMaterial = new ItemStack(Items.stick, 1, 31014);
-        Field registrationsField = gregtech.api.covers.CoverRegistry.class.getDeclaredField("covers");
-        registrationsField.setAccessible(true);
+        Field registrationsField = TestSupport.field(gregtech.api.covers.CoverRegistry.class, "covers");
         @SuppressWarnings("unchecked")
         Map<Object, Object> registrations = (Map<Object, Object>) registrationsField.get(null);
         Object coverKey = new gregtech.api.objects.GTItemStack(coverMaterial);
@@ -1350,20 +1327,11 @@ public final class HologramBlueprintProcessingRegression {
     }
 
     private static void atomicPolicyLibrary() throws Exception {
-        Field cache = HologramProcessingPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestSupport.field(HologramProcessingPresets.class, "cached");
         Object previous = cache.get(null);
-        Method entry = HologramProcessingPresets.class.getDeclaredMethod(
-            "entry",
-            String.class,
-            String.class,
-            HologramBlueprintProcessing.Policy.class,
-            boolean.class);
-        entry.setAccessible(true);
-        Method write = HologramProcessingPresets.class.getDeclaredMethod("write", Path.class, List.class);
-        write.setAccessible(true);
-        Method read = HologramProcessingPresets.class.getDeclaredMethod("read", Path.class);
-        read.setAccessible(true);
+        Method entry = TestSupport.method(HologramProcessingPresets.class, "entry", String.class, String.class, HologramBlueprintProcessing.Policy.class, boolean.class);
+        Method write = TestSupport.method(HologramProcessingPresets.class, "write", Path.class, List.class);
+        Method read = TestSupport.method(HologramProcessingPresets.class, "read", Path.class);
         Path directory = Files.createTempDirectory("gtmb-processing-regression-");
         Path file = directory.resolve("presets.nbt"), blocked = directory.resolve("blocked");
         try {

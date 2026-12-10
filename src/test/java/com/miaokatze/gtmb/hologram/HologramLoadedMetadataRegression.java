@@ -44,8 +44,7 @@ public final class HologramLoadedMetadataRegression {
 
     static void run() {
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             fullMetadata(unsafe);
             installedHatch(unsafe);

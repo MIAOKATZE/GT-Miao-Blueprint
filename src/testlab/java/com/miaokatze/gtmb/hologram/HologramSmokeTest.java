@@ -303,8 +303,7 @@ public final class HologramSmokeTest {
             field.set(manager, embedded);
         }
         player.playerNetServerHandler = new NetHandlerPlayServer(MinecraftServer.getServer(), manager, player);
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Field channel = TestLabCommonOps.field(HologramNetwork.class, "channel");
         Object oldChannel = channel.get(null);
         CaptureNetwork capture = new CaptureNetwork();
         channel.set(null, capture);
@@ -337,8 +336,7 @@ public final class HologramSmokeTest {
             }
             require(coilObserved, "real_custom_packet_capture_observes_named_coil_channel_mixin_calls");
             require(hatchPresence, "gt_hatch_is_presence_option_without_fabricated_tier_range");
-            Field traceActive = HologramChannelTrace.class.getDeclaredField("ACTIVE");
-            traceActive.setAccessible(true);
+            Field traceActive = TestLabCommonOps.field(HologramChannelTrace.class, "ACTIVE");
             require(
                 ((ThreadLocal<?>) traceActive.get(null)).get() == null,
                 "capture_finally_clears_named_channel_trace_threadlocal");
@@ -556,8 +554,7 @@ public final class HologramSmokeTest {
         ServerTaskScheduler.INSTANCE.onServerTick(new TickEvent.ServerTickEvent(TickEvent.Phase.END));
         flushTransport();
         if (capture.state == previous) {
-            Field sessions = HologramWorkspace.class.getDeclaredField("SESSIONS");
-            sessions.setAccessible(true);
+            Field sessions = TestLabCommonOps.field(HologramWorkspace.class, "SESSIONS");
             Object pendingSession = ((java.util.Map<?, ?>) sessions.get(null)).get(player.getUniqueID());
             require(
                 !air && pendingSession != null
@@ -582,9 +579,7 @@ public final class HologramSmokeTest {
     }
 
     private static Object sessionField(Object session, String name) throws ReflectiveOperationException {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(session.getClass(), name);
         return field.get(session);
     }
 

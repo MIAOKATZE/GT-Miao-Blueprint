@@ -227,8 +227,7 @@ final class HologramBlueprintRotationRegression {
     }
 
     private static HologramSession fixture() throws Exception {
-        Method factory = HologramGeometryEditRegression.class.getDeclaredMethod("fixture", int.class);
-        factory.setAccessible(true);
+        Method factory = TestSupport.method(HologramGeometryEditRegression.class, "fixture", int.class);
         HologramSession s = (HologramSession) factory.invoke(null, 3);
         net.minecraft.block.Block[] blocks = { Blocks.stone, Blocks.oak_stairs, Blocks.log };
         for (int i = 0; i < blocks.length; i++) {

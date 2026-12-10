@@ -171,24 +171,15 @@ public final class HologramSnapshotPublishRegression {
     }
 
     private static void fifoAndCancellation() throws ReflectiveOperationException, java.io.IOException {
-        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = HologramLibraryServiceRegression.class.getDeclaredMethod(
-            "player",
-            sun.misc.Unsafe.class,
-            HologramServiceEditRegression.ReadOnlyWorld.class,
-            UUID.class,
-            String.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
         EntityPlayerMP player = (EntityPlayerMP) factory
             .invoke(null, unsafe, world, UUID.randomUUID(), "SnapshotFixture");
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
-        Field executor = HologramSnapshotEncoding.class.getDeclaredField("executor");
-        executor.setAccessible(true);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
+        Field executor = TestSupport.field(HologramSnapshotEncoding.class, "executor");
         Object previousChannel = channel.get(null), previousExecutor = executor.get(null);
         Queue<Runnable> work = new ArrayDeque<>();
         AtomicInteger accepted = new AtomicInteger();
@@ -359,12 +350,10 @@ public final class HologramSnapshotPublishRegression {
 
     private static void rejectedActionsPreserveSnapshotOwner(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
-        Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-        tasksField.setAccessible(true);
+        Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
         java.util.Map<HologramSession, ?> tasks = (java.util.Map<HologramSession, ?>) tasksField.get(null);
         HologramSession session = null;
         try {
@@ -379,9 +368,7 @@ public final class HologramSnapshotPublishRegression {
             HologramLibraryWorkflow.captureClientTaskToken(session, saving);
             HologramSnapshotPreparation.start(session);
             Object task = tasks.get(session);
-            java.lang.reflect.Method valid = task.getClass()
-                .getDeclaredMethod("valid");
-            valid.setAccessible(true);
+            java.lang.reflect.Method valid = TestSupport.method(task.getClass(), "valid");
             SimpleAssert.eq(true, valid.invoke(task), "fixture has a genuine current queued preparation");
             NBTTagCompound action = new NBTTagCompound();
             action.setString("session", session.id);
@@ -443,8 +430,7 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void scanFailureAfterCompletedSave(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         HologramSession session = null;
@@ -470,13 +456,10 @@ public final class HologramSnapshotPublishRegression {
                 0L,
                 session.blueprintClientTaskToken,
                 "only the newly accepted scan clears the prior library token");
-            Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-            tasksField.setAccessible(true);
+            Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
             Object task = ((java.util.Map<?, ?>) tasksField.get(null)).get(session);
             SimpleAssert.that(task != null, "scan created its actual full-snapshot reservation");
-            Field token = task.getClass()
-                .getDeclaredField("clientTask");
-            token.setAccessible(true);
+            Field token = TestSupport.field(task.getClass(), "clientTask");
             long failureToken = token.getLong(task);
             // Exercise the real error publisher using identity frozen by that actual preparation, not a fabricated
             // packet.
@@ -520,8 +503,7 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void paletteNegotiation(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         try {
@@ -594,8 +576,7 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void cancelledSaveSourceDoesNotRebuild(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         boolean metrics = HologramRuntimeMetrics.isEnabled();
@@ -650,8 +631,7 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void retiredPreparations(EntityPlayerMP player, Queue<Runnable> work, AtomicInteger accepted)
         throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         net.minecraft.network.NetHandlerPlayServer handler = player.playerNetServerHandler;
@@ -663,17 +643,12 @@ public final class HologramSnapshotPublishRegression {
                 SimpleAssert.that(
                     HologramSnapshotPreparation.tick(session),
                     "actual budget task builds its first metadata header");
-                Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-                tasksField.setAccessible(true);
+                Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
                 Object task = ((java.util.Map<?, ?>) tasksField.get(null)).get(session);
-                Field stateField = task.getClass()
-                    .getDeclaredField("state");
-                stateField.setAccessible(true);
+                Field stateField = TestSupport.field(task.getClass(), "state");
                 NBTTagCompound owned = (NBTTagCompound) stateField.get(task);
                 SimpleAssert.that(owned != null, "lifecycle fixture retains a real prepared metadata payload");
-                Field ticketField = task.getClass()
-                    .getDeclaredField("ticket");
-                ticketField.setAccessible(true);
+                Field ticketField = TestSupport.field(task.getClass(), "ticket");
                 HologramNetwork.SnapshotTicket ticket = (HologramNetwork.SnapshotTicket) ticketField.get(task);
                 HologramNetwork.completeOwnedState(ticket, owned, () -> true, accepted::incrementAndGet);
                 tick();
@@ -686,8 +661,7 @@ public final class HologramSnapshotPublishRegression {
                     !HologramSnapshotPreparation.pending(session),
                     "retired session releases preparation slot without another workspace tick");
                 SimpleAssert.eq(null, stateField.get(task), "retired task releases its owned full NBT reference");
-                Field workerOwned = HologramSnapshotEncoding.Job.class.getDeclaredField("owned");
-                workerOwned.setAccessible(true);
+                Field workerOwned = TestSupport.field(HologramSnapshotEncoding.Job.class, "owned");
                 SimpleAssert
                     .eq(null, workerOwned.get(worker), "cancelled queued encoder immediately releases owned NBT");
                 SimpleAssert.that(!ticket.current(), "retired session invalidates the entire reserved baseline chain");
@@ -711,13 +685,10 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void failedPlanReopen(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
-        java.lang.reflect.Method factory = HologramResourcePlannerRegression.class
-            .getDeclaredMethod("session", EntityPlayerMP.class, int.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
         HologramSession s = (HologramSession) factory.invoke(null, player, 3);
         s.virtualPlacement = true;
         s.virtualPreset.schema = 2;
@@ -875,16 +846,12 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void consecutivePlacementSnapshots(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         boolean creative = player.capabilities.isCreativeMode;
-        java.lang.reflect.Method factory = HologramResourcePlannerRegression.class
-            .getDeclaredMethod("session", EntityPlayerMP.class, int.class);
-        factory.setAccessible(true);
-        Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-        tasksField.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
+        Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
         HologramSession current = null;
         Object previousCache = null;
         try (DecorationVoucherConfigRegression.Fixture fixture = new DecorationVoucherConfigRegression.Fixture()) {
@@ -916,9 +883,7 @@ public final class HologramSnapshotPublishRegression {
                 WIRE.clear();
                 HologramSnapshots.send(current);
                 Object task = ((java.util.Map<?, ?>) tasksField.get(null)).get(current);
-                Field inventoryField = task.getClass()
-                    .getDeclaredField("inventory");
-                inventoryField.setAccessible(true);
+                Field inventoryField = TestSupport.field(task.getClass(), "inventory");
                 AtomicInteger queries = new AtomicInteger();
                 int demand = size;
                 HologramMaterialQuote.ItemStock stock = new HologramMaterialQuote.ItemStock() {
@@ -1099,16 +1064,14 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void provisionalPresetFailureRestoresRoute(EntityPlayerMP player, Queue<Runnable> work,
         sun.misc.Unsafe unsafe) throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         NBTTagCompound heldTag = player.getHeldItem()
             .getTagCompound();
         boolean hadSelection = heldTag.hasKey(HologramSessionKeys.SELECTED_PRESET, 8);
         String selection = heldTag.getString(HologramSessionKeys.SELECTED_PRESET);
-        Field serverGlobal = net.minecraft.server.MinecraftServer.class.getDeclaredField("mcServer");
-        serverGlobal.setAccessible(true);
+        Field serverGlobal = TestSupport.field(net.minecraft.server.MinecraftServer.class, "mcServer");
         Object previousServer = serverGlobal.get(null);
         double previousY = player.posY;
         player.posY = 64;
@@ -1135,8 +1098,7 @@ public final class HologramSnapshotPublishRegression {
                 }
                 SimpleAssert.that(!work.isEmpty(), "real first-full preparation reaches the encoding executor");
                 HologramSnapshotEncoding.Job encoding = (HologramSnapshotEncoding.Job) work.remove();
-                Field checkpoint = HologramSnapshotEncoding.Job.class.getDeclaredField("checkpoint");
-                checkpoint.setAccessible(true);
+                Field checkpoint = TestSupport.field(HologramSnapshotEncoding.Job.class, "checkpoint");
                 checkpoint.set(
                     encoding,
                     (java.util.function.LongConsumer) written -> {
@@ -1250,9 +1212,7 @@ public final class HologramSnapshotPublishRegression {
 
     private static HologramSession presentationOrigin(EntityPlayerMP player)
         throws ReflectiveOperationException, java.io.IOException {
-        java.lang.reflect.Method factory = HologramResourcePlannerRegression.class
-            .getDeclaredMethod("session", EntityPlayerMP.class, int.class);
-        factory.setAccessible(true);
+        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
         HologramSession origin = (HologramSession) factory.invoke(null, player, 3);
         origin.virtualPlacement = false;
         origin.virtualPreset.schema = 2;
@@ -1281,12 +1241,10 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void declarationGenerationRestartsPreparation(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
-        Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-        tasksField.setAccessible(true);
+        Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
         java.util.Map<HologramSession, ?> tasks = (java.util.Map<HologramSession, ?>) tasksField.get(null);
         HologramSession source = null;
         try {
@@ -1303,9 +1261,7 @@ public final class HologramSnapshotPublishRegression {
             com.gtnewhorizon.structurelib.structure.IStructureElement<Object> declared = com.gtnewhorizon.structurelib.structure.StructureUtility
                 .ofBlock(net.minecraft.init.Blocks.stone, 0);
             HologramDeclarationAdapters.register(declared, new HologramDeclarationAdapters.Declaration(declared));
-            java.lang.reflect.Method valid = oldTask.getClass()
-                .getDeclaredMethod("valid");
-            valid.setAccessible(true);
+            java.lang.reflect.Method valid = TestSupport.method(oldTask.getClass(), "valid");
             SimpleAssert.eq(true, valid.invoke(oldTask), "unrelated new declaration preserves in-flight preparation");
             HologramDeclarationAdapters.register(
                 declared,
@@ -1373,8 +1329,7 @@ public final class HologramSnapshotPublishRegression {
     private static void areaStagingHandoff(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
         UUID id = player.getUniqueID();
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession before = sessions.get(id);
         HologramArea oldArea = HologramWorkspace.AREAS.get(id);
@@ -1383,8 +1338,7 @@ public final class HologramSnapshotPublishRegression {
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) player.worldObj;
         net.minecraft.block.Block occupied = world.occupied;
         int occupiedX = world.occupiedX;
-        Field providerField = net.minecraft.world.World.class.getDeclaredField("chunkProvider");
-        providerField.setAccessible(true);
+        Field providerField = TestSupport.field(net.minecraft.world.World.class, "chunkProvider");
         Object oldProvider = providerField.get(world);
         boolean creative = player.capabilities.isCreativeMode;
         HologramSession previous = new HologramSession(player, 0, 64, 0, false, 2);
@@ -1495,8 +1449,7 @@ public final class HologramSnapshotPublishRegression {
     private static void areaFailureReplacesFrozenProgress(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
         UUID id = player.getUniqueID();
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession before = sessions.get(id);
         HologramArea oldArea = HologramWorkspace.AREAS.get(id);
@@ -1504,8 +1457,7 @@ public final class HologramSnapshotPublishRegression {
         net.minecraft.block.Block occupied = world.occupied;
         int occupiedX = world.occupiedX;
         net.minecraft.tileentity.TileEntity occupant = world.occupant;
-        Field providerField = net.minecraft.world.World.class.getDeclaredField("chunkProvider");
-        providerField.setAccessible(true);
+        Field providerField = TestSupport.field(net.minecraft.world.World.class, "chunkProvider");
         Object oldProvider = providerField.get(world);
         HologramSession current = null;
         try {
@@ -1534,16 +1486,11 @@ public final class HologramSnapshotPublishRegression {
             } finally {
                 HologramWorkBudget.end();
             }
-            Field tasksField = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-            tasksField.setAccessible(true);
+            Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
             Object oldTask = ((java.util.Map<?, ?>) tasksField.get(null)).get(current);
-            Field metadataField = oldTask.getClass()
-                .getDeclaredField("metadata");
-            metadataField.setAccessible(true);
+            Field metadataField = TestSupport.field(oldTask.getClass(), "metadata");
             ((HologramSnapshotMetadataTask) metadataField.get(oldTask)).step(1, Long.MAX_VALUE);
-            Field stateField = oldTask.getClass()
-                .getDeclaredField("state");
-            stateField.setAccessible(true);
+            Field stateField = TestSupport.field(oldTask.getClass(), "state");
             NBTTagCompound frozen = (NBTTagCompound) stateField.get(oldTask);
             SimpleAssert.that(
                 frozen.getBoolean("areaImporting") && frozen.getLong("areaImportDone") == 1,
@@ -1635,8 +1582,7 @@ public final class HologramSnapshotPublishRegression {
     @SuppressWarnings("unchecked")
     private static void lightweightAreaSelection(EntityPlayerMP player, Queue<Runnable> work)
         throws ReflectiveOperationException, java.io.IOException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         HologramArea previousArea = HologramWorkspace.AREAS.remove(player.getUniqueID());
@@ -1681,8 +1627,7 @@ public final class HologramSnapshotPublishRegression {
             SimpleAssert.eq(2, WIRE.size(), "idempotent begin still replies when its earlier receipt was lost");
             // A million-cell capture that fails on any read proves the gesture path never scans its content.
             s.capture = new HologramCapture(null, new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.stone));
-            Field cells = HologramCapture.class.getDeclaredField("cells");
-            cells.setAccessible(true);
+            Field cells = TestSupport.field(HologramCapture.class, "cells");
             cells.set(s.capture, new java.util.AbstractList<HologramCapture.Cell>() {
 
                 @Override
@@ -1823,12 +1768,9 @@ public final class HologramSnapshotPublishRegression {
 
     private static HologramNetwork.SnapshotTicket preparationTicket(HologramSession session)
         throws ReflectiveOperationException {
-        Field tasks = HologramSnapshotPreparation.class.getDeclaredField("TASKS");
-        tasks.setAccessible(true);
+        Field tasks = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
         Object task = ((java.util.Map<?, ?>) tasks.get(null)).get(session);
-        Field ticket = task.getClass()
-            .getDeclaredField("ticket");
-        ticket.setAccessible(true);
+        Field ticket = TestSupport.field(task.getClass(), "ticket");
         return (HologramNetwork.SnapshotTicket) ticket.get(task);
     }
 
@@ -1884,12 +1826,9 @@ public final class HologramSnapshotPublishRegression {
                     .hasKey("snapshotFlowVersion", 3)) {
                 // These existing publication cases model a legacy peer. Advance only its negotiation clock.
                 try {
-                    Field flows = HologramNetwork.class.getDeclaredField("snapshotFlows");
-                    flows.setAccessible(true);
+                    Field flows = TestSupport.field(HologramNetwork.class, "snapshotFlows");
                     Object flow = ((java.util.Map<?, ?>) flows.get(null)).get(player.getUniqueID());
-                    Field credit = flow.getClass()
-                        .getDeclaredField("credit");
-                    credit.setAccessible(true);
+                    Field credit = TestSupport.field(flow.getClass(), "credit");
                     ((HologramSnapshotFlowControl) credit.get(flow)).begin(
                         0,
                         1,

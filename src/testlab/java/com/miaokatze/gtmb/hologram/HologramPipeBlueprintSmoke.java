@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -75,8 +77,7 @@ final class HologramPipeBlueprintSmoke {
         byte[] libraryBefore = Files.exists(library)
             ? HologramBlueprintSharing.readBytes(library, HologramPresets.MAX_LIBRARY_BYTES)
             : null;
-        Field cache = HologramPresets.class.getDeclaredField("cached");
-        cache.setAccessible(true);
+        Field cache = TestLabCommonOps.field(HologramPresets.class, "cached");
         Object cacheBefore = cache.get(null);
         boolean saveAttempted = false;
         try {
@@ -188,8 +189,7 @@ final class HologramPipeBlueprintSmoke {
 
     @SuppressWarnings("unchecked")
     private static HologramPresets.Preset readSaved(String id) throws Exception {
-        Method read = HologramPresets.class.getDeclaredMethod("readLibrary", Path.class);
-        read.setAccessible(true);
+        Method read = TestLabCommonOps.method(HologramPresets.class, "readLibrary", Path.class);
         for (HologramPresets.Preset preset : (List<HologramPresets.Preset>) read
             .invoke(null, HologramPresets.libraryPath())) if (id.equals(preset.id)) return preset;
         throw new AssertionError("pipe saved library entry missing on disk");
@@ -204,20 +204,6 @@ final class HologramPipeBlueprintSmoke {
 
     private static NBTTagCompound snapshot(BaseMetaPipeEntity tile) throws java.io.IOException {
         return HologramNativeCapture.capture(tile);
-    }
-
-    private static Object get(Object session, String name) throws Exception {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(session);
-    }
-
-    private static void set(Object session, String name, Object value) throws Exception {
-        Field field = session.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(session, value);
     }
 
     private static void invoke(String name, Class<?> type, Object session) throws Exception {

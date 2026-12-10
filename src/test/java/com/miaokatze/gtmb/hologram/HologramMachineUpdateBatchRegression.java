@@ -28,16 +28,14 @@ public final class HologramMachineUpdateBatchRegression {
     }
 
     static void run() throws Exception {
-        Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        field.setAccessible(true);
+        Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         var unsafe = (sun.misc.Unsafe) field.get(null);
         var world = world(unsafe);
         var peer = world(unsafe);
         boolean global = RunnableMachineUpdate.isEnabled();
         boolean thread = RunnableMachineUpdate.isCurrentThreadEnabled();
         // Isolate existing suite events. Private queue reflection is test evidence only, never production ABI.
-        Field handlersField = RunnableMachineUpdate.class.getDeclaredField("perWorldHandler");
-        handlersField.setAccessible(true);
+        Field handlersField = TestSupport.field(RunnableMachineUpdate.class, "perWorldHandler");
         @SuppressWarnings("unchecked")
         var handlers = (Map<World, RunnableMachineUpdate>) handlersField.get(null);
         var previousHandlers = new HashMap<>(handlers);
@@ -230,8 +228,7 @@ public final class HologramMachineUpdateBatchRegression {
     }
 
     private static int queued(Map<World, RunnableMachineUpdate> handlers, World world) throws Exception {
-        Field queue = RunnableMachineUpdate.class.getDeclaredField("tQueue");
-        queue.setAccessible(true);
+        Field queue = TestSupport.field(RunnableMachineUpdate.class, "tQueue");
         if (!handlers.containsKey(world)) return 0;
         Object value = queue.get(handlers.get(world));
         return ((Number) value.getClass()

@@ -2,6 +2,7 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.require;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.IOException;
@@ -16,10 +17,6 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration;
 
 /** Private source custody is deliberately independent of the public upload/download gallery. */
 final class HologramPrivateNativeCacheRegression {
-
-    private static void require(boolean ok, String why) {
-        if (!ok) throw new AssertionError(why);
-    }
 
     interface Throwing {
 

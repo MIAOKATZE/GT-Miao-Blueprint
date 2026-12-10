@@ -100,12 +100,10 @@ class BlueprintGeometryPropertyTest {
     @SuppressWarnings("unchecked")
     static void initVanillaBlockRegistry() throws Exception {
         if (Block.blockRegistry.getObject("chest") == null) {
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
 
-            Field mapField = RegistrySimple.class.getDeclaredField("registryObjects");
-            mapField.setAccessible(true);
+            Field mapField = TestSupport.field(RegistrySimple.class, "registryObjects");
             Map<Object, Object> registryMap = (Map<Object, Object>) mapField.get(Block.blockRegistry);
 
             Object[][] stubs = { { "air", BlockAir.class }, { "chest", BlockChest.class },

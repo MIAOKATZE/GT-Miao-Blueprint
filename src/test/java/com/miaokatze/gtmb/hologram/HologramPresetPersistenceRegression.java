@@ -103,8 +103,7 @@ final class HologramPresetPersistenceRegression {
                 "returned edits and canonical admission leave the stored original unchanged");
             HologramPresets.labels();
             HologramPresets.get("preset_5");
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             HologramSession editing = (HologramSession) ((sun.misc.Unsafe) unsafeField.get(null))
                 .allocateInstance(HologramSession.class);
             editing.virtual = true;
@@ -302,8 +301,7 @@ final class HologramPresetPersistenceRegression {
                     "deleting an adopted pair preserves other entries");
             } finally {
                 HologramPresets.clearCache();
-                Field root = HologramLibraryFacade.class.getDeclaredField("clientGameDirectory");
-                root.setAccessible(true);
+                Field root = TestSupport.field(HologramLibraryFacade.class, "clientGameDirectory");
                 root.set(null, previousRoot);
             }
         } catch (Exception failure) {
@@ -547,8 +545,7 @@ final class HologramPresetPersistenceRegression {
 
     private static Object field(Object target, String name) throws Exception {
         Class<?> type = target instanceof Class<?> ? (Class<?>) target : target.getClass();
-        Field field = type.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestSupport.field(type, name);
         return field.get(target instanceof Class<?> ? null : target);
     }
 

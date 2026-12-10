@@ -58,16 +58,14 @@ final class HologramWasherPreparationRegression {
         Block oldBlock = GregTechAPI.sBlockMachines;
         IMetaTileEntity oldPrototype = GregTechAPI.METATILEENTITIES[ID];
         // GT5U caches this definition in a static field, including the first instance's casing and piece name.
-        Field definition = MTEIndustrialWashPlantLegacy.class.getDeclaredField("STRUCTURE_DEFINITION");
-        definition.setAccessible(true);
+        Field definition = TestSupport.field(MTEIndustrialWashPlantLegacy.class, "STRUCTURE_DEFINITION");
         Object oldDefinition = definition.get(null);
         boolean instrument = StructureLibAPI.isInstrumentEnabled();
         boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
         // The detached loader has no Forge event-class transformer (the normal game does).
         // Register the real consumer on the untransformed event's inherited listener list so the
         // washer's actual StructureLib walker/fireEvent reaches production capture. No visits are invented.
-        Field busId = cpw.mods.fml.common.eventhandler.EventBus.class.getDeclaredField("busID");
-        busId.setAccessible(true);
+        Field busId = TestSupport.field(cpw.mods.fml.common.eventhandler.EventBus.class, "busID");
         int bus = busId.getInt(net.minecraftforge.common.MinecraftForge.EVENT_BUS);
         cpw.mods.fml.common.eventhandler.ListenerList listeners = new cpw.mods.fml.common.eventhandler.Event()
             .getListenerList();

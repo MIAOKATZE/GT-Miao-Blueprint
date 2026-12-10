@@ -1,5 +1,6 @@
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import static com.miaokatze.gtmb.hologram.HologramFourMachineWorldFixture.fixtureAnchor;
 import static com.miaokatze.gtmb.hologram.HologramFourMachineWorldFixture.recoveryState;
 import static com.miaokatze.gtmb.hologram.HologramFourMachineWorldFixture.sentinelPositions;
@@ -819,7 +820,4 @@ public final class HologramCenterFirstFrameRecovery {
             "Fixture coordinate did not restore to air: " + Arrays.toString(p));
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

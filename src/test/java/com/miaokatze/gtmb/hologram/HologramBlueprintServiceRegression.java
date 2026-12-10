@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestSupport.get;
+import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -145,8 +147,7 @@ final class HologramBlueprintServiceRegression {
                 chest != null && chest.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.chest),
                 "server chest sample keeps inventory identity");
             SimpleAssert.eq(0, chest.getItemDamage(), "chest inventory damage excludes world-facing metadata");
-            Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
+            Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
@@ -211,9 +212,7 @@ final class HologramBlueprintServiceRegression {
             NBTTagCompound data = new NBTTagCompound();
             data.setString("setting", "saved-value");
             capture.cells.get(0).tileNbt = HologramBlueprintNbt.encodeCaptured(data);
-            Method move = HologramBlueprintEditor.class
-                .getDeclaredMethod("moveBlueprintCells", type, NBTTagCompound.class);
-            move.setAccessible(true);
+            Method move = TestSupport.method(HologramBlueprintEditor.class, "moveBlueprintCells", type, NBTTagCompound.class);
             NBTTagCompound action = new NBTTagCompound();
             action.setIntArray("indices", new int[] { 0 });
             action.setInteger("dx", 1);
@@ -237,17 +236,13 @@ final class HologramBlueprintServiceRegression {
                 SimpleAssert.that(expected.getCause() instanceof java.io.IOException, "collision is checked failure");
             }
             SimpleAssert.that(original == get(session, "capture"), "rejected geometry retains exact capture");
-            Method scope = HologramSessionPolicy.class
-                .getDeclaredMethod("inScope", type, HologramCapture.Cell.class, int.class);
-            scope.setAccessible(true);
+            Method scope = TestSupport.method(HologramSessionPolicy.class, "inScope", type, HologramCapture.Cell.class, int.class);
             HologramCapture.Cell cell = capture.cells.get(0);
             cell.excluded = true;
             SimpleAssert.that(!(Boolean) scope.invoke(null, session, cell, 0), "excluded cell cannot enter any scope");
             List<?> history = (List<?>) get(session, "undoEdits");
             Object undo = history.get(history.size() - 1);
-            Method apply = undo.getClass()
-                .getDeclaredMethod("apply", type);
-            apply.setAccessible(true);
+            Method apply = TestSupport.method(undo.getClass(), "apply", type);
             apply.invoke(undo, session);
             capture = (HologramCapture) get(session, "capture");
             SimpleAssert.that(capture.positions.containsKey("1,64,0"), "geometry undo restores source coordinate");
@@ -405,9 +400,7 @@ final class HologramBlueprintServiceRegression {
                 2,
                 metadata.invoke(null, session, axis, new ItemStack(Blocks.log, 1, 2)),
                 "a different log species receives the selected item's native metadata");
-            Method select = HologramCellPolicy.class
-                .getDeclaredMethod("setBlueprintTarget", type, HologramCapture.Cell.class, ItemStack.class);
-            select.setAccessible(true);
+            Method select = TestSupport.method(HologramCellPolicy.class, "setBlueprintTarget", type, HologramCapture.Cell.class, ItemStack.class);
             select.invoke(null, session, axis, new ItemStack(Blocks.log, 1, 1));
             SimpleAssert.eq(9, axis.meta, "explicit selection of the same log species preserves its axis");
             select.invoke(null, session, wool, black);
@@ -623,11 +616,9 @@ final class HologramBlueprintServiceRegression {
         confirmed.setAccessible(true);
         cancel.setAccessible(true);
         confirm.setAccessible(true);
-        Field areaField = HologramWorkspace.class.getDeclaredField("AREAS");
-        areaField.setAccessible(true);
+        Field areaField = TestSupport.field(HologramWorkspace.class, "AREAS");
         Map<UUID, HologramArea> areas = (Map<UUID, HologramArea>) areaField.get(null);
-        Field networkChannel = HologramNetwork.class.getDeclaredField("channel");
-        networkChannel.setAccessible(true);
+        Field networkChannel = TestSupport.field(HologramNetwork.class, "channel");
         Object originalNetworkChannel = networkChannel.get(null);
         HologramArea originalArea = areas.get(player.getUniqueID());
         boolean originalDirty = (Boolean) get(session, "blueprintDirty");
@@ -727,9 +718,7 @@ final class HologramBlueprintServiceRegression {
 
     private static void authorWorkflow(Object session) throws ReflectiveOperationException, java.io.IOException {
         Class<?> type = session.getClass();
-        Method gate = HologramAuthoringWorkflow.class
-            .getDeclaredMethod("requireBlueprintProcessing", type, HologramPresets.Preset.class);
-        gate.setAccessible(true);
+        Method gate = TestSupport.method(HologramAuthoringWorkflow.class, "requireBlueprintProcessing", type, HologramPresets.Preset.class);
         HologramPresets.Preset raw = (HologramPresets.Preset) get(session, "virtualPreset");
         EntityPlayerMP actor = (EntityPlayerMP) get(session, "player");
         HologramCapture captured = (HologramCapture) get(session, "capture");
@@ -751,9 +740,7 @@ final class HologramBlueprintServiceRegression {
                 expected.getCause() instanceof java.io.IOException,
                 "save gate rejects an unreviewed server session");
         }
-        Method process = HologramAuthoringWorkflow.class
-            .getDeclaredMethod("processingAction", type, NBTTagCompound.class, String.class);
-        process.setAccessible(true);
+        Method process = TestSupport.method(HologramAuthoringWorkflow.class, "processingAction", type, NBTTagCompound.class, String.class);
         NBTTagCompound request = new NBTTagCompound();
         request.setLong("planRevision", (Long) get(session, "planRevision"));
         request.setTag("policy", policy.write());
@@ -763,8 +750,7 @@ final class HologramBlueprintServiceRegression {
             "production server process authorizes save after all six stages: " + get(session, "status"));
         SimpleAssert.that((Boolean) get(session, "blueprintDirty"), "processing output remains dirty until saved");
         gate.invoke(null, session, get(session, "virtualPreset"));
-        Method edited = HologramAuthoringWorkflow.class.getDeclaredMethod("blueprintEdited", type, String.class);
-        edited.setAccessible(true);
+        Method edited = TestSupport.method(HologramAuthoringWorkflow.class, "blueprintEdited", type, String.class);
         edited.invoke(null, session, "prompt");
         HologramPresets.Preset retainedRaw = (HologramPresets.Preset) get(session, "processingSource");
         SimpleAssert.eq(
@@ -796,9 +782,7 @@ final class HologramBlueprintServiceRegression {
             4,
             invalidated.confirmedStages.size(),
             "NBT dependency retains reviewed identity and coordinate stages");
-        Method discard = HologramAuthoringWorkflow.class
-            .getDeclaredMethod("allowBlueprintDiscard", type, NBTTagCompound.class, String.class, String.class);
-        discard.setAccessible(true);
+        Method discard = TestSupport.method(HologramAuthoringWorkflow.class, "allowBlueprintDiscard", type, NBTTagCompound.class, String.class, String.class);
         NBTTagCompound switchSource = new NBTTagCompound();
         SimpleAssert.that(
             !(Boolean) discard.invoke(null, session, switchSource, "editPreset", "other"),
@@ -808,9 +792,7 @@ final class HologramBlueprintServiceRegression {
         SimpleAssert.that(
             (Boolean) discard.invoke(null, session, switchSource, "editPreset", "other"),
             "explicit discard permits only the requested source switch");
-        Method receipt = HologramLibraryWorkflow.class
-            .getDeclaredMethod("acknowledgeBlueprintSave", type, NBTTagCompound.class);
-        receipt.setAccessible(true);
+        Method receipt = TestSupport.method(HologramLibraryWorkflow.class, "acknowledgeBlueprintSave", type, NBTTagCompound.class);
         long revision = (Long) get(session, "planRevision");
         ItemStack originalTool = actor.getHeldItem();
         Object originalToolItem = get(session, "tool"), originalBoundTool = get(session, "boundTool");
@@ -833,13 +815,11 @@ final class HologramBlueprintServiceRegression {
                 connectionField.set(connection, channel);
             }
         new net.minecraft.network.NetHandlerPlayServer(null, connection, actor);
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         @SuppressWarnings("unchecked")
         Map<UUID, Object> registered = (Map<UUID, Object>) sessionsField.get(null);
         Object originalSession = registered.put(actor.getUniqueID(), session);
-        Field resultField = HologramLibraryFacade.class.getDeclaredField("savedResults");
-        resultField.setAccessible(true);
+        Field resultField = TestSupport.field(HologramLibraryFacade.class, "savedResults");
         @SuppressWarnings("unchecked")
         Map<UUID, Object> savedResults = (Map<UUID, Object>) resultField.get(null);
         Object originalResult = savedResults.remove(actor.getUniqueID());
@@ -885,9 +865,7 @@ final class HologramBlueprintServiceRegression {
             issued.setString("jsonSha256", sourceDigest);
             issued.setString("previewSha256", "");
             issued.removeTag("reviewedJsonSha256");
-            Method remember = HologramLibraryFacade.class
-                .getDeclaredMethod("rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
-            remember.setAccessible(true);
+            Method remember = TestSupport.method(HologramLibraryFacade.class, "rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
             remember.invoke(null, actor, issued, exactJson);
             acknowledgement.setString("jsonSha256", proof.pngSha256);
             SimpleAssert.that(
@@ -950,9 +928,7 @@ final class HologramBlueprintServiceRegression {
             area.memberships(1, 64, 0)
                 .size(),
             "region captures both owners without duplicate membership");
-        Method scope = HologramSessionPolicy.class
-            .getDeclaredMethod("inScope", type, HologramCapture.Cell.class, int.class);
-        scope.setAccessible(true);
+        Method scope = TestSupport.method(HologramSessionPolicy.class, "inScope", type, HologramCapture.Cell.class, int.class);
         set(session, "scope", 0);
         set(session, "blueprintActiveStructure", "");
         SimpleAssert
@@ -961,8 +937,7 @@ final class HologramBlueprintServiceRegression {
         SimpleAssert
             .that(!(Boolean) scope.invoke(null, session, shared, 0), "shared wall is outside scope when both disabled");
         b.enabled = true;
-        Method select = HologramAreaWorkflow.class.getDeclaredMethod("selectAreaStructure", type, String.class);
-        select.setAccessible(true);
+        Method select = TestSupport.method(HologramAreaWorkflow.class, "selectAreaStructure", type, String.class);
         select.invoke(null, session, "B");
         java.util.Set<Integer> selected = (java.util.Set<Integer>) get(session, "selectedIndices");
         SimpleAssert.that(selected.contains(capture.cells.indexOf(shared)), "selecting B includes the shared wall");
@@ -986,8 +961,7 @@ final class HologramBlueprintServiceRegression {
         set(session, "virtualLocked", true);
         player.posY = 64;
         method(type, "refreshPlan").invoke(null, session);
-        Method build = HologramBuildPreparation.class.getDeclaredMethod("directBuild", type, boolean.class);
-        build.setAccessible(true);
+        Method build = TestSupport.method(HologramBuildPreparation.class, "directBuild", type, boolean.class);
         build.invoke(null, session, false);
         List<Integer> work = (List<Integer>) get(session, "work");
         int sharedIndex = capture.cells.indexOf(shared);
@@ -1010,8 +984,7 @@ final class HologramBlueprintServiceRegression {
             player.worldObj.isAirBlock(shared.x, shared.y, shared.z) && player.worldObj.isAirBlock(4, 64, 0),
             "scheduling two physical positions does not write the read-only world");
         set(session, "job", 0);
-        Method save = HologramBlueprintProjection.class.getDeclaredMethod("blueprint", type, String.class);
-        save.setAccessible(true);
+        Method save = TestSupport.method(HologramBlueprintProjection.class, "blueprint", type, String.class);
         HologramPresets.Preset saved = (HologramPresets.Preset) save.invoke(null, session, "shared");
         int savedWalls = 0;
         for (HologramPresets.Cell cell : saved.cells) if (cell.x == 1 && cell.y == 0 && cell.z == 0) {
@@ -1019,17 +992,14 @@ final class HologramBlueprintServiceRegression {
             SimpleAssert.that(cell.belongsTo("A") && cell.belongsTo("B"), "save retains both memberships");
         }
         SimpleAssert.eq(1, savedWalls, "saved blueprint has one physical wall item");
-        Method rebase = HologramWorldPlacementWorkflow.class
-            .getDeclaredMethod("moveVirtual", type, int.class, int.class, int.class, int.class);
-        rebase.setAccessible(true);
+        Method rebase = TestSupport.method(HologramWorldPlacementWorkflow.class, "moveVirtual", type, int.class, int.class, int.class, int.class);
         rebase.invoke(null, session, 3, 64, 0, 2);
         capture = (HologramCapture) get(session, "capture");
         shared = capture.positions.get("4,64,0");
         SimpleAssert.that(shared.belongsTo("A") && shared.belongsTo("B"), "rebase/clone preserves both owners");
         set(session, "blueprintActiveStructure", "");
         HologramCapture.Cell controllerA = addFixtureCell(session, 3, "A", true);
-        Method move = HologramBlueprintEditor.class.getDeclaredMethod("moveBlueprintCells", type, NBTTagCompound.class);
-        move.setAccessible(true);
+        Method move = TestSupport.method(HologramBlueprintEditor.class, "moveBlueprintCells", type, NBTTagCompound.class);
         NBTTagCompound action = new NBTTagCompound();
         action.setBoolean("copy", true);
         action.setInteger("dx", 12);
@@ -1068,9 +1038,7 @@ final class HologramBlueprintServiceRegression {
             "copy both structures retains a shared new wall");
         SimpleAssert
             .that(!copiedWall.belongsTo("A") && !copiedWall.belongsTo("B"), "both copied memberships are rekeyed");
-        Method cut = HologramBlueprintEditor.class
-            .getDeclaredMethod("blueprintClipboard", type, NBTTagCompound.class, String.class);
-        cut.setAccessible(true);
+        Method cut = TestSupport.method(HologramBlueprintEditor.class, "blueprintClipboard", type, NBTTagCompound.class, String.class);
         action = new NBTTagCompound();
         action.setIntArray("indices", new int[] { capture.cells.indexOf(capture.positions.get("4,64,0")) });
         cut.invoke(null, session, action, "editCut");
@@ -1149,8 +1117,7 @@ final class HologramBlueprintServiceRegression {
         inventory.appendTag(new ItemStack(Blocks.dirt, 3).writeToNBT(new NBTTagCompound()));
         payload.setTag("inventory", inventory);
         capture.cells.get(1).tileNbt = HologramBlueprintNbt.encodeCaptured(payload);
-        Method move = HologramBlueprintEditor.class.getDeclaredMethod("moveBlueprintCells", type, NBTTagCompound.class);
-        move.setAccessible(true);
+        Method move = TestSupport.method(HologramBlueprintEditor.class, "moveBlueprintCells", type, NBTTagCompound.class);
         NBTTagCompound action = new NBTTagCompound();
         action.setIntArray("indices", new int[] { 1 });
         action.setInteger("dx", 4);
@@ -1211,8 +1178,7 @@ final class HologramBlueprintServiceRegression {
         } catch (java.lang.reflect.InvocationTargetException rejected) {
             SimpleAssert.that(rejected.getCause() instanceof java.io.IOException, "invalid indices fail closed");
         }
-        Method add = HologramBlueprintEditor.class.getDeclaredMethod("addPosition", type, NBTTagCompound.class);
-        add.setAccessible(true);
+        Method add = TestSupport.method(HologramBlueprintEditor.class, "addPosition", type, NBTTagCompound.class);
         NBTTagCompound air = new NBTTagCompound();
         air.setInteger("dx", 19);
         air.setInteger("dy", 0);
@@ -1230,8 +1196,7 @@ final class HologramBlueprintServiceRegression {
         remoteAir.setInteger("dx", 1000);
         add.invoke(null, session, remoteAir);
         SimpleAssert.eq(count, capture.cells.size(), "air pick outside blueprint bounds is rejected on server");
-        Method save = HologramBlueprintProjection.class.getDeclaredMethod("blueprint", type, String.class);
-        save.setAccessible(true);
+        Method save = TestSupport.method(HologramBlueprintProjection.class, "blueprint", type, String.class);
         HologramPresets.Preset saved = (HologramPresets.Preset) save.invoke(null, session, "air-preserving");
         boolean savedAir = false;
         for (HologramPresets.Cell cell : saved.cells) if (cell.x == 19) {
@@ -1240,9 +1205,7 @@ final class HologramBlueprintServiceRegression {
             SimpleAssert.that(cell.stack() == null && !cell.missing(), "air has no item cost or missing-block marker");
         }
         SimpleAssert.that(savedAir, "air selection persists in the blueprint");
-        Method pin = HologramBlueprintEditor.class
-            .getDeclaredMethod("pinSelection", type, NBTTagCompound.class, int.class, ItemStack.class);
-        pin.setAccessible(true);
+        Method pin = TestSupport.method(HologramBlueprintEditor.class, "pinSelection", type, NBTTagCompound.class, int.class, ItemStack.class);
         int looseIndex = capture.cells.indexOf(capture.positions.get("4,64,0"));
         int airIndex = capture.cells.indexOf(virtualAir);
         NBTTagCompound selected = new NBTTagCompound();
@@ -1311,9 +1274,7 @@ final class HologramBlueprintServiceRegression {
                 com.gtnewhorizon.structurelib.structure.StructureUtility.ofBlock(Blocks.stone, 0));
         HologramCapture.Cell first = new HologramCapture.Cell(pure, 31, 64, 0);
         HologramCapture.Cell second = new HologramCapture.Cell(pure, 32, 64, 0);
-        Method candidates = HologramCellPolicy.class
-            .getDeclaredMethod("declaredCandidates", type, HologramCapture.Cell.class);
-        candidates.setAccessible(true);
+        Method candidates = TestSupport.method(HologramCellPolicy.class, "declaredCandidates", type, HologramCapture.Cell.class);
         List<ItemStack> one = (List<ItemStack>) candidates.invoke(null, session, first);
         List<ItemStack> two = (List<ItemStack>) candidates.invoke(null, session, second);
         SimpleAssert.eq(
@@ -1353,9 +1314,7 @@ final class HologramBlueprintServiceRegression {
         capture.positions.put("31,64,0", cell);
         set(session, "capture", capture);
         set(session, "virtual", false);
-        Method candidates = HologramCellPolicy.class
-            .getDeclaredMethod("candidates", session.getClass(), HologramCapture.Cell.class);
-        candidates.setAccessible(true);
+        Method candidates = TestSupport.method(HologramCellPolicy.class, "candidates", session.getClass(), HologramCapture.Cell.class);
         com.miaokatze.gtmb.api.GTMBExtensions.Registration registration = null;
         try {
             SimpleAssert.eq(
@@ -1413,11 +1372,9 @@ final class HologramBlueprintServiceRegression {
 
     @SuppressWarnings("unchecked")
     private static void selectionLifecycle(EntityPlayerMP player, Object session) throws ReflectiveOperationException {
-        Field sessionsField = HologramWorkspace.class.getDeclaredField("SESSIONS");
-        sessionsField.setAccessible(true);
+        Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         Map<UUID, Object> sessions = (Map<UUID, Object>) sessionsField.get(null);
-        Field areasField = HologramWorkspace.class.getDeclaredField("AREAS");
-        areasField.setAccessible(true);
+        Field areasField = TestSupport.field(HologramWorkspace.class, "AREAS");
         Map<UUID, HologramArea> areas = (Map<UUID, HologramArea>) areasField.get(null);
         ItemStack original = player.getHeldItem();
         ItemStack unrelated = new ItemStack(Blocks.stone);
@@ -1446,8 +1403,7 @@ final class HologramBlueprintServiceRegression {
         player.inventory.currentItem = 0;
         player.dimension++;
         SimpleAssert.that(!HologramService.isAreaSelecting(player, original), "dimension change invalidates selection");
-        Method ui = HologramProjectorWorkflow.class.getDeclaredMethod("uiSession", EntityPlayerMP.class);
-        ui.setAccessible(true);
+        Method ui = TestSupport.method(HologramProjectorWorkflow.class, "uiSession", EntityPlayerMP.class);
         ui.invoke(null, player);
         SimpleAssert.that(!areas.containsKey(player.getUniqueID()), "new dimension cannot inherit old corners");
         SimpleAssert.that(
@@ -1482,11 +1438,8 @@ final class HologramBlueprintServiceRegression {
 
     private static void selectionNetworkCancellation(EntityPlayerMP player, Object session, HologramArea area,
         Map<UUID, HologramArea> areas, ItemStack original, ItemStack unrelated) throws ReflectiveOperationException {
-        Method dispatch = HologramNetwork.class
-            .getDeclaredMethod("dispatch", EntityPlayerMP.class, NBTTagCompound.class);
-        dispatch.setAccessible(true);
-        Field channel = HologramNetwork.class.getDeclaredField("channel");
-        channel.setAccessible(true);
+        Method dispatch = TestSupport.method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
+        Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);
         Object capture = get(session, "capture"), preset = get(session, "virtualPreset");
         int previousJob = (Integer) get(session, "job");
@@ -1777,17 +1730,4 @@ final class HologramBlueprintServiceRegression {
         return method;
     }
 
-    private static Object get(Object instance, String name) throws ReflectiveOperationException {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        return field.get(instance);
-    }
-
-    private static void set(Object instance, String name, Object value) throws ReflectiveOperationException {
-        Field field = instance.getClass()
-            .getDeclaredField(name);
-        field.setAccessible(true);
-        field.set(instance, value);
-    }
 }

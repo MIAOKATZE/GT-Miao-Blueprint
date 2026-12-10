@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Field;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -907,8 +909,7 @@ public final class HologramBlueprintResourcesRegression {
         SimpleAssert.that(vacuum.equals(original), "native default accounting never fills or changes captured Damage");
 
         // Constructor-free registry identity is the actual native apiary class; no live bee housing is claimed.
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         int apiaryId = 31003;
         gregtech.api.interfaces.metatileentity.IMetaTileEntity oldApiary = gregtech.api.GregTechAPI.METATILEENTITIES[apiaryId];
@@ -1093,8 +1094,7 @@ public final class HologramBlueprintResourcesRegression {
         }
 
         private static java.lang.reflect.Field field(Class<?> owner, String name) throws Exception {
-            java.lang.reflect.Field field = owner.getDeclaredField(name);
-            field.setAccessible(true);
+            Field field = TestSupport.field(owner, name);
             return field;
         }
 
@@ -1215,15 +1215,12 @@ public final class HologramBlueprintResourcesRegression {
     }
 
     private static void exactBulkContext() throws Exception {
-        java.lang.reflect.Method playerFactory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-        playerFactory.setAccessible(true);
+        Method playerFactory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) playerFactory
             .invoke(null);
         player.inventory.mainInventory[1].getTagCompound()
             .setInteger("materials", 8192);
-        java.lang.reflect.Method contextFactory = HologramRegressionTest.class
-            .getDeclaredMethod("materialContext", net.minecraft.entity.player.EntityPlayerMP.class);
-        contextFactory.setAccessible(true);
+        java.lang.reflect.Method contextFactory = TestSupport.method(HologramRegressionTest.class, "materialContext", net.minecraft.entity.player.EntityPlayerMP.class);
         HologramMaterials.Context context = (HologramMaterials.Context) contextFactory.invoke(null, player);
         SimpleAssert.that(
             context.take(stack -> true, false, 5000)
@@ -1242,8 +1239,7 @@ public final class HologramBlueprintResourcesRegression {
     }
 
     private static void fuzzyShellKeepsInternalResourcesExact() throws Exception {
-        java.lang.reflect.Method playerFactory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-        playerFactory.setAccessible(true);
+        Method playerFactory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) playerFactory
             .invoke(null);
         player.inventory.mainInventory[1] = null;
@@ -1283,8 +1279,7 @@ public final class HologramBlueprintResourcesRegression {
     }
 
     private static void sealedRecoveryNeverUsesFuzzyShellPayment() throws Exception {
-        java.lang.reflect.Method playerFactory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-        playerFactory.setAccessible(true);
+        Method playerFactory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) playerFactory
             .invoke(null);
         player.inventory.mainInventory[1] = null;
@@ -1334,25 +1329,19 @@ public final class HologramBlueprintResourcesRegression {
         SimpleAssert.eq(1, context.countFuzzy(sealed, 64), "the identical real sealed item can pay exactly");
         SimpleAssert.eq(2, context.countFuzzy(plain, 64), "sealed variants are excluded from ordinary fuzzy counts");
 
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         Class<?> type = Class.forName("com.miaokatze.gtmb.hologram.HologramSession");
         Object session = unsafe.allocateInstance(type);
         for (Object[] entry : new Object[][] { { "player", player }, { "materialContext", context },
             { "virtual", true } }) {
-            java.lang.reflect.Field field = type.getDeclaredField((String) entry[0]);
-            field.setAccessible(true);
+            Field field = TestSupport.field(type, (String) entry[0]);
             field.set(session, entry[1]);
         }
         HologramPresets.Preset preset = new HologramPresets.Preset();
         preset.deidentificationLevel = 1;
-        java.lang.reflect.Field presetField = type.getDeclaredField("virtualPreset");
-        presetField.setAccessible(true);
-        presetField.set(session, preset);
-        java.lang.reflect.Method fuzzy = HologramMaterialAccess.class
-            .getDeclaredMethod("fuzzyBlueprintShells", type, ItemStack.class);
-        fuzzy.setAccessible(true);
+        TestSupport.set(type, session, "virtualPreset", preset);
+        java.lang.reflect.Method fuzzy = TestSupport.method(HologramMaterialAccess.class, "fuzzyBlueprintShells", type, ItemStack.class);
         SimpleAssert.that(
             !(Boolean) fuzzy.invoke(null, session, sealed) && (Boolean) fuzzy.invoke(null, session, plain),
             "level one construction still applies exact sealed payment while allowing ordinary fuzzy shells");
@@ -1376,8 +1365,7 @@ public final class HologramBlueprintResourcesRegression {
     }
 
     private static void clearedControllerPinKeepsRegisteredMaterial() throws Exception {
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         int id = 247;
         gregtech.api.interfaces.metatileentity.IMetaTileEntity previous = gregtech.api.GregTechAPI.METATILEENTITIES[id];
@@ -1414,8 +1402,7 @@ public final class HologramBlueprintResourcesRegression {
             for (Object[] entry : new Object[][] { { "virtual", true }, { "virtualPreset", preset },
                 { "pins", new java.util.HashMap<Integer, ItemStack>() },
                 { "coordinatePins", new java.util.HashMap<String, ItemStack>() } }) {
-                java.lang.reflect.Field field = type.getDeclaredField((String) entry[0]);
-                field.setAccessible(true);
+                Field field = TestSupport.field(type, (String) entry[0]);
                 field.set(session, entry[1]);
             }
             HologramCapture.Cell controller = new HologramCapture.Cell(null, 0, 64, 0);
@@ -1424,15 +1411,9 @@ public final class HologramBlueprintResourcesRegression {
             controller.blueprintItem = registeredMaterial;
             controller.blueprintDamage = id;
             controller.meta = 0;
-            java.lang.reflect.Method draft = HologramCellPolicy.class
-                .getDeclaredMethod("draftTarget", type, HologramCapture.Cell.class, int.class);
-            draft.setAccessible(true);
-            java.lang.reflect.Method explicit = HologramCellPolicy.class
-                .getDeclaredMethod("explicitTarget", type, HologramCapture.Cell.class, int.class);
-            explicit.setAccessible(true);
-            java.lang.reflect.Method warning = HologramBlueprintData.class
-                .getDeclaredMethod("blueprintSourceWarning", HologramPresets.Preset.class, String.class);
-            warning.setAccessible(true);
+            java.lang.reflect.Method draft = TestSupport.method(HologramCellPolicy.class, "draftTarget", type, HologramCapture.Cell.class, int.class);
+            java.lang.reflect.Method explicit = TestSupport.method(HologramCellPolicy.class, "explicitTarget", type, HologramCapture.Cell.class, int.class);
+            java.lang.reflect.Method warning = TestSupport.method(HologramBlueprintData.class, "blueprintSourceWarning", HologramPresets.Preset.class, String.class);
             SimpleAssert.eq(
                 "",
                 warning.invoke(null, preset, controller.structureId),
@@ -1465,8 +1446,7 @@ public final class HologramBlueprintResourcesRegression {
     }
 
     private static void sealedBlueprintStateHasPriority() throws Exception {
-        java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        unsafeField.setAccessible(true);
+        Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         int id = 247;
         gregtech.api.interfaces.metatileentity.IMetaTileEntity previous = gregtech.api.GregTechAPI.METATILEENTITIES[id];
@@ -1526,8 +1506,7 @@ public final class HologramBlueprintResourcesRegression {
             capture.cells.add(cell);
             java.util.Map<HologramCapture.Cell, Integer> indices = new java.util.IdentityHashMap<>();
             indices.put(cell, 0);
-            java.lang.reflect.Method playerFactory = HologramRegressionTest.class.getDeclaredMethod("materialPlayer");
-            playerFactory.setAccessible(true);
+            Method playerFactory = TestSupport.method(HologramRegressionTest.class, "materialPlayer");
             net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) playerFactory
                 .invoke(null);
             for (java.lang.reflect.Field field : net.minecraft.entity.player.EntityPlayer.class.getDeclaredFields())
@@ -1544,8 +1523,7 @@ public final class HologramBlueprintResourcesRegression {
                 { "indexedCapture", capture }, { "cellIndices", indices },
                 { "planTargets", java.util.Collections.singletonList(sealed) },
                 { "networkBindings", new HologramNetworkBindings.State() } }) {
-                java.lang.reflect.Field field = type.getDeclaredField((String) entry[0]);
-                field.setAccessible(true);
+                Field field = TestSupport.field(type, (String) entry[0]);
                 field.set(session, entry[1]);
             }
             java.lang.reflect.Method resources = HologramCellPolicy.class

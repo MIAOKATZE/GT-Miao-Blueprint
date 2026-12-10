@@ -3,6 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.lang.reflect.Method;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.management.BufferPoolMXBean;
@@ -387,8 +390,7 @@ public final class HologramRenderParityProbe {
     }
 
     private static Field diagnosticField(Class<?> owner, String name) throws ReflectiveOperationException {
-        Field field = owner.getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(owner, name);
         return field;
     }
 
@@ -878,8 +880,7 @@ public final class HologramRenderParityProbe {
 
     private static Object previewTiming() throws ReflectiveOperationException {
         try {
-            java.lang.reflect.Method method = MiaoVisonLiteRenderer.class.getDeclaredMethod("previewTiming");
-            method.setAccessible(true);
+            Method method = TestLabCommonOps.method(MiaoVisonLiteRenderer.class, "previewTiming");
             return method.invoke(null);
         } catch (NoSuchMethodException expectedOnBaseline) {
             return java.util.Collections.emptyMap();
@@ -891,8 +892,7 @@ public final class HologramRenderParityProbe {
         Class<?> renderer = MiaoVisonLiteRenderer.class;
         for (String name : names) {
             try {
-                Field count = renderer.getDeclaredField(name);
-                count.setAccessible(true);
+                Field count = TestLabCommonOps.field(renderer, name);
                 counters.put(name, count.getLong(null));
             } catch (NoSuchFieldException expectedOnBaseline) {}
         }
@@ -1146,7 +1146,4 @@ public final class HologramRenderParityProbe {
         Files.move(temporary, output.resolve(name), StandardCopyOption.REPLACE_EXISTING);
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

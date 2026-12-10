@@ -56,8 +56,7 @@ final class HologramLayeredHatchRegression {
         Block previousMachines = GregTechAPI.sBlockMachines;
         IMetaTileEntity[] previous = GregTechAPI.METATILEENTITIES.clone();
         try {
-            Field field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
+            Field field = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) field.get(null);
             Block machines = new Block(net.minecraft.block.material.Material.iron) {};
             Block.blockRegistry.addObject(4069, "gtmb:layered_hatch_machines", machines);
@@ -462,9 +461,7 @@ final class HologramLayeredHatchRegression {
         IHatchElement<MTEMultiBlockBase> deep = layered;
         for (int i = 0; i < 13; i++) deep = deep.or(HatchElement.OutputHatch);
         rejected(deep);
-        Field backing = layered.getClass()
-            .getDeclaredField("mBacking");
-        backing.setAccessible(true);
+        Field backing = TestSupport.field(layered.getClass(), "mBacking");
         Object original = backing.get(layered);
         try {
             backing.set(layered, layered);

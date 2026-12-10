@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -110,9 +112,7 @@ final class HologramDecorationPreviewSmoke {
 
     /** Exact opt-in bridge to the existing common capture boundary; no production API widening. */
     private static NBTTagCompound capture(TileEntity tile) throws ReflectiveOperationException {
-        java.lang.reflect.Method capture = Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot")
-            .getDeclaredMethod("capture", TileEntity.class);
-        capture.setAccessible(true);
+        java.lang.reflect.Method capture = TestLabCommonOps.method(Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot"), "capture", TileEntity.class);
         return (NBTTagCompound) capture.invoke(null, tile);
     }
 
@@ -534,10 +534,6 @@ final class HologramDecorationPreviewSmoke {
             .getName()
             .equals(type)) return (Block) entry;
         throw new IllegalStateException("installed native decoration block required: " + type);
-    }
-
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
     }
 
     /** Original factory/readers, independent of HologramNativeTiles and its adapter selection. */

@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -235,19 +237,10 @@ final class HologramGiantSaveLedger {
         }
     }
 
-    private static Field field(Class<?> owner, String name) throws NoSuchFieldException {
-        Field result = owner.getDeclaredField(name);
-        result.setAccessible(true);
-        return result;
-    }
-
     private static String token(Object value) {
         return value.getClass()
             .getSimpleName() + "@"
             + Integer.toHexString(System.identityHashCode(value));
     }
 
-    private static void require(boolean ok, String message) {
-        if (!ok) throw new IllegalStateException(message);
-    }
 }

@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
@@ -1227,7 +1228,4 @@ final class HologramOwnedLargeBlueprintProbe {
         return f;
     }
 
-    private static void require(boolean condition, String detail) {
-        if (!condition) throw new IllegalStateException(detail);
-    }
 }

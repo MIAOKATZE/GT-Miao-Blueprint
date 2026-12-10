@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
@@ -170,9 +171,7 @@ final class HologramMaterialConfirmationClientProbe {
         // MUI2 2.3.92 reads wheel from its context, not onMouseScroll's amount argument.
         // Stage that raw input only for this opt-in probe, then restore the context immediately.
         try {
-            java.lang.reflect.Field wheel = com.cleanroommc.modularui.screen.viewport.GuiContext.class
-                .getDeclaredField("mouseWheel");
-            wheel.setAccessible(true);
+            java.lang.reflect.Field wheel = TestLabCommonOps.field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
             int previous = wheel.getInt(mui.getContext());
             try {
                 wheel.setInt(mui.getContext(), amount);

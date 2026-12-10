@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -145,7 +146,4 @@ public final class HologramNativeCompatibilityFixture {
         return row;
     }
 
-    private static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalStateException(message);
-    }
 }

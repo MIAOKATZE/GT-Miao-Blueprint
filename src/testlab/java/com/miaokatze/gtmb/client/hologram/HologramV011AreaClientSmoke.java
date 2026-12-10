@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -756,8 +758,7 @@ public final class HologramV011AreaClientSmoke {
         int[] originalFeet = feet(mc);
         mc.objectMouseOver = null; // Discard the previous frame's block hit before evaluating a requested air aim.
         int[] currentAnchor = HologramClient.areaSelectionAnchor();
-        Field distanceField = HologramClient.class.getDeclaredField("previewDistance");
-        distanceField.setAccessible(true);
+        Field distanceField = TestLabCommonOps.field(HologramClient.class, "previewDistance");
         int currentDistance = ((HologramWorldFlow.PreviewDistance) distanceField.get(null)).distance();
         boolean alt = Keyboard.isKeyDown(Keyboard.KEY_LMENU);
         if (currentDistance == 0 && Arrays.equals(point, originalFeet)) {
@@ -802,8 +803,7 @@ public final class HologramV011AreaClientSmoke {
         Object wrapper = read(HologramNetwork.class, "channel");
         Channel channel = (Channel) ((java.util.Map<?, ?>) read(wrapper, "channels")).get(Side.CLIENT);
         require(channel != null, "actual client embedded Netty channel exists");
-        Field payload = HologramNetwork.Packet.class.getDeclaredField("tag");
-        payload.setAccessible(true);
+        Field payload = TestLabCommonOps.field(HologramNetwork.Packet.class, "tag");
         channel.pipeline()
             .addLast("gtmb-area-observe-only", new ChannelOutboundHandlerAdapter() {
 
@@ -1032,8 +1032,7 @@ public final class HologramV011AreaClientSmoke {
 
     private static Object read(Object owner, String name) throws Exception {
         if (owner instanceof HologramScreen) return HologramTestLabUiDiagnostics.readDiagnosticField(owner, name);
-        Field field = (owner instanceof Class ? (Class<?>) owner : owner.getClass()).getDeclaredField(name);
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field((owner instanceof Class ? (Class<?>) owner : owner.getClass()), name);
         return field.get(owner instanceof Class ? null : owner);
     }
 
@@ -1086,8 +1085,7 @@ public final class HologramV011AreaClientSmoke {
     }
 
     private static ByteBuffer keyboardState() throws Exception {
-        Field field = Keyboard.class.getDeclaredField("keyDownBuffer");
-        field.setAccessible(true);
+        Field field = TestLabCommonOps.field(Keyboard.class, "keyDownBuffer");
         return (ByteBuffer) field.get(null);
     }
 
@@ -1165,12 +1163,6 @@ public final class HologramV011AreaClientSmoke {
             failure.addSuppressed(evidenceFailure);
         }
         mc.shutdown();
-    }
-
-    private static String hex(byte[] bytes) {
-        StringBuilder result = new StringBuilder();
-        for (byte value : bytes) result.append(String.format("%02x", value & 255));
-        return result.toString();
     }
 
     private static void require(boolean condition, String message) {

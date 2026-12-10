@@ -48,12 +48,10 @@ public final class HologramCutDiskRegression {
     public static void run() {
         try {
             Path directory = Files.createTempDirectory("gtmb-cut-native-disk");
-            Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            singleton.setAccessible(true);
+            Field singleton = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) singleton.get(null);
             FixtureWorld world = (FixtureWorld) unsafe.allocateInstance(FixtureWorld.class);
-            Field provider = World.class.getDeclaredField("provider");
-            provider.setAccessible(true);
+            Field provider = TestSupport.field(World.class, "provider");
             provider.set(world, new WorldProviderSurface());
             world.provider.hasNoSky = true;
             world.chunks = new HashMap<>();
