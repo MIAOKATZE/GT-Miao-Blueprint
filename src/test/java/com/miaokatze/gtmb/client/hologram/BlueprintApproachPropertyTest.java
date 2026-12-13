@@ -6,7 +6,12 @@ package com.miaokatze.gtmb.client.hologram;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
@@ -16,7 +21,10 @@ import net.jqwik.api.constraints.Size;
 import net.minecraft.world.chunk.NibbleArray;
 
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
-import com.miaokatze.gtmb.hologram.HologramStockNativeWire.*;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply;
 
 class BlueprintApproachPropertyTest {
 
