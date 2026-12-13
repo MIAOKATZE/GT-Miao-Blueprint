@@ -182,6 +182,10 @@ public final class HologramPaidMotionTrace {
         progress = 0;
     }
 
+    static boolean nativeDrained() {
+        return active != null && active.drained && active.nativeFrames >= 3;
+    }
+
     static void finish(JsonObject result, long clickedAt) {
         camera(null, false);
         var t = active;

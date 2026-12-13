@@ -17,6 +17,7 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.HologramTestLabKey.Key;
+import com.miaokatze.gtmb.hologram.HologramDedicatedAssemblyProbe;
 import com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
@@ -424,6 +425,9 @@ final class HologramCarriedControllerClient {
                 mc.gameSettings.hideGUI = true;
             }
             case 10 -> {
+                // Formation can precede the last mask and section upload. Keep the original phase deadline.
+                if (clickedAt != 0 && HologramDedicatedAssemblyProbe.expected()
+                    && !HologramPaidMotionTrace.nativeDrained()) return false;
                 if (!presented("formed-clean")) return false;
                 try {
                     shot("formed-clean");
