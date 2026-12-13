@@ -34,6 +34,47 @@ import com.google.gson.JsonObject;
  */
 class NativeBlueprintCodecAndEditsPropertyTest {
 
+    @Property(tries = 192)
+    void onlyProvenMirrorIsHiddenAfterNativeDeletion(@ForAll long generation,
+        @ForAll("safeJsonStrings") String title, @ForAll int x,
+        @ForAll("exactJsonNumbers") String numberToken) throws IOException {
+        String uuid = new java.util.UUID(generation, ~generation).toString();
+        String local = "local_" + uuid;
+        var original = new JsonObject();
+        original.addProperty("id", local);
+        original.addProperty("title", title);
+        original.addProperty("x", x);
+        original.add("meta", NativeBlueprintJson.parse(("{\"n\":" + numberToken + ",\"a\":null}")
+            .getBytes(StandardCharsets.UTF_8)));
+        String proof = LegacyBlueprintMirror.digest(original, original, local);
+        assertEquals(64, proof.length());
+        var deleted = java.util.Collections.singleton(proof);
+
+        // Only key order, the bare UUID and the storage wrapper change.
+        var clone = new JsonObject();
+        clone.add("meta", NativeBlueprintJson.parse(("{\"a\":null,\"n\":" + numberToken + "}")
+            .getBytes(StandardCharsets.UTF_8)));
+        clone.addProperty("x", x);
+        clone.addProperty("title", title);
+        clone.addProperty("id", uuid.toUpperCase(java.util.Locale.ROOT));
+        var wrapper = new JsonObject();
+        wrapper.add("blueprint", clone);
+        wrapper.addProperty("schema", 1);
+        assertTrue(LegacyBlueprintMirror.hidden(wrapper, clone, local, deleted));
+        assertFalse(LegacyBlueprintMirror.hidden(wrapper, clone, local, java.util.Collections.emptySet()));
+        assertFalse(LegacyBlueprintMirror.hidden(wrapper, clone, uuid + "0", deleted));
+
+        wrapper.add("unknown", com.google.gson.JsonNull.INSTANCE);
+        assertFalse(LegacyBlueprintMirror.hidden(wrapper, clone, local, deleted));
+        wrapper.remove("unknown");
+        clone.addProperty("x", x ^ 1);
+        assertFalse(LegacyBlueprintMirror.hidden(wrapper, clone, local, deleted));
+        clone.addProperty("x", x);
+        clone.getAsJsonObject("meta")
+            .remove("a");
+        assertFalse(LegacyBlueprintMirror.hidden(wrapper, clone, local, deleted));
+    }
+
     @Property(tries = 200)
     void varintRoundTripsCanonicalValuesAcrossAllBitWidths(@ForAll @IntRange(min = 1, max = 63) int bits,
         @ForAll @LongRange(min = 0L, max = Long.MAX_VALUE) long raw) throws IOException {
