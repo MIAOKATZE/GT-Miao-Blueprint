@@ -33,6 +33,49 @@ import net.minecraft.nbt.NBTTagList;
  */
 class BlueprintAreaSelectionAndStockWirePropertyTest {
 
+    @Property(tries = 256)
+    void nativePlacementAcceptsOnlyExactNegotiatedFields(@ForAll boolean ordinary,
+        @ForAll @IntRange(min = 0, max = 7) int mask, @ForAll @IntRange(min = 0, max = 5) int side,
+        @ForAll @IntRange(min = 0, max = 8) int slot, @ForAll @IntRange(min = 0, max = 2) int priority) {
+        NBTTagCompound intent = new NBTTagCompound();
+        intent.setString("action", ordinary ? "nativeOrdinaryPlace" : "useBlock");
+        if (!ordinary) intent.setBoolean("nativeCompactPlace", true);
+        intent.setString("placementRequestId", "00000000-0000-0000-0000-000000000001");
+        for (String key : new String[] { "x", "y", "z", "controller", "facing", "main" }) intent.setInteger(key, 1);
+        intent.setInteger("side", side);
+        intent.setInteger("slot", slot);
+        intent.setInteger("materialPriority", priority);
+        intent.setTag("channels", new NBTTagCompound());
+        intent.setBoolean("materialMain", true);
+        intent.setBoolean("materialContainers", false);
+        intent.setBoolean("materialMe", false);
+        intent.setBoolean("mainExplicit", false);
+        intent.setBoolean("noHatches", true);
+        var required = new ArrayList<>(intent.func_150296_c());
+        String[] optional = { "clientSnapshotProtocol", "clientSnapshotPalette", "clientSnapshotFlow" };
+        int[] versions = { 1, 2, 1 };
+        for (int i = 0; i < optional.length; i++) {
+            if ((mask & 1 << i) != 0) intent.setInteger(optional[i], versions[i]);
+        }
+        NBTTagCompound before = (NBTTagCompound) intent.copy();
+        assertTrue(HologramCompactNativeRequest.valid(intent));
+        assertEquals(before, intent);
+        for (Object key : required) {
+            NBTTagCompound partial = (NBTTagCompound) intent.copy();
+            partial.removeTag((String) key);
+            assertFalse(HologramCompactNativeRequest.valid(partial), (String) key);
+        }
+        for (int i = 0; i < optional.length; i++) {
+            NBTTagCompound other = (NBTTagCompound) intent.copy();
+            other.setInteger(optional[i], versions[i] + 1);
+            assertFalse(HologramCompactNativeRequest.valid(other));
+            other.setString(optional[i], Integer.toString(versions[i]));
+            assertFalse(HologramCompactNativeRequest.valid(other));
+        }
+        intent.setInteger("other", 1);
+        assertFalse(HologramCompactNativeRequest.valid(intent));
+    }
+
     @Property(tries = 200)
     void areaSelectionUndoRedoIsExactInverseAndMutationClearsRedo(@ForAll("boxCommands") List<int[]> commands,
         @ForAll @IntRange(min = 1, max = 6) int undoSteps) throws IOException {
