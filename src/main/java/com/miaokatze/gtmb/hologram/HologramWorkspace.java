@@ -599,6 +599,10 @@ final class HologramWorkspace {
         return false;
     }
 
+    static boolean hasSessions() {
+        return !SESSIONS.isEmpty();
+    }
+
     /** Workspace alone removes/activates sessions. Domain ticks cannot retire another player's session. */
     static void forEachConnected(java.util.function.Consumer<HologramSession> tick) {
         java.util.Iterator<HologramSession> sessions = SESSIONS.values()

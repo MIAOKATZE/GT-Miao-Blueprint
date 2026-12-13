@@ -58,6 +58,7 @@ public final class HologramServerLoadRegression {
             publication();
             productionJobDeltas();
             projectorIdentityInventoryLifecycle();
+            idleWorkspaces();
             fairRounds();
             controllerRequestBudget();
             adaptiveTickSlack();
@@ -69,6 +70,50 @@ public final class HologramServerLoadRegression {
             HologramRuntimeMetrics.setEnabled(false);
             HologramRuntimeMetrics.reset();
             HologramRuntimeMetrics.setEnabled(previous);
+        }
+    }
+
+    private static void idleWorkspaces() throws ReflectiveOperationException {
+        var unsafe = (sun.misc.Unsafe) TestSupport.field(sun.misc.Unsafe.class, "theUnsafe")
+            .get(null);
+        var world = HologramPlacementFixtureWorld.create(unsafe);
+        var sessions = new ArrayList<HologramSession>();
+        int[] reads = new int[32];
+        try {
+            for (int i = 0; i < reads.length; i++) {
+                int index = i;
+                var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "Idle" + i);
+                var items = player.inventory;
+                player.inventory = new InventoryPlayer(player) {
+
+                    @Override
+                    public ItemStack getCurrentItem() {
+                        reads[index]++;
+                        return super.getCurrentItem();
+                    }
+                };
+                player.inventory.mainInventory = items.mainInventory;
+                var session = new HologramSession(player, 0, 64, 0, false, 1);
+                session.open = true;
+                sessions.add(session);
+                HologramWorkspace.activate(player.getUniqueID(), session);
+            }
+            HologramWorkspaceScheduler.tick();
+            Arrays.fill(reads, 0);
+            for (int i = 0; i < 64; i++) HologramWorkspaceScheduler.tick();
+            for (int n : reads) SimpleAssert
+                .that(n > 0 && n <= 64, "idle owners must not be revalidated for empty continuations: " + n);
+            for (var session : sessions) session.player.playerNetServerHandler.netManager.channel()
+                .close();
+            HologramWorkspaceScheduler.tick();
+            for (var session : sessions) SimpleAssert.eq(
+                null,
+                HologramWorkspace.find(session.player.getUniqueID()),
+                "simultaneous disconnect must retire every idle owner");
+        } finally {
+            for (var session : sessions) session.player.playerNetServerHandler.netManager.channel()
+                .close();
+            HologramWorkspace.clear();
         }
     }
 

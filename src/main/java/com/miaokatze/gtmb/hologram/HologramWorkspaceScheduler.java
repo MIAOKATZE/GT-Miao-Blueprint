@@ -6,26 +6,29 @@ package com.miaokatze.gtmb.hologram;
 /** Tick orchestration over connected server-owned sessions. Each workflow owns its continuation. */
 final class HologramWorkspaceScheduler {
 
+    // Server-thread scratch only. tick() cannot re-enter; never retain player/world references between ticks.
+    private static final java.util.List<HologramSession> ROUND = new java.util.ArrayList<>();
+    private static final java.util.function.Consumer<HologramSession> COLLECT = ROUND::add;
     private static int nextSession;
     private static boolean ticking;
 
     private HologramWorkspaceScheduler() {}
 
     static void tick() {
-        if (ticking) return;
+        if (ticking || !HologramWorkspace.hasSessions()) return;
         ticking = true;
         long started = HologramRuntimeMetrics.start();
         try {
-            java.util.List<HologramSession> sessions = new java.util.ArrayList<>();
-            HologramWorkspace.forEachConnected(sessions::add);
+            HologramWorkspace.forEachConnected(COLLECT);
             runRound(
-                sessions,
+                ROUND,
                 HologramWorkspaceScheduler::tickSession,
                 HologramWorkspaceScheduler::continueSession,
                 HologramWorkspaceScheduler::canContinue,
                 System::nanoTime,
                 HologramWorkBudget.tickNanos());
         } finally {
+            ROUND.clear();
             ticking = false;
             HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.WORKSPACE_TICK, started);
         }
@@ -56,7 +59,7 @@ final class HologramWorkspaceScheduler {
             // Normal capture yields share spare time; failed retries and jobs remain once-per-tick work.
             while (visited == sessions.size() && clock.getAsLong() < deadline) {
                 int active = 0;
-                for (T session : sessions) if (canContinue.test(session)) active++;
+                for (int i = 0; i < sessions.size(); i++) if (canContinue.test(sessions.get(i))) active++;
                 if (active == 0) break;
                 boolean progressed = false;
                 for (int offset = 0; offset < sessions.size() && clock.getAsLong() < deadline; offset++) {
@@ -85,12 +88,17 @@ final class HologramWorkspaceScheduler {
 
     private static boolean canContinue(HologramSession s) {
         if (s.nativeCompactStart != null || s.stockNativePrivate) return false;
-        if (HologramWorkspace.find(s.player.getUniqueID()) != s || s.cancelled
-            || !HologramSessionPolicy.tickValid(s)
-            || s.libraryWorld != s.player.worldObj) return false;
+        if (s.cancelled || s.libraryWorld != s.player.worldObj) return false;
+        HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
+        // tickSession already checked the live tool and world. Revalidate before any extra slice, not for an idle seat.
+        if (!s.capturePending && s.voucherCoverageTask == null
+            && s.attachmentTask == null
+            && !s.localPlanPending
+            && (area == null || !area.importing)
+            && !HologramSnapshotPreparation.pending(s)) return false;
+        if (HologramWorkspace.find(s.player.getUniqueID()) != s || !HologramSessionPolicy.tickValid(s)) return false;
         if (s.capturePending) return HologramControllerCapture.canContinue(s);
         if (HologramStructureProjection.canAdvance(s)) return true;
-        HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         if (area != null && area.importing) return canAdvanceImport(area) || HologramSnapshotPreparation.canAdvance(s);
         return s.voucherCoverageTask != null || s.attachmentTask != null && s.attachmentTask.ready()
             || s.localPlanPending && s.localPlanError.isEmpty()
@@ -162,7 +170,6 @@ final class HologramWorkspaceScheduler {
             HologramDeferredPlanRefresh.tick(s);
             return;
         }
-        if (HologramStructureProjection.tick(s)) return;
-        if (HologramSnapshotPreparation.tick(s)) return;
+        HologramSnapshotPreparation.tick(s);
     }
 }
