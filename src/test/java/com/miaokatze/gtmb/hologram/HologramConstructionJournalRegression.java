@@ -451,6 +451,27 @@ public final class HologramConstructionJournalRegression {
         var settings = new HologramMaterials.Settings();
         settings.me = settings.containers = false;
         var context = new HologramMaterials.Context(f.player, settings, java.util.Collections.emptyList());
+        // A prepaid/simple cell has no external extraction. Sparse local ownership and durable defaults must survive.
+        var empty = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
+        var simple = context.begin();
+        simple.scopedJournal(empty);
+        simple.beforeScopedWorldMutation();
+        simple.snapshot();
+        var ledger = empty.getCompoundTag("payment");
+        require(
+            empty.hasKey("localSlots", 9) && empty.getTagList("localSlots", 10)
+                .tagCount() == 0
+                && java.util.Arrays.equals(ledger.getIntArray("supplies"), new int[2])
+                && !ledger.hasKey("items")
+                && !ledger.hasKey("fluids")
+                && !ledger.hasKey("containerItems"),
+            "empty sparse payment keeps resume defaults");
+        require(simple.localInventoryCurrent(), "ordinary cell still owns the inventory array");
+        simple.commit();
+        require(
+            !HologramConstructionJournal.pending(f.player) && empty.getBoolean("commitStarted")
+                && empty.getTag("commitPayment") == ledger,
+            "ordinary commit consumes one exact payment");
         f.player.inventory.mainInventory[1] = new ItemStack(Items.apple, 5);
         ItemStack unrelated = f.player.inventory.mainInventory[5];
         var journal = HologramConstructionJournal.beginAction(f.player, 1, 64, 1, Blocks.air, 0, null, 0);
