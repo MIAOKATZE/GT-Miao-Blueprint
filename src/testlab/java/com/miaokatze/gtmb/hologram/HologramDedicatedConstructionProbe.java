@@ -277,7 +277,7 @@ public final class HologramDedicatedConstructionProbe {
             probe.paidGeneration = reply.key()
                 .sequence();
             probe.paidAccepted = System.nanoTime();
-            if (Boolean.getBoolean("gtmb.testlab.lightStudy")) WorldLightCost.begin(probe.world);
+            if (Boolean.getBoolean("gtmb.testlab.lightStudy")) WorldLightCost.beginPaid(probe.world);
             if (probe.paidHeap != null) probe.paidHeap.start();
         } else if (request.equals(probe.paidRequest) && reply.phase() == HologramStockNativeWire.Phase.COMPLETE
             && probe.paidComplete == 0) {

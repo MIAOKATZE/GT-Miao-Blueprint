@@ -2,6 +2,9 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.testlab.world;
 
+import java.lang.management.ManagementFactory;
+import java.util.TreeMap;
+
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
 
@@ -17,6 +20,47 @@ public final class WorldLightCost {
     private final long[] calls = new long[2], nanos = new long[2], values = new long[2];
     private int depth;
     private long since;
+    private volatile boolean stop;
+    private Thread sampler;
+    private final TreeMap<String, Integer> stack = new TreeMap<>();
+    private final com.sun.management.ThreadMXBean meter = (com.sun.management.ThreadMXBean) ManagementFactory
+        .getThreadMXBean();
+    private final long bytes = meter.getThreadAllocatedBytes(owner.getId());
+
+    /** Sample one owned server thread; never hold or read a block, player, or world on the observer. */
+    public static void beginPaid(World world) {
+        begin(world);
+        var t = current;
+        t.sampler = new Thread(t::sample, "GTMB paid server samples");
+        t.sampler.setDaemon(true);
+        t.sampler.start();
+    }
+
+    private void sample() {
+        while (!stop && owner.isAlive() && System.nanoTime() - start < 120_000_000_000L) {
+            try {
+                Thread.sleep(3);
+            } catch (InterruptedException done) {
+                return;
+            }
+            var frames = owner.getStackTrace();
+            String leaf = "outside job";
+            for (StackTraceElement f : frames) {
+                if (!f.getClassName()
+                    .startsWith("com.miaokatze.gtmb.hologram.")) continue;
+                leaf = f.getClassName()
+                    .substring(
+                        f.getClassName()
+                            .lastIndexOf('.') + 1)
+                    + "."
+                    + f.getMethodName()
+                    + ":"
+                    + f.getLineNumber();
+                break;
+            }
+            stack.merge(leaf, 1, Integer::sum);
+        }
+    }
 
     private WorldLightCost(World world) {
         this.world = world;
@@ -56,6 +100,20 @@ public final class WorldLightCost {
             throw new IllegalStateException("Unbalanced lighting diagnostics");
         var data = new JsonObject();
         data.addProperty("elapsed", now - t.start);
+        data.addProperty("serverThreadAllocatedBytes", t.meter.getThreadAllocatedBytes(t.owner.getId()) - t.bytes);
+        if (t.sampler != null) {
+            t.stop = true;
+            try {
+                t.sampler.join(500);
+            } catch (InterruptedException done) {
+                Thread.currentThread()
+                    .interrupt();
+            }
+            if (t.sampler.isAlive()) throw new IllegalStateException("Diagnostic sample window did not close");
+            var samples = new JsonObject();
+            t.stack.forEach(samples::addProperty);
+            data.add("sampledFrames", samples);
+        }
         for (var kind : EnumSkyBlock.values()) {
             data.addProperty(kind + "Calls", t.calls[kind.ordinal()]);
             data.addProperty(kind + "Nanos", t.nanos[kind.ordinal()]);
