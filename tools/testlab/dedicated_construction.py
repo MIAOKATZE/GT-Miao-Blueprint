@@ -40,7 +40,12 @@ def arguments():
                                  "shape-center-roundtrip", "shape-center-main", "shape-tower"),
                         help="Run a native action after the owned paid center fixture")
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
+    parser.add_argument("--motion-trace", choices=("timing", "capture"),
+                        help="Collect opt-in paid motion witnesses; capture adds synchronous PNG overhead")
     args = parser.parse_args()
+    if args.motion_trace and (not args.remote_linux or args.scenario not in ("forge-full", "center-full")
+                              or args.preview_only or args.assembly not in ("on", "off") or args.formed_action):
+        parser.error("Motion sampling requires a registered paid full build with explicit assembly on/off")
     if (args.scenario in ("carried-controller-ebf", "carried-controller-center", "carried-controller-quick",
                           "assembly-area", "assembly-dev10") and args.preview_only):
         parser.error("The selected scenario supplies its own client and server fixture")

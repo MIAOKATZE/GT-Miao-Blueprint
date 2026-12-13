@@ -130,6 +130,7 @@ public final class HologramDedicatedConstructionClient {
     }
 
     public static void observedClientPhase(String kind, UUID request, String phase) {
+        HologramPaidMotionTrace.phase(request, phase);
         if ("structure".equals(kind) && "complete_seen".equals(phase)) {
             completedRequest = request;
             nativeCompleteAt = System.nanoTime();
@@ -147,6 +148,7 @@ public final class HologramDedicatedConstructionClient {
         }
         if (!terminal && carried != null && event.phase == TickEvent.Phase.END) carried.frame();
         if (terminal || paidTarget == null || event.phase != TickEvent.Phase.END || clickedAt == 0) return;
+        HologramPaidMotionTrace.frame(mc, output, clickedAt);
         if (pendingPaidReceipt != null) {
             if (mc.theWorld != null && mc.currentScreen == null) {
                 settledRenderFrames++;
@@ -510,6 +512,7 @@ public final class HologramDedicatedConstructionClient {
             assemblyTraffic = new HologramAssemblyTrafficAudit();
             constructionHeap.start();
         }
+        HologramPaidMotionTrace.arm();
         clickedAt = System.nanoTime();
         click("materials.control.55");
         phase = 3;
@@ -670,6 +673,7 @@ public final class HologramDedicatedConstructionClient {
     }
 
     private void publishSample(JsonObject result) throws Exception {
+        HologramPaidMotionTrace.finish(result, clickedAt);
         HologramDedicatedConstructionProbe.write(output.resolve("client-" + arm + ".json"), result);
         mc.displayGuiScreen(null);
         arm++;
@@ -715,6 +719,7 @@ public final class HologramDedicatedConstructionClient {
             result.addProperty("runId", run);
             result.addProperty("passed", failure == null);
             result.addProperty("transport", integrated ? "integrated" : "dedicated-tcp");
+            HologramPaidMotionTrace.finish(result, clickedAt);
             result.addProperty("verifiedSamples", arm);
             if (HologramDedicatedConstructionProbe.carried())
                 result.addProperty("connectionAttempts", connectionAttempts);

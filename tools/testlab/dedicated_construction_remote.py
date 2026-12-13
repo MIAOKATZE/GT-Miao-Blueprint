@@ -60,6 +60,9 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
     if job.get('assembly') in ('on', 'off'):
         flags.append('-Dgtmb.testlab.assembly=' + job['assembly'])
+    if job.get('motionTrace'):
+        flags.extend(('-Dgtmb.hologram.placementTiming=true',
+                      '-Dgtmb.testlab.motionTrace=' + job['motionTrace']))
     return flags
 
 
@@ -382,6 +385,22 @@ def verify_assembly(receipt, client, mode, output=None):
                         raise ValueError('The actual contact frame did not preserve landed geometry for ' + operation)
 
 
+def paid_appearance(sample, witness):
+    """The owner nonce was the job only in pre-generation receipts. Never choose a frame by arrival order."""
+    if not any(key in sample for key in ('assemblyJob', 'assemblyGeneration', 'assemblyDimension')):
+        return sample['request']
+    import hashlib
+    import struct
+    if sample['actor'] != witness['actor'] or sample['assemblyGeneration'] <= 0:
+        raise ValueError('Visual job belongs to another player or has no generation')
+    payload = (uuid.UUID(sample['actor']).bytes + uuid.UUID(sample['request']).bytes
+               + struct.pack('>qii', sample['assemblyGeneration'], sample['assemblyDimension'], 0))
+    expected = str(uuid.UUID(bytes=hashlib.md5(payload, usedforsecurity=False).digest(), version=3))
+    if expected != sample['assemblyJob']:
+        raise ValueError('Visual job differs from the paid nonce, generation, dimension or operation')
+    return expected
+
+
 def verify_center_performance(sample, witness, client, jobs, enabled):
     server = sample['performance']
     player = sample['client']['performance']
@@ -406,7 +425,7 @@ def verify_center_performance(sample, witness, client, jobs, enabled):
         if any(row['packets'] or row['payloadBytes'] for row in (visual, mask, clock, ready)):
             raise ValueError('Animation-off sent an actual Forge visual, mask or clock payload')
         return
-    job = jobs.get(sample['request'])
+    job = jobs.get(paid_appearance(sample, witness))
     if (len(jobs) != 1 or not job or visual['packets'] < job['actorPackets']
             or visual['payloadBytes'] != job['actorBytes'] or visual['payloadBytes'] <= 0
             or mask['packets'] != witness['actorMaskPackets']
@@ -1294,6 +1313,7 @@ def run_client(args):
            'cancelAfterOne': args.cancel_after_one, 'previewOnly': args.preview_only,
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
            'formedAction': args.formed_action, 'assembly': args.assembly,
+           'motionTrace': getattr(args, 'motion_trace', None),
            'protectGtsr': bool(any(row['modId'] == 'gtsr' for row in artifacts))}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,

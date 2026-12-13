@@ -109,6 +109,7 @@ public final class HologramDedicatedConstructionProbe {
     private boolean previewAnchorOwned;
     private HologramDedicatedPaidTarget paidTarget;
     private HologramConstructionJobs.Job paidJob;
+    private long paidGeneration;
     private UUID paidRequest;
     private JsonObject paidSample;
     private HologramDedicatedColdCenterAudit coldAudit;
@@ -271,6 +272,8 @@ public final class HologramDedicatedConstructionProbe {
         if (probe.demolitionAudit != null) probe.demolitionAudit.replySubmitted(reply);
         if (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED && probe.paidRequest == null) {
             probe.paidRequest = request;
+            probe.paidGeneration = reply.key()
+                .sequence();
             probe.paidAccepted = System.nanoTime();
             if (probe.paidHeap != null) probe.paidHeap.start();
         } else if (request.equals(probe.paidRequest) && reply.phase() == HologramStockNativeWire.Phase.COMPLETE
@@ -1223,6 +1226,12 @@ public final class HologramDedicatedConstructionProbe {
             "Paid construction left an active job or recovery obligation");
         var measured = new JsonObject();
         measured.addProperty("request", paidRequest.toString());
+        if (paidJob.animation != null) {
+            measured.addProperty("actor", actorId.toString());
+            measured.addProperty("assemblyJob", paidJob.animation.id.toString());
+            measured.addProperty("assemblyGeneration", paidGeneration);
+            measured.addProperty("assemblyDimension", paidJob.animation.dimension);
+        }
         measured.addProperty("scenario", paid.scenario);
         measured.addProperty("sources", "ae-only");
         measured.addProperty("targetCells", expected);
