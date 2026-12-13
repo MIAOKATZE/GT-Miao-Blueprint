@@ -73,12 +73,34 @@ public final class HologramAssemblyAnimation {
     private final Map<ChunkJob, Claim> claimed = new HashMap<>();
     private final Map<UUID, Warmup> warmups = new HashMap<>();
 
+    // Keep optional renderer types out of the outer class. A section omitted from the native visible lists
+    // may never produce a mesh. It cannot hold the operator's start, but it still cannot acknowledge landing.
+    private static final class NativeSections {
+
+        static boolean request(Cell c) {
+            var renderer = com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer.getInstanceOrNull();
+            if (renderer == null || renderer.getRenderSectionManager() == null) return false;
+            renderer.scheduleRebuildForChunk(c.x() >> 4, c.y() >> 4, c.z() >> 4, false);
+            return true;
+        }
+
+        static boolean shown(int x, int y, int z) {
+            var renderer = com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer.getInstanceOrNull();
+            return renderer == null || renderer.getRenderSectionManager() == null
+                || renderer.getRenderSectionManager()
+                    .isSectionVisible(x >> 4, y >> 4, z >> 4);
+        }
+    }
+
     private final class Warmup {
+
+        final boolean angelica = cpw.mods.fml.common.Loader.isModLoaded("angelica");
 
         final List<Group> groups = new ArrayList<>();
         final Map<HologramAssemblyLanding, Cell> terrain = new LinkedHashMap<>();
         long sealed = -1, nativeReady = -1, maskReady = -1;
         boolean acknowledged;
+        int sectionCount;
 
         void seal() {
             if (sealed >= 0) return;
@@ -89,8 +111,10 @@ public final class HologramAssemblyAnimation {
                 long section = HologramAssemblyMask.section(c.x(), c.y(), c.z());
                 if (!sections.add(section)) continue;
                 terrain.put(new HologramAssemblyLanding(Collections.singletonList(c)), c);
+                sectionCount++;
                 int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
-                world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
+                if (!angelica || !NativeSections.request(c))
+                    world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
             }
         }
 
@@ -390,9 +414,14 @@ public final class HologramAssemblyAnimation {
         if (approach != null && approach.job.equals(clock.job())
             && !groups.containsKey(new GroupId(clock.job(), 0, Motion.DROP))) approach.withdraw(System.nanoTime());
         if (Boolean.getBoolean("gtmb.hologram.placementTiming")) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
-            "GTMB launch job={} sectionsPending={} nativeReady={} maskReady={} acknowledged={} sealed={} clock={}",
+            "GTMB launch job={} sectionsPending={}/{} nativeVisible={} nativeReady={} maskReady={} acknowledged={} sealed={} clock={}",
             clock.job(),
             warm.terrain.size(),
+            warm.sectionCount,
+            warm.terrain.values()
+                .stream()
+                .filter(c -> !warm.angelica || NativeSections.shown(c.x(), c.y(), c.z()))
+                .count(),
             warm.nativeReady,
             warm.maskReady,
             warm.acknowledged,
@@ -475,7 +504,11 @@ public final class HologramAssemblyAnimation {
             // Landing separately requires actual upload receipts even when the camera turns.
             warm.terrain.keySet()
                 .removeIf(receipt -> receipt.pending() == 0);
-            if (visible(warm.terrain.values(), frustum::isBoxInFrustum)) continue;
+            if (visible(
+                warm.terrain.values(),
+                (x, y, z, mx, my, mz) -> frustum.isBoxInFrustum(x, y, z, mx, my, mz)
+                    && (!warm.angelica || NativeSections.shown((int) x, (int) y, (int) z))))
+                continue;
             warm.maskReady = world.getTotalWorldTime();
             warm.acknowledged = true;
             HologramAssemblyWire
