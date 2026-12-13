@@ -18,7 +18,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
-import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
@@ -41,7 +40,6 @@ final class HologramArea extends HologramAreaSelection {
     HologramResourcePlanner.PlanTask planTask;
     private HologramLiteralAreaWriter writer;
     private HologramAreaBlockCursor blockCursor;
-    private final java.util.Set<java.util.UUID> seenFrames = new java.util.HashSet<>();
     String active = "";
 
     public boolean contains(int xx, int yy, int zz) {
@@ -89,7 +87,6 @@ final class HologramArea extends HologramAreaSelection {
         blueprint.schema = 2;
         blueprint.name = "施工区域";
         blueprint.controllerType = "area";
-        seenFrames.clear();
         structures.clear();
         members.clear();
         edited.clear();
@@ -118,10 +115,10 @@ final class HologramArea extends HologramAreaSelection {
             if (contains(x, y, z)) {
                 if (!world.blockExists(x, y, z)) throw new IOException("区域包含未加载区块，导入已停止");
                 Block block = world.getBlock(x, y, z);
+                if (block == Blocks.air) continue;
                 int meta = world.getBlockMetadata(x, y, z);
                 TileEntity tile = world.getTileEntity(x, y, z);
-                if (block != Blocks.air)
-                    writer.append(blueprint, block, meta, tile, x - minX, y - minY, z - minZ, player, world, x, y, z);
+                writer.append(blueprint, block, meta, tile, x - minX, y - minY, z - minZ, player, world, x, y, z);
             }
         }
         if (!blockCursor.done()) return false;
@@ -174,35 +171,7 @@ final class HologramArea extends HologramAreaSelection {
         if (!world.getChunkProvider()
             .chunkExists(chunkX, chunkZ)) throw new IOException("区域包含未加载区块，导入已停止");
         net.minecraft.world.chunk.Chunk chunk = world.getChunkFromChunkCoords(chunkX, chunkZ);
-        if (sectionY >= 0 && sectionY < chunk.entityLists.length
-            && !Boolean.TRUE.equals(blueprint.sourceItemFramesTruncated)) {
-            for (Object entity : chunk.entityLists[sectionY]) {
-                if (!(entity instanceof net.minecraft.entity.item.EntityItemFrame frame) || frame.isDead) continue;
-                int fx = net.minecraft.util.MathHelper.floor_double(frame.posX),
-                    fy = net.minecraft.util.MathHelper.floor_double(frame.posY),
-                    fz = net.minecraft.util.MathHelper.floor_double(frame.posZ);
-                if (!contains(fx, fy, fz) || !seenFrames.add(frame.getUniqueID())) continue;
-                if (seenFrames.size() > 1024) {
-                    blueprint.sourceItemFramesTruncated = true;
-                    break;
-                }
-                HologramPresets.FrameNote note = new HologramPresets.FrameNote();
-                note.x = fx - minX;
-                note.y = fy - minY;
-                note.z = fz - minZ;
-                note.facing = frame.hangingDirection;
-                note.rotation = frame.getRotation();
-                ItemStack displayed = frame.getDisplayedItem();
-                if (displayed != null && displayed.getItem() != null) {
-                    note.item = Item.itemRegistry.getNameForObject(displayed.getItem());
-                    note.damage = displayed.getItemDamage();
-                }
-                if (blueprint.sourceItemFrames == null) blueprint.sourceItemFrames = new ArrayList<>();
-                blueprint.sourceItemFrames.add(note);
-            }
-        }
-        ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
-        return sectionY >= sections.length || sections[sectionY] == null || sections[sectionY].isEmpty();
+        return blockCursor.emptySection(chunk, sectionY, blueprint, minX, minY, minZ);
     }
 
     /** Current import phase; no source-world reads are needed for the progress display. */

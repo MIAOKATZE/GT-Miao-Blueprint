@@ -7,6 +7,13 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.entity.item.EntityItemFrame;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+
 /** Disjoint mask traversal. Each step visits one cell or skips one clipped empty chunk section. */
 final class HologramAreaBlockCursor {
 
@@ -18,6 +25,7 @@ final class HologramAreaBlockCursor {
 
     private final List<HologramAreaSelection.Region> boxes;
     private final long total;
+    private final java.util.Set<java.util.UUID> frames = new java.util.HashSet<>();
     private int boxIndex, chunkX, chunkZ, sectionY;
     private int scanX, scanY, scanZ, left, bottom, back, right, top, front;
     private boolean sectionStarted;
@@ -35,6 +43,46 @@ final class HologramAreaBlockCursor {
                 (long) box.maxZ - box.minZ + 1));
         total = count;
         beginBox();
+    }
+
+    boolean emptySection(Chunk chunk, int y, HologramPresets.Preset draft, int minX, int minY, int minZ) {
+        if (y >= 0 && y < chunk.entityLists.length && !Boolean.TRUE.equals(draft.sourceItemFramesTruncated)) {
+            readFrames(chunk.entityLists[y], draft, minX, minY, minZ);
+        }
+        ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
+        return y >= sections.length || sections[y] == null || sections[y].isEmpty();
+    }
+
+    // Entity notes use the same resolved mask as block traversal, including disjoint sections and subtractions.
+    void readFrames(List<?> entities, HologramPresets.Preset draft, int minX, int minY, int minZ) {
+        for (Object entity : entities) {
+            if (!(entity instanceof EntityItemFrame frame) || frame.isDead) continue;
+            int x = MathHelper.floor_double(frame.posX), y = MathHelper.floor_double(frame.posY),
+                z = MathHelper.floor_double(frame.posZ);
+            if (!contains(x, y, z) || !frames.add(frame.getUniqueID())) continue;
+            if (frames.size() > 1024) {
+                draft.sourceItemFramesTruncated = true;
+                break;
+            }
+            HologramPresets.FrameNote note = new HologramPresets.FrameNote();
+            note.x = x - minX;
+            note.y = y - minY;
+            note.z = z - minZ;
+            note.facing = frame.hangingDirection;
+            note.rotation = frame.getRotation();
+            ItemStack displayed = frame.getDisplayedItem();
+            if (displayed != null && displayed.getItem() != null) {
+                note.item = Item.itemRegistry.getNameForObject(displayed.getItem());
+                note.damage = displayed.getItemDamage();
+            }
+            if (draft.sourceItemFrames == null) draft.sourceItemFrames = new ArrayList<>();
+            draft.sourceItemFrames.add(note);
+        }
+    }
+
+    private boolean contains(int x, int y, int z) {
+        for (var box : boxes) if (box.contains(x, y, z)) return true;
+        return false;
     }
 
     boolean done() {

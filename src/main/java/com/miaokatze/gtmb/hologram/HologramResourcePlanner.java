@@ -75,24 +75,28 @@ final class HologramResourcePlanner {
         if (s.mode == 2) s.planFacings.clear();
         else refreshFacings(s);
         if (HologramSessionPolicy.authoring(s)) return;
-        for (int i = 0; i < s.capture.cells.size(); i++) {
-            HologramCapture.Cell c = s.capture.cells.get(i);
-            if (observeIgnoredAir(s, c, i)) continue;
-            boolean loaded = w.blockExists(c.x, c.y, c.z);
-            c.planLoaded = loaded;
-            net.minecraft.block.Block actual = loaded ? w.getBlock(c.x, c.y, c.z) : Blocks.air;
-            int actualMeta = loaded ? w.getBlockMetadata(c.x, c.y, c.z) : 0;
-            s.expectedBlocks.add(actual);
-            s.expectedMeta.add(actualMeta);
-            TileEntity tile = loaded ? w.getTileEntity(c.x, c.y, c.z) : null;
-            s.expectedTiles.add(tile);
-            s.expectedFacings.add(
-                tile instanceof IGregTechTileEntity ? ((IGregTechTileEntity) tile).getFrontFacing()
-                    .ordinal() : -1);
-            c.status = HologramPlanPolicy.classify(s, c, i, loaded, actual, actualMeta, tile);
-            s.planStatus.add(c.status);
-        }
+        for (int i = 0; i < s.capture.cells.size(); i++) observeCell(s, w, i, null);
         refreshResources(s);
+    }
+
+    private static void observeCell(HologramSession s, World world, int i, HologramPlanClassifier classifier) {
+        HologramCapture.Cell c = s.capture.cells.get(i);
+        if (observeIgnoredAir(s, c, i)) return;
+        boolean loaded = world.blockExists(c.x, c.y, c.z);
+        c.planLoaded = loaded;
+        net.minecraft.block.Block actual = loaded ? world.getBlock(c.x, c.y, c.z) : Blocks.air;
+        int actualMeta = loaded ? world.getBlockMetadata(c.x, c.y, c.z) : 0;
+        s.expectedBlocks.add(actual);
+        s.expectedMeta.add(actualMeta);
+        TileEntity tile = loaded ? world.getTileEntity(c.x, c.y, c.z) : null;
+        s.expectedTiles.add(tile);
+        s.expectedFacings.add(
+            tile instanceof IGregTechTileEntity ? ((IGregTechTileEntity) tile).getFrontFacing()
+                .ordinal() : -1);
+        c.status = classifier == null ? HologramPlanPolicy.classify(s, c, i, loaded, actual, actualMeta, tile)
+            : classifier.classify(s, c, i, loaded, actual, actualMeta, tile);
+        s.planStatus.add(c.status);
+        if (classifier != null && s.localPlanPending) HologramLocalPlanRefresh.classified(s, i);
     }
 
     private static boolean observeIgnoredAir(HologramSession s, HologramCapture.Cell cell, int index) {
@@ -416,30 +420,10 @@ final class HologramResourcePlanner {
         private void classify(int i) {
             long measured = HologramRuntimeMetrics.start();
             try {
-                classifyCurrent(i);
+                observeCell(s, s.player.worldObj, i, classifier);
             } finally {
                 HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.PLAN_CLASSIFY, measured);
             }
-        }
-
-        private void classifyCurrent(int i) {
-            HologramCapture.Cell c = s.capture.cells.get(i);
-            if (observeIgnoredAir(s, c, i)) return;
-            World world = s.player.worldObj;
-            boolean loaded = world.blockExists(c.x, c.y, c.z);
-            c.planLoaded = loaded;
-            net.minecraft.block.Block actual = loaded ? world.getBlock(c.x, c.y, c.z) : Blocks.air;
-            int actualMeta = loaded ? world.getBlockMetadata(c.x, c.y, c.z) : 0;
-            s.expectedBlocks.add(actual);
-            s.expectedMeta.add(actualMeta);
-            TileEntity tile = loaded ? world.getTileEntity(c.x, c.y, c.z) : null;
-            s.expectedTiles.add(tile);
-            s.expectedFacings.add(
-                tile instanceof IGregTechTileEntity ? ((IGregTechTileEntity) tile).getFrontFacing()
-                    .ordinal() : -1);
-            c.status = classifier.classify(s, c, i, loaded, actual, actualMeta, tile);
-            s.planStatus.add(c.status);
-            if (s.localPlanPending) HologramLocalPlanRefresh.classified(s, i);
         }
 
         private void facing(int i) {

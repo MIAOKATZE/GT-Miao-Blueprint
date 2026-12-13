@@ -25,6 +25,7 @@ public final class HologramBlueprintLimitsRegression {
             exactBoundary();
             draftCounts();
             orderedMask();
+            frameNotes();
             distantBoxes();
             sparseSections();
             missingChunk();
@@ -74,6 +75,36 @@ public final class HologramBlueprintLimitsRegression {
             HologramBlueprintCompactCodec.encode(oversized, (done, total) -> {});
             throw new AssertionError("compact writer accepted one million cells");
         } catch (IOException expected) {}
+    }
+
+    private static void frameNotes() throws IOException {
+        var mask = new HologramAreaSelection();
+        mask.regions.add(box(-18, 64, -1, -14, 66, 1, "add"));
+        mask.regions.add(box(-17, 64, -1, -15, 65, 1, "subtract"));
+        var cursor = new HologramAreaBlockCursor(mask.resolvedRegions());
+        var notes = new HologramPresets.Preset();
+        var kept = frame(-17.01);
+        var excluded = frame(-16.1);
+        var dead = frame(-14.0);
+        dead.isDead = true;
+        cursor.readFrames(Arrays.asList(kept, kept, excluded, dead), notes, -18, 64, -1);
+        cursor.readFrames(Arrays.asList(kept, excluded), notes, -18, 64, -1);
+        SimpleAssert.eq(1, notes.sourceItemFrames.size(), "ordered mask, repeated frame UUID and dead frames");
+        var note = notes.sourceItemFrames.get(0);
+        SimpleAssert.that(note.x == 0 && note.y == 0 && note.z == 1, "negative coordinates use floor, not truncation");
+        List<Object> many = new java.util.ArrayList<>();
+        for (int n = 0; n < 1024; n++) many.add(frame(-14));
+        cursor.readFrames(many, notes, -18, 64, -1);
+        SimpleAssert.eq(1024, notes.sourceItemFrames.size(), "frame survey does not exceed its independent budget");
+        SimpleAssert.eq(Boolean.TRUE, notes.sourceItemFramesTruncated, "excess entities set the truncation notice");
+    }
+
+    private static net.minecraft.entity.item.EntityItemFrame frame(double x) {
+        var f = new net.minecraft.entity.item.EntityItemFrame(null);
+        f.posX = x;
+        f.posY = 64;
+        f.posZ = 0;
+        return f;
     }
 
     private static void orderedMask() throws IOException {
