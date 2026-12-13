@@ -42,7 +42,13 @@ def arguments():
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
     parser.add_argument("--motion-trace", choices=("timing", "capture"),
                         help="Collect opt-in paid motion witnesses; capture adds synchronous PNG overhead")
+    parser.add_argument("--light-study", action="store_true",
+                        help="Separate server lighting diagnostics in an owned full or area fixture only")
     args = parser.parse_args()
+    if args.light_study and (not args.remote_linux or args.preview_only or args.formed_action
+                             or args.scenario not in ("assembly-area", "forge-full", "center-full")
+                             or args.assembly not in ("on", "off")):
+        parser.error("Lighting diagnostics require a registered, dedicated paid or area fixture")
     if args.motion_trace and (not args.remote_linux or args.scenario not in ("forge-full", "center-full")
                               or args.preview_only or args.assembly not in ("on", "off") or args.formed_action):
         parser.error("Motion sampling requires a registered paid full build with explicit assembly on/off")

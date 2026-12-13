@@ -31,6 +31,7 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 import com.miaokatze.gtmb.testlab.GtmbIntegratedCenterScenario;
 import com.miaokatze.gtmb.testlab.world.FormedCenterWorldWriteTap;
+import com.miaokatze.gtmb.testlab.world.WorldLightCost;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -110,6 +111,7 @@ public final class HologramDedicatedConstructionProbe {
     private HologramDedicatedPaidTarget paidTarget;
     private HologramConstructionJobs.Job paidJob;
     private long paidGeneration;
+    private JsonObject paidLight;
     private UUID paidRequest;
     private JsonObject paidSample;
     private HologramDedicatedColdCenterAudit coldAudit;
@@ -275,10 +277,12 @@ public final class HologramDedicatedConstructionProbe {
             probe.paidGeneration = reply.key()
                 .sequence();
             probe.paidAccepted = System.nanoTime();
+            if (Boolean.getBoolean("gtmb.testlab.lightStudy")) WorldLightCost.begin(probe.world);
             if (probe.paidHeap != null) probe.paidHeap.start();
         } else if (request.equals(probe.paidRequest) && reply.phase() == HologramStockNativeWire.Phase.COMPLETE
             && probe.paidComplete == 0) {
                 probe.paidComplete = System.nanoTime();
+                if (Boolean.getBoolean("gtmb.testlab.lightStudy")) probe.paidLight = WorldLightCost.finish();
                 if (probe.paidHeap != null) {
                     probe.paidHeap.finish();
                     probe.postCompleteHeap.start();
@@ -1232,6 +1236,7 @@ public final class HologramDedicatedConstructionProbe {
             measured.addProperty("assemblyGeneration", paidGeneration);
             measured.addProperty("assemblyDimension", paidJob.animation.dimension);
         }
+        if (paidLight != null) measured.add("lighting", paidLight);
         measured.addProperty("scenario", paid.scenario);
         measured.addProperty("sources", "ae-only");
         measured.addProperty("targetCells", expected);

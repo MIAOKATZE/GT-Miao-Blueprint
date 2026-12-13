@@ -93,6 +93,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
     private long maskBytes, maskPackets, secondMaskPackets;
     private Frame deliberateDuplicate;
     private JsonObject client;
+    private HologramLightStudy lights;
 
     HologramDedicatedAssemblyProbe(Path output, String run, UUID actorId) {
         this.output = output;
@@ -287,6 +288,10 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             }
             case 5 -> {
                 if (!replayFinished()) return false;
+                if (Boolean.getBoolean("gtmb.testlab.lightStudy")) {
+                    if (lights == null) lights = new HologramLightStudy(world, x, z);
+                    if (!lights.step()) return false;
+                }
                 closeArea();
                 return true;
             }
@@ -809,6 +814,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             result.addProperty("towerReplayFootprintRestored", towerRestored);
         }
         result.add("actions", actions);
+        if (lights != null) result.add("lighting", lights.rows);
         if (observeTiming()) result.add("serverPreparation", preparation);
         if (dev10 != null) {
             result.add("dev10", dev10.checks());
@@ -880,6 +886,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         if (area() && !dev10() && world != null) MinecraftForge.EVENT_BUS.unregister(this);
         if (dev10 != null) dev10.close();
         closeReplayTower();
+        if (lights != null) lights.close();
         closeArea();
         closed = true;
     }

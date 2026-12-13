@@ -60,6 +60,8 @@ def fixture_flags(run, output, job):
         flags.append('-Dgtmb.testlab.formedAction=' + job['formedAction'])
     if job.get('assembly') in ('on', 'off'):
         flags.append('-Dgtmb.testlab.assembly=' + job['assembly'])
+    if job.get('lightStudy'):
+        flags.append('-Dgtmb.testlab.lightStudy=true')
     if job.get('motionTrace'):
         flags.extend(('-Dgtmb.hologram.placementTiming=true',
                       '-Dgtmb.testlab.motionTrace=' + job['motionTrace']))
@@ -1314,6 +1316,7 @@ def run_client(args):
            'scenario': args.scenario, 'meshDiagnostics': args.mesh_diagnostics,
            'formedAction': args.formed_action, 'assembly': args.assembly,
            'motionTrace': getattr(args, 'motion_trace', None),
+           'lightStudy': getattr(args, 'light_study', False),
            'protectGtsr': bool(any(row['modId'] == 'gtsr' for row in artifacts))}
     report = {'runId': run, 'status': 'PLANNED', 'transport': 'registered Linux loopback SSH TCP',
               'artifacts': artifacts, 'client': str(root), 'actor': client_qa.ACTOR_UUID, 'heapMiB': 4096,
