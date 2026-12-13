@@ -700,6 +700,33 @@ public final class HologramServerLoadRegression {
                 Arrays.asList("waiting", "job"),
                 order,
                 "unavailable workers and jobs are polled once and release spare time");
+            // One persistent worker must not multiply a sweep over sleeping seats by its remaining slices.
+            cursor.setInt(null, 0);
+            clock.set(0);
+            var peers = new java.util.ArrayList<Integer>();
+            for (int i = 0; i < 32; i++) peers.add(i);
+            int[] polls = new int[32], used = new int[32];
+            boolean[] active = { true, true, false };
+            HologramWorkspaceScheduler.runRound(peers, i -> {}, i -> {
+                used[i]++;
+                active[1] = false; // revoked by the first continuation
+                active[2] = true; // new completion becomes eligible on next tick
+                clock.incrementAndGet();
+            }, i -> {
+                polls[i]++;
+                return i < active.length && active[i];
+            }, clock::get, 128);
+            for (int i = 2; i < peers.size(); i++)
+                SimpleAssert.eq(1, polls[i], "sleeping peer " + i + " is polled once per tick");
+            SimpleAssert.eq(128, used[0], "ready worker receives all spare slices");
+            SimpleAssert.eq(0, used[1], "revoke between selection and use is observed");
+            SimpleAssert.eq(0, used[2], "late worker does not jump into a partially served round");
+            active[0] = false;
+            HologramWorkspaceScheduler.runRound(peers, i -> {}, i -> {
+                used[i]++;
+                clock.incrementAndGet();
+            }, i -> i < active.length && active[i], clock::get, 1);
+            SimpleAssert.eq(1, used[2], "a late worker wakes at the next complete round");
             SimpleAssert.eq(0L, HologramWorkBudget.remainingNanos(0), "assigned quota cannot escape its work round");
         } finally {
             cursor.setInt(null, previous);

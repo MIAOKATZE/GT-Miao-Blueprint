@@ -10,6 +10,7 @@ final class HologramWorkspaceScheduler {
     private static final java.util.List<HologramSession> ROUND = new java.util.ArrayList<>();
     private static final java.util.function.Consumer<HologramSession> COLLECT = ROUND::add;
     private static int nextSession;
+    private static int[] candidates = new int[0];
     private static boolean ticking;
 
     private HologramWorkspaceScheduler() {}
@@ -56,17 +57,27 @@ final class HologramWorkspaceScheduler {
                 operation.accept(session);
             }
             nextSession = (start + visited) % sessions.size();
-            // Give every peer its first slice before sharing idle tick time among actual continuations.
-            // Normal capture yields share spare time; failed retries and jobs remain once-per-tick work.
-            while (visited == sessions.size() && clock.getAsLong() < deadline) {
-                int active = 0;
-                for (int i = 0; i < sessions.size(); i++) if (canContinue.test(sessions.get(i))) active++;
-                if (active == 0) break;
+            // Poll all seats once after first slices. A sleeping worker can rejoin on the next server tick.
+            // Subsequent passes only compact the ready set. Store indices, not owner/world references.
+            if (visited < sessions.size() || clock.getAsLong() >= deadline) return;
+            int count = 0;
+            for (int offset = 0; offset < sessions.size(); offset++) {
+                int index = (start + offset) % sessions.size();
+                if (!canContinue.test(sessions.get(index))) continue;
+                if (candidates.length < sessions.size()) candidates = new int[sessions.size()];
+                candidates[count++] = index;
+            }
+            while (count > 0 && clock.getAsLong() < deadline) {
+                int active = count;
                 boolean progressed = false;
-                for (int offset = 0; offset < sessions.size() && clock.getAsLong() < deadline; offset++) {
-                    int index = (start + offset) % sessions.size();
+                for (int offset = 0; offset < count && clock.getAsLong() < deadline; offset++) {
+                    int index = candidates[offset];
                     T session = sessions.get(index);
-                    if (!canContinue.test(session)) continue;
+                    // The previous continuation may revoke this peer or complete its task.
+                    if (!canContinue.test(session)) {
+                        active--;
+                        continue;
+                    }
                     long before = clock.getAsLong();
                     long share = Math.max(1L, (deadline - before) / Math.max(1, active--));
                     HologramWorkBudget.quota(before + share);
@@ -74,7 +85,13 @@ final class HologramWorkspaceScheduler {
                     progressed |= clock.getAsLong() > before;
                     nextSession = (index + 1) % sessions.size();
                 }
-                if (!progressed) break;
+                if (!progressed || clock.getAsLong() >= deadline) break;
+                int ready = 0;
+                for (int i = 0; i < count; i++) {
+                    int index = candidates[i];
+                    if (canContinue.test(sessions.get(index))) candidates[ready++] = index;
+                }
+                count = ready;
             }
         } finally {
             if (visited < sessions.size()) nextSession = (start + visited) % sessions.size();
