@@ -123,10 +123,10 @@ final class HologramAssemblyLight {
     }
 
     static void external(int x, int z) {
-        if (published.isEmpty()) return;
+        var next = published;
+        if (next.isEmpty()) return;
         int cx = x >> 4, cz = z >> 4;
-        var next = published.clone();
-        // Keep the reference count and invalidate this snapshot for all overlapping jobs.
+        // No structural edits here. A volatile flag on the shared image invalidates even older readers.
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             Saved saved = next.get(key(cx + dx, cz + dz));
             if (saved != null && !saved.changed) {
@@ -134,7 +134,6 @@ final class HologramAssemblyLight {
                 schedule(key(cx + dx, cz + dz), saved);
             }
         }
-        published = next;
     }
 
     private static void schedule(long key, Saved saved) {
@@ -143,6 +142,7 @@ final class HologramAssemblyLight {
     }
 
     static void publish(World world) {
+        if (relight.isEmpty()) return;
         for (var e : relight.long2IntEntrySet()) {
             long k = e.getLongKey();
             int x = (int) (k >> 32) << 4, z = (int) k << 4;

@@ -34,11 +34,37 @@ public final class HologramAssemblyLightRegression {
             tunnel(false);
             tunnel(true);
             twoSurfacesAndRoof();
+            invalidateOnce();
             System.out
                 .println("PASS native assembly light: torch before-image, no-sky, roof change, split-height remesh");
         } finally {
             HologramAssemblyMask.clear();
         }
+    }
+
+    private static void invalidateOnce() throws Exception {
+        HologramAssemblyMask.clear();
+        var world = LightWorld.create(false);
+        world.section(65).setExtBlocklightValue(4, 1, 7, 12);
+        HologramAssemblyLight.retain(world, 0, 0);
+        HologramAssemblyLight.retain(world, 1, 0);
+        var index = HologramAssemblyLight.class.getDeclaredField("published");
+        index.setAccessible(true);
+        var initial = index.get(null);
+        for (int i = 0; i < 64; i++) HologramAssemblyLight.external(-33, 0);
+        if (initial != index.get(null)) throw new AssertionError("unrelated light updates cloned the index");
+        SimpleAssert.eq(pack(0, 12), HologramAssemblyLight.sample(0, 4, 65, 7, 0), "far update keeps snapshot");
+        HologramAssemblyLight.external(16, 0);
+        var invalidated = index.get(null);
+        for (int i = 0; i < 64; i++) HologramAssemblyLight.external(16, 0);
+        if (invalidated != index.get(null)) throw new AssertionError("duplicate invalidation cloned the index");
+        SimpleAssert.eq(0, HologramAssemblyLight.sample(0, 4, 65, 7, 0), "adjacent change restores real light");
+        HologramAssemblyLight.publish(world);
+        if (!world.invalidatedY.get(65)) throw new AssertionError("first invalidation lost the touched section");
+        HologramAssemblyLight.release(0, 0);
+        if (!HologramAssemblyLight.active()) throw new AssertionError("shared owner was released");
+        HologramAssemblyLight.release(1, 0);
+        if (HologramAssemblyLight.active()) throw new AssertionError("light leak after final release");
     }
 
     private static int pack(int sky, int block) {
