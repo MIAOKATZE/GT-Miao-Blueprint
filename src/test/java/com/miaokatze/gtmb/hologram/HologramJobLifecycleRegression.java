@@ -46,7 +46,13 @@ public final class HologramJobLifecycleRegression {
         Field access = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) access.get(null);
         var world = HologramPlacementFixtureWorld.create(unsafe);
-        Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
+        Method factory = TestSupport.method(
+            HologramLibraryServiceRegression.class,
+            "player",
+            sun.misc.Unsafe.class,
+            HologramServiceEditRegression.ReadOnlyWorld.class,
+            UUID.class,
+            String.class);
         EntityPlayerMP player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "JobFixture");
         Field channel = TestSupport.field(HologramNetwork.class, "channel");
         Object previousChannel = channel.get(null);

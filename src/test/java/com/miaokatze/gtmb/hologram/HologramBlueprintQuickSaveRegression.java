@@ -105,7 +105,8 @@ final class HologramBlueprintQuickSaveRegression {
         HologramPresets.Preset exported = HologramBlueprintProjection.blueprint(s, "Rotated preview");
         HologramBlueprintVersions.stampSaved(exported);
         byte[] json = HologramDraftEncoding.encode(exported, (done, total) -> {});
-        Method decode = TestSupport.method(com.miaokatze.gtmb.client.hologram.HologramBlueprintPreview.class, "snapshot", byte[].class);
+        Method decode = TestSupport
+            .method(com.miaokatze.gtmb.client.hologram.HologramBlueprintPreview.class, "snapshot", byte[].class);
         NBTTagCompound preview = (NBTTagCompound) decode.invoke(null, (Object) json);
         NBTTagCompound offset = preview.getTagList("cells", 10)
             .getCompoundTagAt(1);

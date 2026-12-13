@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.require;
+
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
@@ -63,7 +64,8 @@ public final class HologramRefundUncertaintyRegression {
         HologramRecoveryDeliveryRegression.Fixture fixture = new HologramRecoveryDeliveryRegression.Fixture();
         fixture.player.inventory.mainInventory[1] = null;
         reloaded.setBoolean("gtmbRecoveryMeFirst", true);
-        java.lang.reflect.Method enqueue = TestSupport.method(HologramMaterials.Context.class, "enqueueRecovery", NBTTagCompound.class);
+        java.lang.reflect.Method enqueue = TestSupport
+            .method(HologramMaterials.Context.class, "enqueueRecovery", NBTTagCompound.class);
         enqueue.invoke(fixture.context, reloaded);
         enqueue.invoke(fixture.context, reloaded.copy());
         expectFailure(fixture.context::flushRecovery);

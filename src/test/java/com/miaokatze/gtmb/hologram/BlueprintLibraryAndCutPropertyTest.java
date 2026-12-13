@@ -38,12 +38,9 @@ import com.google.gson.JsonObject;
 class BlueprintLibraryAndCutPropertyTest {
 
     @Property(tries = 200)
-    void snapshotCodecRoundTripPreservesArbitraryCompound(
-        @ForAll @IntRange(min = -100000, max = 100000) int intVal,
-        @ForAll @LongRange(min = -1000000L, max = 1000000L) long longVal,
-        @ForAll("safeShortStrings") String textVal,
-        @ForAll("smallBytes") byte[] bytePayload,
-        @ForAll("smallInts") int[] intPayload) throws IOException {
+    void snapshotCodecRoundTripPreservesArbitraryCompound(@ForAll @IntRange(min = -100000, max = 100000) int intVal,
+        @ForAll @LongRange(min = -1000000L, max = 1000000L) long longVal, @ForAll("safeShortStrings") String textVal,
+        @ForAll("smallBytes") byte[] bytePayload, @ForAll("smallInts") int[] intPayload) throws IOException {
         NBTTagCompound root = new NBTTagCompound();
         root.setInteger("intVal", intVal);
         root.setLong("longVal", longVal);
@@ -64,10 +61,9 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void snapshotCodecRejectsCorruptedTruncatedAndTrailingPayloads(
-        @ForAll("safeShortStrings") String label,
-        @ForAll @IntRange(min = 1, max = 255) int xorMask,
-        @ForAll @IntRange(min = 0, max = 255) int extraByte) throws IOException {
+    void snapshotCodecRejectsCorruptedTruncatedAndTrailingPayloads(@ForAll("safeShortStrings") String label,
+        @ForAll @IntRange(min = 1, max = 255) int xorMask, @ForAll @IntRange(min = 0, max = 255) int extraByte)
+        throws IOException {
         NBTTagCompound root = new NBTTagCompound();
         root.setString("label", label);
         root.setInteger("count", label.length());
@@ -98,11 +94,9 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void snapshotFlowControlCreditNeverDuplicatesOrLeaks(
-        @ForAll @LongRange(min = 1L, max = 100000L) long generation,
+    void snapshotFlowControlCreditNeverDuplicatesOrLeaks(@ForAll @LongRange(min = 1L, max = 100000L) long generation,
         @ForAll @LongRange(min = 0L, max = 50000L) long offeredAt,
-        @ForAll @LongRange(min = 1L, max = 100000L) long seqA,
-        @ForAll @IntRange(min = 1, max = 1048576) int validBytes,
+        @ForAll @LongRange(min = 1L, max = 100000L) long seqA, @ForAll @IntRange(min = 1, max = 1048576) int validBytes,
         @ForAll @IntRange(min = -1000, max = 0) int nonPositiveBytes) {
         HologramSnapshotFlowControl fc = new HologramSnapshotFlowControl(generation, offeredAt);
         assertFalse(fc.ready());
@@ -134,14 +128,10 @@ class BlueprintLibraryAndCutPropertyTest {
 
     @Property(tries = 200)
     void cutReplyCodecRoundTripPreservesValidStateAndEntries(
-        @ForAll @LongRange(min = 1L, max = 0x0000ffffffffffffL) long serial,
-        @ForAll boolean success,
-        @ForAll boolean withBounds,
-        @ForAll @IntRange(min = 0, max = 6) int entryCount,
-        @ForAll("validCutCodes") String code,
-        @ForAll("validCutNames") String entryName,
-        @ForAll @IntRange(min = 1, max = 64) int sx,
-        @ForAll @IntRange(min = 1, max = 64) int sy,
+        @ForAll @LongRange(min = 1L, max = 0x0000ffffffffffffL) long serial, @ForAll boolean success,
+        @ForAll boolean withBounds, @ForAll @IntRange(min = 0, max = 6) int entryCount,
+        @ForAll("validCutCodes") String code, @ForAll("validCutNames") String entryName,
+        @ForAll @IntRange(min = 1, max = 64) int sx, @ForAll @IntRange(min = 1, max = 64) int sy,
         @ForAll @IntRange(min = 1, max = 64) int sz) throws IOException {
         long markedSeq = HologramCutReplyCodec.markSequence(serial);
         assertTrue(HologramCutReplyCodec.marked(markedSeq));
@@ -149,14 +139,20 @@ class BlueprintLibraryAndCutPropertyTest {
 
         NBTTagCompound reply = new NBTTagCompound();
         reply.setString("action", "state");
-        reply.setString("requestId", UUID.randomUUID().toString());
+        reply.setString(
+            "requestId",
+            UUID.randomUUID()
+                .toString());
         reply.setBoolean("success", success);
         reply.setString("code", code);
         reply.setString("message", "ok-" + code);
         NBTTagList entries = new NBTTagList();
         for (int i = 0; i < entryCount; i++) {
             NBTTagCompound row = new NBTTagCompound();
-            row.setString("id", UUID.randomUUID().toString());
+            row.setString(
+                "id",
+                UUID.randomUUID()
+                    .toString());
             if (!entryName.isEmpty()) row.setString("name", entryName);
             row.setLong("sequence", serial + i);
             row.setInteger("x", i * 16);
@@ -185,13 +181,15 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void cutReplyCodecRejectsMalformedEnvelopesUnknownKeysAndBadBytes(
-        @ForAll("validCutCodes") String code,
-        @ForAll @IntRange(min = 2, max = 127) int badBoolByte,
-        @ForAll @IntRange(min = 1, max = 255) int xorMask) throws IOException {
+    void cutReplyCodecRejectsMalformedEnvelopesUnknownKeysAndBadBytes(@ForAll("validCutCodes") String code,
+        @ForAll @IntRange(min = 2, max = 127) int badBoolByte, @ForAll @IntRange(min = 1, max = 255) int xorMask)
+        throws IOException {
         NBTTagCompound valid = new NBTTagCompound();
         valid.setString("action", "state");
-        valid.setString("requestId", UUID.randomUUID().toString());
+        valid.setString(
+            "requestId",
+            UUID.randomUUID()
+                .toString());
         valid.setBoolean("success", true);
         valid.setString("code", code);
 
@@ -202,7 +200,11 @@ class BlueprintLibraryAndCutPropertyTest {
 
         // Non-canonical requestId must be rejected.
         NBTTagCompound badReqId = (NBTTagCompound) valid.copy();
-        badReqId.setString("requestId", UUID.randomUUID().toString().toUpperCase(java.util.Locale.ROOT));
+        badReqId.setString(
+            "requestId",
+            UUID.randomUUID()
+                .toString()
+                .toUpperCase(java.util.Locale.ROOT));
         assertThrows(IOException.class, () -> HologramCutReplyCodec.encode(badReqId));
 
         // Non-boolean byte (not 0 or 1) for success must be rejected.
@@ -219,12 +221,9 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void cutEntryBoundsAndVolumeEnforceWorldAndProtocolLimits(
-        @ForAll @IntRange(min = -29999000, max = 29999000) int x,
-        @ForAll @IntRange(min = -29999000, max = 29999000) int z,
-        @ForAll @IntRange(min = 1, max = 64) int sx,
-        @ForAll @IntRange(min = 1, max = 64) int sy,
-        @ForAll @IntRange(min = 1, max = 64) int sz,
+    void cutEntryBoundsAndVolumeEnforceWorldAndProtocolLimits(@ForAll @IntRange(min = -29999000, max = 29999000) int x,
+        @ForAll @IntRange(min = -29999000, max = 29999000) int z, @ForAll @IntRange(min = 1, max = 64) int sx,
+        @ForAll @IntRange(min = 1, max = 64) int sy, @ForAll @IntRange(min = 1, max = 64) int sz,
         @ForAll @IntRange(min = 0, max = 192) int y) throws IOException {
         assertEquals(sx * sy * sz, HologramCutEntry.volume(sx, sy, sz));
         HologramCutEntry.bounds(x, y, z, sx, sy, sz);
@@ -245,10 +244,8 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void cutNamingSanitizesValidNamesAndRejectsControlOrOverlong(
-        @ForAll("validCutNames") String validName,
-        @ForAll @IntRange(min = 0, max = 3) int padLeft,
-        @ForAll @IntRange(min = 0, max = 3) int padRight,
+    void cutNamingSanitizesValidNamesAndRejectsControlOrOverlong(@ForAll("validCutNames") String validName,
+        @ForAll @IntRange(min = 0, max = 3) int padLeft, @ForAll @IntRange(min = 0, max = 3) int padRight,
         @ForAll("controlChars") char badChar) throws IOException {
         StringBuilder padded = new StringBuilder();
         for (int i = 0; i < padLeft; i++) padded.append(' ');
@@ -271,12 +268,9 @@ class BlueprintLibraryAndCutPropertyTest {
     }
 
     @Property(tries = 200)
-    void libraryPermissionsNbtAndJsonRoundTripIsLossless(
-        @ForAll @IntRange(min = 1, max = 1000) int defaultQuota,
-        @ForAll @IntRange(min = 0, max = 4) int extraGroups,
-        @ForAll boolean defaultPublish,
-        @ForAll boolean defaultDownload,
-        @ForAll @IntRange(min = 1, max = 1000) int customQuota) throws IOException {
+    void libraryPermissionsNbtAndJsonRoundTripIsLossless(@ForAll @IntRange(min = 1, max = 1000) int defaultQuota,
+        @ForAll @IntRange(min = 0, max = 4) int extraGroups, @ForAll boolean defaultPublish,
+        @ForAll boolean defaultDownload, @ForAll @IntRange(min = 1, max = 1000) int customQuota) throws IOException {
         List<HologramLibraryPermissions.Group> groups = new ArrayList<>();
         groups.add(
             new HologramLibraryPermissions.Group(
@@ -339,8 +333,7 @@ class BlueprintLibraryAndCutPropertyTest {
 
     @Property(tries = 200)
     void libraryPermissionsRejectsDuplicateMembersMissingDefaultAndBadQuotas(
-        @ForAll @IntRange(min = -500, max = 0) int lowQuota,
-        @ForAll @IntRange(min = 1001, max = 5000) int highQuota) {
+        @ForAll @IntRange(min = -500, max = 0) int lowQuota, @ForAll @IntRange(min = 1001, max = 5000) int highQuota) {
         UUID shared = UUID.randomUUID();
         HologramLibraryPermissions.Group def = new HologramLibraryPermissions.Group(
             HologramLibraryPermissions.DEFAULT,
@@ -355,7 +348,13 @@ class BlueprintLibraryAndCutPropertyTest {
             IOException.class,
             () -> new HologramLibraryPermissions(
                 Collections.singletonList(
-                    new HologramLibraryPermissions.Group("builders", "Builders", true, true, 10, Collections.emptyList()))));
+                    new HologramLibraryPermissions.Group(
+                        "builders",
+                        "Builders",
+                        true,
+                        true,
+                        10,
+                        Collections.emptyList()))));
 
         // Non-empty default group
         assertThrows(
@@ -376,8 +375,20 @@ class BlueprintLibraryAndCutPropertyTest {
             () -> new HologramLibraryPermissions(
                 Arrays.asList(
                     def,
-                    new HologramLibraryPermissions.Group("g1", "Group 1", true, true, 10, Collections.singletonList(shared)),
-                    new HologramLibraryPermissions.Group("g2", "Group 2", true, true, 10, Collections.singletonList(shared)))));
+                    new HologramLibraryPermissions.Group(
+                        "g1",
+                        "Group 1",
+                        true,
+                        true,
+                        10,
+                        Collections.singletonList(shared)),
+                    new HologramLibraryPermissions.Group(
+                        "g2",
+                        "Group 2",
+                        true,
+                        true,
+                        10,
+                        Collections.singletonList(shared)))));
 
         // Out-of-range quotas
         assertThrows(
@@ -404,21 +415,41 @@ class BlueprintLibraryAndCutPropertyTest {
                         Collections.emptyList()))));
 
         // Uppercase UUID rejected
-        assertThrows(IOException.class, () -> HologramLibraryPermissions.uuid(shared.toString().toUpperCase(java.util.Locale.ROOT)));
+        assertThrows(
+            IOException.class,
+            () -> HologramLibraryPermissions.uuid(
+                shared.toString()
+                    .toUpperCase(java.util.Locale.ROOT)));
     }
 
     @Property(tries = 200)
     void blueprintContentHashIgnoresDescriptiveFieldsAndProtocolEnforcesChunkBounds(
-        @ForAll("safeShortStrings") String nameA,
-        @ForAll("safeShortStrings") String nameB,
-        @ForAll @IntRange(min = 1, max = 32) int width,
-        @ForAll @IntRange(min = 1, max = 32) int height,
+        @ForAll("safeShortStrings") String nameA, @ForAll("safeShortStrings") String nameB,
+        @ForAll @IntRange(min = 1, max = 32) int width, @ForAll @IntRange(min = 1, max = 32) int height,
         @ForAll @IntRange(min = 1, max = 32) int length,
         @ForAll @IntRange(min = 1, max = HologramLibraryProtocol.CHUNK_BYTES * 3) int totalBytes) throws IOException {
-        String idA = UUID.randomUUID().toString();
-        String idB = UUID.randomUUID().toString();
-        byte[] docA = buildBlueprintJson(idA, nameA, UUID.randomUUID().toString(), 1000L, width, height, length);
-        byte[] docB = buildBlueprintJson(idB, nameB, UUID.randomUUID().toString(), 9999L, width, height, length);
+        String idA = UUID.randomUUID()
+            .toString();
+        String idB = UUID.randomUUID()
+            .toString();
+        byte[] docA = buildBlueprintJson(
+            idA,
+            nameA,
+            UUID.randomUUID()
+                .toString(),
+            1000L,
+            width,
+            height,
+            length);
+        byte[] docB = buildBlueprintJson(
+            idB,
+            nameB,
+            UUID.randomUUID()
+                .toString(),
+            9999L,
+            width,
+            height,
+            length);
 
         String hashA = HologramBlueprintContentHash.of(docA, idA);
         String hashB = HologramBlueprintContentHash.of(docB, idB);
@@ -426,15 +457,26 @@ class BlueprintLibraryAndCutPropertyTest {
         assertEquals(hashA, hashB);
 
         // Structural change must change the content hash.
-        byte[] docC = buildBlueprintJson(idA, nameA, UUID.randomUUID().toString(), 1000L, width + 1, height, length);
+        byte[] docC = buildBlueprintJson(
+            idA,
+            nameA,
+            UUID.randomUUID()
+                .toString(),
+            1000L,
+            width + 1,
+            height,
+            length);
         assertNotEquals(hashA, HologramBlueprintContentHash.of(docC, idA));
 
         // Mismatched publicId or malformed JSON must throw.
         assertThrows(IOException.class, () -> HologramBlueprintContentHash.of(docA, idB));
-        assertThrows(IOException.class, () -> HologramBlueprintContentHash.of("{not-json".getBytes(StandardCharsets.UTF_8)));
+        assertThrows(
+            IOException.class,
+            () -> HologramBlueprintContentHash.of("{not-json".getBytes(StandardCharsets.UTF_8)));
 
         // Library protocol header and chunk bounds
-        String transferId = UUID.randomUUID().toString();
+        String transferId = UUID.randomUUID()
+            .toString();
         HologramLibraryProtocol.header(transferId, totalBytes, hashA);
         int expectedLen = Math.min(HologramLibraryProtocol.CHUNK_BYTES, totalBytes);
         HologramLibraryProtocol.chunk(totalBytes, 0, 0, 0, expectedLen);
@@ -457,7 +499,8 @@ class BlueprintLibraryAndCutPropertyTest {
         bp.add("cells", new JsonArray());
         JsonObject wrapper = new JsonObject();
         wrapper.add("blueprint", bp);
-        return wrapper.toString().getBytes(StandardCharsets.UTF_8);
+        return wrapper.toString()
+            .getBytes(StandardCharsets.UTF_8);
     }
 
     @Provide
@@ -497,11 +540,18 @@ class BlueprintLibraryAndCutPropertyTest {
 
     @Provide
     Arbitrary<byte[]> smallBytes() {
-        return Arbitraries.bytes().array(byte[].class).ofMinSize(0).ofMaxSize(32);
+        return Arbitraries.bytes()
+            .array(byte[].class)
+            .ofMinSize(0)
+            .ofMaxSize(32);
     }
 
     @Provide
     Arbitrary<int[]> smallInts() {
-        return Arbitraries.integers().between(-1000, 1000).array(int[].class).ofMinSize(0).ofMaxSize(16);
+        return Arbitraries.integers()
+            .between(-1000, 1000)
+            .array(int[].class)
+            .ofMinSize(0)
+            .ofMaxSize(16);
     }
 }

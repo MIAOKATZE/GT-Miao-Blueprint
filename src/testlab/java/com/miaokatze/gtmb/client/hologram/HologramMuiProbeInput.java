@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -15,6 +14,7 @@ import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import me.eigenraven.lwjgl3ify.api.InputEvents;
 

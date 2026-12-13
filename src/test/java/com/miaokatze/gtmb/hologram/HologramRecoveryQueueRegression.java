@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import static com.miaokatze.gtmb.hologram.TestSupport.set;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.UUID;

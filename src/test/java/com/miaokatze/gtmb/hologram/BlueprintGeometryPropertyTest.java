@@ -109,15 +109,15 @@ class BlueprintGeometryPropertyTest {
             Object[][] stubs = { { "air", BlockAir.class }, { "chest", BlockChest.class },
                 { "trapped_chest", BlockChest.class }, { "furnace", BlockFurnace.class },
                 { "lit_furnace", BlockFurnace.class }, { "ender_chest", BlockEnderChest.class },
-                { "wall_sign", BlockSign.class }, { "standing_sign", BlockSign.class },
-                { "ladder", BlockLadder.class }, { "stone_button", BlockButtonStone.class },
-                { "wooden_button", BlockButtonWood.class }, { "torch", BlockTorch.class },
-                { "redstone_torch", BlockRedstoneTorch.class }, { "unlit_redstone_torch", BlockRedstoneTorch.class },
-                { "hopper", BlockHopper.class }, { "dispenser", BlockDispenser.class },
-                { "dropper", BlockDropper.class }, { "piston", BlockPistonBase.class },
-                { "sticky_piston", BlockPistonBase.class }, { "piston_head", BlockPistonExtension.class },
-                { "oak_stairs", BlockStairs.class }, { "log", BlockOldLog.class }, { "log2", BlockNewLog.class },
-                { "hay_block", BlockHay.class }, { "quartz_block", BlockQuartz.class } };
+                { "wall_sign", BlockSign.class }, { "standing_sign", BlockSign.class }, { "ladder", BlockLadder.class },
+                { "stone_button", BlockButtonStone.class }, { "wooden_button", BlockButtonWood.class },
+                { "torch", BlockTorch.class }, { "redstone_torch", BlockRedstoneTorch.class },
+                { "unlit_redstone_torch", BlockRedstoneTorch.class }, { "hopper", BlockHopper.class },
+                { "dispenser", BlockDispenser.class }, { "dropper", BlockDropper.class },
+                { "piston", BlockPistonBase.class }, { "sticky_piston", BlockPistonBase.class },
+                { "piston_head", BlockPistonExtension.class }, { "oak_stairs", BlockStairs.class },
+                { "log", BlockOldLog.class }, { "log2", BlockNewLog.class }, { "hay_block", BlockHay.class },
+                { "quartz_block", BlockQuartz.class } };
             for (Object[] entry : stubs) {
                 String key = "minecraft:" + entry[0];
                 if (!registryMap.containsKey(key)) {
@@ -341,7 +341,11 @@ class BlueprintGeometryPropertyTest {
         }
         NBTTagCompound nbt = new NBTTagCompound();
         t.write(nbt);
-        assertArrayEquals(t.matrix(), CutTransforms.Transform.read(nbt).matrix(), "NBT round-trip preserves matrix");
+        assertArrayEquals(
+            t.matrix(),
+            CutTransforms.Transform.read(nbt)
+                .matrix(),
+            "NBT round-trip preserves matrix");
     }
 
     // ==================== P2: Single-Step Adapter vs Matrix Transform Equivalence ====================
@@ -350,9 +354,8 @@ class BlueprintGeometryPropertyTest {
     void p2GregTechSingleStepMatchesMatrixDirections(@ForAll boolean vertical,
         @ForAll @IntRange(min = 0, max = 5) int mFacing, @ForAll @IntRange(min = 0, max = 3) int eRotation,
         @ForAll @IntRange(min = 0, max = 3) int eFlip, @ForAll @IntRange(min = 0, max = 255) int mConnections,
-        @ForAll @IntRange(min = 0, max = 255) int mStrongRedstone,
-        @ForAll @IntRange(min = 0, max = 5) int coverSide0, @ForAll @IntRange(min = 0, max = 5) int coverSide1,
-        @ForAll @IntRange(min = -128, max = 127) int rsSeed) {
+        @ForAll @IntRange(min = 0, max = 255) int mStrongRedstone, @ForAll @IntRange(min = 0, max = 5) int coverSide0,
+        @ForAll @IntRange(min = 0, max = 5) int coverSide1, @ForAll @IntRange(min = -128, max = 127) int rsSeed) {
         NBTTagCompound original = new NBTTagCompound();
         original.setString("id", "BaseMetaTileEntity");
         original.setShort("mFacing", (short) mFacing);
@@ -395,9 +398,8 @@ class BlueprintGeometryPropertyTest {
     void p2GregTechSingleStepGeometricOrientationAndNonFlipFieldsMatch(@ForAll boolean vertical,
         @ForAll @IntRange(min = 0, max = 5) int mFacing, @ForAll @IntRange(min = 0, max = 3) int eRotation,
         @ForAll @IntRange(min = 0, max = 3) int eFlip, @ForAll @IntRange(min = 0, max = 255) int mConnections,
-        @ForAll @IntRange(min = 0, max = 255) int mStrongRedstone,
-        @ForAll @IntRange(min = 0, max = 5) int coverSide0, @ForAll @IntRange(min = 0, max = 5) int coverSide1,
-        @ForAll @IntRange(min = -128, max = 127) int rsSeed) {
+        @ForAll @IntRange(min = 0, max = 255) int mStrongRedstone, @ForAll @IntRange(min = 0, max = 5) int coverSide0,
+        @ForAll @IntRange(min = 0, max = 5) int coverSide1, @ForAll @IntRange(min = -128, max = 127) int rsSeed) {
         NBTTagCompound original = new NBTTagCompound();
         original.setString("id", "BaseMetaTileEntity");
         original.setShort("mFacing", (short) mFacing);
@@ -464,8 +466,14 @@ class BlueprintGeometryPropertyTest {
         @ForAll @IntRange(min = 0, max = 3) int spin1, @ForAll @IntRange(min = 0, max = 3) int spin2)
         throws IOException {
         NBTTagCompound original = new NBTTagCompound();
-        original.setString("orientation_forward", ForgeDirection.getOrientation(forward).name());
-        original.setString("orientation_up", ForgeDirection.getOrientation(up).name());
+        original.setString(
+            "orientation_forward",
+            ForgeDirection.getOrientation(forward)
+                .name());
+        original.setString(
+            "orientation_up",
+            ForgeDirection.getOrientation(up)
+                .name());
         int[] spins = { spin0, spin1, spin2, (spin0 + 1) & 3, (spin1 + 2) & 3, (spin2 + 3) & 3 };
         for (int side = 0; side < 6; side++) {
             if ((presentMask & (1 << side)) != 0) {
@@ -558,7 +566,10 @@ class BlueprintGeometryPropertyTest {
         body.setByteArray("forcedConnections", new byte[] { 10, 20, 30, 40, 50, 60 });
         for (int i = 0; i < ENDER_IO_SIDE_PREFIXES.length; i++) {
             int side = (dirA + i) % 6;
-            body.setInteger(ENDER_IO_SIDE_PREFIXES[i] + ForgeDirection.getOrientation(side).name(), i + 1);
+            body.setInteger(
+                ENDER_IO_SIDE_PREFIXES[i] + ForgeDirection.getOrientation(side)
+                    .name(),
+                i + 1);
         }
         root.setTag("conduit", body);
         conduits.appendTag(root);
@@ -582,7 +593,9 @@ class BlueprintGeometryPropertyTest {
             int next = pose.direction(side);
             assertEquals(
                 i + 1,
-                turnedBody.getInteger(ENDER_IO_SIDE_PREFIXES[i] + ForgeDirection.getOrientation(next).name()));
+                turnedBody.getInteger(
+                    ENDER_IO_SIDE_PREFIXES[i] + ForgeDirection.getOrientation(next)
+                        .name()));
         }
         NBTTagCompound eioCycle = (NBTTagCompound) eio.copy();
         for (int i = 0; i < 4; i++) HologramBlockTransformAdapters.enderIo(eioCycle, vertical);
@@ -693,16 +706,25 @@ class BlueprintGeometryPropertyTest {
 
         ExtendedFacing rotated = HologramVirtualTransform.alignment(facing, vertical);
         assertEquals(
-            pose.direction(facing.getDirection().ordinal()),
-            rotated.getDirection().ordinal(),
+            pose.direction(
+                facing.getDirection()
+                    .ordinal()),
+            rotated.getDirection()
+                .ordinal(),
             "Alignment direction must match pose.direction");
         assertEquals(
-            pose.direction(facing.getRelativeLeftInWorld().ordinal()),
-            rotated.getRelativeLeftInWorld().ordinal(),
+            pose.direction(
+                facing.getRelativeLeftInWorld()
+                    .ordinal()),
+            rotated.getRelativeLeftInWorld()
+                .ordinal(),
             "Alignment relativeLeft must match pose.direction");
         assertEquals(
-            pose.direction(facing.getRelativeDownInWorld().ordinal()),
-            rotated.getRelativeDownInWorld().ordinal(),
+            pose.direction(
+                facing.getRelativeDownInWorld()
+                    .ordinal()),
+            rotated.getRelativeDownInWorld()
+                .ordinal(),
             "Alignment relativeDown must match pose.direction");
         assertEquals(facing.getFlip(), rotated.getFlip(), "Proper quarter turn must preserve flip");
 

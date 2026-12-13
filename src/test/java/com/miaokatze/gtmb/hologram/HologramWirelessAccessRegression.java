@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.require;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;

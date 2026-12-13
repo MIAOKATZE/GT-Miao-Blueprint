@@ -50,7 +50,8 @@ final class HologramCutTransformDirections {
 
     private static boolean type(CutTransforms.State state, String prefix) {
         for (Class<?> c = state.block == null ? null : state.block.getClass(); c != null; c = c.getSuperclass())
-            if (c.getName().startsWith(prefix)) return true;
+            if (c.getName()
+                .startsWith(prefix)) return true;
         return false;
     }
 
@@ -66,8 +67,14 @@ final class HologramCutTransformDirections {
                         Flip.byIndex(tag.getByte("eFlip"))),
                     pose);
                 if (matched != null) {
-                    tag.setByte("eRotation", (byte) matched.getRotation().getIndex());
-                    tag.setByte("eFlip", (byte) matched.getFlip().getIndex());
+                    tag.setByte(
+                        "eRotation",
+                        (byte) matched.getRotation()
+                            .getIndex());
+                    tag.setByte(
+                        "eFlip",
+                        (byte) matched.getFlip()
+                            .getIndex());
                 }
             }
             tag.setShort("mFacing", (short) pose.direction(front));
@@ -104,8 +111,12 @@ final class HologramCutTransformDirections {
         if (tag == null) return;
         for (String key : new String[] { "orientation_forward", "orientation_up" }) if (tag.hasKey(key, 8)) {
             try {
-                int side = ForgeDirection.valueOf(tag.getString(key)).ordinal();
-                tag.setString(key, ForgeDirection.getOrientation(pose.direction(side)).name());
+                int side = ForgeDirection.valueOf(tag.getString(key))
+                    .ordinal();
+                tag.setString(
+                    key,
+                    ForgeDirection.getOrientation(pose.direction(side))
+                        .name());
             } catch (IllegalArgumentException invalid) {
                 if (strict) throw new IOException("Invalid AE2 orientation: " + tag.getString(key), invalid);
             }
@@ -120,8 +131,7 @@ final class HologramCutTransformDirections {
             NBTTagCompound visual = tag.getCompoundTag("gtmb.aeCableVisual");
             visual.setInteger("connections", mask(visual.getInteger("connections"), pose));
             int channels = visual.getInteger("channels"), next = channels & 0xff000000;
-            for (int side = 0; side < 6; side++)
-                next |= ((channels >>> (side * 4)) & 15) << (pose.direction(side) * 4);
+            for (int side = 0; side < 6; side++) next |= ((channels >>> (side * 4)) & 15) << (pose.direction(side) * 4);
             visual.setInteger("channels", next);
         }
     }
@@ -153,13 +163,17 @@ final class HologramCutTransformDirections {
     static void sideKeys(NBTTagCompound tag, String prefix, boolean names, CutTransforms.Transform pose) {
         NBTBase[] values = new NBTBase[6];
         for (int i = 0; i < 6; i++) {
-            String key = prefix + (names ? ForgeDirection.getOrientation(i).name() : i);
+            String key = prefix + (names ? ForgeDirection.getOrientation(i)
+                .name() : i);
             values[i] = tag.getTag(key);
             tag.removeTag(key);
         }
         for (int i = 0; i < 6; i++) if (values[i] != null) {
             int next = pose.direction(i);
-            tag.setTag(prefix + (names ? ForgeDirection.getOrientation(next).name() : next), values[i]);
+            tag.setTag(
+                prefix + (names ? ForgeDirection.getOrientation(next)
+                    .name() : next),
+                values[i]);
         }
     }
 
@@ -177,13 +191,24 @@ final class HologramCutTransformDirections {
     }
 
     static ExtendedFacing extendedFacing(ExtendedFacing original, CutTransforms.Transform pose) {
-        int dir = pose.direction(original.getDirection().ordinal()),
-            left = pose.direction(original.getRelativeLeftInWorld().ordinal()),
-            down = pose.direction(original.getRelativeDownInWorld().ordinal());
+        int dir = pose.direction(
+            original.getDirection()
+                .ordinal()),
+            left = pose.direction(
+                original.getRelativeLeftInWorld()
+                    .ordinal()),
+            down = pose.direction(
+                original.getRelativeDownInWorld()
+                    .ordinal());
         ExtendedFacing matched = null;
         for (ExtendedFacing c : ExtendedFacing.values()) {
-            if (c.getDirection().ordinal() != dir || c.getRelativeLeftInWorld().ordinal() != left
-                || c.getRelativeDownInWorld().ordinal() != down) continue;
+            if (c.getDirection()
+                .ordinal() != dir
+                || c.getRelativeLeftInWorld()
+                    .ordinal() != left
+                || c.getRelativeDownInWorld()
+                    .ordinal() != down)
+                continue;
             if (c.getFlip() == original.getFlip()) return c;
             if (matched == null) matched = c;
         }

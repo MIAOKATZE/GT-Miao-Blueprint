@@ -24,12 +24,9 @@ class BlueprintSnapshotAssemblyPropertyTest {
     private static final long SNAPSHOT_TIMEOUT_NS = 30_000_000_000L;
 
     @Property(tries = 200)
-    void snapshotAssemblyLosslessReassemblyAndReplayProtection(
-        @ForAll @LongRange(min = 1L, max = 100_000L) long seq,
-        @ForAll @IntRange(min = 0, max = 2) int fullChunks,
-        @ForAll @IntRange(min = 1, max = 512) int tailSize,
-        @ForAll byte seed,
-        @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long baseTime) {
+    void snapshotAssemblyLosslessReassemblyAndReplayProtection(@ForAll @LongRange(min = 1L, max = 100_000L) long seq,
+        @ForAll @IntRange(min = 0, max = 2) int fullChunks, @ForAll @IntRange(min = 1, max = 512) int tailSize,
+        @ForAll byte seed, @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long baseTime) {
         int total = fullChunks * HologramSnapshotAssembly.CHUNK_BYTES + tailSize;
         byte[] payload = patternedBytes(total, seed);
         HologramSnapshotAssembly assembly = new HologramSnapshotAssembly();
@@ -50,10 +47,8 @@ class BlueprintSnapshotAssemblyPropertyTest {
     }
 
     @Property(tries = 200)
-    void snapshotAssemblyRejectsSupersedeOutOfOrderAndTimeout(
-        @ForAll @LongRange(min = 1L, max = 100_000L) long seq,
-        @ForAll @IntRange(min = 1, max = 512) int tailSize,
-        @ForAll byte seed,
+    void snapshotAssemblyRejectsSupersedeOutOfOrderAndTimeout(@ForAll @LongRange(min = 1L, max = 100_000L) long seq,
+        @ForAll @IntRange(min = 1, max = 512) int tailSize, @ForAll byte seed,
         @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long t0,
         @ForAll @LongRange(min = 1L, max = 5_000_000_000L) long extraTimeout) {
         int twoChunkTotal = HologramSnapshotAssembly.CHUNK_BYTES + tailSize;
@@ -87,16 +82,14 @@ class BlueprintSnapshotAssemblyPropertyTest {
 
     @Property(tries = 200)
     void librarySnapshotAssemblyLosslessReassemblyAndOneBitFlipSha256Rejection(
-        @ForAll @LongRange(min = 1L, max = 100_000L) long seq,
-        @ForAll @IntRange(min = 0, max = 2) int fullChunks,
-        @ForAll @IntRange(min = 1, max = 512) int tailSize,
-        @ForAll byte seed,
-        @ForAll @IntRange(min = 0, max = 65535) int rawFlipPos,
-        @ForAll @IntRange(min = 0, max = 7) int flipBit,
+        @ForAll @LongRange(min = 1L, max = 100_000L) long seq, @ForAll @IntRange(min = 0, max = 2) int fullChunks,
+        @ForAll @IntRange(min = 1, max = 512) int tailSize, @ForAll byte seed,
+        @ForAll @IntRange(min = 0, max = 65535) int rawFlipPos, @ForAll @IntRange(min = 0, max = 7) int flipBit,
         @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long baseTime) {
         int total = fullChunks * HologramLibraryProtocol.CHUNK_BYTES + tailSize;
         byte[] payload = patternedBytes(total, seed);
-        byte[] hash = HologramLibraryProtocol.digest().digest(payload);
+        byte[] hash = HologramLibraryProtocol.digest()
+            .digest(payload);
 
         HologramLibrarySnapshotAssembly assembly = new HologramLibrarySnapshotAssembly();
         byte[] assembled = feedLibrary(assembly, seq, payload, hash, baseTime, 1_000_000L);
@@ -122,14 +115,13 @@ class BlueprintSnapshotAssemblyPropertyTest {
 
     @Property(tries = 200)
     void librarySnapshotAssemblyRejectsStaleSupersedeOutOfOrderAndTimeout(
-        @ForAll @LongRange(min = 1L, max = 100_000L) long seq,
-        @ForAll @IntRange(min = 1, max = 512) int tailSize,
-        @ForAll byte seed,
-        @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long t0,
+        @ForAll @LongRange(min = 1L, max = 100_000L) long seq, @ForAll @IntRange(min = 1, max = 512) int tailSize,
+        @ForAll byte seed, @ForAll @LongRange(min = 0L, max = 1_000_000_000L) long t0,
         @ForAll @LongRange(min = 1L, max = 5_000_000_000L) long extraTimeout) {
         int twoChunkTotal = HologramLibraryProtocol.CHUNK_BYTES + tailSize;
         byte[] payload = patternedBytes(twoChunkTotal, seed);
-        byte[] hash = HologramLibraryProtocol.digest().digest(payload);
+        byte[] hash = HologramLibraryProtocol.digest()
+            .digest(payload);
         byte[] c0 = Arrays.copyOfRange(payload, 0, HologramLibraryProtocol.CHUNK_BYTES);
         byte[] c1 = Arrays.copyOfRange(payload, HologramLibraryProtocol.CHUNK_BYTES, twoChunkTotal);
 
@@ -152,13 +144,8 @@ class BlueprintSnapshotAssemblyPropertyTest {
         HologramLibrarySnapshotAssembly timedOut = new HologramLibrarySnapshotAssembly();
         assertNull(timedOut.accept(seq, twoChunkTotal, 0, c0, hash, t0));
         assertNull(
-            timedOut.accept(
-                seq,
-                twoChunkTotal,
-                1,
-                c1,
-                hash,
-                t0 + HologramLibraryProtocol.TIMEOUT_NANOS + extraTimeout));
+            timedOut
+                .accept(seq, twoChunkTotal, 1, c1, hash, t0 + HologramLibraryProtocol.TIMEOUT_NANOS + extraTimeout));
     }
 
     private static byte[] feedSnapshot(HologramSnapshotAssembly assembly, long seq, byte[] payload, long t0,

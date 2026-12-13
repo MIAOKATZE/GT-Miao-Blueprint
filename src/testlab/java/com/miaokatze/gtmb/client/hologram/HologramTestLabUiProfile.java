@@ -4,7 +4,6 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +27,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
 import com.google.gson.GsonBuilder;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;

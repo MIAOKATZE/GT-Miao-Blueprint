@@ -62,7 +62,13 @@ final class HologramPlacementRequestRegression {
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) access.get(null);
             Class<HologramServiceEditRegression.ReadOnlyWorld> type = HologramServiceEditRegression.ReadOnlyWorld.class;
             var world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe.allocateInstance(type);
-            Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, type, UUID.class, String.class);
+            Method factory = TestSupport.method(
+                HologramLibraryServiceRegression.class,
+                "player",
+                sun.misc.Unsafe.class,
+                type,
+                UUID.class,
+                String.class);
             player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "RetiredPlacement");
             var contextFactory = MessageContext.class.getDeclaredConstructor(INetHandler.class, Side.class);
             contextFactory.setAccessible(true);

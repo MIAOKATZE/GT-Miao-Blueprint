@@ -1143,7 +1143,8 @@ public final class HologramConstructionJobsRegression {
                             try {
                                 if (change == 0) world.occupants.remove("0,64,0");
                                 else if (change == 1) {
-                                    Field facing = TestSupport.field(gregtech.api.metatileentity.BaseMetaTileEntity.class, "mFacing");
+                                    Field facing = TestSupport
+                                        .field(gregtech.api.metatileentity.BaseMetaTileEntity.class, "mFacing");
                                     facing.set(s.target, net.minecraftforge.common.util.ForgeDirection.EAST);
                                 } else {
                                     Field allow = TestSupport.field(s.machine.getClass(), "allow");
@@ -1195,8 +1196,16 @@ public final class HologramConstructionJobsRegression {
             .allocateInstance(machineType);
         tile.setWorldObj(world);
         tile.yCoord = 64;
-        TestSupport.set(gregtech.api.metatileentity.BaseMetaTileEntity.class, tile, "mFacing", net.minecraftforge.common.util.ForgeDirection.NORTH);
-        TestSupport.set(gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase.class, machine, "mExtendedFacing", com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT);
+        TestSupport.set(
+            gregtech.api.metatileentity.BaseMetaTileEntity.class,
+            tile,
+            "mFacing",
+            net.minecraftforge.common.util.ForgeDirection.NORTH);
+        TestSupport.set(
+            gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase.class,
+            machine,
+            "mExtendedFacing",
+            com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.DEFAULT);
         Field allow = TestSupport.field(machineType, "allow");
         allow.setBoolean(machine, true);
         machine.setBaseMetaTileEntity(tile);

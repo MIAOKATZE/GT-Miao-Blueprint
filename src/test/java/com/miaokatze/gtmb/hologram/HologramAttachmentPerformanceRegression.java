@@ -3,12 +3,12 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Field;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -256,7 +256,8 @@ public final class HologramAttachmentPerformanceRegression {
             HologramAttachmentUpload.Fragment.class);
         constructor.setAccessible(true);
         Field decoding = TestSupport.field(incomingType, "decoding");
-        java.lang.reflect.Method release = TestSupport.method(HologramAttachmentUpload.class, "release", java.util.UUID.class, incomingType);
+        java.lang.reflect.Method release = TestSupport
+            .method(HologramAttachmentUpload.class, "release", java.util.UUID.class, incomingType);
         try {
             HologramAttachmentUpload.Fragment fragment = new HologramAttachmentUpload.Fragment(
                 session.id,

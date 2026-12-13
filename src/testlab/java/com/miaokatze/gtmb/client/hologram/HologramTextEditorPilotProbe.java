@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;

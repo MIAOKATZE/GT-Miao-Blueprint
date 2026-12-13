@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.get;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -948,7 +949,8 @@ public final class HologramNativePlacementSmoke {
                 z);
             Object session = session(player, placeholder, primary);
             set(session, "virtualPreset", area.blueprint);
-            Method populate = TestLabCommonOps.method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
+            Method populate = TestLabCommonOps
+                .method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
             populate.invoke(null, session);
             HologramCapture capture = (HologramCapture) get(session, "capture");
             require(!capture.incomplete && capture.cells.size() == 1, "real_area_virtual_population_" + kind);
@@ -959,7 +961,8 @@ public final class HologramNativePlacementSmoke {
             if (kind == 3) {
                 ((java.util.Map<?, ?>) get(session, "pins")).clear();
                 ((java.util.Map<?, ?>) get(session, "coordinatePins")).clear();
-                Method refresh = TestLabCommonOps.method(HologramResourcePlanner.class, "refreshPlan", session.getClass());
+                Method refresh = TestLabCommonOps
+                    .method(HologramResourcePlanner.class, "refreshPlan", session.getClass());
                 refresh.invoke(null, session);
                 @SuppressWarnings("unchecked")
                 List<ItemStack> restoredTargets = (List<ItemStack>) get(session, "planTargets");
@@ -968,7 +971,12 @@ public final class HologramNativePlacementSmoke {
                         .getItemDamage() == reactorId && "pending".equals(target.status),
                     "cleared_reactor_pin_keeps_registered_default_target_and_pending_cost");
                 target.sourceWarning = "fixture invalid controller source";
-                Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", session.getClass(), HologramCapture.Cell.class, int.class);
+                Method classify = TestLabCommonOps.method(
+                    HologramPlanPolicy.class,
+                    "classify",
+                    session.getClass(),
+                    HologramCapture.Cell.class,
+                    int.class);
                 require(
                     "unsupported".equals(classify.invoke(null, session, target, 0)),
                     "cleared_reactor_pin_does_not_bypass_source_identity_warning");

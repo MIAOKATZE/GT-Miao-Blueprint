@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -99,7 +100,8 @@ final class HologramBlueprintAnnotationRegression {
             NBTTagCompound processing = new NBTTagCompound();
             processing.setLong("planRevision", (Long) get(session, "planRevision"));
             processing.setTag("policy", reviewed.write());
-            Method process = TestSupport.method(HologramAuthoringWorkflow.class, "processingAction", type, NBTTagCompound.class, String.class);
+            Method process = TestSupport
+                .method(HologramAuthoringWorkflow.class, "processingAction", type, NBTTagCompound.class, String.class);
             process.invoke(null, session, processing, "processBlueprint");
             SimpleAssert.that(
                 (Boolean) get(session, "processingReviewed"),

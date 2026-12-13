@@ -3,8 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Method;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -807,7 +807,12 @@ public final class HologramControllerCaptureRegression {
             Map<gregtech.api.interfaces.IHatchElement<?>, Integer> quotas = new java.util.LinkedHashMap<>();
             quotas.put(gregtech.api.enums.HatchElement.Energy, 2);
             quotas.put(gregtech.api.enums.HatchElement.Muffler, 1);
-            java.lang.reflect.Method fixture = TestSupport.method(HologramSemanticSafetyRegression.class, "presetSession", sun.misc.Unsafe.class, Map.class, ItemStack[].class);
+            java.lang.reflect.Method fixture = TestSupport.method(
+                HologramSemanticSafetyRegression.class,
+                "presetSession",
+                sun.misc.Unsafe.class,
+                Map.class,
+                ItemStack[].class);
             HologramSession s = (HologramSession) fixture
                 .invoke(null, unsafe, quotas, new ItemStack[] { energy, muffler });
             s.player.posY = 64;

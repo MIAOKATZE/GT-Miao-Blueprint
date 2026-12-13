@@ -178,9 +178,8 @@ final class TestLabModule implements LabModule {
         TestLabConfig cfg = TestLab.rawConfig();
         int dimId = cfg == null ? TestLabConfig.DEFAULT_DIMENSION : cfg.dimension;
         int providerId = cfg == null ? TestLabConfig.DEFAULT_DIMENSION : cfg.provider;
-        boolean hasAllowlistedActor = cfg != null
-            && ((cfg.composite && !cfg.compositeActorUuid.isEmpty())
-                || (cfg.nativePlatforms && !cfg.nativeActorUuid.isEmpty()));
+        boolean hasAllowlistedActor = cfg != null && ((cfg.composite && !cfg.compositeActorUuid.isEmpty())
+            || (cfg.nativePlatforms && !cfg.nativeActorUuid.isEmpty()));
         PlayerAccessPolicy policy = hasAllowlistedActor ? PlayerAccessPolicy.ALLOWLIST_ONLY
             : PlayerAccessPolicy.DENY_ALL_REAL;
         TestLabRuntime rt = TestLab.runtime();

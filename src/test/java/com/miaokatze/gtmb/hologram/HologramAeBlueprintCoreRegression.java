@@ -1279,7 +1279,8 @@ public final class HologramAeBlueprintCoreRegression {
         part.readFromNBT(source);
         Field data = TestSupport.field(AENetworkProxy.class, "data");
         check(data.get(secondary) != null, type + " native read supplies pending secondary data");
-        Method prepare = TestSupport.method(HologramAeBlueprint.class, "preparePart", Object.class, EntityPlayerMP.class);
+        Method prepare = TestSupport
+            .method(HologramAeBlueprint.class, "preparePart", Object.class, EntityPlayerMP.class);
         prepare.invoke(null, part, actor);
         Field owner = TestSupport.field(AENetworkProxy.class, "owner");
         Field ready = TestSupport.field(AENetworkProxy.class, "isReady");

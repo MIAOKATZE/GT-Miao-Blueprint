@@ -55,8 +55,7 @@ public final class TestLab {
             false,
             "GTMB Agent TestLab");
         if (!candidate.registerProviderOnly(true)) {
-            reason = candidate.problem() != null ? candidate.problem()
-                : "Dimension/Provider ID occupied; lab disabled";
+            reason = candidate.problem() != null ? candidate.problem() : "Dimension/Provider ID occupied; lab disabled";
             return;
         }
         dimension = candidate;

@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -365,7 +366,8 @@ final class HologramBlockTransformRegression {
         player.inventory = new InventoryPlayer(player);
         player.worldObj = (net.minecraft.world.World) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        Method sessionFactory = TestSupport.method(HologramVirtualRotationRegression.class, "session", EntityPlayerMP.class);
+        Method sessionFactory = TestSupport
+            .method(HologramVirtualRotationRegression.class, "session", EntityPlayerMP.class);
         Object session = sessionFactory.invoke(null, player);
         HologramPresets.Preset preset = new HologramPresets.Preset();
         preset.schema = 2;

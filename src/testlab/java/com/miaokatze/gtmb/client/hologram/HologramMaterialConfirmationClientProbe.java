@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
@@ -17,6 +16,7 @@ import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
 import com.cleanroommc.modularui.widget.AbstractScrollWidget;
 import com.cleanroommc.modularui.widget.scroll.VerticalScrollData;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 /** Opt-in live-client observations and real MUI input, without bypassing the material dialog's callbacks. */
 final class HologramMaterialConfirmationClientProbe {
@@ -171,7 +171,8 @@ final class HologramMaterialConfirmationClientProbe {
         // MUI2 2.3.92 reads wheel from its context, not onMouseScroll's amount argument.
         // Stage that raw input only for this opt-in probe, then restore the context immediately.
         try {
-            java.lang.reflect.Field wheel = TestLabCommonOps.field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
+            java.lang.reflect.Field wheel = TestLabCommonOps
+                .field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
             int previous = wheel.getInt(mui.getContext());
             try {
                 wheel.setInt(mui.getContext(), amount);

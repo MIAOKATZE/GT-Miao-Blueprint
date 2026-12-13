@@ -3,9 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Field;
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1220,7 +1220,8 @@ public final class HologramBlueprintResourcesRegression {
             .invoke(null);
         player.inventory.mainInventory[1].getTagCompound()
             .setInteger("materials", 8192);
-        java.lang.reflect.Method contextFactory = TestSupport.method(HologramRegressionTest.class, "materialContext", net.minecraft.entity.player.EntityPlayerMP.class);
+        java.lang.reflect.Method contextFactory = TestSupport
+            .method(HologramRegressionTest.class, "materialContext", net.minecraft.entity.player.EntityPlayerMP.class);
         HologramMaterials.Context context = (HologramMaterials.Context) contextFactory.invoke(null, player);
         SimpleAssert.that(
             context.take(stack -> true, false, 5000)
@@ -1341,7 +1342,8 @@ public final class HologramBlueprintResourcesRegression {
         HologramPresets.Preset preset = new HologramPresets.Preset();
         preset.deidentificationLevel = 1;
         TestSupport.set(type, session, "virtualPreset", preset);
-        java.lang.reflect.Method fuzzy = TestSupport.method(HologramMaterialAccess.class, "fuzzyBlueprintShells", type, ItemStack.class);
+        java.lang.reflect.Method fuzzy = TestSupport
+            .method(HologramMaterialAccess.class, "fuzzyBlueprintShells", type, ItemStack.class);
         SimpleAssert.that(
             !(Boolean) fuzzy.invoke(null, session, sealed) && (Boolean) fuzzy.invoke(null, session, plain),
             "level one construction still applies exact sealed payment while allowing ordinary fuzzy shells");
@@ -1411,9 +1413,15 @@ public final class HologramBlueprintResourcesRegression {
             controller.blueprintItem = registeredMaterial;
             controller.blueprintDamage = id;
             controller.meta = 0;
-            java.lang.reflect.Method draft = TestSupport.method(HologramCellPolicy.class, "draftTarget", type, HologramCapture.Cell.class, int.class);
-            java.lang.reflect.Method explicit = TestSupport.method(HologramCellPolicy.class, "explicitTarget", type, HologramCapture.Cell.class, int.class);
-            java.lang.reflect.Method warning = TestSupport.method(HologramBlueprintData.class, "blueprintSourceWarning", HologramPresets.Preset.class, String.class);
+            java.lang.reflect.Method draft = TestSupport
+                .method(HologramCellPolicy.class, "draftTarget", type, HologramCapture.Cell.class, int.class);
+            java.lang.reflect.Method explicit = TestSupport
+                .method(HologramCellPolicy.class, "explicitTarget", type, HologramCapture.Cell.class, int.class);
+            java.lang.reflect.Method warning = TestSupport.method(
+                HologramBlueprintData.class,
+                "blueprintSourceWarning",
+                HologramPresets.Preset.class,
+                String.class);
             SimpleAssert.eq(
                 "",
                 warning.invoke(null, preset, controller.structureId),

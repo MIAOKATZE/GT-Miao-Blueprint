@@ -3,6 +3,7 @@
 package com.miaokatze.gtmb.hologram.gtnb;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.require;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

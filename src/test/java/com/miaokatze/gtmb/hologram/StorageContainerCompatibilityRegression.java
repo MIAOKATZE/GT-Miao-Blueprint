@@ -438,7 +438,13 @@ public final class StorageContainerCompatibilityRegression {
     }
 
     private static void add(Object registry, int slot, String name, Object value) throws Exception {
-        Method method = TestSupport.method(cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class, "add", int.class, String.class, Object.class, BitSet.class);
+        Method method = TestSupport.method(
+            cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class,
+            "add",
+            int.class,
+            String.class,
+            Object.class,
+            BitSet.class);
         method.invoke(registry, slot, name, value, new BitSet());
     }
 

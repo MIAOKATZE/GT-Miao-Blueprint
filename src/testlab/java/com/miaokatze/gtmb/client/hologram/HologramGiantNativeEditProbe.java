@@ -4,7 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
@@ -43,6 +43,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;

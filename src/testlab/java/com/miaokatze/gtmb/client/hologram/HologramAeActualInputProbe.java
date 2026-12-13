@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.util.function.Predicate;
 
 import net.minecraft.client.Minecraft;

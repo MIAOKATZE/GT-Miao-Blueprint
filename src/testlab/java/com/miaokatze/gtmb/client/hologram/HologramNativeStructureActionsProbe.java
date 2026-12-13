@@ -3,12 +3,12 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.actualCells;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.difference;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.inventoryCounts;
 import static com.miaokatze.gtmb.client.hologram.HologramFourMachineRuntimeProbe.readCounts;
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

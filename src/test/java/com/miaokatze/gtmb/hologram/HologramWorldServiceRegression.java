@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -87,7 +88,8 @@ public final class HologramWorldServiceRegression {
             cancelledExecutionRetiresItsScreen(player);
             retiredControllerOpening(session, player, world);
             replacementActorCannotReuseSession(unsafe, player, world, ctor);
-            Method action = TestSupport.method(HologramAuthoringWorkflow.class, "blueprintAction", type, NBTTagCompound.class, String.class);
+            Method action = TestSupport
+                .method(HologramAuthoringWorkflow.class, "blueprintAction", type, NBTTagCompound.class, String.class);
             NBTTagCompound request = new NBTTagCompound();
             request.setString("session", (String) get(session, "id"));
             request.setLong("planRevision", (Long) get(session, "planRevision"));
@@ -771,7 +773,8 @@ public final class HologramWorldServiceRegression {
             SimpleAssert.that(
                 !planning.localPlanPending && planning.placementReviewIssued,
                 "budgeted placement validation finishes before policy edits receive review authority");
-            Method dismiss = TestSupport.method(HologramProjectorWorkflow.class, "dismissPresetBrowse", session.getClass());
+            Method dismiss = TestSupport
+                .method(HologramProjectorWorkflow.class, "dismissPresetBrowse", session.getClass());
             dismiss.invoke(null, session);
             SimpleAssert.eq(
                 true,
@@ -862,7 +865,8 @@ public final class HologramWorldServiceRegression {
         Method harvest = TestSupport.method(HologramCellPolicy.class, "recoverable", type, HologramCapture.Cell.class);
         SimpleAssert
             .eq(false, harvest.invoke(null, session, cell), "ordinary chest has no destructive harvest authority");
-        Method classify = TestSupport.method(HologramPlanPolicy.class, "classify", type, HologramCapture.Cell.class, int.class);
+        Method classify = TestSupport
+            .method(HologramPlanPolicy.class, "classify", type, HologramCapture.Cell.class, int.class);
         SimpleAssert.eq(
             "satisfied",
             classify.invoke(null, session, cell, 0),
@@ -917,12 +921,17 @@ public final class HologramWorldServiceRegression {
         java.util.Set<Integer> selection = (java.util.Set<Integer>) get(session, "selectedIndices");
         selection.clear();
         selection.add(0);
-        Method scope = TestSupport.method(HologramSessionPolicy.class, "inScope", session.getClass(), HologramCapture.Cell.class, int.class);
+        Method scope = TestSupport
+            .method(HologramSessionPolicy.class, "inScope", session.getClass(), HologramCapture.Cell.class, int.class);
         SimpleAssert.eq(
             true,
             scope.invoke(null, session, other, 1),
             "locked placement reviews the other structure even while inspecting one selected cell");
-        Method edit = TestSupport.method(HologramSessionPolicy.class, "editableStructureCell", session.getClass(), HologramCapture.Cell.class);
+        Method edit = TestSupport.method(
+            HologramSessionPolicy.class,
+            "editableStructureCell",
+            session.getClass(),
+            HologramCapture.Cell.class);
         SimpleAssert.eq(
             false,
             edit.invoke(null, session, other),

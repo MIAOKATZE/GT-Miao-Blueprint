@@ -667,7 +667,13 @@ public final class HologramServerLoadRegression {
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
+        java.lang.reflect.Method factory = TestSupport.method(
+            HologramLibraryServiceRegression.class,
+            "player",
+            sun.misc.Unsafe.class,
+            HologramServiceEditRegression.ReadOnlyWorld.class,
+            java.util.UUID.class,
+            String.class);
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) factory
             .invoke(null, unsafe, world, java.util.UUID.randomUUID(), "LoadFixture");
         Field channel = TestSupport.field(HologramNetwork.class, "channel");
@@ -1024,7 +1030,13 @@ public final class HologramServerLoadRegression {
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
+        java.lang.reflect.Method factory = TestSupport.method(
+            HologramLibraryServiceRegression.class,
+            "player",
+            sun.misc.Unsafe.class,
+            HologramServiceEditRegression.ReadOnlyWorld.class,
+            java.util.UUID.class,
+            String.class);
         List<net.minecraft.entity.player.EntityPlayerMP> peers = new ArrayList<>();
         Field queueField = TestSupport.field(ServerTaskScheduler.class, "SERVER_TASKS");
         Queue<Runnable> queue = (Queue<Runnable>) queueField.get(null);

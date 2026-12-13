@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;

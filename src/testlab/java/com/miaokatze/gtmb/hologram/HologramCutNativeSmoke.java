@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
+
 import java.util.UUID;
 
 import net.minecraft.entity.player.EntityPlayerMP;

@@ -417,7 +417,13 @@ public final class HologramAeProtocolRegression {
         Field targetsField = TestSupport.field(sessionType, "planTargets");
         List<net.minecraft.item.ItemStack> targets = (List<net.minecraft.item.ItemStack>) targetsField.get(session);
         targets.add(new net.minecraft.item.ItemStack(net.minecraft.init.Items.paper));
-        Method rebind = TestSupport.method(HologramAuthoringWorkflow.class, "rebindAeShell", sessionType, HologramCapture.Cell.class, int.class, net.minecraft.item.ItemStack.class);
+        Method rebind = TestSupport.method(
+            HologramAuthoringWorkflow.class,
+            "rebindAeShell",
+            sessionType,
+            HologramCapture.Cell.class,
+            int.class,
+            net.minecraft.item.ItemStack.class);
         rebind.invoke(null, session, cell, 0, source);
         SimpleAssert.eq("minecraft:arrow", cell.blueprintItem, "surviving shell replaces old blueprint material");
         SimpleAssert.eq(7, cell.meta, "part identity does not reinterpret native host metadata");
@@ -994,7 +1000,8 @@ public final class HologramAeProtocolRegression {
                 .getCompoundTagAt(1)
                 .equals(ae),
             "cover option does not recursively strip legal AE encoded recipe tags");
-        Method filter = TestSupport.method(HologramBlueprintNbt.class, "filter", NBTTagCompound.class, List.class, boolean.class);
+        Method filter = TestSupport
+            .method(HologramBlueprintNbt.class, "filter", NBTTagCompound.class, List.class, boolean.class);
         NBTTagCompound selected = (NBTTagCompound) filter
             .invoke(null, source, Collections.singletonList("parts"), true);
         SimpleAssert.that(

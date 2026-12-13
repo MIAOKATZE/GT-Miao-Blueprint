@@ -2,12 +2,13 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.hologram.HologramFourMachineSpec;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import gregtech.api.casing.Casings;
 

@@ -280,7 +280,8 @@ public final class HologramDemolitionDestinationRegression {
         @Override
         public IAEItemStack create(ItemStack stack) {
             try {
-                java.lang.reflect.Method model = TestSupport.method(HologramMaterialQuoteRegression.class, "aeStackFixture", ItemStack.class, long.class);
+                java.lang.reflect.Method model = TestSupport
+                    .method(HologramMaterialQuoteRegression.class, "aeStackFixture", ItemStack.class, long.class);
                 return (IAEItemStack) model.invoke(null, stack, (long) stack.stackSize);
             } catch (ReflectiveOperationException failure) {
                 throw new AssertionError("existing AE interface model", failure);

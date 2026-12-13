@@ -687,7 +687,13 @@ public final class HologramRegressionTest {
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-            java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, java.util.UUID.class, String.class);
+            java.lang.reflect.Method factory = TestSupport.method(
+                HologramLibraryServiceRegression.class,
+                "player",
+                sun.misc.Unsafe.class,
+                HologramServiceEditRegression.ReadOnlyWorld.class,
+                java.util.UUID.class,
+                String.class);
             owner = (net.minecraft.entity.player.EntityPlayerMP) factory
                 .invoke(null, unsafe, world, actor, "DraftOwner");
             reconnect = (net.minecraft.entity.player.EntityPlayerMP) factory
@@ -718,7 +724,8 @@ public final class HologramRegressionTest {
             proof.setLong("planRevision", 42L);
             proof.setString("saveReceipt", receipt);
             proof.setString("replaceLocalId", local);
-            java.lang.reflect.Field queue = TestSupport.field(com.miaokatze.gtmb.util.ServerTaskScheduler.class, "SERVER_TASKS");
+            java.lang.reflect.Field queue = TestSupport
+                .field(com.miaokatze.gtmb.util.ServerTaskScheduler.class, "SERVER_TASKS");
             tasks = (java.util.Queue<Runnable>) queue.get(null);
             Runnable previousTask;
             while ((previousTask = tasks.poll()) != null) previousTasks.add(previousTask);
@@ -1064,7 +1071,8 @@ public final class HologramRegressionTest {
                 .hasTagCompound(),
             "template never clones source NBT");
         try {
-            java.lang.reflect.Method validate = TestSupport.method(HologramPresets.class, "validateCell", HologramPresets.Cell.class);
+            java.lang.reflect.Method validate = TestSupport
+                .method(HologramPresets.class, "validateCell", HologramPresets.Cell.class);
             validate.invoke(null, cell);
             cell.x = Integer.MIN_VALUE;
             try {

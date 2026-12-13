@@ -4,6 +4,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

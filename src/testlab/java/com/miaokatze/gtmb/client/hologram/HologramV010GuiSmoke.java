@@ -4,7 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.hex;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -34,6 +34,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.miaokatze.gtmb.Tags;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;

@@ -24,7 +24,6 @@ import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
-import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.LongRange;
 import net.jqwik.api.lifecycle.BeforeContainer;
 import net.minecraft.block.Block;
@@ -139,8 +138,7 @@ class BlueprintMaterialQuotePropertyTest {
     }
 
     @Property(tries = 200)
-    void stockSnapshotMemoizationIsMonotonicAndNeverDoubleCounts(
-        @ForAll("largeNonNegativeLong") long trueStock,
+    void stockSnapshotMemoizationIsMonotonicAndNeverDoubleCounts(@ForAll("largeNonNegativeLong") long trueStock,
         @ForAll("limitSequence") List<Long> limits) {
         ItemStack item = taggedStack(testItem, 5, 101);
         int[] sourceCalls = { 0 };
@@ -202,8 +200,7 @@ class BlueprintMaterialQuotePropertyTest {
     }
 
     @Property(tries = 200)
-    void quoteCounterConservesStockAndNeverOverdrawsProtectedExact(
-        @ForAll("fuzzyGroupSpecs") List<long[]> rowSpecs,
+    void quoteCounterConservesStockAndNeverOverdrawsProtectedExact(@ForAll("fuzzyGroupSpecs") List<long[]> rowSpecs,
         @ForAll @LongRange(min = 0, max = 5_000_000_000L) long extraFuzzyStock) {
         List<NBTTagCompound> rows = new ArrayList<>();
         Map<Integer, Long> exactStockByMid = new HashMap<>();
@@ -336,8 +333,7 @@ class BlueprintMaterialQuotePropertyTest {
     }
 
     @Property(tries = 200)
-    void voucherRowsSubtractionEnforcesBoundsAndEliminatesZeroedRows(
-        @ForAll("voucherRowSpecs") List<long[]> specs) {
+    void voucherRowsSubtractionEnforcesBoundsAndEliminatesZeroedRows(@ForAll("voucherRowSpecs") List<long[]> specs) {
         NBTTagList ordinary = new NBTTagList();
         List<long[]> originals = new ArrayList<>();
         for (int i = 0; i < specs.size(); i++) {

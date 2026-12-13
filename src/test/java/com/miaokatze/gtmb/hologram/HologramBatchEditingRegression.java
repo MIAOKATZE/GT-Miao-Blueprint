@@ -33,7 +33,13 @@ public final class HologramBatchEditingRegression {
             HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
                 .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
             // Reuse the established native player/network fixture, including its real projector identity.
-            Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
+            Method factory = TestSupport.method(
+                HologramLibraryServiceRegression.class,
+                "player",
+                sun.misc.Unsafe.class,
+                HologramServiceEditRegression.ReadOnlyWorld.class,
+                UUID.class,
+                String.class);
             player = (EntityPlayerMP) factory.invoke(null, unsafe, world, UUID.randomUUID(), "BatchEditorFixture");
             player.capabilities.allowEdit = true;
             player.inventory.mainInventory[1] = new ItemStack(Blocks.dirt, 32);

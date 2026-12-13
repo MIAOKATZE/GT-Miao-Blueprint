@@ -3,9 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Field;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
@@ -529,7 +529,12 @@ public final class HologramInteractionSmoke {
         tag.removeTag("Count");
         // Compound iteration order is not item identity. Reuse the pure typed wire writer without
         // encodeCanonical's registry projection; every nested field, numeric type and list order remains exact.
-        java.lang.reflect.Method canonical = TestLabCommonOps.method(HologramBlueprintNbt.class, "writeCanonicalPayload", net.minecraft.nbt.NBTBase.class, java.io.DataOutput.class, int.class);
+        java.lang.reflect.Method canonical = TestLabCommonOps.method(
+            HologramBlueprintNbt.class,
+            "writeCanonicalPayload",
+            net.minecraft.nbt.NBTBase.class,
+            java.io.DataOutput.class,
+            int.class);
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         try (java.io.DataOutputStream output = new java.io.DataOutputStream(bytes)) {
             output.writeByte(10);

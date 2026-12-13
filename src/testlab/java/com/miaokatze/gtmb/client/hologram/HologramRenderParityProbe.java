@@ -3,9 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Method;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.management.BufferPoolMXBean;
@@ -14,6 +13,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryUsage;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +44,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;

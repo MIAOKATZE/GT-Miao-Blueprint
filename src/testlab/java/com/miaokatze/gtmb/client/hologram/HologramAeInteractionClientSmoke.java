@@ -3,10 +3,10 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Field;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.io.File;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +25,7 @@ import net.minecraft.util.Vec3;
 import org.lwjgl.input.Keyboard;
 
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import codechicken.nei.LayoutManager;
 import cpw.mods.fml.common.gameevent.TickEvent;

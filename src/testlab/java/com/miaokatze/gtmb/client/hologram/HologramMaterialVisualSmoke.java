@@ -3,11 +3,11 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Field;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.io.File;
 import java.io.FileOutputStream;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
@@ -32,6 +32,7 @@ import com.cleanroommc.modularui.drawable.GuiDraw;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.hologram.HologramMaterialQuote;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.EventPriority;

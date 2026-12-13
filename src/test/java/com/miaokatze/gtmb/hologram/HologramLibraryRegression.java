@@ -1072,7 +1072,8 @@ public final class HologramLibraryRegression {
 
             HologramLibraryDownload.Assembly assembly = new HologramLibraryDownload.Assembly(
                 header.getInteger("total"));
-            Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", reader.getClass(), long.class);
+            Method sendDownload = TestSupport
+                .method(HologramServerLibrary.class, "sendDownload", reader.getClass(), long.class);
             long now = System.nanoTime();
             for (int i = 0; i < 8 && get(reader, "download") != null; i++) {
                 long poll = now + TimeUnit.MILLISECONDS.toNanos(100L * i);
@@ -1164,7 +1165,8 @@ public final class HologramLibraryRegression {
             Object originalPeer = peers.get(reader.getUniqueID());
             SimpleAssert.that(originalPeer != null, "real submit acquired a mailbox for the authenticated reader");
             pump.invoke(store);
-            Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", originalPeer.getClass(), long.class);
+            Method sendDownload = TestSupport
+                .method(HologramServerLibrary.class, "sendDownload", originalPeer.getClass(), long.class);
             long now = System.nanoTime();
             for (int i = 0; i < 8 && get(originalPeer, "download") != null; i++)
                 sendDownload.invoke(store, originalPeer, now + TimeUnit.MILLISECONDS.toNanos(100L * i));
@@ -2233,7 +2235,8 @@ public final class HologramLibraryRegression {
                     groups.get(1)));
             runWorker(active, () -> ((HologramLibraryConfig) get(active, "config")).update(true, 3, 20, 30, revoked));
             runWorker(active, () -> {
-                Method sendDownload = TestSupport.method(HologramServerLibrary.class, "sendDownload", publisher.getClass(), long.class);
+                Method sendDownload = TestSupport
+                    .method(HologramServerLibrary.class, "sendDownload", publisher.getClass(), long.class);
                 sendDownload.invoke(active, publisher, System.nanoTime());
             });
             SimpleAssert
@@ -2535,7 +2538,8 @@ public final class HologramLibraryRegression {
     }
 
     private static void handle(HologramServerLibrary store, Object peer, NBTTagCompound request) throws Exception {
-        Method method = TestSupport.method(HologramServerLibrary.class, "handle", peer.getClass(), NBTTagCompound.class);
+        Method method = TestSupport
+            .method(HologramServerLibrary.class, "handle", peer.getClass(), NBTTagCompound.class);
         try {
             method.invoke(store, peer, request);
         } catch (InvocationTargetException failure) {

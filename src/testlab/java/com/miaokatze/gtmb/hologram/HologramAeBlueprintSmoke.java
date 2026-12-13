@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.field;
+
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -727,7 +728,8 @@ public final class HologramAeBlueprintSmoke {
                 fixtures.sample(0));
             TestLabCommonOps.set(session.getClass(), session, "virtualPreset", draft.preset);
             ItemStack[] playerBefore = inventory(fixtures.actor);
-            Method populate = TestLabCommonOps.method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
+            Method populate = TestLabCommonOps
+                .method(HologramBlueprintProjection.class, "populateVirtual", session.getClass());
             populate.invoke(null, session);
             HologramCapture capture = (HologramCapture) field(session, "capture");
             check(
@@ -755,7 +757,12 @@ public final class HologramAeBlueprintSmoke {
             request.setInteger("z", hidden.z);
             request.setString("structureId", (String) field(session, "blueprintActiveStructure"));
             request.setLong("planRevision", (Long) field(session, "planRevision"));
-            Method action = TestLabCommonOps.method(HologramAuthoringWorkflow.class, "aeAction", session.getClass(), NBTTagCompound.class, String.class);
+            Method action = TestLabCommonOps.method(
+                HologramAuthoringWorkflow.class,
+                "aeAction",
+                session.getClass(),
+                NBTTagCompound.class,
+                String.class);
             check(
                 (Boolean) action.invoke(null, session, request, "aePreviewOpen"),
                 "actual_service_handles_hidden35_preview_open");
@@ -955,7 +962,8 @@ public final class HologramAeBlueprintSmoke {
         ItemStack sample, NBTTagCompound canonical) throws Exception {
         ItemStack[] inventoryBefore = inventory(fixtures.actor);
         byte[] sourceBefore = bytes(fixtures.captured(index));
-        Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", session.getClass(), HologramCapture.Cell.class, int.class);
+        Method classify = TestLabCommonOps
+            .method(HologramPlanPolicy.class, "classify", session.getClass(), HologramCapture.Cell.class, int.class);
         check(
             "pending".equals(classify.invoke(null, session, cell, 0)),
             "actual_service_classifies_funded_empty_native_destination_pending_" + index);
@@ -1018,7 +1026,8 @@ public final class HologramAeBlueprintSmoke {
         placement.setBoolean(session, true);
         Field locked = TestLabCommonOps.field(session.getClass(), "virtualLocked");
         locked.setBoolean(session, true);
-        Method direct = TestLabCommonOps.method(HologramBuildPreparation.class, "directBuild", session.getClass(), boolean.class);
+        Method direct = TestLabCommonOps
+            .method(HologramBuildPreparation.class, "directBuild", session.getClass(), boolean.class);
         direct.invoke(null, session, false);
         List<?> work = (List<?>) field(session, "work");
         check(
@@ -1063,7 +1072,8 @@ public final class HologramAeBlueprintSmoke {
         ((HologramPresets.Preset) field(
             negative,
             "virtualPreset")).aePolicyVersion = HologramAeBlueprint.POLICY_VERSION;
-        Method classify = TestLabCommonOps.method(HologramPlanPolicy.class, "classify", negative.getClass(), HologramCapture.Cell.class, int.class);
+        Method classify = TestLabCommonOps
+            .method(HologramPlanPolicy.class, "classify", negative.getClass(), HologramCapture.Cell.class, int.class);
         check(
             "unsupported".equals(classify.invoke(null, negative, candidate, 0)),
             "actual_service_native_classification_rejects_" + scenario + "_" + index);
@@ -1160,7 +1170,8 @@ public final class HologramAeBlueprintSmoke {
                 && emptyInventoryTag(selected, "config", "#", 9, false)
                 && !selected.hasKey("proxy"),
             "filtered_off_native_payload_omits_source_inventories_ghosts_and_identity_" + index);
-        Method planMethod = TestLabCommonOps.method(HologramCellPolicy.class, "resourcePlan", session.getClass(), HologramCapture.Cell.class);
+        Method planMethod = TestLabCommonOps
+            .method(HologramCellPolicy.class, "resourcePlan", session.getClass(), HologramCapture.Cell.class);
         HologramBlueprintResources.Plan extras = (HologramBlueprintResources.Plan) planMethod
             .invoke(null, session, cell);
         HologramBlueprintResources.Plan full = HologramAeBlueprint.resourcePlan(cell.block, cell.meta, selected, null);

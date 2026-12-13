@@ -2,7 +2,6 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +24,7 @@ import org.lwjgl.input.Keyboard;
 import com.google.gson.GsonBuilder;
 import com.miaokatze.gtmb.hologram.HologramCenterNeighborRuntimeProbe;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 
 import codechicken.nei.recipe.GuiRecipe;

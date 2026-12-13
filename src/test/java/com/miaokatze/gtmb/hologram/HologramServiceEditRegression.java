@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -94,7 +95,8 @@ final class HologramServiceEditRegression {
             targets.add(new ItemStack(Blocks.cobblestone));
             targets.add(new ItemStack(Blocks.stone));
             targets.add(new ItemStack(Blocks.stone));
-            Method edit = TestSupport.method(HologramBlueprintEditor.class, "edit", sessionType, NBTTagCompound.class, String.class);
+            Method edit = TestSupport
+                .method(HologramBlueprintEditor.class, "edit", sessionType, NBTTagCompound.class, String.class);
             Method refresh = TestSupport.method(HologramResourcePlanner.class, "refreshPlan", sessionType);
             Class<?> stateType = Class.forName("com.miaokatze.gtmb.hologram.HologramEditState");
             Constructor<?> snapshot = stateType.getDeclaredConstructor(sessionType);
@@ -125,7 +127,8 @@ final class HologramServiceEditRegression {
             assertTarget(session, 1, Blocks.cobblestone);
             assertTarget(session, 2, Blocks.dirt);
             SimpleAssert.eq(2, map(session, "pins").size(), "cut only restores source shell");
-            Method configure = TestSupport.method(HologramActionDispatcher.class, "configure", sessionType, NBTTagCompound.class);
+            Method configure = TestSupport
+                .method(HologramActionDispatcher.class, "configure", sessionType, NBTTagCompound.class);
             NBTTagCompound selection = new NBTTagCompound();
             selection.setInteger("main", 1);
             selection.setTag("channels", new NBTTagCompound());
@@ -392,7 +395,8 @@ final class HologramServiceEditRegression {
         set(session, "mode", 1);
         Object preset = get(session, "virtualPreset");
         Map<Integer, ItemStack> before = new HashMap<>(map(session, "pins"));
-        Method select = TestSupport.method(HologramPresetWorkflow.class, "selectPreset", session.getClass(), String.class);
+        Method select = TestSupport
+            .method(HologramPresetWorkflow.class, "selectPreset", session.getClass(), String.class);
         select.invoke(null, session, "another-template");
         SimpleAssert.that(get(session, "capture") == capture, "selection preserves the live editing capture");
         SimpleAssert.that(get(session, "virtualPreset") == preset, "selection never replaces an unsaved draft");
@@ -416,7 +420,14 @@ final class HologramServiceEditRegression {
         SimpleAssert.eq(false, allowed.invoke(null, session), "all construction paths require placement authority");
         Method moving = TestSupport.method(HologramSessionPolicy.class, "virtualMoving", session.getClass());
         SimpleAssert.eq(false, moving.invoke(null, session), "pure editing never emits a moving snapshot");
-        Method begin = TestSupport.method(HologramWorldPlacementWorkflow.class, "beginVirtualPlacement", session.getClass(), int.class, int.class, int.class, int.class);
+        Method begin = TestSupport.method(
+            HologramWorldPlacementWorkflow.class,
+            "beginVirtualPlacement",
+            session.getClass(),
+            int.class,
+            int.class,
+            int.class,
+            int.class);
         set(session, "mode", 0);
         set(session, "scope", 0);
         for (ItemStack pin : HologramServiceEditRegression.<Integer, ItemStack>map(session, "pins")
@@ -636,7 +647,8 @@ final class HologramServiceEditRegression {
         @SuppressWarnings("unchecked")
         java.util.Set<String> edited = (java.util.Set<String>) get(session, "virtualEdited");
         edited.add(calibrationPosition(capture.cells.get(1)));
-        Method serialize = TestSupport.method(HologramBlueprintProjection.class, "editedVirtualPreset", session.getClass(), String.class);
+        Method serialize = TestSupport
+            .method(HologramBlueprintProjection.class, "editedVirtualPreset", session.getClass(), String.class);
         HologramPresets.Preset result = (HologramPresets.Preset) serialize.invoke(null, session, "Edited");
         SimpleAssert
             .eq(original.controllerType, result.controllerType, "serialization retains server controller identity");

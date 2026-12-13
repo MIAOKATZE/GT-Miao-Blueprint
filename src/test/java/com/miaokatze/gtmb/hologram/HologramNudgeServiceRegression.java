@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -72,7 +73,8 @@ public final class HologramNudgeServiceRegression {
             settings.main = true;
             settings.containers = settings.me = false;
             set(session, "materialContext", new HologramMaterials.Context(player, settings));
-            java.lang.reflect.Method populate = TestSupport.method(HologramBlueprintProjection.class, "populateVirtual", type);
+            java.lang.reflect.Method populate = TestSupport
+                .method(HologramBlueprintProjection.class, "populateVirtual", type);
             populate.invoke(null, session);
             Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
             @SuppressWarnings("unchecked")
@@ -180,7 +182,12 @@ public final class HologramNudgeServiceRegression {
                 SimpleAssert.that(
                     HologramWorldPlacementWorkflow.moveVirtual((HologramSession) session, 1, 65, 0, 1),
                     "remaining material checks restore both the anchor and capture together");
-                java.lang.reflect.Method blueprintAction = TestSupport.method(HologramAuthoringWorkflow.class, "blueprintAction", type, NBTTagCompound.class, String.class);
+                java.lang.reflect.Method blueprintAction = TestSupport.method(
+                    HologramAuthoringWorkflow.class,
+                    "blueprintAction",
+                    type,
+                    NBTTagCompound.class,
+                    String.class);
                 blueprintAction.invoke(null, session, request(session, 0, 1, 0), "confirmBlueprintPlacement");
                 SimpleAssert.eq(0, get(session, "job"), "old or forged confirmation cannot build after a nudge");
                 SimpleAssert.eq(3, player.inventory.mainInventory[1].stackSize, "preview changes consume no material");

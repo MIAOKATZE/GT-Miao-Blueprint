@@ -4,7 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,6 +19,7 @@ import org.lwjgl.input.Keyboard;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 /** Alternate native annotation/history lane; no commands are submitted outside production MUI input. */
 final class HologramGiantCellHistory {

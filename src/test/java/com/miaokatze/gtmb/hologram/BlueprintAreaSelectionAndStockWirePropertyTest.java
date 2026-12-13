@@ -34,8 +34,7 @@ import net.minecraft.nbt.NBTTagList;
 class BlueprintAreaSelectionAndStockWirePropertyTest {
 
     @Property(tries = 200)
-    void areaSelectionUndoRedoIsExactInverseAndMutationClearsRedo(
-        @ForAll("boxCommands") List<int[]> commands,
+    void areaSelectionUndoRedoIsExactInverseAndMutationClearsRedo(@ForAll("boxCommands") List<int[]> commands,
         @ForAll @IntRange(min = 1, max = 6) int undoSteps) throws IOException {
         HologramAreaSelection sel = new HologramAreaSelection();
         List<NBTTagCompound> history = new ArrayList<>();
@@ -75,8 +74,7 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
     }
 
     @Property(tries = 200)
-    void areaSelectionEnforcesBoundsCapAndContainsEquivalence(
-        @ForAll("smallBoxes") List<int[]> boxes,
+    void areaSelectionEnforcesBoundsCapAndContainsEquivalence(@ForAll("smallBoxes") List<int[]> boxes,
         @ForAll("samplePoints") List<int[]> probes) throws IOException {
         HologramAreaSelection sel = new HologramAreaSelection();
         for (int i = 0; i < boxes.size(); i++) {
@@ -101,9 +99,7 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
             // Independent constructive mask evaluation over sel.regions.
             boolean ref = false;
             for (HologramAreaSelection.Region r : sel.regions) {
-                boolean inside = x >= r.minX && x <= r.maxX
-                    && y >= r.minY && y <= r.maxY
-                    && z >= r.minZ && z <= r.maxZ;
+                boolean inside = x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY && z >= r.minZ && z <= r.maxZ;
                 if (inside) ref = !"subtract".equals(r.mode);
             }
             assertEquals(ref, actual);
@@ -131,8 +127,7 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
     }
 
     @Property(tries = 200)
-    void stockWireDecodeMaskIsBijectionWithinValidBounds(
-        @ForAll @IntRange(min = -64, max = 256) int mask) {
+    void stockWireDecodeMaskIsBijectionWithinValidBounds(@ForAll @IntRange(min = -64, max = 256) int mask) {
         int priority = (mask >>> 3) & 3;
         int recovery = (mask >>> 5) & 3;
         boolean expectedValid = mask >= 0 && mask < 128 && priority <= 2 && recovery <= 2;
@@ -150,8 +145,7 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
             assertTrue(decoded.priority >= 0 && decoded.priority <= 2);
             assertTrue(decoded.recoveryDestination >= 0 && decoded.recoveryDestination <= 2);
 
-            int reencoded = (decoded.main ? 1 : 0)
-                | (decoded.containers ? 2 : 0)
+            int reencoded = (decoded.main ? 1 : 0) | (decoded.containers ? 2 : 0)
                 | (decoded.me ? 4 : 0)
                 | (decoded.priority << 3)
                 | (decoded.recoveryDestination << 5);
@@ -160,16 +154,14 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
     }
 
     @Property(tries = 200)
-    void stockWireValidEnforcesStrictEnvelopeGate(
-        @ForAll @LongRange(min = 1L, max = 1_000_000L) long id,
-        @ForAll @IntRange(min = 0, max = 8) int slot,
-        @ForAll @IntRange(min = -100, max = 100) int dimension,
-        @ForAll("validSourceMasks") int sourcesMask,
-        @ForAll("validOperations") String operation,
+    void stockWireValidEnforcesStrictEnvelopeGate(@ForAll @LongRange(min = 1L, max = 1_000_000L) long id,
+        @ForAll @IntRange(min = 0, max = 8) int slot, @ForAll @IntRange(min = -100, max = 100) int dimension,
+        @ForAll("validSourceMasks") int sourcesMask, @ForAll("validOperations") String operation,
         @ForAll @IntRange(min = 0, max = 5) int itemCount) {
         boolean mustBeEmptyItems = "sources".equals(operation) || "cancelOrder".equals(operation);
         int validItems = mustBeEmptyItems ? 0 : itemCount;
-        String toolUuid = UUID.randomUUID().toString();
+        String toolUuid = UUID.randomUUID()
+            .toString();
 
         NBTTagCompound valid = buildEnvelope(id, toolUuid, slot, dimension, sourcesMask, operation, validItems);
         assertTrue(HologramMaterialStockWire.valid(valid));
@@ -266,44 +258,74 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
     @Provide
     Arbitrary<List<int[]>> boxCommands() {
         Arbitrary<int[]> box = Combinators.combine(
-            Arbitraries.integers().between(-20, 20),
-            Arbitraries.integers().between(0, 40),
-            Arbitraries.integers().between(-20, 20),
-            Arbitraries.integers().between(-20, 20),
-            Arbitraries.integers().between(0, 40),
-            Arbitraries.integers().between(-20, 20),
-            Arbitraries.integers().between(0, 1)).as((x1, y1, z1, x2, y2, z2, m) -> new int[] { x1, y1, z1, x2, y2, z2, m });
-        return box.list().ofMinSize(1).ofMaxSize(6);
+            Arbitraries.integers()
+                .between(-20, 20),
+            Arbitraries.integers()
+                .between(0, 40),
+            Arbitraries.integers()
+                .between(-20, 20),
+            Arbitraries.integers()
+                .between(-20, 20),
+            Arbitraries.integers()
+                .between(0, 40),
+            Arbitraries.integers()
+                .between(-20, 20),
+            Arbitraries.integers()
+                .between(0, 1))
+            .as((x1, y1, z1, x2, y2, z2, m) -> new int[] { x1, y1, z1, x2, y2, z2, m });
+        return box.list()
+            .ofMinSize(1)
+            .ofMaxSize(6);
     }
 
     @Provide
     Arbitrary<List<int[]>> smallBoxes() {
         Arbitrary<int[]> box = Combinators.combine(
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(-6, 6),
-            Arbitraries.integers().between(0, 1)).as((x1, y1, z1, x2, y2, z2, m) -> new int[] { x1, y1, z1, x2, y2, z2, m });
-        return box.list().ofMinSize(1).ofMaxSize(5);
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(-6, 6),
+            Arbitraries.integers()
+                .between(0, 1))
+            .as((x1, y1, z1, x2, y2, z2, m) -> new int[] { x1, y1, z1, x2, y2, z2, m });
+        return box.list()
+            .ofMinSize(1)
+            .ofMaxSize(5);
     }
 
     @Provide
     Arbitrary<List<int[]>> samplePoints() {
         Arbitrary<int[]> pt = Combinators.combine(
-            Arbitraries.integers().between(-8, 8),
-            Arbitraries.integers().between(-8, 8),
-            Arbitraries.integers().between(-8, 8)).as((x, y, z) -> new int[] { x, y, z });
-        return pt.list().ofMinSize(8).ofMaxSize(24);
+            Arbitraries.integers()
+                .between(-8, 8),
+            Arbitraries.integers()
+                .between(-8, 8),
+            Arbitraries.integers()
+                .between(-8, 8))
+            .as((x, y, z) -> new int[] { x, y, z });
+        return pt.list()
+            .ofMinSize(8)
+            .ofMaxSize(24);
     }
 
     @Provide
     Arbitrary<Integer> validSourceMasks() {
         return Combinators.combine(
-            Arbitraries.integers().between(0, 7),
-            Arbitraries.integers().between(0, 2),
-            Arbitraries.integers().between(0, 2)).as((flags, prio, rec) -> flags | (prio << 3) | (rec << 5));
+            Arbitraries.integers()
+                .between(0, 7),
+            Arbitraries.integers()
+                .between(0, 2),
+            Arbitraries.integers()
+                .between(0, 2))
+            .as((flags, prio, rec) -> flags | (prio << 3) | (rec << 5));
     }
 
     @Provide

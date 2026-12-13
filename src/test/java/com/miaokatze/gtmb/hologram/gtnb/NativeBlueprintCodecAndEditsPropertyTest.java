@@ -35,8 +35,7 @@ import com.google.gson.JsonObject;
 class NativeBlueprintCodecAndEditsPropertyTest {
 
     @Property(tries = 200)
-    void varintRoundTripsCanonicalValuesAcrossAllBitWidths(
-        @ForAll @IntRange(min = 1, max = 63) int bits,
+    void varintRoundTripsCanonicalValuesAcrossAllBitWidths(@ForAll @IntRange(min = 1, max = 63) int bits,
         @ForAll @LongRange(min = 0L, max = Long.MAX_VALUE) long raw) throws IOException {
         long max = bits == 63 ? Long.MAX_VALUE : (1L << bits) - 1L;
         long[] samples = new long[] { 0L, 1L & max, raw & max, max };
@@ -55,8 +54,7 @@ class NativeBlueprintCodecAndEditsPropertyTest {
     }
 
     @Property(tries = 200)
-    void varintRejectsOverlongOutOfRangeAndTruncatedEncodings(
-        @ForAll @IntRange(min = 1, max = 62) int bits,
+    void varintRejectsOverlongOutOfRangeAndTruncatedEncodings(@ForAll @IntRange(min = 1, max = 62) int bits,
         @ForAll @LongRange(min = 0L, max = 1_000_000L) long delta) {
         long max = (1L << bits) - 1L;
 
@@ -94,15 +92,20 @@ class NativeBlueprintCodecAndEditsPropertyTest {
     }
 
     @Property(tries = 200)
-    void jsonEncodeParsePreservesExactRawNumbersAndExplicitNulls(
-        @ForAll("exactJsonNumbers") String numberToken,
-        @ForAll("safeJsonStrings") String textVal,
-        @ForAll boolean flag) throws IOException {
+    void jsonEncodeParsePreservesExactRawNumbersAndExplicitNulls(@ForAll("exactJsonNumbers") String numberToken,
+        @ForAll("safeJsonStrings") String textVal, @ForAll boolean flag) throws IOException {
         String raw = "{\"z_flag\":" + flag
             + ",\"nullField\":null"
-            + ",\"num\":" + numberToken
-            + ",\"nested\":{\"innerNull\":null,\"arr\":[" + numberToken + ",null,\"" + textVal + "\"]}"
-            + ",\"text\":\"" + textVal + "\"}";
+            + ",\"num\":"
+            + numberToken
+            + ",\"nested\":{\"innerNull\":null,\"arr\":["
+            + numberToken
+            + ",null,\""
+            + textVal
+            + "\"]}"
+            + ",\"text\":\""
+            + textVal
+            + "\"}";
         byte[] input = raw.getBytes(StandardCharsets.UTF_8);
 
         JsonElement parsed = NativeBlueprintJson.parse(input);
@@ -116,26 +119,45 @@ class NativeBlueprintCodecAndEditsPropertyTest {
 
         JsonObject root = reparsed.getAsJsonObject();
         // RawNumber token preserved verbatim (no double rounding or zero stripping).
-        assertEquals(numberToken, root.get("num").getAsJsonPrimitive().toString());
         assertEquals(
             numberToken,
-            root.getAsJsonObject("nested").getAsJsonArray("arr").get(0).getAsJsonPrimitive().toString());
+            root.get("num")
+                .getAsJsonPrimitive()
+                .toString());
+        assertEquals(
+            numberToken,
+            root.getAsJsonObject("nested")
+                .getAsJsonArray("arr")
+                .get(0)
+                .getAsJsonPrimitive()
+                .toString());
 
         // Explicit null fields preserved both in parsed tree and wire bytes.
         assertTrue(root.has("nullField"));
-        assertTrue(root.get("nullField").isJsonNull());
-        assertTrue(root.getAsJsonObject("nested").has("innerNull"));
-        assertTrue(root.getAsJsonObject("nested").get("innerNull").isJsonNull());
+        assertTrue(
+            root.get("nullField")
+                .isJsonNull());
+        assertTrue(
+            root.getAsJsonObject("nested")
+                .has("innerNull"));
+        assertTrue(
+            root.getAsJsonObject("nested")
+                .get("innerNull")
+                .isJsonNull());
         assertTrue(new String(encoded, StandardCharsets.US_ASCII).contains("\"nullField\":null"));
-        assertEquals(textVal, root.get("text").getAsString());
-        assertEquals(flag, root.get("z_flag").getAsBoolean());
+        assertEquals(
+            textVal,
+            root.get("text")
+                .getAsString());
+        assertEquals(
+            flag,
+            root.get("z_flag")
+                .getAsBoolean());
     }
 
     @Property(tries = 200)
-    void jsonRejectsDuplicateKeysControlCharsAndExcessDepth(
-        @ForAll("safeJsonKeys") String key,
-        @ForAll @IntRange(min = 0, max = 31) int controlCode,
-        @ForAll @IntRange(min = 1, max = 10) int extraDepth) {
+    void jsonRejectsDuplicateKeysControlCharsAndExcessDepth(@ForAll("safeJsonKeys") String key,
+        @ForAll @IntRange(min = 0, max = 31) int controlCode, @ForAll @IntRange(min = 1, max = 10) int extraDepth) {
         // 1. Duplicate keys at root or nested object must throw IOException.
         byte[] dupRoot = ("{\"" + key + "\":1,\"" + key + "\":2}").getBytes(StandardCharsets.UTF_8);
         assertThrows(IOException.class, () -> NativeBlueprintJson.parse(dupRoot));
@@ -146,9 +168,7 @@ class NativeBlueprintCodecAndEditsPropertyTest {
 
         // 2. Unescaped ASCII control character inside a JSON string must throw IOException.
         String withCtrl = "{\"k\":\"pre" + (char) controlCode + "post\"}";
-        assertThrows(
-            IOException.class,
-            () -> NativeBlueprintJson.parse(withCtrl.getBytes(StandardCharsets.UTF_8)));
+        assertThrows(IOException.class, () -> NativeBlueprintJson.parse(withCtrl.getBytes(StandardCharsets.UTF_8)));
 
         // 3. Nesting beyond NativeBlueprintLimits.DEPTH must throw IOException.
         int depth = NativeBlueprintLimits.DEPTH + extraDepth;
@@ -158,7 +178,9 @@ class NativeBlueprintCodecAndEditsPropertyTest {
         for (int i = 0; i < depth; i++) deep.append(']');
         assertThrows(
             IOException.class,
-            () -> NativeBlueprintJson.parse(deep.toString().getBytes(StandardCharsets.UTF_8)));
+            () -> NativeBlueprintJson.parse(
+                deep.toString()
+                    .getBytes(StandardCharsets.UTF_8)));
 
         // 4. Trailing token after a valid JSON value must throw IOException.
         byte[] trailing = ("{\"" + key + "\":1} 2").getBytes(StandardCharsets.UTF_8);
@@ -167,10 +189,9 @@ class NativeBlueprintCodecAndEditsPropertyTest {
 
     @Property(tries = 200)
     void sparseEditRevertReturnsMinimalChangedOrdinalsAndSymmetricDiff(
-        @ForAll @IntRange(min = 2, max = 8) int cellCount,
-        @ForAll("smallOrdinalPicks") List<Integer> rawEditPicks,
-        @ForAll("smallOrdinalPicks") List<Integer> rawRevertPicks,
-        @ForAll("safeJsonStrings") String editedPrompt) throws IOException {
+        @ForAll @IntRange(min = 2, max = 8) int cellCount, @ForAll("smallOrdinalPicks") List<Integer> rawEditPicks,
+        @ForAll("smallOrdinalPicks") List<Integer> rawRevertPicks, @ForAll("safeJsonStrings") String editedPrompt)
+        throws IOException {
         String initialPrompt = "initial_prompt";
         String nextPrompt = editedPrompt.equals(initialPrompt) ? editedPrompt + "_v2" : editedPrompt;
 
@@ -193,17 +214,22 @@ class NativeBlueprintCodecAndEditsPropertyTest {
         doc.add("blueprint", bp);
 
         NativeBlueprintMigration.Result migrated = NativeBlueprintMigration.convert(
-            doc.toString().getBytes(StandardCharsets.UTF_8));
+            doc.toString()
+                .getBytes(StandardCharsets.UTF_8));
 
         try (NativeBlueprintDefinition def = NativeBlueprintDefinition.transientDefinition(migrated.bytes)) {
             NativeBlueprintEdits base = new NativeBlueprintEdits(def);
             assertTrue(base.isUnchanged());
-            assertTrue(base.changedOrdinals().isEmpty());
+            assertTrue(
+                base.changedOrdinals()
+                    .isEmpty());
             assertArrayEquals(new int[0], base.changedSince(base));
 
             SortedSet<Integer> editSet = new TreeSet<>();
             for (int pick : rawEditPicks) editSet.add(Math.floorMod(pick, cellCount));
-            int[] editOrdinals = editSet.stream().mapToInt(Integer::intValue).toArray();
+            int[] editOrdinals = editSet.stream()
+                .mapToInt(Integer::intValue)
+                .toArray();
 
             NativeBlueprintEdits edited = base.annotate(editOrdinals, nextPrompt, false);
             assertEquals(editSet, edited.changedOrdinals());
@@ -217,7 +243,9 @@ class NativeBlueprintCodecAndEditsPropertyTest {
             // Revert a subset of edited ordinals back to original prompt & excluded flag.
             SortedSet<Integer> revertSet = new TreeSet<>();
             for (int pick : rawRevertPicks) revertSet.add(Math.floorMod(pick, cellCount));
-            int[] revertOrdinals = revertSet.stream().mapToInt(Integer::intValue).toArray();
+            int[] revertOrdinals = revertSet.stream()
+                .mapToInt(Integer::intValue)
+                .toArray();
 
             NativeBlueprintEdits reverted = edited.annotate(revertOrdinals, initialPrompt, true);
             SortedSet<Integer> expectedRemaining = new TreeSet<>(editSet);
@@ -228,14 +256,20 @@ class NativeBlueprintCodecAndEditsPropertyTest {
             assertArrayEquals(reverted.changedSince(edited), edited.changedSince(reverted));
             assertArrayEquals(reverted.changedSince(base), base.changedSince(reverted));
             assertArrayEquals(
-                expectedRemaining.stream().mapToInt(Integer::intValue).toArray(),
+                expectedRemaining.stream()
+                    .mapToInt(Integer::intValue)
+                    .toArray(),
                 reverted.changedSince(base));
 
             // Reverting everything remaining leaves changedOrdinals empty.
             if (!expectedRemaining.isEmpty()) {
-                int[] rest = expectedRemaining.stream().mapToInt(Integer::intValue).toArray();
+                int[] rest = expectedRemaining.stream()
+                    .mapToInt(Integer::intValue)
+                    .toArray();
                 NativeBlueprintEdits clean = reverted.annotate(rest, initialPrompt, true);
-                assertTrue(clean.changedOrdinals().isEmpty());
+                assertTrue(
+                    clean.changedOrdinals()
+                        .isEmpty());
                 assertFalse(clean.changed(rest[0]));
             }
         }
@@ -251,15 +285,12 @@ class NativeBlueprintCodecAndEditsPropertyTest {
             .map(v -> "-" + v);
         Arbitrary<String> trailingZeroDecimals = Arbitraries.integers()
             .between(-10000, 10000)
-            .flatMap(whole -> Arbitraries.integers().between(1, 999).map(frac -> whole + "." + frac + "00"));
-        Arbitrary<String> specialTokens = Arbitraries.of(
-            "-0",
-            "0.0",
-            "-0.000",
-            "1e10",
-            "1.2300E-15",
-            "9007199254740993",
-            "123456789012345678901234567890");
+            .flatMap(
+                whole -> Arbitraries.integers()
+                    .between(1, 999)
+                    .map(frac -> whole + "." + frac + "00"));
+        Arbitrary<String> specialTokens = Arbitraries
+            .of("-0", "0.0", "-0.000", "1e10", "1.2300E-15", "9007199254740993", "123456789012345678901234567890");
         return Arbitraries.oneOf(largeInts, negLargeInts, trailingZeroDecimals, specialTokens);
     }
 
@@ -285,6 +316,10 @@ class NativeBlueprintCodecAndEditsPropertyTest {
 
     @Provide
     Arbitrary<List<Integer>> smallOrdinalPicks() {
-        return Arbitraries.integers().between(0, 15).list().ofMinSize(1).ofMaxSize(8);
+        return Arbitraries.integers()
+            .between(0, 15)
+            .list()
+            .ofMinSize(1)
+            .ofMaxSize(8);
     }
 }

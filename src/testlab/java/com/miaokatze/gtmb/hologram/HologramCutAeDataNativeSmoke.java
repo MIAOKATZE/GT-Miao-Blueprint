@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.snapshot;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;

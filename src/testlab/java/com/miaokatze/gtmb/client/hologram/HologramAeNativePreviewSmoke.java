@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import java.lang.reflect.Field;
 import java.util.List;
 
@@ -17,6 +16,7 @@ import net.minecraft.util.IIcon;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.miaokatze.gtmb.hologram.HologramAeNativePreview;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 import appeng.api.AEApi;
 import appeng.api.util.AEColor;

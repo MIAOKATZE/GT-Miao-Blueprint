@@ -107,7 +107,8 @@ final class HologramLazyDeclarationRegression {
             "fixed declaration recovers the native inert GT++ frame");
         HologramCapture.Cell cell = new HologramCapture.Cell(declared, 0, 0, 0);
         cell.block = frame;
-        Method destructive = TestSupport.method(HologramCellPolicy.class, "destructive", HologramCapture.Cell.class, Block.class, int.class);
+        Method destructive = TestSupport
+            .method(HologramCellPolicy.class, "destructive", HologramCapture.Cell.class, Block.class, int.class);
         SimpleAssert
             .eq(true, destructive.invoke(null, cell, frame, 0), "declared native inert frame can be dismantled");
         SimpleAssert.eq(false, destructive.invoke(null, cell, frame, 1), "undeclared frame metadata stays protected");

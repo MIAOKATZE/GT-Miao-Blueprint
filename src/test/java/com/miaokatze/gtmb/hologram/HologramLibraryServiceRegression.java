@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.get;
 import static com.miaokatze.gtmb.hologram.TestSupport.set;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -51,7 +52,8 @@ final class HologramLibraryServiceRegression {
             owner = player(unsafe, world, ownerId, "LibraryFixture");
             other = player(unsafe, world, UUID.randomUUID(), "OtherFixture");
             reconnect = player(unsafe, world, ownerId, "LibraryFixture");
-            Method authenticated = TestSupport.method(HologramLibraryService.class, "connectedProjector", EntityPlayerMP.class);
+            Method authenticated = TestSupport
+                .method(HologramLibraryService.class, "connectedProjector", EntityPlayerMP.class);
             SimpleAssert
                 .that((Boolean) authenticated.invoke(null, owner), "connected server projector fixture authenticated");
             Class<?> type = Class.forName("com.miaokatze.gtmb.hologram.HologramSession");
@@ -337,7 +339,8 @@ final class HologramLibraryServiceRegression {
     private static void retiredDraftSaveActions(HologramSession session) throws ReflectiveOperationException {
         EntityPlayerMP player = session.player;
         EmbeddedChannel channel = (EmbeddedChannel) player.playerNetServerHandler.netManager.channel();
-        Method dispatch = TestSupport.method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
+        Method dispatch = TestSupport
+            .method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
         channel.runPendingTasks();
         while (channel.readOutbound() != null) {}
         String receipt = session.blueprintSaveReceipt;
@@ -395,7 +398,8 @@ final class HologramLibraryServiceRegression {
         String publicId = "public_" + UUID.randomUUID();
         Field global = TestSupport.field(MinecraftServer.class, "mcServer");
         Object originalServer = global.get(null);
-        Method dispatch = TestSupport.method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
+        Method dispatch = TestSupport
+            .method(HologramNetwork.class, "dispatch", EntityPlayerMP.class, NBTTagCompound.class);
         EmbeddedChannel channel = (EmbeddedChannel) player.playerNetServerHandler.netManager.channel();
         SimpleAssert.that(
             sessions.get(owner) == session && !session.cancelled && channel.isOpen(),
@@ -823,7 +827,12 @@ final class HologramLibraryServiceRegression {
             set(session, "blueprintSaveJsonSha256", jsonHash);
             set(session, "blueprintSavePreviewSha256", "");
             set(session, "blueprintDirty", true);
-            Method remember = TestSupport.method(HologramLibraryFacade.class, "rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
+            Method remember = TestSupport.method(
+                HologramLibraryFacade.class,
+                "rememberSavedResult",
+                EntityPlayerMP.class,
+                NBTTagCompound.class,
+                byte[].class);
             remember.invoke(null, owner, proof, (byte[]) null);
             Object activeResult = results.get(owner.getUniqueID());
             NBTTagCompound activeProof = (NBTTagCompound) get(activeResult, "proof");
@@ -1015,7 +1024,12 @@ final class HologramLibraryServiceRegression {
             set(session, "blueprintSaveJsonSha256", reviewedHash);
             set(session, "blueprintSavePreviewSha256", "");
             set(session, "blueprintDirty", true);
-            Method rememberSource = TestSupport.method(HologramLibraryFacade.class, "rememberSavedResult", EntityPlayerMP.class, NBTTagCompound.class, byte[].class);
+            Method rememberSource = TestSupport.method(
+                HologramLibraryFacade.class,
+                "rememberSavedResult",
+                EntityPlayerMP.class,
+                NBTTagCompound.class,
+                byte[].class);
             rememberSource.invoke(null, owner, proof, reviewed);
             NBTTagCompound boundAck = (NBTTagCompound) proof.copy();
             boundAck.setString("op", "ackBlueprintSaved");

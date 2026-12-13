@@ -108,7 +108,8 @@ public final class HologramTestLabBlueprintProbe {
                 paid.job == 1 && paid.work.size() == 2,
                 "Production reviewed job did not admit two cells: " + paid.status);
             int slices = 0;
-            // Allow bounded production slices under cold-JIT/Spark (prepare, placement, terminal publish) before failing.
+            // Allow bounded production slices under cold-JIT/Spark (prepare, placement, terminal publish) before
+            // failing.
             while (paid.job == 1 && slices++ < 20) {
                 requireOwned(world, actor, x, y, z);
                 HologramTestLabConstructionDriver.step(paid);

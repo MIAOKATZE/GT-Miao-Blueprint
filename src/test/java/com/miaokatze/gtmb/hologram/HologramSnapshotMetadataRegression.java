@@ -3,8 +3,8 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Method;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.UUID;
 
@@ -623,7 +623,8 @@ final class HologramSnapshotMetadataRegression {
                 else continue;
                 scalars.add(field);
             }
-            java.lang.reflect.Method copy = TestSupport.method(HologramSnapshotMetadataSource.class, "copyScalars", type, type);
+            java.lang.reflect.Method copy = TestSupport
+                .method(HologramSnapshotMetadataSource.class, "copyScalars", type, type);
             copy.invoke(null, source, target);
             SimpleAssert.that(scalars.size() >= 5, "typed DTO oracle covers all scalar values");
             for (Field field : scalars) SimpleAssert.eq(

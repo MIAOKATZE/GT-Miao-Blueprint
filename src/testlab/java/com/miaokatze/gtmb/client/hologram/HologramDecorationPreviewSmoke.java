@@ -3,8 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +22,8 @@ import net.minecraft.util.IIcon;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
+
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 /** Installed decoration models: independently decoded native controls, skins, metadata and alpha geometry. */
 final class HologramDecorationPreviewSmoke {
@@ -112,7 +114,8 @@ final class HologramDecorationPreviewSmoke {
 
     /** Exact opt-in bridge to the existing common capture boundary; no production API widening. */
     private static NBTTagCompound capture(TileEntity tile) throws ReflectiveOperationException {
-        java.lang.reflect.Method capture = TestLabCommonOps.method(Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot"), "capture", TileEntity.class);
+        java.lang.reflect.Method capture = TestLabCommonOps
+            .method(Class.forName("com.miaokatze.gtmb.hologram.HologramDisplaySnapshot"), "capture", TileEntity.class);
         return (NBTTagCompound) capture.invoke(null, tile);
     }
 

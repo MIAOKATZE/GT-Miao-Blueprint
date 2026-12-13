@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 package com.miaokatze.gtmb.hologram;
 
-import java.lang.reflect.Method;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.Map;
 
 import net.minecraft.block.Block;
@@ -29,7 +29,8 @@ public final class HologramBwMaterialCompatibilityRegression {
         delegate.setAccessible(true);
         delegate.set(block, new cpw.mods.fml.common.registry.RegistryDelegate.Delegate<Block>(block, Block.class));
         Method mainData = TestSupport.method(cpw.mods.fml.common.registry.GameData.class, "getMain");
-        java.lang.reflect.Method register = TestSupport.method(cpw.mods.fml.common.registry.GameData.class, "registerBlock", Block.class, String.class, int.class);
+        java.lang.reflect.Method register = TestSupport
+            .method(cpw.mods.fml.common.registry.GameData.class, "registerBlock", Block.class, String.class, int.class);
         // No mod-discovery phase exists here; use the native registry insertion after FML's prefix selection.
         register.invoke(mainData.invoke(null), block, "bartworks:bw.werkstoffblockscasing.01", 3490);
         NBTTagCompound entry = entry();

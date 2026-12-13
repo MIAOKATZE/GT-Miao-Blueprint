@@ -175,7 +175,13 @@ public final class HologramSnapshotPublishRegression {
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) unsafe
             .allocateInstance(HologramServiceEditRegression.ReadOnlyWorld.class);
-        java.lang.reflect.Method factory = TestSupport.method(HologramLibraryServiceRegression.class, "player", sun.misc.Unsafe.class, HologramServiceEditRegression.ReadOnlyWorld.class, UUID.class, String.class);
+        java.lang.reflect.Method factory = TestSupport.method(
+            HologramLibraryServiceRegression.class,
+            "player",
+            sun.misc.Unsafe.class,
+            HologramServiceEditRegression.ReadOnlyWorld.class,
+            UUID.class,
+            String.class);
         EntityPlayerMP player = (EntityPlayerMP) factory
             .invoke(null, unsafe, world, UUID.randomUUID(), "SnapshotFixture");
         Field channel = TestSupport.field(HologramNetwork.class, "channel");
@@ -688,7 +694,8 @@ public final class HologramSnapshotPublishRegression {
         Field sessionsField = TestSupport.field(HologramWorkspace.class, "SESSIONS");
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
-        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
+        java.lang.reflect.Method factory = TestSupport
+            .method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
         HologramSession s = (HologramSession) factory.invoke(null, player, 3);
         s.virtualPlacement = true;
         s.virtualPreset.schema = 2;
@@ -850,7 +857,8 @@ public final class HologramSnapshotPublishRegression {
         java.util.Map<UUID, HologramSession> sessions = (java.util.Map<UUID, HologramSession>) sessionsField.get(null);
         HologramSession previous = sessions.get(player.getUniqueID());
         boolean creative = player.capabilities.isCreativeMode;
-        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
+        java.lang.reflect.Method factory = TestSupport
+            .method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
         Field tasksField = TestSupport.field(HologramSnapshotPreparation.class, "TASKS");
         HologramSession current = null;
         Object previousCache = null;
@@ -1212,7 +1220,8 @@ public final class HologramSnapshotPublishRegression {
 
     private static HologramSession presentationOrigin(EntityPlayerMP player)
         throws ReflectiveOperationException, java.io.IOException {
-        java.lang.reflect.Method factory = TestSupport.method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
+        java.lang.reflect.Method factory = TestSupport
+            .method(HologramResourcePlannerRegression.class, "session", EntityPlayerMP.class, int.class);
         HologramSession origin = (HologramSession) factory.invoke(null, player, 3);
         origin.virtualPlacement = false;
         origin.virtualPreset.schema = 2;

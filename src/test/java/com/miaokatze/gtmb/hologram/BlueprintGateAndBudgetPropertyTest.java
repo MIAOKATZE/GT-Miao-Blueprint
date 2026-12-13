@@ -30,8 +30,7 @@ class BlueprintGateAndBudgetPropertyTest {
 
     @Property(tries = 200)
     void requestGateConservesLeasesEnforcesCapsAndIsIdempotentOnDoubleClose(
-        @ForAll @IntRange(min = 1, max = 5) int perOwner,
-        @ForAll @IntRange(min = 1, max = 14) int maximum,
+        @ForAll @IntRange(min = 1, max = 5) int perOwner, @ForAll @IntRange(min = 1, max = 14) int maximum,
         @ForAll("gateOps") List<int[]> ops) {
         HologramRequestGate gate = new HologramRequestGate(perOwner, maximum);
         Object[] owners = new Object[] { new Object(), new Object(), new Object(), new Object() };
@@ -97,10 +96,8 @@ class BlueprintGateAndBudgetPropertyTest {
     }
 
     @Property(tries = 200)
-    void requestGateGenerationFencingBlocksStaleCloseAfterClear(
-        @ForAll @IntRange(min = 1, max = 4) int perOwner,
-        @ForAll @IntRange(min = 1, max = 10) int gen0Count,
-        @ForAll @IntRange(min = 1, max = 10) int gen1Count) {
+    void requestGateGenerationFencingBlocksStaleCloseAfterClear(@ForAll @IntRange(min = 1, max = 4) int perOwner,
+        @ForAll @IntRange(min = 1, max = 10) int gen0Count, @ForAll @IntRange(min = 1, max = 10) int gen1Count) {
         int maximum = Math.max(gen0Count, gen1Count) + 2;
         HologramRequestGate gate = new HologramRequestGate(perOwner, maximum);
         Object[] owners = new Object[] { new Object(), new Object(), new Object() };
@@ -142,8 +139,7 @@ class BlueprintGateAndBudgetPropertyTest {
     }
 
     @Property(tries = 200)
-    void planBudgetIsMonotonicAndStopsOnLimitOrTimeout(
-        @ForAll @IntRange(min = -5, max = 32) int rawLimit,
+    void planBudgetIsMonotonicAndStopsOnLimitOrTimeout(@ForAll @IntRange(min = -5, max = 32) int rawLimit,
         @ForAll @LongRange(min = -50L, max = 2000L) long rawNanos,
         @ForAll @LongRange(min = -1_000_000L, max = 1_000_000L) long startTime,
         @ForAll("stepDelays") List<Long> delays) {
@@ -201,22 +197,32 @@ class BlueprintGateAndBudgetPropertyTest {
         // Monotonicity: larger elapsed time never yields a larger remaining tick budget.
         long lo = Math.min(deltaA, deltaB);
         long hi = Math.max(deltaA, deltaB);
-        assertTrue(HologramWorkBudget.tickNanos(started, started + lo) >= HologramWorkBudget.tickNanos(started, started + hi));
+        assertTrue(
+            HologramWorkBudget.tickNanos(started, started + lo) >= HologramWorkBudget.tickNanos(started, started + hi));
     }
 
     @Provide
     Arbitrary<List<int[]>> gateOps() {
-        Arbitrary<int[]> op = Combinators.combine(
-            Arbitraries.frequencyOf(
-                net.jqwik.api.Tuple.of(5, Arbitraries.just(0)),
-                net.jqwik.api.Tuple.of(4, Arbitraries.just(1)),
-                net.jqwik.api.Tuple.of(1, Arbitraries.just(2))),
-            Arbitraries.integers().between(0, 31)).as((kind, idx) -> new int[] { kind, idx });
-        return op.list().ofMinSize(1).ofMaxSize(32);
+        Arbitrary<int[]> op = Combinators
+            .combine(
+                Arbitraries.frequencyOf(
+                    net.jqwik.api.Tuple.of(5, Arbitraries.just(0)),
+                    net.jqwik.api.Tuple.of(4, Arbitraries.just(1)),
+                    net.jqwik.api.Tuple.of(1, Arbitraries.just(2))),
+                Arbitraries.integers()
+                    .between(0, 31))
+            .as((kind, idx) -> new int[] { kind, idx });
+        return op.list()
+            .ofMinSize(1)
+            .ofMaxSize(32);
     }
 
     @Provide
     Arbitrary<List<Long>> stepDelays() {
-        return Arbitraries.longs().between(0L, 250L).list().ofMinSize(1).ofMaxSize(40);
+        return Arbitraries.longs()
+            .between(0L, 250L)
+            .list()
+            .ofMinSize(1)
+            .ofMaxSize(40);
     }
 }

@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import static com.miaokatze.gtmb.client.hologram.HologramUiCanvas.*;
 import static net.minecraft.client.gui.Gui.*;
 
@@ -18,6 +17,7 @@ import org.lwjgl.input.Keyboard;
 
 import com.miaokatze.gtmb.client.hologram.HologramUiLibrary.LibraryNavigation;
 import com.miaokatze.gtmb.client.hologram.HologramUiMemory.UiMemory;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 /** Internal diagnostics workflow; composed by the workstation, never part of the mod extension API. */
 final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {

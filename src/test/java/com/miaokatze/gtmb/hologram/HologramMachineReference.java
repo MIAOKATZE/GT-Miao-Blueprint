@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestSupport.require;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;

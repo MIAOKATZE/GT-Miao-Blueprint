@@ -101,7 +101,12 @@ public final class HologramCutTransforms {
                 Block.getBlockFromName(blockId),
                 source.getInteger("meta"),
                 source.hasKey("tile", 10) ? source.getCompoundTag("tile") : null,
-                baseX + x, baseY + y, baseZ + z, ox + position[0], oy + position[1], oz + position[2]);
+                baseX + x,
+                baseY + y,
+                baseZ + z,
+                ox + position[0],
+                oy + position[1],
+                oz + position[2]);
             try {
                 boolean handled = false;
                 for (CutTransforms.Adapter adapter : adapters) if (adapter.accepts(state.copy())) {

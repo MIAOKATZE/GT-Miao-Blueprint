@@ -214,7 +214,13 @@ public final class DecorationVoucherRegression {
             && (Item.getItemById(free) != null || Block.getBlockById(free) != net.minecraft.init.Blocks.air)) free--;
         if (free == 0) throw new AssertionError("No isolated glass fixture registry slot");
         // Vanilla's addObject routes through GameData and prefixes minecraft: outside an active Mod container.
-        java.lang.reflect.Method add = TestSupport.method(cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class, "add", int.class, String.class, Object.class, java.util.BitSet.class);
+        java.lang.reflect.Method add = TestSupport.method(
+            cpw.mods.fml.common.registry.FMLControlledNamespacedRegistry.class,
+            "add",
+            int.class,
+            String.class,
+            Object.class,
+            java.util.BitSet.class);
         add.invoke(Block.blockRegistry, free, name, block, new java.util.BitSet());
         add.invoke(Item.itemRegistry, free, name, new ItemBlock(block), new java.util.BitSet());
         return block;

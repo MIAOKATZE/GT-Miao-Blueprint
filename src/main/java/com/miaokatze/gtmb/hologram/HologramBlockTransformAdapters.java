@@ -44,11 +44,13 @@ final class HologramBlockTransformAdapters {
         add(d -> d.type("appeng."), (d, v) -> {
             ae(d.tile, v);
             if (d.block != null) {
-                String type = d.block.getClass().getName();
+                String type = d.block.getClass()
+                    .getName();
                 if ("appeng.block.solids.BlockQuartzPillar".equals(type)
                     || "appeng.block.misc.BlockQuartzTorch".equals(type)
                     || "appeng.block.misc.BlockLightDetector".equals(type))
-                    d.metadata = HologramCutTransformDirections.step(v).direction(d.metadata);
+                    d.metadata = HologramCutTransformDirections.step(v)
+                        .direction(d.metadata);
             }
         });
         add(d -> d.type("crazypants.enderio.conduit."), (d, v) -> enderIo(d.tile, v));
@@ -121,10 +123,12 @@ final class HologramBlockTransformAdapters {
         NBTTagList conduits = tag.getTagList("conduits", 10);
         for (int i = 0; i < conduits.tagCount(); i++) {
             NBTTagCompound root = conduits.getCompoundTagAt(i), body = root.getCompoundTag("conduit");
-            if (!root.getString("conduitType").startsWith("crazypants.enderio.conduit."))
+            if (!root.getString("conduitType")
+                .startsWith("crazypants.enderio.conduit."))
                 throw new IOException("Unsupported EnderIO conduit: " + root.getString("conduitType"));
             for (String key : new String[] { "connections", "externalConnections" }) if (body.hasKey(key, 11)) {
-                int[] dirs = body.getIntArray(key).clone();
+                int[] dirs = body.getIntArray(key)
+                    .clone();
                 for (int j = 0; j < dirs.length; j++) dirs[j] = pose.direction(dirs[j]);
                 body.setIntArray(key, dirs);
             }

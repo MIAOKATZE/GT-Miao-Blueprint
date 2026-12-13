@@ -164,7 +164,8 @@ final class HologramStructureProjectionRegression {
 
     private static void nativeHintProtocol(sun.misc.Unsafe unsafe,
         HologramDynamicDefinitionRegression.DynamicController controller) throws ReflectiveOperationException {
-        java.lang.reflect.Method players = TestSupport.method(HologramControllerCaptureRegression.class, "player", sun.misc.Unsafe.class);
+        java.lang.reflect.Method players = TestSupport
+            .method(HologramControllerCaptureRegression.class, "player", sun.misc.Unsafe.class);
         net.minecraft.entity.player.EntityPlayerMP player = (net.minecraft.entity.player.EntityPlayerMP) players
             .invoke(null, unsafe);
         HologramServiceEditRegression.ReadOnlyWorld world = (HologramServiceEditRegression.ReadOnlyWorld) player.worldObj;

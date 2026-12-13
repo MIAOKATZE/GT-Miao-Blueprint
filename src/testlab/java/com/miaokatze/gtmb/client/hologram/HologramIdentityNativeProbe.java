@@ -3,9 +3,9 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.lang.reflect.Field;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +26,7 @@ import net.minecraftforge.common.MinecraftForge;
 import org.lwjgl.input.Keyboard;
 
 import com.google.gson.GsonBuilder;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -160,7 +161,8 @@ public final class HologramIdentityNativeProbe {
         mc.resize(mc.displayWidth, mc.displayHeight);
         GuiScreen parent = mc.currentScreen;
         screen = new HologramScreen(new HologramState(data));
-        java.lang.reflect.Field capture = TestLabCommonOps.field(HologramTestLabUiDiagnostics.class, "captureRenderSmokeAction");
+        java.lang.reflect.Field capture = TestLabCommonOps
+            .field(HologramTestLabUiDiagnostics.class, "captureRenderSmokeAction");
         capture.setBoolean(screen.ui.diagnostics, true);
         screen.openFrom(parent);
         screen.ui.shell.selectDockPage(2);
@@ -248,7 +250,8 @@ public final class HologramIdentityNativeProbe {
                 require(viewport != null, "identity viewport is visible");
                 // ScrollWidget reads the context's native wheel value, rather than the dispatch direction argument.
                 // Set only this probe event's context and restore it immediately after synthetic MUI dispatch.
-                java.lang.reflect.Field wheel = TestLabCommonOps.field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
+                java.lang.reflect.Field wheel = TestLabCommonOps
+                    .field(com.cleanroommc.modularui.screen.viewport.GuiContext.class, "mouseWheel");
                 Object context = screen.getScreen()
                     .getContext();
                 int previousWheel = wheel.getInt(context);

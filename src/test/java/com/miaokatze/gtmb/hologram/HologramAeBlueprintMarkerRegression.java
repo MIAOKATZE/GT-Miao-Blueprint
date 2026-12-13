@@ -148,7 +148,11 @@ public final class HologramAeBlueprintMarkerRegression {
                 int.class,
                 Object.class);
             nativeSlot.setAccessible(true);
-            Method clear = TestSupport.method(HologramAeBlueprint.class, "clearPartDefinitionMarkers", NBTTagCompound.class, HologramAeBlueprint.Slot.class);
+            Method clear = TestSupport.method(
+                HologramAeBlueprint.class,
+                "clearPartDefinitionMarkers",
+                NBTTagCompound.class,
+                HologramAeBlueprint.Slot.class);
             NBTTagCompound original = marker("unsupported_part_item", "extra:2");
             NBTTagList entries = original.getTagList(HologramAeBlueprint.UNRESOLVED, 10);
             entries.appendTag(entry("unsupported_part", "extra:2/hidden"));

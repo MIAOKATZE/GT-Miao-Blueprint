@@ -291,7 +291,13 @@ public final class HologramBlueprintProcessingRegression {
             java.lang.reflect.Constructor<?> constructor = reviewsType.getDeclaredConstructor();
             constructor.setAccessible(true);
             Object reviews = constructor.newInstance();
-            Method select = TestSupport.method(reviewsType, "select", HologramPresets.Cell.class, String.class, String.class, NBTTagCompound.class);
+            Method select = TestSupport.method(
+                reviewsType,
+                "select",
+                HologramPresets.Cell.class,
+                String.class,
+                String.class,
+                NBTTagCompound.class);
             NBTTagCompound tag = new NBTTagCompound();
             tag.setTag("testData", new NBTTagCompound());
             String encoded = HologramBlueprintNbt.encodeCanonical(tag);
@@ -299,7 +305,13 @@ public final class HologramBlueprintProcessingRegression {
             select.invoke(reviews, cell, "tile", encoded, tag);
             Field preserved = TestSupport.field(selected.getClass(), "preserved");
             SimpleAssert.that(preserved.get(selected) == null, "ordinary scopes record no preservation payload");
-            Method finish = TestSupport.method(reviewsType, "finish", HologramPresets.Cell.class, String.class, selected.getClass(), String.class);
+            Method finish = TestSupport.method(
+                reviewsType,
+                "finish",
+                HologramPresets.Cell.class,
+                String.class,
+                selected.getClass(),
+                String.class);
             finish.invoke(reviews, cell, "tile", selected, encoded);
             SimpleAssert.eq(1, scans[0], "identical selections and their final save reuse one actual planner result");
             tag.getCompoundTag("testData")
@@ -888,7 +900,8 @@ public final class HologramBlueprintProcessingRegression {
         pipe.setString("id", "BaseMetaPipeEntity");
         HologramPresets.validateGtPayload(pipe, 23, "BaseMetaPipeEntity");
         expectIo(() -> HologramPresets.validateGtPayload(pipe, 23, "BaseMetaTileEntity"));
-        Method validate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
+        Method validate = TestSupport
+            .method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
         HologramPresets.Cell spoof = HologramPresets.cell(new ItemStack(Blocks.stone), 0, 0, 0, -1, false);
         spoof.block = "minecraft:dirt";
         try {
@@ -912,7 +925,8 @@ public final class HologramBlueprintProcessingRegression {
     }
 
     private static void ordinaryMaterialVariantBoundary() throws Exception {
-        Method validate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
+        Method validate = TestSupport
+            .method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class);
         variant(validate, Blocks.wool, 15, 15);
         rejectVariant(validate, Blocks.wool, 15, 0);
         for (int meta = 0; meta < 16; meta++) {
@@ -962,7 +976,8 @@ public final class HologramBlueprintProcessingRegression {
         rejectVariant(validate, directional, 2, 1);
 
         HologramPresets.Cell candidate = HologramPresets.cell(new ItemStack(Blocks.wool, 1, 15), 0, 0, 0, -1, false);
-        Method paletteValidate = TestSupport.method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class, boolean.class);
+        Method paletteValidate = TestSupport
+            .method(HologramPresets.class, "validateBlueprintCell", HologramPresets.Cell.class, boolean.class);
         paletteValidate.invoke(null, candidate, false);
         SimpleAssert.eq(
             15,
@@ -1329,7 +1344,13 @@ public final class HologramBlueprintProcessingRegression {
     private static void atomicPolicyLibrary() throws Exception {
         Field cache = TestSupport.field(HologramProcessingPresets.class, "cached");
         Object previous = cache.get(null);
-        Method entry = TestSupport.method(HologramProcessingPresets.class, "entry", String.class, String.class, HologramBlueprintProcessing.Policy.class, boolean.class);
+        Method entry = TestSupport.method(
+            HologramProcessingPresets.class,
+            "entry",
+            String.class,
+            String.class,
+            HologramBlueprintProcessing.Policy.class,
+            boolean.class);
         Method write = TestSupport.method(HologramProcessingPresets.class, "write", Path.class, List.class);
         Method read = TestSupport.method(HologramProcessingPresets.class, "read", Path.class);
         Path directory = Files.createTempDirectory("gtmb-processing-regression-");

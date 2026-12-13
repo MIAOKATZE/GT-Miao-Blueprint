@@ -60,24 +60,33 @@ final class HologramCutTransformMetadata {
         int up = pose.direction(UP);
         boolean verticalAxis = up == UP || up == DOWN, nibble = m >= 0 && m <= 15;
         if (strict ? horizontalController(b) || b == Blocks.ladder
-            : b instanceof BlockChest || b instanceof BlockFurnace || b instanceof BlockEnderChest
-                || b instanceof BlockLadder || b == Blocks.wall_sign) {
-            if (strict) return (b == Blocks.ladder ? verticalAxis : up == UP) && m >= 2 && m <= 5
-                ? pose.direction(m)
+            : b instanceof BlockChest || b instanceof BlockFurnace
+                || b instanceof BlockEnderChest
+                || b instanceof BlockLadder
+                || b == Blocks.wall_sign) {
+            if (strict) return (b == Blocks.ladder ? verticalAxis : up == UP) && m >= 2 && m <= 5 ? pose.direction(m)
                 : UNREPRESENTABLE;
             int face = m & 7, next = pose.direction(face);
             return face < 6 && next >= 2 ? (m & ~7) | next : UNREPRESENTABLE;
         }
-        if (strict ? b == Blocks.hopper || b == Blocks.dispenser || b == Blocks.dropper || b == Blocks.piston
-            || b == Blocks.sticky_piston || b == Blocks.piston_head
-            : b instanceof BlockDispenser || b instanceof BlockHopper || b instanceof BlockPistonBase
+        if (strict
+            ? b == Blocks.hopper || b == Blocks.dispenser
+                || b == Blocks.dropper
+                || b == Blocks.piston
+                || b == Blocks.sticky_piston
+                || b == Blocks.piston_head
+            : b instanceof BlockDispenser || b instanceof BlockHopper
+                || b instanceof BlockPistonBase
                 || b instanceof BlockPistonExtension) {
             int face = m & 7;
             if (strict && (!nibble || b == Blocks.hopper && (up != UP || face == UP))) return UNREPRESENTABLE;
             return face < 6 ? (m & ~7) | pose.direction(face) : UNREPRESENTABLE;
         }
-        if (strict ? b == Blocks.stone_button || b == Blocks.wooden_button || b == Blocks.torch
-            || b == Blocks.redstone_torch || b == Blocks.unlit_redstone_torch
+        if (strict
+            ? b == Blocks.stone_button || b == Blocks.wooden_button
+                || b == Blocks.torch
+                || b == Blocks.redstone_torch
+                || b == Blocks.unlit_redstone_torch
             : b instanceof BlockTorch || b instanceof BlockButton) {
             boolean button = b instanceof BlockButton;
             if (strict && (button ? !nibble || !verticalAxis : m < 1 || m > 5)) return UNREPRESENTABLE;
@@ -91,7 +100,8 @@ final class HologramCutTransformMetadata {
             int[] x = pose.vector(1, 0, 0), z = pose.vector(0, 0, 1);
             if (x[1] != 0 || z[1] != 0) return UNREPRESENTABLE;
             int base = indexOf(SIGN_HEADINGS, pose.direction(3), 0, 4);
-            return base == UNREPRESENTABLE ? UNREPRESENTABLE : Math.floorMod(base * 4 + (x[0] * z[2] - z[0] * x[2]) * m, 16);
+            return base == UNREPRESENTABLE ? UNREPRESENTABLE
+                : Math.floorMod(base * 4 + (x[0] * z[2] - z[0] * x[2]) * m, 16);
         }
         if (strict ? b.getClass() == BlockStairs.class : b instanceof BlockStairs) {
             if (strict && (m < 0 || m > 7 || !verticalAxis)) return UNREPRESENTABLE;
@@ -116,7 +126,8 @@ final class HologramCutTransformMetadata {
             if (!strict) return LEGACY;
             return m == 0 ? (up == UP ? 0 : UNREPRESENTABLE) : m == 1 && verticalAxis ? 1 : UNREPRESENTABLE;
         }
-        if (strict ? b == Blocks.air || b.getClass() == Block.class : b.getClass() == Block.class || b.getClass() == BlockAir.class)
+        if (strict ? b == Blocks.air || b.getClass() == Block.class
+            : b.getClass() == Block.class || b.getClass() == BlockAir.class)
             return !strict || nibble ? m : UNREPRESENTABLE;
         return LEGACY;
     }

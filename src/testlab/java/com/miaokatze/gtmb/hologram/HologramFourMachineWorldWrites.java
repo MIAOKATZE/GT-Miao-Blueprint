@@ -3,6 +3,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
+
 import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.Map;
