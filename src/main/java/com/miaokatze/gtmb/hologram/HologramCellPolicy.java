@@ -1006,7 +1006,7 @@ final class HologramCellPolicy {
             if (id.equals(s.areaStructureId)) continue;
             HologramSession other = HologramAreaDeclarations.areaDeclarationSession(s, area, id);
             HologramCapture.Cell shared = other == null || other.capture == null ? null
-                : other.capture.positions.get(HologramValues.position(cell));
+                : other.capture.positions.get(cell.x, cell.y, cell.z);
             if (shared == null || other.capture.incomplete || other.capture.pending || !other.capture.sourceCurrent()) {
                 result.clear();
                 cell.candidateComplete = false;

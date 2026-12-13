@@ -471,7 +471,7 @@ final class HologramBlueprintEditor {
         cell.role = "manual";
         s.manualPositions.put(HologramValues.position(cell), cell);
         s.capture.cells.add(cell);
-        s.capture.positions.put(HologramValues.position(cell), cell);
+        s.capture.positions.put(cell);
         s.selected = s.capture.cells.size() - 1;
         s.selectedIndices.clear();
         s.selectedIndices.add(s.selected);
@@ -917,8 +917,7 @@ final class HologramBlueprintEditor {
         int excluded = 0;
         for (HologramAePolicy.Issue issue : s.virtualPreset.aeIssues) {
             if (!"blocker".equals(issue.severity)) continue;
-            HologramCapture.Cell cell = s.capture.positions
-                .get((s.x + issue.x) + "," + (s.y + issue.y) + "," + (s.z + issue.z));
+            HologramCapture.Cell cell = s.capture.positions.get((s.x + issue.x), (s.y + issue.y), (s.z + issue.z));
             if (cell != null && !cell.anchor && !cell.excluded) {
                 cell.excluded = true;
                 excluded++;

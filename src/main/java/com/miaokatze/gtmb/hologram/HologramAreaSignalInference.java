@@ -393,8 +393,8 @@ final class HologramAreaSignalInference {
         if (signalWinner == null) {
             signalWinner = candidate;
             winnerWeight = accepted.weight;
-        } else if (accepted.weight == winnerWeight && !signalWinner.positions.keySet()
-            .equals(candidate.positions.keySet())) ambiguous = true;
+        } else if (accepted.weight == winnerWeight && !signalWinner.positions.sameKeys(candidate.positions))
+            ambiguous = true;
         nextCandidate();
     }
 

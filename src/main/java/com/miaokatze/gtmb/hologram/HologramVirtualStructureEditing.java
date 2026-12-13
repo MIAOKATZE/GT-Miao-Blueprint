@@ -571,7 +571,7 @@ final class HologramVirtualStructureEditing {
         private static void append(HologramCapture capture, HologramCapture.Cell cell) throws IOException {
             HologramBlueprintLimits.require((long) capture.cells.size() + 1);
             capture.cells.add(cell);
-            capture.positions.put(HologramValues.position(cell), cell);
+            capture.positions.put(cell);
         }
     }
 }

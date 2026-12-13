@@ -50,7 +50,14 @@ final class HologramBuildOrHintsRegression {
                     SimpleAssert
                         .that(!capture.incomplete && !capture.pending, "direct capture completes: " + capture.failure);
                     Set<String> expected = nativePositions(controller);
-                    Set<String> actual = new HashSet<>(capture.positions.keySet());
+                    Set<String> actual = new HashSet<>();
+                    for (var cell : capture.cells) {
+                        String key = HologramValues.position(cell);
+                        SimpleAssert
+                            .that(capture.positions.get(key) == cell, "the index agrees with every native coordinate");
+                        actual.add(key);
+                    }
+                    SimpleAssert.eq(actual.size(), capture.positions.size(), "no unexpected indexed coordinates");
                     actual.remove("0,100,0");
                     SimpleAssert
                         .eq(expected, actual, "positive and negative anchors retain native rotated/flipped positions");

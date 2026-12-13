@@ -392,7 +392,7 @@ final class HologramBlueprintProjection {
             }
             int index = s.capture.cells.size();
             s.capture.cells.add(cell);
-            s.capture.positions.put(HologramValues.position(cell), cell);
+            s.capture.positions.put(cell);
             if (target != null) {
                 s.pins.put(index, target.copy());
                 s.coordinatePins.put(HologramValues.position(cell), target.copy());

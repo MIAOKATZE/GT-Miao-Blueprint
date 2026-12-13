@@ -161,4 +161,45 @@ class BlueprintAssemblyPropertyTest {
             assertEquals(generations.size(), ids.size());
         }
     }
+
+    @net.jqwik.api.Property(tries = 216)
+    void captureKeysKeepTheFullSignedTuple(@net.jqwik.api.ForAll int x, @net.jqwik.api.ForAll int y,
+        @net.jqwik.api.ForAll int z) {
+        var table = new HologramCapture.Positions();
+        var expected = new java.util.HashMap<String, HologramCapture.Cell>();
+        int[] xs = { 0, x, x ^ (1 << 26), -1, 1, Integer.MAX_VALUE, Integer.MIN_VALUE };
+        int[] ys = { 0, y, y ^ (1 << 12), -1, 255, 4096 };
+        int[] zs = { 0, z, z ^ (1 << 26), -1, 1 };
+        for (int i : xs) for (int j : ys) for (int k : zs) {
+            var cell = new HologramCapture.Cell(null, i, j, k);
+            String key = i + "," + j + "," + k;
+            var old = expected.putIfAbsent(key, cell);
+            org.junit.jupiter.api.Assertions.assertSame(old, table.putIfAbsent(cell));
+            org.junit.jupiter.api.Assertions.assertSame(expected.get(key), table.get(i, j, k));
+            org.junit.jupiter.api.Assertions.assertSame(expected.get(key), table.get(key));
+            org.junit.jupiter.api.Assertions.assertSame(expected.put(key, cell), table.put(cell));
+        }
+        org.junit.jupiter.api.Assertions.assertEquals(expected.size(), table.size());
+        for (var entry : expected.entrySet())
+            org.junit.jupiter.api.Assertions.assertSame(entry.getValue(), table.get(entry.getKey()));
+        org.junit.jupiter.api.Assertions.assertNull(table.get("00,0,0"));
+        org.junit.jupiter.api.Assertions.assertNull(table.get("0,0,0,1"));
+        org.junit.jupiter.api.Assertions.assertNull(table.get("+,0,0"));
+        org.junit.jupiter.api.Assertions.assertNull(table.get("-0,0,0"));
+        var copy = new HologramCapture.Positions();
+        copy.putAll(expected);
+        org.junit.jupiter.api.Assertions.assertTrue(copy.sameKeys(table));
+        org.junit.jupiter.api.Assertions.assertTrue(table.sameKeys(copy));
+        var a = new HologramCapture.Positions();
+        var b = new HologramCapture.Positions();
+        a.put(new HologramCapture.Cell(null, 0, 0, 0));
+        b.put(new HologramCapture.Cell(null, 0, 0, 0));
+        a.put(new HologramCapture.Cell(null, Integer.MAX_VALUE, y, z));
+        b.put(new HologramCapture.Cell(null, Integer.MIN_VALUE, y, z));
+        org.junit.jupiter.api.Assertions.assertFalse(a.sameKeys(b));
+        table.clear();
+        org.junit.jupiter.api.Assertions.assertEquals(0, table.size());
+        for (String key : expected.keySet()) org.junit.jupiter.api.Assertions.assertNull(table.get(key));
+    }
+
 }

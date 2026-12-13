@@ -47,7 +47,7 @@ final class HologramSnapshots {
             }
             HologramAeProtocol.Preview preview = s.ae.preview;
             if (!authoring && preview != null && s.capture != null) {
-                HologramCapture.Cell cell = s.capture.positions.get(preview.x + "," + preview.y + "," + preview.z);
+                HologramCapture.Cell cell = s.capture.positions.get(preview.x, preview.y, preview.z);
                 if (cell == null || !preview.current(
                     s.id,
                     s.toolId,

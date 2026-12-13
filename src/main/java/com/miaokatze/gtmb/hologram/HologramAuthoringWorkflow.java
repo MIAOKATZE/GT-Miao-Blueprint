@@ -53,7 +53,7 @@ final class HologramAuthoringWorkflow {
             if (!active.equals(action.getString("structureId")))
                 throw new java.io.IOException("AE preview structure changed");
             HologramCapture.Cell cell = s.capture.positions
-                .get(action.getInteger("x") + "," + action.getInteger("y") + "," + action.getInteger("z"));
+                .get(action.getInteger("x"), action.getInteger("y"), action.getInteger("z"));
             if (cell == null || !HologramSessionPolicy.editableStructureCell(s, cell)
                 || !HologramSessionPolicy.membershipEnabled(s, cell)
                 || cell.excluded
@@ -299,8 +299,7 @@ final class HologramAuthoringWorkflow {
         Map<HologramCapture.Cell, Integer> indices = new java.util.IdentityHashMap<>();
         for (int i = 0; i < s.capture.cells.size(); i++) indices.put(s.capture.cells.get(i), i);
         for (HologramPresets.Cell saved : sanitized.preset.cells) {
-            HologramCapture.Cell cell = s.capture.positions
-                .get((s.x + saved.x) + "," + (s.y + saved.y) + "," + (s.z + saved.z));
+            HologramCapture.Cell cell = s.capture.positions.get((s.x + saved.x), (s.y + saved.y), (s.z + saved.z));
             if (cell == null) continue;
             if (saved.item != null && (!saved.item.equals(cell.blueprintItem) || saved.damage != cell.blueprintDamage)
                 && HologramNativePlacement.supportedBlueprint(cell.block, saved.tileNbt)
@@ -426,7 +425,7 @@ final class HologramAuthoringWorkflow {
                 HologramEditState before = new HologramEditState(s);
                 for (HologramPresets.Cell saved : edited.cells) {
                     HologramCapture.Cell cell = s.capture.positions
-                        .get((s.x + saved.x) + "," + (s.y + saved.y) + "," + (s.z + saved.z));
+                        .get((s.x + saved.x), (s.y + saved.y), (s.z + saved.z));
                     if (cell != null) {
                         cell.tileNbt = saved.tileNbt == null ? "" : saved.tileNbt;
                         cell.resourceFingerprint = "";
@@ -576,7 +575,7 @@ final class HologramAuthoringWorkflow {
                         if (!indexedAnnotations && !dirty.isEmpty() && s.virtualPreset != null) {
                             for (HologramPresets.Cell saved : s.virtualPreset.cells) {
                                 HologramCapture.Cell cell = s.capture.positions
-                                    .get((s.x + saved.x) + "," + (s.y + saved.y) + "," + (s.z + saved.z));
+                                    .get((s.x + saved.x), (s.y + saved.y), (s.z + saved.z));
                                 if (cell == null) continue;
                                 saved.prompt = cell.prompt;
                                 saved.excluded = cell.excluded;
@@ -1307,8 +1306,7 @@ final class HologramAuthoringWorkflow {
     /** Keep a live area overview attached after storage publishes a detached saved snapshot. */
     static void publishSavedBlueprint(HologramSession s, HologramPresets.Preset preset) {
         if (s.capture != null) for (HologramPresets.Cell saved : preset.cells) {
-            HologramCapture.Cell cell = s.capture.positions
-                .get((s.x + saved.x) + "," + (s.y + saved.y) + "," + (s.z + saved.z));
+            HologramCapture.Cell cell = s.capture.positions.get((s.x + saved.x), (s.y + saved.y), (s.z + saved.z));
             if (cell == null) continue;
             if (saved.item != null && (!saved.item.equals(cell.blueprintItem) || saved.damage != cell.blueprintDamage)
                 && HologramNativePlacement.supportedBlueprint(cell.block, saved.tileNbt)

@@ -124,7 +124,7 @@ final class HologramLegacyStructureScope {
         }
 
         HologramCapture.Cell cell(int xx, int yy, int zz) {
-            return capture.positions.get((x + xx) + "," + (y + yy) + "," + (z + zz));
+            return capture.positions.get((x + xx), (y + yy), (z + zz));
         }
 
         public boolean exists(int xx, int yy, int zz) {

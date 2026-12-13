@@ -138,7 +138,7 @@ final class HologramSnapshotMetadataSource {
                         : copyCell(original.cells.get(cursor++), publishSource);
                     if (draftOnly) {
                         HologramCapture.Cell authoring = project ? s.capture.cells.get(cursor - 1)
-                            : s.capture.positions.get((s.x + cell.x) + "," + (s.y + cell.y) + "," + (s.z + cell.z));
+                            : s.capture.positions.get((s.x + cell.x), (s.y + cell.y), (s.z + cell.z));
                         if (authoring == null && cursor <= s.capture.cells.size()) {
                             HologramCapture.Cell candidate = s.capture.cells.get(cursor - 1);
                             if (candidate.x == s.x + cell.x && candidate.y == s.y + cell.y

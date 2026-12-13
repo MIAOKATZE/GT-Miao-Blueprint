@@ -211,8 +211,7 @@ final class HologramBuildPreparation {
             }
             for (HologramAePolicy.Issue issue : s.virtualPreset.aeIssues) {
                 if (!"blocker".equals(issue.severity)) continue;
-                HologramCapture.Cell cell = s.capture.positions
-                    .get((s.x + issue.x) + "," + (s.y + issue.y) + "," + (s.z + issue.z));
+                HologramCapture.Cell cell = s.capture.positions.get((s.x + issue.x), (s.y + issue.y), (s.z + issue.z));
                 if (cell != null && !cell.excluded && HologramSessionPolicy.membershipEnabled(s, cell)) {
                     s.status = "AE 蓝图仍有未明确处理的净化问题；请在预览中清除对应标记，再核对施工计划";
                     return false;

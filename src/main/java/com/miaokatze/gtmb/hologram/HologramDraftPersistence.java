@@ -340,7 +340,7 @@ final class HologramDraftPersistence {
             if (position.length != 3
                 || !HologramSessionPolicy.validRelativePosition(s, position[0], position[1], position[2])) continue;
             HologramCapture.Cell cell = s.capture.positions
-                .get((s.x + position[0]) + "," + (s.y + position[1]) + "," + (s.z + position[2]));
+                .get((s.x + position[0]), (s.y + position[1]), (s.z + position[2]));
             if (cell == null) continue;
             cell.prompt = HologramSessionPolicy.boundedPrompt(row.getString("prompt"));
             cell.excluded = row.getBoolean("excluded");

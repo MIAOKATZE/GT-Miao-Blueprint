@@ -24,6 +24,7 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureLibAPI;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -38,6 +39,7 @@ import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 /** Armed only during a server-thread preview. Hints describe appearance, never permission to write. */
 public final class HologramCapture {
@@ -67,7 +69,86 @@ public final class HologramCapture {
     private boolean buildPieceCalls, buildOrHintsCalls;
     final List<Piece> pieces = new ArrayList<>();
     final List<Cell> cells = new ArrayList<>();
-    final Map<String, Cell> positions = new HashMap<>();
+    final Positions positions = new Positions();
+
+    /** Pack native coordinates once. Historic and detached tuples outside the native range must not alias. */
+    static final class Positions {
+
+        private final Long2ObjectOpenHashMap<Cell> packed = new Long2ObjectOpenHashMap<>();
+        private Map<String, Cell> extended;
+
+        private static boolean exact(long id, int x, int y, int z) {
+            return CoordinatePacker.unpackX(id) == x && CoordinatePacker.unpackY(id) == y
+                && CoordinatePacker.unpackZ(id) == z;
+        }
+
+        Cell get(int x, int y, int z) {
+            long id = CoordinatePacker.pack(x, y, z);
+            if (exact(id, x, y, z)) return packed.get(id);
+            return extended == null ? null : extended.get(x + "," + y + "," + z);
+        }
+
+        Cell put(Cell cell) {
+            long id = CoordinatePacker.pack(cell.x, cell.y, cell.z);
+            if (exact(id, cell.x, cell.y, cell.z)) return packed.put(id, cell);
+            if (extended == null) extended = new HashMap<>();
+            return extended.put(HologramValues.position(cell), cell);
+        }
+
+        Cell putIfAbsent(Cell cell) {
+            Cell prior = get(cell.x, cell.y, cell.z);
+            if (prior == null) put(cell);
+            return prior;
+        }
+
+        // Edit journals and manual membership keys remain canonical text on the wire.
+        Cell get(String key) {
+            if (key == null) return null;
+            int a = key.indexOf(','), b = key.indexOf(',', a + 1);
+            if (a < 1 || b <= a + 1) return null;
+            try {
+                var c = get(
+                    Integer.parseInt(key.substring(0, a)),
+                    Integer.parseInt(key.substring(a + 1, b)),
+                    Integer.parseInt(key.substring(b + 1)));
+                return c != null && HologramValues.position(c)
+                    .equals(key) ? c : null;
+            } catch (NumberFormatException invalid) {
+                return null;
+            }
+        }
+
+        boolean containsKey(String key) {
+            return get(key) != null;
+        }
+
+        Cell put(String key, Cell cell) {
+            if (!HologramValues.position(cell)
+                .equals(key)) throw new IllegalArgumentException("Mismatched position");
+            return put(cell);
+        }
+
+        void putAll(Map<String, Cell> entries) {
+            entries.forEach(this::put);
+        }
+
+        boolean sameKeys(Positions other) {
+            return size() == other.size() && packed.keySet()
+                .equals(other.packed.keySet())
+                && (extended == null || (other.extended != null && extended.keySet()
+                    .equals(other.extended.keySet())));
+        }
+
+        int size() {
+            return packed.size() + (extended == null ? 0 : extended.size());
+        }
+
+        void clear() {
+            packed.clear();
+            extended = null;
+        }
+    }
+
     final IdentityHashMap<IStructureElement<?>, Map<Pair<Integer, ExactKey>, HologramCasingFallback.Target>> casingCache = new IdentityHashMap<>();
     final IdentityHashMap<IStructureElement<?>, HologramReplacementFamily.Family> familyCache = new IdentityHashMap<>();
     final IdentityHashMap<IStructureElement<?>, String> roleCache = new IdentityHashMap<>();
@@ -805,14 +886,13 @@ public final class HologramCapture {
             IStructureWalker walker = new IStructureWalker() {
 
                 public boolean visit(IStructureElement element, World w, int xx, int yy, int zz, int a, int b, int c) {
-                    String position = xx + "," + yy + "," + zz;
-                    Cell existing = capture.positions.get(position);
+                    Cell existing = capture.positions.get(xx, yy, zz);
                     if (existing != null) {
                         if (existing.element == element && ItemStack.areItemStacksEqual(
                             capture.projectionOnly ? capture.pieces.get(existing.projectionPiece).trigger
                                 : existing.elementTrigger,
                             piece.trigger)) return true;
-                        capture.fail("CONFLICTING_CELL " + position);
+                        capture.fail("CONFLICTING_CELL " + xx + "," + yy + "," + zz);
                         return false;
                     }
                     if (capture.cells.size() >= LIMIT) {
@@ -824,7 +904,7 @@ public final class HologramCapture {
                     cell.sourceAuthority = capture.sourceBinding == null ? null : capture.sourceBinding.authority;
                     if (xx == x && yy == y && zz == z) capture.declaredAnchorIndex = capture.cells.size();
                     capture.cells.add(cell);
-                    capture.positions.put(position, cell);
+                    capture.positions.put(cell);
                     capture.current = cell;
                     try {
                         Map<Pair<Integer, ExactKey>, Cell> targets = null;
@@ -1190,7 +1270,7 @@ public final class HologramCapture {
             return;
         }
         cells.add(anchor);
-        positions.put(x + "," + y + "," + z, anchor);
+        positions.put(anchor);
     }
 
     private HologramCasingFallback.Target casing(IStructureElement<?> element, ItemStack trigger) {

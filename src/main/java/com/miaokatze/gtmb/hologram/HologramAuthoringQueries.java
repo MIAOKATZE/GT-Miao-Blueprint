@@ -60,7 +60,8 @@ final class HologramAuthoringQueries {
             NBTTagCompound row = rows.getCompoundTagAt(index);
             String key = row.getInteger("x") + "," + row.getInteger("y") + "," + row.getInteger("z");
             HologramAeBlueprint.Analysis analysis = analyses.get(key);
-            HologramCapture.Cell cell = s.capture == null ? null : s.capture.positions.get(key);
+            HologramCapture.Cell cell = s.capture == null ? null
+                : s.capture.positions.get(row.getInteger("x"), row.getInteger("y"), row.getInteger("z"));
             if ("identity.foreign_owner".equals(row.getString("code"))) {
                 row.setString("resolution", "deidentifyBlueprint");
                 continue;

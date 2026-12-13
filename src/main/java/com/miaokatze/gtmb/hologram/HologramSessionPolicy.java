@@ -52,7 +52,7 @@ final class HologramSessionPolicy {
             || s.virtualPreset.schema < 2
             || s.mode != 0
             || s.capture == null) return false;
-        HologramCapture.Cell cell = s.capture.positions.get(x + "," + y + "," + z);
+        HologramCapture.Cell cell = s.capture.positions.get(x, y, z);
         return cell != null && cell.stableIndex >= 0
             && cell.stableIndex < s.capture.cells.size()
             && s.capture.cells.get(cell.stableIndex) == cell

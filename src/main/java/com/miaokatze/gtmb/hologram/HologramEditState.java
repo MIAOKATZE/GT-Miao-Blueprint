@@ -275,7 +275,7 @@ final class HologramEditState {
             for (HologramCapture.Cell saved : geometry) {
                 HologramCapture.Cell cell = HologramBlueprintData.blueprintCell(saved, saved.x, saved.y, saved.z);
                 capture.cells.add(cell);
-                capture.positions.put(HologramValues.position(cell), cell);
+                capture.positions.put(cell);
             }
             s.capture = capture;
             s.selectedIndices.clear();

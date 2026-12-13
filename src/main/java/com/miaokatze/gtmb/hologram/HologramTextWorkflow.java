@@ -283,7 +283,7 @@ final class HologramTextWorkflow {
             if (!HologramSessionPolicy.previewReach(s.player, wx, wy, wz))
                 throw new IOException(text.noun() + "位置超出编辑距离");
             String key = wx + "," + wy + "," + wz;
-            HologramCapture.Cell occupied = capture == null ? null : capture.positions.get(key);
+            HologramCapture.Cell occupied = capture == null ? null : capture.positions.get(wx, wy, wz);
             if (occupiedPositions.contains(key)) throw new IOException(text.noun() + "与工作区内容冲突，请移动后确认");
             HologramCapture.Cell added = generatedCell(host, cell, wx, wy, wz);
             HologramBlueprintData.setMemberships(added, java.util.Collections.singletonList(text.id));

@@ -109,7 +109,16 @@ final class HologramLegacyStructureScopeRegression {
             outside.blueprintBlock = outside.blueprintItem = "minecraft:gold_block";
             append(session, outside, new ItemStack(Blocks.gold_block));
             protectedKeys.add(HologramValues.position(outside));
-            Map<String, HologramCapture.Cell> before = new HashMap<>(session.capture.positions);
+            Map<String, HologramCapture.Cell> before = new HashMap<>();
+            for (var cell : session.capture.cells) {
+                String key = HologramValues.position(cell);
+                SimpleAssert.that(
+                    session.capture.positions.get(key) == cell,
+                    "every captured member has one exact index entry");
+                before.put(key, cell);
+            }
+            SimpleAssert
+                .eq(before.size(), session.capture.positions.size(), "capture keys and index agree before the shrink");
             Map<String, String> payloads = new HashMap<>();
             for (String key : protectedKeys) {
                 HologramCapture.Cell cell = before.get(key);

@@ -276,7 +276,7 @@ final class HologramPlacementJobs {
                 if (!current()) throw new java.io.IOException("施工上下文已变化。");
                 int index = indices.get(prepared++);
                 var cell = capture.cells.get(index);
-                capture.positions.putIfAbsent(HologramValues.position(cell), cell);
+                capture.positions.putIfAbsent(cell);
                 if (mode == 2 || cell.anchor && !s.virtual) continue;
                 var sample = HologramCellPolicy.targetFor(s, cell, index);
                 if (sample == null) continue;
@@ -394,7 +394,7 @@ final class HologramPlacementJobs {
             // Matched rows do not authorize later writes; the first committed change freezes formation admission.
             if (changed) startedWriting = true;
             if (changed && target == finalAnchor) anchorRemoved = true;
-            var cell = capture.positions.get(target.x + "," + target.y + "," + target.z);
+            var cell = capture.positions.get(target.x, target.y, target.z);
             if (cell != null) {
                 cell.status = changed ? operation() == HologramStockNativeWire.Operation.DEMOLISH ? "removed"
                     : mode == 1 ? "replaced" : "placed" : "satisfied";
