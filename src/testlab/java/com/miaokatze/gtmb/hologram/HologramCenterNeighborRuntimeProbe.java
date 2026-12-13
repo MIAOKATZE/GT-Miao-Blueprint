@@ -192,8 +192,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
         report.setInteger("controllerId", controllerItem.getItemDamage());
         report.setString(
             "fixturePreparation",
-            CANDIDATE_TIMING ? "Real native construct and native-item ports sourced from detached NEI"
-                : "Native construct and NEI completion; no GTMB business cost claim");
+            "Real native construct and native-item ports sourced from detached NEI; no GTMB business cost claim");
         report.setBoolean("forcedFormedFlag", false);
         report.setBoolean("cleanupPending", false);
         report.setTag("neighbors", neighbors);
@@ -242,13 +241,11 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     if (p.tile() instanceof BaseMetaTileEntity tile && (p.x() != x || p.y() != y || p.z() != z)) {
                         var offset = relative(p.x(), p.y(), p.z());
                         nativePorts.add(offset);
-                        if (CANDIDATE_TIMING) {
-                            require(tile.getMetaTileEntity() instanceof MTEHatch, "Unexpected native example member");
-                            require(
-                                nativePortSeeds.put(offset, new PortSeed(tile.getMetaTileID(), tile.getFrontFacing()))
-                                    == null,
-                                "Duplicate detached example port: " + offset);
-                        }
+                        require(tile.getMetaTileEntity() instanceof MTEHatch, "Unexpected native example member");
+                        require(
+                            nativePortSeeds.put(offset, new PortSeed(tile.getMetaTileID(), tile.getFrontFacing()))
+                                == null,
+                            "Duplicate detached example port: " + offset);
                     }
                 }
                 if (placements.hasNext()) return;
@@ -283,8 +280,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 1, standingZ + dz));
                     owned.add(new HologramNativeTargetPlan.Offset(dx, 2, standingZ + dz));
                 }
+                require(nativePortSeeds.size() == 7, "Expected seven native example ports: " + nativePortSeeds);
                 if (CANDIDATE_TIMING) {
-                    require(nativePortSeeds.size() == 7, "Expected seven .92 native example ports: " + nativePortSeeds);
                     preflight = owned.iterator();
                     phase = 4;
                 } else {
@@ -990,12 +987,10 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             report.setInteger("nativePreparationExpectedMask", (1 << SECTORS) - 1);
             checkpoint("native-center-construct", x, y, z);
             ((IConstructable) live.getMetaTileEntity()).construct(signal.copy(), false);
-            checkpoint("native-nei-completion-and-ports", x, y, z);
-            if (CANDIDATE_TIMING) installDetachedNativePorts();
-            else live.getMetaTileEntity()
-                .getClass()
-                .getMethod("onPreviewStructureComplete", ItemStack.class)
-                .invoke(live.getMetaTileEntity(), signal.copy());
+            // The preview callback is not an item placement contract. On the registered real world it left
+            // all seven ports as casing (five sectors, never formed). Keep the same three observations and gates.
+            checkpoint("native-example-ports", x, y, z);
+            installDetachedNativePorts();
             long bodyAudit = System.nanoTime();
             int actualNonAir = 0;
             for (var p : expected) if (!world.isAirBlock(x + p.x(), y + p.y(), z + p.z())) actualNonAir++;
