@@ -93,6 +93,47 @@ class BlueprintAssemblyPropertyTest {
         assertEquals(expected, new HashSet<>(frozen));
     }
 
+    @Property(tries = 256)
+    void lateWatchKeepsOnlyUnreleasedPreimagesAcrossChunks(
+        @ForAll @Size(min = 1, max = 90) List<@IntRange(min = 0, max = 255) Integer> order,
+        @ForAll @IntRange(min = 0, max = 25) int quota) {
+        var accepted = new HashSet<Cell>();
+        var pending = new HologramAssemblyLayout.Changes(c -> accepted.size() < quota && accepted.add(c));
+        var initial = new HashSet<Cell>();
+        for (int n : order) {
+            var before = new Cell((n & 3) * 16 - 17, (n >> 4) * 16 + 15, ((n >> 2) & 3) * 16 - 17, 0, 0, 0, -1, -1, -1);
+            var after = new Cell(before.x(), before.y(), before.z(), 1, 0, 0, -1, -1, -1);
+            if (initial.size() < quota) initial.add(before);
+            pending.changed(before, after);
+            pending.changed(before, after);
+        }
+        var detached = pending.freeze(c -> { throw new AssertionError("non-neutral"); });
+        assertEquals(initial, accepted);
+        var untouched = new HashSet<>(initial);
+        var replay = new HologramAssemblyLayout.Changes(c -> untouched.remove(c));
+        for (var row : detached) {
+            var c = row.before();
+            assertTrue(replay.replay(c));
+            assertTrue(replay.replay(c));
+            var key = HologramAssemblyLayout.chunk(c);
+            var group = new HashSet<Cell>();
+            for (var n : initial) if (HologramAssemblyLayout.chunk(n) == key) group.add(n);
+            var seen = new HashSet<Cell>();
+            var slots = pending.hidden(key);
+            while (slots.hasNext()) assertTrue(seen.add(pending.before(slots.nextInt())));
+            assertEquals(group, seen);
+            pending.release(c);
+            pending.release(c);
+            assertTrue(initial.remove(c));
+        }
+        assertTrue(
+            initial.isEmpty() && untouched.isEmpty()
+                && pending.chunks()
+                    .isEmpty());
+        assertEquals(accepted.size(), detached.size());
+        for (var row : detached) assertTrue(accepted.contains(row.before()));
+    }
+
     @Property(tries = 250)
     void aWrongPeerTickNeverDelaysOrAdvancesTheOperatorsClock(@ForAll @IntRange(min = 1, max = 600) int ready,
         @ForAll @IntRange(min = -1, max = 600) int observer, @ForAll @IntRange(min = 0, max = 121) int wait) {

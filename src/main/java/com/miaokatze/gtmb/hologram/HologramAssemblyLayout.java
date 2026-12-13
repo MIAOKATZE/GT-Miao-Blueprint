@@ -18,15 +18,18 @@ import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.github.bsideup.jabel.Desugar;
-import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Bounds;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
 
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.ints.IntIterators;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
 /** The workshop's partitionImpactGeometry, applied to distinct committed world cells, before chunk paging. */
 final class HologramAssemblyLayout {
@@ -34,37 +37,97 @@ final class HologramAssemblyLayout {
     @Desugar
     record Change(Cell before, Cell after) {}
 
-    /** Single writer until finish. Only the detached values, never the admission callback, go to the worker. */
+    /** One index serves coalescing, replay admission and late watchers. Workers get detached immutable rows only. */
     static final class Changes {
 
-        private final Long2ObjectOpenHashMap<Change> rows = new Long2ObjectOpenHashMap<>();
-        private final LongOpenHashSet neutral = new LongOpenHashSet();
+        // One-based slot; zero means absent, even at world cell (0,0,0).
+        private final Long2ObjectOpenHashMap<Int2IntOpenHashMap> hidden = new Long2ObjectOpenHashMap<>();
+        private final ArrayList<Change> rows = new ArrayList<>();
+        private final ObjectOpenHashSet<Cell> neutral = new ObjectOpenHashSet<>();
         private final Predicate<Cell> hold;
+        private boolean frozen;
 
         Changes(Predicate<Cell> hold) {
             this.hold = hold;
         }
 
-        void changed(Cell before, Cell after) {
-            if (before == null || after == null || before.equals(after)) return;
-            long key = CoordinatePacker.pack(before.x(), before.y(), before.z());
-            Change known = rows.get(key);
-            if (known == null) {
-                if (hold.test(before)) rows.put(key, new Change(before, after));
-                return;
-            }
-            rows.put(key, new Change(known.before(), after));
-            if (known.before()
-                .equals(after)) neutral.add(key);
-            else neutral.remove(key);
+        private static int local(Cell c) {
+            return c.y() << 8 | (c.z() & 15) << 4 | (c.x() & 15);
         }
 
-        Collection<Change> freeze(Consumer<Cell> release) {
-            var iterator = neutral.iterator();
-            while (iterator.hasNext()) release.accept(
-                rows.remove(iterator.nextLong())
-                    .before());
-            return rows.values();
+        void changed(Cell before, Cell after) {
+            if (!frozen && before != null && after != null && !before.equals(after)) admit(before, after, false);
+        }
+
+        boolean replay(Cell before) {
+            return admit(before, before, true);
+        }
+
+        private boolean admit(Cell before, Cell after, boolean replay) {
+            long key = chunk(before);
+            int pos = local(before);
+            var slots = hidden.get(key);
+            int id = slots == null ? 0 : slots.get(pos);
+            if (id == 0) {
+                if (!hold.test(before)) return false;
+                if (slots == null) hidden.put(key, slots = new Int2IntOpenHashMap());
+                rows.add(new Change(before, after));
+                slots.put(pos, rows.size());
+            } else if (!replay) {
+                var first = before(id);
+                rows.set(id - 1, new Change(first, after));
+                if (first.equals(after)) neutral.add(first);
+                else neutral.remove(first);
+            }
+            return true;
+        }
+
+        // Splice only net-zero rows. Each swap also moves the chunk's slot, including a later neutral.
+        List<Change> freeze(Consumer<Cell> release) {
+            frozen = true;
+            for (var cell : neutral) {
+                int slot = remove(cell) - 1;
+                var tail = rows.remove(rows.size() - 1);
+                if (slot < rows.size()) {
+                    rows.set(slot, tail);
+                    var moved = tail.before();
+                    hidden.get(chunk(moved))
+                        .put(local(moved), slot + 1);
+                }
+                release.accept(cell);
+            }
+            neutral.clear();
+            return new ArrayList<>(rows);
+        }
+
+        private int remove(Cell cell) {
+            long key = chunk(cell);
+            var slots = hidden.get(key);
+            if (slots == null) return 0;
+            int id = slots.remove(local(cell));
+            if (slots.isEmpty()) hidden.remove(key);
+            return id;
+        }
+
+        void release(Cell cell) {
+            int id = remove(cell);
+            if (id != 0) rows.set(id - 1, null);
+        }
+
+        Cell before(int id) {
+            return rows.get(id - 1)
+                .before();
+        }
+
+        IntIterator hidden(long key) {
+            var slots = hidden.get(key);
+            return slots == null ? IntIterators.EMPTY_ITERATOR
+                : slots.values()
+                    .iterator();
+        }
+
+        LongSet chunks() {
+            return hidden.keySet();
         }
     }
 

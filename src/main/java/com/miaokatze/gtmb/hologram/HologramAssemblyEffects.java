@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.hologram;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -32,7 +31,6 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.world.ChunkWatchEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
-import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Clock;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
@@ -193,9 +191,9 @@ public final class HologramAssemblyEffects {
         final ForgeDirection front;
         final int dimension;
         private HologramAssemblyLayout.Changes changes = new HologramAssemblyLayout.Changes(this::hold);
-        private final Map<Long, Long2ObjectOpenHashMap<Cell>> holding = new HashMap<>();
-        private final Map<Long, List<Cell>> dirty = new HashMap<>(), releases = new HashMap<>();
-        private final Map<Long, List<Frame>> showing = new HashMap<>();
+        private final Long2ObjectOpenHashMap<List<Cell>> dirty = new Long2ObjectOpenHashMap<>(),
+            releases = new Long2ObjectOpenHashMap<>();
+        private final Long2ObjectOpenHashMap<List<Frame>> showing = new Long2ObjectOpenHashMap<>();
         private final ArrayDeque<Frame> playing = new ArrayDeque<>();
         private final Map<Frame, Set<EntityPlayerMP>> delivered = new IdentityHashMap<>();
         private CompletableFuture<List<Frame>> layout;
@@ -237,18 +235,13 @@ public final class HologramAssemblyEffects {
         }
 
         private boolean hold(Cell before) {
-            long chunk = HologramAssemblyLayout.chunk(before);
-            long key = CoordinatePacker.pack(before.x(), before.y(), before.z());
-            var local = holding.computeIfAbsent(chunk, ignored -> new Long2ObjectOpenHashMap<>());
-            if (local.containsKey(key)) return true;
             if (retained >= MAX_RETAINED) {
                 abort();
                 return false;
             }
             admittedCells++;
             retained++;
-            local.put(key, before);
-            dirty.computeIfAbsent(chunk, ignored -> new ArrayList<>())
+            dirty.computeIfAbsent(HologramAssemblyLayout.chunk(before), ignored -> new ArrayList<>())
                 .add(before);
             return true;
         }
@@ -290,12 +283,11 @@ public final class HologramAssemblyEffects {
         }
 
         private void finishLayout() {
-            var frozen = changes.freeze(c -> {
-                release(c);
-                releases.computeIfAbsent(HologramAssemblyLayout.chunk(c), ignored -> new ArrayList<>())
-                    .add(c);
-            });
-            changes = null;
+            var frozen = changes.freeze(
+                c -> {
+                    releases.computeIfAbsent(HologramAssemblyLayout.chunk(c), ignored -> new ArrayList<>())
+                        .add(c);
+                });
             flush();
             if (frozen.isEmpty()) {
                 endPrefix();
@@ -363,12 +355,13 @@ public final class HologramAssemblyEffects {
             }
         }
 
-        private void release(Cell c) {
-            long chunk = HologramAssemblyLayout.chunk(c);
-            var inChunk = holding.get(chunk);
-            if (inChunk != null) {
-                inChunk.remove(CoordinatePacker.pack(c.x(), c.y(), c.z()));
-                if (inChunk.isEmpty()) holding.remove(chunk);
+        private void signalChunks(long now, boolean release) {
+            var chunks = changes.chunks()
+                .iterator();
+            while (chunks.hasNext()) {
+                long key = chunks.nextLong();
+                broadcast(
+                    new Mask(id, dimension, now, (int) key, (int) (key >>> 32), release, Collections.emptyList()));
             }
         }
 
@@ -376,12 +369,7 @@ public final class HologramAssemblyEffects {
             if (disposed) return;
             long now = world.getTotalWorldTime();
             if (now >= nextHeartbeat) {
-                for (var chunk : holding.values()) if (!chunk.isEmpty()) {
-                    Cell at = chunk.values()
-                        .iterator()
-                        .next();
-                    broadcast(new Mask(id, dimension, now, at.x() >> 4, at.z() >> 4, false, Collections.emptyList()));
-                }
+                signalChunks(now, false);
                 nextHeartbeat = now + 500;
             }
             if (layout != null && layout.isDone()) {
@@ -420,7 +408,7 @@ public final class HologramAssemblyEffects {
                         HologramAssemblyWire.observed(peer, frame);
                     } else deliver(peer, frame);
                 });
-                for (Cell c : frame.cells()) release(c);
+                for (Cell c : frame.cells()) changes.release(c);
                 frames.set(cursor, null);
                 cursor++;
                 expires = Math.max(expires, frame.endTick());
@@ -464,11 +452,11 @@ public final class HologramAssemblyEffects {
         private void watch(EntityPlayerMP player, int cx, int cz) {
             if (!permits(player, cx, cz)) return;
             long key = ChunkCoordIntPair.chunkXZ2Int(cx, cz), now = world.getTotalWorldTime();
-            var hidden = holding.get(key);
-            if (hidden != null) {
+            var hidden = changes.hidden(key);
+            if (hidden.hasNext()) {
                 List<Cell> page = new ArrayList<>(HologramAssemblyWire.PAGE);
-                for (Cell cell : hidden.values()) {
-                    page.add(cell);
+                while (hidden.hasNext()) {
+                    page.add(changes.before(hidden.nextInt()));
                     if (page.size() == HologramAssemblyWire.PAGE) {
                         send(player, new Mask(id, dimension, now, cx, cz, false, page));
                         page = new ArrayList<>(HologramAssemblyWire.PAGE);
@@ -500,7 +488,6 @@ public final class HologramAssemblyEffects {
             sites.remove(id, this);
             if (layout != null) layout.cancel(false);
             changes = null;
-            holding.clear();
             dirty.clear();
             releases.clear();
             showing.clear();
@@ -523,20 +510,7 @@ public final class HologramAssemblyEffects {
             if (disposed) return;
             endPrefix();
             for (var peer : warmPeers) sendClock(peer, -2);
-            for (var chunk : holding.values()) if (!chunk.isEmpty()) {
-                Cell at = chunk.values()
-                    .iterator()
-                    .next();
-                broadcast(
-                    new Mask(
-                        id,
-                        dimension,
-                        world.getTotalWorldTime(),
-                        at.x() >> 4,
-                        at.z() >> 4,
-                        true,
-                        Collections.emptyList()));
-            }
+            signalChunks(world.getTotalWorldTime(), true);
             dispose();
         }
     }
@@ -560,7 +534,7 @@ public final class HologramAssemblyEffects {
             java.util.Comparator.comparingInt(Frame::group)
                 .thenComparingLong(Frame::startTick));
         for (Frame f : sorted) for (Cell cell : f.cells()) {
-            if (!site.hold(f.motion() == HologramAssemblyWire.Motion.CRUSH ? cell : cell.air())) return;
+            if (!site.changes.replay(f.motion() == HologramAssemblyWire.Motion.CRUSH ? cell : cell.air())) return;
         }
         site.flush();
         site.start(sorted);
