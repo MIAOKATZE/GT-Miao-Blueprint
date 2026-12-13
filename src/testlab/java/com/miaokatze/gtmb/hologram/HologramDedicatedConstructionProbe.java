@@ -1399,8 +1399,37 @@ public final class HologramDedicatedConstructionProbe {
         } else completePaidFixture();
     }
 
+    /** Never restore the paid body underneath the opt-in final camera. No change to formal runs or deadlines. */
+    private boolean landingDrained() throws Exception {
+        if (!HologramDedicatedAssemblyProbe.expected() || System.getProperty("gtmb.testlab.motionTrace") == null)
+            return true;
+        Path path = output.resolve("client-88.json");
+        if (!Files.isRegularFile(path)) return false;
+        var witness = read(path);
+        var frame = witness.getAsJsonObject("frame");
+        require(
+            run.equals(
+                witness.get("runId")
+                    .getAsString())
+                && paidRequest.toString()
+                    .equals(
+                        witness.get("request")
+                            .getAsString())
+                && paidSample.get("assemblyJob")
+                    .equals(witness.get("job"))
+                && frame.get("nativeQuiet")
+                    .getAsInt() == 3
+                && frame.get("fallbacks")
+                    .getAsInt() == 0
+                && frame.get("waiting")
+                    .getAsInt() == 0,
+            "No exact paid native drain witness");
+        paidSample.add("nativeDrain", witness);
+        return true;
+    }
+
     private void completePaidFixture() throws Exception {
-        if (assembly != null && (!assembly.settledPaid(paidRequest) || !assembly.replayFormed())) {
+        if (assembly != null && (!assembly.settledPaid(paidRequest) || !assembly.replayFormed() || !landingDrained())) {
             paidCompletionPending = true;
             return;
         }

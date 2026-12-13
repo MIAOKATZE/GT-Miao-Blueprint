@@ -30,6 +30,10 @@ public final class HologramAssemblyLanding implements AutoCloseable {
     private static long installed, frame;
     private long observed = -1;
 
+    static int waitingSections() {
+        return waiting.size();
+    }
+
     static long uploads() {
         return installed;
     }

@@ -756,6 +756,10 @@ public final class HologramAssemblyAnimation {
         return Math.pow(1 - u * u * (3 - 2 * u), 1.4);
     }
 
+    static int fallbackPieces() {
+        return INSTANCE.finishing.size();
+    }
+
     static boolean rendering() {
         return INSTANCE.approach != null || !INSTANCE.groups.isEmpty()
             || !INSTANCE.holds.isEmpty()

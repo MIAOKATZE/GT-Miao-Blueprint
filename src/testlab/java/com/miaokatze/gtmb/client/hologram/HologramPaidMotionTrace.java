@@ -26,6 +26,9 @@ public final class HologramPaidMotionTrace {
     private long last, worst, sequence;
     private int count, prefix, authoritative, free, still;
     private boolean contact;
+    private int fallbackPeak, waitingPeak;
+    private boolean drained;
+    private final it.unimi.dsi.fastutil.longs.LongArrayList gaps = new it.unimi.dsi.fastutil.longs.LongArrayList();
     private int nativeFrames, firstReceipt = -1, lastLanding = -1;
     private UUID request, job;
     private double progress;
@@ -57,6 +60,7 @@ public final class HologramPaidMotionTrace {
     private void observe(Minecraft mc, Path output, long clickedAt) {
         long now = System.nanoTime();
         worst = Math.max(worst, now - (last == 0 ? clickedAt : last));
+        if (last > 0) gaps.add(now - last);
         last = now;
         count++;
         boolean world = mc.currentScreen == null && mc.theWorld != null && Display.isVisible();
@@ -76,7 +80,11 @@ public final class HologramPaidMotionTrace {
             && !HologramAssemblyAnimation.rendering()
             && !HologramAssemblyMask.hasLightSnapshots()
             && !HologramAssemblyLight.active();
-        nativeFrames = released ? nativeFrames + 1 : 0;
+        int fallbacks = HologramAssemblyAnimation.fallbackPieces();
+        int waiting = HologramAssemblyLanding.waitingSections();
+        fallbackPeak = Math.max(fallbackPeak, fallbacks);
+        waitingPeak = Math.max(waitingPeak, waiting);
+        nativeFrames = released && waiting == 0 ? nativeFrames + 1 : 0;
         if (fresh && view.terrainReadyParts() > 0 && firstReceipt < 0) firstReceipt = count;
         if (fresh && view.landedBatches() > 0) lastLanding = count;
         boolean photograph = capture
@@ -91,6 +99,10 @@ public final class HologramPaidMotionTrace {
             var row = new JsonObject();
             row.addProperty("frame", count);
             row.addProperty("nativeQuiet", nativeFrames);
+            row.addProperty("fallbacks", fallbacks);
+            row.addProperty("waiting", waiting);
+            row.addProperty("uploads", HologramAssemblyLanding.uploads());
+            row.addProperty("worldTick", mc.theWorld == null ? -1 : mc.theWorld.getTotalWorldTime());
             row.addProperty("world", world);
             row.addProperty("visible", Display.isVisible());
             row.addProperty("active", Display.isActive());
@@ -124,6 +136,20 @@ public final class HologramPaidMotionTrace {
                 row.addProperty("captureNanos", System.nanoTime() - now);
             }
             timeline.add(row);
+            if (nativeFrames == 3 && !drained) {
+                var marker = new JsonObject();
+                marker.addProperty("runId", System.getProperty("miaotest.host.runId"));
+                marker.addProperty("request", String.valueOf(request));
+                marker.addProperty("job", String.valueOf(job));
+                marker.add("frame", row);
+                try {
+                    com.miaokatze.gtmb.hologram.HologramDedicatedConstructionProbe
+                        .write(output.resolve("client-88.json"), marker);
+                } catch (Exception error) {
+                    throw new IllegalStateException("Native landing witness could not be written", error);
+                }
+                drained = true;
+            }
         }
         progress = 0;
     }
@@ -147,6 +173,16 @@ public final class HologramPaidMotionTrace {
         r.addProperty("firstTerrainReadyFrame", t.firstReceipt);
         r.addProperty("lastLandingFrame", t.lastLanding);
         r.addProperty("worstGapNanos", t.worst);
+        r.addProperty("maxFallbacks", t.fallbackPeak);
+        r.addProperty("maxWaiting", t.waitingPeak);
+        long[] gaps = t.gaps.toLongArray();
+        java.util.Arrays.sort(gaps);
+        r.addProperty("frameIntervals", gaps.length);
+        if (gaps.length > 0) {
+            r.addProperty("gapP50", gaps[(gaps.length - 1) / 2]);
+            r.addProperty("gapP95", gaps[(int) Math.ceil(gaps.length * .95) - 1]);
+            r.addProperty("gapMax", gaps[gaps.length - 1]);
+        }
         r.add("timeline", t.timeline);
         r.add("phases", t.phases);
         result.add("motion", r);
