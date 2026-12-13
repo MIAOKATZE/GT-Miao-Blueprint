@@ -27,6 +27,20 @@ public final class HologramAssemblyClientRegression {
 
     public static void run() {
         HologramAssemblyLightRegression.verify();
+        var claims = new HologramAssemblyAnimation.Claims<Integer>();
+        for (int i = 0; i < 32; i++) claims.keep(i, 12000);
+        claims.keep(0, 12001);
+        for (int i = 0; i < 12000; i++) check(claims.expire(i) == 0, "dormant claims must not walk the map");
+        check(
+            claims.expire(12000) == 32 && claims.byChunk.size() == 1 && claims.byChunk.containsKey(0),
+            "shared expiry must keep an extended replay guard");
+        check(claims.expire(12001) == 1 && claims.byChunk.isEmpty(), "final extended guard released");
+        claims.keep(-1, 13000);
+        claims.byChunk.remove(-1);
+        claims.keep(-1, 14000);
+        check(claims.expire(13000) == 1 && claims.byChunk.containsKey(-1), "unload cannot retire a later claim");
+        claims.clear();
+        check(claims.expire(14000) == 0, "dimension reset has no remaining work");
         UUID token = new UUID(11, 12);
         var hidden = new Cell(-17, 66, 15, 1, 0, 0, -1, -1, -1);
         var seen = new Cell(-16, 66, 15, 1, 0, 0, -1, -1, -1);

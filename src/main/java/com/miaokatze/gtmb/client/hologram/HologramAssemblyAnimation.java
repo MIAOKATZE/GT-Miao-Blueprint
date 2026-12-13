@@ -70,7 +70,7 @@ public final class HologramAssemblyAnimation {
 
     private static final HologramAssemblyAnimation INSTANCE = new HologramAssemblyAnimation();
     private final Map<ChunkJob, Hold> holds = new LinkedHashMap<>();
-    private final Map<ChunkJob, Claim> claimed = new HashMap<>();
+    private final Claims<ChunkJob> claimed = new Claims<>();
     private final Map<UUID, Warmup> warmups = new HashMap<>();
 
     // Keep optional renderer types out of the outer class. A section omitted from the native visible lists
@@ -303,7 +303,7 @@ public final class HologramAssemblyAnimation {
         for (Shape shape : INSTANCE.shapes.values()) {
             for (int x = minX >> 4; x <= maxX >> 4; x++) for (int z = minZ >> 4; z <= maxZ >> 4; z++) {
                 if (shape.chunks.containsKey(chunk(x, z))
-                    || INSTANCE.claimed.containsKey(new ChunkJob(shape.job, x, z))) return true;
+                    || INSTANCE.claimed.byChunk.containsKey(new ChunkJob(shape.job, x, z))) return true;
             }
         }
         return false;
@@ -313,7 +313,7 @@ public final class HologramAssemblyAnimation {
         if (y < 0 || y > 255) return false;
         for (Shape shape : INSTANCE.shapes.values()) {
             if (shape.contains(x, y, z)) return true;
-            Claim claim = INSTANCE.claimed.get(new ChunkJob(shape.job, x >> 4, z >> 4));
+            Claim claim = INSTANCE.claimed.byChunk.get(new ChunkJob(shape.job, x >> 4, z >> 4));
             if (claim != null && claim.cells.get(y << 8 | (z & 15) << 4 | (x & 15))) return true;
         }
         return false;
@@ -360,7 +360,7 @@ public final class HologramAssemblyAnimation {
         if (mask.worldTick() + 1200 <= world.getTotalWorldTime() || unloaded(key)) return;
         if (mask.cells()
             .isEmpty() && !holds.containsKey(key)) return;
-        Claim claim = claimed.get(key);
+        Claim claim = claimed.byChunk.get(key);
         Hold hold = holds.get(key);
         if (hold != null) hold.last = Math.max(hold.last, mask.worldTick());
         for (Cell cell : mask.cells()) {
@@ -450,8 +450,7 @@ public final class HologramAssemblyAnimation {
     }
 
     private void claim(ChunkJob key, Frame frame, List<Cell> cells) {
-        Claim claim = claimed.computeIfAbsent(key, unused -> new Claim());
-        claim.until = Math.max(claim.until, frame.endTick() + 1200);
+        Claim claim = claimed.keep(key, frame.endTick() + 1200);
         for (Cell c : cells) claim.cells.set(chunkIndex(c));
         release(key, cells);
     }
@@ -571,16 +570,13 @@ public final class HologramAssemblyAnimation {
             return;
         }
         if (approach != null && !approach.current(Minecraft.getMinecraft(), System.nanoTime())) releaseApproach();
-        if (groups.isEmpty() && holds.isEmpty()
-            && finishing.isEmpty()
-            && claimed.isEmpty()
-            && soundCues.isEmpty()
-            && shapes.isEmpty()
-            && warmups.isEmpty()) {
+        long now = world.getTotalWorldTime();
+        claimed.expire(now);
+        if (groups.isEmpty() && holds
+            .isEmpty() && finishing.isEmpty() && soundCues.isEmpty() && shapes.isEmpty() && warmups.isEmpty()) {
             HologramAssemblyMask.publish(world);
             return;
         }
-        long now = world.getTotalWorldTime();
         holds.entrySet()
             .removeIf(entry -> {
                 if (now < entry.getValue().last + 1200) return false;
@@ -589,8 +585,6 @@ public final class HologramAssemblyAnimation {
                 invalidate(entry.getKey().job);
                 return true;
             });
-        claimed.values()
-            .removeIf(claim -> now >= claim.until);
         soundCues.values()
             .removeIf(cue -> now >= cue.until);
         Iterator<Group> iterator = groups.values()
@@ -666,7 +660,7 @@ public final class HologramAssemblyAnimation {
                     .close();
                 return true;
             });
-        claimed.keySet()
+        claimed.byChunk.keySet()
             .removeIf(k -> k.x == x && k.z == z);
         groups.values()
             .removeIf(group -> {
@@ -752,12 +746,18 @@ public final class HologramAssemblyAnimation {
         return Math.pow(1 - u * u * (3 - 2 * u), 1.4);
     }
 
+    static boolean rendering() {
+        return INSTANCE.approach != null || !INSTANCE.groups.isEmpty()
+            || !INSTANCE.holds.isEmpty()
+            || !INSTANCE.finishing.isEmpty()
+            || !INSTANCE.warmups.isEmpty();
+    }
+
     @SubscribeEvent(priority = EventPriority.LOW)
     public void draw(RenderWorldLastEvent event) {
         if (world == null || world != Minecraft.getMinecraft().theWorld
             || !HologramAnimationConfig.enabled()
-            || approach == null && groups.isEmpty() && holds.isEmpty() && finishing.isEmpty() && warmups.isEmpty())
-            return;
+            || !rendering()) return;
         Minecraft client = Minecraft.getMinecraft();
         Entity eye = client.renderViewEntity;
         if (eye == null) return;
@@ -1130,6 +1130,38 @@ public final class HologramAssemblyAnimation {
 
     private static int chunkIndex(Cell c) {
         return c.y() << 8 | (c.z() & 15) << 4 | (c.x() & 15);
+    }
+
+    // A replay tombstone is not an animation. Wake on the earliest possible expiry, not on each quiet tick.
+    static final class Claims<K> {
+
+        final Map<K, Claim> byChunk = new HashMap<>();
+        private long wake = Long.MAX_VALUE;
+
+        Claim keep(K key, long deadline) {
+            var claim = byChunk.computeIfAbsent(key, unused -> new Claim());
+            claim.until = Math.max(claim.until, deadline);
+            wake = Math.min(wake, claim.until);
+            return claim;
+        }
+
+        int expire(long now) {
+            if (now < wake) return 0;
+            wake = Long.MAX_VALUE;
+            int checked = byChunk.size();
+            byChunk.values()
+                .removeIf(claim -> {
+                    if (claim.until <= now) return true;
+                    wake = Math.min(wake, claim.until);
+                    return false;
+                });
+            return checked;
+        }
+
+        void clear() {
+            byChunk.clear();
+            wake = Long.MAX_VALUE;
+        }
     }
 
     private static final class Claim {
