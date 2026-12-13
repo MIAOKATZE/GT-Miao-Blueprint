@@ -710,7 +710,7 @@ public final class HologramServerLoadRegression {
             HologramWorkspaceScheduler.runRound(peers, i -> {}, i -> {
                 used[i]++;
                 active[1] = false; // revoked by the first continuation
-                active[2] = true; // new completion becomes eligible on next tick
+                active[2] = true; // new task becomes eligible on next tick
                 clock.incrementAndGet();
             }, i -> {
                 polls[i]++;
@@ -726,7 +726,23 @@ public final class HologramServerLoadRegression {
                 used[i]++;
                 clock.incrementAndGet();
             }, i -> i < active.length && active[i], clock::get, 1);
-            SimpleAssert.eq(1, used[2], "a late worker wakes at the next complete round");
+            SimpleAssert.eq(1, used[2], "a previously idle seat wakes at the next complete round");
+            cursor.setInt(null, 0);
+            clock.set(0);
+            java.util.Arrays.fill(used, 0);
+            java.util.Arrays.fill(polls, 0);
+            // Seat 1 is not idle: its worker becomes ready during seat 0's first slice.
+            HologramWorkspaceScheduler.runRound(peers, i -> {}, i -> {
+                used[i]++;
+                clock.incrementAndGet();
+            }, i -> {
+                polls[i]++;
+                return i < 2;
+            }, i -> i == 0 || used[0] > 0, clock::get, 2);
+            SimpleAssert.eq(1, used[0], "first worker uses one slice");
+            SimpleAssert.eq(1, used[1], "pending worker can wake in the very same tick");
+            for (int i = 2; i < peers.size(); i++)
+                SimpleAssert.eq(1, polls[i], "an active peer cannot rescan an idle seat");
             SimpleAssert.eq(0L, HologramWorkBudget.remainingNanos(0), "assigned quota cannot escape its work round");
         } finally {
             cursor.setInt(null, previous);

@@ -26,6 +26,7 @@ final class HologramWorkspaceScheduler {
                 ROUND,
                 HologramWorkspaceScheduler::tickSession,
                 HologramWorkspaceScheduler::continueSession,
+                HologramWorkspaceScheduler::potential,
                 HologramWorkspaceScheduler::canContinue,
                 System::nanoTime,
                 HologramWorkBudget.tickNanos());
@@ -45,6 +46,12 @@ final class HologramWorkspaceScheduler {
     static <T> void runRound(java.util.List<T> sessions, java.util.function.Consumer<T> operation,
         java.util.function.Consumer<T> continuation, java.util.function.Predicate<T> canContinue,
         java.util.function.LongSupplier clock, long budget) {
+        runRound(sessions, operation, continuation, canContinue, canContinue, clock, budget);
+    }
+
+    static <T> void runRound(java.util.List<T> sessions, java.util.function.Consumer<T> operation,
+        java.util.function.Consumer<T> continuation, java.util.function.Predicate<T> potential,
+        java.util.function.Predicate<T> canContinue, java.util.function.LongSupplier clock, long budget) {
         if (sessions.isEmpty()) return;
         int start = Math.floorMod(nextSession, sessions.size()), visited = 0;
         long deadline = clock.getAsLong() + budget;
@@ -57,27 +64,26 @@ final class HologramWorkspaceScheduler {
                 operation.accept(session);
             }
             nextSession = (start + visited) % sessions.size();
-            // Poll all seats once after first slices. A sleeping worker can rejoin on the next server tick.
+            // Only seats without work leave the round. Waiting workers can still wake during a peer slice.
             // Subsequent passes only compact the ready set. Store indices, not owner/world references.
             if (visited < sessions.size() || clock.getAsLong() >= deadline) return;
             int count = 0;
             for (int offset = 0; offset < sessions.size(); offset++) {
                 int index = (start + offset) % sessions.size();
-                if (!canContinue.test(sessions.get(index))) continue;
+                if (!potential.test(sessions.get(index))) continue;
                 if (candidates.length < sessions.size()) candidates = new int[sessions.size()];
                 candidates[count++] = index;
             }
             while (count > 0 && clock.getAsLong() < deadline) {
-                int active = count;
+                int active = 0;
+                for (int i = 0; i < count; i++) if (canContinue.test(sessions.get(candidates[i]))) active++;
+                if (active == 0) break;
                 boolean progressed = false;
                 for (int offset = 0; offset < count && clock.getAsLong() < deadline; offset++) {
                     int index = candidates[offset];
                     T session = sessions.get(index);
                     // The previous continuation may revoke this peer or complete its task.
-                    if (!canContinue.test(session)) {
-                        active--;
-                        continue;
-                    }
+                    if (!canContinue.test(session)) continue;
                     long before = clock.getAsLong();
                     long share = Math.max(1L, (deadline - before) / Math.max(1, active--));
                     HologramWorkBudget.quota(before + share);
@@ -89,7 +95,7 @@ final class HologramWorkspaceScheduler {
                 int ready = 0;
                 for (int i = 0; i < count; i++) {
                     int index = candidates[i];
-                    if (canContinue.test(sessions.get(index))) candidates[ready++] = index;
+                    if (potential.test(sessions.get(index))) candidates[ready++] = index;
                 }
                 count = ready;
             }
@@ -104,17 +110,25 @@ final class HologramWorkspaceScheduler {
         return !"canonicalize".equals(area.importPhase) || area.preparation != null && area.preparation.ready();
     }
 
-    private static boolean canContinue(HologramSession s) {
+    private static boolean potential(HologramSession s) {
         if (s.nativeCompactStart != null || s.stockNativePrivate) return false;
         if (s.cancelled || s.libraryWorld != s.player.worldObj) return false;
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         // tickSession already checked the live tool and world. Revalidate before any extra slice, not for an idle seat.
-        if (!s.capturePending && s.voucherCoverageTask == null
-            && s.attachmentTask == null
-            && !s.localPlanPending
-            && (area == null || !area.importing)
-            && !HologramSnapshotPreparation.pending(s)) return false;
-        if (HologramWorkspace.find(s.player.getUniqueID()) != s || !HologramSessionPolicy.tickValid(s)) return false;
+        return s.capturePending || s.voucherCoverageTask != null
+            || s.attachmentTask != null
+            || s.localPlanPending
+            || (area != null && area.importing)
+            || HologramSnapshotPreparation.pending(s);
+    }
+
+    private static boolean canContinue(HologramSession s) {
+        if (s.nativeCompactStart != null || s.stockNativePrivate
+            || s.cancelled
+            || s.libraryWorld != s.player.worldObj
+            || HologramWorkspace.find(s.player.getUniqueID()) != s
+            || !HologramSessionPolicy.tickValid(s)) return false;
+        HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         if (s.capturePending) return HologramControllerCapture.canContinue(s);
         if (HologramStructureProjection.canAdvance(s)) return true;
         if (area != null && area.importing) return canAdvanceImport(area) || HologramSnapshotPreparation.canAdvance(s);
