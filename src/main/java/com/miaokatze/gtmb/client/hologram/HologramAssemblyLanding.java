@@ -27,13 +27,20 @@ public final class HologramAssemblyLanding implements AutoCloseable {
 
     private static final Long2ObjectOpenHashMap<Section> waiting = new Long2ObjectOpenHashMap<>();
     private static volatile long serial;
+    private static long installed, frame;
+    private long observed = -1;
+
+    static long uploads() {
+        return installed;
+    }
 
     private static final class Section {
 
         final long key;
         int users;
         long uploaded;
-        final BitSet drawnTiles = new BitSet();
+        BitSet drawnTiles;
+        long tileFrame;
 
         Section(long key) {
             this.key = key;
@@ -64,25 +71,36 @@ public final class HologramAssemblyLanding implements AutoCloseable {
     public static void uploaded(long built, int x, int y, int z) {
         if (waiting.isEmpty()) return;
         Section section = waiting.get(HologramAssemblyMask.section(x, y, z));
-        if (section != null) section.uploaded = Math.max(section.uploaded, built);
+        if (section != null && built > section.uploaded) {
+            section.uploaded = built;
+            installed++;
+        }
     }
 
     public static void realTile(int x, int y, int z) {
         if (waiting.isEmpty()) return;
         Section section = waiting.get(HologramAssemblyMask.section(x, y, z));
-        if (section != null) section.drawnTiles.set(HologramAssemblyMask.index(x, y, z));
+        if (section == null) return;
+        if (section.drawnTiles == null) section.drawnTiles = new BitSet();
+        else if (section.tileFrame != frame) section.drawnTiles.clear();
+        section.tileFrame = frame;
+        section.drawnTiles.set(HologramAssemblyMask.index(x, y, z));
     }
 
     static void beginRenderTick() {
-        for (Section section : waiting.values()) section.drawnTiles.clear();
+        // An untouched section incurs no clear. Its marker expires before this frame's native TESRs.
+        if (!waiting.isEmpty()) frame++;
     }
 
     boolean needsTile(int x, int y, int z) {
         Section section = sections[y >> 4];
-        return section != null && !section.drawnTiles.get(HologramAssemblyMask.index(x, y, z));
+        return section != null && (section.tileFrame != frame || section.drawnTiles == null
+            || !section.drawnTiles.get(HologramAssemblyMask.index(x, y, z)));
     }
 
     int pending() {
+        if (observed == installed) return pending;
+        observed = installed;
         for (int bits = pending; bits != 0; bits &= bits - 1) {
             int y = Integer.numberOfTrailingZeros(bits);
             if (sections[y].uploaded >= released) release(y);

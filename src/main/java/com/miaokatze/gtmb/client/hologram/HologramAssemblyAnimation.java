@@ -128,6 +128,7 @@ public final class HologramAssemblyAnimation {
     private final Map<GroupId, SoundCue> soundCues = new HashMap<>();
     private final Map<UUID, Shape> shapes = new HashMap<>();
     private final List<Piece> finishing = new ArrayList<>();
+    private long nextRelease = Long.MAX_VALUE, checkedUpload = -1;
     private final DoubleBuffer clip = BufferUtils.createDoubleBuffer(4);
     private World world;
     private HologramAssemblyApproach approach;
@@ -618,11 +619,18 @@ public final class HologramAssemblyAnimation {
             }
         }
         discardFinishedShapes();
-        finishing.removeIf(p -> {
-            if (p.landing.pending() != 0 && now < p.releaseBy) return false;
-            p.close();
-            return true;
-        });
+        if (!finishing.isEmpty() && (now >= nextRelease || checkedUpload != HologramAssemblyLanding.uploads())) {
+            nextRelease = Long.MAX_VALUE;
+            checkedUpload = HologramAssemblyLanding.uploads();
+            finishing.removeIf(p -> {
+                if (p.landing.pending() != 0 && now < p.releaseBy) {
+                    nextRelease = Math.min(nextRelease, p.releaseBy);
+                    return false;
+                }
+                p.close();
+                return true;
+            });
+        }
         HologramAssemblyMask.publish(world);
     }
 
@@ -716,6 +724,8 @@ public final class HologramAssemblyAnimation {
         for (Group g : groups.values()) g.close(false);
         for (Piece p : finishing) p.close();
         finishing.clear();
+        nextRelease = Long.MAX_VALUE;
+        checkedUpload = -1;
         if (world != null && world == Minecraft.getMinecraft().theWorld) HologramAssemblyMask.publish(world);
         HologramAssemblyMask.clear();
         if (world != null) {
@@ -1014,6 +1024,7 @@ public final class HologramAssemblyAnimation {
                 if (landed && p.landing != null && p.landing.pending() != 0) {
                     p.releaseBy = header.endTick() + 1200;
                     finishing.add(p);
+                    nextRelease = Math.min(nextRelease, p.releaseBy);
                 } else p.close();
             }
             if (header.motion() == Motion.DROP) shape.drops.remove(header);

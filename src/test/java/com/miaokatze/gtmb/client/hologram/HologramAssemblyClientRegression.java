@@ -181,7 +181,18 @@ public final class HologramAssemblyClientRegression {
                 check(first.pending() == 2 && next.pending() == 1, "overlapping releases wait for their own build");
                 HologramAssemblyLanding.realTile(low.x(), low.y(), low.z());
                 check(!next.needsTile(low.x(), low.y(), low.z()), "native TESR already drew this frame");
-                HologramAssemblyLanding.beginRenderTick();
+                long installed = HologramAssemblyLanding.uploads();
+                HologramAssemblyLanding.uploaded(firstBuild, -32, 0, 32);
+                HologramAssemblyLanding.uploaded(masked, -32, 0, 32);
+                check(
+                    installed == HologramAssemblyLanding.uploads(),
+                    "same or stale build does not wake waiting slices");
+                for (int frame = 0; frame < 12000; frame++) {
+                    HologramAssemblyLanding.beginRenderTick();
+                    check(next.pending() == 1 && first.pending() == 2, "unchanged receipts remain independent");
+                }
+                HologramAssemblyLanding.realTile(low.x() - 1, low.y(), low.z());
+                check(!next.needsTile(low.x() - 1, low.y(), low.z()), "new frame can still mark a neighboring TESR");
                 check(next.needsTile(low.x(), low.y(), low.z()), "TESR dispatch only acknowledges the current frame");
                 HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial(), -32, 0, 32);
                 check(next.pending() == 0, "latest release acknowledged");
