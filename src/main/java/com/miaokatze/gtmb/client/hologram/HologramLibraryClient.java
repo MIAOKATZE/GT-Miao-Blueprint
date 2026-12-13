@@ -387,13 +387,6 @@ final class HologramLibraryClient {
             this.revision = revision;
         }
 
-        static DisplaySource previewDraft(FrozenDraft draft, HologramBlueprintPreview.DisplayInput input) {
-            DisplaySource source = new DisplaySource("draft", "", null, input.snapshot, "", "", "", "", draft, false);
-            source.compactCells = input.cells;
-            source.savedMaterials = input.savedMaterials;
-            return source;
-        }
-
         /** Historical observation on this capture; not a live index check, a pair receipt, or placement authority. */
         boolean capturedIndexedMaterialSource() {
             return indexedDisplayPath && savedMaterials != null;

@@ -40,17 +40,6 @@ public final class HologramSnapshotPalette {
         return root instanceof Packed;
     }
 
-    /** Borrow a sealed snapshot's data and give the caller an independent metadata root. */
-    static NBTTagCompound rebindPackedMetadata(NBTTagCompound source) {
-        if (!(source instanceof Packed)) throw new IllegalArgumentException("Expected a sealed packed snapshot");
-        var result = new Packed();
-        for (Object raw : source.func_150296_c()) {
-            String key = (String) raw;
-            result.setTag(key, source.getTag(key));
-        }
-        return result;
-    }
-
     public static boolean metadataKey(String key) {
         return VERSION_KEY.equals(key) || PALETTE_KEY.equals(key)
             || POSITIONS_KEY.equals(key)

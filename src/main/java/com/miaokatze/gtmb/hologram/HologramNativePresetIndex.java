@@ -405,12 +405,6 @@ public final class HologramNativePresetIndex {
             return new Prepared(new int[0], Collections.emptyList(), new int[0], null, reason);
         }
 
-        static Prepared nativePlan(int[] ids, NativeResolver resolver) {
-            Prepared result = new Prepared(ids.clone(), Collections.emptyList(), new int[0], null, "");
-            result.nativeResolver = resolver;
-            return result;
-        }
-
         public int[] stockIds() {
             return ids.clone();
         }

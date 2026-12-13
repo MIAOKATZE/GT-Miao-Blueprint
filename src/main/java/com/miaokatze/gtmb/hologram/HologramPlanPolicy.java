@@ -270,16 +270,4 @@ final class HologramPlanPolicy {
         s.status = "选定范围有 " + blocked + " 格结构占位被遮挡，已整体拒绝建造，请清空后重试";
         return false;
     }
-
-    static boolean replacementSnapshotCurrent(HologramSession s) {
-        if (!s.replacementAuthorized || s.capture == null || s.expectedBlocks.size() != s.capture.cells.size())
-            return false;
-        for (int i = 0; i < s.capture.cells.size(); i++) {
-            HologramCapture.Cell cell = s.capture.cells.get(i);
-            // Completed transaction cells no longer have their original block; remaining authority stays frozen.
-            if (!"replaced".equals(cell.status) && !"placed".equals(cell.status) && !expectedCurrent(s, i))
-                return false;
-        }
-        return true;
-    }
 }

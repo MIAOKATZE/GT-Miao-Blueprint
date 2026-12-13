@@ -962,15 +962,6 @@ public final class HologramBlueprintSmoke {
         return count;
     }
 
-    private boolean foreignOwnerIssue() {
-        NBTTagList issues = capture.state.getTagList("aeIssues", 10);
-        for (int i = 0; i < issues.tagCount(); i++) if ("identity.foreign_owner".equals(
-            issues.getCompoundTagAt(i)
-                .getString("code")))
-            return true;
-        return false;
-    }
-
     private void action(String op) {
         action(op, new NBTTagCompound());
     }

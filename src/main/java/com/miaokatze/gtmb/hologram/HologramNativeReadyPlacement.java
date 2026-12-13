@@ -22,10 +22,6 @@ final class HologramNativeReadyPlacement {
         return false;
     }
 
-    static boolean admitPrepared(HologramSession s, String id) {
-        return false;
-    }
-
     static boolean tick(HologramSession s) {
         return false;
     }

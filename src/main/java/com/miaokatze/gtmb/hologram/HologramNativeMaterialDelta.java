@@ -298,19 +298,6 @@ public final class HologramNativeMaterialDelta {
             }
         }
 
-        static Builder installedRecovery(NBTTagCompound snapshot) {
-            var recovery = new Builder();
-            recovery.airRemovals = snapshot.getInteger("siteOccupied");
-            recovery.unknown = snapshot.getInteger("nativeSiteRecoveryUnknown");
-            NBTTagList rows = snapshot.getTagList("nativeSiteRecoveryRows", 10);
-            for (int i = 0; i < rows.tagCount(); i++) {
-                var row = rows.getCompoundTagAt(i);
-                var sample = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
-                if (sample != null) recovery.group(sample).recovered = row.getLong("recovered");
-            }
-            return recovery;
-        }
-
         void includeOldOnly(Builder prior) {
             oldOnlyRemovals += prior.airRemovals;
             oldOnlyUnknown += prior.unknown;

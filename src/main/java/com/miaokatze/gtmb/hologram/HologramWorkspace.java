@@ -327,14 +327,6 @@ final class HologramWorkspace {
             && !HologramDemolition.active(session.player);
     }
 
-    static boolean reserveCompactNative(HologramSession previous, HologramSession target) {
-        var owner = target.player.getUniqueID();
-        if (find(owner) != previous || HologramSessionPolicy.currentTool(target) == null) return false;
-        // Capabilities remain private until the new task actually admits a job.
-        SESSIONS.put(owner, target);
-        return true;
-    }
-
     /**
      * Atomic on the existing server owner thread. Do not use callback-capable held/world getters between
      * verifying the exact former seat (including revisions) and replacing it. This is not a presentation switch.
@@ -342,48 +334,6 @@ final class HologramWorkspace {
     static boolean stockNativePrivate(EntityPlayerMP player) {
         HologramSession current = find(player.getUniqueID());
         return current != null && current.player == player && current.stockNativePrivate;
-    }
-
-    static boolean reserveStockNative(ActionEndpoint endpoint, HologramSession previous, long epoch, long plan,
-        HologramSession target) {
-        if (!currentActionEndpoint(endpoint) || target == null
-            || !target.stockNativePrivate
-            || target.player != endpoint.player
-            || target.libraryWorld != endpoint.world
-            || target.player.isDead
-            || !target.player.capabilities.allowEdit) return false;
-        var inventory = target.player.inventory;
-        var slots = inventory.mainInventory;
-        int slot = target.slot;
-        if (slot != inventory.currentItem || slot < 0
-            || slot >= slots.length
-            || slots[slot] != target.boundTool
-            || target.boundTool == null
-            || !target.boundTool.hasTagCompound()
-            || !target.toolId.equals(
-                target.boundTool.getTagCompound()
-                    .getString(HologramSessionKeys.TOOL_ID)))
-            return false;
-        if (SESSIONS.get(endpoint.actor) != previous
-            || previous != null && (previous.editorWorkspaceEpoch != epoch || previous.planRevision != plan))
-            return false;
-        SESSIONS.put(endpoint.actor, target);
-        return true;
-    }
-
-    static void rollbackCompactNative(HologramSession previous, HologramSession target) {
-        var owner = target.player.getUniqueID();
-        if (find(owner) != target) return;
-        if (previous != null && previous.player == target.player
-            && previous.libraryWorld == target.player.worldObj
-            && !target.player.isDead) SESSIONS.put(owner, previous);
-        else SESSIONS.remove(owner, target);
-    }
-
-    static void commitCompactNative(HologramSession previous, HologramSession target) {
-        if (find(target.player.getUniqueID()) != target) return;
-        if (previous != null) HologramEditorWorkspaceRegistry.remember(previous);
-        HologramEditorWorkspaceRegistry.activated(target);
     }
 
     static PresentationTransition preparePresentation(HologramSession origin, HologramSession target) {

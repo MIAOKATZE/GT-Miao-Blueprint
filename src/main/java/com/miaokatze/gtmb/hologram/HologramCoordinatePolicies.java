@@ -310,15 +310,6 @@ final class HologramCoordinatePolicies {
         // Reusable policies may contain relation choices from another source. Only currently inspected IDs apply.
     }
 
-    /** Keeps reviewed payment markers for the narrowly scoped item matcher; transport descriptors are removed. */
-    static NBTTagCompound paymentProjection(NBTTagCompound source) throws IOException {
-        if (source == null) return null;
-        NBTTagCompound copy = (NBTTagCompound) source.copy();
-        if (copy.hasKey(RELATIONS)) checkedRelations(copy);
-        copy.removeTag(RELATIONS);
-        return copy;
-    }
-
     static boolean reviewedCoordinateItem(ItemStack expected) {
         return expected != null && expected.hasTagCompound()
             && !paymentMode(expected.getTagCompound()).isEmpty()

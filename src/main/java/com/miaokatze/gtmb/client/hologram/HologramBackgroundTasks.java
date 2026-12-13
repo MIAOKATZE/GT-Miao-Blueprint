@@ -753,13 +753,6 @@ public final class HologramBackgroundTasks {
         return true;
     }
 
-    static void returnToWorkspace() {
-        HologramState next = workspaceState();
-        restorePending = next != null;
-        Minecraft.getMinecraft()
-            .displayGuiScreen(next == null ? null : new HologramScreen(next));
-    }
-
     static void cancel() {
         if (ownedPlacementTask()) {
             cancelOwnedPlacement(placementProgress.ticket());

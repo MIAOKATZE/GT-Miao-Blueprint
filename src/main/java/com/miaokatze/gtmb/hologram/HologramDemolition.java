@@ -143,10 +143,6 @@ public final class HologramDemolition {
         return new HologramMaterials.Context(player, settings, slot, destination);
     }
 
-    private static boolean deliveryValid(EntityPlayerMP player, World world) {
-        return connected(player) && !player.isDead && player.worldObj == world && world.playerEntities.contains(player);
-    }
-
     private static void deliverPending() {
         if (DELIVERIES.isEmpty()) return;
         List<Delivery> round = new ArrayList<>(DELIVERIES.values());

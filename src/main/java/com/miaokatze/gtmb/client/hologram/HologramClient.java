@@ -80,20 +80,6 @@ public final class HologramClient {
         return editorSequence;
     }
 
-    /** An opening intent belongs to one request and one uninterrupted screen/world context. */
-    static void cutWorkspaceOpening(String requestId) {
-        Minecraft mc = Minecraft.getMinecraft();
-        rootCloseFence.clear();
-        cutWorkspaceRequestId = requestId;
-        cutWorkspaceWorld = mc.theWorld;
-        cutWorkspaceConnection = mc.getNetHandler();
-        cutWorkspaceDeadline = System.nanoTime() + HologramCutRequests.READ_TIMEOUT_NS;
-    }
-
-    static void cutWorkspaceOpeningRejected(String requestId) {
-        if (cutWorkspaceRequestId.equals(requestId)) clearCutWorkspaceOpening();
-    }
-
     private static void clearCutWorkspaceOpening() {
         cutWorkspaceRequestId = "";
         cutWorkspaceWorld = cutWorkspaceConnection = null;

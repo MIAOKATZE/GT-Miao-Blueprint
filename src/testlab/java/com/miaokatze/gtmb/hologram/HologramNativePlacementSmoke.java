@@ -1347,16 +1347,6 @@ public final class HologramNativePlacementSmoke {
         require(node != null && node.getPlayerID() == owner, name + diagnostic);
     }
 
-    private static boolean rfRejected(NBTTagCompound payload) {
-        try {
-            HologramBlueprintResources.plan(payload);
-            return false;
-        } catch (java.io.IOException expected) {
-            return expected.getMessage()
-                .contains("conduits");
-        }
-    }
-
     private static HologramCapture.Cell cell(Block block, int metadata, NBTTagCompound tag, ItemStack sample, int x,
         int y, int z) throws Exception {
         HologramCapture.Cell cell = new HologramCapture.Cell(null, x, y, z);

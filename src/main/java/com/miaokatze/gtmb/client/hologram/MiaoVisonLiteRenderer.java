@@ -16,11 +16,9 @@ import java.util.Set;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.IIcon;
 
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
@@ -130,10 +128,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     MaterialPresentation materialPresentation() {
         return materialPresentation;
-    }
-
-    private static boolean materialBody(HologramState.Cell cell) {
-        return !cell.anchor && !cell.iconOnly && !cell.missingBlock && !cell.sourceMissing;
     }
 
     private HologramState visibleState;
@@ -1530,26 +1524,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         }
     }
 
-    // Exposed within the client package for smoke assertions; no chunk renderer or world mutation is used.
-    static boolean renderableBlock(HologramState.Cell cell) {
-        Block block = cell.block(false);
-        return block != null && block != Blocks.air
-            && !cell.iconOnly
-            && cell.actualStack == null
-            && !(cell.targetStack != null && cell.targetStack.getItem() instanceof ItemMachines)
-            && !block.hasTileEntity(cell.wantMeta)
-            && block.getRenderType() >= 0;
-    }
-
-    static ItemStack renderStack(HologramState.Cell cell, boolean current) {
-        if (current || cell.anchor || (cell.status.equals("protected") && cell.actualStack != null))
-            return cell.actualStack;
-        if (cell.targetStack != null
-            && (cell.targetStack.getItem() instanceof ItemMachines || "item".equals(cell.renderKind)))
-            return cell.targetStack;
-        return cell.actualStack;
-    }
-
     static void world(HologramState state, float partialTicks, int projectionLayer) {
         if (WORLD_SESSION.contextChanged()) releaseWorld();
         worldState = state;
@@ -1773,12 +1747,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     }
 
     /** Dynamic icons, drag transforms and extended tessellators keep the same once-only vertex commands. */
-
-    /** Custom/subclass UV access and animated sprites remain live; resource reload releases every cached slice. */
-    static boolean stablePreviewIcon(IIcon icon) {
-        return icon != null && icon.getClass() == TextureAtlasSprite.class
-            && ((TextureAtlasSprite) icon).getFrameCount() <= 1;
-    }
 
     /** Reused only by one complete editor submission; neither a wrapper nor its atlas address is immutable. */
 

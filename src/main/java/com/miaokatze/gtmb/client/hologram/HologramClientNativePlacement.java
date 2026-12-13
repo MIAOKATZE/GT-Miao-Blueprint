@@ -75,11 +75,6 @@ final class HologramClientNativePlacement {
         return true;
     }
 
-    static void showCurrent() {
-        if (active != null) HologramBackgroundTasks.showOwnedPlacement(active.ticket);
-        else HologramClientRemoteNativePlacement.show();
-    }
-
     static void tick(Minecraft client) {
         Active job = active;
         if (job == null) return;

@@ -1035,11 +1035,6 @@ public final class HologramNetwork {
             && state.getIntArray("ack").length == 0;
     }
 
-    /** A carried material review has reused the installed geometry and needs only a UI receipt. */
-    static void releaseMetadataTicket(SnapshotTicket ticket) {
-        if (ticket.current() && ticket.snapshot.owned == null) ticket.box.snapshots.remove(ticket.snapshot);
-    }
-
     static void cancelState(SnapshotTicket ticket) {
         if (ticket != null && ticket.current()) {
             outgoing.remove(ticket.box.player.getUniqueID());

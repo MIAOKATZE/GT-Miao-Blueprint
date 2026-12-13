@@ -20,8 +20,6 @@ import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.utils.Alignment;
 import com.cleanroommc.modularui.value.StringValue;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
-import com.cleanroommc.modularui.widgets.PageButton;
-import com.cleanroommc.modularui.widgets.PagedWidget;
 import com.cleanroommc.modularui.widgets.TextWidget;
 import com.cleanroommc.modularui.widgets.layout.Flow;
 import com.cleanroommc.modularui.widgets.textfield.TextFieldWidget;
@@ -147,21 +145,6 @@ public final class HologramEditorNativeTheme {
     static ButtonWidget<?> flatIconButton(String icon, Supplier<String> tooltip, Runnable action,
         BooleanSupplier enabled, BooleanSupplier selected) {
         return new PaperButton(tooltip, icon, action, enabled, selected, false, true, Surface.FLAT);
-    }
-
-    static PageButton pageButton(int index, PagedWidget.Controller controller, Supplier<String> text) {
-        return new PageButton(index, controller).overlay(
-            IKey.dynamic(text)
-                .color(DARK_TEXT)
-                .shadow(false))
-            .hoverBackgroundOverlay((IDrawable[]) null)
-            .disableHoverThemeBackground(false)
-            .tooltipBuilder(
-                t -> t.addLine(
-                    IKey.str(text.get())
-                        .color(DARK_TEXT)
-                        .shadow(false)))
-            .tooltipAutoUpdate(true);
     }
 
     static TextFieldWidget textField(StringValue value, int maxLength) {

@@ -105,10 +105,6 @@ final class HologramNativeCompatibilitySmoke {
         }
     }
 
-    static NBTTagCompound rotatedFixture() {
-        return rotate(fixture(), false, 1);
-    }
-
     /** Fixture cells use the same explicit tile/meta transform as blueprint placement. */
     static NBTTagCompound rotate(NBTTagCompound source, boolean vertical, int turns) {
         NBTTagCompound result = (NBTTagCompound) source.copy();

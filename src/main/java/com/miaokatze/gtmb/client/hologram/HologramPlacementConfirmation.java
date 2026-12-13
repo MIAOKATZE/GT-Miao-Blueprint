@@ -94,26 +94,6 @@ final class HologramPlacementConfirmation {
             && state.localMaterialIndex.current();
     }
 
-    /** A candidate-only publication may replace cell wrappers, but never the captured target and ledger. */
-    static boolean sameWholeNativeTarget(HologramState before, HologramState now) {
-        if (before == null || now == null
-            || before.controllerMaterialCounts == null
-            || before.localMaterialIndex == null
-            || before.controllerMaterialCounts != now.controllerMaterialCounts
-            || before.localMaterialIndex != now.localMaterialIndex
-            || !before.session.equals(now.session)
-            || before.cells.size() != now.cells.size()) return false;
-        NBTTagCompound from = before.data, to = now.data;
-        String key = from.getString("generation");
-        return !key.isEmpty() && key.equals(to.getString("generation"))
-            && from.getLong("planRevision") == to.getLong("planRevision")
-            && from.getBoolean("mainExplicit") == to.getBoolean("mainExplicit")
-            && from.getInteger("dimension") == to.getInteger("dimension")
-            && from.getInteger("x") == to.getInteger("x")
-            && from.getInteger("y") == to.getInteger("y")
-            && from.getInteger("z") == to.getInteger("z");
-    }
-
     static boolean lockedBlueprint(NBTTagCompound state) {
         return state.getBoolean("virtual") && state.getBoolean("virtualPlacement") && state.getBoolean("virtualLocked");
     }

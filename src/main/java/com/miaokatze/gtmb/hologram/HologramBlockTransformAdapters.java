@@ -94,10 +94,6 @@ final class HologramBlockTransformAdapters {
         return HologramCutTransformDirections.mask(mask, HologramCutTransformDirections.step(vertical));
     }
 
-    static void sidedBytes(NBTTagCompound tag, String key, boolean vertical) {
-        HologramCutTransformDirections.bytes(tag, key, HologramCutTransformDirections.step(vertical));
-    }
-
     /** Moves exact, documented numbered/enum side suffixes, retaining each value's NBT type. */
     static void sideKeys(NBTTagCompound tag, String prefix, boolean names, boolean vertical) {
         HologramCutTransformDirections.sideKeys(tag, prefix, names, HologramCutTransformDirections.step(vertical));

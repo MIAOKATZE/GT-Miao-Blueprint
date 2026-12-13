@@ -103,27 +103,6 @@ public final class HologramHatchPolicy {
             && ELEMENTS.containsKey(element);
     }
 
-    /** Native anyOf(single stock role) picker, never an implicit placement. */
-    static HatchElement singleNativePresetRole(IStructureElement<?> element) {
-        try {
-            for (int depth = 0; element != null && depth <= 12; depth++) {
-                if (element instanceof IStructureElementChain
-                    || HologramDeclarationAdapters.declaration(element) != null) return null;
-                if (completeMarkerLeaf(element)) return singleNativePresetLeaf(element);
-                var factory = HologramDeclarationWrappers.factory(element.getClass());
-                if (factory == null
-                    || factory.getDeclaringClass() != com.gtnewhorizon.structurelib.structure.StructureUtility.class
-                    || !java.util.Arrays.asList("withChannel", "onElementPass", "onElementFail", "withDescription")
-                        .contains(factory.getName()))
-                    return null;
-                element = HologramDeclarationWrappers.nativeBacking(element);
-            }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-            // No preset offer if the exact native shape cannot be proved.
-        }
-        return null;
-    }
-
     private static synchronized HatchElement singleNativePresetLeaf(IStructureElement<?> element) {
         var roles = ELEMENT_DECLARED.get(element);
         var needs = ELEMENT_REQUIREMENTS.get(element);
@@ -138,11 +117,6 @@ public final class HologramHatchPolicy {
         var proof = SINGLE_ROLE_BROWSE_ELEMENTS.get(element);
         if (proof == null || SINGLE_ROLE_BROWSE_BUILDERS.get(proof.builder.get()) != proof.declaration) return null;
         return role;
-    }
-
-    static boolean singleNativePresetMatches(HatchElement role, IMetaTileEntity candidate) {
-        return candidate != null && !role.mteBlacklist()
-            .contains(candidate.getClass()) && matchesHatch(role, candidate);
     }
 
     public static synchronized void directions(IStructureElement<?> element,
@@ -555,18 +529,6 @@ public final class HologramHatchPolicy {
         Method factory = HologramDeclarationWrappers.factory(element.getClass());
         return factory != null && factory.getDeclaringClass() == gregtech.api.util.HatchElementBuilder.class
             && "build".equals(factory.getName());
-    }
-
-    /** Known native reference offers, not structural or auto-placement authority. */
-    static synchronized Predicate<ItemStack> coldPreviewPredicate(IStructureElement<?> element) {
-        return COLD_ELEMENTS.get(element);
-    }
-
-    /** Automatic presets use reviewed stock matching/blacklists, with the live mutable-builder token. */
-    static synchronized Predicate<ItemStack> automaticAtLeastPredicate(IStructureElement<?> element) {
-        return nativeBrowseAtLeast(element)
-            ? previewRule(ELEMENT_DECLARED.get(element), ELEMENT_REQUIREMENTS.get(element), true)
-            : null;
     }
 
     static synchronized long automaticGeneration() {

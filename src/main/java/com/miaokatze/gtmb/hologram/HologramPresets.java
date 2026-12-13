@@ -1007,12 +1007,6 @@ final class HologramPresets {
         validate(preset, true);
     }
 
-    /** Detached data validation follows owner-thread per-cell material and payload validation. */
-    static void validatePlacementData(Preset preset) throws IOException {
-        if (preset == null || preset.schema != 2) throw new IOException("需要完整的蓝图草稿");
-        validate(preset, false);
-    }
-
     private static void validate(Preset preset, boolean materialIdentity) throws IOException {
         if (preset != null && preset.sourceItemFrames != null) {
             if (preset.sourceItemFrames.size() > 1024) throw new IOException("蓝图展示框来源记录过多");

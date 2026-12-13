@@ -77,11 +77,6 @@ public final class HologramAeContainerScreen extends ModularScreen {
         return modular instanceof HologramAeContainerScreen ? (HologramAeContainerScreen) modular : null;
     }
 
-    static HologramAeContainerScreen activeFor(HologramScreen editor) {
-        HologramAeContainerScreen screen = active();
-        return screen != null && screen.editor == editor ? screen : null;
-    }
-
     static HologramAeContainerScreen active() {
         if (active != null && active.getPanelManager()
             .isDisposed()) active = null;

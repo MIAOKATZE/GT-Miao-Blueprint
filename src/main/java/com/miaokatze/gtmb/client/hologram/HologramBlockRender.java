@@ -244,16 +244,6 @@ final class HologramBlockRender {
         }
     }
 
-    /** Opt-in source reference uses native world face selection, including vanilla RenderBlocks. */
-    static List<double[]> drawSourceReference(HologramState.Cell cell, boolean current, IBlockAccess world) {
-        if (!Boolean.getBoolean("gtmb.hologram.extendedCompatibilitySmoke"))
-            throw new IllegalStateException("source render reference requires extended compatibility smoke");
-        try (Model control = compile(cell, current, world, world.getTileEntity(cell.x, cell.y, cell.z), null, true)) {
-            if (control.packet != null) control.packet.draw();
-            return control.attributes;
-        }
-    }
-
     @SuppressWarnings("unchecked")
     private static Model compile(HologramState.Cell cell, boolean current, IBlockAccess access, TileEntity tile,
         HologramNativeRenderRegistry.Adapter adapter) {

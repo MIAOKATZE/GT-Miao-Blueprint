@@ -79,40 +79,6 @@ final class HologramEditorWorkspaceRegistry {
             && (area == null || !area.selecting && !area.importing);
     }
 
-    /** A Cut browser opens a server-owned presentation without replacing a retained author draft. */
-    static HologramSession openCutWorkspace(EntityPlayerMP player) {
-        if (player == null || player.isDead
-            || !com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(player.getHeldItem()))
-            return null;
-        HologramWorkspace.pruneRemovedController(player);
-        HologramSession active = HologramWorkspace.find(player.getUniqueID());
-        if (active != null && active.player == player && !idle(active)) return null;
-        // Cut can share an author or empty workspace. A live controller plan ends when Cut takes over.
-        if (cutOwned(active, player) && !physicalProjection(active) && HologramSessionPolicy.tickValid(active))
-            return active;
-        boolean preserveBlueprint = cutOwned(active, player) && "blueprint".equals(mode(active));
-        HologramSession retained = retained(player.getUniqueID(), "blueprint");
-        if (cutOwned(retained, player)) {
-            if (!HologramSessionPolicy.tickValid(retained) || !idle(retained)) return null;
-            HologramWorkspace.activate(player.getUniqueID(), retained);
-            return retained;
-        }
-        if (preserveBlueprint) return null;
-        HologramSession created = HologramWorkspace.create(
-            player,
-            net.minecraft.util.MathHelper.floor_double(player.posX),
-            net.minecraft.util.MathHelper.floor_double(player.posY),
-            net.minecraft.util.MathHelper.floor_double(player.posZ),
-            false,
-            1);
-        created.virtual = true;
-        created.workspaceTab = "blueprint";
-        created.blueprintSource = "author";
-        if (!HologramSessionPolicy.valid(created)) return null;
-        HologramWorkspace.activate(player.getUniqueID(), created);
-        return created;
-    }
-
     private static boolean cutOwned(HologramSession session, EntityPlayerMP player) {
         return session != null && session.player == player
             && !session.cancelled
