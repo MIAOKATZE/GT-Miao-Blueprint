@@ -74,6 +74,11 @@ public final class HologramAssemblyEffects {
     });
 
     static Site begin(World world, UUID actor, UUID id, Operation operation, ForgeDirection front) {
+        return begin(world, actor, id, operation, front, 0);
+    }
+
+    static Site begin(World world, UUID actor, UUID request, Operation operation, ForgeDirection front,
+        long generation) {
         if (!(world instanceof WorldServer ws) || world.provider == null
             || !HologramAnimationConfig.enabled()
             || !HologramAssemblyWire.registered()
@@ -81,8 +86,9 @@ public final class HologramAssemblyEffects {
             || ws.getPlayerManager() == null
             || sites.size() >= MAX_SITES) return null;
         // Client request IDs belong to individual players. A concurrent or repeated nonce must not replace a live show.
+        UUID id = HologramAssemblyWire.visualJob(actor, request, generation, world.provider.dimensionId, operation);
         UUID key = sites.containsKey(id) ? UUID.randomUUID() : id;
-        Site site = new Site(ws, actor, key, operation, front);
+        Site site = new Site(ws, actor, request, key, operation, front);
         sites.put(key, site);
         return site;
     }
@@ -184,7 +190,7 @@ public final class HologramAssemblyEffects {
     static final class Site {
 
         final WorldServer world;
-        final UUID actor, id;
+        final UUID actor, request, id;
         final Operation operation;
         final ForgeDirection front;
         final int dimension;
@@ -208,9 +214,10 @@ public final class HologramAssemblyEffects {
         private long groupStart;
         private boolean disposed;
 
-        Site(WorldServer world, UUID actor, UUID id, Operation operation, ForgeDirection front) {
+        Site(WorldServer world, UUID actor, UUID request, UUID id, Operation operation, ForgeDirection front) {
             this.world = world;
             this.actor = actor;
+            this.request = request;
             this.id = id;
             this.operation = operation;
             this.front = front;
@@ -602,7 +609,9 @@ public final class HologramAssemblyEffects {
     }
 
     static boolean active(UUID job) {
-        return sites.containsKey(job);
+        if (sites.containsKey(job)) return true;
+        for (Site site : sites.values()) if (site.request.equals(job)) return true;
+        return false;
     }
 
     @SubscribeEvent

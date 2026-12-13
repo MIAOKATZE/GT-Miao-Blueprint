@@ -30,6 +30,11 @@ final class HologramConstructionJobs {
 
         Operation operation();
 
+        /** A stock request was already fenced at admission. Do not reconsume its sequence in start(). */
+        default long visualSequence() {
+            return 0;
+        }
+
         boolean current();
 
         boolean prepare(long deadline) throws IOException;
@@ -187,7 +192,7 @@ final class HologramConstructionJobs {
         if (JOBS.containsKey(player.getUniqueID())) throw new IOException("已有施工任务，请先取消或等待结束。");
         boolean retired = prepared && HologramConstructionAuthority.closePreviousForPreparedJob(player);
         requireNativeControllerAvailable(seat);
-        Job job = new Job(request, source);
+        Job job = new Job(request, source, sequence);
         if (JOBS.putIfAbsent(player.getUniqueID(), job) != null) throw new IOException("已有施工任务，请先取消或等待结束。");
         // Register before the native close callback, but do not let a reentrant tick run world work yet.
         job.executing = true;
@@ -303,6 +308,7 @@ final class HologramConstructionJobs {
         final HologramMachineUpdateBatch.Updates updates = new HologramMachineUpdateBatch.Updates();
         final HologramNativeConstruction.PlacementScratch placementScratch = new HologramNativeConstruction.PlacementScratch();
         final HologramAssemblyEffects.Site animation;
+        final HologramPlacementTiming timing;
         final java.util.function.BooleanSupplier placementAuthority = this::current;
         final java.util.function.BooleanSupplier resolutionAuthority = this::continueWithAuthority;
         final HologramOperationResult result;
@@ -330,7 +336,7 @@ final class HologramConstructionJobs {
         End end;
         String reason = "";
 
-        Job(UUID request, Source source) {
+        Job(UUID request, Source source, long sequence) {
             this.request = request;
             this.source = source;
             session = source.session();
@@ -354,8 +360,15 @@ final class HologramConstructionJobs {
             var facings = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.VALUES;
             var front = session.facing >= 0 && session.facing < facings.length ? facings[session.facing].getDirection()
                 : net.minecraftforge.common.util.ForgeDirection.SOUTH;
-            animation = HologramAssemblyEffects
-                .begin(initialWorld, player.getUniqueID(), request, visualOperation, front);
+            timing = HologramPlacementTiming.open(visualOperation.name(), request);
+            animation = HologramAssemblyEffects.begin(
+                initialWorld,
+                player.getUniqueID(),
+                request,
+                visualOperation,
+                front,
+                sequence > 0 ? sequence : source.visualSequence());
+            if (timing != null && animation != null) timing.site(animation.id);
             placementScratch.animation = animation;
             result = HologramOperationResult.start(
                 source.operation()
@@ -442,6 +455,7 @@ final class HologramConstructionJobs {
                                         demand);
                                     if (!prepaid.advance(deadline, demand, source.requiresFullPrepayment())) return;
                                     prepaidReady = true;
+                                    if (timing != null) timing.prepaid();
                                 } finally {
                                     if (diagnostics) activePrepayNanos += System.nanoTime() - prepayAt;
                                 }
@@ -527,6 +541,7 @@ final class HologramConstructionJobs {
                         if (outcome == HologramNativeConstruction.Outcome.SATISFIED) satisfied++;
                         else if (outcome == HologramNativeConstruction.Outcome.PLACED) {
                             completed++;
+                            if (timing != null) timing.written();
                             if (diagnostics) {
                                 lastWriteNanos = System.nanoTime();
                                 if (firstWriteNanos == 0) {
@@ -846,6 +861,7 @@ final class HologramConstructionJobs {
                 }
             }
             JOBS.remove(player.getUniqueID(), this);
+            if (timing != null) timing.finish(end.name(), (int) completed);
             if (animation != null) {
                 if (closing) animation.abort();
                 else animation.finish();

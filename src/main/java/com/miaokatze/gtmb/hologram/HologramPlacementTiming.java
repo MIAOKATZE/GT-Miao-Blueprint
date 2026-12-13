@@ -65,7 +65,8 @@ public final class HologramPlacementTiming {
     private final String kind;
     private final UUID request;
     private final long admitted;
-    private long first, last;
+    private long first, last, prepaid;
+    private UUID site;
     private int writes;
     private boolean finished;
 
@@ -79,6 +80,14 @@ public final class HologramPlacementTiming {
         return ENABLED ? new HologramPlacementTiming(kind, request) : null;
     }
 
+    void site(UUID id) {
+        site = id;
+    }
+
+    void prepaid() {
+        prepaid = System.nanoTime();
+    }
+
     void written() {
         long now = System.nanoTime();
         if (writes++ == 0) first = now;
@@ -89,7 +98,7 @@ public final class HologramPlacementTiming {
         if (finished) return;
         finished = true;
         GTMiaoBlueprint.LOG.info(
-            "GTMB placement server kind={} request={} phase={} placed={} measuredWrites={} admittedNs={} firstWriteNs={} lastWriteNs={} terminalNs={}",
+            "GTMB placement server kind={} request={} phase={} placed={} measuredWrites={} admittedNs={} firstWriteNs={} lastWriteNs={} terminalNs={} prepaidNs={} site={}",
             kind,
             request,
             phase,
@@ -98,6 +107,8 @@ public final class HologramPlacementTiming {
             admitted,
             writes == 0 ? "-" : first,
             writes == 0 ? "-" : last,
-            System.nanoTime());
+            System.nanoTime(),
+            prepaid == 0 ? "-" : prepaid,
+            site == null ? "-" : site);
     }
 }

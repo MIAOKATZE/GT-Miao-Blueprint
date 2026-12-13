@@ -31,6 +31,24 @@ public final class HologramAssemblyWireRegression {
 
     public static void main(String[] args) {
         com.miaokatze.gtmb.client.hologram.HologramAssemblyClientRegression.run();
+        Set<UUID> visual = new HashSet<>();
+        for (int actor = 0; actor < 2; actor++)
+            for (int generation = 1; generation <= 12; generation++) for (int dimension : new int[] { -9, 0, 1 })
+                for (var operation : new Operation[] { Operation.STRUCTURE, Operation.BLUEPRINT }) {
+                    UUID peer = new UUID(93, actor);
+                    var id = HologramAssemblyWire.visualJob(peer, JOB, generation, dimension, operation);
+                    check(
+                        !id.equals(JOB) && visual.add(id),
+                        "late generation, actor and dimension cannot claim a new show");
+                    check(
+                        id.equals(HologramAssemblyWire.visualJob(peer, JOB, generation, dimension, operation)),
+                        "same admission, same key");
+                }
+        check(JOB.equals(HologramAssemblyWire.visualJob(JOB, JOB, 0, 1, Operation.BLUEPRINT)), "unbound fallback");
+        check(
+            JOB.equals(HologramAssemblyWire.visualJob(JOB, JOB, 7, 1, Operation.REPLACE)),
+            "replacement remains authoritative");
+        System.out.println("ASSEMBLY_VISUAL_KEYS " + visual.size());
         for (int count : new int[] { 1, 4612, 4613, 7441, 160544 }) {
             List<Change> changes = shape(count, false);
             List<Frame> frames = build(changes, ForgeDirection.SOUTH);

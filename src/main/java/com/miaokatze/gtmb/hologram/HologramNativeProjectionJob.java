@@ -607,6 +607,12 @@ final class HologramNativeProjectionJob implements HologramConstructionJobs.Sour
                 && endpoint.world.getBlock(session.x, session.y, session.z) == GregTechAPI.sBlockMachines;
     }
 
+    @Override
+    public long visualSequence() {
+        return submission.intent.request()
+            .sequence();
+    }
+
     public HologramSession session() {
         return session;
     }

@@ -27,6 +27,21 @@ public final class HologramAssemblyWire {
 
     static final int VERSION = 1, PAGE = 512, CAPACITY = 4612;
 
+    /** A presentation key, not an authorization token. Keep the business nonce off observer packets. */
+    public static UUID visualJob(UUID actor, UUID request, long sequence, int dimension, Operation operation) {
+        if (sequence <= 0 || operation != Operation.BLUEPRINT && operation != Operation.STRUCTURE) return request;
+        return UUID.nameUUIDFromBytes(
+            java.nio.ByteBuffer.allocate(48)
+                .putLong(actor.getMostSignificantBits())
+                .putLong(actor.getLeastSignificantBits())
+                .putLong(request.getMostSignificantBits())
+                .putLong(request.getLeastSignificantBits())
+                .putLong(sequence)
+                .putInt(dimension)
+                .putInt(operation.ordinal())
+                .array());
+    }
+
     public enum Motion {
         DROP,
         CRUSH
