@@ -706,6 +706,15 @@ public final class HologramDedicatedConstructionClient {
         terminal = true;
         if (assembly != null) assembly.close();
         if (forgeEvents()) MinecraftForge.EVENT_BUS.unregister(this);
+        // The isolated client shuts down without the usual next disconnected client tick.
+        // Retire only this fixture's free continuous-placement ghost, never a live submission.
+        if (!integrated && carried != null) try {
+            var ghost = HologramLocalPlacement.INSTANCE;
+            if (ghost.carried() && !ghost.submitting()) ghost.cancel();
+        } catch (RuntimeException closing) {
+            if (failure == null) failure = closing;
+            else failure.addSuppressed(closing);
+        }
         if (coldOpen != null) try {
             coldOpen.close();
         } catch (Exception closing) {
