@@ -829,7 +829,7 @@ public final class HologramNativeSavedWorldRegression {
         }
     }
 
-    private static final class Fixture implements AutoCloseable {
+    static final class Fixture implements AutoCloseable {
 
         final HologramPlacementFixtureWorld world;
         final EntityPlayerMP player;

@@ -100,6 +100,22 @@ tasks.register<JavaExec>("runBackpackMaterialTest") {
 
 tasks.named("check") { dependsOn("runHologramTest", "runBackpackMaterialTest") }
 
+// The saved actor and recovery file, never static test state, cross these process boundaries.
+val restartStages = listOf("Write", "Resume", "Replay")
+restartStages.forEachIndexed { index, stage ->
+    tasks.register<JavaExec>("runPrepaidRestart$stage") {
+        group = "verification"
+        if (index > 0) dependsOn("runPrepaidRestart" + restartStages[index - 1])
+        classpath = tasks.named<JavaExec>("runHologramTest").get().classpath
+        mainClass = "com.miaokatze.gtmb.hologram.HologramPrepaidRestartRegression"
+        args(stage)
+        val scratch = layout.buildDirectory.dir("prepaid-restart")
+        workingDir(scratch)
+        doFirst { scratch.get().asFile.mkdirs() }
+    }
+}
+tasks.named("check") { dependsOn("runPrepaidRestartReplay") }
+
 mapOf(
     "runConstructionSoundRegression" to "com.miaokatze.gtmb.hologram.HologramConstructionSoundRegression",
     "runNativeSiteSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteSnapshotRegression",
