@@ -139,6 +139,7 @@ public final class HologramDedicatedConstructionClient {
 
     @SubscribeEvent
     public void frame(TickEvent.RenderTickEvent event) {
+        HologramPaidMotionTrace.camera(mc, event.phase == TickEvent.Phase.START);
         if (!terminal && assembly != null && event.phase == TickEvent.Phase.END) {
             try {
                 assembly.frame();

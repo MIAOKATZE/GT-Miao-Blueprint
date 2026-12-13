@@ -20,7 +20,11 @@ import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 public final class HologramPaidMotionTrace {
 
     private static HologramPaidMotionTrace active;
-    private final boolean capture = "capture".equals(System.getProperty("gtmb.testlab.motionTrace"));
+    private final boolean overhead = "overhead".equals(System.getProperty("gtmb.testlab.motionTrace"));
+    private final boolean capture = overhead || "capture".equals(System.getProperty("gtmb.testlab.motionTrace"));
+    private net.minecraft.entity.Entity camera;
+    private float pitch, previousPitch;
+    private boolean lookingUp;
     private final JsonObject summary = new JsonObject();
     private final JsonArray timeline = new JsonArray(), phases = new JsonArray();
     private long last, worst, sequence;
@@ -34,6 +38,7 @@ public final class HologramPaidMotionTrace {
     private double progress;
 
     static void arm() {
+        camera(null, false);
         active = System.getProperty("gtmb.testlab.motionTrace") == null ? null : new HologramPaidMotionTrace();
     }
 
@@ -51,6 +56,26 @@ public final class HologramPaidMotionTrace {
         event.addProperty("phase", name);
         event.addProperty("at", at);
         active.phases.add(event);
+    }
+
+    // Separate picture-only run: point the render camera at the high hull for the first ten frames.
+    // Restore before any receipt, tick or assembly checks. Never count this view as a normal timing sample.
+    static void camera(Minecraft mc, boolean start) {
+        var t = active;
+        if (t == null || !t.overhead) return;
+        if (t.camera != null) {
+            t.camera.rotationPitch = t.pitch;
+            t.camera.prevRotationPitch = t.previousPitch;
+            t.camera = null;
+        }
+        if (!start) return;
+        t.lookingUp = t.count < 10 && mc.currentScreen == null && mc.renderViewEntity != null;
+        if (t.lookingUp) {
+            var lens = t.camera = mc.renderViewEntity;
+            t.pitch = lens.rotationPitch;
+            t.previousPitch = lens.prevRotationPitch;
+            lens.rotationPitch = lens.prevRotationPitch = -85;
+        }
     }
 
     static void frame(Minecraft mc, Path output, long clickedAt) {
@@ -88,7 +113,9 @@ public final class HologramPaidMotionTrace {
         if (fresh && view.terrainReadyParts() > 0 && firstReceipt < 0) firstReceipt = count;
         if (fresh && view.landedBatches() > 0) lastLanding = count;
         boolean photograph = capture
-            && (moving && prefix <= 2 || visible && authoritative == 1 || impact || nativeFrames == 3);
+            && (moving && (prefix <= 2 || overhead && count == 10) || visible && authoritative == 1
+                || impact
+                || nativeFrames == 3);
         if (count <= 10 || moving && prefix <= 3
             || visible && authoritative <= 3
             || impact
@@ -98,6 +125,7 @@ public final class HologramPaidMotionTrace {
             || fresh && view.ageTicks() >= -1 && view.ageTicks() <= 1 && view.group() == 0) {
             var row = new JsonObject();
             row.addProperty("frame", count);
+            if (overhead) row.addProperty("overhead", lookingUp);
             row.addProperty("nativeQuiet", nativeFrames);
             row.addProperty("fallbacks", fallbacks);
             row.addProperty("waiting", waiting);
@@ -155,11 +183,13 @@ public final class HologramPaidMotionTrace {
     }
 
     static void finish(JsonObject result, long clickedAt) {
+        camera(null, false);
         var t = active;
         active = null;
         if (t == null) return;
         var r = t.summary;
         r.addProperty("capture", t.capture);
+        r.addProperty("overhead", t.overhead);
         r.addProperty("clickedAt", clickedAt);
         r.addProperty("request", String.valueOf(t.request));
         r.addProperty("job", String.valueOf(t.job));

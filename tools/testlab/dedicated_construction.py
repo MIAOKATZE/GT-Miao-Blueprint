@@ -40,8 +40,8 @@ def arguments():
                                  "shape-center-roundtrip", "shape-center-main", "shape-tower"),
                         help="Run a native action after the owned paid center fixture")
     parser.add_argument("--mesh-diagnostics", action="store_true", help="Collect client mesh counters during the preview")
-    parser.add_argument("--motion-trace", choices=("timing", "capture"),
-                        help="Collect paid motion or dev10 handoff witnesses; capture adds synchronous PNG overhead")
+    parser.add_argument("--motion-trace", choices=("timing", "capture", "overhead"),
+                        help="Collect paid motion or dev10 handoff witnesses; capture saves PNGs; overhead adds a diagnostic upward view")
     parser.add_argument("--light-study", action="store_true",
                         help="Separate server lighting diagnostics in an owned full or area fixture only")
     args = parser.parse_args()
@@ -49,6 +49,8 @@ def arguments():
                              or args.scenario not in ("assembly-area", "forge-full", "center-full")
                              or args.assembly not in ("on", "off")):
         parser.error("Lighting diagnostics require a registered, dedicated paid or area fixture")
+    if args.motion_trace == "overhead" and (args.assembly != "on" or args.scenario not in ("forge-full", "center-full")):
+        parser.error("An overhead view is a separate paid forge or center picture run with assembly on")
     if args.motion_trace and (not args.remote_linux or args.scenario not in (
             "forge-full", "center-full", "carried-controller-ebf", "assembly-dev10")
                               or args.preview_only or args.assembly not in ("on", "off") or args.formed_action):
