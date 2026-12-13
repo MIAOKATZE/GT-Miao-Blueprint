@@ -187,6 +187,91 @@ class NativeBlueprintCodecAndEditsPropertyTest {
         assertThrows(IOException.class, () -> NativeBlueprintJson.parse(trailing));
     }
 
+    /** 5631d547: descriptor sharing is valid only until one selected rank has an independent edit. */
+    @Property(tries = 144)
+    void materialBatchPreservesIndependentOverridesAndGaps(@ForAll @IntRange(min = 3, max = 19) int count,
+        @ForAll @IntRange(min = -32, max = 16) int offset, @ForAll("smallOrdinalPicks") List<Integer> picks)
+        throws IOException {
+        var cells = new JsonArray();
+        for (int i = 0; i < count; i++) {
+            var cell = new JsonObject();
+            cell.addProperty("x", offset + i * 2);
+            cell.addProperty("y", 0);
+            cell.addProperty("z", -1);
+            cell.addProperty("block", "minecraft:stone");
+            cell.addProperty("metadata", 0);
+            cell.addProperty("prompt", "original");
+            cell.addProperty("excluded", false);
+            cells.add(cell);
+        }
+        var root = new JsonObject();
+        root.addProperty("id", "material-property");
+        root.addProperty("name", "Material");
+        root.add("cells", cells);
+        var doc = new JsonObject();
+        doc.add("blueprint", root);
+        var pair = NativeBlueprintMigration.convert(
+            doc.toString()
+                .getBytes(StandardCharsets.UTF_8));
+        try (var base = NativeBlueprintDefinition.transientDefinition(pair.bytes)) {
+            var previous = new NativeBlueprintEdits(base).annotate(new int[] { 1 }, "independent", true);
+            int[] selection = new int[picks.size() + 3];
+            selection[0] = 0;
+            selection[1] = selection[2] = 1;
+            for (int i = 0; i < picks.size(); i++) selection[i + 3] = Math.floorMod(picks.get(i), count);
+            var selected = new java.util.BitSet();
+            for (int i : selection) selected.set(i);
+            NativeBlueprintEdits.MaterialChange replace = (descriptor, row) -> {
+                var delta = new JsonObject();
+                delta.addProperty(
+                    "metadata",
+                    row.getAsJsonObject("fields")
+                        .get("excluded")
+                        .getAsBoolean() ? 7 : 3);
+                return delta;
+            };
+            int[] checks = { 0 };
+            assertThrows(
+                IOException.class,
+                () -> previous.replaceMaterials(selection, replace, () -> ++checks[0] < selection.length));
+            assertTrue(
+                previous == previous.replaceMaterials(selection, (descriptor, row) -> new JsonObject(), () -> true));
+            var result = previous.replaceMaterials(selection, replace, () -> true);
+            try (var changed = result.source()) {
+                for (int i = 0; i < count; i++) {
+                    var before = base.spatial()
+                        .atOrdinal(i);
+                    var after = changed.spatial()
+                        .atOrdinal(i);
+                    assertEquals(offset + 2 * i, before.x);
+                    assertEquals(before.x, after.x);
+                    assertEquals(before.y, after.y);
+                    assertEquals(before.z, after.z);
+                    var fields = changed.spatial()
+                        .fields(after.descriptor);
+                    assertEquals(
+                        i == 1,
+                        fields.get("excluded")
+                            .getAsBoolean());
+                    assertEquals(
+                        i == 1 ? "independent" : "original",
+                        fields.get("prompt")
+                            .getAsString());
+                    assertEquals(
+                        i == 1 ? 7 : selected.get(i) ? 3 : 0,
+                        fields.get("metadata")
+                            .getAsInt());
+                    assertEquals(
+                        0,
+                        base.spatial()
+                            .fields(before.descriptor)
+                            .get("metadata")
+                            .getAsInt());
+                }
+            }
+        }
+    }
+
     @Property(tries = 200)
     void sparseEditRevertReturnsMinimalChangedOrdinalsAndSymmetricDiff(
         @ForAll @IntRange(min = 2, max = 8) int cellCount, @ForAll("smallOrdinalPicks") List<Integer> rawEditPicks,
