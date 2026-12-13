@@ -55,6 +55,9 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
     private int activePeak, settleTicks, cameraTicks;
     private String role = "operator";
     private boolean areaReady, replayReady, done;
+    private final boolean trace = HologramDedicatedAssemblyProbe.dev10()
+        && System.getProperty("gtmb.testlab.motionTrace") != null;
+    private final JsonArray handoff = new JsonArray();
     private HologramAssemblyMovie movie;
     private boolean cameraFixed;
     private final java.nio.FloatBuffer projection = org.lwjgl.BufferUtils.createFloatBuffer(16);
@@ -178,6 +181,7 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
         receipt.addProperty("runId", run);
         receipt.addProperty("animationEnabled", HologramAnimationConfig.enabled());
         receipt.addProperty("frames", frames);
+        if (trace) receipt.add("handoff", handoff);
         receipt.addProperty("effectFrames", observedFrames);
         receipt.addProperty("fieldFrames", fieldFrames);
         receipt.addProperty("postFrames", postFrames);
@@ -297,8 +301,39 @@ public final class HologramDedicatedAssemblyClient implements AutoCloseable {
             activePeak = Math.max(activePeak, view.activeGroups());
             maximumParts = Math.max(maximumParts, view.receivedParts());
         }
+        if (trace && view.group() == 0 && age >= -4 && age <= 6) {
+            var sample = new JsonObject();
+            sample.addProperty("role", role);
+            sample.addProperty(
+                "job",
+                view.job()
+                    .toString());
+            sample.addProperty(
+                "operation",
+                view.operation()
+                    .name());
+            sample.addProperty(
+                "motion",
+                view.motion()
+                    .name());
+            sample.addProperty("frame", frames);
+            sample.addProperty("at", now);
+            sample.addProperty("age", age);
+            sample.addProperty("gap", landingGap);
+            sample.addProperty("batches", view.drawnBatches());
+            sample.addProperty("terrainReady", view.terrainReadyParts());
+            sample.addProperty("landed", view.landedBatches());
+            sample.addProperty("uploads", HologramAssemblyLanding.uploads());
+            sample.addProperty("field", view.fieldFaces());
+            sample.addProperty("wake", view.wakeFaces());
+            sample.addProperty("post", view.postApplied());
+            handoff.add(sample);
+        }
         previousFrame = now;
-        if (performanceOnly || HologramDedicatedAssemblyProbe.dev10() || !visible && !landingGap) return;
+        if (performanceOnly
+            || HologramDedicatedAssemblyProbe.dev10()
+                && (!trace || !"capture".equals(System.getProperty("gtmb.testlab.motionTrace")) || view.group() != 0)
+            || !visible && !landingGap) return;
         String phase;
         if (age < -3) phase = "approach";
         else if (towerDrop && age < 0 && view.lift() > 0 && view.lift() <= 4 && view.drawnBatches() > 0)

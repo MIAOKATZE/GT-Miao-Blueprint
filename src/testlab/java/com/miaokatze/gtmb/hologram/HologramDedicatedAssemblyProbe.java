@@ -541,7 +541,11 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
 
     boolean replayCarried() throws Exception {
         if (expected() && replayAt == 0 && originalReplaySlot < 0) {
-            var frames = recorded.get(Operation.STRUCTURE);
+            // Carried controller confirmation submits a locked local blueprint, not a stock-controller request.
+            require(
+                recorded.isEmpty() || recorded.containsKey(Operation.BLUEPRINT),
+                "Unexpected carried assembly kind: " + recorded.keySet());
+            var frames = recorded.get(Operation.BLUEPRINT);
             if (frames == null || frames.isEmpty()) return false;
             var first = frames.get(0);
             var proof = deliveries.get(first.job());
@@ -736,7 +740,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         } else if (area()) {
             requireLiveWatcher(Operation.BLUEPRINT, Operation.CUT, Operation.PASTE, Operation.AREA_DEMOLISH);
         } else if (HologramDedicatedConstructionProbe.carried()) {
-            requireLiveWatcher(Operation.STRUCTURE);
+            requireLiveWatcher(Operation.BLUEPRINT);
         } else if (formedOperation == Operation.STRUCTURE_DEMOLISH
             || "shape-tower".equals(HologramDedicatedConstructionProbe.formedAction())) {
                 requireLiveWatcher(formedOperation);

@@ -32,6 +32,7 @@ final class HologramCarriedControllerClient {
     private final Path output;
     private final String run;
     private final JsonObject receipt = new JsonObject();
+    private long clickedAt;
     private int damage, expectedCells, nudgeCount, presetStep;
     private int[] secondAnchor;
     private int footprintWidth = 3, footprintHeight = 4;
@@ -373,6 +374,10 @@ final class HologramCarriedControllerClient {
                 if (second) receipt.addProperty("secondReviewNonce", acceptedReview);
                 else receipt.addProperty("acceptedReview", acceptedReview);
                 shot("materials");
+                if (!second && System.getProperty("gtmb.testlab.motionTrace") != null) {
+                    HologramPaidMotionTrace.arm();
+                    clickedAt = System.nanoTime();
+                }
                 review.localAction(HologramMaterialConfirmationDialog.LocalAction.SUBMIT);
             }
             case 7 -> {
@@ -424,6 +429,10 @@ final class HologramCarriedControllerClient {
                     shot("formed-clean");
                 } finally {
                     mc.gameSettings.hideGUI = hudBeforePhoto;
+                }
+                if (clickedAt != 0) {
+                    HologramPaidMotionTrace.finish(receipt, clickedAt);
+                    clickedAt = 0;
                 }
                 HologramDedicatedConstructionProbe
                     .write(output.resolve(second ? "client-1.json" : "client-0.json"), receipt);
@@ -606,6 +615,7 @@ final class HologramCarriedControllerClient {
     }
 
     void frame() {
+        if (clickedAt != 0) HologramPaidMotionTrace.frame(mc, output, clickedAt);
         renderedFrames++;
         if (loadAt == 0 || !(mc.currentScreen instanceof HologramScreen active)) return;
         if (!active.carriedControllerMode()) return;
