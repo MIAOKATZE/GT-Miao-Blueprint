@@ -22,7 +22,7 @@ public final class WorldLightCost {
     private long since;
     private volatile boolean stop;
     private Thread sampler;
-    private final TreeMap<String, Integer> stack = new TreeMap<>();
+    private final TreeMap<String, Integer> stack = new TreeMap<>(), active = new TreeMap<>(), outside = new TreeMap<>();
     private final com.sun.management.ThreadMXBean meter = (com.sun.management.ThreadMXBean) ManagementFactory
         .getThreadMXBean();
     private final long bytes = meter.getThreadAllocatedBytes(owner.getId());
@@ -59,6 +59,11 @@ public final class WorldLightCost {
                 break;
             }
             stack.merge(leaf, 1, Integer::sum);
+            if (frames.length > 0) {
+                var f = frames[0];
+                (leaf.equals("outside job") ? outside : active)
+                    .merge(f.getClassName() + "." + f.getMethodName(), 1, Integer::sum);
+            }
         }
     }
 
@@ -113,6 +118,12 @@ public final class WorldLightCost {
             var samples = new JsonObject();
             t.stack.forEach(samples::addProperty);
             data.add("sampledFrames", samples);
+            var activeLeaf = new JsonObject();
+            var otherLeaf = new JsonObject();
+            t.active.forEach(activeLeaf::addProperty);
+            t.outside.forEach(otherLeaf::addProperty);
+            data.add("jobLeaf", activeLeaf);
+            data.add("otherLeaf", otherLeaf);
         }
         for (var kind : EnumSkyBlock.values()) {
             data.addProperty(kind + "Calls", t.calls[kind.ordinal()]);

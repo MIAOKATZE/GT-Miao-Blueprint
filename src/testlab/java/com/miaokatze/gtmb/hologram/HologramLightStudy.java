@@ -58,7 +58,8 @@ final class HologramLightStudy implements AutoCloseable {
         roof = (arm & 2) != 0;
         boolean crossing = (arm & 4) != 0;
         x = base + (crossing ? 14 : 8);
-        y = 216 - 16 * arm;
+        // Cross the roof boundary only outside the measured write. Keep repeat arms at the same height.
+        y = cycle == 0 ? 104 + 16 * arm : 120;
         row = new JsonObject();
         row.addProperty("cycle", cycle);
         row.addProperty("cross", crossing);
@@ -68,6 +69,8 @@ final class HologramLightStudy implements AutoCloseable {
         for (int dx = -1; dx <= 4; dx++) for (int dz = -1; dz <= 4; dz++)
             require(world.getHeightValue(x + dx, z + dz) < y - 2, "Diagnostic headroom occupied");
         before = fingerprint();
+        // Pin the skylight path length; world height would otherwise also vary with the target section.
+        for (int dx = -1; dx <= 4; dx++) for (int dz = -1; dz <= 4; dz++) place(x + dx, y - 16, z + dz, Blocks.stone);
         if (roof) for (int dx = -1; dx <= 4; dx++)
             for (int dz = -1; dz <= 4; dz++) place(x + dx, y + 16, z + dz, Blocks.stone);
     }
