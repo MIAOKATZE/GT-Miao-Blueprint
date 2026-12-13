@@ -142,11 +142,14 @@ final class HologramLocalPlacement {
     }
 
     void rotateGl() {
+        rotateGl(pose, pivot());
+    }
+
+    static void rotateGl(HologramPreviewPose pose, int[] origin) {
         org.lwjgl.opengl.GL11.glTranslated(.5, .5, .5);
         int[] turns = pose.recipe();
         for (int i = turns.length - 1; i >= 0; i--)
             org.lwjgl.opengl.GL11.glRotatef(turns[i] == 1 ? 90 : -90, turns[i] == 1 ? 1 : 0, turns[i] == 0 ? 1 : 0, 0);
-        int[] origin = pivot();
         org.lwjgl.opengl.GL11.glTranslated(-.5 - origin[0], -.5 - origin[1], -.5 - origin[2]);
     }
 

@@ -231,7 +231,10 @@ public final class HologramClientRemoteNativePlacement {
             } catch (RuntimeException | LinkageError uncertain) {
                 // The packet may already have entered transport. Keep its owner and await an exact reply.
                 waitingForServer = true;
+                return;
             }
+            if (!retired && !cancelled && active == this)
+                HologramAssemblyAnimation.approach(begin.id, begin.intent, source.display(), true);
         }
 
         boolean cancel() {
@@ -254,7 +257,7 @@ public final class HologramClientRemoteNativePlacement {
             if (!started && (m.op == COMPLETE
                 || m.op == PROGRESS && !HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message))) {
                 started = true;
-                if (source != null && source.current()) Minecraft.getMinecraft().thePlayer.closeScreen();
+                HologramLibraryMaterialReviewScreen.started(Minecraft.getMinecraft(), source);
             }
             switch (m.op) {
                 case NEED -> {
@@ -312,6 +315,7 @@ public final class HologramClientRemoteNativePlacement {
                 }
                 case COMPLETE -> {
                     if (ticket == null) return;
+                    if (m.placed == 0) HologramAssemblyAnimation.withdraw(begin.id, begin.intent);
                     HologramPlacementTiming.clientPhase("blueprint", begin.id, "complete_seen");
                     boolean accepted = HologramBackgroundTasks.acceptOwnedPlacementCommit(
                         ticket,
@@ -342,6 +346,7 @@ public final class HologramClientRemoteNativePlacement {
                 retire();
                 return;
             }
+            if (begin != null && placed == 0) HologramAssemblyAnimation.withdraw(begin.id, begin.intent);
             boolean accepted = HologramBackgroundTasks.finishOwnedPlacement(
                 ticket,
                 seen + 1,

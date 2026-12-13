@@ -87,6 +87,7 @@ final class HologramRenderer {
     }
 
     static void world(HologramState state, float partialTicks) {
+        if (HologramAssemblyAnimation.previewInFlight(state)) return;
         if (!HologramInputContext.allowsWorldModel(state)) {
             releaseWorldFor(state);
             return;

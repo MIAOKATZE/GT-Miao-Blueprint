@@ -219,6 +219,16 @@ public final class HologramClientStockNative {
                 waitForServer(attempt);
                 return true;
             }
+            if (active == attempt && attempt.placing()
+                && attempt.owner.view instanceof HologramScreen screen
+                && attempt.owner.visible.getAsBoolean())
+                HologramAssemblyAnimation.approach(
+                    issued.key()
+                        .request(),
+                    issued.key()
+                        .sequence(),
+                    screen.ui.session.state(),
+                    false);
             HologramStockActionTrace.event("client.sent", issued.key(), "BEGIN");
             if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice
                 .accept(projectorOr("stock.submitted", "已提交%1$s请求，等待服务器确认。", attempt.operationLabel()));
@@ -265,6 +275,8 @@ public final class HologramClientStockNative {
                 }
                 return;
             }
+            if (attempt.placing() && attempt.placed <= 0)
+                HologramAssemblyAnimation.withdraw(attempt.key.request(), attempt.key.sequence());
             if (reply.phase() == Phase.COMPLETE) HologramLocalControllerGhost.complete(
                 attempt.original.key()
                     .request());

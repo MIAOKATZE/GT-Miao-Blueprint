@@ -106,6 +106,96 @@ public final class HologramAssemblyAnimation {
     private final List<Piece> finishing = new ArrayList<>();
     private final DoubleBuffer clip = BufferUtils.createDoubleBuffer(4);
     private World world;
+    private HologramAssemblyApproach approach;
+    private static boolean installed;
+
+    static boolean previewInFlight(HologramState owner) {
+        return INSTANCE.approach != null && INSTANCE.approach.owns(owner);
+    }
+
+    static void approach(UUID request, long sequence, HologramState preview, boolean blueprint) {
+        if (!installed || !HologramAnimationConfig.enabled() || preview == null || sequence <= 0) return;
+        HologramNativeMesh.Flight flight = null;
+        try {
+            Minecraft client = Minecraft.getMinecraft();
+            var owner = HologramClientStockNative.context(client);
+            if (owner == null || owner.dimension() != preview.data.getInteger("dimension")) return;
+            var local = HologramLocalPlacement.INSTANCE;
+            if (blueprint && (preview != local.display() || !local.locked())) return;
+            int[] anchor = blueprint ? local.anchor() : null;
+            if (blueprint && anchor == null) return;
+            var position = new MiaoVisonLiteRenderer.WorldTransform(
+                blueprint ? anchor[0] - preview.data.getInteger("x") : 0,
+                blueprint ? anchor[1] - preview.data.getInteger("y") : 0,
+                blueprint ? anchor[2] - preview.data.getInteger("z") : 0,
+                blueprint ? local.previewPose() : null,
+                blueprint ? local.pivot() : new int[3]);
+            if (INSTANCE.world != client.theWorld) INSTANCE.clear(client.theWorld);
+            if (INSTANCE.approach != null && INSTANCE.approach.matches(request, sequence)
+                && INSTANCE.approach.current(client, System.nanoTime())) return;
+            INSTANCE.releaseApproach();
+            flight = MiaoVisonLiteRenderer.retainFlight(preview, position);
+            if (flight == null) return;
+            INSTANCE.approach = new HologramAssemblyApproach(
+                request,
+                sequence,
+                blueprint ? Operation.BLUEPRINT : Operation.STRUCTURE,
+                owner,
+                preview,
+                position,
+                flight);
+        } catch (RuntimeException | LinkageError unavailable) {
+            if (flight != null) {
+                try {
+                    flight.close();
+                } catch (RuntimeException | LinkageError ignored) {
+                    unavailable.addSuppressed(ignored);
+                }
+            }
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Preview unavailable; waiting for assembly", unavailable);
+        }
+    }
+
+    static void withdraw(UUID request, long sequence) {
+        var current = INSTANCE.approach;
+        if (current != null && current.matches(request, sequence)) current.withdraw(System.nanoTime());
+    }
+
+    private void releaseApproach() {
+        var old = approach;
+        approach = null;
+        if (old != null) {
+            try {
+                old.close();
+            } catch (RuntimeException | LinkageError unavailable) {
+                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Flight display list unavailable", unavailable);
+            }
+        }
+    }
+
+    private void drawApproach(double now, Minecraft client, double x, double y, double z) {
+        if (approach == null) return;
+        long at = System.nanoTime();
+        try {
+            if (!approach.current(client, at)) {
+                releaseApproach();
+                return;
+            }
+            Group group = groups.get(new GroupId(approach.job, 0, Motion.DROP));
+            if (group != null && !group.warming
+                && group.header.operation() == approach.operation
+                && now >= group.header.startTick()) {
+                group.advance = approach.advance();
+                approach.mark("authoritative_handoff");
+                releaseApproach();
+                return;
+            }
+            approach.draw(x, y, z, at);
+        } catch (RuntimeException | LinkageError unavailable) {
+            releaseApproach();
+        }
+    }
+
     private long sequence, received, duplicates;
     private long projectionRevision = 1;
     private View view;
@@ -125,6 +215,7 @@ public final class HologramAssemblyAnimation {
                 INSTANCE.schedule(connection, clock.dimension(), () -> INSTANCE.clock(clock));
             });
         MinecraftForge.EVENT_BUS.register(INSTANCE);
+        installed = true;
         FMLCommonHandler.instance()
             .bus()
             .register(INSTANCE);
@@ -287,6 +378,8 @@ public final class HologramAssemblyAnimation {
     }
 
     private void clock(Clock clock) {
+        if (clock.tick() == -2 && approach != null && approach.job.equals(clock.job()))
+            approach.withdraw(System.nanoTime());
         if (clock.tick() == -1) {
             warmups.computeIfAbsent(clock.job(), ignored -> new Warmup())
                 .seal();
@@ -294,6 +387,8 @@ public final class HologramAssemblyAnimation {
         }
         Warmup warm = warmups.remove(clock.job());
         if (warm == null) return;
+        if (warm.groups.isEmpty() && approach != null && approach.job.equals(clock.job()))
+            approach.withdraw(System.nanoTime());
         warm.close();
         for (Group group : warm.groups) {
             if (clock.tick() == -2) {
@@ -419,6 +514,16 @@ public final class HologramAssemblyAnimation {
             clear(null);
             return;
         }
+        if (approach != null && !approach.current(Minecraft.getMinecraft(), System.nanoTime())) releaseApproach();
+        if (groups.isEmpty() && holds.isEmpty()
+            && finishing.isEmpty()
+            && claimed.isEmpty()
+            && soundCues.isEmpty()
+            && shapes.isEmpty()
+            && warmups.isEmpty()) {
+            HologramAssemblyMask.publish(world);
+            return;
+        }
         long now = world.getTotalWorldTime();
         holds.entrySet()
             .removeIf(entry -> {
@@ -540,6 +645,7 @@ public final class HologramAssemblyAnimation {
     }
 
     private void reload() {
+        releaseApproach();
         for (Hold h : holds.values()) h.invalidateMeshes();
         for (Group g : groups.values()) g.field.casing.clear();
         for (Group g : groups.values()) for (Piece p : g.parts.values()) {
@@ -555,6 +661,7 @@ public final class HologramAssemblyAnimation {
     }
 
     private void clear(World next) {
+        releaseApproach();
         for (Hold h : holds.values()) h.close();
         for (Group g : groups.values()) g.close(false);
         for (Piece p : finishing) p.close();
@@ -593,7 +700,8 @@ public final class HologramAssemblyAnimation {
     public void draw(RenderWorldLastEvent event) {
         if (world == null || world != Minecraft.getMinecraft().theWorld
             || !HologramAnimationConfig.enabled()
-            || groups.isEmpty() && holds.isEmpty() && finishing.isEmpty() && warmups.isEmpty()) return;
+            || approach == null && groups.isEmpty() && holds.isEmpty() && finishing.isEmpty() && warmups.isEmpty())
+            return;
         Minecraft client = Minecraft.getMinecraft();
         Entity eye = client.renderViewEntity;
         if (eye == null) return;
@@ -617,13 +725,14 @@ public final class HologramAssemblyAnimation {
             GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
             GL11.glPushMatrix();
             try {
+                drawApproach(now, client, x, y, z);
                 prepare(holds.isEmpty() ? deadline : deadline - 1_500_000L);
                 for (Hold h : holds.values()) h.draw(x, y, z, pt, deadline, frustum);
                 for (Piece p : finishing) p.drawLanding(world, x, y, z, pt, deadline, frustum);
                 for (Group g : groups.values()) {
                     if (g.warming) continue;
                     Frame f = g.header;
-                    double age = now - f.contactTick();
+                    double age = g.flightAge(now);
                     int drawn = g.drawNative(age, x, y, z, pt, deadline, frustum);
                     if (now < f.startTick() || now >= f.endTick()) continue;
                     active++;
@@ -646,7 +755,7 @@ public final class HologramAssemblyAnimation {
                 if (g.warming) continue;
                 Frame f = g.header;
                 if (now < f.startTick() || now >= f.endTick()) continue;
-                double age = now - f.contactTick();
+                double age = g.flightAge(now);
                 g.fieldFaces = g.field.draw(age, lift(age, f.motion()), remaining(age, f.motion()), x, y, z);
             }
             boolean post = shock != null && HologramAssemblyPost.draw(
@@ -656,7 +765,7 @@ public final class HologramAssemblyAnimation {
                 shock.cz() - z);
             if (sample != null) {
                 Frame f = sample.header;
-                double age = now - f.contactTick();
+                double age = sample.flightAge(now);
                 view = new View(
                     f.job(),
                     f.operation(),
@@ -712,6 +821,11 @@ public final class HologramAssemblyAnimation {
         final long firstPartTick = world.getTotalWorldTime();
         long partsSealedTick = -1, nativeReadyTick = -1, clockReceivedTick = -1, maskReadyTick = -1;
         boolean warming;
+        double advance;
+
+        double flightAge(double now) {
+            return HologramAssemblyApproach.reconnect(now - header.contactTick(), advance);
+        }
 
         int readyParts() {
             int count = 0;

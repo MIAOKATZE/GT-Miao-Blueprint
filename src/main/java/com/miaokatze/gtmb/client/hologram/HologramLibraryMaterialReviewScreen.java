@@ -110,6 +110,10 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     public void updateScreen() {
         Minecraft client = Minecraft.getMinecraft();
         if (submitted) {
+            if (HologramAssemblyAnimation.previewInFlight(ticket.frozen.display())) {
+                returnToWorld(client);
+                return;
+            }
             if (dialog != null) dialog.tick(true);
             return;
         }
@@ -299,6 +303,12 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     protected boolean muiKeyBefore(char character, int key) {
         if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E) localAction(LocalAction.BACK);
         return true;
+    }
+
+    static void started(Minecraft client, HologramLocalPlacement.Submission source) {
+        if (client != null && client.currentScreen instanceof HologramLibraryMaterialReviewScreen screen
+            && screen.ticket.frozen == source
+            && source.current()) client.thePlayer.closeScreen();
     }
 
     private void returnToWorld(Minecraft client) {

@@ -1539,7 +1539,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 }
             },
             exact,
-            () -> { if (controllerContextCurrent()) minecraft().thePlayer.closeScreen(); });
+            () -> { if (visible.getAsBoolean() && controllerContextCurrent()) minecraft().thePlayer.closeScreen(); });
         java.util.function.BooleanSupplier customBegin = null;
         if (directBuild && integratedStructureHost() && localController != null && !remoteTargetInstalled) {
             var cells = localController.executionCells();
@@ -1904,6 +1904,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     void advanceLocalController() {
         HologramClientStockNative.OWNER.tick(this, HologramClientStockNative.context(minecraft()), System.nanoTime());
         if (!localControllerStandard() || minecraft().currentScreen != this) return;
+        if (HologramClientStockNative.OWNER.pending(this)
+            && HologramAssemblyAnimation.previewInFlight(ui.session.state())) {
+            minecraft().displayGuiScreen(null);
+            return;
+        }
         if (!localMaterialOwnerCurrent(ui) || !observedFacingCurrent()) {
             if (nativeObservationRequest != null || nativeTargetInitialized) failNativeObservation(
                 projectorOr("native.ui.the_controller_or_held_projector_changed_reopen", "控制器或手持投影仪已变化，请重新打开结构。"));

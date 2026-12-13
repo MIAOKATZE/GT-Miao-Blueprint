@@ -27,6 +27,42 @@ public final class HologramAssemblyClientRegression {
 
     public static void run() {
         HologramAssemblyLightRegression.verify();
+        UUID token = new UUID(11, 12);
+        check(
+            HologramAssemblyApproach.outline(token, 0, Operation.STRUCTURE, Collections.emptyList()) == null,
+            "no approved silhouette, no predictive field");
+        for (var op : new Operation[] { Operation.BLUEPRINT, Operation.STRUCTURE }) {
+            var outline = HologramAssemblyApproach.outline(
+                token,
+                -9,
+                op,
+                java.util.Arrays.asList(
+                    new Cell(-17, 66, 15, 1, 0, 0, -1, -1, -1),
+                    new Cell(-16, 66, 15, 1, 0, 0, -1, -1, -1),
+                    new Cell(-16, 67, 15, 1, 0, 0, -1, -1, -1)));
+            outline.prepare();
+            check(outline.electrodes() > 0, "original traction field available without a world or landing event");
+        }
+        double previousPrefix = -1;
+        for (long elapsed : new long[] { 0, 16_666_667L, 33_333_333L, 66_666_667L, 1_400_000_000L, 12_000_000_000L,
+            35_000_000_000L }) {
+            double prefix = HologramAssemblyApproach.prefix(elapsed);
+            check(prefix > previousPrefix && prefix < 12, "slow confirmation cannot reach contact");
+            double height = HologramAssemblyAnimation.lift(-28 + prefix, Motion.DROP);
+            if (elapsed > 0) check(height < 108.625, "first active render must move");
+            for (int frame = 0; frame <= 28 * 16; frame++) {
+                double age = -28 + frame / 16.;
+                double shown = HologramAssemblyApproach.reconnect(age, prefix);
+                double current = HologramAssemblyAnimation.lift(shown, Motion.DROP);
+                check(current <= height && (frame != 0 || current == height), "authority never replays launch");
+                check((shown >= 0) == (age >= 0), "never advance contact");
+                if (elapsed == 0) check(shown == age, "spectator remains on authority clock");
+                height = current;
+            }
+            check(height == 0 && HologramAssemblyApproach.reconnect(3, prefix) == 3, "unaltered landing and wake");
+            previousPrefix = prefix;
+        }
+        System.out.println("ASSEMBLY_APPROACH prefix=7 poses=3143 renderEvidence=false");
         landingHandoff();
         exteriorGeometry();
         double near = HologramAssemblyAnimation.cameraImpulse(Motion.DROP, .05, 4612, 8);

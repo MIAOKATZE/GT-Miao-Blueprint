@@ -41,7 +41,7 @@ final class HologramClientNativePlacement {
             .beginOwnedPlacement(attempt.id, HologramNativeUiText.reason("原生蓝图施工"), attempt::stop);
         if (ticket == null) return false;
         HologramPlacementTiming.clientRequest("blueprint", attempt.id);
-        var job = new Active(attempt, ticket, client.theWorld, connection, source);
+        var job = new Active(attempt, ticket, client.theWorld, connection, source, intent);
         job.pin = source.source()
             .pinNative();
         active = job;
@@ -68,6 +68,10 @@ final class HologramClientNativePlacement {
             options.getBoolean("voucherRequested"),
             options.getIntArray("savedBindingSlots"),
             options.getBoolean("strictPayment"));
+        var phase = attempt.result().phase;
+        if (phase != HologramNativeLocalConstruction.Phase.FAILED
+            && phase != HologramNativeLocalConstruction.Phase.CANCELLED)
+            HologramAssemblyAnimation.approach(attempt.id, intent, source.display(), true);
         return true;
     }
 
@@ -93,7 +97,7 @@ final class HologramClientNativePlacement {
         if (!job.started && (result.phase == HologramNativeLocalConstruction.Phase.EXECUTING
             || result.phase == HologramNativeLocalConstruction.Phase.COMPLETE)) {
             job.started = true;
-            if (job.source.current()) client.thePlayer.closeScreen();
+            HologramLibraryMaterialReviewScreen.started(client, job.source);
         }
         switch (result.phase) {
             case PREPARING -> HologramBackgroundTasks.observeOwnedPlacement(
@@ -109,6 +113,7 @@ final class HologramClientNativePlacement {
                 result.placed + result.satisfied,
                 result.total);
             case COMPLETE -> {
+                if (result.placed == 0) HologramAssemblyAnimation.withdraw(job.attempt.id, job.intent);
                 HologramPlacementTiming.clientPhase("blueprint", job.attempt.id, "complete_seen");
                 Outcome outcome = result.placed == 0 ? Outcome.NO_WORK : Outcome.SUCCESS;
                 boolean accepted = HologramBackgroundTasks.acceptOwnedPlacementCommit(
@@ -140,6 +145,7 @@ final class HologramClientNativePlacement {
     private static final class Active {
 
         final Attempt attempt;
+        final long intent;
         final Ticket ticket;
         final HologramLocalPlacement.Submission source;
         final Object world, connection;
@@ -157,7 +163,8 @@ final class HologramClientNativePlacement {
         boolean started;
 
         Active(Attempt attempt, Ticket ticket, Object world, Object connection,
-            HologramLocalPlacement.Submission source) {
+            HologramLocalPlacement.Submission source, long intent) {
+            this.intent = intent;
             this.attempt = attempt;
             this.ticket = ticket;
             this.world = world;
@@ -167,6 +174,7 @@ final class HologramClientNativePlacement {
 
         void finish(Outcome outcome, long serial, int placed, int satisfied, int total, String detail) {
             if (active != this) return;
+            if (placed == 0) HologramAssemblyAnimation.withdraw(attempt.id, intent);
             boolean accepted = HologramBackgroundTasks.finishOwnedPlacement(
                 ticket,
                 serial,

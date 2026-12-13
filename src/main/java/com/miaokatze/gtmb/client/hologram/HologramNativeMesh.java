@@ -571,6 +571,48 @@ final class HologramNativeMesh implements AutoCloseable {
             && gregtech.api.GregTechAPI.METATILEENTITIES[id] instanceof gregtech.api.metatileentity.implementations.MTEHatch;
     }
 
+    /**
+     * Retain only already compiled opaque lists. Never build, sample tiles, sort alpha or walk a large preview on
+     * click.
+     */
+    Flight retainFlight() {
+        requireOwner();
+        if (current || residentBatches == 0) return null;
+        Flight flight = new Flight();
+        int visited = 0;
+        for (Section section : sections.values()) {
+            if (++visited > 32) break;
+            for (Batch batch : section.batches) {
+                if (batch.pass != 0) continue;
+                batch.owners++;
+                flight.batches.add(batch);
+                if (flight.batches.size() == 8) return flight;
+            }
+        }
+        return flight.batches.isEmpty() ? null : flight;
+    }
+
+    static final class Flight implements AutoCloseable {
+
+        private final List<Batch> batches = new ArrayList<>(8);
+
+        HologramRegionCache.Key firstSection() {
+            return batches.get(0).section.key;
+        }
+
+        int draw() {
+            prepareTexture();
+            for (Batch batch : batches) batch.draw();
+            return batches.size();
+        }
+
+        @Override
+        public void close() {
+            for (Batch batch : batches) batch.close();
+            batches.clear();
+        }
+    }
+
     /** Camera coordinates are in the caller's untransformed block space. Opaque batches never change here. */
     int draw(int pass, double x, double y, double z) {
         return draw(pass, x, y, z, section -> true);
@@ -897,6 +939,7 @@ final class HologramNativeMesh implements AutoCloseable {
         final Section section;
         final int pass;
         final MiaoVisonLiteDisplayList commands;
+        int owners = 1;
 
         Batch(Section section, int pass, MiaoVisonLiteDisplayList commands) {
             this.section = section;
@@ -921,7 +964,7 @@ final class HologramNativeMesh implements AutoCloseable {
 
         @Override
         public void close() {
-            commands.close();
+            if (--owners == 0) commands.close();
         }
     }
 }

@@ -445,6 +445,15 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return state != null && (visibleState == state || previewState == state);
     }
 
+    static HologramNativeMesh.Flight retainFlight(HologramState state, WorldTransform position) {
+        var lists = nativeWorldMesh.retainFlight(state, Minecraft.getMinecraft().theWorld, position);
+        if (lists != null || position.pose != null) return lists;
+        var editor = HologramRenderer.editor();
+        return editor.previewMeshVisible(state) && editor.visibleLayer == Integer.MAX_VALUE
+            && editor.previewRegistryGeneration == HologramNativeRenderRegistry.generation()
+            && !editor.movingPreviewActive ? editor.nativeMesh.retainFlight() : null;
+    }
+
     boolean previewMeshVisible(HologramState state) {
         return state != null && previewState == state && nativeMesh != null && nativeMesh.ready();
     }

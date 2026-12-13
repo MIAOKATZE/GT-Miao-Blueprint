@@ -165,6 +165,16 @@ final class HologramWorldMesh implements AutoCloseable {
         sectionBounds.clear();
     }
 
+    HologramNativeMesh.Flight retainFlight(HologramState owner, World currentWorld,
+        MiaoVisonLiteRenderer.WorldTransform position) {
+        return mesh != null && world == currentWorld
+            && state == owner
+            && position.same(transform)
+            && registry == HologramNativeRenderRegistry.generation()
+            && dirty.isEmpty()
+            && layer == Integer.MAX_VALUE ? mesh.retainFlight() : null;
+    }
+
     static boolean sameGeometry(HologramState first, HologramState second) {
         return first != null && second != null
             && first.cells == second.cells
