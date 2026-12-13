@@ -605,7 +605,7 @@ public final class HologramClient {
             return;
         }
         if (areaProjectorWorld()) {
-            cameraAreaClick(button);
+            cameraAreaClick(button, controlHeld(), shiftHeld());
             return;
         }
         if (worldStage() == HologramWorldFlow.Stage.LOCKED) {
@@ -626,14 +626,9 @@ public final class HologramClient {
             hit == null);
     }
 
-    private static void cameraAreaClick(int button) {
-        HologramSelectionInput.CameraAction action = HologramSelectionInput.cameraAction(
-            button,
-            controlHeld(),
-            shiftHeld(),
-            altHeld(),
-            false,
-            localArea != null && localArea.continuousActive());
+    private static void cameraAreaClick(int button, boolean control, boolean shift) {
+        HologramSelectionInput.CameraAction action = HologramSelectionInput
+            .cameraAction(button, control, shift, altHeld(), false, localArea != null && localArea.continuousActive());
         if (action == HologramSelectionInput.CameraAction.NONE) return;
         if (action == HologramSelectionInput.CameraAction.SUBMIT) {
             if (usePressFence.consume()) worldAction("finishAreaSelection");
@@ -645,20 +640,24 @@ public final class HologramClient {
             return;
         }
         if (action == HologramSelectionInput.CameraAction.CONTINUOUS_POINT) {
-            int closeRejections = localArea.polygonCloseRejections();
-            try {
-                localArea.continuousPoint(point[0], point[1], point[2]);
-                localAreaView = null;
-            } catch (java.io.IOException invalid) {
-                if (localArea.polygonCloseRejections() != closeRejections) HologramAreaOverlay.flashPolygonStart();
-                selectionNotice(invalid.getMessage());
-            }
+            continuousPoint(point);
         } else localAreaPoint(
             action == HologramSelectionInput.CameraAction.CORNER_ONE ? 1 : 2,
             point[0],
             point[1],
             point[2],
-            areaSelectionMode(controlHeld(), shiftHeld()));
+            areaSelectionMode(control, shift));
+    }
+
+    private static void continuousPoint(int[] point) {
+        int closeRejections = localArea.polygonCloseRejections();
+        try {
+            localArea.continuousPoint(point[0], point[1], point[2]);
+            localAreaView = null;
+        } catch (java.io.IOException invalid) {
+            if (localArea.polygonCloseRejections() != closeRejections) HologramAreaOverlay.flashPolygonStart();
+            selectionNotice(invalid.getMessage());
+        }
     }
 
     private static boolean cameraPositioning() {
@@ -763,59 +762,19 @@ public final class HologramClient {
         boolean control = controlHeld(), shift = shiftHeld();
         if (HologramIsometricCamera.INSTANCE.active()) {
             event.setCanceled(true);
-            HologramSelectionInput.CameraAction action = HologramSelectionInput.cameraAction(
-                event.button,
-                control,
-                shift,
-                altHeld(),
-                false,
-                localArea != null && localArea.continuousActive());
-            if (action == HologramSelectionInput.CameraAction.NONE) return;
-            if (action == HologramSelectionInput.CameraAction.SUBMIT) {
-                if (usePressFence.consume()) worldAction("finishAreaSelection");
-                return;
-            }
-            int[] point = areaSelectionAnchor();
-            if (point == null) {
-                invalidCameraTarget();
-                return;
-            }
-            if (action == HologramSelectionInput.CameraAction.CONTINUOUS_POINT) {
-                int closeRejections = localArea.polygonCloseRejections();
-                try {
-                    localArea.continuousPoint(point[0], point[1], point[2]);
-                    localAreaView = null;
-                } catch (java.io.IOException invalid) {
-                    if (localArea.polygonCloseRejections() != closeRejections) HologramAreaOverlay.flashPolygonStart();
-                    selectionNotice(invalid.getMessage());
-                }
-            } else localAreaPoint(
-                action == HologramSelectionInput.CameraAction.CORNER_ONE ? 1 : 2,
-                point[0],
-                point[1],
-                point[2],
-                areaSelectionMode(control, shift));
+            cameraAreaClick(event.button, control, shift);
             return;
         }
         if (localArea != null && localArea.continuousActive()) {
             event.setCanceled(true);
             if (event.button == 0) {
-                int closeRejections = localArea.polygonCloseRejections();
                 int[] point = areaSelectionAnchor();
                 if (point == null) invalidCameraTarget();
-                else try {
-                    localArea.continuousPoint(point[0], point[1], point[2]);
-                    localAreaView = null;
-                } catch (java.io.IOException invalid) {
-                    if (localArea.polygonCloseRejections() != closeRejections) HologramAreaOverlay.flashPolygonStart();
-                    selectionNotice(invalid.getMessage());
-                }
+                else continuousPoint(point);
             }
             return;
         }
-        if ((event.button == 1 || HologramIsometricCamera.INSTANCE.active() && event.button == 0) && shift
-            && !control
-            && !altHeld()) {
+        if (event.button == 1 && shift && !control && !altHeld()) {
             event.setCanceled(true);
             if (!usePressFence.consume()) return;
             lastUseWorld = mc.theWorld;
