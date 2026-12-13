@@ -104,7 +104,7 @@ final class HologramPlacementJobs {
     }
 
     /** Finite target adapter only: no independent placement, payment, retry, cancellation or finish loop. */
-    private static final class CapturedSource implements HologramConstructionJobs.Source {
+    private static final class CapturedSource extends HologramConstructionJobs.FiniteRows {
 
         @com.github.bsideup.jabel.Desugar
         private record Variant(net.minecraft.block.Block block, int metadata,
@@ -316,11 +316,12 @@ final class HologramPlacementJobs {
                     variants.put(key, target);
                 }
                 targets.put(index, target);
+                consider(target, cell.x, cell.y, cell.z);
                 if (!creative && !target.assets.isEmpty()
                     && !HologramNativeConstruction.matches(s, target, cell.x, cell.y, cell.z))
                     addBudget(cell.x, cell.y, cell.z, target);
             }
-            return prepared == indices.size();
+            return prepared == indices.size() && sealDemand(deadline);
         }
 
         public boolean exhausted() {

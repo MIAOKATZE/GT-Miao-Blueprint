@@ -132,6 +132,72 @@ final class HologramConstructionJobs {
         void finished(Job job);
     }
 
+    /**
+     * Exact single-source captures use the normal paid ledger instead of publishing one external sale per block.
+     * A single unsupported cell keeps the entire job on its original source and order. No debit while quoting.
+     */
+    abstract static class FiniteRows implements Source {
+
+        private final it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap<HologramNativeConstruction.Prepared> variants = new it.unimi.dsi.fastutil.objects.Object2LongLinkedOpenHashMap<>();
+        private HologramPrepaidMaterials.Demand demand;
+        private boolean fallback;
+
+        final void consider(HologramNativeConstruction.Prepared target, int x, int y, int z) throws IOException {
+            if (fallback || target == null || target.block == Blocks.air) return;
+            var s = session();
+            var sources = s.materialSettings;
+            var world = s.player.worldObj;
+            if (total() <= 64 || !s.virtual
+                || s.player.capabilities.isCreativeMode
+                || s.jobVoucherRequested
+                || s.planMissing > 0
+                || sources.main
+                || sources.containers
+                || !sources.me
+                || operation() != Operation.BUILD && operation() != Operation.REPLACE
+                || !target.deferredShell
+                || target.fuzzy
+                || target.freeShell
+                || target.decoration != null
+                || !target.assets.isEmpty()
+                || !world.blockExists(x, y, z)) {
+                fallback = true;
+                variants.clear();
+                return;
+            }
+            if (world.getBlock(x, y, z) != Blocks.air) {
+                if (HologramNativeConstruction.matches(s, target, x, y, z)) return;
+                if (operation() == Operation.BUILD) {
+                    fallback = true;
+                    variants.clear();
+                    return;
+                }
+            }
+            variants.addTo(target, 1);
+        }
+
+        final boolean sealDemand(long deadline) throws IOException {
+            while (!variants.isEmpty()) {
+                if (System.nanoTime() >= deadline) return false;
+                if (!current()) throw new IOException("施工上下文已变化。");
+                var row = variants.firstKey();
+                if (demand == null) demand = new HologramPrepaidMaterials.Demand();
+                demand.add(session(), row, variants.removeFirstLong());
+            }
+            return true;
+        }
+
+        @Override
+        public final HologramPrepaidMaterials.Demand prepaidDemand() {
+            return demand;
+        }
+
+        @Override
+        public final HologramMaterials.Context prepaidStock() {
+            return session().materialContext;
+        }
+    }
+
     static final class Target {
 
         final int x, y, z;

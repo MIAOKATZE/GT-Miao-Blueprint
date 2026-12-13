@@ -94,6 +94,7 @@ public final class HologramConstructionJobsRegression {
                         throw new AssertionError("finalized selection fixture", failure);
                     }
                     capturedSource(unsafe);
+                    for (int mode = 0; mode < 6; mode++) capturedQuote(unsafe, mode);
                     try {
                         legacyFormationBoundary(unsafe);
                     } catch (IOException | ReflectiveOperationException failure) {
@@ -881,6 +882,63 @@ public final class HologramConstructionJobsRegression {
             closeAction = null;
             if (callback != null) callback.run();
             if (failClose) throw new IllegalStateException("fixture native close failure");
+        }
+    }
+
+    private static void capturedQuote(sun.misc.Unsafe unsafe, int mode) {
+        try {
+            var world = HologramPlacementFixtureWorld.create(unsafe);
+            var player = HologramLibraryServiceRegression.placementPlayer(unsafe, world, "FiniteQuote" + mode);
+            player.posY = 64;
+            player.capabilities.allowEdit = true;
+            player.capabilities.isCreativeMode = mode == 2;
+            try {
+                var s = new HologramSession(player, 0, 64, 0, false, 1);
+                s.virtual = s.virtualPlacement = s.virtualLocked = true;
+                s.virtualPreset = new HologramPresets.Preset();
+                s.virtualPreset.schema = 2;
+                s.materialSettings.main = mode == 1;
+                s.materialSettings.containers = false;
+                s.materialSettings.me = true;
+                s.jobVoucherRequested = mode == 4;
+                HologramMaterials.write(s.boundTool, s.materialSettings);
+                s.capture = new HologramCapture(
+                    null,
+                    new net.minecraft.item.ItemStack(net.minecraft.init.Items.feather));
+                for (int i = 0; i < (mode == 3 ? 1 : 128); i++) {
+                    int x = i % 8 + 1, y = 64 + i / 64, z = i / 8 % 8;
+                    var cell = new HologramCapture.Cell(null, x, y, z);
+                    cell.block = net.minecraft.init.Blocks.stone;
+                    cell.userPosition = true;
+                    cell.blueprintBlock = cell.blueprintItem = "minecraft:stone";
+                    s.capture.cells.add(cell);
+                    s.planTargets.add(new net.minecraft.item.ItemStack(net.minecraft.init.Blocks.stone));
+                    s.work.add(i);
+                    if (mode == 5) world.seed(x, y, z, net.minecraft.init.Blocks.stone, 0);
+                }
+                HologramPlacementJobs.begin(s, new net.minecraft.nbt.NBTTagCompound());
+                var job = HologramConstructionJobs.find(player);
+                SimpleAssert
+                    .that(job != null && job.session == s, "finite quote uses the admitted editor adapter " + s.status);
+                SimpleAssert.that(!job.source.prepare(0), "deadline before first target cannot finish a quote");
+                SimpleAssert.that(job.source.prepare(Long.MAX_VALUE), "finite quote finishes after resumption");
+                var demand = job.source.prepaidDemand();
+                SimpleAssert.eq(
+                    mode == 0,
+                    demand != null && !demand.empty(),
+                    "only a large exact AE-only build needs a quote: " + mode);
+                SimpleAssert.that(
+                    world.writes()
+                        .isEmpty() && job.prepaid == null,
+                    "preparation must not write or withdraw");
+            } finally {
+                var job = HologramConstructionJobs.find(player);
+                if (job != null) HologramConstructionJobs.cancel(player, job.request);
+                player.playerNetServerHandler.netManager.channel()
+                    .close();
+            }
+        } catch (Exception failure) {
+            throw new AssertionError("finite editor demand", failure);
         }
     }
 

@@ -265,6 +265,10 @@ final class HologramDev10Fixture implements AutoCloseable {
             proof.addProperty("settledTick", writeEnd);
             proof.addProperty("firstWriteTick", writeStart);
             proof.addProperty("workerElapsedNanos", settledNanos - startNanos);
+            if (job.prepaid != null) {
+                require(job.prepaid.settled(), "Paid dev10 settlement pending");
+                proof.addProperty("wholeOrderDebits", job.prepaid.debitCount());
+            }
             if (job.executionCpuNanos > 0) proof.addProperty("nativeExecutionNanos", job.executionCpuNanos);
             proof.add("bankBefore", beforeStock);
             proof.add("bankAfter", bankStock());
@@ -426,9 +430,9 @@ final class HologramDev10Fixture implements AutoCloseable {
         return stock;
     }
 
-    private final class NativeRows implements HologramConstructionJobs.Source {
+    private final class NativeRows extends HologramConstructionJobs.FiniteRows {
 
-        private int cursor;
+        private int cursor, reviewed;
         private final Operation op;
 
         NativeRows(Operation op) {
@@ -447,8 +451,14 @@ final class HologramDev10Fixture implements AutoCloseable {
             return actor.worldObj == world && actor.getHeldItem() == session.boundTool;
         }
 
-        public boolean prepare(long deadline) {
-            return true;
+        public boolean prepare(long deadline) throws java.io.IOException {
+            if (op == Operation.DEMOLISH) return true;
+            while (reviewed < parts.size() && System.nanoTime() < deadline) {
+                if (!current()) throw new java.io.IOException("Dev10 lost its native actor");
+                var part = parts.get(reviewed++);
+                consider(prepared.get(part.variant), part.x, part.y, part.z);
+            }
+            return reviewed == parts.size() && sealDemand(deadline);
         }
 
         public long total() {
