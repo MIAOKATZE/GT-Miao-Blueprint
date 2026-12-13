@@ -1104,6 +1104,58 @@ public final class HologramUiModuleRegression {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static void stableDock(HologramUiModules ui) throws ReflectiveOperationException {
+        var page = new HologramEditorLibraryPane(ui);
+        var displayed = (java.util.List<NBTTagCompound>) uiField(page, "rows");
+        displayed.add(new NBTTagCompound());
+        var row = new CountingCatalogRow("dock");
+        row.setString("name", "Alpha");
+        row.setTag("revision", new NBTTagCompound());
+        var source = catalog(row);
+        page.bindCatalog("aLpHa", source, false);
+        var captured = displayed.get(0);
+        int copies = row.copies, reads = row.idReads;
+        for (int i = 0; i < 12000; i++) page.bindCatalog("aLpHa", source, false);
+        SimpleAssert.that(
+            captured == displayed.get(0) && copies == 1 && row.copies == 1 && row.idReads == reads,
+            "a published page binds once and never rescans on idle ticks");
+        var next = new CountingCatalogRow("replacement");
+        next.setString("name", "Beta");
+        var other = catalog(next);
+        page.bindCatalog("aLpHa", other, false);
+        SimpleAssert.that(
+            displayed.get(0)
+                .getString("id")
+                .isEmpty() && !visibleLibraryRows(ui).containsKey(14000),
+            "same size refresh drops stale slots");
+        page.bindCatalog("BETA", other, false);
+        ui.library.nativeBindRow(0, captured);
+        page.bindCatalog("BETA", other, false);
+        SimpleAssert.eq(
+            "replacement",
+            visibleLibraryRows(ui).get(14000)
+                .getString("id"),
+            "a deferral cannot redirect the next click");
+        page.bindCatalog("", source, true);
+        row.getCompoundTag("revision")
+            .setInteger("edition", 2);
+        SimpleAssert.eq(
+            0,
+            displayed.get(0)
+                .getCompoundTag("revision")
+                .getInteger("edition"),
+            "capture owns nested tags");
+        page.bindCatalog("", source, true);
+        SimpleAssert.eq(
+            2,
+            displayed.get(0)
+                .getCompoundTag("revision")
+                .getInteger("edition"),
+            "in-place tutorial edit invalidates the display");
+        page.bindCatalog("", new NBTTagList(), false);
+    }
+
     private static void selectedCatalogPresence(net.minecraft.client.Minecraft minecraft, sun.misc.Unsafe unsafe)
         throws ReflectiveOperationException {
         HologramLibraryClient library = HologramLibraryClient.INSTANCE;
@@ -1125,6 +1177,7 @@ public final class HologramUiModuleRegression {
             state.data.setString("selectedPresetId", "fallback");
             setUiField(ui.session, "state", state);
 
+            stableDock(ui);
             library.select(false, "remembered");
             for (int sample = 0; sample < 4; sample++) {
                 SimpleAssert.that(ui.library.selectedPresetExists(), "remembered local row is present");

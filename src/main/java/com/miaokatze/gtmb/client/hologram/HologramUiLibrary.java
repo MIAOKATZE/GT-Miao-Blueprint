@@ -8,8 +8,6 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projector;
 import static net.minecraft.client.gui.Gui.*;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Map;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -29,7 +27,13 @@ final class HologramUiLibrary {
     private static final HologramSaveGuidance SAVE_GUIDANCE = new HologramSaveGuidance();
     private HologramSaveGuidanceDialog saveGuidanceDialog;
     private final HologramEditorLibrarySidebar sidebar = new HologramEditorLibrarySidebar();
-    private final Map<Integer, NBTTagCompound> visibleLibraryRows = new HashMap<>();
+    private final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<NBTTagCompound> visibleLibraryRows = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>();
+    private long bindingVersion;
+
+    long bindingVersion() {
+        return bindingVersion;
+    }
+
     private String deferredLibraryTargetName = "";
 
     HologramUiLibrary(HologramUiModules ui) {
@@ -402,7 +406,10 @@ final class HologramUiLibrary {
     }
 
     void drawLibrary(int mx, int my) {
-        visibleLibraryRows.clear();
+        if (!visibleLibraryRows.isEmpty()) {
+            visibleLibraryRows.clear();
+            bindingVersion++;
+        }
         CanvasTransform transform = sidebar.transform(ui.canvas.layout());
         try (HologramUiCanvas.Space ignored = ui.canvas.space(transform)) {
             int localX = ui.canvas.localMouseX(transform), localY = ui.canvas.localMouseY(transform);
@@ -441,11 +448,22 @@ final class HologramUiLibrary {
         return library.rows(dedicatedLibrary() && publicLibrary);
     }
 
-    void nativeBindRow(int slot, NBTTagCompound row) {
+    // A deferred click may rebind a slot just before dispatch. Never treat a previously visible page as current after
+    // this.
+    NBTTagCompound nativeBindRow(int slot, NBTTagCompound row) {
         int id = 14000 + slot;
         if (row == null || row.getString("id")
-            .isEmpty()) visibleLibraryRows.remove(id);
-        else visibleLibraryRows.put(id, (NBTTagCompound) row.copy());
+            .isEmpty()) {
+            if (visibleLibraryRows.remove(id) != null) bindingVersion++;
+            return new NBTTagCompound();
+        }
+        var bound = visibleLibraryRows.get(id);
+        if (!row.equals(bound)) {
+            bound = (NBTTagCompound) row.copy();
+            visibleLibraryRows.put(id, bound);
+            bindingVersion++;
+        }
+        return bound;
     }
 
     boolean nativeIdle() {
@@ -775,43 +793,21 @@ final class HologramUiLibrary {
         this.libraryOffset = Math.max(
             0,
             Math.min(this.libraryOffset, Math.max(0, presets.tagCount() - HologramEditorLibrarySidebar.VISIBLE_ROWS)));
-        NBTTagCompound selectedRow = null;
-        for (int i = 0; i < presets.tagCount(); i++) {
+        String activeId = overwriteMode ? overwriteTarget : selectedServerPresetId();
+        for (int i = libraryOffset; i
+            < Math.min(presets.tagCount(), libraryOffset + HologramEditorLibrarySidebar.VISIBLE_ROWS); i++) {
             NBTTagCompound row = presets.getCompoundTagAt(i);
-            if (row.getString("id")
-                .equals(selectedServerPresetId())) selectedRow = row;
-            if (i < this.libraryOffset || i >= this.libraryOffset + HologramEditorLibrarySidebar.VISIBLE_ROWS) continue;
             int y = 123 + (i - this.libraryOffset) * HologramEditorLibrarySidebar.ROW_HEIGHT;
-            boolean active = row.getString("id")
-                .equals(this.overwriteMode ? this.overwriteTarget : selectedServerPresetId());
-            Control entry = new Control(
-                14000 + i,
-                x + 5,
+            if (drawBoundRow(
+                row,
+                i,
+                x,
                 y,
-                w - 10,
-                HologramEditorLibrarySidebar.ROW_HEIGHT,
-                ui.session.editable() && !HologramBackgroundTasks.busy());
-            entry = ui.canvas.addControl(entry);
-            visibleLibraryRows.put(entry.id, (NBTTagCompound) row.copy());
-            entry.label = (active ? "\u25b6 " : "") + row.getString("name");
-            entry.accent = active ? 0x81dce9 : 0;
-            entry.voucherRibbon = row.getBoolean("fullyVoucherCovered");
-            entry.sceneTooltip = true;
-            boolean voucherHover = entry.voucherRibbon
-                && HologramVoucherRibbon.contains(x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, mx, my);
-            if (voucherHover) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(HologramVoucherRibbon.TITLE);
-                ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth(HologramVoucherRibbon.HELP, 230));
-            }
-            if (entry.contains(mx, my) && !voucherHover) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(row.getString("name"));
+                w,
+                mx,
+                my,
+                activeId,
+                ui.session.editable() && !HologramBackgroundTasks.busy())) {
                 ui.canvas.tooltip()
                     .add(
                         row.getInteger("cells") + " 格 · "
@@ -901,6 +897,37 @@ final class HologramUiLibrary {
         ui.canvas.button(227, x + 148, 301, 67, 13, "全局提示词", !browsePreviewActive() && ui.session.editable(), mx, my);
     }
 
+    private boolean drawBoundRow(NBTTagCompound row, int i, int x, int y, int w, int mx, int my, String activeId,
+        boolean enabled) {
+        var entry = ui.canvas
+            .addControl(new Control(14000 + i, x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, enabled));
+        nativeBindRow(i, row);
+        boolean active = row.getString("id")
+            .equals(activeId);
+        entry.label = (active ? "\u25b6 " : "") + row.getString("name");
+        entry.accent = active ? 0x81dce9 : 0;
+        entry.voucherRibbon = row.getBoolean("fullyVoucherCovered");
+        entry.sceneTooltip = true;
+        boolean voucherHover = entry.voucherRibbon
+            && HologramVoucherRibbon.contains(x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, mx, my);
+        if (voucherHover) {
+            ui.canvas.tooltip(new ArrayList<>());
+            ui.canvas.tooltip()
+                .add(HologramVoucherRibbon.TITLE);
+            ui.canvas.tooltip()
+                .addAll(
+                    ui.host.font()
+                        .listFormattedStringToWidth(HologramVoucherRibbon.HELP, 230));
+        }
+        if (entry.contains(mx, my) && !voucherHover) {
+            ui.canvas.tooltip(new ArrayList<>());
+            ui.canvas.tooltip()
+                .add(row.getString("name"));
+            return true;
+        }
+        return false;
+    }
+
     private void drawTutorialLibrarySource(int mx, int my) {
         int x = HologramEditorLibrarySidebar.SOURCE_X, w = HologramEditorLibrarySidebar.WIDTH;
         NBTTagList rows = ui.session.state().data.getTagList("presets", 10);
@@ -919,7 +946,7 @@ final class HologramUiLibrary {
                     w - 10,
                     HologramEditorLibrarySidebar.ROW_HEIGHT,
                     true));
-            visibleLibraryRows.put(entry.id, (NBTTagCompound) row.copy());
+            nativeBindRow(i, row);
             entry.label = row.getString("name");
             entry.accent = row.getString("id")
                 .equals(selectedServerPresetId()) ? 0x81dce9 : 0;
@@ -978,31 +1005,17 @@ final class HologramUiLibrary {
             < Math.min(rows.tagCount(), this.libraryOffset + HologramEditorLibrarySidebar.VISIBLE_ROWS); i++) {
             NBTTagCompound row = rows.getCompoundTagAt(i);
             int y = 123 + (i - this.libraryOffset) * HologramEditorLibrarySidebar.ROW_HEIGHT;
-            boolean active = row.getString("id")
-                .equals(this.overwriteMode ? this.overwriteTarget : library.selected(this.publicLibrary));
-            Control entry = new Control(14000 + i, x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, idle);
-            entry = ui.canvas.addControl(entry);
-            visibleLibraryRows.put(entry.id, (NBTTagCompound) row.copy());
-            String author = row.getString("authorName");
-            entry.label = (active ? "\u25b6 " : "") + row.getString("name");
-            entry.accent = active ? 0x81dce9 : 0;
-            entry.voucherRibbon = row.getBoolean("fullyVoucherCovered");
-            entry.sceneTooltip = true;
-            boolean voucherHover = entry.voucherRibbon
-                && HologramVoucherRibbon.contains(x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, mx, my);
-            if (voucherHover) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(HologramVoucherRibbon.TITLE);
-                ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth(HologramVoucherRibbon.HELP, 230));
-            }
-            if (entry.contains(mx, my) && !voucherHover) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(row.getString("name"));
+            if (drawBoundRow(
+                row,
+                i,
+                x,
+                y,
+                w,
+                mx,
+                my,
+                overwriteMode ? overwriteTarget : library.selected(publicLibrary),
+                idle)) {
+                String author = row.getString("authorName");
                 ui.canvas.tooltip()
                     .add("作者：" + (author.isEmpty() ? "未署名（旧蓝图）" : author));
                 ui.canvas.tooltip()

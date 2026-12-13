@@ -42,7 +42,10 @@ final class HologramEditorLibraryPane {
     private final HologramEditorNativeLibraryDialogs dialogs;
     private IWidget built, save;
     private HologramRecessedList rowList;
-    private String previousQuery = "";
+    private String previousQuery = "", previousRaw = "";
+    private NBTTagList filtered;
+    private int boundOffset = -1;
+    private long boundVersion;
     private boolean previousPublic;
     private int total, catalogTotal;
 
@@ -489,39 +492,51 @@ final class HologramEditorLibraryPane {
             dialogs.refresh();
             return;
         }
-        String query = search.getStringValue()
-            .trim()
-            .toLowerCase(Locale.ROOT);
+        bindCatalog(search.getStringValue(), ui.library.nativeRows(), ui.session.isTutorial());
+        dialogs.refresh();
+    }
+
+    // Only published worker/server snapshots are immutable. The tutorial may edit one list in place.
+    void bindCatalog(String raw, NBTTagList source, boolean mutable) {
+        String query = raw.equals(previousRaw) ? previousQuery
+            : raw.trim()
+                .toLowerCase(Locale.ROOT);
+        previousRaw = raw;
         boolean changed = !previousQuery.equals(query) || previousPublic != ui.library.publicLibrary();
         if (changed) ui.library.libraryOffset(0);
         previousQuery = query;
         previousPublic = ui.library.publicLibrary();
-        matches.clear();
-        NBTTagList source = ui.library.nativeRows();
-        catalogTotal = source.tagCount();
-        for (int i = 0; i < source.tagCount(); i++) {
-            NBTTagCompound row = source.getCompoundTagAt(i);
-            if (query.isEmpty()
-                || (row.getString("name") + " " + row.getString("id") + " " + row.getString("authorName"))
-                    .toLowerCase(Locale.ROOT)
-                    .contains(query))
-                matches.add(row);
+        // Local worker and server reply publish new lists, even for same-size rescans. Tutorial NBT is mutable.
+        boolean refilter = changed || filtered != source || catalogTotal != source.tagCount() || mutable;
+        if (!refilter && boundOffset == ui.library.libraryOffset() && boundVersion == ui.library.bindingVersion()) {
+            return;
         }
-        total = matches.size();
+        if (refilter) {
+            matches.clear();
+            catalogTotal = source.tagCount();
+            for (int i = 0; i < source.tagCount(); i++) {
+                NBTTagCompound row = source.getCompoundTagAt(i);
+                if (query.isEmpty()
+                    || (row.getString("name") + " " + row.getString("id") + " " + row.getString("authorName"))
+                        .toLowerCase(Locale.ROOT)
+                        .contains(query))
+                    matches.add(row);
+            }
+            total = matches.size();
+        }
         int offset = Math
             .max(0, Math.min(ui.library.libraryOffset(), Math.max(0, (total - 1) / ROW_WINDOW * ROW_WINDOW)));
         ui.library.libraryOffset(offset);
         int count = Math.min(ROW_WINDOW, total - offset);
         if (rowList != null) while (rows.size() < count) addRow();
         for (int slot = 0; slot < rows.size(); slot++) {
-            NBTTagCompound row = slot < count ? (NBTTagCompound) matches.get(offset + slot)
-                .copy() : new NBTTagCompound();
-            rows.set(slot, row);
-            ui.library.nativeBindRow(slot, row);
+            rows.set(slot, ui.library.nativeBindRow(slot, slot < count ? matches.get(offset + slot) : null));
         }
+        filtered = source;
+        boundOffset = offset;
+        boundVersion = ui.library.bindingVersion();
         if (changed && rowList != null && rowList.isValid()) rowList.getScrollData()
             .scrollTo(rowList.getScrollArea(), 0);
-        dialogs.refresh();
     }
 
     private void addRow() {
