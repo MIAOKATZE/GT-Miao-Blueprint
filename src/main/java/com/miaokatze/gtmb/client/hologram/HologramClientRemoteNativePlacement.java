@@ -257,7 +257,7 @@ public final class HologramClientRemoteNativePlacement {
             if (!started && (m.op == COMPLETE
                 || m.op == PROGRESS && !HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message))) {
                 started = true;
-                HologramLibraryMaterialReviewScreen.started(Minecraft.getMinecraft(), source);
+                if (source != null && source.current()) Minecraft.getMinecraft().thePlayer.closeScreen();
             }
             switch (m.op) {
                 case NEED -> {

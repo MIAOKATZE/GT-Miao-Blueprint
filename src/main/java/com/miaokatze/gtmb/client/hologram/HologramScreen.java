@@ -1539,7 +1539,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 }
             },
             exact,
-            () -> { if (visible.getAsBoolean() && controllerContextCurrent()) minecraft().thePlayer.closeScreen(); });
+            () -> { if (controllerContextCurrent()) minecraft().thePlayer.closeScreen(); });
         java.util.function.BooleanSupplier customBegin = null;
         if (directBuild && integratedStructureHost() && localController != null && !remoteTargetInstalled) {
             var cells = localController.executionCells();

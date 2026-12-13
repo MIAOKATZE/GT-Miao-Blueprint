@@ -97,7 +97,7 @@ final class HologramClientNativePlacement {
         if (!job.started && (result.phase == HologramNativeLocalConstruction.Phase.EXECUTING
             || result.phase == HologramNativeLocalConstruction.Phase.COMPLETE)) {
             job.started = true;
-            HologramLibraryMaterialReviewScreen.started(client, job.source);
+            if (job.source.current()) client.thePlayer.closeScreen();
         }
         switch (result.phase) {
             case PREPARING -> HologramBackgroundTasks.observeOwnedPlacement(

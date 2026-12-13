@@ -305,12 +305,6 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         return true;
     }
 
-    static void started(Minecraft client, HologramLocalPlacement.Submission source) {
-        if (client != null && client.currentScreen instanceof HologramLibraryMaterialReviewScreen screen
-            && screen.ticket.frozen == source
-            && source.current()) client.thePlayer.closeScreen();
-    }
-
     private void returnToWorld(Minecraft client) {
         ticket.retire();
         if (client != null && client.currentScreen == this) client.displayGuiScreen(null);
