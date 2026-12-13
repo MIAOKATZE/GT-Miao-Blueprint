@@ -18,6 +18,7 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.miaokatze.gtmb.hologram.HologramAssemblyLayout.Change;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
@@ -27,6 +28,38 @@ class BlueprintAssemblyPropertyTest {
 
     private static Cell cell(int index, int block) {
         return new Cell(index * 16 - 1, 64, -17, block, 0, 0, -1, -1, -1);
+    }
+
+    @Property(tries = 48)
+    void splitKeepsLocalAxisThenHeightAcrossChunkBoundaries(@ForAll @IntRange(min = 2, max = 5) int side,
+        @ForAll @IntRange(min = 2, max = 8) int height, @ForAll @IntRange(min = 1, max = 12) int stride,
+        @ForAll @IntRange(min = 1, max = 65) int excess, @ForAll long shuffle) {
+        int width = HologramAssemblyWire.CAPACITY / height + excess;
+        int size = width * height;
+        var geometry = new ArrayList<Change>(size);
+        for (int x = 0; x < width; x++) for (int y = 0; y < height; y++) {
+            var cell = new Cell(x * stride - 4567, 64 + y, -17, 1, 0, 0, -1, -1, -1);
+            geometry.add(new Change(cell.air(), cell));
+        }
+        java.util.Collections.shuffle(geometry, new java.util.Random(shuffle));
+        ForgeDirection facing = ForgeDirection.values()[side];
+        boolean reverse = facing == ForgeDirection.WEST || facing == ForgeDirection.NORTH;
+        var pages = HologramAssemblyLayout.build(new UUID(1, 2), -3, Operation.BLUEPRINT, facing, geometry);
+        var seen = new java.util.BitSet(size);
+        for (var page : pages) for (var value : page.cells()) {
+            int x = (value.x() + 4567) / stride;
+            int rank = (reverse ? width - 1 - x : x) * height + value.y() - 64;
+            assertEquals(rank < (size + 1) / 2 ? 0 : 1, page.group());
+            seen.set(rank);
+        }
+        assertEquals(size, seen.cardinality());
+        assertEquals(
+            size,
+            pages.stream()
+                .mapToInt(
+                    p -> p.cells()
+                        .size())
+                .sum());
     }
 
     @Property(tries = 300)

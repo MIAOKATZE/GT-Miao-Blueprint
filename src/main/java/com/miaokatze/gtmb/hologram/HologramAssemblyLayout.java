@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -90,7 +91,7 @@ final class HologramAssemblyLayout {
         List<Change> ordered = new ArrayList<>(changes);
         if (ordered.isEmpty()) return new ArrayList<>();
         var layout = new HologramAssemblyLayout(id, dimension, operation, front, ordered);
-        layout.divide(ordered, 0, layout.count);
+        layout.divide(ordered, 0, layout.count, -1);
         return layout.frames;
     }
 
@@ -101,6 +102,7 @@ final class HologramAssemblyLayout {
         this.operation = operation;
         this.front = front;
         count = (cells.size() + HologramAssemblyWire.CAPACITY - 1) / HologramAssemblyWire.CAPACITY;
+        buckets = count > 1 ? new int[4096] : null;
         base = cells.size() / count;
         extra = cells.size() % count;
         overall = bounds(cells);
@@ -144,8 +146,37 @@ final class HologramAssemblyLayout {
         };
     }
 
-    private void divide(List<Change> rows, int group, int groups) {
-        Bounds bounds = bounds(rows);
+    private Change[] scratch;
+    private final int[] buckets;
+
+    /** Stable pass. Inherited secondary and Y ordering survives every split, including equal coordinates. */
+    private void by(List<Change> rows, ToIntFunction<Change> axis) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (Change row : rows) {
+            int v = axis.applyAsInt(row);
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+        }
+        if (lo == hi) return;
+        if ((long) hi - lo >= buckets.length) {
+            rows.sort(Comparator.comparingInt(axis));
+            return;
+        }
+        java.util.Arrays.fill(buckets, 0, hi - lo + 1, 0);
+        for (Change row : rows) buckets[axis.applyAsInt(row) - lo]++;
+        int n = 0;
+        for (int i = 0; i <= hi - lo; i++) {
+            int size = buckets[i];
+            buckets[i] = n;
+            n += size;
+        }
+        if (scratch == null) scratch = new Change[rows.size()];
+        for (Change row : rows) scratch[buckets[axis.applyAsInt(row) - lo]++] = row;
+        for (int i = 0; i < n; i++) rows.set(i, scratch[i]);
+    }
+
+    private void divide(List<Change> rows, int group, int groups, int order) {
+        Bounds bounds = order < 0 ? overall : bounds(rows);
         if (groups == 1) {
             boolean old = emit(rows, group, bounds, Motion.CRUSH, next);
             boolean placed = emit(rows, group, bounds, Motion.DROP, old ? next + 50 : next);
@@ -156,11 +187,15 @@ final class HologramAssemblyLayout {
         boolean rotated = front == ForgeDirection.EAST || front == ForgeDirection.WEST;
         int spanX = bounds.maxX() - bounds.minX(), spanZ = bounds.maxZ() - bounds.minZ();
         boolean firstX = rotated ? spanZ >= spanX : spanX >= spanZ;
-        Comparator<Change> x = Comparator.comparingInt(this::localX), z = Comparator.comparingInt(this::localZ);
-        rows.sort((firstX ? x.thenComparing(z) : z.thenComparing(x)).thenComparingInt(c -> c.before.y()));
+        int axis = firstX ? 1 : 0;
+        if (order < 0) {
+            by(rows, c -> c.before.y());
+            by(rows, firstX ? this::localZ : this::localX);
+        }
+        if (order != axis) by(rows, firstX ? this::localX : this::localZ);
         int left = groups / 2, cut = base * left + Math.min(left, Math.max(0, extra - group));
-        divide(rows.subList(0, cut), group, left);
-        divide(rows.subList(cut, rows.size()), group + left, groups - left);
+        divide(rows.subList(0, cut), group, left, axis);
+        divide(rows.subList(cut, rows.size()), group + left, groups - left, axis);
     }
 
     private boolean emit(List<Change> rows, int group, Bounds bounds, Motion motion, long start) {
