@@ -21,23 +21,10 @@ import net.minecraftforge.common.util.FakePlayer;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
 
-import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
-
 /** Stable protocol facade. Domain workflows own state, policy, planning, persistence and transactions. */
 public final class HologramService {
 
     private HologramService() {}
-
-    public static boolean supportsController(TileEntity tile) {
-        // The GT base tile is a provider even on single-block machines.
-        if (tile instanceof IGregTechTileEntity gt) {
-            Object machine = gt.getMetaTileEntity();
-            return machine instanceof IConstructable || machine instanceof MTEEnhancedMultiBlockBase<?>multi
-                && HologramStructureDiscovery.captureSupported(multi);
-        }
-        return HologramStructureDiscovery.supports(tile);
-    }
 
     /** Resolve native hints for an already selected tile on the caller's game thread. */
     public static IConstructable nativeConstructable(TileEntity tile, int side) {

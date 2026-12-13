@@ -3,11 +3,9 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.security.MessageDigest;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -19,14 +17,6 @@ public final class TestLabCommonOps {
 
     public static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);
-    }
-
-    public static void requireAssert(boolean condition, String message) {
-        if (!condition) throw new AssertionError(message);
-    }
-
-    public static void requireIo(boolean condition, String message) throws IOException {
-        if (!condition) throw new IOException(message);
     }
 
     public static IllegalStateException fail(String message) {
@@ -96,12 +86,6 @@ public final class TestLabCommonOps {
         StringBuilder result = new StringBuilder(bytes.length * 2);
         for (byte b : bytes) result.append(String.format("%02x", b & 0xFF));
         return result.toString();
-    }
-
-    public static String sha256Hex(byte[] bytes) throws Exception {
-        return hex(
-            MessageDigest.getInstance("SHA-256")
-                .digest(bytes));
     }
 
     public static NBTTagCompound snapshot(TileEntity tile) {

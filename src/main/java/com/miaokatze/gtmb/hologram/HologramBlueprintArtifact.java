@@ -222,12 +222,6 @@ public final class HologramBlueprintArtifact {
         return new Artifact(json.clone(), bindPreview(json, original.png));
     }
 
-    public static Artifact transferLocal(byte[] json, Artifact original) throws IOException {
-        if (!HologramBlueprintPreviewBinding.localPngSha256(original.json)
-            .isEmpty()) return prepareLocalSave(json, original.png);
-        return new Artifact(json.clone(), bindPreview(json, original.png, HologramBlueprintLimits.LOCAL_FILE_BYTES));
-    }
-
     public static boolean previewHasBinding(byte[] png) throws IOException {
         return inspectPng(png).source != null;
     }
@@ -394,18 +388,6 @@ public final class HologramBlueprintArtifact {
     public static synchronized PairWrite writePairPending(Path jsonPath, byte[] json, byte[] png,
         BooleanSupplier stillCurrent) throws IOException {
         return writePair(jsonPath, json, png, stillCurrent, HologramBlueprintArtifact::atomicReplace, true);
-    }
-
-    public static synchronized void writeLocalPair(Path jsonPath, byte[] json, byte[] png, BooleanSupplier stillCurrent)
-        throws IOException {
-        writePair(
-            jsonPath,
-            json,
-            png,
-            stillCurrent,
-            HologramBlueprintArtifact::atomicReplace,
-            false,
-            HologramBlueprintLimits.LOCAL_FILE_BYTES);
     }
 
     public static synchronized PairWrite writeLocalPairPending(Path jsonPath, byte[] json, byte[] png,

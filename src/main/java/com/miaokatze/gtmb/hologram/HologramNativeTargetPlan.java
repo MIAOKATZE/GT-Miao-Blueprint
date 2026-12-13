@@ -305,52 +305,6 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return canonicalTrigger(signal.stackSize, channelValues);
     }
 
-    /** Shared client/server merge. Only requested positions/models inherit the trusted site payload. */
-    public static NBTTagCompound retainSiteChoices(NBTTagCompound targetSettings, NBTTagCompound siteSettings) {
-        NBTTagCompound result = (NBTTagCompound) targetSettings.copy();
-        NBTTagList requested = result.getTagList("nativeHatchChoices", 10);
-        NBTTagList installed = siteSettings == null ? new NBTTagList()
-            : siteSettings.getTagList("nativeHatchChoices", 10);
-        boolean sameParameters = siteSettings != null && result.getInteger("main") == siteSettings.getInteger("main")
-            && result.getCompoundTag("channels")
-                .equals(siteSettings.getCompoundTag("channels"));
-        for (int index = 0; index < requested.tagCount(); index++) {
-            NBTTagCompound row = requested.getCompoundTagAt(index);
-            row.removeTag("item");
-            row.removeTag("display");
-            row.removeTag("siteNativeAccepted");
-            for (int siteIndex = 0; siteIndex < installed.tagCount(); siteIndex++) {
-                NBTTagCompound saved = installed.getCompoundTagAt(siteIndex);
-                if (saved.getInteger("x") != row.getInteger("x") || saved.getInteger("y") != row.getInteger("y")
-                    || saved.getInteger("z") != row.getInteger("z")
-                    || saved.getInteger("id") != row.getInteger("id")) continue;
-                if (saved.hasKey("item", 10)) row.setTag(
-                    "item",
-                    saved.getCompoundTag("item")
-                        .copy());
-                if (sameParameters && saved.hasKey("display", 10)) row.setTag(
-                    "display",
-                    saved.getCompoundTag("display")
-                        .copy());
-                if (saved.getBoolean("siteNativeAccepted")) row.setBoolean("siteNativeAccepted", true);
-                break;
-            }
-        }
-        result.setTag("nativeHatchChoices", requested);
-        if (siteSettings != null && siteSettings.hasKey("siteControllerConfiguration", 10)) result.setTag(
-            "siteControllerConfiguration",
-            siteSettings.getCompoundTag("siteControllerConfiguration")
-                .copy());
-        // Only the server's proved baseline can supply inherited concrete site blocks. A numeric
-        // signal change invalidates unscoped inherited material choices; explicit target wins.
-        result.removeTag("siteActualBlocks");
-        if (sameParameters && siteSettings.hasKey("siteActualBlocks", 9)) result.setTag(
-            "siteActualBlocks",
-            siteSettings.getTagList("siteActualBlocks", 10)
-                .copy());
-        return result;
-    }
-
     /** Removal/observation use the same completed native footprint as target generation. */
     public static HologramNativeTargetPlan compileFootprint(int controllerId, ExtendedFacing facing, ItemStack trigger)
         throws IOException {
