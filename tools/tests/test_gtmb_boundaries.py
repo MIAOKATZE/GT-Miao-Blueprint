@@ -18,8 +18,12 @@ sys.modules["verify_gtmb_boundaries"] = VERIFIER
 SPEC.loader.exec_module(VERIFIER)
 
 
-def _seed_gtmb(root: Path) -> None:
-    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True, capture_output=True)
+def _seed_gtmb(root: Path, *, git: bool = True) -> None:
+    if git:
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True, capture_output=True)
+    mod = root / "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java"
+    mod.parent.mkdir(parents=True, exist_ok=True)
+    mod.write_text('dependencies = "required-after:miaokatzecore@[1.0.4,)"\n', encoding="utf-8")
     (root / "gradle.properties").write_text(
         "RELEASE_VERSION = 1.0.16\nmodId = gtmb\nmiaokatzeCoreVersion = 1.0.4\n", encoding="utf-8"
     )
@@ -67,6 +71,13 @@ class GtmbBoundariesTests(unittest.TestCase):
             self.assertIn("docs.followup_chronicle", rules)
             self.assertIn("docs.stale_api_version", rules)
 
+    def test_missing_mod_entry_is_not_a_clean_standalone_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_gtmb(root, git=False)
+            (root / "src/main/java/com/miaokatze/gtmb/main/GTMiaoBlueprint.java").unlink()
+            self.assertEqual([f.rule for f in VERIFIER.verify_gtmb_repo(root)], ["mod_annotation.missing_mod_file"])
+
     def test_catches_core_version_drift_in_mod_annotation_and_readme(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -90,7 +101,7 @@ class GtmbBoundariesTests(unittest.TestCase):
             self.assertEqual(rc_ok, 0)
             self.assertIn("GTMB_BOUNDARIES_OK", out_ok.getvalue())
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=None):
+            with mock.patch.object(VERIFIER, "_find_codegt_tool", return_value=None):
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 2)
@@ -102,12 +113,13 @@ class GtmbBoundariesTests(unittest.TestCase):
             repo = Path(tmp) / "standalone"
             repo.mkdir()
             _seed_gtmb(repo)
-            fake_lint = Path(tmp) / "fake_mod_lint.py"
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            fake_lint = tools / "mod_lint.py"
             fake_lint.write_text("import sys\nsys.exit(3)\n", encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=fake_lint):
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 3)
             self.assertNotIn("GTMB_BOUNDARIES_OK", out.getvalue())
 
@@ -116,12 +128,13 @@ class GtmbBoundariesTests(unittest.TestCase):
             repo = Path(tmp) / "standalone"
             repo.mkdir()
             _seed_gtmb(repo)
-            fake_lint = Path(tmp) / "fake_mod_lint.py"
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            fake_lint = tools / "mod_lint.py"
             fake_lint.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=fake_lint):
-                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 0)
             self.assertIn("GTMB_BOUNDARIES_OK", out.getvalue())
 
@@ -146,13 +159,8 @@ class GtmbBoundariesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "no_git"
             repo.mkdir()
-            (repo / "gradle.properties").write_text(
-                "RELEASE_VERSION = 1.0.16\nmodId = gtmb\nmiaokatzeCoreVersion = 1.0.4\n", encoding="utf-8"
-            )
-            for rel in VERIFIER.REQUIRED_LEGAL_FILES:
-                fp = repo / rel
-                fp.parent.mkdir(parents=True, exist_ok=True)
-                fp.write_text("license\n", encoding="utf-8")
+            _seed_gtmb(repo, git=False)
+            self.assertFalse((repo / ".git").exists())
             self.assertEqual(VERIFIER.verify_gtmb_repo(repo), [])
 
     def test_with_mod_lint_tooltip_missing_copy_lint_returns_two(self) -> None:
@@ -163,13 +171,13 @@ class GtmbBoundariesTests(unittest.TestCase):
             tip = repo / "src/main/resources/assets/gtmb/tooltip/authored_zh_CN.json"
             tip.parent.mkdir(parents=True, exist_ok=True)
             tip.write_text('{"gtmb.sample": ["正常提示"]}\n', encoding="utf-8")
-            fake_lint = Path(tmp) / "fake_mod_lint.py"
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            fake_lint = tools / "mod_lint.py"
             fake_lint.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=fake_lint):
-                with mock.patch.object(VERIFIER, "_find_player_copy_lint", return_value=None):
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 2)
             self.assertIn("[ERROR]", err.getvalue())
             self.assertIn("player_copy_lint.py", err.getvalue())
@@ -183,15 +191,15 @@ class GtmbBoundariesTests(unittest.TestCase):
             tip = repo / "src/main/resources/assets/gtmb/tooltip/authored_zh_CN.json"
             tip.parent.mkdir(parents=True, exist_ok=True)
             tip.write_text('{"gtmb.sample": ["正常提示"]}\n', encoding="utf-8")
-            fake_lint = Path(tmp) / "fake_mod_lint.py"
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            fake_lint = tools / "mod_lint.py"
             fake_lint.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            fake_copy = Path(tmp) / "fake_copy_lint.py"
+            fake_copy = tools / "player_copy_lint.py"
             fake_copy.write_text("import sys\nsys.exit(4)\n", encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=fake_lint):
-                with mock.patch.object(VERIFIER, "_find_player_copy_lint", return_value=fake_copy):
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 4)
             self.assertNotIn("GTMB_BOUNDARIES_OK", out.getvalue())
 
@@ -204,18 +212,18 @@ class GtmbBoundariesTests(unittest.TestCase):
             tip.parent.mkdir(parents=True, exist_ok=True)
             tip.write_text('{"gtmb.sample": ["正常提示"]}\n', encoding="utf-8")
             marker = Path(tmp) / "copy_args.txt"
-            fake_lint = Path(tmp) / "fake_mod_lint.py"
+            tools = Path(tmp) / "tools"
+            tools.mkdir()
+            fake_lint = tools / "mod_lint.py"
             fake_lint.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            fake_copy = Path(tmp) / "fake_copy_lint.py"
+            fake_copy = tools / "player_copy_lint.py"
             fake_copy.write_text(
                 f"import pathlib, sys\npathlib.Path({str(marker)!r}).write_text('\\n'.join(sys.argv[1:]), encoding='utf-8')\nsys.exit(0)\n",
                 encoding="utf-8",
             )
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(VERIFIER, "_find_codegt_tools", return_value=fake_lint):
-                with mock.patch.object(VERIFIER, "_find_player_copy_lint", return_value=fake_copy):
-                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                        rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(repo), "--with-mod-lint"])
             self.assertEqual(rc, 0)
             self.assertIn("GTMB_BOUNDARIES_OK", out.getvalue())
             argv_lines = marker.read_text(encoding="utf-8").splitlines()
