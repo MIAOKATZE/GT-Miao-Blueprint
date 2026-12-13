@@ -346,6 +346,11 @@ final class HologramEditorWorkspaceRegistry {
         source.cancelled = true;
     }
 
+    static void validateOwner(HologramSession session) {
+        UUID owner = session.player.getUniqueID();
+        if (WORKSPACES.containsKey(owner) && !HologramWorkspace.areaSessionOwned(session)) forget(owner);
+    }
+
     static void forget(UUID owner) {
         Map<String, HologramSession> owned = WORKSPACES.remove(owner);
         if (owned != null) for (HologramSession session : owned.values()) {

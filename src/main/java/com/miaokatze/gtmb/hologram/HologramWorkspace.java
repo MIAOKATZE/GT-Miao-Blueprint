@@ -590,6 +590,7 @@ final class HologramWorkspace {
     static boolean areaSessionOwned(HologramSession s) {
         if (s == null || s.player.isDead || s.player.worldObj != s.libraryWorld || s.player.dimension != s.dimension)
             return false;
+        if (HologramSessionPolicy.jobTool(s) != null) return true;
         for (ItemStack stack : s.player.inventory.mainInventory) if (stack != null && stack.getItem() == s.tool
             && stack.hasTagCompound()
             && s.toolId.equals(
@@ -603,26 +604,31 @@ final class HologramWorkspace {
         return !SESSIONS.isEmpty();
     }
 
-    /** Workspace alone removes/activates sessions. Domain ticks cannot retire another player's session. */
-    static void forEachConnected(java.util.function.Consumer<HologramSession> tick) {
-        java.util.Iterator<HologramSession> sessions = SESSIONS.values()
-            .iterator();
-        while (sessions.hasNext()) {
-            HologramSession session = sessions.next();
-            if (session.player.worldObj != session.libraryWorld || session.player.dimension != session.dimension
-                || session.player.isDead
-                || !areaSessionOwned(session)) HologramEditorWorkspaceRegistry.forget(session.player.getUniqueID());
-            if (session.player.playerNetServerHandler == null
-                || session.player.playerNetServerHandler.netManager == null
-                || !session.player.playerNetServerHandler.netManager.isChannelOpen()) {
-                HologramSession.clearPending(session);
-                HologramSession.cancelCaptureRetry(session);
-                HologramDeferredPlanRefresh.cancel(session);
-                clearAreaSelection(session);
-                HologramEditorWorkspaceRegistry.forget(session.player.getUniqueID());
-                sessions.remove();
-            } else tick.accept(session);
+    /** Native HashMap traversal, not a new iterator for each idle round. Never mutate it from the collector. */
+    static void snapshot(java.util.function.Consumer<HologramSession> collect) {
+        SESSIONS.values()
+            .forEach(collect);
+    }
+
+    static boolean detachIfOffline(HologramSession session) {
+        var owner = session.player.getUniqueID();
+        if (session.player.playerNetServerHandler != null && session.player.playerNetServerHandler.netManager != null
+            && session.player.playerNetServerHandler.netManager.isChannelOpen()) {
+            HologramEditorWorkspaceRegistry.validateOwner(session);
+            return false;
         }
+        HologramSession.clearPending(session);
+        HologramSession.cancelCaptureRetry(session);
+        HologramDeferredPlanRefresh.cancel(session);
+        clearAreaSelection(session);
+        HologramEditorWorkspaceRegistry.forget(owner);
+        if (!SESSIONS.remove(owner, session)) SESSIONS.values()
+            .remove(session);
+        return true;
+    }
+
+    static void forEachConnected(java.util.function.Consumer<HologramSession> tick) {
+        for (var s : new java.util.ArrayList<>(SESSIONS.values())) if (!detachIfOffline(s)) tick.accept(s);
     }
 
 }

@@ -19,7 +19,8 @@ final class HologramWorkspaceScheduler {
         ticking = true;
         long started = HologramRuntimeMetrics.start();
         try {
-            HologramWorkspace.forEachConnected(COLLECT);
+            HologramWorkspace.snapshot(COLLECT);
+            ROUND.removeIf(HologramWorkspace::detachIfOffline);
             runRound(
                 ROUND,
                 HologramWorkspaceScheduler::tickSession,
