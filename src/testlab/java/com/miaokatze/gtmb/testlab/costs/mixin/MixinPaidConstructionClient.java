@@ -23,7 +23,8 @@ public abstract class MixinPaidConstructionClient {
     }
 
     @Inject(method = "logClient", at = @At("HEAD"), require = 1, remap = false)
-    private static void gtmbtest$observeTiming(String kind, UUID request, String phase, long at, CallbackInfo callback) {
+    private static void gtmbtest$observeTiming(String kind, UUID request, String phase, long at,
+        CallbackInfo callback) {
         HologramPaidMotionTrace.phase(request, phase, at);
     }
 }

@@ -285,7 +285,10 @@ public final class HologramLibraryAdminUiRegression {
                     SimpleAssert.eq(lines, overlay.tooltipLines(), "scene owns ordered axis, hint and outline");
                     SimpleAssert.eq(1, axis.size(), "scene never mutates the immutable axis source");
                     overlay.drawScene(-1, 15);
-                    SimpleAssert.that(overlay.tooltipLines().isEmpty(), "no previous-frame lines outside viewport");
+                    SimpleAssert.that(
+                        overlay.tooltipLines()
+                            .isEmpty(),
+                        "no previous-frame lines outside viewport");
                 }
             }
         } finally {

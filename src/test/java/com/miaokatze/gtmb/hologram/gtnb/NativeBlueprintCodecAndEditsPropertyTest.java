@@ -35,25 +35,26 @@ import com.google.gson.JsonObject;
 class NativeBlueprintCodecAndEditsPropertyTest {
 
     @Property(tries = 192)
-    void onlyProvenMirrorIsHiddenAfterNativeDeletion(@ForAll long generation,
-        @ForAll("safeJsonStrings") String title, @ForAll int x,
-        @ForAll("exactJsonNumbers") String numberToken) throws IOException {
+    void onlyProvenMirrorIsHiddenAfterNativeDeletion(@ForAll long generation, @ForAll("safeJsonStrings") String title,
+        @ForAll int x, @ForAll("exactJsonNumbers") String numberToken) throws IOException {
         String uuid = new java.util.UUID(generation, ~generation).toString();
         String local = "local_" + uuid;
         var original = new JsonObject();
         original.addProperty("id", local);
         original.addProperty("title", title);
         original.addProperty("x", x);
-        original.add("meta", NativeBlueprintJson.parse(("{\"n\":" + numberToken + ",\"a\":null}")
-            .getBytes(StandardCharsets.UTF_8)));
+        original.add(
+            "meta",
+            NativeBlueprintJson.parse(("{\"n\":" + numberToken + ",\"a\":null}").getBytes(StandardCharsets.UTF_8)));
         String proof = LegacyBlueprintMirror.digest(original, original, local);
         assertEquals(64, proof.length());
         var deleted = java.util.Collections.singleton(proof);
 
         // Only key order, the bare UUID and the storage wrapper change.
         var clone = new JsonObject();
-        clone.add("meta", NativeBlueprintJson.parse(("{\"a\":null,\"n\":" + numberToken + "}")
-            .getBytes(StandardCharsets.UTF_8)));
+        clone.add(
+            "meta",
+            NativeBlueprintJson.parse(("{\"a\":null,\"n\":" + numberToken + "}").getBytes(StandardCharsets.UTF_8)));
         clone.addProperty("x", x);
         clone.addProperty("title", title);
         clone.addProperty("id", uuid.toUpperCase(java.util.Locale.ROOT));
