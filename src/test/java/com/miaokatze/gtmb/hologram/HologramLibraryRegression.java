@@ -81,6 +81,8 @@ public final class HologramLibraryRegression {
         ownershipAndPublishing();
         publicationLeavesPageRefreshToClient();
         directoryLayout();
+        portableCatalogRead();
+        portableAliasConflict();
         brokenStorageFailsClosed();
         permissions();
         streamingDraftProgress();
@@ -888,6 +890,114 @@ public final class HologramLibraryRegression {
     }
 
     /** Only a clean typed specimen may become a public pair. Disk and revision checks run in the real store. */
+    private static void portableAliasConflict() throws Exception {
+        Path root = Files.createTempDirectory("gtmb-adopt-");
+        Path offered = Files.createFile(root.resolve("parcel.json"));
+        String id = "local_" + java.util.UUID
+            .nameUUIDFromBytes("gtmb-portable:parcel".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Path held = Files.createFile(root.resolve(id + ".json"));
+        Path index = root.resolve(".gtmb-blueprint-files.properties");
+        try {
+            var doc = new com.google.gson.JsonObject();
+            var body = new com.google.gson.JsonObject();
+            body.addProperty("name", "parcel");
+            body.add("cells", new com.google.gson.JsonArray());
+            doc.add("blueprint", body);
+            try {
+                HologramBlueprintFiles.displayId(root, offered, "");
+                throw new AssertionError("conflicting portable id was displayed");
+            } catch (java.io.IOException expected) {
+                if (!expected.getMessage()
+                    .contains("identity conflict")) throw expected;
+            }
+            var adopt = HologramBlueprintFiles.class
+                .getDeclaredMethod("adopt", Path.class, Path.class, com.google.gson.JsonObject.class);
+            adopt.setAccessible(true);
+            try {
+                adopt.invoke(null, root, offered, doc);
+                throw new AssertionError("adoption overwrote a physical member omitted by preview");
+            } catch (java.lang.reflect.InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof java.io.IOException)) throw expected;
+            }
+            if (Files.exists(index) || !HologramBlueprintFiles.resolve(root, id)
+                .equals(held)) throw new AssertionError("occupied logical id must remain unchanged");
+            Files.delete(held);
+            if (!HologramBlueprintFiles.displayId(root, offered, "")
+                .equals(adopt.invoke(null, root, offered, doc)))
+                throw new AssertionError("preview and adoption disagree on free portable id");
+        } finally {
+            for (Path path : new Path[] { index, offered, held, root }) Files.deleteIfExists(path);
+        }
+    }
+
+    private static void portableCatalogRead() throws Exception {
+        Path root = Files.createTempDirectory("gtmb-listing-");
+        Path cat = root.resolve(".gtmb-native-catalog.properties"),
+            aliases = root.resolve(".gtmb-blueprint-files.properties");
+        Path shown = root.resolve("existing.json"), hidden = root.resolve("earlier.json");
+        var first = "local_" + new java.util.UUID(1, 2);
+        var second = "local_" + new java.util.UUID(1, 3);
+        try {
+            Files.createFile(shown);
+            Files.createFile(hidden);
+            var index = new java.util.Properties();
+            index.setProperty(first, "existing.json");
+            index.setProperty(second, "earlier.json");
+            HologramBlueprintFiles.writeIndex(root, index);
+            var flags = new java.util.Properties();
+            flags.setProperty(
+                "inactive." + java.util.Base64.getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString("earlier.json".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "1");
+            try (var out = Files.newOutputStream(cat)) {
+                flags.store(out, "retired");
+            }
+            var captured = com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore.listing(root);
+            var seen = new java.util.HashSet<Path>();
+            var members = HologramBlueprintFiles.displayCandidates(root, seen);
+            com.miaokatze.gtmb.testutil.SimpleAssert
+                .eq(java.util.Collections.singletonMap(first, shown), members, "retired member is hidden");
+            com.miaokatze.gtmb.testutil.SimpleAssert
+                .eq(java.util.Collections.singleton(shown), seen, "legacy provenance does not revive retired members");
+            com.miaokatze.gtmb.testutil.SimpleAssert.eq(
+                "fallback",
+                HologramBlueprintFiles.logicalAlias(root, hidden, "fallback"),
+                "hidden alias cannot export stale content");
+            Files.delete(cat);
+            Files.createDirectory(cat);
+            com.miaokatze.gtmb.testutil.SimpleAssert.that(
+                HologramBlueprintFiles.managedPublic(root)
+                    .isEmpty(),
+                "a vacant public list does not depend on unrelated private catalog state");
+            Files.delete(cat);
+            com.miaokatze.gtmb.testutil.SimpleAssert
+                .that(captured.inactive(hidden), "ongoing listing remains coherent");
+            com.miaokatze.gtmb.testutil.SimpleAssert.eq(
+                second,
+                HologramBlueprintFiles.logicalAlias(root, hidden, "fallback"),
+                "next listing reads the published catalog");
+            com.miaokatze.gtmb.testutil.SimpleAssert.eq(
+                2,
+                HologramBlueprintFiles.displayCandidates(root)
+                    .size(),
+                "no cross-listing stale cache");
+            index.setProperty(second, "existing.json");
+            HologramBlueprintFiles.writeIndex(root, index);
+            try {
+                HologramBlueprintFiles.displayCandidates(root);
+                throw new AssertionError("duplicate filename accepted");
+            } catch (java.io.IOException conflict) {
+                com.miaokatze.gtmb.testutil.SimpleAssert.that(
+                    conflict.getMessage()
+                        .contains("Duplicate blueprint filename"),
+                    "duplicate physical paths fail closed");
+            }
+        } finally {
+            for (Path path : new Path[] { cat, aliases, shown, hidden, root }) Files.deleteIfExists(path);
+        }
+    }
+
     private static void nativePublicPairAndAudit() throws Exception {
         Path root = Files.createTempDirectory("gtmb-public-native-contract-");
         try {

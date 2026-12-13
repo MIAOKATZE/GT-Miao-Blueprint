@@ -493,9 +493,7 @@ public final class NativeBlueprintPairStore {
     }
 
     public static synchronized Receipt receipt(Path directory, String id) throws IOException {
-        Path root = directory.toAbsolutePath()
-            .normalize();
-        return receipt(root, id, catalog(root));
+        return listing(directory).receipt(id);
     }
 
     private static Receipt receipt(Path root, String id, Properties p) throws IOException {
@@ -695,29 +693,52 @@ public final class NativeBlueprintPairStore {
         return png;
     }
 
-    public static synchronized Map<String, Path> active(Path directory) throws IOException {
-        Path root = directory.toAbsolutePath()
-            .normalize();
-        Properties p = catalog(root);
-        Map<String, Path> result = new LinkedHashMap<>();
-        for (String k : p.stringPropertyNames()) if (k.endsWith(".id")) {
-            String id = p.getProperty(k);
-            Receipt r = receipt(root, id, p);
-            need(r != null, "incomplete native catalog");
-            result.put(id, r.source);
+    /** Immutable for the duration of one listing. Never retained for admission, saving or recovery. */
+    public static final class Listing {
+
+        private final Path root;
+        private final Properties catalog;
+
+        private Listing(Path root) throws IOException {
+            this.root = root;
+            catalog = catalog(root);
         }
-        return result;
+
+        public Receipt receipt(String id) throws IOException {
+            return NativeBlueprintPairStore.receipt(root, id, catalog);
+        }
+
+        public Map<String, Path> active() throws IOException {
+            Map<String, Path> result = new LinkedHashMap<>();
+            for (String k : catalog.stringPropertyNames()) if (k.endsWith(".id")) {
+                String id = catalog.getProperty(k);
+                Receipt r = receipt(id);
+                need(r != null, "incomplete native catalog");
+                result.put(id, r.source);
+            }
+            return result;
+        }
+
+        public boolean inactive(Path source) {
+            return catalog.containsKey(
+                "inactive." + key(
+                    source.getFileName()
+                        .toString()));
+        }
     }
 
-    public static synchronized boolean inactive(Path directory, Path source) throws IOException {
-        // This name was explicitly superseded. A separately imported replacement receives a new
-        // name/entry; merely rewriting a retained original must never resurrect a second card.
-        return catalog(
+    public static synchronized Listing listing(Path directory) throws IOException {
+        return new Listing(
             directory.toAbsolutePath()
-                .normalize()).containsKey(
-                    "inactive." + key(
-                        source.getFileName()
-                            .toString()));
+                .normalize());
+    }
+
+    public static Map<String, Path> active(Path directory) throws IOException {
+        return listing(directory).active();
+    }
+
+    public static boolean inactive(Path directory, Path source) throws IOException {
+        return listing(directory).inactive(source);
     }
 
     private static String displayCard(NativeBlueprintDefinition d) throws IOException {

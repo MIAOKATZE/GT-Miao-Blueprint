@@ -33,12 +33,18 @@ public final class HologramBlueprintFiles {
         validId(id);
         Path root = directory.toAbsolutePath()
             .normalize();
-        NativeBlueprintPairStore.Receipt nativeEntry = id.startsWith("public_") ? null
-            : NativeBlueprintPairStore.receipt(root, id);
-        if (nativeEntry != null) return nativeEntry.source;
-        String member = index(root).getProperty(id);
+        return resolve(root, id, null, id.startsWith("public_") ? null : NativeBlueprintPairStore.listing(root));
+    }
+
+    private static Path resolve(Path root, String id, Properties mappings, NativeBlueprintPairStore.Listing catalog)
+        throws IOException {
+        if (!id.startsWith("public_")) {
+            var receipt = catalog.receipt(id);
+            if (receipt != null) return receipt.source;
+        }
+        String member = (mappings == null ? index(root) : mappings).getProperty(id);
         Path selected = child(root, member == null ? id + ".json" : member);
-        if (!id.startsWith("public_") && NativeBlueprintPairStore.inactive(root, selected)) return child(
+        if (!id.startsWith("public_") && catalog.inactive(selected)) return child(
             root,
             ".gtmb-native-vacant-" + HologramBlueprintArtifact.hash(id.getBytes(StandardCharsets.UTF_8)) + ".json");
         return selected;
@@ -225,14 +231,15 @@ public final class HologramBlueprintFiles {
         throws IOException {
         Path root = directory.toAbsolutePath()
             .normalize();
-        Map<String, Path> result = managed(root, "local_", indexedLegacy);
+        var catalog = NativeBlueprintPairStore.listing(root);
+        Map<String, Path> result = managed(root, "local_", indexedLegacy, catalog);
         java.util.Set<Path> known = new java.util.HashSet<>(result.values());
         try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(root, "*.json")) {
             for (Path path : files) {
                 String name = path.getFileName()
                     .toString();
                 if (name.equals("hologram-presets.json") || known.contains(path)
-                    || NativeBlueprintPairStore.inactive(root, path)
+                    || catalog.inactive(path)
                     || name.matches("public_[a-fA-F0-9-]{36}\\.json")
                     || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                     || !Files.isRegularFile(HologramBlueprintArtifact.previewPath(path), LinkOption.NOFOLLOW_LINKS))
@@ -258,6 +265,11 @@ public final class HologramBlueprintFiles {
         for (String key : mappings.stringPropertyNames())
             if (key.matches("local_[a-fA-F0-9-]{36}") && member.equals(mappings.getProperty(key))) return key;
         String basename = member.substring(0, member.length() - 5);
+        return portableId(root, source, nativeId, mappings, member, basename);
+    }
+
+    private static String portableId(Path root, Path source, String nativeId, Properties mappings, String member,
+        String basename) throws IOException {
         String candidate = basename;
         if (!candidate.matches("local_[a-fA-F0-9-]{36}")) {
             if (nativeId.matches("[a-fA-F0-9-]{36}")) candidate = "local_" + nativeId;
@@ -286,24 +298,31 @@ public final class HologramBlueprintFiles {
     }
 
     private static synchronized Map<String, Path> managed(Path directory, String prefix) throws IOException {
-        return managed(directory, prefix, null);
+        return managed(
+            directory,
+            prefix,
+            null,
+            "local_".equals(prefix) ? NativeBlueprintPairStore.listing(directory) : null);
     }
 
-    private static Map<String, Path> managed(Path directory, String prefix, java.util.Set<Path> indexedLegacy)
-        throws IOException {
+    private static Map<String, Path> managed(Path directory, String prefix, java.util.Set<Path> indexedLegacy,
+        NativeBlueprintPairStore.Listing catalog) throws IOException {
         Path root = directory.toAbsolutePath()
             .normalize();
         Files.createDirectories(root);
         Map<String, Path> result = new LinkedHashMap<>();
-        if ("local_".equals(prefix)) for (Map.Entry<String, Path> nativeEntry : NativeBlueprintPairStore.active(root)
+        if ("local_".equals(prefix)) for (Map.Entry<String, Path> nativeEntry : catalog.active()
             .entrySet())
             if (nativeEntry.getKey()
                 .matches(prefix + "[a-fA-F0-9-]{36}")) result.put(nativeEntry.getKey(), nativeEntry.getValue());
+        java.util.Set<Path> members = new java.util.HashSet<>(result.values());
         Properties index = index(root);
         for (String id : index.stringPropertyNames()) if (id.matches(prefix + "[a-fA-F0-9-]{36}")) {
             Path path = child(root, index.getProperty(id));
-            if (result.containsKey(id) || NativeBlueprintPairStore.inactive(root, path)) continue;
-            if (result.containsValue(path)) throw new IOException("Duplicate blueprint filename mapping");
+            if (result.containsKey(id)) continue;
+            if (catalog == null) catalog = NativeBlueprintPairStore.listing(root);
+            if (catalog.inactive(path)) continue;
+            if (!members.add(path)) throw new IOException("Duplicate blueprint filename mapping");
             result.put(id, path);
             if (indexedLegacy != null) indexedLegacy.add(path);
         }
@@ -312,8 +331,9 @@ public final class HologramBlueprintFiles {
                 String name = file.getFileName()
                     .toString();
                 String id = name.substring(0, name.length() - 5);
-                if (id.matches(prefix + "[a-fA-F0-9-]{36}") && !NativeBlueprintPairStore.inactive(root, file))
-                    result.putIfAbsent(id, file);
+                if (!id.matches(prefix + "[a-fA-F0-9-]{36}")) continue;
+                if (catalog == null) catalog = NativeBlueprintPairStore.listing(root);
+                if (!catalog.inactive(file)) result.putIfAbsent(id, file);
             }
         }
         return result;
@@ -799,20 +819,20 @@ public final class HologramBlueprintFiles {
     private static void adoptPortablePairs(Path root) throws IOException {
         Files.createDirectories(root);
         Properties mappings = index(root);
+        java.util.Set<String> known = new java.util.HashSet<>();
+        for (String key : mappings.stringPropertyNames())
+            if (key.matches("local_[a-fA-F0-9-]{36}")) known.add(mappings.getProperty(key));
         try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(root, "*.json")) {
             for (Path file : files) {
                 String name = file.getFileName()
                     .toString();
-                if (name.equals("hologram-presets.json") || name.matches("local_[a-fA-F0-9-]{36}\\.json")
+                if (known.contains(name) || name.equals("hologram-presets.json")
+                    || name.matches("local_[a-fA-F0-9-]{36}\\.json")
                     || NativeBlueprintPairStore.inactive(root, file)) continue;
-                boolean known = false;
-                for (String key : mappings.stringPropertyNames())
-                    if (key.matches("local_[a-fA-F0-9-]{36}") && name.equals(mappings.getProperty(key))) known = true;
-                if (known) continue;
                 try {
                     HologramBlueprintArtifact.Artifact pair = HologramBlueprintArtifact.readLocalPair(file);
                     adopt(root, file, HologramBlueprintCompactCodec.localMetadata(pair.json));
-                    mappings = index(root);
+                    known.add(name);
                 } catch (IOException | RuntimeException invalid) {
                     // Displaying the library cannot rewrite or remove an invalid transferred pair.
                 }
@@ -831,24 +851,9 @@ public final class HologramBlueprintFiles {
             .isJsonObject()) throw new IOException("缺少独立蓝图容器");
         JsonObject blueprint = document.getAsJsonObject("blueprint");
         if (!blueprint.has("name") || !blueprint.has("cells")) throw new IOException("缺少名称或方块列表");
-        String candidate = basename;
-        if (!candidate.matches("local_[a-fA-F0-9-]{36}")) {
-            String nativeId = blueprint.has("id") ? blueprint.get("id")
-                .getAsString() : "";
-            if (nativeId.matches("[a-fA-F0-9-]{36}")) candidate = "local_" + nativeId;
-            else if (nativeId.matches("local_[a-fA-F0-9-]{36}")) candidate = nativeId;
-            else candidate = "local_"
-                + java.util.UUID.nameUUIDFromBytes(("gtmb-portable:" + basename).getBytes(StandardCharsets.UTF_8));
-        }
-        String existing = mappings.getProperty(candidate);
-        Path legacy = child(root, candidate + ".json");
-        if (NativeBlueprintPairStore.receipt(root, candidate) != null || existing != null && !member.equals(existing)
-            || existing == null && !source.equals(legacy) && Files.exists(legacy, LinkOption.NOFOLLOW_LINKS)) {
-            candidate = "local_"
-                + java.util.UUID.nameUUIDFromBytes(("gtmb-portable:" + basename).getBytes(StandardCharsets.UTF_8));
-            existing = mappings.getProperty(candidate);
-            if (existing != null && !member.equals(existing)) throw new IOException("蓝图逻辑身份冲突");
-        }
+        String nativeId = !basename.matches("local_[a-fA-F0-9-]{36}") && blueprint.has("id") ? blueprint.get("id")
+            .getAsString() : "";
+        String candidate = portableId(root, source, nativeId, mappings, member, basename);
         validId(basename);
         mappings.setProperty(candidate, member);
         if (!basename.matches("(?:local_|public_)[a-fA-F0-9-]{36}")) mappings.setProperty(basename, member);
@@ -857,9 +862,17 @@ public final class HologramBlueprintFiles {
     }
 
     static synchronized String logicalAlias(Path root, Path source, String fallback) throws IOException {
-        for (String key : index(root).stringPropertyNames()) if (source.toAbsolutePath()
-            .normalize()
-            .equals(resolve(root, key))) return key;
+        Path directory = root.toAbsolutePath()
+            .normalize();
+        Path file = source.toAbsolutePath()
+            .normalize();
+        Properties mappings = index(directory);
+        if (mappings.isEmpty()) return fallback;
+        NativeBlueprintPairStore.Listing catalog = null;
+        for (String key : mappings.stringPropertyNames()) {
+            if (catalog == null && !key.startsWith("public_")) catalog = NativeBlueprintPairStore.listing(directory);
+            if (file.equals(resolve(directory, key, mappings, catalog))) return key;
+        }
         return fallback;
     }
 
