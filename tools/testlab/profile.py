@@ -45,9 +45,14 @@ def giant_fixture():
         with path.open('rb') as stream:
             return hashlib.file_digest(stream, 'sha256').hexdigest()
     prefix = '-Dgtmb.testlab.giantNativeEdit.fixture.'
-    return ('-Dgtmb.testlab.giantNativeEdit=true', '-Dgtmb.localBlueprint.packedAuthoring=true',
+    old_json, old_png = digest(source), digest(source.with_suffix('.png'))
+    native = Path(os.getenv('GTMB_GIANT_NATIVE', ''))
+    if not native.is_absolute() or native.suffix != '.gtnb' or native.with_suffix('.png') == source.with_suffix('.png'):
+        raise ValueError('GTMB_GIANT_NATIVE must name the separate published .gtnb pair, not the legacy source')
+    return ('-Dgtmb.testlab.giantNativeEdit=true', '-Dgtmb.localBlueprint.packedAuthoring=false',
             prefix + 'id=' + source.stem, prefix + 'cells=' + cells,
-            prefix + 'jsonSha256=' + digest(source), prefix + 'pngSha256=' + digest(source.with_suffix('.png')))
+            prefix + 'jsonSha256=' + old_json, prefix + 'pngSha256=' + old_png,
+            prefix + 'nativeSha256=' + digest(native), prefix + 'nativePngSha256=' + digest(native.with_suffix('.png')))
 
 
 def client_mode(args, config, preparing, blockers):

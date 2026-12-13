@@ -44,6 +44,7 @@ import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.miaokatzecore.api.testlab.ArtifactIdentity;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -128,6 +129,7 @@ public final class HologramGiantNativeEditProbe {
     private boolean inventoryFinalChecked;
 
     private Path game, source;
+    private NativeBlueprintPairStore.Receipt active;
     private HologramGiantWriteArtifact writeArtifact;
     private HologramGiantFirstWrite write;
     private boolean actualSavedReopen;
@@ -277,6 +279,17 @@ public final class HologramGiantNativeEditProbe {
         Path library = game.resolve("MiaoBlueprints");
         require(library.equals(library.toRealPath()), "Managed source directory is not canonical");
         source = library.resolve(fixtureId + ".json");
+        if (shared) {
+            require(!expectedPackedAuthoring && !firstWrite, "Shared Edit requires the published native generation");
+            active = NativeBlueprintPairStore.receipt(library, fixtureId);
+            require(
+                active != null && fixtureId.equals(active.logicalId)
+                    && fixture("nativeSha256", "[a-f0-9]{64}").equals(active.physicalHash)
+                    && fixture("nativePngSha256", "[a-f0-9]{64}").equals(active.pngHash),
+                "Native generation does not match the selected external pair");
+            receipt.put("nativeSha256", active.physicalHash);
+            receipt.put("nativePngSha256", active.pngHash);
+        }
         verifyPair();
         if (firstWrite) writeArtifact = new HologramGiantWriteArtifact(
             game,
@@ -451,7 +464,8 @@ public final class HologramGiantNativeEditProbe {
         NBTTagCompound row = (NBTTagCompound) binding.invoke(screen.ui.library, 14_000);
         require(
             fixtureId.equals(row.getString("id")) && row.getInteger("cells") == fixtureCells
-                && (firstWrite ? writeArtifact.expectedPath() : source).equals(
+                && (!shared || row.getBoolean("nativeFile"))
+                && (firstWrite ? writeArtifact.expectedPath() : shared ? active.source : source).equals(
                     HologramLibraryClient.INSTANCE.privateStore()
                         .savedPath(fixtureId)),
             "Native row did not resolve to the exact managed file");
@@ -547,7 +561,11 @@ public final class HologramGiantNativeEditProbe {
                 "Complete body was not the exact clean active target authoring document");
             boolean packed = document.packedAuthoring();
             require(
-                firstWrite && loads.size() == 2 || packed == expectedPackedAuthoring,
+                shared
+                    ? !packed && document.nativeDraft() != null
+                        && state.nativeViewport != null
+                        && state.nativeViewport.draft == document.nativeDraft()
+                    : firstWrite && loads.size() == 2 || packed == expectedPackedAuthoring,
                 "Clean document did not use the explicitly requested storage arm");
             if (load.putIfAbsent("packedAuthoringObservedOnCleanDocument", packed) == null)
                 load.put("cleanDocumentObservedAtEndNanos", end - inputAt);
@@ -558,7 +576,25 @@ public final class HologramGiantNativeEditProbe {
             if (!witness.sawComplete()) return;
             load.put("heapGcAfterCompleteBeforeProofCopies", heapGc());
             recordCompletedRenderTrace(state, end);
-            require(
+            if (shared) {
+                var actual = document.nativeReceipt();
+                var definition = document.nativeDraft()
+                    .space()
+                    .definition();
+                require(
+                    actual != null && active.source.equals(actual.source)
+                        && active.png.equals(actual.png)
+                        && active.pngHash.equals(actual.pngHash)
+                        && active.physicalHash.equals(actual.physicalHash)
+                        && active.physicalHash.equals(definition.revision())
+                        && fixtureJsonSha.equals(
+                            definition.metadata()
+                                .getAsJsonObject("migration")
+                                .get("sourceSha256")
+                                .getAsString()),
+                    "Wrong native document, preview, or migration source");
+                load.put("loadedNativeRevision", definition.revision());
+            } else require(
                 (firstWrite ? writeArtifact.expectedJson() : fixtureJsonSha)
                     .equals(HologramBlueprintArtifact.hash(document.artifact())),
                 firstWrite ? "REOPEN_FROM_CACHE_OR_PAYLOAD: exact managed bytes"
@@ -769,6 +805,13 @@ public final class HologramGiantNativeEditProbe {
                 }
             }
             // No inventory restoration is needed; the probe never mutates it, including failure cleanup.
+            // The shared host owns both the shutdown request and the independent thread/unregistration gate.
+            // A second shutdown against an already stopped server cannot prove ownership of dimension zero.
+            if (shared) {
+                require(save != null && server != null && server == mc.getIntegratedServer(), "Wrong host server");
+                finish(false, true);
+                return;
+            }
             liveGuardedUnload(mc);
             transition(Stage.SHUTDOWN);
             return;
@@ -792,10 +835,10 @@ public final class HologramGiantNativeEditProbe {
             && mc.currentScreen == title
             && lastTitleDrawn == title;
         if (!clean && System.nanoTime() - stageStart < 20 * SECOND) return;
-        finish(clean);
+        finish(clean, false);
     }
 
-    private void finish(boolean clean) throws Exception {
+    private void finish(boolean clean, boolean handoff) throws Exception {
         stage = Stage.DONE;
         if (ownMaterialMetrics) HologramRuntimeMetrics.setEnabled(false);
         receipt.put("materialMetricsScopeRestored", !ownMaterialMetrics || !HologramRuntimeMetrics.isEnabled());
@@ -816,7 +859,7 @@ public final class HologramGiantNativeEditProbe {
         } catch (Exception proof) {
             receipt.put("fixtureReadbackError", proof.toString());
         }
-        boolean functional = failure == null && clean
+        boolean functional = failure == null && (clean || shared && handoff)
             && inventoryFinalChecked
             && finalPairVerified
             && pairPristine
@@ -853,6 +896,7 @@ public final class HologramGiantNativeEditProbe {
         if (firstWrite) receipt.put("finalManagedAndPristinePairsVerified", pairPristine);
         else receipt.put("pairPristine", pairPristine);
         receipt.put("sharedLifecycle", shared);
+        receipt.put("readyForHostUnload", handoff);
         receipt.put("worldStopped", clean);
         receipt.put("screenRestored", clean);
         receipt.put("cleanupPending", !clean);
@@ -932,7 +976,7 @@ public final class HologramGiantNativeEditProbe {
         }
         if (stage == Stage.RESTORE || stage == Stage.SHUTDOWN) {
             try {
-                finish(false);
+                finish(false, false);
             } catch (Exception receiptFailure) {
                 receiptFailure.printStackTrace(System.err);
             }
@@ -968,6 +1012,20 @@ public final class HologramGiantNativeEditProbe {
             fixtureJsonSha.equals(HologramBlueprintArtifact.hash(pair.json))
                 && fixturePngSha.equals(HologramBlueprintArtifact.hash(pair.png)),
             "Fixture pair bytes changed");
+        if (shared) {
+            var current = NativeBlueprintPairStore.receipt(source.getParent(), fixtureId);
+            require(
+                active != null && current != null
+                    && active.source.equals(current.source)
+                    && active.png.equals(current.png)
+                    && active.physicalHash.equals(current.physicalHash)
+                    && active.pngHash.equals(current.pngHash)
+                    && active.source.equals(active.source.toRealPath())
+                    && active.png.equals(active.png.toRealPath())
+                    && active.physicalHash.equals(NativeBlueprintPairStore.hashFile(active.source, Integer.MAX_VALUE))
+                    && active.pngHash.equals(NativeBlueprintPairStore.hashFile(active.png, 4 * 1024 * 1024)),
+                "Published native pair changed");
+        }
     }
 
     private static JsonObject read(Path path) throws Exception {

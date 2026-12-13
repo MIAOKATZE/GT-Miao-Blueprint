@@ -43,8 +43,12 @@ public final class GtmbGiantEditController {
         host.check("giant.native-pair-and-inventory", report.get("functionalNativeEditVerified").getAsBoolean()
             && report.get("pairPristine").getAsBoolean() && report.get("actorInventoryUnchanged").getAsBoolean()
             && report.get("loads").getAsJsonArray().size() == 2, "Two actual row opens and final pair readback");
-        host.check("giant.unloaded", report.get("worldStopped").getAsBoolean() && report.get("screenRestored").getAsBoolean()
-            && !report.get("cleanupPending").getAsBoolean(), "Original title and Core unregister observed");
+        host.check("giant.host-unload", report.get("readyForHostUnload").getAsBoolean()
+            && report.get("cleanupPending").getAsBoolean() && !report.get("worldStopped").getAsBoolean()
+            && report.get("materialMetricsScopeRestored").getAsBoolean()
+            && Paths.get(System.getProperty("miaotest.host.worldPath")).toRealPath()
+                .equals(Paths.get(report.get("ownedSave").getAsString()).toRealPath()),
+            "This is a handoff only; require the host's completed integratedLifecycle and menu checks after finish");
         host.check("giant.deadlines", "PASS".equals(report.get("outcome").getAsString()), "20ms first / 200ms complete END");
         host.finish(null);
     }
