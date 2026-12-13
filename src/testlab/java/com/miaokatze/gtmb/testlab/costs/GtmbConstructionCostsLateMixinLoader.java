@@ -61,19 +61,16 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             if (dedicatedPreview && Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics"))
                 mixins.add("MixinColdOpenMeshDiagnostics");
         }
+        boolean paid = Boolean.getBoolean("gtmb.testlab.paidConstruction");
+        boolean motion = System.getProperty("gtmb.testlab.motionTrace") != null;
         if (Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && Boolean.getBoolean("gtmb.testlab.paidConstruction")
-            && System.getProperty("miaotest.host.runId") != null)
-            mixins.add(
-                FMLLaunchHandler.side()
-                    .isClient() ? "MixinPaidConstructionClient" : "MixinPaidConstructionReply");
-        if (Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
-            && Boolean.getBoolean("gtmb.testlab.paidConstruction")
-            && System.getProperty("miaotest.host.runId") != null
-            && System.getProperty("gtmb.testlab.motionTrace") != null
-            && FMLLaunchHandler.side()
-                .isClient())
-            mixins.add("MixinPaidApproach");
+            && System.getProperty("miaotest.host.runId") != null) {
+            if (FMLLaunchHandler.side()
+                .isClient()) {
+                if (paid || (carried && motion)) mixins.add("MixinPaidConstructionClient");
+                if (motion && (paid || carried)) mixins.add("MixinPaidApproach");
+            } else if (paid) mixins.add("MixinPaidConstructionReply");
+        }
         if (!Boolean.getBoolean("miaotest.host.environment")) return mixins;
         if (formedCenter && topology
             && FMLLaunchHandler.side()

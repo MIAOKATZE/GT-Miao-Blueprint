@@ -281,6 +281,10 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                                 if (!placement.submitFrozen(frozen, direct)) return false;
                                 submittedFrame = confirmedFrame;
                                 submitted = true;
+                                // In the hot path the borrowed mesh is already bound to this ticket.
+                                // Do not leave an opaque review in front of its first world render for another tick.
+                                if (HologramAssemblyAnimation.previewInFlight(ticket.frozen.display()))
+                                    returnToWorld(client);
                                 return true;
                             })) {
                             returnToWorld(client);

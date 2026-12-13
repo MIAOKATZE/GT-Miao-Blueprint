@@ -265,6 +265,23 @@ def carried_server_readiness(remote):
     return ready
 
 
+def carried_motion(witness, sample):
+    trace = sample.get("motion") or {}
+    actual = [j["job"] for j in witness["jobs"] if not j["replay"] and j["operation"] == "BLUEPRINT"]
+    if not trace.get("prefixFrames") or actual != [trace["job"]]:
+        raise ValueError("Missing carried prefix or incorrect live job identity")
+    click = trace["clickedAt"]
+    events = {e["phase"]: e["at"] for e in trace["phases"] if e["request"] == trace["request"]}
+    start = next((f for f in trace["timeline"] if f["world"] and f.get("advance", 0) > 0), None)
+    if not start or not (click <= events["click"] <= events["begin"] <= events["moving_preview_submitted"]
+            <= click + start["elapsedNanos"] < events["complete_seen"]):
+        raise ValueError("Carried motion was not presented before the native terminal")
+    if not any(f.get("authority") == actual[0] and f.get("world") and (f.get("geometry") or f.get("field"))
+               for f in trace["timeline"]):
+        raise ValueError("No presented handoff to the confirmed carried job")
+    return start["frame"]
+
+
 def verify_assembly(receipt, client, mode, output=None):
     witnessed = receipt['assembly']
     enabled = mode == 'on'
@@ -1533,6 +1550,8 @@ def run_client(args):
                             raise ValueError('The real formed demolition confirmation frame is missing')
             if args.assembly in ('on', 'off'):
                 verify_assembly(server_result, host.read(output / 'client-90.json'), args.assembly, output)
+                if job.get('motionTrace') and job['scenario'] == CARRIED and args.assembly == 'on':
+                    carried_motion(server_result['assembly'], host.read(output / 'client-0.json'))
         report['status'] = 'PASS'
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report.update(status='FAIL', error=remote.redact(str(error)))
