@@ -387,8 +387,8 @@ public final class HologramAssemblyAnimation {
         }
         Warmup warm = warmups.remove(clock.job());
         if (warm == null) return;
-        if (warm.groups.isEmpty() && approach != null && approach.job.equals(clock.job()))
-            approach.withdraw(System.nanoTime());
+        if (approach != null && approach.job.equals(clock.job())
+            && !groups.containsKey(new GroupId(clock.job(), 0, Motion.DROP))) approach.withdraw(System.nanoTime());
         warm.close();
         for (Group group : warm.groups) {
             if (clock.tick() == -2) {

@@ -47,6 +47,7 @@ public final class HologramAssemblyWireRegression {
             HologramAssemblyLayout.origin(101, 100, null, Collections.emptyList()) == 109,
             "empty room has no barrier");
         System.out.println("ASSEMBLY_OPERATOR_CLOCK 5");
+        netChanges();
         Set<UUID> visual = new HashSet<>();
         for (int actor = 0; actor < 2; actor++)
             for (int generation = 1; generation <= 12; generation++) for (int dimension : new int[] { -9, 0, 1 })
@@ -242,6 +243,22 @@ public final class HologramAssemblyWireRegression {
             result.put(x + 36 + (z + 18) * 64 + c.y() * 2048, f.group());
         }
         return result;
+    }
+
+    private static void netChanges() {
+        Cell a = new Cell(-17, 64, 16, 1, 0, 0, -1, -1, -1);
+        Cell b = a.air(), c = new Cell(-17, 64, 16, 3, 0, 0, -1, -1, -1);
+        for (Cell last : new Cell[] { a, c }) {
+            var hold = new ArrayList<Cell>();
+            var release = new ArrayList<Cell>();
+            var edits = new HologramAssemblyLayout.Changes(hold::add);
+            edits.changed(a, b);
+            edits.changed(b, last);
+            var result = edits.freeze(release::add);
+            check(hold.equals(Collections.singletonList(a)), "one preimage");
+            if (last == a) check(result.isEmpty() && release.equals(hold), "A-B-A releases exactly once");
+            else check(result.size() == 1 && result.contains(new Change(a, c)) && release.isEmpty(), "A-B-C keeps A-C");
+        }
     }
 
     private static void roundTrip(Frame frame) {

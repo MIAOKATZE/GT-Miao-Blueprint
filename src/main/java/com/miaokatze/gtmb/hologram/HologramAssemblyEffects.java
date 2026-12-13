@@ -33,7 +33,6 @@ import net.minecraftforge.event.world.ChunkWatchEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
-import com.miaokatze.gtmb.hologram.HologramAssemblyLayout.Change;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Clock;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
@@ -47,7 +46,6 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaPipeEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /** Public appearance after committed writes, kept apart from payment, harvesting and undo. Server thread owns sites. */
 public final class HologramAssemblyEffects {
@@ -194,8 +192,7 @@ public final class HologramAssemblyEffects {
         final Operation operation;
         final ForgeDirection front;
         final int dimension;
-        private Long2ObjectOpenHashMap<Change> changes = new Long2ObjectOpenHashMap<>();
-        private final LongOpenHashSet unchanged = new LongOpenHashSet();
+        private HologramAssemblyLayout.Changes changes = new HologramAssemblyLayout.Changes(this::hold);
         private final Map<Long, Long2ObjectOpenHashMap<Cell>> holding = new HashMap<>();
         private final Map<Long, List<Cell>> dirty = new HashMap<>(), releases = new HashMap<>();
         private final Map<Long, List<Frame>> showing = new HashMap<>();
@@ -236,18 +233,7 @@ public final class HologramAssemblyEffects {
         }
 
         void changed(Cell before, Cell after) {
-            if (disposed || before == null || after == null || before.equals(after)) return;
-            long key = CoordinatePacker.pack(before.x(), before.y(), before.z());
-            Change known = changes.get(key);
-            if (known != null) {
-                changes.put(key, new Change(known.before(), after));
-                if (known.before()
-                    .equals(after)) unchanged.add(key);
-                else unchanged.remove(key);
-                return;
-            }
-            if (!hold(before)) return;
-            changes.put(key, new Change(before, after));
+            if (changes != null) changes.changed(before, after);
         }
 
         private boolean hold(Cell before) {
@@ -304,32 +290,26 @@ public final class HologramAssemblyEffects {
         }
 
         private void finishLayout() {
-            // Coalesce successive writes to their actual visible net result, including a removal without replacement.
-            var entries = unchanged.iterator();
-            while (entries.hasNext()) {
-                Change change = changes.remove(entries.nextLong());
-                Cell c = change.before();
+            var frozen = changes.freeze(c -> {
                 release(c);
                 releases.computeIfAbsent(HologramAssemblyLayout.chunk(c), ignored -> new ArrayList<>())
                     .add(c);
-            }
-            unchanged.clear();
+            });
+            changes = null;
             flush();
-            if (changes.isEmpty()) {
+            if (frozen.isEmpty()) {
                 endPrefix();
                 dispose();
                 return;
             }
-            var frozen = changes;
-            changes = null;
             int dim = dimension;
             UUID job = id;
             Operation op = operation;
             ForgeDirection direction = front;
             if (frozen.size() > HologramAssemblyWire.PAGE) {
                 layout = CompletableFuture
-                    .supplyAsync(() -> HologramAssemblyLayout.build(job, dim, op, direction, frozen.values()), worker);
-            } else start(HologramAssemblyLayout.build(job, dim, op, direction, frozen.values()));
+                    .supplyAsync(() -> HologramAssemblyLayout.build(job, dim, op, direction, frozen), worker);
+            } else start(HologramAssemblyLayout.build(job, dim, op, direction, frozen));
         }
 
         private void start(List<Frame> relative) {
@@ -519,7 +499,7 @@ public final class HologramAssemblyEffects {
             retained -= admittedCells;
             sites.remove(id, this);
             if (layout != null) layout.cancel(false);
-            if (changes != null) changes.clear();
+            changes = null;
             holding.clear();
             dirty.clear();
             releases.clear();

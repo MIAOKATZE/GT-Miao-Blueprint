@@ -62,7 +62,6 @@ val hologramTestClasspath = sourceSets.getByName("test").runtimeClasspath +
         dependencies.create("com.github.GTNewHorizons:ForgeMultipart:${packVersion("ForgeMultipart")}:dev"),
         dependencies.create("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209"),
         dependencies.create("org.lwjgl.lwjgl:lwjgl_util:2.9.4-nightly-20150209"),
-        dependencies.create("it.unimi.dsi:fastutil:8.5.18"),
         dependencies.create("com.github.GTNewHorizons:waila:1.19.34:dev"),
         dependencies.create("curse.maven:ic2-242638:2353971"),
         dependencies.create("org.joml:joml:1.10.8"),

@@ -10,22 +10,62 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.github.bsideup.jabel.Desugar;
+import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Bounds;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Motion;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
 /** The workshop's partitionImpactGeometry, applied to distinct committed world cells, before chunk paging. */
 final class HologramAssemblyLayout {
 
     @Desugar
     record Change(Cell before, Cell after) {}
+
+    /** Single writer until finish. Only the detached values, never the admission callback, go to the worker. */
+    static final class Changes {
+
+        private final Long2ObjectOpenHashMap<Change> rows = new Long2ObjectOpenHashMap<>();
+        private final LongOpenHashSet neutral = new LongOpenHashSet();
+        private final Predicate<Cell> hold;
+
+        Changes(Predicate<Cell> hold) {
+            this.hold = hold;
+        }
+
+        void changed(Cell before, Cell after) {
+            if (before == null || after == null || before.equals(after)) return;
+            long key = CoordinatePacker.pack(before.x(), before.y(), before.z());
+            Change known = rows.get(key);
+            if (known == null) {
+                if (hold.test(before)) rows.put(key, new Change(before, after));
+                return;
+            }
+            rows.put(key, new Change(known.before(), after));
+            if (known.before()
+                .equals(after)) neutral.add(key);
+            else neutral.remove(key);
+        }
+
+        Collection<Change> freeze(Consumer<Cell> release) {
+            var iterator = neutral.iterator();
+            while (iterator.hasNext()) release.accept(
+                rows.remove(iterator.nextLong())
+                    .before());
+            return rows.values();
+        }
+    }
 
     private final UUID id;
     private final int dimension, count, base, extra;
