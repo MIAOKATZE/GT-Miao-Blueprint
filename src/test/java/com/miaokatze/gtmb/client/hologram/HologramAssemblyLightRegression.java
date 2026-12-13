@@ -45,7 +45,8 @@ public final class HologramAssemblyLightRegression {
     private static void invalidateOnce() throws Exception {
         HologramAssemblyMask.clear();
         var world = LightWorld.create(false);
-        world.section(65).setExtBlocklightValue(4, 1, 7, 12);
+        world.section(65)
+            .setExtBlocklightValue(4, 1, 7, 12);
         HologramAssemblyLight.retain(world, 0, 0);
         HologramAssemblyLight.retain(world, 1, 0);
         var index = HologramAssemblyLight.class.getDeclaredField("published");

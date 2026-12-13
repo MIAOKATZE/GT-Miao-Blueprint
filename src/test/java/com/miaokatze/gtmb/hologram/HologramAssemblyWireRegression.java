@@ -31,6 +31,22 @@ public final class HologramAssemblyWireRegression {
 
     public static void main(String[] args) {
         com.miaokatze.gtmb.client.hologram.HologramAssemblyClientRegression.run();
+        check(
+            HologramAssemblyLayout.origin(101, 100, 102L, java.util.Arrays.asList(102L, -1L)) == 110,
+            "ready operator blocked by suspended observer");
+        check(
+            HologramAssemblyLayout.origin(219, 100, -1L, java.util.Arrays.asList(-1L, 215L)) == 0,
+            "operator still warming");
+        check(
+            HologramAssemblyLayout.origin(219, 100, null, Collections.singletonList(-1L)) == 0,
+            "absent operator keeps observer warmup");
+        check(
+            HologramAssemblyLayout.origin(220, 100, 0L, java.util.Arrays.asList(0L, -1L, 600L)) == 248,
+            "timeout and skew cap when operator opted out");
+        check(
+            HologramAssemblyLayout.origin(101, 100, null, Collections.emptyList()) == 109,
+            "empty room has no barrier");
+        System.out.println("ASSEMBLY_OPERATOR_CLOCK 5");
         Set<UUID> visual = new HashSet<>();
         for (int actor = 0; actor < 2; actor++)
             for (int generation = 1; generation <= 12; generation++) for (int dimension : new int[] { -9, 0, 1 })

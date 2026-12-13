@@ -209,6 +209,7 @@ public final class HologramAssemblyEffects {
         private final Set<EntityPlayerMP> warmPeers = Collections.newSetFromMap(new IdentityHashMap<>());
         private Map<EntityPlayerMP, Long> replies;
         private int warmCursor;
+        private EntityPlayerMP operator;
         private long sealedAt;
         private int previousGroup = -1;
         private long groupStart;
@@ -223,6 +224,15 @@ public final class HologramAssemblyEffects {
             this.front = front;
             dimension = world.provider.dimensionId;
             nextHeartbeat = world.getTotalWorldTime() + 500;
+            if (!request.equals(id) && world.playerEntities != null) {
+                for (Object p : world.playerEntities)
+                    if (p instanceof EntityPlayerMP player && !(player instanceof FakePlayer)
+                        && player.worldObj == world
+                        && actor.equals(player.getUniqueID())) {
+                            operator = player;
+                            break;
+                        }
+            }
         }
 
         void changed(Cell before, Cell after) {
@@ -306,6 +316,7 @@ public final class HologramAssemblyEffects {
             unchanged.clear();
             flush();
             if (changes.isEmpty()) {
+                endPrefix();
                 dispose();
                 return;
             }
@@ -352,12 +363,11 @@ public final class HologramAssemblyEffects {
             }
             replies.keySet()
                 .removeIf(peer -> peer.worldObj != world || !world.playerEntities.contains(peer));
-            // An idle, disconnected or suspended renderer must never stall the world edit or subsequent groups.
-            if (now - sealedAt < 120 && replies.containsValue(-1L)) return false;
-            long latest = now;
-            for (long clientTick : replies.values()) latest = Math.max(latest, Math.min(now + 20, clientTick));
+            Long ownerTick = operator == null ? null : replies.get(operator);
+            origin = HologramAssemblyLayout.origin(now, sealedAt, ownerTick, replies.values());
+            if (origin == 0) return false;
+            if (ownerTick != null && ownerTick > 0) HologramAssemblyWire.timing(id, "operatorReady", now);
             if (!replies.containsValue(-1L)) HologramAssemblyWire.timing(id, "ready", now);
-            origin = latest + 8;
             expires = origin;
             HologramAssemblyWire.timing(id, "clock", origin);
             for (var peer : warmPeers) sendClock(peer, origin);
@@ -522,7 +532,16 @@ public final class HologramAssemblyEffects {
             frames = null;
         }
 
+        private void endPrefix() {
+            // A net-zero site or failed worker may never have sent a first page or a seal.
+            if (operator != null && !warmPeers.contains(operator)
+                && operator.worldObj == world
+                && world.playerEntities.contains(operator)) sendClock(operator, -2);
+        }
+
         void abort() {
+            if (disposed) return;
+            endPrefix();
             for (var peer : warmPeers) sendClock(peer, -2);
             for (var chunk : holding.values()) if (!chunk.isEmpty()) {
                 Cell at = chunk.values()

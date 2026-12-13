@@ -123,14 +123,19 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         return "assembly-dev10".equals(System.getProperty("gtmb.testlab.dedicatedScenario"));
     }
 
+    private static boolean observeTiming() {
+        return dev10() || Boolean.getBoolean("gtmb.hologram.placementTiming");
+    }
+
     void attach(WorldServer world, EntityPlayerMP actor) throws Exception {
         this.world = world;
         this.actor = actor;
-        if (dev10()) HologramAssemblyWire.observeTiming((id, phase, tick) -> {
+        if (observeTiming()) HologramAssemblyWire.observeTiming((id, phase, tick) -> {
             var event = new JsonObject();
             event.addProperty("job", id.toString());
             event.addProperty("phase", phase);
             event.addProperty("worldTick", tick);
+            event.addProperty("serverNanos", System.nanoTime());
             preparation.add(event);
         });
         HologramAssemblyWire.observe(this::sent);
@@ -804,7 +809,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             result.addProperty("towerReplayFootprintRestored", towerRestored);
         }
         result.add("actions", actions);
-        if (dev10()) result.add("serverPreparation", preparation);
+        if (observeTiming()) result.add("serverPreparation", preparation);
         if (dev10 != null) {
             result.add("dev10", dev10.checks());
             result.add("dev10Origin", new Gson().toJsonTree(dev10.origin()));
@@ -865,7 +870,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
     public void close() throws Exception {
         if (closed) return;
         HologramAssemblyWire.observe(null);
-        if (dev10()) HologramAssemblyWire.observeTiming(null);
+        if (observeTiming()) HologramAssemblyWire.observeTiming(null);
         HologramAssemblyWire.observeMasks(null);
         if (second != null) {
             unsubscribe();

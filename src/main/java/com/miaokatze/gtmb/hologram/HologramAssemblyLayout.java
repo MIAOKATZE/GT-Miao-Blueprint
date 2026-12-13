@@ -36,6 +36,15 @@ final class HologramAssemblyLayout {
     private final List<Frame> frames = new ArrayList<>();
     private long next;
 
+    static long origin(long now, long sealed, Long operator, Collection<Long> peers) {
+        // Positive means the operator actually prepared; zero is a disabled client, -1 is still waiting.
+        if (operator != null && operator > 0) return Math.max(now, Math.min(now + 20, operator)) + 8;
+        if (now - sealed < 120 && peers.contains(-1L)) return 0;
+        long latest = now;
+        for (long peer : peers) latest = Math.max(latest, Math.min(now + 20, peer));
+        return latest + 8;
+    }
+
     static List<Frame> build(UUID id, int dimension, Operation operation, ForgeDirection front,
         Collection<Change> changes) {
         List<Change> ordered = new ArrayList<>(changes);
