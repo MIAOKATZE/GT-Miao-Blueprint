@@ -746,6 +746,31 @@ final class HologramUiLibrary {
         return deletePresetName;
     }
 
+    private void drawLibraryControls(int x, int mx, int my, boolean idle, boolean chosen) {
+        ui.canvas.button(139, x + 5, 241, 103, 17, "编辑所选", idle && chosen, mx, my);
+        ui.canvas.button(299, x + 112, 241, 103, 17, "放弃蓝图预设", idle && !ui.session.state().cells.isEmpty(), mx, my);
+        ui.canvas.button(
+            142,
+            x + 5,
+            261,
+            103,
+            17,
+            "保留 NBT " + (ui.processing.retainNbt() ? "✓" : "×"),
+            !browsePreviewActive(),
+            mx,
+            my);
+        ui.canvas.button(
+            143,
+            x + 112,
+            261,
+            103,
+            17,
+            "覆盖板 " + (ui.processing.retainCovers() ? "✓" : "×"),
+            !browsePreviewActive(),
+            mx,
+            my);
+    }
+
     private void drawLibrarySource(int mx, int my) {
         if (ui.session.isTutorial()) {
             drawTutorialLibrarySource(mx, my);
@@ -831,46 +856,7 @@ final class HologramUiLibrary {
             drawRect(x + w - 3, thumbY, x + w - 1, thumbY + thumbHeight, 0xff6aabb8);
         }
         HologramScrollEdges.draw(x + 2, 122, w - 4, 114);
-        ui.canvas.button(
-            139,
-            x + 5,
-            241,
-            103,
-            17,
-            "编辑所选",
-            ui.session.editable() && ui.library.selectedPresetExists(),
-            mx,
-            my);
-        ui.canvas.button(
-            299,
-            x + 112,
-            241,
-            103,
-            17,
-            "放弃蓝图预设",
-            ui.session.editable() && !ui.session.state().cells.isEmpty(),
-            mx,
-            my);
-        ui.canvas.button(
-            142,
-            x + 5,
-            261,
-            103,
-            17,
-            "保留 NBT " + (ui.processing.retainNbt() ? "✓" : "×"),
-            !browsePreviewActive(),
-            mx,
-            my);
-        ui.canvas.button(
-            143,
-            x + 112,
-            261,
-            103,
-            17,
-            "覆盖板 " + (ui.processing.retainCovers() ? "✓" : "×"),
-            !browsePreviewActive(),
-            mx,
-            my);
+        drawLibraryControls(x, mx, my, ui.session.editable(), ui.library.selectedPresetExists());
         ui.canvas.button(
             159,
             x + 5,
@@ -1035,28 +1021,7 @@ final class HologramUiLibrary {
             ui.canvas.text(this.publicLibrary ? "切换客户端页，上传自己的蓝图" : "保存蓝图后可携带到其他服务器", x + 12, 158, w - 24, 0x8ba7ad);
             drawWebsiteButton(310, x + 12, 181, w - 24, 20, true, mx, my);
         }
-        ui.canvas.button(139, x + 5, 241, 103, 17, "编辑所选", idle && chosen, mx, my);
-        ui.canvas.button(299, x + 112, 241, 103, 17, "放弃蓝图预设", idle && !ui.session.state().cells.isEmpty(), mx, my);
-        ui.canvas.button(
-            142,
-            x + 5,
-            261,
-            103,
-            17,
-            "保留 NBT " + (ui.processing.retainNbt() ? "✓" : "×"),
-            !browsePreviewActive(),
-            mx,
-            my);
-        ui.canvas.button(
-            143,
-            x + 112,
-            261,
-            103,
-            17,
-            "覆盖板 " + (ui.processing.retainCovers() ? "✓" : "×"),
-            !browsePreviewActive(),
-            mx,
-            my);
+        drawLibraryControls(x, mx, my, idle, chosen);
         ui.canvas.button(203, x + 5, 281, 103, 17, this.publicLibrary ? "下载至客户端" : "上传 / 更新公库", idle && chosen, mx, my);
         ui.canvas.button(
             205,

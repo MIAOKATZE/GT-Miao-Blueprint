@@ -1487,26 +1487,10 @@ public final class HologramAeBlueprint {
                 || type.equals(TILE + "networking.TileWirelessConnector")) known.add("Color");
             if (type.equals(TILE + "networking.TileController")
                 || type.equals(TILE + "networking.TileCreativeEnergyController")) known.add("controllerAnimation");
-            if (type.startsWith(TILE + "crafting.TileCrafting")) known.addAll(
-                Arrays.asList(
-                    "core",
-                    "inventory",
-                    "tasks",
-                    "waitingFor",
-                    "waitingForMissing",
-                    "finalOutput",
-                    "craftCompleteListeners",
-                    "onCancelListeners",
-                    "craftStatusListeners",
-                    "waiting",
-                    "isComplete",
-                    "suspended",
-                    "usedStorage",
-                    "isMissingMode",
-                    "craftingAllowMode",
-                    "elapsedTime",
-                    "startItemCount",
-                    "remainingItemCount"));
+            if (type.startsWith(TILE + "crafting.TileCrafting")) {
+                known.add("core");
+                known.addAll(CPU_WRITER_FIELDS);
+            }
             for (Object raw : new HashSet<Object>(work.data.func_150296_c())) {
                 String key = (String) raw;
                 work.roots.add(key);
@@ -1994,28 +1978,31 @@ public final class HologramAeBlueprint {
             work.slots.add(new Slot(key, "readonly", 0, "clearQueue", null, new String[] { key }, -1, null));
         }
 
+        private static final java.util.List<String> CPU_WRITER_FIELDS = java.util.Collections.unmodifiableList(
+            Arrays.asList(
+                "inventory",
+                "tasks",
+                "waitingFor",
+                "waitingForMissing",
+                "finalOutput",
+                "craftCompleteListeners",
+                "onCancelListeners",
+                "craftStatusListeners",
+                "waiting",
+                "isComplete",
+                "suspended",
+                "usedStorage",
+                "isMissingMode",
+                "craftingAllowMode",
+                "elapsedTime",
+                "startItemCount",
+                "remainingItemCount"));
+
         /** Exact idle CPU writer state. Nonempty inventory/tasks/outputs are still a resource blocker. */
         private static boolean idleCraftingCpu(NBTTagCompound data) {
             if (!nativeBoolean(data, "core")) return false;
             if (!data.getBoolean("core")) {
-                for (String field : Arrays.asList(
-                    "inventory",
-                    "tasks",
-                    "waitingFor",
-                    "waitingForMissing",
-                    "finalOutput",
-                    "craftCompleteListeners",
-                    "onCancelListeners",
-                    "craftStatusListeners",
-                    "waiting",
-                    "isComplete",
-                    "suspended",
-                    "usedStorage",
-                    "isMissingMode",
-                    "craftingAllowMode",
-                    "elapsedTime",
-                    "startItemCount",
-                    "remainingItemCount")) if (data.hasKey(field)) return false;
+                for (String field : CPU_WRITER_FIELDS) if (data.hasKey(field)) return false;
                 return true;
             }
             for (String field : Arrays.asList("inventory", "tasks", "waitingFor", "waitingForMissing"))

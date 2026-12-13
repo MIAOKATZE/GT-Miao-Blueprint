@@ -39,20 +39,7 @@ final class HologramExtensionSnapshots {
         boolean step(HologramCapture capture, int budget, long deadline) throws IOException {
             for (int work = 0; cursor < capture.cells.size() && work < budget; work++) {
                 if (work > 0 && System.nanoTime() >= deadline) return false;
-                HologramCapture.Cell cell = capture.cells.get(cursor++);
-                cells.add(
-                    new Cell(
-                        cell.x,
-                        cell.y,
-                        cell.z,
-                        cell.block == null ? "" : String.valueOf(Block.blockRegistry.getNameForObject(cell.block)),
-                        cell.meta,
-                        cell.role,
-                        cell.unknown,
-                        cell.anchor,
-                        cell.excluded,
-                        HologramBlueprintNbt.decode(cell.tileNbt),
-                        HologramBlueprintNbt.decode(cell.itemNbt)));
+                cells.add(snapshot(capture.cells.get(cursor++)));
             }
             if (cursor < capture.cells.size()) return false;
             if (result == null) {
@@ -84,22 +71,25 @@ final class HologramExtensionSnapshots {
         }
     }
 
+    private static Cell snapshot(HologramCapture.Cell cell) throws IOException {
+        return new Cell(
+            cell.x,
+            cell.y,
+            cell.z,
+            cell.block == null ? "" : String.valueOf(Block.blockRegistry.getNameForObject(cell.block)),
+            cell.meta,
+            cell.role,
+            cell.unknown,
+            cell.anchor,
+            cell.excluded,
+            HologramBlueprintNbt.decode(cell.tileNbt),
+            HologramBlueprintNbt.decode(cell.itemNbt));
+    }
+
     static NBTTagCompound capture(HologramCapture capture) throws IOException {
         if (!BlueprintSnapshots.hasProcessors(Stage.CAPTURE_COMPLETE)) return new NBTTagCompound();
-        List<Cell> cells = new ArrayList<>();
-        for (HologramCapture.Cell cell : capture.cells) cells.add(
-            new Cell(
-                cell.x,
-                cell.y,
-                cell.z,
-                cell.block == null ? "" : String.valueOf(Block.blockRegistry.getNameForObject(cell.block)),
-                cell.meta,
-                cell.role,
-                cell.unknown,
-                cell.anchor,
-                cell.excluded,
-                HologramBlueprintNbt.decode(cell.tileNbt),
-                HologramBlueprintNbt.decode(cell.itemNbt)));
+        List<Cell> cells = new ArrayList<>(capture.cells.size());
+        for (HologramCapture.Cell cell : capture.cells) cells.add(snapshot(cell));
         return BlueprintSnapshots.inspect(
             new Snapshot(
                 Stage.CAPTURE_COMPLETE,

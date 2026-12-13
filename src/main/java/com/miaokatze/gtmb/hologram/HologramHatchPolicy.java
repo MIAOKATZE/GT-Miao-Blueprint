@@ -103,22 +103,6 @@ public final class HologramHatchPolicy {
             && ELEMENTS.containsKey(element);
     }
 
-    private static synchronized HatchElement singleNativePresetLeaf(IStructureElement<?> element) {
-        var roles = ELEMENT_DECLARED.get(element);
-        var needs = ELEMENT_REQUIREMENTS.get(element);
-        if (roles == null || roles.size() != 1
-            || !(roles.get(0) instanceof HatchElement role)
-            || !stockColdCount(role)
-            || needs == null
-            || needs.size() != 1
-            || !Integer.valueOf(1)
-                .equals(needs.get(role)))
-            return null;
-        var proof = SINGLE_ROLE_BROWSE_ELEMENTS.get(element);
-        if (proof == null || SINGLE_ROLE_BROWSE_BUILDERS.get(proof.builder.get()) != proof.declaration) return null;
-        return role;
-    }
-
     public static synchronized void directions(IStructureElement<?> element,
         java.util.EnumSet<ForgeDirection> disallowed) {
         DISALLOWED.put(element, disallowed.clone());

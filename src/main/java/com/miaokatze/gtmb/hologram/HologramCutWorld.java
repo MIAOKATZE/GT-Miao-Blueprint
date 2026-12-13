@@ -339,6 +339,11 @@ final class HologramCutWorld {
             pureFence.require();
             staged = true;
             world.loadedTileEntityList.removeIf(originalIdentities::contains);
+            rewriteBoundCells(cells, blocks);
+        }
+
+        private void rewriteBoundCells(NBTTagList cells, Block[] blocks) throws IOException {
+            boolean staging = blocks != null;
             for (int i = 0; i < cells.tagCount(); i++) {
                 NBTTagCompound cell = cells.getCompoundTagAt(i);
                 int px = x + cell.getInteger("x"), py = y + cell.getInteger("y"), pz = z + cell.getInteger("z");
@@ -354,16 +359,21 @@ final class HologramCutWorld {
                     px,
                     py,
                     pz,
-                    blocks[i],
+                    staging ? blocks[i] : originalBlocks.get(i),
                     cell.getInteger("meta"));
                 verifyWrittenSection(bound, py >> 4, written);
-                // Earlier selected air can leave a null section before a later selected cell allocates it.
-                stagedSections.computeIfAbsent(bound, ignored -> new LinkedHashMap<>())
-                    .put(py >> 4, written);
-                TileEntity candidate = candidates.get(i);
-                if (candidate != null) {
-                    bound.tiles.put(target, candidate);
-                    world.loadedTileEntityList.add(candidate);
+                if (staging) {
+                    // Earlier selected air can leave a null section before a later selected cell allocates it.
+                    stagedSections.computeIfAbsent(bound, ignored -> new LinkedHashMap<>())
+                        .put(py >> 4, written);
+                    TileEntity candidate = candidates.get(i);
+                    if (candidate != null) {
+                        bound.tiles.put(target, candidate);
+                        world.loadedTileEntityList.add(candidate);
+                    }
+                } else {
+                    TileEntity original = originalTiles.get(i);
+                    if (original != null) bound.tiles.put(target, original);
                 }
             }
         }
@@ -404,27 +414,7 @@ final class HologramCutWorld {
             removed.addAll(originalIdentities);
             removed.addAll(candidates);
             NBTTagList cells = before.getTagList("cells", 10);
-            for (int i = 0; i < cells.tagCount(); i++) {
-                NBTTagCompound cell = cells.getCompoundTagAt(i);
-                int px = x + cell.getInteger("x"), py = y + cell.getInteger("y"), pz = z + cell.getInteger("z");
-                BoundChunk bound = cellChunks.get(i);
-                ChunkPosition target = new ChunkPosition(px & 15, py, pz & 15);
-                verifyProvider();
-                verifyChunkSlot(bound);
-                bound.tiles.remove(target);
-                ExtendedBlockStorage written = writeSection(
-                    worldProvider,
-                    bound.chunk,
-                    bound.sections,
-                    px,
-                    py,
-                    pz,
-                    originalBlocks.get(i),
-                    cell.getInteger("meta"));
-                verifyWrittenSection(bound, py >> 4, written);
-                TileEntity original = originalTiles.get(i);
-                if (original != null) bound.tiles.put(target, original);
-            }
+            rewriteBoundCells(cells, null);
             world.loadedTileEntityList.removeIf(removed::contains);
             for (int i = 0; i < originalTiles.size(); i++)
                 if (originalLoaded.get(i)) world.loadedTileEntityList.add(originalTiles.get(i));
