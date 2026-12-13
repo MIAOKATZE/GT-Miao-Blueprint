@@ -49,7 +49,7 @@ public final class HologramPaidMotionTrace {
         active.progress = progress;
     }
 
-    static void phase(UUID request, String name, long at) {
+    public static void phase(UUID request, String name, long at) {
         if (active == null) return;
         JsonObject event = new JsonObject();
         event.addProperty("request", String.valueOf(request));
