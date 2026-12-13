@@ -340,7 +340,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                     || status.getBoolean("CheckingFormation")
                     || status.getInteger("Tier") != 0
                     || status.getInteger("Sectors") != (1 << SECTORS) - 1) return;
-                if (PRESET_CONSTRUCTION && !projectionReady(live.getMetaTileEntity())) return;
+                // The native site reader requires a published revision, not just the first formed machine tick.
+                if (!projectionReady(live.getMetaTileEntity())) return;
                 report.setInteger("naturalFormationTicks", formationTicks);
                 startObservation();
                 phase = 6;
