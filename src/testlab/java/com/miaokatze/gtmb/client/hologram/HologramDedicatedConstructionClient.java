@@ -129,8 +129,8 @@ public final class HologramDedicatedConstructionClient {
         }
     }
 
-    public static void observedClientPhase(String kind, UUID request, String phase) {
-        HologramPaidMotionTrace.phase(request, phase);
+    public static void observedClientPhase(String kind, UUID request, String phase, long at) {
+        HologramPaidMotionTrace.phase(request, phase, at);
         if ("structure".equals(kind) && "complete_seen".equals(phase)) {
             completedRequest = request;
             nativeCompleteAt = System.nanoTime();

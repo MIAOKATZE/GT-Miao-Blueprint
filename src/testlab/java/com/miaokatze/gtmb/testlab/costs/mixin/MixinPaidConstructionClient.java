@@ -15,8 +15,8 @@ import com.miaokatze.gtmb.hologram.HologramPlacementTiming;
 @Mixin(value = HologramPlacementTiming.class, remap = false)
 public abstract class MixinPaidConstructionClient {
 
-    @Inject(method = "clientPhase", at = @At("HEAD"), require = 1, remap = false)
-    private static void gtmbtest$observeHandledReply(String kind, UUID request, String phase, CallbackInfo callback) {
-        HologramDedicatedConstructionClient.observedClientPhase(kind, request, phase);
+    @Inject(method = "logClient", at = @At("HEAD"), require = 1, remap = false)
+    private static void gtmbtest$observe(String kind, UUID request, String phase, long at, CallbackInfo callback) {
+        HologramDedicatedConstructionClient.observedClientPhase(kind, request, phase, at);
     }
 }

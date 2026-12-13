@@ -44,12 +44,12 @@ public final class HologramPaidMotionTrace {
         active.progress = progress;
     }
 
-    static void phase(UUID request, String name) {
+    static void phase(UUID request, String name, long at) {
         if (active == null) return;
         JsonObject event = new JsonObject();
         event.addProperty("request", String.valueOf(request));
         event.addProperty("phase", name);
-        event.addProperty("at", System.nanoTime());
+        event.addProperty("at", at);
         active.phases.add(event);
     }
 
