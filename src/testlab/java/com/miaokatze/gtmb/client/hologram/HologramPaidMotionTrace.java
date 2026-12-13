@@ -26,6 +26,7 @@ public final class HologramPaidMotionTrace {
     private long last, worst, sequence;
     private int count, prefix, authoritative, free, still;
     private boolean contact;
+    private int nativeFrames, firstReceipt = -1, lastLanding = -1;
     private UUID request, job;
     private double progress;
 
@@ -71,14 +72,25 @@ public final class HologramPaidMotionTrace {
         contact |= impact;
         if (moving || fresh) still = 0;
         else if (world && contact) still++;
-        boolean photograph = capture && (moving && prefix <= 2 || visible && authoritative == 1 || impact);
+        boolean released = world && contact
+            && !HologramAssemblyAnimation.rendering()
+            && !HologramAssemblyMask.hasLightSnapshots()
+            && !HologramAssemblyLight.active();
+        nativeFrames = released ? nativeFrames + 1 : 0;
+        if (fresh && view.terrainReadyParts() > 0 && firstReceipt < 0) firstReceipt = count;
+        if (fresh && view.landedBatches() > 0) lastLanding = count;
+        boolean photograph = capture
+            && (moving && prefix <= 2 || visible && authoritative == 1 || impact || nativeFrames == 3);
         if (count <= 10 || moving && prefix <= 3
             || visible && authoritative <= 3
             || impact
             || still == 3
+            || nativeFrames == 3
+            || count == firstReceipt
             || fresh && view.ageTicks() >= -1 && view.ageTicks() <= 1 && view.group() == 0) {
             var row = new JsonObject();
             row.addProperty("frame", count);
+            row.addProperty("nativeQuiet", nativeFrames);
             row.addProperty("world", world);
             row.addProperty("visible", Display.isVisible());
             row.addProperty("active", Display.isActive());
@@ -131,6 +143,9 @@ public final class HologramPaidMotionTrace {
         r.addProperty("authorityFrames", t.authoritative);
         r.addProperty("contact", t.contact);
         r.addProperty("quietFrames", t.still);
+        r.addProperty("nativeQuietFrames", t.nativeFrames);
+        r.addProperty("firstTerrainReadyFrame", t.firstReceipt);
+        r.addProperty("lastLandingFrame", t.lastLanding);
         r.addProperty("worstGapNanos", t.worst);
         r.add("timeline", t.timeline);
         r.add("phases", t.phases);

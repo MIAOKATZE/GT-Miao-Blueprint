@@ -30,7 +30,7 @@ public final class GtmbFormedCenterWorldEarlyMixinLoader implements IFMLLoadingP
             && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("miaotest.host.environment")
             && System.getProperty("miaotest.host.runId") != null)
-            return Collections.singletonList("MixinWorldLightCost");
+            return Arrays.asList("MixinWorldLightCost", "MixinLightDrainCost");
         if (FMLLaunchHandler.side()
             .isClient() && Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && System.getProperty("miaotest.host.runId") != null

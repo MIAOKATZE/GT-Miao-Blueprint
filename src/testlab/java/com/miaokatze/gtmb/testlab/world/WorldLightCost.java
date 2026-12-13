@@ -19,6 +19,39 @@ public final class WorldLightCost {
     private final long start = System.nanoTime();
     private final long[] calls = new long[2], nanos = new long[2], values = new long[2];
     private int depth;
+    private long draining;
+    private final long[] drains = new long[2], drainNanos = new long[2], inside = new long[2], peak = new long[2],
+        queued = new long[2];
+    private static java.lang.reflect.Method size;
+
+    public static void drain(World world, EnumSkyBlock type, Object queue) {
+        var t = current;
+        if (t == null || !t.accepts(world)) return;
+        if (t.draining != 0) throw new IllegalStateException("Nested propagation");
+        int key = type.ordinal();
+        // This class is optional and not a compile dependency. Resolve its public count only in the owned fixture.
+        try {
+            if (size == null) size = queue.getClass()
+                .getMethod("size");
+            int n = (Integer) size.invoke(queue);
+            t.peak[key] = Math.max(n, t.peak[key]);
+            t.queued[key] += n;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+        t.drains[key]++;
+        t.draining = System.nanoTime();
+    }
+
+    public static void drained(World world, EnumSkyBlock type) {
+        var t = current;
+        if (t == null || !t.accepts(world)) return;
+        long delta = System.nanoTime() - t.draining;
+        t.draining = 0;
+        t.drainNanos[type.ordinal()] += delta;
+        if (t.depth > 0) t.inside[type.ordinal()] += delta;
+    }
+
     private long since;
     private volatile boolean stop;
     private Thread sampler;
@@ -101,7 +134,7 @@ public final class WorldLightCost {
         long now = System.nanoTime();
         var t = current;
         current = null;
-        if (t == null || t.depth != 0 || t.owner != Thread.currentThread())
+        if (t == null || t.depth != 0 || t.draining != 0 || t.owner != Thread.currentThread())
             throw new IllegalStateException("Unbalanced lighting diagnostics");
         var data = new JsonObject();
         data.addProperty("elapsed", now - t.start);
@@ -129,6 +162,12 @@ public final class WorldLightCost {
             data.addProperty(kind + "Calls", t.calls[kind.ordinal()]);
             data.addProperty(kind + "Nanos", t.nanos[kind.ordinal()]);
             data.addProperty(kind + "ValueWrites", t.values[kind.ordinal()]);
+            int k = kind.ordinal();
+            data.addProperty(kind + "Drains", t.drains[k]);
+            data.addProperty(kind + "DrainNanos", t.drainNanos[k]);
+            data.addProperty(kind + "DrainInsideWorldNanos", t.inside[k]);
+            data.addProperty(kind + "PeakAtDrain", t.peak[k]);
+            data.addProperty(kind + "QueuedAtDrain", t.queued[k]);
         }
         return data;
     }
