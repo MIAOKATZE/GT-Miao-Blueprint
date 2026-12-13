@@ -202,21 +202,21 @@ final class HologramSnapshots {
     static void writeBlueprintState(HologramSession s, NBTTagCompound state) {
         if (!s.executionRequestId.isEmpty()) HologramExecutionReview.writeNetworks(s, state);
         else try {
-            HologramPresets.Preset networkView = s.virtualPreset;
-            if (s.virtualPreset != null && s.capture != null) {
-                networkView = new HologramPresets.Preset();
-                for (HologramCapture.Cell captured : s.capture.cells) {
-                    HologramPresets.Cell descriptor = new HologramPresets.Cell();
-                    descriptor.tileNbt = captured.tileNbt;
-                    descriptor.excluded = captured.excluded;
-                    networkView.cells.add(descriptor);
-                }
-            }
-            state.setTag("networkBindings", HologramNetworkBindings.snapshot(networkView, s.player, s.networkBindings));
+            state.setTag(
+                "networkBindings",
+                HologramNetworkBindings.snapshot(s.virtualPreset, s.capture, s.player, s.networkBindings));
             state.setBoolean("networkBindingRequested", s.networkBindingRequested);
         } catch (java.io.IOException invalid) {
             state.setString("networkBindingError", HologramAePolicy.fallback(invalid.getMessage()));
         }
+        writeBlueprintFields(s, state, true);
+    }
+
+    static void writeBlueprintScalars(HologramSession s, NBTTagCompound state) {
+        writeBlueprintFields(s, state, false);
+    }
+
+    private static void writeBlueprintFields(HologramSession s, NBTTagCompound state, boolean full) {
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         writeAreaSelection(s, state);
         state.setBoolean(
@@ -242,6 +242,56 @@ final class HologramSnapshots {
         state.setString("discardTargetOp", s.discardTargetOp);
         state.setString("discardTargetId", s.discardTargetId);
         state.setTag("discardTargetAction", s.pendingSourceAction.copy());
+        if (full) writeProcessing(s, state);
+        int deidentificationLevel = HologramDeidentification.level(s.virtualPreset);
+        state.setInteger("blueprintDeidentificationLevel", deidentificationLevel);
+        state.setInteger(
+            "placementDeidentificationLevel",
+            Math.max(deidentificationLevel, s.placementDeidentificationLevel));
+        state.setInteger("deidentificationMinimumLevel", deidentificationLevel);
+        state.setInteger("deidentificationRecommendedLevel", 1);
+        state.setBoolean("deidentificationChosen", s.deidentificationChosen);
+        state.setBoolean("placementDeidentificationChosen", s.placementDeidentificationChosen);
+        state.setBoolean(
+            "placementDeidentificationRecommended",
+            deidentificationLevel == 0 && !s.placementDeidentificationChosen);
+        if (full) writeSource(s, state);
+        state.setString("activeStructure", s.virtual ? s.blueprintActiveStructure : area == null ? "" : area.active);
+        List<String> savedKeys = s.virtualPreset == null ? s.retainedNbtKeys : s.virtualPreset.retainedNbtKeys;
+        state.setBoolean("blueprintNbtAll", savedKeys == null);
+        state.setTag("blueprintNbtKeys", HologramSessionPolicy.nbtKeys(savedKeys));
+        state.setBoolean("placementNbtCustomized", s.placementNbtCustomized);
+        state.setBoolean("placementRetainCovers", HologramSessionPolicy.placementRetainCovers(s));
+        state.setBoolean("placementNbtAll", HologramSessionPolicy.placementKeys(s) == null);
+        state.setTag("placementNbtKeys", HologramSessionPolicy.nbtKeys(HologramSessionPolicy.placementKeys(s)));
+        if (full) writeNbtEntries(s, state, savedKeys);
+        HologramMaterialWorkflow.writeState(s, state);
+        if (full) state.setTag("blueprintResources", HologramResourcePlanner.blueprintResourceRows(s));
+        state.setString("blueprintEnergyNotice", s.blueprintEnergyNotice);
+        state.setString("blueprintResourceMissing", s.blueprintResourceMissing);
+        state.setBoolean("blueprintPreview", s.blueprintPreview);
+        if (full) state.setBoolean(
+            "decorativeMaterialsNotice",
+            s.virtualPreset != null && s.capture != null
+                && s.capture.cells.stream()
+                    .anyMatch(cell -> HologramCellPolicy.decorationTarget(s, cell)));
+        state.setString("decorativeMaterialsNoticeKey", "gtmb.hologram.placement.decorative_materials");
+        state.setBoolean("blueprintAwaitingConfirmation", s.blueprintAwaitingConfirmation);
+        state.setBoolean("forcePlacementReady", s.forcePlacementReady);
+        state.setBoolean("blueprintRetainNbt", s.virtualPreset == null || s.virtualPreset.retainNbt);
+        state.setBoolean("blueprintRetainCovers", s.virtualPreset == null || s.virtualPreset.retainCovers);
+        state.setString("blueprintOperation", s.blueprintOperation);
+        state.setBoolean("blueprintOperationSuccess", s.blueprintOperationSuccess);
+        state.setString(
+            "blueprintSavedId",
+            s.virtualPreset == null ? s.blueprintSavedId : s.virtualPreset.id == null ? "" : s.virtualPreset.id);
+        state.setString(
+            "blueprintPrompt",
+            s.virtualPreset == null ? s.blueprintPrompt : s.virtualPreset.prompt == null ? "" : s.virtualPreset.prompt);
+        if (full) writeVersions(s, state);
+    }
+
+    private static void writeProcessing(HologramSession s, NBTTagCompound state) {
         try {
             HologramPresets.Preset source = HologramAuthoringQueries.processingSource(s);
             NBTTagCompound processing = HologramBlueprintProcessing
@@ -277,18 +327,9 @@ final class HologramSnapshots {
         } catch (java.io.IOException failure) {
             state.setString("processingPresetError", failure.getMessage());
         }
-        int deidentificationLevel = HologramDeidentification.level(s.virtualPreset);
-        state.setInteger("blueprintDeidentificationLevel", deidentificationLevel);
-        state.setInteger(
-            "placementDeidentificationLevel",
-            Math.max(deidentificationLevel, s.placementDeidentificationLevel));
-        state.setInteger("deidentificationMinimumLevel", deidentificationLevel);
-        state.setInteger("deidentificationRecommendedLevel", 1);
-        state.setBoolean("deidentificationChosen", s.deidentificationChosen);
-        state.setBoolean("placementDeidentificationChosen", s.placementDeidentificationChosen);
-        state.setBoolean(
-            "placementDeidentificationRecommended",
-            deidentificationLevel == 0 && !s.placementDeidentificationChosen);
+    }
+
+    private static void writeSource(HologramSession s, NBTTagCompound state) {
         NBTTagList structureLabels = structureLabels(s);
         String sourceWarning = s.virtualPreset == null ? ""
             : HologramBlueprintData.blueprintSourceWarning(s.virtualPreset, "");
@@ -300,14 +341,9 @@ final class HologramSnapshots {
         state.setBoolean("sourceMissing", !sourceWarning.isEmpty());
         state.setString("sourceWarning", sourceWarning);
         state.setTag("structures", structureLabels);
-        state.setString("activeStructure", s.virtual ? s.blueprintActiveStructure : area == null ? "" : area.active);
-        List<String> savedKeys = s.virtualPreset == null ? s.retainedNbtKeys : s.virtualPreset.retainedNbtKeys;
-        state.setBoolean("blueprintNbtAll", savedKeys == null);
-        state.setTag("blueprintNbtKeys", HologramSessionPolicy.nbtKeys(savedKeys));
-        state.setBoolean("placementNbtCustomized", s.placementNbtCustomized);
-        state.setBoolean("placementRetainCovers", HologramSessionPolicy.placementRetainCovers(s));
-        state.setBoolean("placementNbtAll", HologramSessionPolicy.placementKeys(s) == null);
-        state.setTag("placementNbtKeys", HologramSessionPolicy.nbtKeys(HologramSessionPolicy.placementKeys(s)));
+    }
+
+    private static void writeNbtEntries(HologramSession s, NBTTagCompound state, List<String> savedKeys) {
         if (s.nbtKeysCapture != s.capture) {
             s.nbtKeysCapture = null;
             s.availableNbtKeys.clear();
@@ -354,29 +390,9 @@ final class HologramSnapshots {
             entries.appendTag(row);
         }
         state.setTag("nbtEntries", entries);
-        HologramMaterialWorkflow.writeState(s, state);
-        state.setTag("blueprintResources", HologramResourcePlanner.blueprintResourceRows(s));
-        state.setString("blueprintEnergyNotice", s.blueprintEnergyNotice);
-        state.setString("blueprintResourceMissing", s.blueprintResourceMissing);
-        state.setBoolean("blueprintPreview", s.blueprintPreview);
-        state.setBoolean(
-            "decorativeMaterialsNotice",
-            s.virtualPreset != null && s.capture != null
-                && s.capture.cells.stream()
-                    .anyMatch(cell -> HologramCellPolicy.decorationTarget(s, cell)));
-        state.setString("decorativeMaterialsNoticeKey", "gtmb.hologram.placement.decorative_materials");
-        state.setBoolean("blueprintAwaitingConfirmation", s.blueprintAwaitingConfirmation);
-        state.setBoolean("forcePlacementReady", s.forcePlacementReady);
-        state.setBoolean("blueprintRetainNbt", s.virtualPreset == null || s.virtualPreset.retainNbt);
-        state.setBoolean("blueprintRetainCovers", s.virtualPreset == null || s.virtualPreset.retainCovers);
-        state.setString("blueprintOperation", s.blueprintOperation);
-        state.setBoolean("blueprintOperationSuccess", s.blueprintOperationSuccess);
-        state.setString(
-            "blueprintSavedId",
-            s.virtualPreset == null ? s.blueprintSavedId : s.virtualPreset.id == null ? "" : s.virtualPreset.id);
-        state.setString(
-            "blueprintPrompt",
-            s.virtualPreset == null ? s.blueprintPrompt : s.virtualPreset.prompt == null ? "" : s.virtualPreset.prompt);
+    }
+
+    private static void writeVersions(HologramSession s, NBTTagCompound state) {
         NBTTagList versions = new NBTTagList();
         Map<String, String> dependencies = s.virtualPreset == null ? new LinkedHashMap<>()
             : s.virtualPreset.modVersions;
@@ -423,72 +439,6 @@ final class HologramSnapshots {
             s.selectedIndices.stream()
                 .mapToInt(Integer::intValue)
                 .toArray());
-    }
-
-    static void writeBlueprintScalars(HologramSession s, NBTTagCompound state) {
-        boolean authoring = HologramSessionPolicy.authoring(s);
-        HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
-        writeAreaSelection(s, state);
-        state.setBoolean(
-            "blueprintDirty",
-            s.blueprintDirty || s.capture != null && !s.virtualPlacement && s.blueprintSource.isEmpty());
-        state.setBoolean("blueprintSaved", "saved".equals(s.blueprintSource));
-        state.setBoolean("blueprintEditing", s.blueprintEditing && authoring);
-        state.setBoolean("blueprintSavePending", !s.blueprintSaveReceipt.isEmpty());
-        state.setString("blueprintSource", s.blueprintSource);
-        state.setBoolean("blueprintProcessingComplete", s.processingReviewed);
-        state.setBoolean("blueprintProcessingRequired", !s.processingReviewed);
-        state.setBoolean(
-            "processingResumeAllowed",
-            s.processingWorkflowStarted && s.processingPolicy != null && !s.processingPolicy.confirmedStages.isEmpty());
-        state.setString("processingPresetOperation", s.processingPresetOperation);
-        state.setBoolean("processingPresetOperationSuccess", s.processingPresetOperationSuccess);
-        state.setBoolean(
-            "quantumGroupsOperationSuccess",
-            "configureBlueprintQuantumGroups".equals(s.processingPresetOperation)
-                && s.processingPresetOperationSuccess);
-        state.setString("selectedProcessingPresetId", s.selectedProcessingPresetId);
-        state.setBoolean("discardConfirmationRequired", s.discardConfirmationRequired);
-        state.setString("discardTargetOp", s.discardTargetOp);
-        state.setString("discardTargetId", s.discardTargetId);
-        state.setTag("discardTargetAction", s.pendingSourceAction.copy());
-        int deidentificationLevel = HologramDeidentification.level(s.virtualPreset);
-        state.setInteger("blueprintDeidentificationLevel", deidentificationLevel);
-        state.setInteger(
-            "placementDeidentificationLevel",
-            Math.max(deidentificationLevel, s.placementDeidentificationLevel));
-        state.setInteger("deidentificationMinimumLevel", deidentificationLevel);
-        state.setInteger("deidentificationRecommendedLevel", 1);
-        state.setBoolean("deidentificationChosen", s.deidentificationChosen);
-        state.setBoolean("placementDeidentificationChosen", s.placementDeidentificationChosen);
-        state.setBoolean(
-            "placementDeidentificationRecommended",
-            deidentificationLevel == 0 && !s.placementDeidentificationChosen);
-        state.setString("activeStructure", s.virtual ? s.blueprintActiveStructure : area == null ? "" : area.active);
-        List<String> savedKeys = s.virtualPreset == null ? s.retainedNbtKeys : s.virtualPreset.retainedNbtKeys;
-        state.setBoolean("blueprintNbtAll", savedKeys == null);
-        state.setTag("blueprintNbtKeys", HologramSessionPolicy.nbtKeys(savedKeys));
-        state.setBoolean("placementNbtCustomized", s.placementNbtCustomized);
-        state.setBoolean("placementRetainCovers", HologramSessionPolicy.placementRetainCovers(s));
-        state.setBoolean("placementNbtAll", HologramSessionPolicy.placementKeys(s) == null);
-        state.setTag("placementNbtKeys", HologramSessionPolicy.nbtKeys(HologramSessionPolicy.placementKeys(s)));
-        HologramMaterialWorkflow.writeState(s, state);
-        state.setString("blueprintEnergyNotice", s.blueprintEnergyNotice);
-        state.setString("blueprintResourceMissing", s.blueprintResourceMissing);
-        state.setBoolean("blueprintPreview", s.blueprintPreview);
-        state.setString("decorativeMaterialsNoticeKey", "gtmb.hologram.placement.decorative_materials");
-        state.setBoolean("blueprintAwaitingConfirmation", s.blueprintAwaitingConfirmation);
-        state.setBoolean("forcePlacementReady", s.forcePlacementReady);
-        state.setBoolean("blueprintRetainNbt", s.virtualPreset == null || s.virtualPreset.retainNbt);
-        state.setBoolean("blueprintRetainCovers", s.virtualPreset == null || s.virtualPreset.retainCovers);
-        state.setString("blueprintOperation", s.blueprintOperation);
-        state.setBoolean("blueprintOperationSuccess", s.blueprintOperationSuccess);
-        state.setString(
-            "blueprintSavedId",
-            s.virtualPreset == null ? s.blueprintSavedId : s.virtualPreset.id == null ? "" : s.virtualPreset.id);
-        state.setString(
-            "blueprintPrompt",
-            s.virtualPreset == null ? s.blueprintPrompt : s.virtualPreset.prompt == null ? "" : s.virtualPreset.prompt);
     }
 
     /**

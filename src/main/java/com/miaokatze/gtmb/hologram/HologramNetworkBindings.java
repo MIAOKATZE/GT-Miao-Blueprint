@@ -613,8 +613,16 @@ final class HologramNetworkBindings {
 
     static NBTTagCompound snapshot(HologramPresets.Preset preset, EntityPlayerMP player, State bindings)
         throws IOException {
+        return snapshot(preset, null, player, bindings);
+    }
+
+    static NBTTagCompound snapshot(HologramPresets.Preset preset, HologramCapture capture, EntityPlayerMP player,
+        State bindings) throws IOException {
         SnapshotTask task = new SnapshotTask(player, bindings);
-        if (preset != null) for (HologramPresets.Cell cell : preset.cells) task.add(cell.tileNbt, cell.excluded);
+        if (preset != null) {
+            if (capture == null) for (HologramPresets.Cell cell : preset.cells) task.add(cell.tileNbt, cell.excluded);
+            else for (HologramCapture.Cell cell : capture.cells) task.add(cell.tileNbt, cell.excluded);
+        }
         while (!task.step(Integer.MAX_VALUE, Long.MAX_VALUE)) {}
         return task.result;
     }

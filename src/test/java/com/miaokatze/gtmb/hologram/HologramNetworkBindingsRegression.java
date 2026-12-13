@@ -63,6 +63,39 @@ public final class HologramNetworkBindingsRegression {
         HologramNativeSavedWorldRegression.withConnectedWorld(0, world -> {
             var player = world.nativeActor();
             player.inventory.mainInventory[3] = new net.minecraft.item.ItemStack(net.minecraft.init.Items.stick);
+            var source = new HologramPresets.Preset();
+            var capture = new HologramCapture(null, new ItemStack(Blocks.stone));
+            var stub = new HologramCapture.Cell(null, 3, 4, 5);
+            var retained = new NBTTagCompound();
+            retained.setString(HologramNetworkBindings.GROUP, "q7");
+            retained.setString(HologramNetworkBindings.ROLE, "node");
+            retained.setString(HologramNetworkBindings.MODE, "rebind");
+            stub.tileNbt = HologramBlueprintNbt.encodeCaptured(retained);
+            capture.cells.add(stub);
+            var reference = new HologramPresets.Preset();
+            var cell = HologramPresets.cell(new ItemStack(Blocks.stone), 3, 4, 5, -1, false);
+            cell.tileNbt = stub.tileNbt;
+            reference.cells.add(cell);
+            var full = HologramNetworkBindings.snapshot(reference, player, state);
+            SimpleAssert.that(
+                full.getTagList("groups", 10)
+                    .tagCount() == 1,
+                "one captured network");
+            SimpleAssert.eq(
+                full,
+                HologramNetworkBindings.snapshot(source, capture, player, state),
+                "active capture overrides the saved descriptors");
+            var blank = HologramNetworkBindings.snapshot(source, player, state);
+            SimpleAssert.eq(
+                blank,
+                HologramNetworkBindings.snapshot(null, capture, player, state),
+                "physical worlds do not infer saved bindings");
+            stub.excluded = true;
+            stub.tileNbt = "invalid excluded row";
+            SimpleAssert.eq(
+                blank,
+                HologramNetworkBindings.snapshot(reference, capture, player, state),
+                "excluded captured rows neither decode nor inherit stale saved group");
             try {
                 state.select(player, "q7", 3);
                 throw new AssertionError("ordinary item acquired a quantum group");
