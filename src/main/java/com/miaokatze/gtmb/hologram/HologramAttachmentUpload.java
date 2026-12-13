@@ -217,6 +217,7 @@ public final class HologramAttachmentUpload {
     }
 
     static void tick() {
+        if (INCOMING.isEmpty()) return;
         long now = System.nanoTime();
         Iterator<Incoming> entries = INCOMING.values()
             .iterator();

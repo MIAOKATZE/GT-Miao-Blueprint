@@ -75,6 +75,7 @@ final class HologramCutPreviewTransfers {
     }
 
     static void tick(SimpleNetworkWrapper channel) {
+        if (outgoing.isEmpty()) return;
         Iterator<Transfer> work = outgoing.values()
             .iterator();
         while (work.hasNext()) {

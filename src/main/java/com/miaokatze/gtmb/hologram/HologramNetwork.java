@@ -1407,11 +1407,18 @@ public final class HologramNetwork {
         }
 
         private void tickTransfers() {
-            snapshotFlows.values()
+            if (!snapshotFlows.isEmpty()) snapshotFlows.values()
                 .removeIf(flow -> !flow.current(flow.player) || !progressConnected(flow.player));
             HologramAttachmentUpload.tick();
             HologramSnapshotPreparation.pruneRetired();
-            tickEncoding();
+            if (!outgoing.isEmpty()) tickEncoding();
+            if (!cutOutgoing.isEmpty()) tickCuts();
+            HologramCutPreviewTransfers.tick(channel);
+            if (outgoing.isEmpty()) return;
+            tickOutboxes();
+        }
+
+        private void tickCuts() {
             Iterator<CutOutbox> cuts = cutOutgoing.values()
                 .iterator();
             while (cuts.hasNext()) {
@@ -1432,7 +1439,9 @@ public final class HologramNetwork {
                 box.snapshots.removeFirst();
                 if (box.snapshots.isEmpty()) cuts.remove();
             }
-            HologramCutPreviewTransfers.tick(channel);
+        }
+
+        private void tickOutboxes() {
             // Rotate only the initial file-like hydration queues; normal interaction snapshots retain their FIFO.
             java.util.List<Outbox> initial = new java.util.ArrayList<>();
             for (Outbox box : outgoing.values()) {

@@ -149,6 +149,7 @@ final class HologramSnapshotPreparation {
 
     /** Retired sessions are no longer visited by WorkspaceScheduler; transport owns their final cleanup. */
     static void pruneRetired() {
+        if (TASKS.isEmpty()) return;
         for (Task task : new java.util.ArrayList<>(TASKS.values())) {
             HologramSession s = task.s;
             if (HologramWorkspace.find(s.player.getUniqueID()) != s || !HologramNetwork.progressConnected(s.player)
