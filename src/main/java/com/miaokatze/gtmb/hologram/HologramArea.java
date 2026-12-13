@@ -91,11 +91,7 @@ final class HologramArea extends HologramAreaSelection {
         members.clear();
         edited.clear();
         importPhase = "blocks";
-        preparation = null;
-        staging = null;
         declarationSessions = new java.util.HashMap<>();
-        population = null;
-        planTask = null;
         writer = new HologramLiteralAreaWriter();
         importing = true;
         imported = false;
@@ -122,7 +118,10 @@ final class HologramArea extends HologramAreaSelection {
             }
         }
         if (!blockCursor.done()) return false;
-        if (preparation == null) preparation = new HologramAreaPreparation();
+        if (preparation == null) {
+            writer = null;
+            preparation = new HologramAreaPreparation();
+        }
         if ("blocks".equals(importPhase)) importPhase = "networks";
         if ("networks".equals(importPhase)) {
             if (preparation.captureNetworks(blueprint, Integer.MAX_VALUE, deadline)) {
@@ -134,6 +133,8 @@ final class HologramArea extends HologramAreaSelection {
         if ("canonicalize".equals(importPhase)) {
             if (!preparation.start(blueprint) || !preparation.ready()) return false;
             blueprint = preparation.result();
+            preparation = null;
+            blockCursor = null;
             imported = true;
             if (blueprint.sourceItemFrames != null && !blueprint.sourceItemFrames.isEmpty()) {
                 net.minecraft.util.IChatComponent report = new net.minecraft.util.ChatComponentTranslation(
@@ -157,9 +158,14 @@ final class HologramArea extends HologramAreaSelection {
     }
 
     void cancelImportWork() {
-        if (importing) imported = false;
-        importing = false;
+        if (importing) {
+            // Only the unpublished draft belongs to this import. A published editor owns its snapshot.
+            blueprint = null;
+            importing = imported = false;
+        }
         if (preparation != null) preparation.cancel();
+        preparation = null;
+        writer = null;
         staging = null;
         if (!imported) declarationSessions.clear();
         population = null;

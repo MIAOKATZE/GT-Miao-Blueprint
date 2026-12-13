@@ -285,6 +285,28 @@ final class HologramAreaPreparationRegression {
         player.capabilities = new PlayerCapabilities();
         player.capabilities.isCreativeMode = true;
         player.inventory.mainInventory[0] = new ItemStack(Blocks.stone);
+        var completed = new HologramArea();
+        completed.point(1, 0, 64, 0, "replace");
+        completed.point(2, 0, 64, 0, "replace");
+        completed.begin(world);
+        Field cursor = TestSupport.field(HologramArea.class, "blockCursor");
+        Field writer = TestSupport.field(HologramArea.class, "writer");
+        var section = (HologramAreaBlockCursor) cursor.get(completed);
+        section.step((x, y, z) -> true);
+        SimpleAssert.that(section.done(), "empty section consumes the complete one-cell selection");
+        SimpleAssert.that(!completed.tick(player), "empty section still admits canonicalization asynchronously");
+        var work = (java.util.concurrent.FutureTask<?>) TestSupport.field(HologramAreaPreparation.class, "task")
+            .get(completed.preparation);
+        Object published = work.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        SimpleAssert.that(
+            completed.tick(player) && completed.blueprint == published && completed.preparation == null
+                && cursor.get(completed) == null && writer.get(completed) == null,
+            "captured draft no longer retains worker maps, writer or traversal");
+        completed.importing = false;
+        completed.cancelImportWork();
+        SimpleAssert.that(
+            completed.imported && completed.blueprint == published,
+            "cleanup after publication does not discard the accepted snapshot");
         UUID identity = UUID.randomUUID();
         for (Field field : net.minecraft.entity.Entity.class.getDeclaredFields()) if (field.getType() == UUID.class) {
             field.setAccessible(true);
@@ -406,6 +428,35 @@ final class HologramAreaPreparationRegression {
                 !HologramAreaWorkflow.importOwned(previous, area),
                 "changing the physical tool rejects completion");
             player.inventory.mainInventory[0] = held;
+            var task = new java.util.concurrent.FutureTask<HologramPresets.Preset>(() -> {
+                throw new AssertionError("cancelled work ran");
+            });
+            area.preparation = new HologramAreaPreparation();
+            TestSupport.field(HologramAreaPreparation.class, "task")
+                .set(area.preparation, task);
+            area.staging = staged;
+            area.population = population;
+            area.declarationSessions.put("unfinished", staged);
+            previous.areaImportPreviousDirty = true;
+            previous.areaImportPreviousSource = "original-draft";
+            previous.blueprintDirty = false;
+            previous.blueprintSource = "pending-import";
+            previous.projectionAreaImportDiscard = true;
+            long sequence = previous.areaSelectionSequence;
+            HologramService.toggleAreaSelection(player);
+            SimpleAssert.that(task.isCancelled(), "selection toggle cancels queued canonicalization");
+            SimpleAssert.that(
+                !area.importing && !area.imported && !area.selecting && area.preparation == null
+                    && area.blueprint == null && area.staging == null && area.population == null
+                    && area.declarationSessions.isEmpty(),
+                "cancel releases the 4096-cell draft and every unpublished owner");
+            SimpleAssert.that(
+                previous.blueprintDirty && "original-draft".equals(previous.blueprintSource)
+                    && !previous.projectionAreaImportDiscard && previous.pins.size() == 1
+                    && HologramWorkspace.find(identity) == previous && previous.areaSelectionSequence == sequence + 1,
+                "toggle preserves editor, source, dirty bit and pins; emits one selection receipt");
+            area.importing = true;
+            SimpleAssert.that(HologramAreaWorkflow.importOwned(previous, area), "fresh generation before disconnect");
             embedded.close();
             SimpleAssert.that(
                 !HologramAreaWorkflow.importOwned(previous, area),
@@ -449,7 +500,8 @@ final class HologramAreaPreparationRegression {
                 && rejected.capture.cells.size() == 1,
             "the real projection rejects a mismatched subtype after staging one valid cell");
         SimpleAssert.that(
-            !area.importing && area.staging == null && area.population == null && area.planTask == null,
+            !area.importing && area.staging == null && area.population == null && area.planTask == null
+                && area.blueprint == null,
             "failed projection discards staging before planning or publication");
         SimpleAssert.that(
             HologramWorkspace.find(previous.player.getUniqueID()) == previous && previous.capture == originalCapture
