@@ -104,7 +104,9 @@ public final class HologramGiantNativeEditProbe {
     private final int fixtureCells = Integer.parseInt(fixture("cells", "[1-9][0-9]{0,5}"));
     private final String run = UUID.fromString(System.getProperty("miaotest.host.runId"))
         .toString();
-    private final Path output = Paths.get(System.getProperty("gtmb.testlab.clientUiReceiptDir"))
+    private final boolean shared = "giant-native-edit".equals(System.getProperty("miaotest.host.profile"));
+    private final Path output = Paths
+        .get(System.getProperty(shared ? "miaotest.host.receiptDir" : "gtmb.testlab.clientUiReceiptDir"))
         .toAbsolutePath();
     private final boolean expectedPackedAuthoring = Boolean.getBoolean(PACKED_FLAG);
     private final boolean firstWrite = Boolean.getBoolean(HologramGiantFirstWrite.FLAG);
@@ -253,12 +255,13 @@ public final class HologramGiantNativeEditProbe {
     }
 
     private void startWorld(Minecraft mc) throws Exception {
+        if (shared && !run.equals(System.getProperty(FLAG + ".armed"))) return;
         if (!HologramTestLabUiProfile.readyTitle(mc.currentScreen) || lastTitleDrawn != mc.currentScreen) return;
         require(
             mc.theWorld == null && mc.thePlayer == null
                 && mc.getIntegratedServer() == null
                 && !HologramLocalPlacement.INSTANCE.active()
-                && System.getProperty(WORLD_PATH) == null,
+                && (shared || System.getProperty(WORLD_PATH) == null),
             "Refusing a preexisting client session or TestLab world");
         title = mc.currentScreen;
         game = mc.mcDataDir.toPath()
@@ -285,16 +288,29 @@ public final class HologramGiantNativeEditProbe {
         Path parent = game.resolve("saves")
             .toRealPath();
         save = parent.resolve("MiaoHost-" + run);
-        Files.createDirectory(save);
-        JsonObject marker = new JsonObject();
-        marker.addProperty("runId", run);
-        marker.addProperty("parent", parent.toString());
-        Files.write(
-            save.resolve(".miaotest-host-owner.json"),
-            GSON.toJson(marker)
-                .getBytes(StandardCharsets.UTF_8),
-            java.nio.file.StandardOpenOption.CREATE_NEW);
-        System.setProperty(WORLD_PATH, save.toString());
+        if (shared) {
+            require(
+                save.equals(
+                    Paths.get(System.getProperty(WORLD_PATH))
+                        .toRealPath()),
+                "Different leased save");
+            require(
+                run.equals(
+                    read(save.resolve(".miaotest-host-owner.json")).get("runId")
+                        .getAsString()),
+                "Wrong host marker");
+        } else {
+            Files.createDirectory(save);
+            JsonObject marker = new JsonObject();
+            marker.addProperty("runId", run);
+            marker.addProperty("parent", parent.toString());
+            Files.write(
+                save.resolve(".miaotest-host-owner.json"),
+                GSON.toJson(marker)
+                    .getBytes(StandardCharsets.UTF_8),
+                java.nio.file.StandardOpenOption.CREATE_NEW);
+            System.setProperty(WORLD_PATH, save.toString());
+        }
         receipt.put("ownedSave", save.toString());
         transition(Stage.WORLD);
         mc.launchIntegratedServer(
@@ -787,8 +803,11 @@ public final class HologramGiantNativeEditProbe {
             .bus()
             .unregister(this);
         MinecraftForge.EVENT_BUS.unregister(this);
-        if (save != null && save.toString()
-            .equals(System.getProperty(WORLD_PATH))) System.clearProperty(WORLD_PATH);
+        if (shared) System.clearProperty(FLAG + ".armed");
+        if (!shared && save != null
+            && save.toString()
+                .equals(System.getProperty(WORLD_PATH)))
+            System.clearProperty(WORLD_PATH);
         boolean pairPristine = false;
         if (source != null) try {
             if (firstWrite) writeArtifact.verifyFinal();
@@ -833,6 +852,7 @@ public final class HologramGiantNativeEditProbe {
         receipt.put("inventoryFixtureWrites", 0);
         if (firstWrite) receipt.put("finalManagedAndPristinePairsVerified", pairPristine);
         else receipt.put("pairPristine", pairPristine);
+        receipt.put("sharedLifecycle", shared);
         receipt.put("worldStopped", clean);
         receipt.put("screenRestored", clean);
         receipt.put("cleanupPending", !clean);

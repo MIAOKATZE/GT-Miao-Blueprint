@@ -1,6 +1,10 @@
-# GTMB 测试指南
+# GTMB 测试入口
 
-完整操作与设施规范已统一到 [plan/测试维度指南.md](plan/测试维度指南.md)。本页仅保留旧链接兼容跳转。
+[共享宿主](../tools/testlab/README.md)管登记、预检、租约和恢复；[测试维度指南](plan/测试维度指南.md)列场景。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
 
+## 巨图夹具
 
-大型蓝图实机探针不附带样本。使用隔离的 TestLab 实例，在该实例的 `MiaoBlueprints` 放入你自己的测试 JSON/PNG 副本；不要使用日用实例或原件。启用 `gtmb.testlab.giantNativeEdit` 时，通过 JVM 属性 `gtmb.testlab.giantNativeEdit.fixture.id`、`.fixture.jsonSha256`、`.fixture.pngSha256`、`.fixture.cells` 提供该副本的本地 ID、两个完整 SHA-256 和格数。探针仍要求原有 TestLab 隔离和所有权检查。渲染对照探针使用自备大图时，还须传入 `gtmb.testlab.renderParityGiantCells`。
+仅用登记隔离客户端。将自备的 `local_<uuid>.json` 与同名 PNG **副本**放在空闲实例的 `MiaoBlueprints`，禁止使用日用实例或原件。记录原件与副本 SHA-256，恢复时只移走本轮创建且散列仍一致的副本。样本不进包。
+
+- 共享宿主 `--lane client --case giant-native-edit`：设置 `GTMB_GIANT_JSON` 指向实例外的绝对 JSON 路径、`GTMB_GIANT_CELLS` 为真实格数。宿主带入配对摘要，探针只认本轮租约、所有权标记和副本。功能、20/200 ms 门槛和宿主卸载分别验收。
+- 独立探针 `gtmb.testlab.giantNativeEdit` 仍须显式传入 `gtmb.localBlueprint.packedAuthoring` 与 `gtmb.testlab.giantNativeEdit.fixture.` 下的 `id`、`jsonSha256`、`pngSha256`、`cells`；渲染对照大图另需 `gtmb.testlab.renderParityGiantCells`。

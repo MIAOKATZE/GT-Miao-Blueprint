@@ -15,27 +15,60 @@ EBF_DEMOLITION_EXECUTION_CASE = 'ebf-demolition-run'
 EBF_DEMOLITION_DISCONNECT_CASE = 'ebf-demolition-disconnect'
 NATIVE_STRUCTURE_ACTIONS_CASE = 'native-structure-actions'
 TEXT_EDITOR_CASE = 'text-editor-v8'
+GIANT_CASE = 'giant-native-edit'
 CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
-                NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE,
+                NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE, GIANT_CASE,
                 'preview-performance',
                 'center-construction-timing')
-CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbClientObservations.java',
+CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbGiantEditController.java',
+                  'tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
                   'tools/testlab/client_qa/GtmbTextEditorController.java',
                   'tools/testlab/client_qa/GtmbEbfActionsController.java',
                   'tools/testlab/client_qa/GtmbEbfActionsProbe.java')
-CLIENT_JVM = ('-Dmiaotest.host.observer=miaotest.host.GtmbClientObservations',)
+CLIENT_JVM = BASE_CLIENT_JVM = ('-Dmiaotest.host.observer=miaotest.host.GtmbClientObservations',)
+
+
+def giant_fixture():
+    """Use the operator-selected local pair. No source path or world selector enters the JVM."""
+    import hashlib
+    import re
+    value = os.getenv('GTMB_GIANT_JSON', '')
+    source = Path(value)
+    cells = os.getenv('GTMB_GIANT_CELLS', '')
+    if not (source.is_absolute() and re.fullmatch(r'local_[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json', source.name)
+            and re.fullmatch('[1-9][0-9]{0,5}', cells)):
+        raise ValueError('Set GTMB_GIANT_JSON to the absolute local_<uuid>.json and GTMB_GIANT_CELLS to its positive cell count')
+    def digest(path):
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+    prefix = '-Dgtmb.testlab.giantNativeEdit.fixture.'
+    return ('-Dgtmb.testlab.giantNativeEdit=true', '-Dgtmb.localBlueprint.packedAuthoring=true',
+            prefix + 'id=' + source.stem, prefix + 'cells=' + cells,
+            prefix + 'jsonSha256=' + digest(source), prefix + 'pngSha256=' + digest(source.with_suffix('.png')))
 
 
 def client_mode(args, config, preparing, blockers):
+    if args.case == GIANT_CASE:
+        try:
+            giant_fixture()
+        except (OSError, ValueError) as error:
+            blockers.append(str(error))
     if args.case not in ('all', *CLIENT_CASES):
         blockers.append('Native client profiles: ' + ', '.join(CLIENT_CASES))
     return args.case if args.case in CLIENT_CASES else 'client-ui'
 
 
 def client_details(mode):
+    global CLIENT_JVM
+    # The shared launcher reads the profile tuple immediately after selecting the concrete mode.
+    CLIENT_JVM = BASE_CLIENT_JVM
+    if mode == GIANT_CASE:
+        CLIENT_JVM += giant_fixture()
+        return {'topology': 'native-integrated-giant-blueprint-edit', 'ownedIntegrated': True,
+                'controller': 'miaotest.host.GtmbGiantEditController'}
     if mode == TEXT_EDITOR_CASE:
         return {'topology': 'native-integrated-blueprint-text-editor', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbTextEditorController'}
