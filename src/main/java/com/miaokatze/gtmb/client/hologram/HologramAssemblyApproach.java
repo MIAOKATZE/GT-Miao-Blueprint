@@ -83,11 +83,14 @@ final class HologramAssemblyApproach implements AutoCloseable {
                     -1));
         };
         int cx = state.data.getInteger("x"), cy = state.data.getInteger("y"), cz = state.data.getInteger("z");
-        for (int i = 0; i < 75 && outline.size() < 12; i++) {
-            int x = cx + i % 5 - 2, y = cy + i / 25, z = cz + i / 5 % 5 - 2;
-            var cell = geometry.at(x, y, z);
-            if (cell != null) collect.cell(-1, x, y, z, cell);
-        }
+        for (int radius = 1; radius <= 2 && outline.size() < 12; radius++)
+            for (int i = 0; i < 75 && outline.size() < 12; i++) {
+                int x = cx + i % 5 - 2, y = cy + i / 25, z = cz + i / 5 % 5 - 2;
+                int distance = Math.max(Math.abs(x - cx), Math.abs(z - cz));
+                if (radius == 1 ? distance > 1 : distance != 2) continue;
+                var cell = geometry.at(x, y, z);
+                if (cell != null) collect.cell(-1, x, y, z, cell);
+            }
         if (outline.isEmpty()) geometry.visit(flight.firstSection(), 0, 12, collect);
         field = outline(job, owner.dimension(), operation, outline);
     }
@@ -121,7 +124,8 @@ final class HologramAssemblyApproach implements AutoCloseable {
             z0 >> 4,
             0,
             cells);
-        var field = new HologramAssemblyField(local, (x, y, z) -> false);
+        HologramAssemblyField.Occupied empty = (x, y, z) -> false;
+        var field = new HologramAssemblyField(local, empty, new HologramAssemblyField.Standby(empty, () -> cells));
         field.add(cells);
         return field;
     }
@@ -189,7 +193,7 @@ final class HologramAssemblyApproach implements AutoCloseable {
         }
         // Start the existing ground pickup already charged: the hull starts outside a level camera.
         // This only biases the reversible field. Never change the hull, contact clock or the handoff pose.
-        if (field != null) field.draw(-28 + (5.5 + progress * (6.5 / 12)) * fade, dy, 1, x, y, z);
+        if (field != null) field.draw(-28 + (7.0 + progress * (5.0 / 12)) * fade, dy, 1, x, y, z);
     }
 
     @Override

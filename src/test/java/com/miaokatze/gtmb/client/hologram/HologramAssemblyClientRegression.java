@@ -57,6 +57,12 @@ public final class HologramAssemblyClientRegression {
                     new Cell(-16, 67, 15, 1, 0, 0, -1, -1, -1)));
             outline.prepare();
             check(outline.electrodes() > 0, "original traction field available without a world or landing event");
+            var square = new java.util.ArrayList<Cell>();
+            for (int x = -1; x <= 1; x++)
+                for (int z = -1; z <= 1; z++) square.add(new Cell(x, 66, z, 1, 0, 0, -1, -1, -1));
+            var field = HologramAssemblyApproach.outline(token, 0, op, square);
+            field.prepare();
+            check(field.electrodes() >= 3, "near-camera launch must use the layout's multi-port field");
         }
         double previousPrefix = -1;
         for (long elapsed : new long[] { 0, 16_666_667L, 33_333_333L, 66_666_667L, 1_400_000_000L, 12_000_000_000L,
