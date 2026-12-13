@@ -6,10 +6,17 @@ package com.miaokatze.gtmb.client.hologram;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.*;
+
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.LongRange;
+import net.jqwik.api.constraints.Size;
+import net.minecraft.world.chunk.NibbleArray;
+
+import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.*;
 
 class BlueprintApproachPropertyTest {
 
@@ -25,5 +32,141 @@ class BlueprintApproachPropertyTest {
         assertTrue(actual >= age);
         assertTrue(actual < HologramAssemblyApproach.reconnect(age + .001, advanced));
         assertEquals(0.0, HologramAssemblyApproach.reconnect(0, advanced));
+    }
+
+    @Property(tries = 256)
+    void pendingClearsOnlyOnInstalledPostReleaseBuild(@ForAll @IntRange(min = -65, max = 65) int x,
+        @ForAll @IntRange(min = -65, max = 65) int z, @ForAll @IntRange(min = 0, max = 255) int y,
+        @ForAll @Size(min = 1, max = 40) List<@IntRange(min = 0, max = 11) Integer> events) {
+        int other = y ^ 128;
+        var c = new Cell(x, y, z, 1, 0, 0, -1, -1, -1);
+        var d = new Cell(x, other, z, 1, 0, 0, -1, -1, -1);
+        long stale = HologramAssemblyLanding.buildSerial();
+        try (var first = new HologramAssemblyLanding(Arrays.asList(c, d, c))) {
+            long middle = HologramAssemblyLanding.buildSerial();
+            try (var second = new HologramAssemblyLanding(Collections.singletonList(c))) {
+                long latest = HologramAssemblyLanding.buildSerial();
+                int local = 1 << (y >> 4), remote = 1 << (other >> 4);
+                int a = local | remote, b = local;
+                for (int e : events) {
+                    int shift = e % 2 == 0 ? 0 : 16;
+                    boolean high = e % 4 >= 2;
+                    long ticket = e < 4 ? stale : e < 8 ? middle : latest;
+                    HologramAssemblyLanding.uploaded(ticket, (x & ~15) + shift, (high ? other : y) & ~15, z & ~15);
+                    if (shift == 0 && e >= 4) a &= ~(high ? remote : local);
+                    if (shift == 0 && !high && e >= 8) b = 0;
+                    assertEquals(a, first.pending());
+                    assertEquals(b, second.pending());
+                }
+                HologramAssemblyLanding.uploaded(latest, x, y, z);
+                HologramAssemblyLanding.uploaded(latest, x, other, z);
+                assertEquals(0, first.pending());
+                assertEquals(0, second.pending());
+            }
+        }
+    }
+
+    @Property(tries = 256)
+    void nativeNibblePairSurvivesSectionAndColumnEdges(@ForAll @IntRange(min = -33, max = 33) int x,
+        @ForAll @IntRange(min = 0, max = 255) int y, @ForAll @IntRange(min = -33, max = 33) int z,
+        @ForAll @IntRange(min = 0, max = 15) int low, @ForAll @IntRange(min = 0, max = 15) int high) {
+        var n = new NibbleArray(4096, 4);
+        int pair = x & 14;
+        n.set(pair, y & 15, z & 15, low);
+        n.set(pair + 1, y & 15, z & 15, high);
+        int index = HologramAssemblyMask.index(x, y, z);
+        assertEquals(n.get(x & 15, y & 15, z & 15), HologramAssemblyLight.nibble(n.data, index, 0));
+        assertEquals(n.get((x & 15) ^ 1, y & 15, z & 15), HologramAssemblyLight.nibble(n.data, index ^ 1, 0));
+        assertEquals(15, HologramAssemblyLight.nibble(null, index, 15));
+        assertEquals(0, HologramAssemblyLight.nibble(null, index, 0));
+    }
+
+    @Property(tries = 200)
+    void claimsAreExactlyTheUnexpiredLatestLeaseForEachChunk(
+        @ForAll @Size(min = 1, max = 60) List<@IntRange(min = 0, max = 63) Integer> ops) {
+        var actual = new HologramAssemblyAnimation.Claims<Integer>();
+        Map<Integer, Long> expected = new HashMap<>();
+        long tick = 0;
+        for (int op : ops) {
+            int key = op % 8;
+            if (op < 40) {
+                long until = tick + 1 + op / 8;
+                actual.keep(key, until);
+                expected.merge(key, until, Math::max);
+            } else if (op < 48) {
+                actual.byChunk.remove(key);
+                expected.remove(key);
+            } else if (op < 62) tick += 1 + (op - 48) % 4;
+            else {
+                actual.clear();
+                expected.clear();
+            }
+            long now = tick;
+            actual.expire(now);
+            expected.values()
+                .removeIf(deadline -> deadline <= now);
+            assertEquals(expected.keySet(), actual.byChunk.keySet());
+        }
+        actual.expire(tick + 6);
+        assertTrue(actual.byChunk.isEmpty());
+    }
+
+    @Property(tries = 200)
+    void detachedAcceptedIntentDoesNotCrossReconnectOrGeneration(
+        @ForAll @Size(min = 1, max = 24) List<@IntRange(min = 0, max = 10) Integer> actions) {
+        var commands = new ArrayList<Command>();
+        var flow = HologramStockNativeClientRegression.flow(commands, true);
+        var context = new HologramClientStockNative.Context(new Object(), new Object(), new Object(), -7);
+        int[] started = { 0 };
+        var terminals = new ArrayList<Reply>();
+        var owner = new HologramClientStockNative.Owner(
+            new Object(),
+            () -> true,
+            () -> false,
+            s -> {},
+            terminals::add,
+            () -> true,
+            () -> started[0]++);
+        var intent = HologramStockNativeClientRegression.flowIntent(7);
+        var key = intent.key();
+        assertTrue(flow.submit(intent, context, owner, 0));
+        boolean accepted = false, done = false, retired = false;
+        int now = 1;
+        for (int a : actions) {
+            if (a == 0) flow.close(owner.view(), context);
+            else if (a == 1 || a == 2) {
+                flow.receive(
+                    new Reply(key, a == 1 ? Phase.ACCEPTED : Phase.ACTIVE, a == 1 ? 0 : 1, ""),
+                    context.handler(),
+                    context,
+                    now);
+                if (!done && !retired) accepted = true;
+            } else if (a == 3) {
+                flow.receive(new Reply(key, Phase.STOPPED, 1, "cancelled"), context.handler(), context, now);
+                if (!retired) done = true;
+            } else if (a == 4) {
+                flow.receive(
+                    new Reply(new Key(key.request(), 6), Phase.ACTIVE, 1, ""),
+                    context.handler(),
+                    context,
+                    now);
+            } else if (a == 5) {
+                flow.receive(new Reply(key, Phase.ACTIVE, 1, ""), new Object(), context, now);
+            } else if (a == 6) flow.receive(new Reply(key, Phase.CAPABLE, 0, ""), context.handler(), context, now);
+            else {
+                var changed = new HologramClientStockNative.Context(
+                    a == 7 ? new Object() : context.handler(),
+                    a == 8 ? new Object() : context.world(),
+                    a == 9 ? new Object() : context.player(),
+                    a == 10 ? 3 : context.dimension());
+                flow.receive(new Reply(key, Phase.ACTIVE, 1, ""), changed.handler(), changed, now);
+                retired = true;
+            }
+            now++;
+            assertEquals(accepted ? 1 : 0, started[0]);
+            assertEquals(done ? 1 : 0, terminals.size());
+            assertEquals(!done && !retired, flow.pendingHere(context));
+            assertEquals(Collections.singletonList(Command.BEGIN), commands);
+        }
     }
 }

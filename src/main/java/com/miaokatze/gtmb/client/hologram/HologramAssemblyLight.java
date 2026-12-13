@@ -58,7 +58,7 @@ final class HologramAssemblyLight {
         return array == null ? null : array.data.clone();
     }
 
-    private static int nibble(byte[] array, int index, int absent) {
+    static int nibble(byte[] array, int index, int absent) {
         return array == null ? absent : (array[index >> 1] >>> ((index & 1) << 2)) & 15;
     }
 

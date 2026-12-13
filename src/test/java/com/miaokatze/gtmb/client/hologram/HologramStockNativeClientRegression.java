@@ -667,7 +667,7 @@ public final class HologramStockNativeClientRegression {
             "one explicit BEGIN and one exact STOP; no cold handshake");
     }
 
-    private static HologramClientStockNative.Flow flow(List<Command> sent, boolean sends) {
+    static HologramClientStockNative.Flow flow(List<Command> sent, boolean sends) {
         return new HologramClientStockNative.Flow(new HologramClientStockNative.Wire() {
 
             public boolean begin(Confirmation value) {
@@ -748,7 +748,7 @@ public final class HologramStockNativeClientRegression {
             "unsent requests never issue STOP or automatic retries");
     }
 
-    private static Confirmation flowIntent(long sequence) {
+    static Confirmation flowIntent(long sequence) {
         return Confirmation.projection(
             new Key(UUID.randomUUID(), sequence),
             0,

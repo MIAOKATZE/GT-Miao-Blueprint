@@ -219,7 +219,7 @@ public final class HologramSafeReflectionRegression {
         }
     }
 
-    private static byte[] buildClassWithBrokenMethod(String dotName, String superInternal, boolean addProvider,
+    static byte[] buildClassWithBrokenMethod(String dotName, String superInternal, boolean addProvider,
         boolean overrideUseTarget) {
         String internal = dotName.replace('.', '/');
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
@@ -274,7 +274,7 @@ public final class HologramSafeReflectionRegression {
         ctor.visitEnd();
     }
 
-    private static final class SyntheticLoader extends ClassLoader {
+    static final class SyntheticLoader extends ClassLoader {
 
         private final Map<String, Class<?>> defined = new HashMap<>();
 
