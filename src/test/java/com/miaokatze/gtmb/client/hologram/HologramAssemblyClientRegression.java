@@ -28,6 +28,21 @@ public final class HologramAssemblyClientRegression {
     public static void run() {
         HologramAssemblyLightRegression.verify();
         UUID token = new UUID(11, 12);
+        var hidden = new Cell(-17, 66, 15, 1, 0, 0, -1, -1, -1);
+        var seen = new Cell(-16, 66, 15, 1, 0, 0, -1, -1, -1);
+        HologramAssemblyAnimation.Clip clip = (x, y, z, ex, ey,
+            ez) -> x == -16 && y == 64 && z == 0 && ex == 0 && ey == 80 && ez == 16;
+        check(
+            !HologramAssemblyAnimation.visible(Collections.singletonList(hidden), clip),
+            "unseen pending page cannot stall launch");
+        check(
+            HologramAssemblyAnimation.visible(java.util.Arrays.asList(hidden, seen), clip),
+            "visible pending page keeps the barrier");
+        check(!HologramAssemblyAnimation.visible(Collections.emptyList(), clip), "empty upload fence is ready");
+        check(
+            HologramAssemblyAnimation
+                .visible(Collections.singletonList(hidden), (x, y, z, ex, ey, ez) -> x == -32 && ex == -16),
+            "camera turn re-evaluates hidden pages before ACK");
         check(
             HologramAssemblyApproach.outline(token, 0, Operation.STRUCTURE, Collections.emptyList()) == null,
             "no approved silhouette, no predictive field");

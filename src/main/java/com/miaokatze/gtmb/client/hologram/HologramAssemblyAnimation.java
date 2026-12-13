@@ -76,7 +76,7 @@ public final class HologramAssemblyAnimation {
     private final class Warmup {
 
         final List<Group> groups = new ArrayList<>();
-        final List<HologramAssemblyLanding> terrain = new ArrayList<>();
+        final Map<HologramAssemblyLanding, Cell> terrain = new LinkedHashMap<>();
         long sealed = -1, nativeReady = -1, maskReady = -1;
         boolean acknowledged;
 
@@ -88,14 +88,14 @@ public final class HologramAssemblyAnimation {
             for (Group g : groups) for (Piece p : g.parts.values()) for (Cell c : p.cells) {
                 long section = HologramAssemblyMask.section(c.x(), c.y(), c.z());
                 if (!sections.add(section)) continue;
-                terrain.add(new HologramAssemblyLanding(Collections.singletonList(c)));
+                terrain.put(new HologramAssemblyLanding(Collections.singletonList(c)), c);
                 int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
                 world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
             }
         }
 
         void close() {
-            for (var receipt : terrain) receipt.close();
+            for (var receipt : terrain.keySet()) receipt.close();
             terrain.clear();
         }
     }
@@ -389,6 +389,15 @@ public final class HologramAssemblyAnimation {
         if (warm == null) return;
         if (approach != null && approach.job.equals(clock.job())
             && !groups.containsKey(new GroupId(clock.job(), 0, Motion.DROP))) approach.withdraw(System.nanoTime());
+        if (Boolean.getBoolean("gtmb.hologram.placementTiming")) com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.info(
+            "GTMB launch job={} sectionsPending={} nativeReady={} maskReady={} acknowledged={} sealed={} clock={}",
+            clock.job(),
+            warm.terrain.size(),
+            warm.nativeReady,
+            warm.maskReady,
+            warm.acknowledged,
+            warm.sealed,
+            clock.tick());
         warm.close();
         for (Group group : warm.groups) {
             if (clock.tick() == -2) {
@@ -446,14 +455,10 @@ public final class HologramAssemblyAnimation {
         received++;
     }
 
-    private void prepare(long deadline) {
+    private void prepare(long deadline, Frustrum frustum) {
         for (var entry : warmups.entrySet()) {
             Warmup warm = entry.getValue();
             if (warm.acknowledged || warm.sealed < 0) continue;
-            if (warm.maskReady < 0) {
-                warm.terrain.removeIf(receipt -> receipt.pending() == 0);
-                if (warm.terrain.isEmpty()) warm.maskReady = world.getTotalWorldTime();
-            }
             if (warm.nativeReady < 0) {
                 for (Group group : warm.groups) {
                     for (Piece part : group.parts.values()) {
@@ -466,11 +471,29 @@ public final class HologramAssemblyAnimation {
                 }
                 warm.nativeReady = world.getTotalWorldTime();
             }
-            if (warm.maskReady < 0) continue;
+            // Off-camera terrain can remain uncompiled indefinitely. Wait for currently visible sections.
+            // Landing separately requires actual upload receipts even when the camera turns.
+            warm.terrain.keySet()
+                .removeIf(receipt -> receipt.pending() == 0);
+            if (visible(warm.terrain.values(), frustum::isBoxInFrustum)) continue;
+            warm.maskReady = world.getTotalWorldTime();
             warm.acknowledged = true;
             HologramAssemblyWire
                 .ready(new Clock(entry.getKey(), world.provider.dimensionId, world.getTotalWorldTime()));
         }
+    }
+
+    interface Clip {
+
+        boolean intersects(double x, double y, double z, double maxX, double maxY, double maxZ);
+    }
+
+    static boolean visible(Iterable<Cell> pending, Clip frustum) {
+        for (Cell c : pending) {
+            int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
+            if (frustum.intersects(x, y, z, x + 16, y + 16, z + 16)) return true;
+        }
+        return false;
     }
 
     private boolean unloaded(ChunkJob key) {
@@ -726,7 +749,7 @@ public final class HologramAssemblyAnimation {
             GL11.glPushMatrix();
             try {
                 drawApproach(now, client, x, y, z);
-                prepare(holds.isEmpty() ? deadline : deadline - 1_500_000L);
+                prepare(holds.isEmpty() ? deadline : deadline - 1_500_000L, frustum);
                 for (Hold h : holds.values()) h.draw(x, y, z, pt, deadline, frustum);
                 for (Piece p : finishing) p.drawLanding(world, x, y, z, pt, deadline, frustum);
                 for (Group g : groups.values()) {

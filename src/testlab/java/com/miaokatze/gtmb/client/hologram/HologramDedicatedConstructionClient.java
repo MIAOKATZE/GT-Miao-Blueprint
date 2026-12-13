@@ -673,7 +673,6 @@ public final class HologramDedicatedConstructionClient {
     }
 
     private void publishSample(JsonObject result) throws Exception {
-        HologramPaidMotionTrace.finish(result, clickedAt);
         HologramDedicatedConstructionProbe.write(output.resolve("client-" + arm + ".json"), result);
         mc.displayGuiScreen(null);
         arm++;

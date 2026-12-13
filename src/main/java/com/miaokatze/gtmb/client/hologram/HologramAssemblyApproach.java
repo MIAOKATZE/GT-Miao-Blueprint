@@ -56,9 +56,10 @@ final class HologramAssemblyApproach implements AutoCloseable {
             owner.dimension(),
             operation);
         // The hull starts 108 blocks above the ground. Drive its existing traction field at the target too.
-        // Only the first hot section is sampled; no world reads, fabricated support, impact, masks or packets.
+        // The first resident section can be far behind the operator. Probe only the authorized index at the anchor.
         List<Cell> outline = new ArrayList<>(12);
-        new HologramRenderGeometry(state).visit(flight.firstSection(), 0, 12, (ordinal, x, y, z, cell) -> {
+        var geometry = new HologramRenderGeometry(state);
+        HologramRenderGeometry.Visitor collect = (ordinal, x, y, z, cell) -> {
             if (cell.anchor || cell.excluded
                 || cell.missingBlock
                 || cell.sourceMissing
@@ -80,7 +81,14 @@ final class HologramAssemblyApproach implements AutoCloseable {
                     -1,
                     -1,
                     -1));
-        });
+        };
+        int cx = state.data.getInteger("x"), cy = state.data.getInteger("y"), cz = state.data.getInteger("z");
+        for (int i = 0; i < 75 && outline.size() < 12; i++) {
+            int x = cx + i % 5 - 2, y = cy + i / 25, z = cz + i / 5 % 5 - 2;
+            var cell = geometry.at(x, y, z);
+            if (cell != null) collect.cell(-1, x, y, z, cell);
+        }
+        if (outline.isEmpty()) geometry.visit(flight.firstSection(), 0, 12, collect);
         field = outline(job, owner.dimension(), operation, outline);
     }
 
@@ -179,7 +187,9 @@ final class HologramAssemblyApproach implements AutoCloseable {
                 mark("moving_preview_submitted");
             }
         }
-        if (field != null) field.draw(-28 + progress * fade, dy, 1, x, y, z);
+        // Start the existing ground pickup already charged: the hull starts outside a level camera.
+        // This only biases the reversible field. Never change the hull, contact clock or the handoff pose.
+        if (field != null) field.draw(-28 + (5.5 + progress * (6.5 / 12)) * fade, dy, 1, x, y, z);
     }
 
     @Override
