@@ -64,6 +64,8 @@ public final class HologramLibraryAdminUiRegression {
             field(HologramMuiCanvasScreen.class, "fields").set(screen, new ArrayList<>());
             HologramUiModules ui = new HologramUiModules(screen);
             screen.ui = ui;
+            field(net.minecraft.client.gui.GuiScreen.class, "fontRendererObj").set(screen, font);
+            overlappingSceneTooltip(ui);
             field(HologramUiSession.class, "state").set(ui.session, new HologramState(new NBTTagCompound()));
             NBTTagCompound config = new NBTTagCompound();
             config.setBoolean("admin", true);
@@ -229,6 +231,72 @@ public final class HologramLibraryAdminUiRegression {
         SimpleAssert.that(
             !discard.isOpen() && !manager.hasOpenPanel(discard) && !ui.library.discardReview(),
             "old source has no modal shade / input blocker after the handoff");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void overlappingSceneTooltip(HologramUiModules ui) throws Exception {
+        // Exercise the real post-projection hit tests and scene collector. No rendering or GL.
+        var owner = MiaoVisonLiteRenderer.class;
+        var renderer = field(HologramRenderer.class, "EDITOR").get(null);
+        var outlines = (Map<String, double[][]>) field(owner, "structureBoxes").get(renderer);
+        var hints = (Map<String, double[][]>) field(owner, "hintBoxes").get(renderer);
+        var presented = field(owner, "presentedState");
+        var camera = field(owner, "presentedFrame");
+        SimpleAssert.that(
+            outlines.isEmpty() && hints.isEmpty() && presented.get(renderer) == null && camera.get(renderer) == null,
+            "overlap fixture has a fresh presentation owner");
+        NBTTagCompound row = new NBTTagCompound();
+        row.setString("id", "s");
+        row.setString("name", "shell");
+        var rows = new net.minecraft.nbt.NBTTagList();
+        rows.appendTag(row);
+        var state = new HologramState(new NBTTagCompound());
+        state.data.setTag("structures", rows);
+        var session = field(HologramUiSession.class, "state");
+        Object previous = session.get(ui.session);
+        var frame = new HologramEditorCameraFrame(0, 0, 64, 30, 0, 0, 1, 0, 0, 0, 2);
+        var gizmo = new HologramGizmo();
+        gizmo.project(32, 15, 0, 0, frame.scale);
+        double[][] points = new double[8][];
+        for (int i = 0; i < 8; i++) points[i] = frame.project(1 + (i & 1), i >> 1 & 1, i >> 2);
+        var overlay = new HologramEditorAnnotationOverlay(ui);
+        var axis = java.util.Collections.singletonList("axis");
+        var beforeTooltip = ui.canvas.tooltip();
+        try (var space = ui.canvas.nativeSceneSpace(64, 30, frame.coordinates)) {
+            presented.set(renderer, state);
+            camera.set(renderer, frame);
+            session.set(ui.session, state);
+            ui.canvas.tooltip(axis);
+            for (int mask = 0; mask < 4; mask++) {
+                hints.clear();
+                outlines.clear();
+                var lines = new ArrayList<>(axis);
+                if ((mask & 1) != 0) {
+                    hints.put("H", points);
+                    lines.add("提示区 H");
+                }
+                if ((mask & 2) != 0) {
+                    outlines.put("s", points);
+                    lines.add("shell · 点击边缘整选");
+                }
+                for (int x = 44; x <= 52; x++) {
+                    SimpleAssert.eq(0, gizmo.pick(x, 15), "X axis overlaps projected edge");
+                    overlay.drawScene(x, 15);
+                    SimpleAssert.eq(lines, overlay.tooltipLines(), "scene owns ordered axis, hint and outline");
+                    SimpleAssert.eq(1, axis.size(), "scene never mutates the immutable axis source");
+                    overlay.drawScene(-1, 15);
+                    SimpleAssert.that(overlay.tooltipLines().isEmpty(), "no previous-frame lines outside viewport");
+                }
+            }
+        } finally {
+            hints.clear();
+            outlines.clear();
+            camera.set(renderer, null);
+            presented.set(renderer, null);
+            session.set(ui.session, previous);
+            ui.canvas.tooltip(beforeTooltip);
+        }
+        System.out.println("OVERLAP_PASS layouts=4 sharedPoints=36 framePairs=36");
     }
 
     private static void click(Map<String, List<IWidget>> targets, String key) {
