@@ -819,6 +819,13 @@ public final class HologramNativeSavedWorldRegression {
         public void close() {
             try {
                 service.close();
+                var worker = HologramPrivateNativeServer.class.getDeclaredField("io");
+                worker.setAccessible(true);
+                require(
+                    ((java.util.concurrent.ExecutorService) worker.get(service)).isTerminated(),
+                    "native cache worker must retire before the save root is released");
+            } catch (ReflectiveOperationException error) {
+                throw new AssertionError(error);
             } finally {
                 try {
                     if (live.get(null) == service) live.set(null, null);

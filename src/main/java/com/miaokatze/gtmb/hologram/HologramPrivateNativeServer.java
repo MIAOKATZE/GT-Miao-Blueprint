@@ -371,6 +371,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
     }
 
     void tick() {
+        if (requests.isEmpty()) return;
         for (Active a : new ArrayList<>(requests.values())) {
             // Once handed to the common job, its original-slot Source owns execution validity.
             // Upload admission must never rewrite an already committed terminal result after a hand change.
@@ -431,5 +432,14 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         });
         io.shutdown();
         recent.clear();
+        // The terminal reply precedes the final promote/release. Do not race a normal world reopen,
+        // or interrupt an in-progress atomic publish just because storage is slow at shutdown.
+        try {
+            if (!io.awaitTermination(2, TimeUnit.SECONDS)) org.apache.logging.log4j.LogManager.getLogger("GTMB")
+                .warn("Private blueprint I/O still draining after server stop");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread()
+                .interrupt();
+        }
     }
 }
