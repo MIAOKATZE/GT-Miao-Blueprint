@@ -114,19 +114,20 @@ final class HologramCutRawPreviewSession {
     }
 
     private void indexWorld() {
+        var index = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Region>();
         for (HologramCutRawPreviewWorld.Cell cell : world.cells.values()) {
             if (cell.raw != null && cell.raw.hasKey("tile", 10)) tilePayloads++;
             if (cell.block == Blocks.air) continue;
             nonAir++;
-            String key = HologramCutRawPreviewWorld
-                .key(cell.x / REGION_SIZE, cell.y / REGION_SIZE, cell.z / REGION_SIZE);
-            Region region = REGIONS.computeIfAbsent(
-                key,
-                unused -> new Region(
-                    key,
-                    cell.x / REGION_SIZE * REGION_SIZE,
-                    cell.y / REGION_SIZE * REGION_SIZE,
-                    cell.z / REGION_SIZE * REGION_SIZE));
+            int x = cell.x / REGION_SIZE, y = cell.y / REGION_SIZE, z = cell.z / REGION_SIZE;
+            long packed = HologramCutRawPreviewWorld.key(x, y, z);
+            Region region = index.get(packed);
+            if (region == null) {
+                String key = x + ":" + y + ":" + z;
+                region = REGIONS
+                    .computeIfAbsent(key, unused -> new Region(key, x * REGION_SIZE, y * REGION_SIZE, z * REGION_SIZE));
+                index.put(packed, region);
+            }
             region.cells.add(cell);
             if (cell.block == null)
                 fail(cell, "registry", new IllegalStateException("Missing block " + cell.blockKey()));
@@ -552,7 +553,7 @@ final class HologramCutRawPreviewSession {
     private void fail(HologramCutRawPreviewWorld.Cell cell, String stage, Throwable failure) {
         Throwable cause = failure;
         while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-        String position = HologramCutRawPreviewWorld.key(cell.x, cell.y, cell.z);
+        String position = cell.x + ":" + cell.y + ":" + cell.z;
         FAILURES.put(
             position + " " + stage,
             position + " ["

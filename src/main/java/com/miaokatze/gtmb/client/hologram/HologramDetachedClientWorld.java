@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import net.minecraft.block.Block;
+import net.minecraft.client.multiplayer.ChunkProviderClient;
+import net.minecraft.entity.Entity;
+import net.minecraft.profiler.Profiler;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.EnumSkyBlock;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldProviderSurface;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
+import net.minecraft.world.chunk.IChunkProvider;
+import net.minecraft.world.storage.SaveHandlerMP;
+
+/**
+ * Snapshot callbacks may never tick, publish, spawn or write into the client world.
+ * Raw cut previews are intentionally not HologramRenderWorld (native renderer classification).
+ */
+abstract class HologramDetachedClientWorld extends World {
+
+    HologramDetachedClientWorld(String name) {
+        super(
+            new SaveHandlerMP(),
+            name,
+            new WorldProviderSurface(),
+            new WorldSettings(0L, WorldSettings.GameType.CREATIVE, false, false, WorldType.DEFAULT),
+            new Profiler());
+        isRemote = true;
+    }
+
+    @Override
+    protected IChunkProvider createChunkProvider() {
+        return new ChunkProviderClient(this);
+    }
+
+    @Override
+    protected int func_152379_p() {
+        return 0;
+    }
+
+    @Override
+    public Entity getEntityByID(int id) {
+        return null;
+    }
+
+    @Override
+    public boolean setBlock(int x, int y, int z, Block block, int meta, int flags) {
+        return false;
+    }
+
+    @Override
+    public void setTileEntity(int x, int y, int z, TileEntity tile) {}
+
+    @Override
+    public void removeTileEntity(int x, int y, int z) {}
+
+    @Override
+    public void markBlockForUpdate(int x, int y, int z) {}
+
+    @Override
+    public void markTileEntityChunkModified(int x, int y, int z, TileEntity tile) {}
+
+    @Override
+    public void notifyBlockChange(int x, int y, int z, Block block) {}
+
+    @Override
+    public void notifyBlocksOfNeighborChange(int x, int y, int z, Block block) {}
+
+    @Override
+    public void notifyBlockOfNeighborChange(int x, int y, int z, Block block) {}
+
+    @Override
+    public boolean spawnEntityInWorld(Entity entity) {
+        return false;
+    }
+
+    @Override
+    public void scheduleBlockUpdate(int x, int y, int z, Block block, int delay) {}
+
+    @Override
+    public boolean updateLightByType(EnumSkyBlock type, int x, int y, int z) {
+        return false;
+    }
+
+    @Override
+    public boolean func_147451_t(int x, int y, int z) {
+        return false;
+    }
+
+    @Override
+    public void markBlockRangeForRenderUpdate(int x1, int y1, int z1, int x2, int y2, int z2) {}
+}

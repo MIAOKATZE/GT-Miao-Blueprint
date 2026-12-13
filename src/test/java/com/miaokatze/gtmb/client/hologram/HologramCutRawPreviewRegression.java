@@ -5,7 +5,6 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
@@ -45,6 +44,17 @@ public final class HologramCutRawPreviewRegression {
         check(
             !world.blockExists(3, 3, 4) && world.cell(3, 3, 4) == null,
             "unselected gaps have no raw preview cell or renderable payload");
+        check(
+            !world.blockExists(4 + (1 << 26), 3, 4) && !world.blockExists(4 - (1 << 26), 3, 4)
+                && !world.blockExists(4, 4099, 4)
+                && !world.blockExists(4, 3, 4 + (1 << 26)),
+            "renderer neighbor cannot alias the native coordinate range");
+        check(
+            !world.setBlockMetadataWithNotify(4, 4099, 4, 11, 4),
+            "out-of-range skin metadata cannot reach a live row");
+        check(
+            world.getBlockMetadata(4, 3, 4) == 0 && world.getBlockMetadata(4, 4099, 4) == 0,
+            "out-of-range metadata is empty");
         NBTTagCompound row = new NBTTagCompound();
         row.setInteger("x", 2);
         row.setInteger("y", 3);
@@ -249,23 +259,8 @@ public final class HologramCutRawPreviewRegression {
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private static HologramCutRawPreviewWorld shell(BiConsumer<HologramCutRawPreviewWorld.Cell, Throwable> failure)
-        throws ReflectiveOperationException {
-        Field singleton = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        singleton.setAccessible(true);
-        HologramCutRawPreviewWorld world = (HologramCutRawPreviewWorld) ((sun.misc.Unsafe) singleton.get(null))
-            .allocateInstance(HologramCutRawPreviewWorld.class);
-        world.isRemote = true;
-        for (String name : new String[] { "cells", "renderMetadata" }) {
-            Field field = HologramCutRawPreviewWorld.class.getDeclaredField(name);
-            field.setAccessible(true);
-            field.set(world, new LinkedHashMap<String, Object>());
-        }
-        Field callback = HologramCutRawPreviewWorld.class.getDeclaredField("failure");
-        callback.setAccessible(true);
-        callback.set(world, failure);
-        return world;
+    private static HologramCutRawPreviewWorld shell(BiConsumer<HologramCutRawPreviewWorld.Cell, Throwable> failure) {
+        return new HologramCutRawPreviewWorld(new NBTTagCompound(), failure);
     }
 
     private static void check(boolean value, String message) {
