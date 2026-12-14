@@ -7,12 +7,16 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,10 +29,14 @@ public final class HologramProjectorLocalizationRegression {
 
     private static final String PREFIX = "gtmb.hologram.projector.";
     private static final Pattern PLACEHOLDER = Pattern.compile("%([1-9][0-9]*)\\$s");
+    private static final Pattern FORMAT_PLACEHOLDER = Pattern
+        .compile("%(?:([1-9][0-9]*)\\$)?([-+# 0,(<]*)([0-9]+)?(?:\\.([0-9]+))?([bBhHsScCdoxXeEfgGaAtT%n])");
+    private static final Set<String> ZH_CN_ONLY_KEYS = Collections.singleton("gtmb.tooltip.authored_locale");
 
     private HologramProjectorLocalizationRegression() {}
 
     public static void main(String[] args) throws IOException {
+        Map<String, String> englishAll = verifyAllLocaleResources();
         Map<String, String> english = read("en_US");
         for (String locale : new String[] { "zh_CN", "zh_TW" }) {
             Map<String, String> other = read(locale);
@@ -90,7 +98,11 @@ public final class HologramProjectorLocalizationRegression {
         inject("zh_TW");
         expect("藍圖庫", "library.title");
         expect("7 格 · 2 結構", "library.row_counts", 7, 2);
-        System.out.println("PASS projector localization: " + english.size() + " keys in en_US, zh_CN, zh_TW");
+        System.out.println(
+            "PASS localization: " + englishAll.size()
+                + " total keys ("
+                + english.size()
+                + " projector keys) in en_US, zh_CN, zh_TW");
     }
 
     private static void nativeWorkflowLabels() {
@@ -394,6 +406,78 @@ public final class HologramProjectorLocalizationRegression {
         }
         SimpleAssert.that(!entries.isEmpty(), "missing projector locale section: " + locale);
         return entries;
+    }
+
+    private static Map<String, String> verifyAllLocaleResources() throws IOException {
+        Map<String, String> english = readAll("en_US");
+        for (String locale : new String[] { "zh_CN", "zh_TW" }) {
+            Map<String, String> other = readAll(locale);
+            Set<String> comparableKeys = new LinkedHashSet<>(other.keySet());
+            if ("zh_CN".equals(locale)) {
+                comparableKeys.removeAll(ZH_CN_ONLY_KEYS);
+            } else {
+                for (String zhCnOnly : ZH_CN_ONLY_KEYS) {
+                    SimpleAssert
+                        .that(!other.containsKey(zhCnOnly), locale + " must not duplicate zh_CN-only key: " + zhCnOnly);
+                }
+            }
+            SimpleAssert.eq(english.keySet(), comparableKeys, "full trilingual key parity: " + locale);
+            for (Map.Entry<String, String> entry : english.entrySet()) {
+                String key = entry.getKey();
+                SimpleAssert.eq(
+                    formatPlaceholders(entry.getValue()),
+                    formatPlaceholders(other.get(key)),
+                    "String.format placeholder parity (" + locale + "): " + key);
+            }
+        }
+        return english;
+    }
+
+    private static Map<String, String> readAll(String locale) throws IOException {
+        Map<String, String> entries = new LinkedHashMap<>();
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(asset(locale), decoder))) {
+            String line;
+            int lineNumber = 0;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (lineNumber == 1) {
+                    SimpleAssert
+                        .that(!line.startsWith("\uFEFF"), "UTF-8 BOM is not allowed in language resource: " + locale);
+                }
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                int separator = line.indexOf('=');
+                SimpleAssert
+                    .that(separator > 0, "malformed language line (" + locale + ":" + lineNumber + "): " + line);
+                String key = line.substring(0, separator);
+                String value = line.substring(separator + 1);
+                SimpleAssert.that(
+                    !value.trim()
+                        .isEmpty(),
+                    "empty language value (" + locale + "): " + key);
+                SimpleAssert.that(entries.put(key, value) == null, "duplicate language key (" + locale + "): " + key);
+            }
+        }
+        SimpleAssert.that(!entries.isEmpty(), "empty language resource: " + locale);
+        return entries;
+    }
+
+    private static List<String> formatPlaceholders(String value) {
+        Matcher matcher = FORMAT_PLACEHOLDER.matcher(value);
+        List<String> specs = new ArrayList<>();
+        int implicitIndex = 0;
+        while (matcher.find()) {
+            String conversion = matcher.group(5);
+            if ("%".equals(conversion) || "n".equals(conversion)) continue;
+            String explicitIndex = matcher.group(1);
+            String index = explicitIndex != null ? explicitIndex : Integer.toString(++implicitIndex);
+            specs.add(index + ":" + conversion);
+        }
+        Collections.sort(specs);
+        return specs;
     }
 
     private static List<String> placeholders(String value) {
