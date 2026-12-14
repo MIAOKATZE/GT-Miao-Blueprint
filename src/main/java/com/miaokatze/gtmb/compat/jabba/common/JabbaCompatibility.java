@@ -3,8 +3,11 @@
 
 package com.miaokatze.gtmb.compat.jabba.common;
 
+import static com.miaokatze.gtmb.compat.internal.NativeFields.call;
+import static com.miaokatze.gtmb.compat.internal.NativeFields.get;
+import static com.miaokatze.gtmb.compat.internal.NativeFields.set;
+
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,7 +29,6 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.miaokatze.gtmb.api.GTMBExtensions;
 import com.miaokatze.gtmb.api.NativeCapture;
 import com.miaokatze.gtmb.api.ResourceContainers;
-import com.miaokatze.gtmb.compat.internal.NativeFields;
 import com.miaokatze.gtmb.hologram.HologramNativePlacement;
 import com.miaokatze.miaokatzecore.api.items.NativeItemIds;
 
@@ -386,29 +388,6 @@ public final class JabbaCompatibility {
 
     private static void require(NBTTagCompound tag, String key, int type) throws IOException {
         if (!tag.hasKey(key, type)) throw unsupported("invalid field type " + key);
-    }
-
-    private static Object get(Object source, String name) throws ReflectiveOperationException {
-        return NativeFields.find(source.getClass(), name)
-            .get(source);
-    }
-
-    private static void set(Object source, String name, Object value) throws ReflectiveOperationException {
-        NativeFields.find(source.getClass(), name)
-            .set(source, value);
-    }
-
-    private static Object call(Object source, String name, Class<?>[] parameters, Object... arguments)
-        throws ReflectiveOperationException {
-        try {
-            Method method = source.getClass()
-                .getMethod(name, parameters);
-            return method.invoke(source, arguments);
-        } catch (LinkageError failure) {
-            NoSuchMethodException wrapped = new NoSuchMethodException(name);
-            wrapped.initCause(failure);
-            throw wrapped;
-        }
     }
 
     private static IOException unsupported(String detail) {

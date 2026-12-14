@@ -24,4 +24,27 @@ public final class NativeFields {
         }
         throw new NoSuchFieldException(name);
     }
+
+    public static Object get(Object source, String name) throws ReflectiveOperationException {
+        return NativeFields.find(source.getClass(), name)
+            .get(source);
+    }
+
+    public static void set(Object source, String name, Object value) throws ReflectiveOperationException {
+        NativeFields.find(source.getClass(), name)
+            .set(source, value);
+    }
+
+    public static Object call(Object source, String name, Class<?>[] parameters, Object... arguments)
+        throws ReflectiveOperationException {
+        try {
+            return source.getClass()
+                .getMethod(name, parameters)
+                .invoke(source, arguments);
+        } catch (LinkageError failure) {
+            NoSuchMethodException wrapped = new NoSuchMethodException(name);
+            wrapped.initCause(failure);
+            throw wrapped;
+        }
+    }
 }

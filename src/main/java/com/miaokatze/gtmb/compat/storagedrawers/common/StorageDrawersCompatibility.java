@@ -3,6 +3,10 @@
 
 package com.miaokatze.gtmb.compat.storagedrawers.common;
 
+import static com.miaokatze.gtmb.compat.internal.NativeFields.call;
+import static com.miaokatze.gtmb.compat.internal.NativeFields.get;
+import static com.miaokatze.gtmb.compat.internal.NativeFields.set;
+
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.math.BigInteger;
@@ -27,7 +31,6 @@ import net.minecraft.world.World;
 import com.miaokatze.gtmb.api.GTMBExtensions;
 import com.miaokatze.gtmb.api.NativeCapture;
 import com.miaokatze.gtmb.api.ResourceContainers;
-import com.miaokatze.gtmb.compat.internal.NativeFields;
 import com.miaokatze.gtmb.hologram.HologramNativePlacement;
 import com.miaokatze.miaokatzecore.api.items.NativeItemIds;
 
@@ -405,29 +408,6 @@ public final class StorageDrawersCompatibility {
     private static void keys(NBTTagCompound tag, String... allowed) throws IOException {
         Set<String> names = new HashSet<>(Arrays.asList(allowed));
         for (Object key : tag.func_150296_c()) if (!names.contains(key)) throw unsupported("unreviewed field " + key);
-    }
-
-    private static Object get(Object source, String name) throws ReflectiveOperationException {
-        return NativeFields.find(source.getClass(), name)
-            .get(source);
-    }
-
-    private static void set(Object source, String name, Object value) throws ReflectiveOperationException {
-        NativeFields.find(source.getClass(), name)
-            .set(source, value);
-    }
-
-    private static Object call(Object source, String name, Class<?>[] parameters, Object... arguments)
-        throws ReflectiveOperationException {
-        try {
-            return source.getClass()
-                .getMethod(name, parameters)
-                .invoke(source, arguments);
-        } catch (LinkageError failure) {
-            NoSuchMethodException wrapped = new NoSuchMethodException(name);
-            wrapped.initCause(failure);
-            throw wrapped;
-        }
     }
 
     private static Object callDeclared(Object source, String name, Class<?>[] parameters, Object... arguments)
