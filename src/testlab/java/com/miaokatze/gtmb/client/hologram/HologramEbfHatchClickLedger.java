@@ -39,7 +39,7 @@ final class HologramEbfHatchClickLedger {
         this.scene = scene;
         this.fixtureOwner = fixtureOwner;
         this.graph = screen.ui;
-        this.oldPin = screen.ui.annotations.pinnedAnnotation();
+        this.oldPin = screen.ui.annotations.pinnedAnnotation;
         evidence.put("clickLedger", row);
         row.put("schema", "gtmb-ebf-hatch-click-ledger-v1");
         row.put("acceptedWidget", "not exposed by ModularPanel in MUI2 2.3.94; handled is not a widget receipt");
@@ -162,20 +162,20 @@ final class HologramEbfHatchClickLedger {
             s.put("job", state.data.getInteger("job"));
             for (String key : EDIT_GATES) s.put(key, state.data.getBoolean(key));
             s.put("physicalCameraGesture", !ui.preview.blueprintCameraControls() && ui.preview.cameraGestureActive());
-            s.put("inventoryDragging", ui.preview.inventoryDragging());
-            s.put("boxSelecting", ui.preview.boxSelecting());
+            s.put("inventoryDragging", ui.preview.inventoryDragging);
+            s.put("boxSelecting", ui.preview.boxSelecting);
             s.put(
                 "gizmoAxis",
                 ui.preview.gizmo()
                     .axis());
             s.put("textBoxActive", ui.textBoxes.active());
             // Only report the comparison, never the identifier, annotation text or player data.
-            s.put("annotationPinChanged", !oldPin.equals(ui.annotations.pinnedAnnotation()));
+            s.put("annotationPinChanged", !oldPin.equals(ui.annotations.pinnedAnnotation));
             s.put(
                 "selectionVersion",
                 ui.preview.selection()
                     .version());
-            s.put("selected", ui.preview.selected());
+            s.put("selected", ui.preview.selected);
             s.put(
                 "selectionIndices",
                 ui.preview.selection()

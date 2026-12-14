@@ -94,7 +94,7 @@ final class HologramEditorLibraryPane {
             HologramEditorNativeTheme.label(() -> projector("library.save_shortcut"))
                 .widthRel(1f)
                 .height(30));
-        IWidget name = ui.shell.adoptField(ui.library.presetNameField())
+        IWidget name = ui.shell.adoptField(ui.library.presetNameField)
             .name("library_name")
             .widthRel(1f)
             .height(20);
@@ -267,14 +267,14 @@ final class HologramEditorLibraryPane {
                 .childPadding(3)
                 .setEnabledIf(widget -> total > ROW_WINDOW)
                 .child(
-                    local(LOCAL_PREVIOUS, () -> "◂", () -> ui.library.libraryOffset() > 0, () -> offset(-ROW_WINDOW))
+                    local(LOCAL_PREVIOUS, () -> "◂", () -> ui.library.libraryOffset > 0, () -> offset(-ROW_WINDOW))
                         .width(25)
                         .height(18))
                 .child(
                     HologramEditorNativeTheme
                         .label(
-                            () -> (ui.library.libraryOffset() + 1) + "–"
-                                + Math.min(total, ui.library.libraryOffset() + ROW_WINDOW)
+                            () -> (ui.library.libraryOffset + 1) + "–"
+                                + Math.min(total, ui.library.libraryOffset + ROW_WINDOW)
                                 + " / "
                                 + total)
                         .expanded()
@@ -283,7 +283,7 @@ final class HologramEditorLibraryPane {
                     local(
                         LOCAL_NEXT,
                         () -> "▸",
-                        () -> ui.library.libraryOffset() + ROW_WINDOW < total,
+                        () -> ui.library.libraryOffset + ROW_WINDOW < total,
                         () -> offset(ROW_WINDOW)).width(25)
                             .height(18)));
         footer.child(
@@ -438,14 +438,14 @@ final class HologramEditorLibraryPane {
         list.child(
             action(
                 142,
-                () -> projector("library.keep_nbt", ui.processing.retainNbt() ? "✓" : "×"),
+                () -> projector("library.keep_nbt", ui.processing.retainNbt ? "✓" : "×"),
                 this::editing,
                 () -> projector("library.keep_nbt_help")).widthRel(1f)
                     .height(18));
         list.child(
             action(
                 143,
-                () -> projector("library.keep_covers", ui.processing.retainCovers() ? "✓" : "×"),
+                () -> projector("library.keep_covers", ui.processing.retainCovers ? "✓" : "×"),
                 this::editing,
                 () -> projector("library.keep_covers_help")).widthRel(1f)
                     .height(18));
@@ -503,12 +503,12 @@ final class HologramEditorLibraryPane {
                 .toLowerCase(Locale.ROOT);
         previousRaw = raw;
         boolean changed = !previousQuery.equals(query) || previousPublic != ui.library.publicLibrary();
-        if (changed) ui.library.libraryOffset(0);
+        if (changed) ui.library.libraryOffset = 0;
         previousQuery = query;
         previousPublic = ui.library.publicLibrary();
         // Local worker and server reply publish new lists, even for same-size rescans. Tutorial NBT is mutable.
         boolean refilter = changed || filtered != source || catalogTotal != source.tagCount() || mutable;
-        if (!refilter && boundOffset == ui.library.libraryOffset() && boundVersion == ui.library.bindingVersion()) {
+        if (!refilter && boundOffset == ui.library.libraryOffset && boundVersion == ui.library.bindingVersion()) {
             return;
         }
         if (refilter) {
@@ -525,8 +525,8 @@ final class HologramEditorLibraryPane {
             total = matches.size();
         }
         int offset = Math
-            .max(0, Math.min(ui.library.libraryOffset(), Math.max(0, (total - 1) / ROW_WINDOW * ROW_WINDOW)));
-        ui.library.libraryOffset(offset);
+            .max(0, Math.min(ui.library.libraryOffset, Math.max(0, (total - 1) / ROW_WINDOW * ROW_WINDOW)));
+        ui.library.libraryOffset = offset;
         int count = Math.min(ROW_WINDOW, total - offset);
         if (rowList != null) while (rows.size() < count) addRow();
         for (int slot = 0; slot < rows.size(); slot++) {
@@ -655,10 +655,8 @@ final class HologramEditorLibraryPane {
     }
 
     private void offset(int delta) {
-        ui.library.libraryOffset(
-            Math.max(
-                0,
-                Math.min(ui.library.libraryOffset() + delta, Math.max(0, (total - 1) / ROW_WINDOW * ROW_WINDOW))));
+        ui.library.libraryOffset = Math
+            .max(0, Math.min(ui.library.libraryOffset + delta, Math.max(0, (total - 1) / ROW_WINDOW * ROW_WINDOW)));
         if (rowList != null && rowList.isValid()) rowList.getScrollData()
             .scrollTo(rowList.getScrollArea(), 0);
         refresh();

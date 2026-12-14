@@ -160,7 +160,7 @@ public final class HologramLibraryAdminUiRegression {
             minecraft.theWorld = null;
             click(targets, "modal.close");
             SimpleAssert.that(
-                !ui.library.libraryAdminDrawer(),
+                !ui.library.libraryAdminDrawer,
                 "actual native ADMIN close does not rely on a background panel tick or dedicated-server context");
             projectionDiscardClosesModalBeforeHandoff(unsafe, minecraft, screen, ui, targets);
         } finally {
@@ -261,12 +261,12 @@ public final class HologramLibraryAdminUiRegression {
         for (int i = 0; i < 8; i++) points[i] = frame.project(1 + (i & 1), i >> 1 & 1, i >> 2);
         var overlay = new HologramEditorAnnotationOverlay(ui);
         var axis = java.util.Collections.singletonList("axis");
-        var beforeTooltip = ui.canvas.tooltip();
+        var beforeTooltip = ui.canvas.tooltip;
         try (var space = ui.canvas.nativeSceneSpace(64, 30, frame.coordinates)) {
             presented.set(renderer, state);
             camera.set(renderer, frame);
             session.set(ui.session, state);
-            ui.canvas.tooltip(axis);
+            ui.canvas.tooltip = axis;
             for (int mask = 0; mask < 4; mask++) {
                 hints.clear();
                 outlines.clear();
@@ -297,7 +297,7 @@ public final class HologramLibraryAdminUiRegression {
             camera.set(renderer, null);
             presented.set(renderer, null);
             session.set(ui.session, previous);
-            ui.canvas.tooltip(beforeTooltip);
+            ui.canvas.tooltip = beforeTooltip;
         }
         System.out.println("OVERLAP_PASS layouts=4 sharedPoints=36 framePairs=36");
     }

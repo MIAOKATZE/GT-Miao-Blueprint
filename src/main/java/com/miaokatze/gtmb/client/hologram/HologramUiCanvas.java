@@ -60,11 +60,11 @@ final class HologramUiCanvas {
 
     private boolean compactControls;
 
-    private int originX;
+    int originX;
 
-    private int originY;
+    int originY;
 
-    private float scale = 1;
+    float scale = 1;
     private final HologramEditorLayout layout = new HologramEditorLayout();
     private CanvasTransform drawingSpace = CanvasTransform.identity(), pointerSpace = CanvasTransform.identity();
     private int rootMouseX, rootMouseY;
@@ -117,7 +117,7 @@ final class HologramUiCanvas {
 
     private long renderGeneration;
 
-    private List<String> tooltip;
+    List<String> tooltip;
 
     static final class Control {
 
@@ -253,18 +253,18 @@ final class HologramUiCanvas {
                 .isEmpty()
                     ? HologramGuidance.modalAccent(id, 176, 177)
                     : ui.nbt.nbtDrawer() ? HologramGuidance.modalAccent(id, 173, 172)
-                        : ui.annotations.promptDrawer() ? HologramGuidance.modalAccent(id, 158, 151)
-                            : ui.annotations.versionsDrawer() ? HologramGuidance.modalAccent(id, 160, 151)
-                                : ui.config.resetReview() ? HologramGuidance.modalAccent(id, 137, 136)
+                        : ui.annotations.promptDrawer ? HologramGuidance.modalAccent(id, 158, 151)
+                            : ui.annotations.versionsDrawer ? HologramGuidance.modalAccent(id, 160, 151)
+                                : ui.config.resetReview ? HologramGuidance.modalAccent(id, 137, 136)
                                     : HologramGuidance.accent(
                                         ui.session.state(),
                                         id,
-                                        ui.preview.selected(),
-                                        ui.library.libraryDrawer(),
-                                        ui.review.confirmation(),
+                                        ui.preview.selected,
+                                        ui.library.libraryDrawer,
+                                        ui.review.confirmation,
                                         ui.library.selectedPresetExists());
         if (id == 330 && ui.textBoxes.active()) accent = HologramUiAccent.WARNING;
-        if (ui.bindings.networkDrawer()) accent = HologramNetworkBindingNavigation.accent(
+        if (ui.bindings.networkDrawer) accent = HologramNetworkBindingNavigation.accent(
             id,
             ui.session.state().data,
             ui.bindings.networkGroupIndex(),
@@ -272,18 +272,18 @@ final class HologramUiCanvas {
                 .pending(),
             ui.bindings.networkRebindSelected());
         else if (ui.processing.processingFlow() != null) accent = ui.processing.guidanceAccent(id);
-        else if (ui.review.confirmation() && (id == 169 || id == 55)
+        else if (ui.review.confirmation && (id == 169 || id == 55)
             && HologramPlacementConfirmation.cacheResources(ui.session.state().data)
                 .tagCount() > 0)
             accent = HologramPlacementConfirmation.emptyCacheFallback(ui.session.state().data) ? 0xffce86
                 : id == 169 ? 0x68dded : accent;
-        else if (ui.library.discardReview() || ui.library.overwriteReview()
-            || ui.processing.processingPresetSaveReview()) accent = HologramGuidance.modalAccent(id, 224, 225);
+        else if (ui.library.discardReview() || ui.library.overwriteReview() || ui.processing.processingPresetSaveReview)
+            accent = HologramGuidance.modalAccent(id, 224, 225);
         else if (ui.ae.aeReview() == null && !ui.nbt.nbtDrawer()
-            && !ui.annotations.promptDrawer()
-            && !ui.annotations.versionsDrawer()
-            && !ui.review.confirmation()
-            && !ui.config.resetReview()) {
+            && !ui.annotations.promptDrawer
+            && !ui.annotations.versionsDrawer
+            && !ui.review.confirmation
+            && !ui.config.resetReview) {
                 int contextual = ui.memory.contextualAccent(id);
                 if (contextual != 0 || id == 50 || id == 146 || id == 141) accent = contextual;
             }
@@ -448,7 +448,7 @@ final class HologramUiCanvas {
             case 33:
                 return "只放外壳：可回退位置使用外壳，固定接口仍需手动补齐。允许仓室：服务端可验证仓室候选；不保证机器成型。";
             case 50:
-                return HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision())
+                return HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision)
                     ? "重新打开本次缺料复核；保留服务端的二次确认，不重新扫描。"
                     : "先查看当前材料与改动，再明确确认施工。";
             case 51:
@@ -458,7 +458,7 @@ final class HologramUiCanvas {
             case 55:
                 if (HologramPlacementConfirmation.emptyCacheFallback(ui.session.state().data))
                     return "缓存余额不足，本次将以空缓存放置；点击此按钮明确接受。若需要保留缓存，请返回补足能源来源后重新核对。";
-                return HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision())
+                return HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision)
                     ? "再次确认后仅放置现有材料能够满足的方块；缺口保持未放置，完成统计来自服务端。"
                     : HologramPlacementConfirmation.lockedBlueprint(ui.session.state().data)
                         && ui.session.state().data.getInteger("missing") > 0 ? "首次确认将请求服务端复核缺口；缺料时需再次明确确认仅放已有。"
@@ -556,12 +556,12 @@ final class HologramUiCanvas {
             ui.session.state().data,
             id,
             ui.processing.processingFlow() != null && ui.processing.processingFlow().stage == 5,
-            ui.library.overwriteReview() || ui.processing.processingPresetSaveReview());
+            ui.library.overwriteReview() || ui.processing.processingPresetSaveReview);
     }
 
     boolean rejectLocalPlanAction(int id) {
         if (!localPlanBlockedControl(id)) return false;
-        ui.session.notice(localPlanReason(ui.session.state().data));
+        ui.session.notice = localPlanReason(ui.session.state().data);
         return true;
     }
 
@@ -676,24 +676,6 @@ final class HologramUiCanvas {
         return mapped;
     }
 
-    int originX() {
-        return this.originX;
-    }
-
-    int originX(int value) {
-        this.originX = value;
-        return value;
-    }
-
-    int originY() {
-        return this.originY;
-    }
-
-    int originY(int value) {
-        this.originY = value;
-        return value;
-    }
-
     long renderGeneration() {
         return this.renderGeneration;
     }
@@ -702,24 +684,6 @@ final class HologramUiCanvas {
         long before = this.renderGeneration;
         this.renderGeneration += delta;
         return postfix ? before : this.renderGeneration;
-    }
-
-    float scale() {
-        return this.scale;
-    }
-
-    float scale(float value) {
-        this.scale = value;
-        return value;
-    }
-
-    List<String> tooltip() {
-        return this.tooltip;
-    }
-
-    List<String> tooltip(List<String> value) {
-        this.tooltip = value;
-        return value;
     }
 
     void resize() {

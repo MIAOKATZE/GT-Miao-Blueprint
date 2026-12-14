@@ -809,8 +809,7 @@ public final class HologramNativeViewportRegression {
                     a.apply("editBlueprintPrompt", unsaved);
                     new HologramLocalBlueprintWorkspace(ui).placeCurrent();
                     check(
-                        a.dirty() && ui.session.notice()
-                            .contains("先保存"),
+                        a.dirty() && ui.session.notice.contains("先保存"),
                         "dirty native workbench cannot place an older version");
                     a.apply("editUndo", new NBTTagCompound());
                     check(!a.dirty(), "undo restores saved workbench version");

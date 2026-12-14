@@ -95,8 +95,8 @@ final class HologramCarriedControllerClient {
                 var data = active.ui.session.state().data;
                 diagnostic.addProperty("materialDialog", active.ui.review.materialDialogOpen());
                 diagnostic.addProperty("control55", active.ui.review.materialControlEnabled(55));
-                diagnostic.addProperty("confirmation", active.ui.review.confirmation());
-                diagnostic.addProperty("confirmedRevision", active.ui.review.confirmedRevision());
+                diagnostic.addProperty("confirmation", active.ui.review.confirmation);
+                diagnostic.addProperty("confirmedRevision", active.ui.review.confirmedRevision);
                 diagnostic.addProperty("sessionRevision", active.ui.session.revision());
                 diagnostic.addProperty("editable", active.ui.session.editable());
                 diagnostic.addProperty("pendingQuote", active.ui.session.materialReviewPending());
@@ -113,13 +113,13 @@ final class HologramCarriedControllerClient {
                 diagnostic.addProperty("forceReady", data.getBoolean("forcePlacementReady"));
                 diagnostic.addProperty("validating", data.getBoolean("placementValidating"));
                 diagnostic.addProperty("nbtDrawer", active.ui.nbt.nbtDrawer());
-                diagnostic.addProperty("networkDrawer", active.ui.bindings.networkDrawer());
+                diagnostic.addProperty("networkDrawer", active.ui.bindings.networkDrawer);
                 diagnostic.addProperty("identityDrawer", active.ui.identity.deidentificationDrawer());
                 diagnostic.addProperty("aeReview", active.ui.ae.aeReview() != null);
                 diagnostic.addProperty("aeNavigation", active.ui.ae.aeReviewNavigation() != null);
                 diagnostic.addProperty("libraryDiscard", active.ui.library.discardReview());
                 diagnostic.addProperty("libraryOverwrite", active.ui.library.overwriteReview());
-                diagnostic.addProperty("presetSaveReview", active.ui.processing.processingPresetSaveReview());
+                diagnostic.addProperty("presetSaveReview", active.ui.processing.processingPresetSaveReview);
                 diagnostic.addProperty("tutorial", active.ui.tutorial.active());
                 diagnostic.addProperty(
                     "rootValid",

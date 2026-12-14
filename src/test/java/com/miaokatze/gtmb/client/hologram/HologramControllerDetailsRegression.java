@@ -773,7 +773,7 @@ public final class HologramControllerDetailsRegression {
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("detached native configuration fixture", failure);
         }
-        ui.preview.selected(1);
+        ui.preview.selected = 1;
         ui.preview.selection()
             .click(1, false);
         NBTTagCompound full = ui.config.configuration();
@@ -784,7 +784,7 @@ public final class HologramControllerDetailsRegression {
                     .isEmpty(),
             "native execution always reviews the full target rather than a selected hatch or family");
         SimpleAssert.that(
-            ui.preview.selected() == 1 && ui.preview.selection()
+            ui.preview.selected == 1 && ui.preview.selection()
                 .size() == 1,
             "full-target execution leaves the user's visual selection intact");
         SimpleAssert.that(

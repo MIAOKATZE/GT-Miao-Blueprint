@@ -22,7 +22,7 @@ final class HologramUiShortcuts {
         this.ui = ui;
     }
 
-    private boolean shortcutsDrawer;
+    boolean shortcutsDrawer;
 
     private int captureBinding = -1;
     private int bindingPage;
@@ -42,15 +42,14 @@ final class HologramUiShortcuts {
     boolean idleHintsVisible(long now) {
         return idleHints.visible(now) && !HologramBackgroundTasks.busy()
             && !ui.library.saveGuidanceOpen()
-            && !ui.preview.inventory()
+            && !ui.preview.inventory
             && ui.tools.commands()
                 .sceneAvailable()
             && !ui.tools.modalOpen()
-            && !ui.preview.boxSelecting()
+            && !ui.preview.boxSelecting
             && ui.preview.gizmo()
                 .axis() < 0
-            && ui.annotations.pinnedAnnotation()
-                .isEmpty()
+            && ui.annotations.pinnedAnnotation.isEmpty()
             && !ui.session.state().cells.isEmpty();
     }
 
@@ -58,7 +57,7 @@ final class HologramUiShortcuts {
         String editing = ui.session.state().data.getBoolean("virtual")
             ? (projectorOr("native.ui.middle_drag_pans_left_drag_rotates", "中键拖动平移 · 左键拖动旋转 ·") + " ") + geometryHelp()
                 + (" " + projectorOr("native.ui.currently", "（当前") + " ")
-                + (ui.preview.moveHandles() ? projectorOr("native.ui.on", "开") : projectorOr("native.ui.off", "关"))
+                + (ui.preview.moveHandles ? projectorOr("native.ui.on", "开") : projectorOr("native.ui.off", "关"))
                 + projectorOr("native.ui.text", "）")
             : viewHelp();
         return java.util.Arrays.asList(
@@ -146,10 +145,9 @@ final class HologramUiShortcuts {
             case 115:
                 ui.tools.commands()
                     .defaults();
-                ui.session.notice(
-                    ui.tools.commands()
-                        .save() ? projectorOr("native.ui.all_editor_shortcuts_restored", "已恢复全部编辑器快捷键")
-                            : projectorOr("native.ui.could_not_save_shortcuts", "快捷键保存失败"));
+                ui.session.notice = ui.tools.commands()
+                    .save() ? projectorOr("native.ui.all_editor_shortcuts_restored", "已恢复全部编辑器快捷键")
+                        : projectorOr("native.ui.could_not_save_shortcuts", "快捷键保存失败");
                 return true;
             case BINDING_PREVIOUS:
                 bindingPage = Math.max(0, bindingPage - 1);
@@ -173,12 +171,12 @@ final class HologramUiShortcuts {
                     if (ui.tools.commands()
                         .bind(this.captureBinding, key, HologramKeyBindings.modifiers())) {
                         this.captureBinding = -1;
-                        ui.session.notice(
-                            ui.tools.commands()
-                                .save() ? projectorOr("native.ui.editor_shortcuts_saved", "编辑器快捷键已保存")
-                                    : projectorOr("native.ui.could_not_save_shortcuts", "快捷键保存失败"));
-                    } else ui.session
-                        .notice(projectorOr("native.ui.this_binding_is_in_use_e_esc", "该组合已使用；E/Esc保留逐级返回与退出，请选择其他按键"));
+                        ui.session.notice = ui.tools.commands()
+                            .save() ? projectorOr("native.ui.editor_shortcuts_saved", "编辑器快捷键已保存")
+                                : projectorOr("native.ui.could_not_save_shortcuts", "快捷键保存失败");
+                    } else ui.session.notice = projectorOr(
+                        "native.ui.this_binding_is_in_use_e_esc",
+                        "该组合已使用；E/Esc保留逐级返回与退出，请选择其他按键");
                 }
             return true;
         }
@@ -195,15 +193,6 @@ final class HologramUiShortcuts {
 
     HologramKeyBindings keyBindings() {
         return this.keyBindings;
-    }
-
-    boolean shortcutsDrawer() {
-        return this.shortcutsDrawer;
-    }
-
-    boolean shortcutsDrawer(boolean value) {
-        this.shortcutsDrawer = value;
-        return value;
     }
 
     void loadBindings() {

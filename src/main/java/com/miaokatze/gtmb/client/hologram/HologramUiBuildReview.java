@@ -27,15 +27,15 @@ final class HologramUiBuildReview implements LocalView {
         this.ui = ui;
     }
 
-    private int materialOffset;
+    int materialOffset;
 
-    private boolean resourceReview;
+    boolean resourceReview;
 
-    private boolean confirmation;
+    boolean confirmation;
 
-    private long confirmedRevision = -1;
+    long confirmedRevision = -1;
 
-    private long seenPlacementReviewNonce;
+    long seenPlacementReviewNonce;
     private long seenOperationReviewSequence = -1;
     private long requestedOperationReviewSequence = -1;
 
@@ -54,7 +54,7 @@ final class HologramUiBuildReview implements LocalView {
 
     private NBTTagCompound reviewedCacheQuote;
 
-    private String lastFooterScope = "";
+    String lastFooterScope = "";
 
     private String lastReviewedScope = "";
 
@@ -123,7 +123,7 @@ final class HologramUiBuildReview implements LocalView {
         if (!state.data.getBoolean("localStandardController")) return false;
         if (root == null || !root.localMaterialOwnerCurrent(ui)) {
             closeLocalMaterials();
-            ui.session.notice(projectorOr("stock.owner_changed", "控制器或手持投影仪已变化，请重新打开结构。"));
+            ui.session.notice = projectorOr("stock.owner_changed", "控制器或手持投影仪已变化，请重新打开结构。");
             return true; // A stale local control must not fall through to the legacy query.
         }
         if (root.nativeControllerState()
@@ -132,7 +132,7 @@ final class HologramUiBuildReview implements LocalView {
             return true;
         }
         String blocker = HologramPlacementConfirmation.localStructureReviewBlocker(state);
-        if (!blocker.isEmpty() && !nativeMaterialInspectionReady()) ui.session.notice(blocker);
+        if (!blocker.isEmpty() && !nativeMaterialInspectionReady()) ui.session.notice = blocker;
         else {
             NBTTagCompound settings = ui.config.configuration();
             var site = root.stockNativeSite();
@@ -164,7 +164,7 @@ final class HologramUiBuildReview implements LocalView {
             && (ui.session.state().nativeViewport != null || ui.session.state().compactViewport != null
                 ? localMaterialPaneCurrent()
                 : root.localMaterialOwnerCurrent(ui))
-            && localMaterials.current(ui.session.state(), ui.preview.layer())
+            && localMaterials.current(ui.session.state(), ui.preview.layer)
             && (ui.session.state().data.getBoolean("localStandardController")
                 || localMaterialSelectionVersion == ui.preview.selection()
                     .version()
@@ -315,7 +315,7 @@ final class HologramUiBuildReview implements LocalView {
         String blocker = localSubmitBlocker();
         if (!blocker.isEmpty()) {
             localMaterialNotice = blocker;
-            ui.session.notice(blocker);
+            ui.session.notice = blocker;
             com.miaokatze.gtmb.hologram.HologramStockActionTrace.event("client.blocked", null, "ineligible");
         }
     }
@@ -442,7 +442,7 @@ final class HologramUiBuildReview implements LocalView {
     }
 
     void stockNativeNotice(String message) {
-        ui.session.notice(message);
+        ui.session.notice = message;
         if (localStockSite != null && localMaterials != null) localMaterialNotice = message;
     }
 
@@ -460,11 +460,11 @@ final class HologramUiBuildReview implements LocalView {
                 localMaterialNotice = projectorOr(
                     "native.ui.discount_shown_add_one_decorative_voucher_to",
                     "生存施工前请在主背包补充一张猫猫装饰抵用券，或取消勾选。");
-                ui.session.notice(localMaterialNotice);
+                ui.session.notice = localMaterialNotice;
                 return;
             }
             com.miaokatze.gtmb.hologram.HologramStockActionTrace.event("client.click", null, "confirm");
-            ui.session.notice("");
+            ui.session.notice = "";
             // True means only that this local action sent or scheduled the request, never server acceptance.
             NBTTagCompound settings = localMaterials.settings();
             if (localVoucherRequested) settings.setBoolean(HologramStockNativeWire.USE_DECORATION_VOUCHER, true);
@@ -473,7 +473,7 @@ final class HologramUiBuildReview implements LocalView {
                 HologramScreen root = ui.host == null ? null : ui.host.parent();
                 if (localStockSite == null || root == null || !root.stockNativePending()) closeLocalMaterials();
             } else {
-                localMaterialNotice = ui.session.notice();
+                localMaterialNotice = ui.session.notice;
                 if (localMaterialNotice.isEmpty())
                     localMaterialNotice = projectorOr("stock.submit_failed", "未提交施工，请检查当前状态后重试。");
                 // A dispatch error might originate in external content; do not log its arbitrary message.
@@ -491,13 +491,13 @@ final class HologramUiBuildReview implements LocalView {
         updateMaterialReviewPresentation();
         if (ui.host == null || ui.host.parent() == null) return;
         boolean unobstructed = !ui.session.state().data.getBoolean("placementValidating") && !ui.nbt.nbtDrawer()
-            && !ui.bindings.networkDrawer()
+            && !ui.bindings.networkDrawer
             && !ui.identity.deidentificationDrawer()
             && ui.ae.aeReview() == null
             && ui.ae.aeReviewNavigation() == null
             && !ui.library.discardReview()
             && !ui.library.overwriteReview()
-            && !ui.processing.processingPresetSaveReview();
+            && !ui.processing.processingPresetSaveReview;
         retireStaleLocalMaterials();
         boolean local = (localMaterials != null || !localMaterialNotice.isEmpty() && localMaterialPaneCurrent())
             && !confirmation
@@ -668,7 +668,7 @@ final class HologramUiBuildReview implements LocalView {
                 : root.nativeStatusCaption();
             return nativeCompletionCaption(
                 root != null && root.stockNativePending() ? stage : "",
-                ui.session.notice(),
+                ui.session.notice,
                 stage);
         }
         String summary = ui.session.state().data.getBoolean("jobPartialPlacement")
@@ -725,7 +725,7 @@ final class HologramUiBuildReview implements LocalView {
                         if (HologramPlacementConfirmation.forceReview(ui.session.state().data, this.confirmedRevision))
                             this.confirmation = true;
                         else {
-                            ui.session.awaitingScan(true);
+                            ui.session.awaitingScan = true;
                             NBTTagCompound preflight = ui.config.configuration();
                             if (!ui.session.state().data.getBoolean("virtual"))
                                 preflight.setBoolean("operationPreflight", true);
@@ -745,17 +745,16 @@ final class HologramUiBuildReview implements LocalView {
             case 54:
                 dismissConfirmation();
                 if (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation")) {
-                    ui.library.libraryDrawer(true);
+                    ui.library.libraryDrawer = true;
                     ui.session.send("cancelBlueprintPlacement", null, true);
                 }
                 return true;
             case 55:
                 if (this.confirmation && !HologramPlacementConfirmation
                     .cacheReviewMatches(ui.session.state().data, this.reviewedCacheQuote)) {
-                    ui.session.notice(
-                        projectorOr(
-                            "native.ui.the_cache_quote_changed_review_the_confirmation",
-                            "缓存报价已变化，请重新核对当前确认信息后再放置"));
+                    ui.session.notice = projectorOr(
+                        "native.ui.the_cache_quote_changed_review_the_confirmation",
+                        "缓存报价已变化，请重新核对当前确认信息后再放置");
                     return true;
                 }
                 if (ui.session.editable() && !ui.session.materialReviewPending()
@@ -827,8 +826,8 @@ final class HologramUiBuildReview implements LocalView {
         confirmation = false;
         reviewedCacheQuote = null;
         if (ui.session.state().data.getBoolean("virtual") || !ui.workspaces.hasProjectionContent()) return;
-        if (!wasConfirming && !ui.session.awaitingScan() && requestedOperationReviewSequence < 0) return;
-        ui.session.awaitingScan(false);
+        if (!wasConfirming && !ui.session.awaitingScan && requestedOperationReviewSequence < 0) return;
+        ui.session.awaitingScan = false;
         long review = Math.max(requestedOperationReviewSequence, seenOperationReviewSequence);
         if (review < 0) return;
         requestedOperationReviewSequence = -1;
@@ -879,32 +878,14 @@ final class HologramUiBuildReview implements LocalView {
     }
 
     void acknowledgeScan(HologramState next) {
-        if (ui.session.awaitingScan() && ui.session.pendingSequence() < 0 && !next.data.getBoolean("capturePending")) {
-            ui.session.awaitingScan(false);
+        if (ui.session.awaitingScan && ui.session.pendingSequence() < 0 && !next.data.getBoolean("capturePending")) {
+            ui.session.awaitingScan = false;
             if (next.data.getBoolean("supported") && !ui.workspaces.hasProjectionContent()) {
                 confirmedRevision = ui.session.revision();
                 materialOffset = 0;
                 confirmation = true;
             }
         }
-    }
-
-    boolean confirmation() {
-        return this.confirmation;
-    }
-
-    boolean confirmation(boolean value) {
-        this.confirmation = value;
-        return value;
-    }
-
-    long confirmedRevision() {
-        return this.confirmedRevision;
-    }
-
-    long confirmedRevision(long value) {
-        this.confirmedRevision = value;
-        return value;
     }
 
     String lastCacheReviewSummary() {
@@ -931,59 +912,23 @@ final class HologramUiBuildReview implements LocalView {
         return this.lastEmptyCacheReview;
     }
 
-    String lastFooterScope() {
-        return this.lastFooterScope;
-    }
-
-    String lastFooterScope(String value) {
-        this.lastFooterScope = value;
-        return value;
-    }
-
     String lastReviewedScope() {
         return this.lastReviewedScope;
-    }
-
-    int materialOffset() {
-        return this.materialOffset;
-    }
-
-    int materialOffset(int value) {
-        this.materialOffset = value;
-        return value;
     }
 
     HologramPlacementReviewContext placementReviewContext() {
         return this.placementReviewContext;
     }
 
-    boolean resourceReview() {
-        return this.resourceReview;
-    }
-
-    boolean resourceReview(boolean value) {
-        this.resourceReview = value;
-        return value;
-    }
-
     NBTTagCompound reviewedCacheQuote() {
         return this.reviewedCacheQuote;
-    }
-
-    long seenPlacementReviewNonce() {
-        return this.seenPlacementReviewNonce;
-    }
-
-    long seenPlacementReviewNonce(long value) {
-        this.seenPlacementReviewNonce = value;
-        return value;
     }
 
     void initializeReview() {
         if (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation")
             && !ui.session.state().data.getBoolean("presetBrowseForPlacement")) {
-            ui.review.confirmation(true);
-            ui.review.confirmedRevision(ui.session.revision());
+            ui.review.confirmation = true;
+            ui.review.confirmedRevision = ui.session.revision();
         }
     }
 

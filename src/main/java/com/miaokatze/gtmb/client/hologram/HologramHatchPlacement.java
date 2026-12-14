@@ -47,7 +47,7 @@ final class HologramHatchPlacement {
         if (draft.casings()
             .isEmpty()) {
             draft = null;
-            ui.session.notice(projectorOr("native.hatch_presets.placement_unavailable", "结构预览中没有外壳。"));
+            ui.session.notice = projectorOr("native.hatch_presets.placement_unavailable", "结构预览中没有外壳。");
             return false;
         }
         models = new ArrayList<>(available.values());
@@ -79,7 +79,7 @@ final class HologramHatchPlacement {
     void targetChanged(HologramState target) {
         if (active() && !draft.matches(target)) {
             cancel();
-            ui.session.notice(projectorOr("native.ui.the_structure_target_changed", "结构目标已变化"));
+            ui.session.notice = projectorOr("native.ui.the_structure_target_changed", "结构目标已变化");
         }
     }
 

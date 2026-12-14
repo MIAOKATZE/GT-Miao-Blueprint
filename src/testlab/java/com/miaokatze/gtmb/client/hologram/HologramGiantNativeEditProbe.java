@@ -444,7 +444,7 @@ public final class HologramGiantNativeEditProbe {
             }
             return;
         }
-        if (!screen.ui.library.libraryDrawer()) {
+        if (!screen.ui.library.libraryDrawer) {
             if (!libraryOpenInput && screen.ui.shell.targetBounds("header.library") != null) {
                 nativeTarget("header.library", "openLibrary");
                 libraryOpenInput = true;

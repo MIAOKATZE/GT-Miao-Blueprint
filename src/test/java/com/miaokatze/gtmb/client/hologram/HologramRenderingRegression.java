@@ -711,11 +711,11 @@ public final class HologramRenderingRegression {
                 ui.preview.scrollNativeScene(1);
                 SimpleAssert.that(ui.preview.zoom() > zoom, "camera wheel remains responsive during preparation");
                 SimpleAssert.eq(0L, mesh.compilations(), "camera changes perform no native geometry compilation");
-                ui.review.confirmation(true);
+                ui.review.confirmation = true;
                 zoom = ui.preview.zoom();
                 ui.preview.scrollNativeScene(1);
                 SimpleAssert.eq(zoom, ui.preview.zoom(), "modal material review still blocks scene wheel input");
-                ui.review.confirmation(false);
+                ui.review.confirmation = false;
                 field(MiaoVisonLiteRenderer.class, "displayedState")
                     .set(renderer, new HologramState(boundarySource("other-source")));
                 ui.preview.scrollNativeScene(1);
@@ -844,8 +844,8 @@ public final class HologramRenderingRegression {
             (int) area.y(),
             (int) area.width(),
             (int) area.height(),
-            ui.preview.yaw(),
-            ui.preview.pitch(),
+            ui.preview.yaw,
+            ui.preview.pitch,
             ui.preview.zoom(),
             0d,
             0d,

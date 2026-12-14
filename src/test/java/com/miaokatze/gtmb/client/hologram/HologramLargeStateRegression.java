@@ -686,7 +686,7 @@ public final class HologramLargeStateRegression {
             java.lang.reflect.Field state = HologramUiSession.class.getDeclaredField("state");
             state.setAccessible(true);
             state.set(ui.session, snapshot);
-            ui.preview.selected(0);
+            ui.preview.selected = 0;
             java.lang.reflect.Method available = HologramEditorShell.class
                 .getDeclaredMethod("launcherAvailable", int.class);
             available.setAccessible(true);
@@ -728,7 +728,7 @@ public final class HologramLargeStateRegression {
             ui.config.restoreBackgroundUiState(retained);
             ui.config.normalizeNativeViewState();
             SimpleAssert.that(
-                ui.config.hatchDrawer() && ui.config.presetDrawer()
+                ui.config.hatchDrawer() && ui.config.presetDrawer
                     && ui.config.nativePresetRow(3)
                         .startsWith("✓ ")
                     && ui.config.filteredHatches()

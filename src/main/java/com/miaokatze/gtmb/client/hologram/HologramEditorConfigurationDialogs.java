@@ -48,17 +48,13 @@ final class HologramEditorConfigurationDialogs {
     void prepare() {
         if (!initialized) {
             initialized = true;
-            window("channels", () -> ui.config.drawer(), this::channels);
-            window(
-                "options",
-                () -> !ui.config.optionChannel()
-                    .isEmpty(),
-                this::options);
+            window("channels", () -> ui.config.drawer, this::channels);
+            window("options", () -> !ui.config.optionChannel.isEmpty(), this::options);
             window("candidates", () -> ui.config.hatchDrawer(), this::candidates);
-            window("roles", () -> ui.config.roleDropdown(), this::roles);
+            window("roles", () -> ui.config.roleDropdown, this::roles);
             window(
                 "hatch_presets",
-                () -> ui.config.presetDrawer() && !ui.config.showCustomHatchPresetWindow(),
+                () -> ui.config.presetDrawer && !ui.config.showCustomHatchPresetWindow(),
                 this::presets);
             customPresets = IPanelHandler.simple(ui.shell.host(), (parent, player) -> {
                 ModularPanel panel = ui.config
@@ -69,9 +65,9 @@ final class HologramEditorConfigurationDialogs {
                 return panel;
             }, true);
             windows.add(new Window(ui.config::showCustomHatchPresetWindow, customPresets));
-            window("sources", () -> ui.config.sourceDrawer(), this::sources);
-            window("inventory", () -> ui.preview.inventory(), this::inventory);
-            window("reset", () -> ui.config.resetReview(), this::reset);
+            window("sources", () -> ui.config.sourceDrawer, this::sources);
+            window("inventory", () -> ui.preview.inventory, this::inventory);
+            window("reset", () -> ui.config.resetReview, this::reset);
         }
     }
 
@@ -101,10 +97,10 @@ final class HologramEditorConfigurationDialogs {
             public boolean onKeyPressed(char character, int key) {
                 if ("inventory".equals(name)
                     && (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E && !ui.shell.fieldFocused())
-                    && (ui.preview.inventoryDragging() || ui.preview.inventorySlot() >= 0
+                    && (ui.preview.inventoryDragging || ui.preview.inventorySlot() >= 0
                         || ui.preview.sourceChoice() >= 0)) {
                     if (getContext().hasDraggable()) getContext().dropDraggable(true);
-                    ui.preview.inventoryDragging(false);
+                    ui.preview.inventoryDragging = false;
                     ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
                     return true;
                 }
@@ -240,7 +236,7 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private boolean optionEditable() {
-        return "_hatch_candidate".equals(ui.config.optionChannel()) ? ui.session.selectedNativeEditable()
+        return "_hatch_candidate".equals(ui.config.optionChannel) ? ui.session.selectedNativeEditable()
             : ui.config.canConfigureChannel(optionCapability());
     }
 
@@ -337,7 +333,7 @@ final class HologramEditorConfigurationDialogs {
             final int slot = row;
             rows.child(
                 visibleRow(
-                    dynamicAction("config.capability.row." + slot, () -> 2000 + ui.config.drawerOffset() + slot, () -> {
+                    dynamicAction("config.capability.row." + slot, () -> 2000 + ui.config.drawerOffset + slot, () -> {
                         NBTTagCompound cap = capabilityRow(slot);
                         if (cap == null) return "";
                         if (ui.config.replacementEditing()) {
@@ -382,11 +378,11 @@ final class HologramEditorConfigurationDialogs {
         content.child(rows);
         content.child(
             pager(
-                () -> ui.config.drawerOffset(),
+                () -> ui.config.drawerOffset,
                 () -> ui.config.capabilities()
                     .tagCount(),
                 4,
-                value -> ui.config.drawerOffset(value)));
+                value -> ui.config.drawerOffset = value));
         content.child(
             note(
                 () -> projectorOr(
@@ -394,8 +390,8 @@ final class HologramEditorConfigurationDialogs {
                     "手填具名信道：小写 name / 正整数 value")).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
         Flow raw = row();
         raw.setEnabledIf(w -> ui.config.allowRawNamedChannels());
-        raw.child(configurationField(ui.config.channelNameField()).expanded());
-        raw.child(configurationField(ui.config.channelValueField()).width(76));
+        raw.child(configurationField(ui.config.channelNameField).expanded());
+        raw.child(configurationField(ui.config.channelValueField).width(76));
         content.child(raw);
         content.child(
             action(
@@ -405,7 +401,7 @@ final class HologramEditorConfigurationDialogs {
                 this::reason).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
         Flow main = row();
         main.setEnabledIf(w -> ui.config.allowRawNamedChannels());
-        main.child(configurationField(ui.config.mainField()).expanded());
+        main.child(configurationField(ui.config.mainField).expanded());
         main.child(
             action(
                 30,
@@ -481,19 +477,19 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private NBTTagCompound capabilityRow(int row) {
-        int index = ui.config.drawerOffset() + row;
+        int index = ui.config.drawerOffset + row;
         NBTTagList caps = ui.config.capabilities();
         return index >= 0 && index < caps.tagCount() ? caps.getCompoundTagAt(index) : null;
     }
 
     private NBTTagCompound optionCapability() {
-        return ui.config.capability(ui.config.optionChannel());
+        return ui.config.capability(ui.config.optionChannel);
     }
 
     private NBTTagCompound optionRow(int row) {
         NBTTagCompound cap = optionCapability();
         if (cap == null) return null;
-        int index = ui.config.drawerOffset() + row;
+        int index = ui.config.drawerOffset + row;
         NBTTagList options = cap.getTagList("options", 10);
         return index >= 0 && index < options.tagCount() ? options.getCompoundTagAt(index) : null;
     }
@@ -505,7 +501,7 @@ final class HologramEditorConfigurationDialogs {
             final int slot = row;
             rows.child(
                 visibleRow(
-                    dynamicAction("config.option.row." + slot, () -> 4000 + ui.config.drawerOffset() + slot, () -> {
+                    dynamicAction("config.option.row." + slot, () -> 4000 + ui.config.drawerOffset + slot, () -> {
                         NBTTagCompound option = optionRow(slot), cap = optionCapability();
                         if (option == null || cap == null) return "";
                         boolean selected = option.getBoolean("present")
@@ -529,20 +525,20 @@ final class HologramEditorConfigurationDialogs {
         content.child(rows);
         content.child(
             pager(
-                () -> ui.config.drawerOffset(),
+                () -> ui.config.drawerOffset,
                 () -> optionCapability() == null ? 0
                     : optionCapability().getTagList("options", 10)
                         .tagCount(),
                 7,
-                value -> ui.config.drawerOffset(value)));
+                value -> ui.config.drawerOffset = value));
         Flow raw = Flow.col()
             .widthRel(1f)
             .height(55)
             .childPadding(4);
-        raw.setEnabledIf(w -> optionEditable() && !"_hatch_candidate".equals(ui.config.optionChannel()));
+        raw.setEnabledIf(w -> optionEditable() && !"_hatch_candidate".equals(ui.config.optionChannel));
         raw.child(note(() -> projectorOr("native.ui.raw_positive_integer_values_outside_the_list", "原始正整数（允许列表之外的值）")));
         Flow input = row();
-        TextFieldWidget value = configurationField(ui.config.optionValueField()).expanded();
+        TextFieldWidget value = configurationField(ui.config.optionValueField).expanded();
         ui.shell.registerTarget("config.option.value", value);
         input.child(value);
         input.child(
@@ -561,7 +557,7 @@ final class HologramEditorConfigurationDialogs {
             content,
             () -> {
                 ui.router.activate(63);
-                ui.config.drawerOffset(0);
+                ui.config.drawerOffset = 0;
             },
             316);
     }
@@ -600,7 +596,7 @@ final class HologramEditorConfigurationDialogs {
 
     private int candidateIndex(int row) {
         List<Integer> choices = ui.config.filteredHatches();
-        int offset = ui.config.hatchOffset() + row;
+        int offset = ui.config.hatchOffset + row;
         return offset >= 0 && offset < choices.size() ? choices.get(offset) : -1;
     }
 
@@ -676,11 +672,11 @@ final class HologramEditorConfigurationDialogs {
         content.child(rows);
         content.child(
             pager(
-                () -> ui.config.hatchOffset(),
+                () -> ui.config.hatchOffset,
                 () -> ui.config.filteredHatches()
                     .size(),
                 5,
-                value -> ui.config.hatchOffset(value)));
+                value -> ui.config.hatchOffset = value));
         content.child(
             note(
                 () -> !ui.config.nativeController() && ui.config.filteredHatches()
@@ -694,7 +690,7 @@ final class HologramEditorConfigurationDialogs {
             content,
             () -> {
                 ui.router.activate(96);
-                ui.config.roleDropdown(false);
+                ui.config.roleDropdown = false;
             },
             ui.config.nativeController() ? 280 : 332);
     }
@@ -760,7 +756,7 @@ final class HologramEditorConfigurationDialogs {
             () -> ui.config.nativeController() ? projectorOr("native.selection.choose_type", "选择目标类型")
                 : projectorOr("native.ui.choose_target_type_for_this_cell", "选择本格目标类型"),
             content,
-            () -> ui.config.roleDropdown(false),
+            () -> ui.config.roleDropdown = false,
             244);
     }
 
@@ -954,7 +950,7 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private ItemStack inventoryStack(int row) {
-        if (ui.preview.sourceTargets()) return ui.preview.sourceStack(ui.preview.sourceOffset() + row);
+        if (ui.preview.sourceTargets()) return ui.preview.sourceStack(ui.preview.sourceOffset + row);
         int slot = row / 9 == 3 ? row % 9 : 9 + row;
         return ui.host.minecraft().thePlayer == null ? null
             : ui.host.minecraft().thePlayer.inventory.mainInventory[slot];
@@ -962,7 +958,7 @@ final class HologramEditorConfigurationDialogs {
 
     private void selectInventory(int row) {
         if (inventoryStack(row) == null) return;
-        if (ui.preview.sourceTargets()) ui.preview.sourceChoice(ui.preview.sourceOffset() + row);
+        if (ui.preview.sourceTargets()) ui.preview.sourceChoice(ui.preview.sourceOffset + row);
         else ui.preview.inventorySlot(row / 9 == 3 ? row % 9 : 9 + row);
     }
 
@@ -1015,11 +1011,11 @@ final class HologramEditorConfigurationDialogs {
         content.child(grid);
         content.child(
             pager(
-                () -> ui.preview.sourceOffset(),
+                () -> ui.preview.sourceOffset,
                 () -> ui.preview.sourceTargets() ? ui.session.state().data.getTagList("materialChoices", 10)
                     .tagCount() : 36,
                 36,
-                value -> ui.preview.sourceOffset(value)));
+                value -> ui.preview.sourceOffset = value));
         content.child(
             note(
                 () -> ui.preview.pickedTarget() == null ? projectorOr("native.ui.no_item_sample_selected", "未选择物品样本")
@@ -1100,7 +1096,7 @@ final class HologramEditorConfigurationDialogs {
                 ? projectorOr("native.ui.match_the_plan_to_the_current_world", "将规划校准为当前现场？")
                 : projectorOr("native.ui.reset_the_plan_to_structure_defaults", "将规划重置为结构默认？"),
             content,
-            () -> ui.config.resetReview(false),
+            () -> ui.config.resetReview = false,
             216);
     }
 
@@ -1147,11 +1143,11 @@ final class HologramEditorConfigurationDialogs {
         }
 
         private boolean available() {
-            return ui.preview.inventory() && editable() && inventoryStack(row) != null;
+            return ui.preview.inventory && editable() && inventoryStack(row) != null;
         }
 
         private int choice() {
-            return ui.preview.sourceTargets() ? ui.preview.sourceOffset() + row : row / 9 == 3 ? row % 9 : 9 + row;
+            return ui.preview.sourceTargets() ? ui.preview.sourceOffset + row : row / 9 == 3 ? row % 9 : 9 + row;
         }
 
         private boolean selected() {
@@ -1174,7 +1170,7 @@ final class HologramEditorConfigurationDialogs {
             dragFromSources = ui.preview.sourceTargets();
             dragChoice = choice();
             dragSample = inventoryStack(row).copy();
-            ui.preview.inventoryDragging(true);
+            ui.preview.inventoryDragging = true;
             return true;
         }
 
@@ -1200,14 +1196,14 @@ final class HologramEditorConfigurationDialogs {
                 if (successful && sameSample())
                     ui.shell.dropInventorySample(getContext().getAbsMouseX(), getContext().getAbsMouseY());
             } finally {
-                ui.preview.inventoryDragging(false);
+                ui.preview.inventoryDragging = false;
                 dragSample = null;
             }
         }
 
         @Override
         public void drawMovingState(ModularGuiContext context, float partialTicks) {
-            if (dragSample != null && ui.preview.inventory()) GuiDraw.drawItem(
+            if (dragSample != null && ui.preview.inventory) GuiDraw.drawItem(
                 dragSample,
                 context.getMouseX() - 8,
                 context.getMouseY() - 8,

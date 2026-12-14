@@ -514,7 +514,7 @@ final class HologramCenterFirstFrameTiming {
                 .toString());
         state.put("nativeStatus", screen.nativeStatusCaption());
         state.put("nativeActionBlocker", screen.nativeActionBlocker(Operation.BUILD));
-        state.put("uiNotice", screen.ui.session.notice());
+        state.put("uiNotice", screen.ui.session.notice);
         state.put("tutorialActive", screen.ui.tutorial.active());
         state.put("currentSectors", currentSectors());
         state.put("cells", screen.ui.session.state().cells.size());

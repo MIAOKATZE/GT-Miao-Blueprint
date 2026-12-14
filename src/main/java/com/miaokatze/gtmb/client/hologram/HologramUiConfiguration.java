@@ -39,25 +39,25 @@ final class HologramUiConfiguration {
         this.ui = ui;
     }
 
-    private HologramMuiTextField mainField;
+    HologramMuiTextField mainField;
 
-    private HologramMuiTextField channelNameField;
+    HologramMuiTextField channelNameField;
 
-    private HologramMuiTextField channelValueField;
+    HologramMuiTextField channelValueField;
 
-    private HologramMuiTextField optionValueField;
+    HologramMuiTextField optionValueField;
 
-    private boolean sourceDrawer;
+    boolean sourceDrawer;
 
     private boolean hatchDrawer;
 
-    private boolean presetDrawer;
+    boolean presetDrawer;
 
-    private boolean roleDropdown;
+    boolean roleDropdown;
 
     private int roleOffset;
 
-    private int hatchOffset;
+    int hatchOffset;
 
     private int hatchRole;
 
@@ -82,15 +82,15 @@ final class HologramUiConfiguration {
     private int presetOffset;
     private String selectedHatchPreset = "";
 
-    private int drawerOffset;
+    int drawerOffset;
 
-    private boolean resetReview;
+    boolean resetReview;
 
     private boolean resetCalibration;
 
-    private boolean drawer;
+    boolean drawer;
 
-    private String optionChannel = "";
+    String optionChannel = "";
 
     private long basicConfigurationSequence = -1;
 
@@ -124,10 +124,7 @@ final class HologramUiConfiguration {
 
     String selectedStructureId() {
         return ui.preview.selection()
-            .structureId(
-                ui.session.state(),
-                ui.session.state().data.getString("activeStructure"),
-                ui.preview.selected());
+            .structureId(ui.session.state(), ui.session.state().data.getString("activeStructure"), ui.preview.selected);
     }
 
     void drawResetReview(int mx, int my) {
@@ -258,15 +255,14 @@ final class HologramUiConfiguration {
                 ui.session.editable(),
                 mx,
                 my);
-            if (mx >= 168 && mx < 396 && my >= y && my < y + 17) ui.canvas.tooltip(
-                Collections.singletonList(
-                    capabilityOptionLabel(option) + " · "
-                        + (option.getBoolean("present")
-                            ? (projectorOr("native.ui.explicit_target_raw_value_415", "显式目标，原始值") + " ")
-                                + option.getInteger("value")
-                            : projectorOr("native.ui.restore_default_value", "恢复默认值"))
-                        + (ui.session.editable() ? projectorOr("native.ui.updates_the_target_only", "；仅更新目标。")
-                            : "；" + ui.session.editingReason())));
+            if (mx >= 168 && mx < 396 && my >= y && my < y + 17) ui.canvas.tooltip = Collections.singletonList(
+                capabilityOptionLabel(option) + " · "
+                    + (option.getBoolean("present")
+                        ? (projectorOr("native.ui.explicit_target_raw_value_415", "显式目标，原始值") + " ")
+                            + option.getInteger("value")
+                        : projectorOr("native.ui.restore_default_value", "恢复默认值"))
+                    + (ui.session.editable() ? projectorOr("native.ui.updates_the_target_only", "；仅更新目标。")
+                        : "；" + ui.session.editingReason()));
         }
         if (!"_hatch_candidate".equals(this.optionChannel)) {
             ui.canvas.text(
@@ -290,7 +286,7 @@ final class HologramUiConfiguration {
     }
 
     void drawChannels(int mx, int my) {
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         drawRect(157, 59, 405, 257, 0xff172f36);
         ui.canvas.text(
             projectorOr("native.ui.tier_channel_settings_scroll_for_all", "等级 / 信道设置（滚轮查看全部）"),
@@ -321,33 +317,28 @@ final class HologramUiConfiguration {
                 mx,
                 my);
             if (mx >= 165 && mx < 396 && my >= y && my < y + 20) {
-                ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
-                    .add(capabilityLabel(cap) + " / " + cap.getString("id"));
-                ui.canvas.tooltip()
-                    .add(
-                        (projectorOr("native.ui.current_target", "当前目标：") + " ") + ui.config.optionLabel(cap)
-                            + (" " + projectorOr("native.ui.raw_value", "· 原始值") + " ")
-                            + cap.getInteger("current"));
-                ui.canvas.tooltip()
-                    .add(
-                        cap.getString("id")
-                            .equals("main")
+                ui.canvas.tooltip = new ArrayList<>();
+                ui.canvas.tooltip.add(capabilityLabel(cap) + " / " + cap.getString("id"));
+                ui.canvas.tooltip.add(
+                    (projectorOr("native.ui.current_target", "当前目标：") + " ") + ui.config.optionLabel(cap)
+                        + (" " + projectorOr("native.ui.raw_value", "· 原始值") + " ")
+                        + cap.getInteger("current"));
+                ui.canvas.tooltip.add(
+                    cap.getString("id")
+                        .equals("main")
+                            ? projectorOr(
+                                "native.ui.main_raw_signal_channels_without_an_explicit",
+                                "主原始信号：未独立指定的子信道继承此值。")
+                            : cap.getBoolean("explicit")
                                 ? projectorOr(
-                                    "native.ui.main_raw_signal_channels_without_an_explicit",
-                                    "主原始信号：未独立指定的子信道继承此值。")
-                                : cap.getBoolean("explicit")
-                                    ? projectorOr(
-                                        "native.ui.explicitly_set_choose_inheritance_to_restore_the",
-                                        "已显式指定；选择继承项可恢复默认。")
-                                    : projectorOr(
-                                        "native.ui.unspecified_uses_the_main_signal_or_machine",
-                                        "未指定：使用主信号或机器默认规则。"));
-                ui.canvas.tooltip()
-                    .add(
-                        projectorOr("native.ui.set_a_named_target_or_raw_positive", "具名目标或原始正整数均可设置；机器是否使用信道由自身规则决定。"));
-                if (!ui.session.editable()) ui.canvas.tooltip()
-                    .add(ui.session.editingReason());
+                                    "native.ui.explicitly_set_choose_inheritance_to_restore_the",
+                                    "已显式指定；选择继承项可恢复默认。")
+                                : projectorOr(
+                                    "native.ui.unspecified_uses_the_main_signal_or_machine",
+                                    "未指定：使用主信号或机器默认规则。"));
+                ui.canvas.tooltip.add(
+                    projectorOr("native.ui.set_a_named_target_or_raw_positive", "具名目标或原始正整数均可设置；机器是否使用信道由自身规则决定。"));
+                if (!ui.session.editable()) ui.canvas.tooltip.add(ui.session.editingReason());
             }
         }
         ui.canvas.text(
@@ -795,8 +786,9 @@ final class HologramUiConfiguration {
 
     private void manageHatchPreset(int id) {
         if (ui.session.isTutorial()) {
-            ui.session.notice(
-                projectorOr("native.ui.tutorial_isolation_local_hatch_preset_files_are", "演示隔离：不读取或修改本机仓室搭配文件"));
+            ui.session.notice = projectorOr(
+                "native.ui.tutorial_isolation_local_hatch_preset_files_are",
+                "演示隔离：不读取或修改本机仓室搭配文件");
             return;
         }
         HologramConfigurationPresets store = accountPresets();
@@ -806,7 +798,7 @@ final class HologramUiConfiguration {
                 store.delete(selectedHatchPreset);
                 selectedHatchPreset = "";
                 hatchPresetNameField.setText("");
-                ui.session.notice(projectorOr("native.ui.local_hatch_preset_deleted", "本机仓室搭配已删除"));
+                ui.session.notice = projectorOr("native.ui.local_hatch_preset_deleted", "本机仓室搭配已删除");
                 return;
             }
             if (!ui.session.editable()) return;
@@ -821,16 +813,16 @@ final class HologramUiConfiguration {
             selectedHatchPreset = name;
             customPresets = true;
             presetOffset = Math.max(0, hatchPresetNames().indexOf(name) - 3);
-            ui.session.notice(
-                (projectorOr("native.ui.saved_the_current_server_hatch_preset_locally", "已保存当前服务端仓室搭配到本机：") + " ")
-                    + name);
+            ui.session.notice = (projectorOr(
+                "native.ui.saved_the_current_server_hatch_preset_locally",
+                "已保存当前服务端仓室搭配到本机：") + " ") + name;
         } catch (java.io.IOException invalid) {
-            ui.session.notice(invalid.getMessage());
+            ui.session.notice = invalid.getMessage();
         }
     }
 
     void drawSources(int mx, int my) {
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         drawRect(157, 59, 405, 257, 0xff172f36);
         ui.canvas.text(projectorOr("native.ui.material_sources", "材料来源"), 166, 67, 200, 0xf5e4b9);
         ui.canvas.button(88, 375, 62, 23, 17, "×", true, mx, my);
@@ -1161,14 +1153,16 @@ final class HologramUiConfiguration {
     void selectFilteredTarget() {
         List<Integer> candidates = ui.config.filteredHatches();
         if (!candidates.isEmpty()) ui.router.activate(10000 + candidates.get(0));
-        else ui.session.notice(projectorOr("native.ui.no_valid_candidate_for_this_type_tier", "此类型 / 等级没有合法候选，目标未改变"));
+        else ui.session.notice = projectorOr("native.ui.no_valid_candidate_for_this_type_tier", "此类型 / 等级没有合法候选，目标未改变");
     }
 
     void applyRawChannel(String name, String raw) {
         if (!ui.session.configurationEditable() || !targetEditingMode()
             || !allowRawNamedChannels() && !canConfigureChannel(capability(name))) return;
         if (!name.matches("[a-z0-9_.-]{1,48}") || "_hatch_candidate".equals(name)) {
-            ui.session.notice(projectorOr("native.ui.name_must_be_1_48_lowercase_letters", "name须为1–48位小写字母、数字、_、.或-"));
+            ui.session.notice = projectorOr(
+                "native.ui.name_must_be_1_48_lowercase_letters",
+                "name须为1–48位小写字母、数字、_、.或-");
             return;
         }
         try {
@@ -1183,7 +1177,7 @@ final class HologramUiConfiguration {
             this.optionChannel = "";
             ui.session.send("configure", config, true);
         } catch (NumberFormatException invalid) {
-            ui.session.notice(projectorOr("native.ui.value_must_be_1_2147483647", "value须为1–2147483647"));
+            ui.session.notice = projectorOr("native.ui.value_must_be_1_2147483647", "value须为1–2147483647");
         }
     }
 
@@ -1197,8 +1191,8 @@ final class HologramUiConfiguration {
                 && !ui.session.state().data.getBoolean("virtualPlacement")
                 && ui.preview.selection()
                     .size() > 0 ? 2 : 0);
-        n.setInteger("layer", ui.preview.layer());
-        n.setInteger("selected", ui.preview.selected());
+        n.setInteger("layer", ui.preview.layer);
+        n.setInteger("selected", ui.preview.selected);
         n.setIntArray(
             "selectedIndices",
             ui.preview.selection()
@@ -1244,8 +1238,8 @@ final class HologramUiConfiguration {
 
     void requestSelectedDetails() {
         if (ui.session.state().data.getBoolean("localStandardController")) return;
-        if (ui.session.editable() && ui.preview.selected() >= 0
-            && ui.session.state().data.getInteger("selected") != ui.preview.selected())
+        if (ui.session.editable() && ui.preview.selected >= 0
+            && ui.session.state().data.getInteger("selected") != ui.preview.selected)
             ui.session.send("configure", ui.config.configuration(), true);
     }
 
@@ -1319,10 +1313,9 @@ final class HologramUiConfiguration {
 
     boolean activateControl(int id) {
         if (ui.session.isTutorial() && id >= 1712 && id <= 1714) {
-            ui.session.notice(
-                projectorOr(
-                    "native.ui.tutorial_isolation_local_named_presets_and_last",
-                    "演示隔离：本机命名搭配与上次配置不可用，不会读取或保存用户预设"));
+            ui.session.notice = projectorOr(
+                "native.ui.tutorial_isolation_local_named_presets_and_last",
+                "演示隔离：本机命名搭配与上次配置不可用，不会读取或保存用户预设");
             return true;
         }
         if (id >= 1700 && id < 1704) {
@@ -1359,8 +1352,7 @@ final class HologramUiConfiguration {
                 if (!ui.session.editable()) return true;
                 this.resetCalibration = ui.session.state().data.getBoolean("structureBuilt");
                 this.resetReview = true;
-                ui.library.presetNameField()
-                    .setFocused(false);
+                ui.library.presetNameField.setFocused(false);
                 return true;
             case 136:
                 this.resetReview = false;
@@ -1378,22 +1370,21 @@ final class HologramUiConfiguration {
                 if (ui.session.state().data.getBoolean("virtual")
                     && ui.session.state().data.getString("activeStructure")
                         .isEmpty()) {
-                    ui.session.notice(
-                        projectorOr(
-                            "native.ui.select_a_source_outline_and_open_structure",
-                            "先选中结构轮廓并打开结构编辑，再设置该结构等级和信道"));
+                    ui.session.notice = projectorOr(
+                        "native.ui.select_a_source_outline_and_open_structure",
+                        "先选中结构轮廓并打开结构编辑，再设置该结构等级和信道");
                     return true;
                 }
                 this.drawer = true;
-                ui.preview.inventory(false);
+                ui.preview.inventory = false;
                 this.drawerOffset = 0;
                 return true;
             case 61:
                 if (nativeController()) return true;
                 this.drawer = false;
-                ui.preview.inventory(true);
+                ui.preview.inventory = true;
                 ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
-                ui.preview.sourceOffset(0);
+                ui.preview.sourceOffset = 0;
                 if (ui.session.editable()) ui.session.send("refreshMaterialChoices", null, false);
                 return true;
             case 94:
@@ -1411,11 +1402,11 @@ final class HologramUiConfiguration {
             case 95:
                 String blocker = targetSelectionReason();
                 if (!blocker.isEmpty()) {
-                    ui.session.notice(blocker);
+                    ui.session.notice = blocker;
                     return true;
                 }
                 ui.config.requestSelectedDetails();
-                ui.preview.inventory(false);
+                ui.preview.inventory = false;
                 ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
                 this.hatchDrawer = true;
                 this.hatchOffset = this.hatchRole = 0;
@@ -1465,7 +1456,7 @@ final class HologramUiConfiguration {
                     }
                 }
                 NBTTagCompound facingAction = new NBTTagCompound();
-                facingAction.setInteger("selected", ui.preview.selected());
+                facingAction.setInteger("selected", ui.preview.selected);
                 facingAction.setInteger("facing", nextFacing);
                 ui.session.send("hatchFacing", facingAction, true);
                 return true;
@@ -1533,10 +1524,11 @@ final class HologramUiConfiguration {
                         this.mainField.getText()
                             .trim());
                     if (value >= 1) ui.config.configure("main", value);
-                    else ui.session
-                        .notice(projectorOr("native.ui.main_value_must_be_1_2147483647", "主值须为1–2147483647"));
+                    else ui.session.notice = projectorOr(
+                        "native.ui.main_value_must_be_1_2147483647",
+                        "主值须为1–2147483647");
                 } catch (NumberFormatException ignored) {
-                    ui.session.notice(projectorOr("native.ui.main_value_must_be_1_2147483647", "主值须为1–2147483647"));
+                    ui.session.notice = projectorOr("native.ui.main_value_must_be_1_2147483647", "主值须为1–2147483647");
                 }
                 return true;
             case 33:
@@ -1567,7 +1559,7 @@ final class HologramUiConfiguration {
                 return true;
             case 78:
                 this.sourceDrawer = true;
-                this.drawer = ui.preview.inventory(ui.position.positionDrawer(false));
+                this.drawer = ui.preview.inventory = ui.position.positionDrawer = false;
                 return true;
             case 84:
             case 85:
@@ -1663,7 +1655,7 @@ final class HologramUiConfiguration {
     }
 
     void acknowledgeSelection(HologramState next, int previousSelection, HologramState.Cell previousTarget) {
-        if (ui.preview.selected() != previousSelection) {
+        if (ui.preview.selected != previousSelection) {
             roleDropdown = false;
             syncTargetSelectors();
         } else if (!nativeController() && !HologramUiSession.sameTarget(previousTarget, ui.session.selectedCell())) {
@@ -1672,8 +1664,9 @@ final class HologramUiConfiguration {
             if (target != null) {
                 int row = filteredHatches().indexOf(target.chosenChoice);
                 if (row >= 0) hatchOffset = row;
-                else if (hatchRole == 0) ui.session.notice(
-                    projectorOr("native.ui.target_updated_the_selected_candidate_is_outside", "目标已更新；所选候选不在当前等级筛选中"));
+                else if (hatchRole == 0) ui.session.notice = projectorOr(
+                    "native.ui.target_updated_the_selected_candidate_is_outside",
+                    "目标已更新；所选候选不在当前等级筛选中");
             }
         }
         if (mainField != null && !mainField.isFocused())
@@ -1690,42 +1683,6 @@ final class HologramUiConfiguration {
         return value;
     }
 
-    HologramMuiTextField channelNameField() {
-        return this.channelNameField;
-    }
-
-    HologramMuiTextField channelNameField(HologramMuiTextField value) {
-        this.channelNameField = value;
-        return value;
-    }
-
-    HologramMuiTextField channelValueField() {
-        return this.channelValueField;
-    }
-
-    HologramMuiTextField channelValueField(HologramMuiTextField value) {
-        this.channelValueField = value;
-        return value;
-    }
-
-    boolean drawer() {
-        return this.drawer;
-    }
-
-    boolean drawer(boolean value) {
-        this.drawer = value;
-        return value;
-    }
-
-    int drawerOffset() {
-        return this.drawerOffset;
-    }
-
-    int drawerOffset(int value) {
-        this.drawerOffset = value;
-        return value;
-    }
-
     boolean hatchDrawer() {
         return this.hatchDrawer;
     }
@@ -1736,80 +1693,8 @@ final class HologramUiConfiguration {
         return value;
     }
 
-    int hatchOffset() {
-        return this.hatchOffset;
-    }
-
-    int hatchOffset(int value) {
-        this.hatchOffset = value;
-        return value;
-    }
-
-    HologramMuiTextField mainField() {
-        return this.mainField;
-    }
-
-    HologramMuiTextField mainField(HologramMuiTextField value) {
-        this.mainField = value;
-        return value;
-    }
-
-    String optionChannel() {
-        return this.optionChannel;
-    }
-
-    String optionChannel(String value) {
-        this.optionChannel = value;
-        return value;
-    }
-
-    HologramMuiTextField optionValueField() {
-        return this.optionValueField;
-    }
-
-    HologramMuiTextField optionValueField(HologramMuiTextField value) {
-        this.optionValueField = value;
-        return value;
-    }
-
-    boolean presetDrawer() {
-        return this.presetDrawer;
-    }
-
-    boolean presetDrawer(boolean value) {
-        this.presetDrawer = value;
-        return value;
-    }
-
     boolean resetCalibration() {
         return this.resetCalibration;
-    }
-
-    boolean resetReview() {
-        return this.resetReview;
-    }
-
-    boolean resetReview(boolean value) {
-        this.resetReview = value;
-        return value;
-    }
-
-    boolean roleDropdown() {
-        return this.roleDropdown;
-    }
-
-    boolean roleDropdown(boolean value) {
-        this.roleDropdown = value;
-        return value;
-    }
-
-    boolean sourceDrawer() {
-        return this.sourceDrawer;
-    }
-
-    boolean sourceDrawer(boolean value) {
-        this.sourceDrawer = value;
-        return value;
     }
 
     boolean customPresetManagerAvailable() {
@@ -2036,36 +1921,26 @@ final class HologramUiConfiguration {
         hatchPresetNameField = new HologramMuiTextField(ui.host.parent(), 203, 186, 193, 17);
         hatchPresetNameField.setMaxStringLength(32);
         hatchPresetNameField.setText(selectedHatchPreset);
-        ui.config.mainField(new HologramMuiTextField(ui.host.parent(), 271, 213, 55, 16));
-        ui.config.mainField()
-            .setMaxStringLength(10);
-        ui.config.mainField()
-            .setText(Integer.toString(ui.session.state().data.getInteger("main")));
-        ui.config.channelNameField(new HologramMuiTextField(ui.host.parent(), 165, 190, 150, 16));
-        ui.config.channelNameField()
-            .setMaxStringLength(48);
-        ui.config.channelValueField(new HologramMuiTextField(ui.host.parent(), 321, 190, 75, 16));
-        ui.config.channelValueField()
-            .setMaxStringLength(10);
-        ui.config.channelValueField()
-            .setText("1");
-        ui.config.optionValueField(new HologramMuiTextField(ui.host.parent(), 168, 232, 137, 16));
-        ui.config.optionValueField()
-            .setMaxStringLength(10);
+        ui.config.mainField = new HologramMuiTextField(ui.host.parent(), 271, 213, 55, 16);
+        ui.config.mainField.setMaxStringLength(10);
+        ui.config.mainField.setText(Integer.toString(ui.session.state().data.getInteger("main")));
+        ui.config.channelNameField = new HologramMuiTextField(ui.host.parent(), 165, 190, 150, 16);
+        ui.config.channelNameField.setMaxStringLength(48);
+        ui.config.channelValueField = new HologramMuiTextField(ui.host.parent(), 321, 190, 75, 16);
+        ui.config.channelValueField.setMaxStringLength(10);
+        ui.config.channelValueField.setText("1");
+        ui.config.optionValueField = new HologramMuiTextField(ui.host.parent(), 168, 232, 137, 16);
+        ui.config.optionValueField.setMaxStringLength(10);
     }
 
     void tickMainField() {
-        if (ui.config.mainField() != null) ui.config.mainField()
-            .updateCursorCounter();
+        if (ui.config.mainField != null) ui.config.mainField.updateCursorCounter();
     }
 
     void tickChannelFields() {
-        if (ui.config.channelNameField() != null) ui.config.channelNameField()
-            .updateCursorCounter();
-        if (ui.config.channelValueField() != null) ui.config.channelValueField()
-            .updateCursorCounter();
-        if (ui.config.optionValueField() != null) ui.config.optionValueField()
-            .updateCursorCounter();
+        if (ui.config.channelNameField != null) ui.config.channelNameField.updateCursorCounter();
+        if (ui.config.channelValueField != null) ui.config.channelValueField.updateCursorCounter();
+        if (ui.config.optionValueField != null) ui.config.optionValueField.updateCursorCounter();
     }
 
     void prepareCommand(String op, NBTTagCompound request, long sequence) {

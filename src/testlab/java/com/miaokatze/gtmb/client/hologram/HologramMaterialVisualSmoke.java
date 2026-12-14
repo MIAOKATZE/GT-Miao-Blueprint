@@ -259,13 +259,12 @@ public final class HologramMaterialVisualSmoke {
                 advance();
             } else if (stage == 7) request("04-order-modal-running");
             else if (stage == 8) {
-                screen.ui.review.confirmation(false);
+                screen.ui.review.confirmation = false;
                 screen.ui.review.tickMaterialDialog();
                 advance();
             } else if (stage == 9) request("05-background-overall-progress-strip");
             else if (stage == 10) {
-                boolean blueprintTab = screen.ui.library.blueprintTab(),
-                    libraryDrawer = screen.ui.library.libraryDrawer();
+                boolean blueprintTab = screen.ui.library.blueprintTab, libraryDrawer = screen.ui.library.libraryDrawer;
                 HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
                 require(
                     HologramBackgroundTasks.busy() && HologramBackgroundTasks.detached()
@@ -278,8 +277,8 @@ public final class HologramMaterialVisualSmoke {
                 require(
                     screen.ui.session.state().session.equals(scene.getString("session"))
                         && HologramBackgroundTasks.token() == taskToken
-                        && screen.ui.library.blueprintTab() == blueprintTab
-                        && screen.ui.library.libraryDrawer() == libraryDrawer,
+                        && screen.ui.library.blueprintTab == blueprintTab
+                        && screen.ui.library.libraryDrawer == libraryDrawer,
                     "reopen must retain original page/session/token");
                 receipt.addProperty("escapeDetachedAndReopenedSameToken", true);
                 advance();
@@ -411,9 +410,9 @@ public final class HologramMaterialVisualSmoke {
                 try (FileOutputStream stream = new FileOutputStream(new File(output, "task-witness.nbt"))) {
                     CompressedStreamTools.writeCompressed(HologramBackgroundTasks.actualTaskWitness(), stream);
                 }
-                screen.ui.review.confirmation(false);
-                screen.ui.library.blueprintTab(true);
-                screen.ui.library.libraryDrawer(true);
+                screen.ui.review.confirmation = false;
+                screen.ui.library.blueprintTab = true;
+                screen.ui.library.libraryDrawer = true;
                 advance();
             } else if (stage == 21) {
                 require(!screen.ui.review.materialDialogOpen(), "website entry uses the naturally rendered library");
@@ -424,7 +423,7 @@ public final class HologramMaterialVisualSmoke {
                 websiteState = screen.ui.session.state();
                 websiteSequence = screen.ui.session.sequence();
                 websitePending = screen.ui.session.pendingSequence();
-                websiteDraftField = screen.ui.library.presetNameField();
+                websiteDraftField = screen.ui.library.presetNameField;
                 websiteDraft = websiteDraftField.getText();
                 websiteMainPanel = screen.getScreen()
                     .getMainPanel();
@@ -523,9 +522,9 @@ public final class HologramMaterialVisualSmoke {
         }
         HologramTestLabUiDiagnostics.writeDiagnosticField(screen, "capturedRenderSmokeAction", null);
         update(new HologramState(state));
-        screen.ui.review.confirmation(false);
-        screen.ui.library.blueprintTab(true);
-        screen.ui.library.libraryDrawer(true);
+        screen.ui.review.confirmation = false;
+        screen.ui.library.blueprintTab = true;
+        screen.ui.library.libraryDrawer = true;
         require(
             HologramTestLabUiDiagnostics.readDiagnosticField(screen, "capturedRenderSmokeAction") == null,
             "injecting synthetic presentation state must not emit a command");
@@ -598,10 +597,10 @@ public final class HologramMaterialVisualSmoke {
                 GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, texture);
             }
             for (int i = 0; i < 2; i++) {
-                double guiX = screen.ui.canvas.originX()
-                    + (control.x + control.w * (i == 0 ? .2 : .8)) * screen.ui.canvas.scale();
-                double guiY = screen.ui.canvas.originY()
-                    + (control.y + HologramUiAccent.BORDER_WIDTH * .5) * screen.ui.canvas.scale();
+                double guiX = screen.ui.canvas.originX
+                    + (control.x + control.w * (i == 0 ? .2 : .8)) * screen.ui.canvas.scale;
+                double guiY = screen.ui.canvas.originY
+                    + (control.y + HologramUiAccent.BORDER_WIDTH * .5) * screen.ui.canvas.scale;
                 int x = (int) Math.floor(guiX * mc.displayWidth / screen.width);
                 int y = mc.displayHeight - 1 - (int) Math.floor(guiY * mc.displayHeight / screen.height);
                 require(
@@ -646,7 +645,7 @@ public final class HologramMaterialVisualSmoke {
                 && screen.ui.session.pendingSequence() == websitePending,
             "website cancellation retains the same screen, snapshot and exact request state");
         require(
-            screen.ui.library.presetNameField() == websiteDraftField && websiteDraft.equals(websiteDraftField.getText())
+            screen.ui.library.presetNameField == websiteDraftField && websiteDraft.equals(websiteDraftField.getText())
                 && screen.getScreen()
                     .getMainPanel() == websiteMainPanel,
             "website cancellation preserves the draft field and native MUI panel rather than rebuilding them");

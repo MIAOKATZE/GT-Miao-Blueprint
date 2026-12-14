@@ -48,7 +48,7 @@ final class HologramRuntimeCoilControls {
                     if (!cell.anchor && Block.getBlockFromName(cell.wantId) instanceof IHeatingCoil) {
                         screen.ui.preview.selection()
                             .click(cell.index, false);
-                        screen.ui.preview.selected(cell.index);
+                        screen.ui.preview.selected = cell.index;
                         screen.ui.config.requestSelectedDetails();
                         report.put("selectedCoilIndex", cell.index);
                         phase++;
@@ -70,10 +70,8 @@ final class HologramRuntimeCoilControls {
             case 2 -> {
                 if (screen.ui.shell.targetBounds("control.67") == null) return false;
                 screen.ui.preview.clearSelection();
-                screen.ui.config.channelNameField()
-                    .setText("coil");
-                screen.ui.config.channelValueField()
-                    .setText("2");
+                screen.ui.config.channelNameField.setText("coil");
+                screen.ui.config.channelValueField.setText("2");
                 capture = true;
                 phase++;
                 ticks = 0;

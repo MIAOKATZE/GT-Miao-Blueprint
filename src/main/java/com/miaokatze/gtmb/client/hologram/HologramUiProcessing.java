@@ -19,15 +19,15 @@ final class HologramUiProcessing {
         this.ui = ui;
     }
 
-    private boolean retainNbt = true;
+    boolean retainNbt = true;
 
-    private boolean retainCovers = true;
+    boolean retainCovers = true;
 
     private HologramProcessingFlow processingFlow;
 
     private boolean processingFullReview;
 
-    private boolean processingPresetSaveReview;
+    boolean processingPresetSaveReview;
 
     private HologramMuiTextField processingPresetField;
 
@@ -98,7 +98,7 @@ final class HologramUiProcessing {
     void reopenProcessing() {
         if (!ui.session.editable() || processingReopenSequence >= 0) return;
         reprocessCurrent = true;
-        ui.session.notice("正在按当前修改准备蓝图流程；已移除的数据不会恢复。");
+        ui.session.notice = "正在按当前修改准备蓝图流程；已移除的数据不会恢复。";
         ui.session.send("beginBlueprintReprocessing", new NBTTagCompound(), true);
         processingReopenSequence = ui.session.sequence();
     }
@@ -120,8 +120,7 @@ final class HologramUiProcessing {
         processingPresetField = new HologramMuiTextField(ui.host.parent(), 42, 220, 288, 18);
         processingPresetField.setMaxStringLength(64);
         processingPresetField.setText(
-            ui.library.presetNameField()
-                .getText()
+            ui.library.presetNameField.getText()
                 .trim() + " · 流程");
     }
 
@@ -136,7 +135,7 @@ final class HologramUiProcessing {
 
     void quantumGroupsSaved() {
         if (this.processingFlow != null && this.processingFlow.stage == 2) this.processingFlow.choose();
-        ui.session.notice("本图量子类群已保存");
+        ui.session.notice = "本图量子类群已保存";
     }
 
     NBTTagList processingList(String key, int type) {
@@ -169,8 +168,7 @@ final class HologramUiProcessing {
             this.processingPresetField = new HologramMuiTextField(ui.host.parent(), 96, 150, 486, 18);
             this.processingPresetField.setMaxStringLength(64);
             this.processingPresetField.setText(
-                ui.library.presetNameField()
-                    .getText()
+                ui.library.presetNameField.getText()
                     .trim() + " · 流程");
             this.processingPresetField.setFocused(true);
             return true;
@@ -317,8 +315,7 @@ final class HologramUiProcessing {
         processingResultReview = true;
         processingBlueprintField = new HologramMuiTextField(ui.host.parent(), 42, 126, 588, 18);
         processingBlueprintField.setMaxStringLength(64);
-        String name = ui.library.presetNameField()
-            .getText()
+        String name = ui.library.presetNameField.getText()
             .trim();
         if (name.isEmpty()) name = ui.session.state().data.getString("virtualPresetName");
         processingBlueprintField.setText(name);
@@ -337,11 +334,10 @@ final class HologramUiProcessing {
             .trim();
         if (name.isEmpty()) {
             processingBlueprintField.setFocused(true);
-            ui.session.notice("请输入蓝图名称");
+            ui.session.notice = "请输入蓝图名称";
             return true;
         }
-        ui.library.presetNameField()
-            .setText(name);
+        ui.library.presetNameField.setText(name);
         processingFlow = null;
         processingResultReview = false;
         return false;
@@ -392,13 +388,12 @@ final class HologramUiProcessing {
             case 140:
                 if (!ui.session.editable() || !ui.processing.processingReady() || ui.session.state().cells.isEmpty())
                     return true;
-                String presetName = ui.library.presetNameField()
-                    .getText()
+                String presetName = ui.library.presetNameField.getText()
                     .trim();
                 if (id == 140 && presetName.isEmpty())
                     presetName = ui.session.state().data.getString("virtualPresetName");
                 if (presetName.isEmpty()) {
-                    ui.session.notice("请输入预设名称");
+                    ui.session.notice = "请输入预设名称";
                     return true;
                 }
                 NBTTagCompound savePreset = new NBTTagCompound();
@@ -416,9 +411,9 @@ final class HologramUiProcessing {
                 ui.identity.deidentificationSaveOptions(savePreset);
                 if (ui.session.isTutorial()) {
                     // Tutorial commands use a local simulation sink, not a server or library transfer owner.
-                    ui.library.libraryResult(ui.session.notice(id == 140 ? "正在保存" : "正在另存为新蓝图"));
+                    ui.library.libraryResult = ui.session.notice = id == 140 ? "正在保存" : "正在另存为新蓝图";
                     ui.session.send("saveBlueprintAs", savePreset, true);
-                    ui.library.presetSaveSequence(ui.session.sequence());
+                    ui.library.presetSaveSequence = ui.session.sequence();
                 } else ui.library.saveBlueprintLocally(savePreset, id == 140);
                 return true;
             default:
@@ -500,7 +495,7 @@ final class HologramUiProcessing {
         if (processingReopenSequence >= 0 && next.data.getLong("uiSequence") >= processingReopenSequence) {
             processingReopenSequence = -1;
             if (next.data.getBoolean("processingPresetOperationSuccess")) openProcessing(false);
-            else ui.session.notice(next.data.getString("status"));
+            else ui.session.notice = next.data.getString("status");
         }
         if (processingPresetLoadSequence >= 0 && next.data.getLong("uiSequence") >= processingPresetLoadSequence) {
             processingPresetLoadSequence = -1;
@@ -542,37 +537,10 @@ final class HologramUiProcessing {
         return this.processingPresetField;
     }
 
-    boolean processingPresetSaveReview() {
-        return this.processingPresetSaveReview;
-    }
-
-    boolean processingPresetSaveReview(boolean value) {
-        this.processingPresetSaveReview = value;
-        return value;
-    }
-
-    boolean retainCovers() {
-        return this.retainCovers;
-    }
-
-    boolean retainCovers(boolean value) {
-        this.retainCovers = value;
-        return value;
-    }
-
-    boolean retainNbt() {
-        return this.retainNbt;
-    }
-
-    boolean retainNbt(boolean value) {
-        this.retainNbt = value;
-        return value;
-    }
-
     void tickField() {
         if (processingResultReview && processingBlueprintField != null) processingBlueprintField.updateCursorCounter();
         if (ui.processing.processingPresetField() != null
-            && (ui.processing.processingFlow() != null || ui.processing.processingPresetSaveReview()))
+            && (ui.processing.processingFlow() != null || ui.processing.processingPresetSaveReview))
             ui.processing.processingPresetField()
                 .updateCursorCounter();
     }

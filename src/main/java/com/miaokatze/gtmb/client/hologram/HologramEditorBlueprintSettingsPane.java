@@ -68,12 +68,12 @@ final class HologramEditorBlueprintSettingsPane {
         content.child(
             action(
                 166,
-                () -> ui.preview.selected() >= 0 ? "所选格 NBT" : "方块 NBT",
+                () -> ui.preview.selected >= 0 ? "所选格 NBT" : "方块 NBT",
                 () -> author() && ui.processing.canEditBlueprintNbt(),
                 () -> "沿用已有逐格 NBT 及资源路径审核。").widthRel(1f)
                     .height(18));
         content.child(
-            action(146, () -> "所选格提示词", () -> editable() && ui.preview.selected() >= 0, () -> "只编辑当前选格提示；全局提示词使用独立入口。")
+            action(146, () -> "所选格提示词", () -> editable() && ui.preview.selected >= 0, () -> "只编辑当前选格提示；全局提示词使用独立入口。")
                 .widthRel(1f)
                 .height(18));
         content.child(

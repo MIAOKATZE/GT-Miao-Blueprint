@@ -111,9 +111,7 @@ final class HologramGiantCellHistory {
         } else if (phase == Phase.APPLY) {
             require(
                 typedDrawn && mounted()
-                    && HologramGiantCellDelta.PROMPT.equals(
-                        screen.ui.annotations.promptField()
-                            .getText()),
+                    && HologramGiantCellDelta.PROMPT.equals(screen.ui.annotations.promptField.getText()),
                 "Selected prompt lost its typed natural modal");
             apply();
             step(Phase.CELL_ACK);
@@ -152,10 +150,10 @@ final class HologramGiantCellHistory {
     void renderEnd(long end) throws Exception {
         if (timing != null) timing.frame(end);
         if (phase == Phase.MOUNT) {
-            if (!screen.ui.annotations.promptDrawer()) return;
+            if (!screen.ui.annotations.promptDrawer) return;
             require(selection() && scope(), "Native modal does not own cell scope and singleton selection");
             ModularPanel panel = top();
-            var adapter = screen.ui.annotations.promptField();
+            var adapter = screen.ui.annotations.promptField;
             IWidget field = (IWidget) observe(adapter, "field");
             boolean ready = panel != null && screen.ui.panelName("gtmb_editor_advanced_prompt")
                 .equals(panel.getName())
@@ -176,11 +174,8 @@ final class HologramGiantCellHistory {
             report.put("ownedSelectedPromptMounted", true);
         } else if (phase == Phase.TYPED_DRAW) {
             require(
-                mounted() && screen.ui.annotations.promptField()
-                    .isFocused()
-                    && HologramGiantCellDelta.PROMPT.equals(
-                        screen.ui.annotations.promptField()
-                            .getText()),
+                mounted() && screen.ui.annotations.promptField.isFocused()
+                    && HologramGiantCellDelta.PROMPT.equals(screen.ui.annotations.promptField.getText()),
                 "Typed cell prompt was not present in the same natural modal");
             typedDrawn = true;
             step(Phase.APPLY);
@@ -299,8 +294,7 @@ final class HologramGiantCellHistory {
 
     private void enterPrompt() throws Exception {
         require(
-            mounted() && screen.ui.annotations.promptField()
-                .getText()
+            mounted() && screen.ui.annotations.promptField.getText()
                 .isEmpty(),
             "Cell modal lost scope, owner, or empty field before input");
         int[] bounds = screen.ui.shell.nativeWidgetBounds(mountedField);
@@ -308,7 +302,7 @@ final class HologramGiantCellHistory {
         int x = bounds[0] + bounds[2] / 2, y = bounds[1] + bounds[3] / 2;
         require(hovering(mountedField, x, y), "Actual cell text field did not pass native hit test");
         HologramMuiProbeInput.click(screen, x, y, 0);
-        var field = screen.ui.annotations.promptField();
+        var field = screen.ui.annotations.promptField;
         require(field.isFocused(), "No native cell prompt focus");
         for (char ch : HologramGiantCellDelta.PROMPT.toCharArray()) {
             int key = ch == ' ' ? Keyboard.KEY_SPACE
@@ -369,7 +363,7 @@ final class HologramGiantCellHistory {
                 && Long.valueOf(baseSequence + 2)
                     .equals(observe(task, "sequence"))
                 && observe(queue, "pending") == null
-                && !screen.ui.annotations.promptDrawer()
+                && !screen.ui.annotations.promptDrawer
                 && screen.ui.library.localBusy()
                 && CONVERTING.equals(observe(task, "message")),
             "Unexpected exact-task owner, scope or conversion route");
@@ -444,7 +438,7 @@ final class HologramGiantCellHistory {
     }
 
     private boolean selection() {
-        return delta != null && screen.ui.preview.selected() == delta.target
+        return delta != null && screen.ui.preview.selected == delta.target
             && Arrays.equals(
                 screen.ui.preview.selection()
                     .indices(),
@@ -457,12 +451,12 @@ final class HologramGiantCellHistory {
     }
 
     private boolean mounted() throws ReflectiveOperationException {
-        return screen.ui.annotations.promptDrawer() && selection()
+        return screen.ui.annotations.promptDrawer && selection()
             && scope()
             && mountedPanel != null
             && mountedPanel == top()
             && mountedField != null
-            && mountedField == observe(screen.ui.annotations.promptField(), "field")
+            && mountedField == observe(screen.ui.annotations.promptField, "field")
             && mountedField.isValid()
             && mountedField.isEnabled()
             && mountedField.areAncestorsEnabled();

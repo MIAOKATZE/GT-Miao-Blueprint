@@ -283,7 +283,7 @@ final class HologramMaterialConfirmationDialog {
             result.setString("localStatus", localFrame == null ? "" : localFrame.status());
         }
         if (graph != null) {
-            result.setString("uiNotice", graph.session.notice());
+            result.setString("uiNotice", graph.session.notice);
             int[] submit = graph.shell.nativeWidgetBounds(controlWidgets.get(55));
             if (submit != null) result.setIntArray("submitBounds", submit);
         }
@@ -660,7 +660,7 @@ final class HologramMaterialConfirmationDialog {
                 () -> orderActive()
                     ? HologramMaterialOrderLifecycle.cancellable(
                         state().getCompoundTag("materialOrder"),
-                        ui.review.confirmedRevision(),
+                        ui.review.confirmedRevision,
                         state().getLong("placementReviewNonce"))
                     : editable() && !ui.session.materialReviewPending()
                         && state().getBoolean("materialOrderingAvailable")
@@ -762,7 +762,7 @@ final class HologramMaterialConfirmationDialog {
                 434,
                 () -> action(55),
                 () -> materials.ready() && !orderActive() && ui.review.confirmationAllowed(ui.review.operationCount()),
-                () -> HologramPlacementConfirmation.forceReview(state(), ui.review.confirmedRevision())
+                () -> HologramPlacementConfirmation.forceReview(state(), ui.review.confirmedRevision)
                     ? HologramUiAccent.WARNING
                     : HologramUiAccent.NEXT));
         return panel;
@@ -775,8 +775,7 @@ final class HologramMaterialConfirmationDialog {
 
     private String status() {
         if (local) return localFrame == null ? "" : localFrame.status();
-        if (!ui.session.notice()
-            .isEmpty()) return ui.session.notice();
+        if (!ui.session.notice.isEmpty()) return ui.session.notice;
         if (state().getBoolean("localPlanPending"))
             return projectorOr("native.ui.updating_the_material_plan_review_the_list", "材料规划更新中；完成后再核对清单。");
         if (ui.session.materialReviewPending()) return projectorOr(
@@ -796,7 +795,7 @@ final class HologramMaterialConfirmationDialog {
             + (" " + projectorOr("native.ui.you_may_close_this_screen_work_continues", "· 可关闭界面，后台继续"));
         if (!order.getString("status")
             .isEmpty()) return order.getString("status");
-        if (HologramPlacementConfirmation.forceReview(state(), ui.review.confirmedRevision()))
+        if (HologramPlacementConfirmation.forceReview(state(), ui.review.confirmedRevision))
             return state().getString("status")
                 .contains("请重新核对")
                     ? state().getString("status")
@@ -918,7 +917,7 @@ final class HologramMaterialConfirmationDialog {
         if (HologramMaterialOrderLifecycle.writeCancel(
             request,
             state().getCompoundTag("materialOrder"),
-            ui.review.confirmedRevision(),
+            ui.review.confirmedRevision,
             state().getLong("placementReviewNonce"))) ui.session.send("cancelMaterialOrder", request, true);
     }
 

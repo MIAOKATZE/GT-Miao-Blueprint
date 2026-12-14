@@ -17,13 +17,13 @@ final class HologramUiPosition {
         this.ui = ui;
     }
 
-    private HologramMuiTextField positionXField;
+    HologramMuiTextField positionXField;
 
-    private HologramMuiTextField positionYField;
+    HologramMuiTextField positionYField;
 
-    private HologramMuiTextField positionZField;
+    HologramMuiTextField positionZField;
 
-    private boolean positionDrawer;
+    boolean positionDrawer;
 
     HologramMuiTextField positionField(int x) {
         HologramMuiTextField field = new HologramMuiTextField(ui.host.parent(), x, 116, 70, 18);
@@ -33,7 +33,7 @@ final class HologramUiPosition {
     }
 
     void drawPosition(int mx, int my) {
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         ui.canvas.skin("panel", 157, 59, 248, 198);
         ui.canvas.text("添加位置 · 相对控制器", 166, 67, 228, 0xf5e4b9);
         ui.canvas.button(77, 375, 62, 23, 17, "×", true, mx, my);
@@ -67,7 +67,7 @@ final class HologramUiPosition {
             this.positionDrawer = false;
             ui.session.send("addPosition", action, true);
         } catch (NumberFormatException invalid) {
-            ui.session.notice("坐标须为−64～64的整数");
+            ui.session.notice = "坐标须为−64～64的整数";
         }
     }
 
@@ -75,7 +75,7 @@ final class HologramUiPosition {
         switch (id) {
             case 75:
                 this.positionDrawer = true;
-                ui.config.drawer(ui.preview.inventory(false));
+                ui.config.drawer = ui.preview.inventory = false;
                 return true;
             case 76:
                 ui.position.addPosition();
@@ -95,52 +95,17 @@ final class HologramUiPosition {
         return this.positionDrawer;
     }
 
-    boolean positionDrawer(boolean value) {
-        this.positionDrawer = value;
-        return value;
-    }
-
-    HologramMuiTextField positionXField() {
-        return this.positionXField;
-    }
-
-    HologramMuiTextField positionXField(HologramMuiTextField value) {
-        this.positionXField = value;
-        return value;
-    }
-
-    HologramMuiTextField positionYField() {
-        return this.positionYField;
-    }
-
-    HologramMuiTextField positionYField(HologramMuiTextField value) {
-        this.positionYField = value;
-        return value;
-    }
-
-    HologramMuiTextField positionZField() {
-        return this.positionZField;
-    }
-
-    HologramMuiTextField positionZField(HologramMuiTextField value) {
-        this.positionZField = value;
-        return value;
-    }
-
     void initializeFields() {
-        ui.position.positionXField(ui.position.positionField(166));
-        ui.position.positionYField(ui.position.positionField(246));
-        ui.position.positionZField(ui.position.positionField(326));
+        ui.position.positionXField = ui.position.positionField(166);
+        ui.position.positionYField = ui.position.positionField(246);
+        ui.position.positionZField = ui.position.positionField(326);
     }
 
     void tickFields() {
-        if (ui.position.positionXField() != null) {
-            ui.position.positionXField()
-                .updateCursorCounter();
-            ui.position.positionYField()
-                .updateCursorCounter();
-            ui.position.positionZField()
-                .updateCursorCounter();
+        if (ui.position.positionXField != null) {
+            ui.position.positionXField.updateCursorCounter();
+            ui.position.positionYField.updateCursorCounter();
+            ui.position.positionZField.updateCursorCounter();
         }
     }
 }

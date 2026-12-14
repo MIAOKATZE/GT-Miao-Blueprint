@@ -53,12 +53,12 @@ final class HologramEditorNativeLibraryDialogs {
 
     private Kind desired() {
         if (ui.library.conversionPromptOpen()) return Kind.CONVERSION;
-        if (ui.processing.processingPresetSaveReview()) return Kind.PRESET;
+        if (ui.processing.processingPresetSaveReview) return Kind.PRESET;
         if (ui.library.overwriteReview()) return Kind.OVERWRITE;
         if (ui.library.discardReview()) return Kind.DISCARD;
         if (!ui.library.deletePresetId()
             .isEmpty()) return Kind.DELETE;
-        return ui.library.libraryAdminDrawer() ? Kind.ADMIN : null;
+        return ui.library.libraryAdminDrawer ? Kind.ADMIN : null;
     }
 
     private void transition() {
@@ -113,7 +113,7 @@ final class HologramEditorNativeLibraryDialogs {
                 return;
             }
             if (kind == Kind.ADMIN) {
-                ui.library.libraryAdminDrawer(false);
+                ui.library.libraryAdminDrawer = false;
                 return;
             }
             if (desired() == kind && ui.host.minecraft().currentScreen == ui.host.parent())
@@ -203,7 +203,7 @@ final class HologramEditorNativeLibraryDialogs {
             .height(24);
         if (kind == Kind.ADMIN) cancel.onMousePressed(button -> {
             if (button != 0) return true;
-            ui.library.libraryAdminDrawer(false);
+            ui.library.libraryAdminDrawer = false;
             dialog.closeIfOpen();
             return true;
         });

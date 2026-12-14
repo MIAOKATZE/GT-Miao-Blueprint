@@ -312,14 +312,14 @@ public final class HologramLibrarySaveLifecycleRegression {
         set(ui.session, "sequence", 30L);
         set(ui.diagnostics, "captureRenderSmokeAction", true);
         set(ui.ae, "aeReview", new HologramAeReviewModel(review.data.getCompoundTag("aeSaveReview"), true));
-        ui.library.presetSaveSequence(30);
+        ui.library.presetSaveSequence = 30;
         ui.ae.activateAeReview(181);
         NBTTagCompound issued = (NBTTagCompound) get(ui.diagnostics, "capturedRenderSmokeAction");
         SimpleAssert.eq("confirmAeSave", issued.getString("op"), "the actual review control issues confirmation");
         SimpleAssert.eq(31L, issued.getLong("uiSequence"), "confirmation advances the request sequence");
         SimpleAssert.eq(
             issued.getLong("uiSequence"),
-            ui.library.presetSaveSequence(),
+            ui.library.presetSaveSequence,
             "the real confirmation control advances the saved UI acknowledgement marker with its request");
         HologramState old = state(91, 30, "saveBlueprintAs", false, false);
         old.data.setBoolean("blueprintOperationSuccess", true);
@@ -330,7 +330,7 @@ public final class HologramLibrarySaveLifecycleRegression {
         SimpleAssert.that(transition.saveAck, "the final success matches the advanced UI acknowledgement marker");
         set(ui.library, "keepLibraryOffset", true);
         ui.library.acknowledgeSnapshot(saved, transition, false);
-        SimpleAssert.eq(-1L, ui.library.presetSaveSequence(), "the matching success clears the pending UI save marker");
+        SimpleAssert.eq(-1L, ui.library.presetSaveSequence, "the matching success clears the pending UI save marker");
     }
 
     private static void cancelledCatalogCanRefreshAgain() throws ReflectiveOperationException {
@@ -417,7 +417,7 @@ public final class HologramLibrarySaveLifecycleRegression {
         HologramState review = state(71, 10, "saveBlueprintAs", true, false);
         HologramUiModules ui = new HologramUiModules(null);
         set(ui.session, "state", state(0, 9, "", false, false));
-        ui.library.presetSaveSequence(10);
+        ui.library.presetSaveSequence = 10;
         SimpleAssert.that(
             !ui.library.prepareSnapshot(review).saveAck,
             "the real AE review snapshot is not a failed terminal save acknowledgement");
@@ -432,7 +432,7 @@ public final class HologramLibrarySaveLifecycleRegression {
             client.snapshot(rejectedConfirmation),
             "a rejected confirmation returning the exact review can restore its controls");
         SimpleAssert.eq(71L, client.backgroundTaskToken(), "confirmation and retry keep the same save owner token");
-        ui.library.presetSaveSequence(11);
+        ui.library.presetSaveSequence = 11;
         HologramState downloading = state(71, 11, "saveBlueprintAs", false, true);
         SimpleAssert.that(!client.snapshot(downloading), "accepted confirmation advances to the receipt transfer");
         SimpleAssert.that(
@@ -523,7 +523,7 @@ public final class HologramLibrarySaveLifecycleRegression {
         set(ui.session, "libraryTaskPresetSequence", 60L);
         set(ui.session, "pendingOperation", "confirmAeSave");
         ui.session.pendingSequence(61);
-        ui.library.presetSaveSequence(60);
+        ui.library.presetSaveSequence = 60;
         ui.session.libraryTaskFinished("save-session", 61, 110, "old failure");
         ui.session.libraryTaskFinished("save-session", 60, 111, "old confirmation");
         SimpleAssert
@@ -532,7 +532,7 @@ public final class HologramLibrarySaveLifecycleRegression {
         SimpleAssert.eq(-1L, ui.session.pendingSequence(), "exact cancellation releases save controls immediately");
         SimpleAssert.eq(
             -1L,
-            ui.library.presetSaveSequence(),
+            ui.library.presetSaveSequence,
             "confirmed save terminal also clears its original preset save acknowledgement marker");
         ui.session.pendingSequence(62);
         set(ui.session, "pendingOperation", "processBlueprint");

@@ -158,7 +158,7 @@ final class HologramFormedEbfReopenTiming implements HologramFourMachineRuntimeP
         observation.addProperty("localController", shown.localControllerStandard());
         observation.addProperty("action", action.name());
         observation.addProperty("view", view);
-        observation.addProperty("layer", shown.ui.preview.layer());
+        observation.addProperty("layer", shown.ui.preview.layer);
         observation.addProperty("allLayers", allLayers);
         observation.addProperty("main", data.getInteger("main"));
         observation.addProperty(

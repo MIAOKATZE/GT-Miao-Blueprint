@@ -187,7 +187,7 @@ final class HologramUiTextBoxes {
             editor.openFloating();
         } catch (Exception failure) {
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Attachment editor could not open", failure);
-            ui.session.notice("打开编辑器失败，请重试：" + (failure.getMessage() == null ? "窗口初始化失败" : failure.getMessage()));
+            ui.session.notice = "打开编辑器失败，请重试：" + (failure.getMessage() == null ? "窗口初始化失败" : failure.getMessage());
         }
     }
 
@@ -278,7 +278,7 @@ final class HologramUiTextBoxes {
             }
             return true;
         } catch (java.io.IOException failure) {
-            ui.session.notice(failure.getMessage());
+            ui.session.notice = failure.getMessage();
             return false;
         }
     }
@@ -362,9 +362,8 @@ final class HologramUiTextBoxes {
             activate();
             return;
         }
-        ui.session.notice(
-            value.picture == null ? HologramTextEditorScreen.tr("workspace.position_help")
-                : "点击工作区按视角选位；R 整体旋转，Alt+R 竖转；小键盘调整位置，拖轴或彩色小面移动，再确认放置");
+        ui.session.notice = value.picture == null ? HologramTextEditorScreen.tr("workspace.position_help")
+            : "点击工作区按视角选位；R 整体旋转，Alt+R 竖转；小键盘调整位置，拖轴或彩色小面移动，再确认放置";
     }
 
     NBTTagCompound selectedDefinition() {
@@ -393,7 +392,7 @@ final class HologramUiTextBoxes {
             reset();
         } else {
             chosen = true;
-            ui.session.notice(ack.getString("message") + "；" + draft.noun() + "预览保留，请移动后再次确认");
+            ui.session.notice = ack.getString("message") + "；" + draft.noun() + "预览保留，请移动后再次确认";
         }
     }
 
@@ -416,7 +415,7 @@ final class HologramUiTextBoxes {
                 originalZ = draft.z;
             } catch (java.io.IOException invalid) {
                 draft.turns = previous;
-                ui.session.notice(invalid.getMessage());
+                ui.session.notice = invalid.getMessage();
             }
             return true;
         }
@@ -500,8 +499,8 @@ final class HologramUiTextBoxes {
             com.miaokatze.gtmb.hologram.HologramAttachmentGeometry.Job ready = localJob;
             localJob = null;
             if (ready.failure != null) {
-                ui.session.notice(
-                    draft.picture == null ? HologramTextEditorScreen.tr("error.shape") : ready.failure.getMessage());
+                ui.session.notice = draft.picture == null ? HologramTextEditorScreen.tr("error.shape")
+                    : ready.failure.getMessage();
                 reset();
                 return;
             }
@@ -589,7 +588,7 @@ final class HologramUiTextBoxes {
             GL11.glPopAttrib();
         }
         double[] anchor = HologramRenderer.project(draft.x, draft.y, draft.z);
-        gizmo.project(anchor[0], anchor[1], ui.preview.yaw(), ui.preview.pitch(), HologramRenderer.gridScale());
+        gizmo.project(anchor[0], anchor[1], ui.preview.yaw, ui.preview.pitch, HologramRenderer.gridScale());
         HologramGizmoRenderer.draw(gizmo, ui.canvas, -1000, -1000);
         ui.canvas.text(
             draft.noun() + "位置 " + draft.x + "," + draft.y + "," + draft.z + " · R / Alt+R · 拖轴/彩色面 · Esc 取消",

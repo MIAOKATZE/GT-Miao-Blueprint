@@ -380,7 +380,7 @@ public final class HologramMaterialReviewRegression {
         int[] attempts = { 0 };
         ui.review.submitLocalMaterials(settings -> {
             attempts[0]++;
-            ui.session.notice("fixture pre-dispatch refusal");
+            ui.session.notice = "fixture pre-dispatch refusal";
             return false;
         });
         SimpleAssert.that(
@@ -520,14 +520,13 @@ public final class HologramMaterialReviewRegression {
         throws ReflectiveOperationException {
         HologramState state = new HologramState(metadata);
         field(HologramUiSession.class, "state").set(ui.session, state);
-        ui.session.notice("");
+        ui.session.notice = "";
         int sends = wire.sends;
         SimpleAssert.that(
-            ui.preview.activateControl(26) && ui.session.notice()
-                .contains("未核验服务器库存或回收结果")
+            ui.preview.activateControl(26) && ui.session.notice.contains("未核验服务器库存或回收结果")
                 && ui.review.localFrame() == null
                 && ui.session.state() == state
-                && !ui.session.awaitingScan()
+                && !ui.session.awaitingScan
                 && ui.session.sequence() == 0
                 && wire.sends == sends,
             "unsupported local material view reports unknown without a scan, stock query or any outbound message");

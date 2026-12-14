@@ -53,14 +53,14 @@ public final class HologramUiLifecycleRegression {
         ui.session.pendingSequence(37);
         ui.bindings.activateNetworkBinding(201);
         SimpleAssert.that(
-            !ui.bindings.networkDrawer() && sent.equals(java.util.Arrays.asList("closeNetworkBindings")),
+            !ui.bindings.networkDrawer && sent.equals(java.util.Arrays.asList("closeNetworkBindings")),
             "modal cancel is local, even with zero groups and a pending server ticket");
         SimpleAssert
             .eq(37L, ui.session.pendingSequence(), "dismissal does not cancel or replace the pending operation");
         ui.bindings.acknowledgeSnapshot(open, ui.bindings.captureSnapshotTransition(), false);
-        SimpleAssert.that(!ui.bindings.networkDrawer(), "an older requested=true snapshot cannot reopen the drawer");
+        SimpleAssert.that(!ui.bindings.networkDrawer, "an older requested=true snapshot cannot reopen the drawer");
         ui.bindings.openBindingsControl(196);
-        SimpleAssert.that(ui.bindings.networkDrawer(), "explicit reopening is allowed");
+        SimpleAssert.that(ui.bindings.networkDrawer, "explicit reopening is allowed");
     }
 
     private static void deferredIntent() {

@@ -53,9 +53,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         }
         result.setString(
             "pinnedWarning",
-            ui.annotations.pinnedAnnotation()
-                .startsWith("ae:") ? ui.annotations.pinnedAnnotation() : "");
-        result.setBoolean("rootBlueprintTab", ui.library.libraryDrawer());
+            ui.annotations.pinnedAnnotation.startsWith("ae:") ? ui.annotations.pinnedAnnotation : "");
+        result.setBoolean("rootBlueprintTab", ui.library.libraryDrawer);
         result.setLong("pendingSequence", ui.session.pendingSequence());
         result.setInteger("tab", ui.ae.aeReviewTab());
         result.setInteger("offset", ui.ae.aeReviewOffset());
@@ -131,7 +130,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             row.setIntArray(
                 "screenPoint",
                 ((HologramTestLabUiDiagnostics) ui.diagnostics).smokePreviewPoint(marker.x, marker.y));
-            row.setBoolean("pinned", marker.key.equals(ui.annotations.pinnedAnnotation()));
+            row.setBoolean("pinned", marker.key.equals(ui.annotations.pinnedAnnotation));
             if (marker.bounds != null) row.setIntArray("bounds", marker.bounds.clone());
             rows.appendTag(row);
         }
@@ -252,14 +251,13 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             int[] point = ((HologramTestLabUiDiagnostics) probe.ui.diagnostics)
                 .smokePreviewPoint(reportMarker.x, reportMarker.y);
             HologramMuiProbeInput.renderFixture(probe, point[0], point[1], 0);
-            if (probe.ui.canvas.tooltip() == null || !probe.ui.canvas.tooltip()
-                .toString()
+            if (probe.ui.canvas.tooltip == null || !probe.ui.canvas.tooltip.toString()
                 .contains("存储元件内容清空"))
                 throw new IllegalStateException("AE warning icon hover did not expand the summary");
             HologramMuiProbeInput.press(probe, point[0], point[1], 0);
             HologramMuiProbeInput.release(probe, point[0], point[1], 0);
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
-            if (!"ae:report".equals(probe.ui.annotations.pinnedAnnotation())
+            if (!"ae:report".equals(probe.ui.annotations.pinnedAnnotation)
                 || ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction != null)
                 throw new IllegalStateException("AE warning pin did not persist as a local interaction");
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(184);
@@ -270,16 +268,11 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             if (probe.ui.ae.aeReview() != null
                 || ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction != null)
                 throw new IllegalStateException("AE preview details Esc sent a save or closed the root");
-            probe.ui.library.libraryDrawer(true);
-            probe.ui.library.presetNameField()
-                .setText("A");
-            probe.ui.library.presetNameField()
-                .setFocused(true);
+            probe.ui.library.libraryDrawer = true;
+            probe.ui.library.presetNameField.setText("A");
+            probe.ui.library.presetNameField.setFocused(true);
             probe.ui.router.keyTyped('e', Keyboard.KEY_E);
-            if (!"Ae".equals(
-                probe.ui.library.presetNameField()
-                    .getText())
-                || !probe.ui.library.libraryDrawer()
+            if (!"Ae".equals(probe.ui.library.presetNameField.getText()) || !probe.ui.library.libraryDrawer
                 || ui.host.minecraft().currentScreen != originalGui)
                 throw new IllegalStateException("Focused blueprint name swallowed E after AE modal cancellation");
             return "paged=7 nonce/revision=bound blocker=disabled Esc=cancel/root-tabs E=typing nonce=once warning=hover/pin/one-structure";
@@ -292,9 +285,9 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         HologramLibraryClient library = HologramLibraryClient.INSTANCE;
         NBTTagCompound result = new NBTTagCompound();
         result.setBoolean("dedicated", HologramLibraryClient.dedicated());
-        result.setBoolean("library", ui.library.libraryDrawer());
+        result.setBoolean("library", ui.library.libraryDrawer);
         result.setBoolean("public", ui.library.publicLibrary());
-        result.setBoolean("blueprintTab", ui.library.blueprintTab());
+        result.setBoolean("blueprintTab", ui.library.blueprintTab);
         result.setBoolean("processingFlow", ui.processing.processingFlow() != null);
         result.setInteger(
             "flowStage",
@@ -329,12 +322,12 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 .copy());
         result.setBoolean("blueprintSavePending", ui.session.state().data.getBoolean("blueprintSavePending"));
         result.setBoolean("overwriteReview", ui.library.overwriteReview());
-        result.setBoolean("processingPresetSaveReview", ui.processing.processingPresetSaveReview());
+        result.setBoolean("processingPresetSaveReview", ui.processing.processingPresetSaveReview);
         result.setBoolean("overwriteMode", ui.library.overwriteMode());
         result.setString("overwriteTarget", ui.library.overwriteTarget());
-        result.setInteger("libraryOffset", ui.library.libraryOffset());
-        result.setDouble("yaw", ui.preview.yaw());
-        result.setDouble("pitch", ui.preview.pitch());
+        result.setInteger("libraryOffset", ui.library.libraryOffset);
+        result.setDouble("yaw", ui.preview.yaw);
+        result.setDouble("pitch", ui.preview.pitch);
         result.setBoolean("nbtCellScope", ui.nbt.nbtCellScope());
         result.setInteger("nbtValueIndex", ui.nbt.nbtValueIndex());
         result.setTag(
@@ -349,14 +342,14 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         result.setLong("renderGeneration", ui.canvas.renderGeneration());
         result.setLong("planRevision", ui.session.revision());
         result.setLong("uiSequence", ui.session.state().data.getLong("uiSequence"));
-        result.setBoolean("presetDrawer", ui.config.presetDrawer());
+        result.setBoolean("presetDrawer", ui.config.presetDrawer);
         result.setBoolean("hatchDrawer", ui.config.hatchDrawer());
-        result.setBoolean("drawer", ui.config.drawer());
-        result.setBoolean("confirmation", ui.review.confirmation());
+        result.setBoolean("drawer", ui.config.drawer);
+        result.setBoolean("confirmation", ui.review.confirmation);
         result.setTag("materialDialog", ui.review.materialDialogProbeState());
         result.setIntArray(
             "confirmationBounds",
-            ui.review.confirmation() ? ui.review.lastConfirmationBounds() : new int[0]);
+            ui.review.confirmation ? ui.review.lastConfirmationBounds() : new int[0]);
         result.setBoolean("authorWorkspace", HologramGuidance.authorWorkspace(ui.session.state()));
         result.setBoolean("selectedSavedBlueprint", ui.library.selectedPresetExists());
         result.setString("cacheReviewSummary", ui.review.lastCacheReviewSummary());
@@ -371,15 +364,15 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             !ui.library.deletePresetId()
                 .isEmpty());
         result.setString("deletePresetId", ui.library.deletePresetId());
-        result.setBoolean("promptDrawer", ui.annotations.promptDrawer());
-        result.setBoolean("versionsDrawer", ui.annotations.versionsDrawer());
+        result.setBoolean("promptDrawer", ui.annotations.promptDrawer);
+        result.setBoolean("versionsDrawer", ui.annotations.versionsDrawer);
         result.setBoolean("nbtDrawer", ui.nbt.nbtDrawer());
-        result.setBoolean("resetReview", ui.config.resetReview());
-        result.setBoolean("shortcutsDrawer", ui.shortcuts.shortcutsDrawer());
-        result.setBoolean("positionDrawer", ui.position.positionDrawer());
-        result.setBoolean("sourceDrawer", ui.config.sourceDrawer());
-        result.setBoolean("roleDropdown", ui.config.roleDropdown());
-        result.setBoolean("networkDrawer", ui.bindings.networkDrawer());
+        result.setBoolean("resetReview", ui.config.resetReview);
+        result.setBoolean("shortcutsDrawer", ui.shortcuts.shortcutsDrawer);
+        result.setBoolean("positionDrawer", ui.position.positionDrawer);
+        result.setBoolean("sourceDrawer", ui.config.sourceDrawer);
+        result.setBoolean("roleDropdown", ui.config.roleDropdown);
+        result.setBoolean("networkDrawer", ui.bindings.networkDrawer);
         result.setInteger("networkGroupIndex", ui.bindings.networkGroupIndex());
         result.setInteger("networkGroupOffset", ui.bindings.networkGroupOffset());
         result.setBoolean(
@@ -394,7 +387,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 .copy());
         result.setBoolean("aeReview", ui.ae.aeReview() != null);
         result.setBoolean("aeReviewNavigation", ui.ae.aeReviewNavigation() != null);
-        result.setBoolean("adminDrawer", ui.library.libraryAdminDrawer());
+        result.setBoolean("adminDrawer", ui.library.libraryAdminDrawer);
         result.setBoolean("busy", library.busy());
         result.setString("selected", library.selected(ui.library.publicLibrary()));
         result.setString("status", library.status());
@@ -425,8 +418,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             row.setInteger("accent", control.accent);
             row.setIntArray(
                 "screenPoint",
-                new int[] { ui.canvas.originX() + Math.round((control.x + control.w / 2F) * ui.canvas.scale()),
-                    ui.canvas.originY() + Math.round((control.y + control.h / 2F) * ui.canvas.scale()) });
+                new int[] { ui.canvas.originX + Math.round((control.x + control.w / 2F) * ui.canvas.scale),
+                    ui.canvas.originY + Math.round((control.y + control.h / 2F) * ui.canvas.scale) });
             drawn.appendTag(row);
             if (control.id == 207) result.setBoolean("adminVisible", true);
             if (control.id == 205) result.setBoolean("deleteEnabled", control.enabled);
@@ -440,8 +433,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         int[] material = ui.review.materialControlPoint(id);
         if (material != null) return material;
         for (Control c : ui.canvas.controls())
-            if (c.id == id) return new int[] { ui.canvas.originX() + Math.round((c.x + c.w / 2F) * ui.canvas.scale()),
-                ui.canvas.originY() + Math.round((c.y + c.h / 2F) * ui.canvas.scale()) };
+            if (c.id == id) return new int[] { ui.canvas.originX + Math.round((c.x + c.w / 2F) * ui.canvas.scale),
+                ui.canvas.originY + Math.round((c.y + c.h / 2F) * ui.canvas.scale) };
         throw new IllegalArgumentException("No drawn control " + id);
     }
 
@@ -527,8 +520,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         this.captureRenderSmokeAction = true;
         this.smokeSameTypeSelection = sameType;
         this.smokeCtrlSelection = additive;
-        boolean previousHandles = ui.preview.moveHandles();
-        ui.preview.moveHandles(false);
+        boolean previousHandles = ui.preview.moveHandles;
+        ui.preview.moveHandles = false;
         try {
             int[] point = ((HologramTestLabUiDiagnostics) ui.diagnostics).smokePreviewPoint(logicalX, logicalY);
             HologramMuiProbeInput.press(ui.host.parent(), point[0], point[1], 0);
@@ -539,7 +532,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 .indices();
         } finally {
             this.captureRenderSmokeAction = previousCapture;
-            ui.preview.moveHandles(previousHandles);
+            ui.preview.moveHandles = previousHandles;
             this.smokeSameTypeSelection = this.smokeCtrlSelection = false;
         }
     }
@@ -574,7 +567,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         if (!Boolean.getBoolean("gtmb.hologram.clientSmoke")) throw new IllegalStateException("Render smoke disabled");
         NBTTagCompound initial = (NBTTagCompound) ui.session.state()
             .fullData();
-        long reviewed = ui.review.confirmedRevision();
+        long reviewed = ui.review.confirmedRevision;
         this.capturedRenderSmokeAction = null;
         this.captureRenderSmokeAction = true;
         try {
@@ -589,12 +582,12 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             initial.setLong("uiSequence", request.getLong("uiSequence"));
             initial.setBoolean("forcePlacementReady", true);
             ui.session.updateState(new HologramState(initial));
-            if (!ui.review.confirmation()) throw new IllegalStateException("Build force reply did not reopen review");
+            if (!ui.review.confirmation) throw new IllegalStateException("Build force reply did not reopen review");
             int[] cancel = ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeControlPoint(54);
             HologramMuiProbeInput.press(ui.host.parent(), cancel[0], cancel[1], 0);
             HologramMuiProbeInput.release(ui.host.parent(), cancel[0], cancel[1], 0);
             ui.session.updateState(new HologramState(initial));
-            if (ui.review.confirmation())
+            if (ui.review.confirmation)
                 throw new IllegalStateException("Cancelled force review reopened on an unrelated snapshot");
             return request;
         } finally {
@@ -604,43 +597,40 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
 
     void smokeRenderScenario(String scenario) {
         if (!Boolean.getBoolean("gtmb.hologram.clientSmoke")) throw new IllegalStateException("Render smoke disabled");
-        ui.review.confirmation(
-            ui.annotations.promptDrawer(
-                ui.annotations
-                    .versionsDrawer(ui.library.libraryDrawer(ui.nbt.nbtDrawer(ui.review.resourceReview(false))))));
-        if ("blueprint".equals(scenario)) ui.library.libraryDrawer(true);
+        ui.review.confirmation = ui.annotations.promptDrawer = ui.annotations.versionsDrawer = ui.library.libraryDrawer = ui.nbt
+            .nbtDrawer(ui.review.resourceReview = false);
+        if ("blueprint".equals(scenario)) ui.library.libraryDrawer = true;
         if ("materials".equals(scenario) || "resources".equals(scenario)
             || "force-ready".equals(scenario)
             || "missing-confirm".equals(scenario)) {
-            ui.review.confirmation(true);
-            ui.review.confirmedRevision(ui.session.revision());
-            ui.review.resourceReview("resources".equals(scenario));
+            ui.review.confirmation = true;
+            ui.review.confirmedRevision = ui.session.revision();
+            ui.review.resourceReview = "resources".equals(scenario);
         }
         if ("prompts".equals(scenario) || "gizmo".equals(scenario)
             || scenario.startsWith("gizmo-hover-")
             || "missing".equals(scenario)) {
-            ui.preview.selected(ui.session.state().cells.isEmpty() ? -1 : 0);
+            ui.preview.selected = ui.session.state().cells.isEmpty() ? -1 : 0;
             ui.preview.selection()
-                .click(ui.preview.selected(), false);
-            if (("gizmo".equals(scenario) || scenario.startsWith("gizmo-hover-")) && ui.preview.selected() >= 0) {
-                String id = ui.session.state().cells.get(ui.preview.selected()).structureId;
+                .click(ui.preview.selected, false);
+            if (("gizmo".equals(scenario) || scenario.startsWith("gizmo-hover-")) && ui.preview.selected >= 0) {
+                String id = ui.session.state().cells.get(ui.preview.selected).structureId;
                 if (!id.isEmpty()) ui.preview.selection()
                     .structure(ui.session.state(), id, false);
             }
-            ui.preview.moveHandles(true);
+            ui.preview.moveHandles = true;
             if (scenario.startsWith("gizmo-hover-")) {
-                ui.preview.yaw(Math.PI / 4);
-                ui.preview.pitch(Math.PI / 6);
+                ui.preview.yaw = Math.PI / 4;
+                ui.preview.pitch = Math.PI / 6;
                 ui.preview.zoom(.45);
             }
             if ("prompts".equals(scenario)) {
-                ui.annotations.promptDrawer(true);
+                ui.annotations.promptDrawer = true;
                 ui.annotations.promptScope(0);
-                ui.annotations.promptField()
-                    .setText(ui.session.state().data.getString("blueprintPrompt"));
+                ui.annotations.promptField.setText(ui.session.state().data.getString("blueprintPrompt"));
             }
         }
-        if ("versions".equals(scenario) || "missing-source".equals(scenario)) ui.annotations.versionsDrawer(true);
+        if ("versions".equals(scenario) || "missing-source".equals(scenario)) ui.annotations.versionsDrawer = true;
         if ("nbt-storage".equals(scenario)) ui.nbt.openNbtEditor(false);
         if ("nbt-placement".equals(scenario)) ui.nbt.openNbtEditor(true);
         if ("native-display-current".equals(scenario)) ui.preview.view(1);
@@ -653,7 +643,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             throw new IllegalStateException("Selection smoke requires the plain structure surface");
         this.capturedRenderSmokeAction = null;
         this.captureRenderSmokeAction = true;
-        ui.preview.moveHandles(false);
+        ui.preview.moveHandles = false;
         try {
             for (int y = HologramUiCanvas.viewportY + 50; y
                 < HologramUiCanvas.viewportY + HologramUiCanvas.viewportHeight - 80; y++) {
@@ -662,11 +652,11 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                     int target = HologramRenderer.pick(x, y);
                     if (target < 0 || !HologramRenderer.pickStructure(x, y)
                         .isEmpty()) continue;
-                    ui.preview.selected(-1);
+                    ui.preview.selected = -1;
                     ui.preview.selection()
                         .clear();
-                    int mouseX = ui.canvas.originX() + Math.round(x * ui.canvas.scale()),
-                        mouseY = ui.canvas.originY() + Math.round(y * ui.canvas.scale());
+                    int mouseX = ui.canvas.originX + Math.round(x * ui.canvas.scale),
+                        mouseY = ui.canvas.originY + Math.round(y * ui.canvas.scale);
                     HologramMuiProbeInput.press(ui.host.parent(), mouseX, mouseY, 0);
                     HologramMuiProbeInput.release(ui.host.parent(), mouseX, mouseY, 0);
                     if (ui.preview.selection()
@@ -679,7 +669,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                     this.smokeSameTypeSelection = true;
                     ui.preview.selection()
                         .clear();
-                    ui.preview.selected(-1);
+                    ui.preview.selected = -1;
                     HologramMuiProbeInput.press(ui.host.parent(), mouseX, mouseY, 0);
                     HologramMuiProbeInput.release(ui.host.parent(), mouseX, mouseY, 0);
                     HologramState.Cell clicked = ui.session.state().cells.get(target);
@@ -701,14 +691,14 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                             < HologramUiCanvas.viewportX + HologramUiCanvas.viewportWidth - 10; ex++) {
                             String outline = HologramRenderer.pickStructure(ex, ey);
                             if (outline.isEmpty()) continue;
-                            int edgeX = ui.canvas.originX() + Math.round(ex * ui.canvas.scale()),
-                                edgeY = ui.canvas.originY() + Math.round(ey * ui.canvas.scale());
+                            int edgeX = ui.canvas.originX + Math.round(ex * ui.canvas.scale),
+                                edgeY = ui.canvas.originY + Math.round(ey * ui.canvas.scale);
                             int actualX = ui.canvas.localX(edgeX), actualY = ui.canvas.localY(edgeY);
                             outline = HologramRenderer.pickStructure(actualX, actualY);
                             if (outline.isEmpty()) continue;
                             ui.preview.selection()
                                 .clear();
-                            ui.preview.selected(-1);
+                            ui.preview.selected = -1;
                             HologramMuiProbeInput.press(ui.host.parent(), edgeX, edgeY, 0);
                             HologramMuiProbeInput.release(ui.host.parent(), edgeX, edgeY, 0);
                             int members = 0;
@@ -727,7 +717,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                         throw new IllegalStateException(
                             "No actual outline hit region exercised by native selection smoke");
                     ui.preview.clearSelection();
-                    if (ui.preview.selected() != -1 || ui.preview.selection()
+                    if (ui.preview.selected != -1 || ui.preview.selection()
                         .size() != 0 || this.capturedRenderSmokeAction != null)
                         throw new IllegalStateException("Clearing preview selection emitted a server operation");
                     return "native face click=" + target
@@ -765,22 +755,21 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             int[] markerPoint = ((HologramTestLabUiDiagnostics) probe.ui.diagnostics)
                 .smokePreviewPoint(global.x, global.y);
             HologramMuiProbeInput.renderFixture(probe, markerPoint[0], markerPoint[1], 0);
-            if (probe.ui.canvas.tooltip() == null || !probe.ui.canvas.tooltip()
-                .toString()
+            if (probe.ui.canvas.tooltip == null || !probe.ui.canvas.tooltip.toString()
                 .contains("V004 icon hover and pin"))
                 throw new IllegalStateException("Annotation icon hover did not expand the persisted prompt");
             HologramMuiProbeInput.press(probe, markerPoint[0], markerPoint[1], 0);
             HologramMuiProbeInput.release(probe, markerPoint[0], markerPoint[1], 0);
-            if (!"blueprint".equals(probe.ui.annotations.pinnedAnnotation())
+            if (!"blueprint".equals(probe.ui.annotations.pinnedAnnotation)
                 || ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction != null)
                 throw new IllegalStateException("Annotation pin was not a local mouse interaction");
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
-            if (!"blueprint".equals(probe.ui.annotations.pinnedAnnotation()))
+            if (!"blueprint".equals(probe.ui.annotations.pinnedAnnotation))
                 throw new IllegalStateException("Pinned prompt disappeared when the mouse left the icon");
             HologramMuiProbeInput.press(probe, markerPoint[0], markerPoint[1], 0);
             HologramMuiProbeInput.release(probe, markerPoint[0], markerPoint[1], 0);
-            if (!probe.ui.annotations.pinnedAnnotation()
-                .isEmpty()) throw new IllegalStateException("Second icon click did not unpin");
+            if (!probe.ui.annotations.pinnedAnnotation.isEmpty())
+                throw new IllegalStateException("Second icon click did not unpin");
 
             int member = -1;
             for (HologramState.Cell cell : probe.ui.session.state().cells) if (!cell.structureId.isEmpty()) {
@@ -795,7 +784,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 "V004 editor smoke requires a structure with at least two real members");
             probe.ui.preview.selection()
                 .click(member, false);
-            probe.ui.preview.selected(member);
+            probe.ui.preview.selected = member;
             if (probe.ui.preview.selection()
                 .movable(probe.ui.session.state()))
                 throw new IllegalStateException("One member of the smoke structure incorrectly became movable");
@@ -806,10 +795,9 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 != cell.belongsToStructure(probe.ui.session.state().cells.get(member).structureId))
                 throw new IllegalStateException(
                     "Whole-structure movement selection included an outside cell or missed a member");
-            probe.ui.preview.selected(
-                probe.ui.preview.selection()
-                    .first());
-            probe.ui.preview.moveHandles(true);
+            probe.ui.preview.selected = probe.ui.preview.selection()
+                .first();
+            probe.ui.preview.moveHandles = true;
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             if (!probe.ui.preview.selection()
                 .movable(probe.ui.session.state()))
@@ -828,10 +816,10 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction = null;
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeCtrlSelection = false;
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeAltSelection = true;
-            probe.ui.preview.moveHandles(false);
+            probe.ui.preview.moveHandles = false;
             probe.ui.preview.selection()
                 .clear();
-            probe.ui.preview.selected(-1);
+            probe.ui.preview.selected = -1;
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             int[] air = null;
             airSearch: for (int y = HologramUiCanvas.viewportY + 50; y
@@ -923,7 +911,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 .indices();
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(149);
-            if (!probe.ui.library.libraryDrawer())
+            if (!probe.ui.library.libraryDrawer)
                 throw new IllegalStateException("Peer blueprint tab did not open the library");
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             NBTTagList rows = fixture.getTagList("presets", 10);
@@ -931,8 +919,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 throw new IllegalStateException("Library row smoke requires a real saved blueprint");
             int[] rowPoint = ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeControlPoint(14000);
             HologramMuiProbeInput.renderFixture(probe, rowPoint[0], rowPoint[1], 0);
-            if (probe.ui.canvas.tooltip() == null || !probe.ui.canvas.tooltip()
-                .toString()
+            if (probe.ui.canvas.tooltip == null || !probe.ui.canvas.tooltip.toString()
                 .contains(
                     rows.getCompoundTagAt(0)
                         .getString("name")))
@@ -953,22 +940,19 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             int[] namePoint = ((HologramTestLabUiDiagnostics) probe.ui.diagnostics)
                 .smokePreviewPoint(HologramScreenLayout.COMPACT_PANEL_X + 18, 84);
             HologramMuiProbeInput.press(probe, namePoint[0], namePoint[1], 0);
-            String before = probe.ui.library.presetNameField()
-                .getText();
+            String before = probe.ui.library.presetNameField.getText();
             probe.ui.router.keyTyped('e', Keyboard.KEY_E);
-            if (ui.host.minecraft().currentScreen != probe || probe.ui.library.presetNameField()
-                .getText()
+            if (ui.host.minecraft().currentScreen != probe || probe.ui.library.presetNameField.getText()
                 .equals(before))
                 throw new IllegalStateException("Focused E closed the library instead of entering its name field");
-            probe.ui.library.presetNameField()
-                .setFocused(false);
+            probe.ui.library.presetNameField.setFocused(false);
             probe.ui.router.keyTyped('\0', Keyboard.KEY_ESCAPE);
             ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeAssertRootClosed();
             HologramScreen reopened = new HologramScreen(new HologramState(fixture));
             ((HologramTestLabUiDiagnostics) reopened.ui.diagnostics).captureRenderSmokeAction = true;
             ui.host.minecraft()
                 .displayGuiScreen(reopened);
-            if (!reopened.ui.library.libraryDrawer() || !java.util.Arrays.equals(
+            if (!reopened.ui.library.libraryDrawer || !java.util.Arrays.equals(
                 selected,
                 reopened.ui.preview.selection()
                     .indices()))
@@ -981,7 +965,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 .displayGuiScreen(again);
             fixture.setBoolean("blueprintPreview", false);
             again.updateState(new HologramState(fixture));
-            if (!again.ui.library.libraryDrawer() || !java.util.Arrays.equals(
+            if (!again.ui.library.libraryDrawer || !java.util.Arrays.equals(
                 selected,
                 again.ui.preview.selection()
                     .indices()))
@@ -993,7 +977,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             fixture.setLong("placementReviewNonce", 1);
             again.updateState(new HologramState(fixture));
             HologramMuiProbeInput.renderFixture(again, 0, 0, 0);
-            if (!again.ui.library.libraryDrawer() || !again.ui.review.confirmation())
+            if (!again.ui.library.libraryDrawer || !again.ui.review.confirmation)
                 throw new IllegalStateException("Placement review changed the remembered tab or bypassed materials");
             NBTTagCompound beforeCancel = (NBTTagCompound) again.ui.session.state()
                 .fullData();
@@ -1002,8 +986,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 ((HologramTestLabUiDiagnostics) again.ui.diagnostics).smokeControlPoint(212);
                 ((HologramTestLabUiDiagnostics) again.ui.diagnostics).smokeControlPoint(213);
                 again.ui.router.keyTyped('\0', Keyboard.KEY_ESCAPE);
-                if (again.ui.identity.deidentificationDrawer() || !again.ui.review.confirmation()
-                    || !again.ui.library.libraryDrawer()
+                if (again.ui.identity.deidentificationDrawer() || !again.ui.review.confirmation
+                    || !again.ui.library.libraryDrawer
                     || !beforeCancel.equals(
                         again.ui.session.state()
                             .fullData())
@@ -1016,8 +1000,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             }
             again.ui.router.keyTyped('\0', Keyboard.KEY_ESCAPE);
             HologramMuiProbeInput.renderFixture(again, 0, 0, 0);
-            if (again.ui.review.confirmation() || again.ui.identity.deidentificationDrawer()
-                || !again.ui.library.libraryDrawer()
+            if (again.ui.review.confirmation || again.ui.identity.deidentificationDrawer()
+                || !again.ui.library.libraryDrawer
                 || !beforeCancel.equals(
                     again.ui.session.state()
                         .fullData())
@@ -1026,7 +1010,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 throw new IllegalStateException("Material cancellation changed the source, review nonce or operation");
             ((HologramTestLabUiDiagnostics) again.ui.diagnostics).smokeClickDrawnControl(149);
             again.updateState(new HologramState(fixture));
-            if (!again.ui.library.libraryDrawer())
+            if (!again.ui.library.libraryDrawer)
                 throw new IllegalStateException("The same review nonce forced a user-selected tab back to structure");
             return "peer-tabs=horizontal flat-row=hover,select focused-E=typed Esc/E=root-close tab+selection=preserved review=materials+tab-preserved";
         } finally {
@@ -1050,14 +1034,13 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         if (!Boolean.getBoolean("gtmb.hologram.clientSmoke")
             && !Boolean.getBoolean("gtmb.hologram.realInteractionSmoke"))
             throw new IllegalStateException("UI smoke disabled");
-        if (!ui.review.placementReviewActive() || !ui.review.confirmation())
+        if (!ui.review.placementReviewActive() || !ui.review.confirmation)
             throw new IllegalStateException("Repeated right-click did not open the placement precheck");
         HologramMuiProbeInput.renderFixture(ui.host.parent(), 0, 0, 0);
         ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeControlPoint(55);
         ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeControlPoint(168);
         if (!ui.review.materialDialogOpen()) throw new IllegalStateException("Independent material dialog is not open");
-        boolean force = HologramPlacementConfirmation
-            .forceReview(ui.session.state().data, ui.review.confirmedRevision());
+        boolean force = HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision);
         if (!force && (!ui.review.lastConfirmationTitle()
             .contains("蓝图放置预检") || !"确认放置".equals(ui.review.lastConfirmationAction())))
             throw new IllegalStateException("Placement review lost its distinct title or direct confirmation action");
@@ -1065,7 +1048,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeClickDrawnControl(168);
         HologramMuiProbeInput.renderFixture(ui.host.parent(), 0, 0, 0);
         ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeClickDrawnControl(172);
-        if (ui.nbt.nbtDrawer() || !ui.review.confirmation()
+        if (ui.nbt.nbtDrawer() || !ui.review.confirmation
             || !ui.review.placementReviewActive()
             || ui.session.sequence() != previousSequence)
             throw new IllegalStateException(
@@ -1074,7 +1057,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         ((HologramTestLabUiDiagnostics) ui.diagnostics).smokeAssertPlacementConfirmationDispatch();
         return "purpose=" + ui.session.state().data.getString("openPurpose")
             + " tab="
-            + (ui.library.libraryDrawer() ? "blueprints" : "structure")
+            + (ui.library.libraryDrawer ? "blueprints" : "structure")
             + " title="
             + ui.review.lastConfirmationTitle()
             + " fixed="
@@ -1091,9 +1074,9 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                     (NBTTagCompound) ui.session.state()
                         .fullData()));
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).captureRenderSmokeAction = true;
-            probe.ui.library.libraryDrawer(blueprints);
+            probe.ui.library.libraryDrawer = blueprints;
             // These background surfaces can remain selected while the modal covers their controls.
-            probe.ui.config.roleDropdown(probe.ui.position.positionDrawer(probe.ui.config.sourceDrawer(true)));
+            probe.ui.config.roleDropdown = probe.ui.position.positionDrawer = probe.ui.config.sourceDrawer = true;
             probe.setWorldAndResolution(ui.host.minecraft(), ui.host.screenWidth(), ui.host.screenHeight());
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(55);
@@ -1102,9 +1085,9 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 || !ui.session.state().session.equals(request.getString("session"))
                 || request.getLong("planRevision") != ui.session.revision()
                 || request.getBoolean("forceExplicit")
-                    != HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision())
-                || probe.ui.library.libraryDrawer() != blueprints
-                || probe.ui.review.confirmation()
+                    != HologramPlacementConfirmation.forceReview(ui.session.state().data, ui.review.confirmedRevision)
+                || probe.ui.library.libraryDrawer != blueprints
+                || probe.ui.review.confirmation
                 || probe.ui.session.pendingSequence() < 0)
                 throw new IllegalStateException(
                     "Drawn placement confirmation did not submit the reviewed plan from "
@@ -1126,15 +1109,13 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         if (ui.config.configuration()
             .getInteger("scope") != expected)
             throw new IllegalStateException("Construction scope differs from the visible selection guidance");
-        if (wholePlacement && !ui.review.lastFooterScope()
-            .contains("整份蓝图"))
+        if (wholePlacement && !ui.review.lastFooterScope.contains("整份蓝图"))
             throw new IllegalStateException("Placement precheck presented a hidden partial blueprint scope");
         if (!wholePlacement && ui.preview.selection()
             .size() > 0
-            && (!ui.review.lastFooterScope()
-                .contains(
-                    "已选 " + ui.preview.selection()
-                        .size() + " 格")
+            && (!ui.review.lastFooterScope.contains(
+                "已选 " + ui.preview.selection()
+                    .size() + " 格")
                 || !ui.review.constructionScopeHint()
                     .contains("Ctrl+A")))
             throw new IllegalStateException(
@@ -1142,7 +1123,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         if (306 + ui.host.font().FONT_HEIGHT >= 318
             || 321 + ui.host.font().FONT_HEIGHT + 1 > HologramUiCanvas.DESIGN_H - 7)
             throw new IllegalStateException("Footer text overlaps another row or the window border");
-        return "preview=" + ui.review.lastFooterScope()
+        return "preview=" + ui.review.lastFooterScope
             + " reviewed="
             + ui.review.lastReviewedScope()
             + " scope="
@@ -1152,8 +1133,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
     }
 
     int[] smokePreviewPoint(int x, int y) {
-        return new int[] { ui.canvas.originX() + Math.round(x * ui.canvas.scale()),
-            ui.canvas.originY() + Math.round(y * ui.canvas.scale()) };
+        return new int[] { ui.canvas.originX + Math.round(x * ui.canvas.scale),
+            ui.canvas.originY + Math.round(y * ui.canvas.scale) };
     }
 
     NBTTagCompound smokeCaptureAxisDrag(boolean ctrlAtStart, boolean ctrlAtRelease) {
@@ -1298,16 +1279,15 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                 || !((HologramTestLabUiDiagnostics) probe.ui.diagnostics).drawnControlEnabled(166))
                 throw new IllegalStateException("Server success did not open saving and NBT");
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction = null;
-            double beforeYaw = probe.ui.preview.yaw();
+            double beforeYaw = probe.ui.preview.yaw;
             int beforeFacing = probe.ui.session.state().data.getInteger("facing");
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(223);
-            if (probe.ui.preview.yaw() == beforeYaw
-                || probe.ui.session.state().data.getInteger("facing") != beforeFacing
+            if (probe.ui.preview.yaw == beforeYaw || probe.ui.session.state().data.getInteger("facing") != beforeFacing
                 || ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction != null)
                 throw new IllegalStateException("Viewing rotation changed the construction plan");
             fixture.setBoolean("blueprintDirty", true);
             probe.updateState(new HologramState(fixture));
-            probe.ui.library.libraryOffset(4);
+            probe.ui.library.libraryOffset = 4;
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(14004);
             if (!probe.ui.library.discardReview()
@@ -1319,7 +1299,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(222);
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(14004);
-            if (!"processing-row-4".equals(probe.ui.library.overwriteTarget()) || probe.ui.library.libraryOffset() != 4
+            if (!"processing-row-4".equals(probe.ui.library.overwriteTarget()) || probe.ui.library.libraryOffset != 4
                 || ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction != null
                 || probe.ui.library.libraryNavigation() != null)
                 throw new IllegalStateException("Overwrite target selection loaded a blueprint or lost list offset");
@@ -1355,7 +1335,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).capturedRenderSmokeAction = null;
             probe.updateState(new HologramState(fixture));
             HologramMuiProbeInput.renderFixture(probe, 0, 0, 0);
-            if (!probe.ui.library.discardReview() || !probe.ui.library.libraryDrawer()) throw new IllegalStateException(
+            if (!probe.ui.library.discardReview() || !probe.ui.library.libraryDrawer) throw new IllegalStateException(
                 "A guarded world source did not preserve the authoritative blueprint workspace");
             ((HologramTestLabUiDiagnostics) probe.ui.diagnostics).smokeClickDrawnControl(225);
             if (!"cancelSourceSwitch"
@@ -1481,7 +1461,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
         fixture.setTag("presets", rows);
         HologramScreen browse = new HologramScreen(new HologramState(fixture));
         browse.setWorldAndResolution(ui.host.minecraft(), ui.host.screenWidth(), ui.host.screenHeight());
-        if (!browse.ui.library.libraryDrawer() || browse.ui.review.confirmation())
+        if (!browse.ui.library.libraryDrawer || browse.ui.review.confirmation)
             throw new IllegalStateException("UI library entry incorrectly opened materials before choosing placement");
         ((HologramTestLabUiDiagnostics) browse.ui.diagnostics).captureRenderSmokeAction = true;
         try {
@@ -1496,8 +1476,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             fixture.setLong("uiSequence", browse.ui.session.sequence());
             fixture.setString("status", "保存失败：Smoke write failure");
             browse.updateState(new HologramState(fixture));
-            if (!browse.ui.library.libraryDrawer() || !browse.ui.library.libraryResult()
-                .contains("Smoke write failure"))
+            if (!browse.ui.library.libraryDrawer || !browse.ui.library.libraryResult.contains("Smoke write failure"))
                 throw new IllegalStateException("Save failure disappeared from the library");
             HologramMuiProbeInput.renderFixture(browse, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) browse.ui.diagnostics).smokeClickDrawnControl(140);
@@ -1531,8 +1510,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             fixture.setLong("uiSequence", browse.ui.session.sequence());
             fixture.setString("status", "删除失败：Smoke delete failure");
             browse.updateState(new HologramState(fixture));
-            if (!browse.ui.library.libraryDrawer() || !browse.ui.library.libraryResult()
-                .contains("Smoke delete failure"))
+            if (!browse.ui.library.libraryDrawer || !browse.ui.library.libraryResult.contains("Smoke delete failure"))
                 throw new IllegalStateException("Delete failure disappeared from the library");
             HologramMuiProbeInput.renderFixture(browse, 0, 0, 0);
             ((HologramTestLabUiDiagnostics) browse.ui.diagnostics).capturedRenderSmokeAction = null;
@@ -1547,14 +1525,13 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             fixture.setBoolean("virtualLocked", false);
             HologramScreen ghost = new HologramScreen(new HologramState(fixture));
             ghost.setWorldAndResolution(ui.host.minecraft(), ui.host.screenWidth(), ui.host.screenHeight());
-            if (ghost.ui.review.confirmation())
+            if (ghost.ui.review.confirmation)
                 throw new IllegalStateException("Moving placement opened materials before its position was locked");
             fixture.setBoolean("virtualLocked", true);
             fixture.setBoolean("blueprintAwaitingConfirmation", true);
             HologramScreen locked = new HologramScreen(new HologramState(fixture));
             locked.setWorldAndResolution(ui.host.minecraft(), ui.host.screenWidth(), ui.host.screenHeight());
-            if (!locked.ui.review.confirmation()
-                || locked.ui.library.libraryDrawer() != ghost.ui.library.libraryDrawer())
+            if (!locked.ui.review.confirmation || locked.ui.library.libraryDrawer != ghost.ui.library.libraryDrawer)
                 throw new IllegalStateException("Placement review did not retain its tab with mandatory materials");
             return "UI library Place=ghost locked=materials Save=original SaveAs=new Delete=reviewed-ID cancel=no-packet failures=visible";
         } finally {
@@ -1574,8 +1551,8 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             < HologramUiCanvas.viewportY + HologramUiCanvas.viewportHeight - 20; y++) {
             for (int x = HologramUiCanvas.viewportX + 20; x
                 < HologramUiCanvas.viewportX + HologramUiCanvas.viewportWidth - 20; x++) {
-                int mouseX = ui.canvas.originX() + Math.round(x * ui.canvas.scale()),
-                    mouseY = ui.canvas.originY() + Math.round(y * ui.canvas.scale());
+                int mouseX = ui.canvas.originX + Math.round(x * ui.canvas.scale),
+                    mouseY = ui.canvas.originY + Math.round(y * ui.canvas.scale);
                 int mx = ui.canvas.localX(mouseX), my = ui.canvas.localY(mouseY);
                 if (ui.preview.gizmo()
                     .pick(mx, my) < 0) continue;
@@ -1589,9 +1566,9 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
                     ui.host.font()
                         .listFormattedStringToWidth("提示区 " + pickedHint, 260));
                 if (structure) expected.add("移动轴重叠结构 · 点击边缘整选");
-                if (!expected.equals(ui.canvas.tooltip())) throw new IllegalStateException(
-                    "Overlapping gizmo tooltip mismatch: " + ui.canvas.tooltip() + " expected " + expected);
-                return "mouse=" + mx + "," + my + " tooltip=" + ui.canvas.tooltip();
+                if (!expected.equals(ui.canvas.tooltip)) throw new IllegalStateException(
+                    "Overlapping gizmo tooltip mismatch: " + ui.canvas.tooltip + " expected " + expected);
+                return "mouse=" + mx + "," + my + " tooltip=" + ui.canvas.tooltip;
             }
         }
         throw new IllegalStateException("No projected gizmo/overlay overlap for " + scenario);
@@ -1616,7 +1593,7 @@ final class HologramTestLabUiDiagnostics extends HologramUiDiagnostics {
             + ui.canvas.layout()
                 .height()
             + " scale="
-            + ui.canvas.scale()
+            + ui.canvas.scale
             + " viewport="
             + ui.canvas.viewport()
                 .width()

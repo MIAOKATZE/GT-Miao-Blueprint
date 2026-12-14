@@ -162,11 +162,8 @@ final class HologramGiantFirstWrite {
             case APPLY -> {
                 if (!timing.hasBaseline()) return;
                 require(
-                    screen.ui.annotations.promptDrawer() && screen.ui.annotations.promptField()
-                        .isFocused()
-                        && PROMPT.equals(
-                            screen.ui.annotations.promptField()
-                                .getText()),
+                    screen.ui.annotations.promptDrawer && screen.ui.annotations.promptField.isFocused()
+                        && PROMPT.equals(screen.ui.annotations.promptField.getText()),
                     "NATIVE_HIT_OR_TEXT: actual focused field lost its typed prompt");
                 apply();
                 step(Phase.ACK);
@@ -367,7 +364,7 @@ final class HologramGiantFirstWrite {
                 && state.data.getLong("planRevision") == revision0
                 && screen.ui.session.sequence() == sequence0,
             "OWNER_CHANGED: natural prompt mount");
-        boolean drawer = screen.ui.annotations.promptDrawer();
+        boolean drawer = screen.ui.annotations.promptDrawer;
         boolean global = Integer.valueOf(0)
             .equals(observe(screen.ui.annotations, "promptScope"))
             && screen.ui.preview.selection()
@@ -379,7 +376,7 @@ final class HologramGiantFirstWrite {
             .equals(modal.getName());
         facts.put("topPanel", modal == null ? "" : modal.getName());
         facts.put("ownedPromptPanel", ownPanel);
-        var field = screen.ui.annotations.promptField();
+        var field = screen.ui.annotations.promptField;
         var widget = field == null ? null : (IWidget) observe(field, "field"); // never materialize a pending adapter
         boolean valid = widget != null && widget.isValid();
         boolean enabled = widget != null && widget.isEnabled();
@@ -430,7 +427,7 @@ final class HologramGiantFirstWrite {
     }
 
     private void enterPrompt() throws ReflectiveOperationException {
-        var field = screen.ui.annotations.promptField();
+        var field = screen.ui.annotations.promptField;
         var widget = field == null ? null : (IWidget) observe(field, "field");
         var facts = new LinkedHashMap<String, Object>();
         evidence.put("promptBeforeFocusPress", facts);
@@ -444,7 +441,7 @@ final class HologramGiantFirstWrite {
             field != null && field.getText()
                 .isEmpty());
         require(
-            !facts.containsValue(Boolean.FALSE) && screen.ui.annotations.promptDrawer()
+            !facts.containsValue(Boolean.FALSE) && screen.ui.annotations.promptDrawer
                 && screen.ui.preview.selection()
                     .size() == 0
                 && Integer.valueOf(0)
@@ -488,9 +485,9 @@ final class HologramGiantFirstWrite {
     }
 
     private void captureTypedPromptFrame() throws Exception {
-        var field = screen.ui.annotations.promptField();
+        var field = screen.ui.annotations.promptField;
         require(
-            screen.ui.annotations.promptDrawer() && field.isFocused() && PROMPT.equals(field.getText()),
+            screen.ui.annotations.promptDrawer && field.isFocused() && PROMPT.equals(field.getText()),
             "NATIVE_HIT_OR_TEXT: actual focused field lost before natural capture");
         if (screen.ui.shell.targetBounds("control.158") == null) return;
         require(
@@ -527,7 +524,7 @@ final class HologramGiantFirstWrite {
 
     private void apply() throws Exception {
         require(
-            screen.ui.annotations.promptDrawer() && screen.ui.session.editable()
+            screen.ui.annotations.promptDrawer && screen.ui.session.editable()
                 && !screen.ui.library.localBusy()
                 && !HologramBackgroundTasks.busy()
                 && state().data.getLong("planRevision") == revision0
@@ -544,8 +541,7 @@ final class HologramGiantFirstWrite {
         require(
             observe(workspace, "task") == null && observe(deferredQueue, "pending") == null,
             "PRECONDITION: a different task already owns the screen's native input");
-        String promptPanel = screen.ui.annotations.promptField()
-            .widget()
+        String promptPanel = screen.ui.annotations.promptField.widget()
             .getPanel()
             .getName();
         Map<String, Object> hit = new LinkedHashMap<>();
@@ -565,7 +561,7 @@ final class HologramGiantFirstWrite {
         evidence.put("nativeApplyDispatchNanos", System.nanoTime() - press);
         require(
             observe(deferredQueue, "pending") != null && observe(workspace, "task") == null
-                && screen.ui.annotations.promptDrawer()
+                && screen.ui.annotations.promptDrawer
                 && screen.ui.session.sequence() == sequence0
                 && state().data.getLong("planRevision") == revision0
                 && document.packedAuthoring() == packedArm
@@ -586,7 +582,7 @@ final class HologramGiantFirstWrite {
             && owner.sameSource(mc.theWorld, mc.getNetHandler(), mc.thePlayer.getUniqueID(), session, revision0)
             && observe(deferredQueue, "pending") == null
             && screen.ui.library.localBusy()
-            && !screen.ui.annotations.promptDrawer();
+            && !screen.ui.annotations.promptDrawer;
         // Only the direct header route retains the empty admission message, not conversion or structure work.
         boolean directRoute = "".equals(observe(task, "message"));
         boolean observedPacked = document.packedAuthoring();

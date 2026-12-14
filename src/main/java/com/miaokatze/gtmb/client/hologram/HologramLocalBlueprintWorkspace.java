@@ -347,7 +347,7 @@ final class HologramLocalBlueprintWorkspace {
         task = null;
         if (!clientCurrent(current)) return;
         HologramLibraryClient.INSTANCE.refreshLocal();
-        if (screenCurrent(current)) ui.session.notice("蓝图已导出到客户端");
+        if (screenCurrent(current)) ui.session.notice = "蓝图已导出到客户端";
     }
 
     void deletePreset(String localId) {
@@ -364,7 +364,7 @@ final class HologramLocalBlueprintWorkspace {
                 if (!clientCurrent(current)) return;
                 if (localId.equals(library.selected(false))) library.select(false, "");
                 library.refreshLocal();
-                if (screenCurrent(current)) ui.session.notice("客户端蓝图已删除");
+                if (screenCurrent(current)) ui.session.notice = "客户端蓝图已删除";
             });
         });
     }
@@ -651,7 +651,7 @@ final class HologramLocalBlueprintWorkspace {
         UUID authorId = mc.thePlayer.getUniqueID();
         String id = replaceId.isEmpty() ? "local_" + UUID.randomUUID() : replaceId;
         NBTTagCompound saveOptions = (NBTTagCompound) options.copy();
-        double yaw = ui.preview.yaw(), pitch = ui.preview.pitch();
+        double yaw = ui.preview.yaw, pitch = ui.preview.pitch;
         if (current.draft.nativeDraft() != null) {
             saveNative(current, store, saveOptions, id, intent, authorName, authorId, yaw, pitch);
             return;
@@ -734,7 +734,7 @@ final class HologramLocalBlueprintWorkspace {
             HologramLibraryClient.INSTANCE.refreshLocal();
             HologramUiLibrary.committedSave(current.source.session);
             finishEdit(current, current.revision);
-            if (screenCurrent(current)) ui.session.notice("蓝图已保存到客户端本地");
+            if (screenCurrent(current)) ui.session.notice = "蓝图已保存到客户端本地";
         } catch (IOException invalid) {
             failed(current, invalid);
         }
@@ -799,7 +799,7 @@ final class HologramLocalBlueprintWorkspace {
             current.structure = current.draft.beginStructureCommand(op, action);
             if (current.structure != null) {
                 current.message = "正在读取所选结构的原生声明";
-                ui.session.notice(current.message);
+                ui.session.notice = current.message;
                 return;
             }
         } catch (IOException failure) {
@@ -825,7 +825,7 @@ final class HologramLocalBlueprintWorkspace {
             return;
         }
         current.message = "正在准备蓝图编辑数据";
-        ui.session.notice(current.message);
+        ui.session.notice = current.message;
         var trace = current.saveTrace;
         tracedWork(current, Stage.MATERIALIZE_IO_QUEUED, Stage.MATERIALIZE_IO_BEGIN, () -> {
             var converted = current.draft.preparePackedMaterialization(current.revision, () -> current(current));
@@ -1059,13 +1059,13 @@ final class HologramLocalBlueprintWorkspace {
 
     boolean placeNativeSaved() {
         if (HologramClientMaterialStock.preferencesPending()) {
-            ui.session.notice(HologramUiText.projectorOr("stock.sources_syncing", "正在同步材料来源，请稍后再提交。"));
+            ui.session.notice = HologramUiText.projectorOr("stock.sources_syncing", "正在同步材料来源，请稍后再提交。");
             return false;
         }
         var doc = ui.session.document();
         if (doc == null || doc.nativeDraft() == null) return false;
         if (!savedNativePlacementReady()) {
-            ui.session.notice("请先保存蓝图，再提交施工");
+            ui.session.notice = "请先保存蓝图，再提交施工";
             return false;
         }
         var saved = doc.nativeReceipt();
@@ -1098,9 +1098,8 @@ final class HologramLocalBlueprintWorkspace {
             placeNativeSaved();
             return;
         }
-        ui.session.notice(
-            document.dirty() || document.fileId()
-                .isEmpty() ? "请先保存蓝图，再提交施工" : HologramUiText.projector("library.convert_before_place"));
+        ui.session.notice = document.dirty() || document.fileId()
+            .isEmpty() ? "请先保存蓝图，再提交施工" : HologramUiText.projector("library.convert_before_place");
     }
 
     private void prepareView(Task current, HologramLocalBlueprintDocument document, String notice) throws IOException {
@@ -1268,7 +1267,7 @@ final class HologramLocalBlueprintWorkspace {
             HologramLocalHistoryTrace.end(current.historyTrace, HologramLocalHistoryTrace.Terminal.FAILED);
             task = null;
             retireOpeningPrefix(current);
-            ui.session.notice(HologramUiText.reason(failure.getMessage()));
+            ui.session.notice = HologramUiText.reason(failure.getMessage());
         }
     }
 
@@ -1297,7 +1296,7 @@ final class HologramLocalBlueprintWorkspace {
         if (pose != null && root != null
             && root.ui.session.state() == initial
             && root.ui.session.document() == current.destination) root.ui.preview.adoptOpeningCamera(pose);
-        if (!current.notice.isEmpty()) ui.session.notice(current.notice);
+        if (!current.notice.isEmpty()) ui.session.notice = current.notice;
     }
 
     private void publishOwnedLocalView(Task current, HologramLocalBlueprintDocument destination, HologramState next) {
@@ -1409,7 +1408,7 @@ final class HologramLocalBlueprintWorkspace {
         Task current = new Task(source, owner, ui.session.document(), privateEdit, viewOnly);
         current.message = message;
         task = current;
-        ui.session.notice(message);
+        ui.session.notice = message;
         return current;
     }
 
@@ -1488,7 +1487,7 @@ final class HologramLocalBlueprintWorkspace {
                 current.draft,
                 ui.session.state()
                     .withMetadata(commandResult(current, new NBTTagCompound(), false, reason)));
-            else ui.session.notice(reason);
+            else ui.session.notice = reason;
         });
     }
 

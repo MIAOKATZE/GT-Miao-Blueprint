@@ -183,7 +183,7 @@ public final class HologramTestLabUiProfile {
                     .readDiagnosticField(screen.ui.shell, "libraryDrawer");
                 drawerBefore = drawer.isExpanded();
                 drawerBoundsBefore = screen.ui.shell.targetBounds("library");
-                if (drawerBoundsBefore == null || screen.ui.library.libraryDrawer() != drawerBefore)
+                if (drawerBoundsBefore == null || screen.ui.library.libraryDrawer != drawerBefore)
                     throw new IllegalStateException(
                         "Native library drawer and presentation state disagree before input");
                 receipt.put("drawerExpandedBefore", drawerBefore);
@@ -199,7 +199,7 @@ public final class HologramTestLabUiProfile {
                 if (mc.currentScreen != screen) throw new IllegalStateException("Native UI screen ownership changed");
                 requireIndependentFixture();
                 // The real header button defers its action until the next safe MUI tick.
-                if (drawer.isExpanded() == drawerBefore || screen.ui.library.libraryDrawer() == drawerBefore) {
+                if (drawer.isExpanded() == drawerBefore || screen.ui.library.libraryDrawer == drawerBefore) {
                     if (System.nanoTime() - dispatchedAt > 10000000000L) throw new IllegalStateException(
                         "Native header.library input did not toggle the drawer on a subsequent MUI tick");
                     return;
@@ -246,18 +246,18 @@ public final class HologramTestLabUiProfile {
                 stage = 9;
             } else if (stage == 9) {
                 boolean open = adminPanelOpen();
-                if (!screen.ui.library.libraryAdminDrawer() && !open) {
+                if (!screen.ui.library.libraryAdminDrawer && !open) {
                     screen.ui.library.openLibraryAdmin();
                     if (screen.ui.library.adminEditor() != permissionsEditor)
                         throw new IllegalStateException("ADMIN reopen changed editor owner");
                     requestedGuiPost = guiPostSerial;
                     stage = 10;
                 } else if (System.nanoTime() - dispatchedAt > 10000000000L) throw new IllegalStateException(
-                    "ADMIN close did not retire actual handler; drawer=" + screen.ui.library.libraryAdminDrawer()
+                    "ADMIN close did not retire actual handler; drawer=" + screen.ui.library.libraryAdminDrawer
                         + ", panelOpen="
                         + open);
             } else if (stage == 11 && !narrowReopenRequested
-                && (!screen.ui.library.libraryAdminDrawer() || !adminPanelOpen())) {
+                && (!screen.ui.library.libraryAdminDrawer || !adminPanelOpen())) {
                     screen.ui.library.openLibraryAdmin();
                     narrowReopenRequested = true;
                     receipt.put("permissionsNarrowReopened", true);
@@ -475,7 +475,7 @@ public final class HologramTestLabUiProfile {
                         + java.util.Arrays.toString(after));
                 return;
             }
-            if (drawer.isExpanded() == drawerBefore || screen.ui.library.libraryDrawer() == drawerBefore)
+            if (drawer.isExpanded() == drawerBefore || screen.ui.library.libraryDrawer == drawerBefore)
                 throw new IllegalStateException("Native drawer state reverted before the post-input natural frame");
             int[] viewport = screen.ui.shell.targetBounds("viewport");
             boolean visibleViewport = viewport != null && viewport[2] > 0 && viewport[3] > 0;

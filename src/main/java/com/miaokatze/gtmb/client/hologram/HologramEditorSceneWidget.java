@@ -103,7 +103,7 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
     boolean canDropInventorySample(int screenX, int screenY) {
         int[] point = ui.shell.sceneLocalPoint(screenX, screenY);
         if (point == null || !editFrameReady()
-            || !ui.preview.inventory()
+            || !ui.preview.inventory
             || !ui.session.editable()
             || ui.preview.pickedTarget() == null) return false;
         try (HologramUiCanvas.NativeSceneSpace ignored = space()) {
@@ -133,7 +133,7 @@ final class HologramEditorSceneWidget extends Widget<HologramEditorSceneWidget> 
         try (HologramUiCanvas.NativeSceneSpace ignored = space(bounds)) {
             boolean waiting = ui.preview.sourcePreparing();
             if (!ui.session.isTutorial()) ui.preview.movePreviewCamera();
-            ui.canvas.tooltip(null);
+            ui.canvas.tooltip = null;
             ui.preview.drawNativeScene(context.getMouseX(), context.getMouseY());
             if (!waiting && !ui.hatchPlacement.active()) ui.shell.annotations()
                 .drawScene(context.getMouseX(), context.getMouseY());

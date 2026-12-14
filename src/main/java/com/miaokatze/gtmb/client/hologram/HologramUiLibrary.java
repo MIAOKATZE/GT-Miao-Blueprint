@@ -126,7 +126,7 @@ final class HologramUiLibrary {
         if (ui.host.minecraft().currentScreen != ui.host.parent() || HologramBackgroundTasks.busy()
             || !ui.preview.previewInteractive()
             || libraryAdminDrawer
-            || ui.bindings.networkDrawer()
+            || ui.bindings.networkDrawer
             || saveGuidanceOpen()) return;
         HologramUiTabMemory preferences = HologramUiMemory.tabMemory();
         if (preferences == null
@@ -146,9 +146,9 @@ final class HologramUiLibrary {
         return !ui.session.isTutorial() && HologramLibraryClient.dedicated();
     }
 
-    private HologramMuiTextField presetNameField;
+    HologramMuiTextField presetNameField;
 
-    private boolean libraryDrawer;
+    boolean libraryDrawer;
     private boolean browsePreview;
 
     boolean browsePreviewActive() {
@@ -191,13 +191,13 @@ final class HologramUiLibrary {
                 .isEmpty() && !ui.session.state().cells.isEmpty();
     }
 
-    private boolean blueprintTab;
+    boolean blueprintTab;
 
-    private int libraryOffset;
+    int libraryOffset;
 
     private boolean publicLibrary;
 
-    private boolean libraryAdminDrawer;
+    boolean libraryAdminDrawer;
     private HologramLibraryAdminEditor libraryAdminEditor;
 
     private HologramMuiTextField libraryUploadField;
@@ -208,9 +208,9 @@ final class HologramUiLibrary {
 
     private long libraryConfigRevision = -1;
 
-    private long presetSaveSequence = -1;
+    long presetSaveSequence = -1;
 
-    private String libraryResult = "";
+    String libraryResult = "";
 
     private String deletePresetId = "";
 
@@ -348,23 +348,22 @@ final class HologramUiLibrary {
 
     void applyOpeningPurpose() {
         String purpose = ui.session.state().session + ":" + ui.session.state().data.getString("openPurpose");
-        boolean newPurpose = !purpose.equals(ui.session.openedPurpose());
+        boolean newPurpose = !purpose.equals(ui.session.openedPurpose);
         if (newPurpose) {
-            ui.session.openedPurpose(purpose);
-            ui.memory.initialEditHint(
-                ui.session.state().data.getBoolean("virtual") && !ui.session.state().data.getBoolean("blueprintSaved")
-                    && !ui.session.state().data.getBoolean("blueprintProcessingComplete"));
-            ui.memory.savedEditHint(
-                "blueprintEdit".equals(ui.session.state().data.getString("openPurpose"))
-                    && ui.session.state().data.getBoolean("blueprintSaved"));
-            ui.memory.structureVisited(false);
+            ui.session.openedPurpose = purpose;
+            ui.memory.initialEditHint = ui.session.state().data.getBoolean("virtual")
+                && !ui.session.state().data.getBoolean("blueprintSaved")
+                && !ui.session.state().data.getBoolean("blueprintProcessingComplete");
+            ui.memory.savedEditHint = "blueprintEdit".equals(ui.session.state().data.getString("openPurpose"))
+                && ui.session.state().data.getBoolean("blueprintSaved");
+            ui.memory.structureVisited = false;
             ui.memory.basicConfigured(ui.session.state().data.getBoolean("presetActive"));
             boolean[] memory = HologramUiMemory.GUIDANCE_MEMORY()
                 .get(purpose);
             if (memory != null) {
-                ui.memory.initialEditHint(memory[0]);
-                ui.memory.savedEditHint(memory[1]);
-                ui.memory.structureVisited(memory[2]);
+                ui.memory.initialEditHint = memory[0];
+                ui.memory.savedEditHint = memory[1];
+                ui.memory.structureVisited = memory[2];
                 ui.memory.basicConfigured(memory[3]);
             }
             Boolean openingTab = HologramUiTabMemory
@@ -400,8 +399,8 @@ final class HologramUiLibrary {
         if (!"placementReview".equals(ui.session.state().data.getString("openPurpose"))) return;
         this.blueprintTab = true;
         long nonce = ui.session.state().data.getLong("placementReviewNonce");
-        if (nonce <= ui.review.seenPlacementReviewNonce()) return;
-        ui.review.seenPlacementReviewNonce(nonce);
+        if (nonce <= ui.review.seenPlacementReviewNonce) return;
+        ui.review.seenPlacementReviewNonce = nonce;
         ui.memory.rememberUi();
     }
 
@@ -525,7 +524,7 @@ final class HologramUiLibrary {
         cancelLibraryNavigation();
         if (presetNameField != null) presetNameField.setFocused(false);
         if (ui.session.localDocument()) localWorkspace.placeCurrent();
-        else ui.session.notice("请先保存到客户端蓝图库，再选择已保存的原生蓝图施工");
+        else ui.session.notice = "请先保存到客户端蓝图库，再选择已保存的原生蓝图施工";
     }
 
     boolean nativeAdmin() {
@@ -554,17 +553,17 @@ final class HologramUiLibrary {
 
     void requireCompactUpdate() {
         if (publicLibrary && dedicatedLibrary() && !nativeAdmin()) {
-            ui.session.notice("请联系管理员处理旧格式公库蓝图；此操作不会修改服务器公库");
+            ui.session.notice = "请联系管理员处理旧格式公库蓝图；此操作不会修改服务器公库";
             return;
         }
         NBTTagCompound selected = nativeSelectedRow();
         if (!selected.getBoolean("nativeFile")
             && currentActivationRow((NBTTagCompound) selected.copy()).getBoolean("nativeFile")) {
-            ui.session.notice(projector("library.historical_native_help"));
+            ui.session.notice = projector("library.historical_native_help");
             return;
         }
         if (requestConversion(selected)) return;
-        ui.session.notice(projector("library.convert_before_place"));
+        ui.session.notice = projector("library.convert_before_place");
         if (ui.shell.built()) ui.shell.showLibraryMaintenance();
     }
 
@@ -645,7 +644,7 @@ final class HologramUiLibrary {
 
     private void conversionFinished() {
         libraryResult = HologramLibraryClient.INSTANCE.status();
-        ui.session.notice(libraryResult);
+        ui.session.notice = libraryResult;
     }
 
     private boolean requestConversion(NBTTagCompound row) {
@@ -705,7 +704,7 @@ final class HologramUiLibrary {
     String nativeReviewTitle() {
         if (clearWorkspaceReview()) return projector("dialog.clear_title");
         if (projectionDiscardReview()) return projector("dialog.projection_title");
-        return ui.processing.processingPresetSaveReview() ? projector("dialog.preset_title")
+        return ui.processing.processingPresetSaveReview ? projector("dialog.preset_title")
             : overwriteReview ? projector("dialog.overwrite_title") : projector("dialog.discard_title");
     }
 
@@ -755,7 +754,7 @@ final class HologramUiLibrary {
             261,
             103,
             17,
-            "保留 NBT " + (ui.processing.retainNbt() ? "✓" : "×"),
+            "保留 NBT " + (ui.processing.retainNbt ? "✓" : "×"),
             !browsePreviewActive(),
             mx,
             my);
@@ -765,7 +764,7 @@ final class HologramUiLibrary {
             261,
             103,
             17,
-            "覆盖板 " + (ui.processing.retainCovers() ? "✓" : "×"),
+            "覆盖板 " + (ui.processing.retainCovers ? "✓" : "×"),
             !browsePreviewActive(),
             mx,
             my);
@@ -833,14 +832,12 @@ final class HologramUiLibrary {
                 my,
                 activeId,
                 ui.session.editable() && !HologramBackgroundTasks.busy())) {
-                ui.canvas.tooltip()
-                    .add(
-                        row.getInteger("cells") + " 格 · "
-                            + row.getInteger("structures")
-                            + " 结构 · 来源："
-                            + ui.library.blueprintSource(row));
-                ui.canvas.tooltip()
-                    .add(this.overwriteMode ? "仅选择覆盖目标；保存时确认覆盖" : "点击载入工作区；有未保存改动时先确认");
+                ui.canvas.tooltip.add(
+                    row.getInteger("cells") + " 格 · "
+                        + row.getInteger("structures")
+                        + " 结构 · 来源："
+                        + ui.library.blueprintSource(row));
+                ui.canvas.tooltip.add(this.overwriteMode ? "仅选择覆盖目标；保存时确认覆盖" : "点击载入工作区；有未保存改动时先确认");
             }
         }
         if (presets.tagCount() == 0) {
@@ -897,18 +894,15 @@ final class HologramUiLibrary {
         boolean voucherHover = entry.voucherRibbon
             && HologramVoucherRibbon.contains(x + 5, y, w - 10, HologramEditorLibrarySidebar.ROW_HEIGHT, mx, my);
         if (voucherHover) {
-            ui.canvas.tooltip(new ArrayList<>());
-            ui.canvas.tooltip()
-                .add(HologramVoucherRibbon.TITLE);
-            ui.canvas.tooltip()
-                .addAll(
-                    ui.host.font()
-                        .listFormattedStringToWidth(HologramVoucherRibbon.HELP, 230));
+            ui.canvas.tooltip = new ArrayList<>();
+            ui.canvas.tooltip.add(HologramVoucherRibbon.TITLE);
+            ui.canvas.tooltip.addAll(
+                ui.host.font()
+                    .listFormattedStringToWidth(HologramVoucherRibbon.HELP, 230));
         }
         if (entry.contains(mx, my) && !voucherHover) {
-            ui.canvas.tooltip(new ArrayList<>());
-            ui.canvas.tooltip()
-                .add(row.getString("name"));
+            ui.canvas.tooltip = new ArrayList<>();
+            ui.canvas.tooltip.add(row.getString("name"));
             return true;
         }
         return false;
@@ -1002,18 +996,14 @@ final class HologramUiLibrary {
                 overwriteMode ? overwriteTarget : library.selected(publicLibrary),
                 idle)) {
                 String author = row.getString("authorName");
-                ui.canvas.tooltip()
-                    .add("作者：" + (author.isEmpty() ? "未署名（旧蓝图）" : author));
-                ui.canvas.tooltip()
-                    .add(
-                        row.getInteger("cells") + " 格 · "
-                            + row.getInteger("structures")
-                            + " 结构 · "
-                            + HologramLibraryClient.bytes(row.getLong("bytes")));
-                if (this.publicLibrary) ui.canvas.tooltip()
-                    .add("上传者（服务器验证）：" + row.getString("uploadedBy"));
-                ui.canvas.tooltip()
-                    .add("点击载入工作区；放置所选蓝图仍先进入世界定位");
+                ui.canvas.tooltip.add("作者：" + (author.isEmpty() ? "未署名（旧蓝图）" : author));
+                ui.canvas.tooltip.add(
+                    row.getInteger("cells") + " 格 · "
+                        + row.getInteger("structures")
+                        + " 结构 · "
+                        + HologramLibraryClient.bytes(row.getLong("bytes")));
+                if (this.publicLibrary) ui.canvas.tooltip.add("上传者（服务器验证）：" + row.getString("uploadedBy"));
+                ui.canvas.tooltip.add("点击载入工作区；放置所选蓝图仍先进入世界定位");
             }
         }
         if (rows.tagCount() == 0) {
@@ -1069,21 +1059,15 @@ final class HologramUiLibrary {
         int width = server ? 30 : 66;
         ui.canvas.button(226, x, 301, width, 13, projector("library.upgrade"), nativeCanUpgrade(), mx, my);
         if (mx >= x && mx < x + width && my >= 301 && my < 314) {
-            ui.canvas.tooltip(new ArrayList<>());
-            ui.canvas.tooltip()
-                .add(projector("library.upgrade_help"));
-            ui.canvas.tooltip()
-                .add("仅更新 GTMB 元数据及兼容存储；保留原整合包、其他 Mod 版本和方块内容。");
-            ui.canvas.tooltip()
-                .add("保留逻辑ID、最近蓝图与上传映射；缺图或配对不明确时保留原件并报告。");
+            ui.canvas.tooltip = new ArrayList<>();
+            ui.canvas.tooltip.add(projector("library.upgrade_help"));
+            ui.canvas.tooltip.add("仅更新 GTMB 元数据及兼容存储；保留原整合包、其他 Mod 版本和方块内容。");
+            ui.canvas.tooltip.add("保留逻辑ID、最近蓝图与上传映射；缺图或配对不明确时保留原件并报告。");
             String status = HologramLibraryClient.INSTANCE.status();
-            if (!status.isEmpty()) ui.canvas.tooltip()
-                .add(status);
+            if (!status.isEmpty()) ui.canvas.tooltip.add(status);
             java.util.List<String> details = HologramLibraryClient.INSTANCE.upgradeDetails();
-            for (int index = 0; index < Math.min(8, details.size()); index++) ui.canvas.tooltip()
-                .add(details.get(index));
-            if (details.size() > 8) ui.canvas.tooltip()
-                .add("另有 " + (details.size() - 8) + " 条记录未在此提示中显示。");
+            for (int index = 0; index < Math.min(8, details.size()); index++) ui.canvas.tooltip.add(details.get(index));
+            if (details.size() > 8) ui.canvas.tooltip.add("另有 " + (details.size() - 8) + " 条记录未在此提示中显示。");
         }
     }
 
@@ -1099,7 +1083,7 @@ final class HologramUiLibrary {
         NBTTagCompound config = HologramLibraryClient.INSTANCE.config();
         if (!config.getBoolean("admin")) return;
         if (!HologramLibraryClient.INSTANCE.supportsPermissionGroups()) {
-            ui.session.notice("服务器不支持权限组设置，请升级服务器；旧带宽设置仍可使用 /gtmblibrary 命令");
+            ui.session.notice = "服务器不支持权限组设置，请升级服务器；旧带宽设置仍可使用 /gtmblibrary 命令";
             return;
         }
         this.libraryAdminDrawer = true;
@@ -1156,7 +1140,7 @@ final class HologramUiLibrary {
                 395,
                 0xb9d5d4);
             ui.canvas.button(223, 41, 282, 120, 17, "旋转查看 ↻", true, mx, my);
-            if (ui.preview.selected() >= 0)
+            if (ui.preview.selected >= 0)
                 ui.canvas.button(146, 167, 282, 129, 17, "所选格提示词", ui.session.editable(), mx, my);
             ui.config.drawResetButton(302, 282, 134, mx, my);
             return;
@@ -1196,13 +1180,12 @@ final class HologramUiLibrary {
             239,
             115,
             17,
-            ui.preview.selected() >= 0 ? "所选格 NBT" : "方块 NBT",
+            ui.preview.selected >= 0 ? "所选格 NBT" : "方块 NBT",
             ui.session.editable() && ui.processing.canEditBlueprintNbt(),
             mx,
             my);
         ui.canvas.button(223, 41, 282, 120, 17, "旋转查看 ↻", true, mx, my);
-        if (ui.preview.selected() >= 0)
-            ui.canvas.button(146, 167, 282, 129, 17, "所选格提示词", ui.session.editable(), mx, my);
+        if (ui.preview.selected >= 0) ui.canvas.button(146, 167, 282, 129, 17, "所选格提示词", ui.session.editable(), mx, my);
         ui.config.drawResetButton(302, 282, 134, mx, my);
         if (SAVE_GUIDANCE.pending(ui.session.state().session))
             ui.canvas.text("蓝图已保存 · 选中模型后，从右侧“属性”继续编辑", 41, 301, 395, HologramUiAccent.SUGGESTION);
@@ -1210,7 +1193,7 @@ final class HologramUiLibrary {
 
     void drawBlueprintSwitchReview(int mx, int my) {
         HologramEditorTheme.PANEL.draw(80, 92, 518, 150);
-        if (ui.processing.processingPresetSaveReview()) {
+        if (ui.processing.processingPresetSaveReview) {
             ui.canvas.text("保存流程预设", 96, 106, 486, HologramEditorTheme.TITLE);
             ui.canvas.text("为本次已核对的处理选择命名，供下次导入时复用", 96, 132, 486, HologramEditorTheme.TEXT);
             ui.processing.processingPresetField()
@@ -1382,13 +1365,13 @@ final class HologramUiLibrary {
                 String name = this.presetNameField.getText()
                     .trim();
                 if (name.isEmpty()) {
-                    ui.session.notice("请输入蓝图名称");
+                    ui.session.notice = "请输入蓝图名称";
                     return true;
                 }
                 NBTTagCompound options = new NBTTagCompound();
                 options.setString("name", name);
-                options.setBoolean("retainNbt", ui.processing.retainNbt());
-                options.setBoolean("retainCovers", ui.processing.retainCovers());
+                options.setBoolean("retainNbt", ui.processing.retainNbt);
+                options.setBoolean("retainCovers", ui.processing.retainCovers);
                 options.setBoolean(
                     "retainAllNbt",
                     !ui.session.state().data.hasKey("blueprintNbtAll")
@@ -1420,8 +1403,8 @@ final class HologramUiLibrary {
         String name = this.presetNameField.getText()
             .trim();
         options.setString("name", name.isEmpty() ? ui.session.state().data.getString("virtualPresetName") : name);
-        options.setBoolean("retainNbt", ui.processing.retainNbt());
-        options.setBoolean("retainCovers", ui.processing.retainCovers());
+        options.setBoolean("retainNbt", ui.processing.retainNbt);
+        options.setBoolean("retainCovers", ui.processing.retainCovers);
         options.setBoolean(
             "retainAllNbt",
             !ui.session.state().data.hasKey("blueprintNbtAll")
@@ -1465,9 +1448,9 @@ final class HologramUiLibrary {
     }
 
     private void refuseServerDraftSave() {
-        ui.session.notice(
-            ui.session.state().data.getBoolean("localStandardController") ? "请先打开该本地结构的蓝图编辑，再保存。当前内容未修改。"
-                : "当前没有可在本地保存的蓝图原件；未下载、未保存。请先在本机捕获，或打开客户端蓝图库中的副本。");
+        ui.session.notice = ui.session.state().data.getBoolean("localStandardController")
+            ? "请先打开该本地结构的蓝图编辑，再保存。当前内容未修改。"
+            : "当前没有可在本地保存的蓝图原件；未下载、未保存。请先在本机捕获，或打开客户端蓝图库中的副本。";
     }
 
     void drawDeleteReview(int mx, int my) {
@@ -1543,7 +1526,7 @@ final class HologramUiLibrary {
                 this.sourceSwitchProposal = null;
                 ui.session.send("cancelSourceSwitch", proposal, false);
             }
-            this.discardReview = this.overwriteReview = ui.processing.processingPresetSaveReview(false);
+            this.discardReview = this.overwriteReview = ui.processing.processingPresetSaveReview = false;
             this.deferredLibraryAction = -1;
             this.deferredLibraryTargetId = "";
             this.deferredLibraryTargetName = "";
@@ -1564,7 +1547,7 @@ final class HologramUiLibrary {
                 found = true;
             if (!found) {
                 overwriteReview = false;
-                ui.session.notice("覆盖目标已变化，请刷新蓝图库后重新选择");
+                ui.session.notice = "覆盖目标已变化，请刷新蓝图库后重新选择";
                 return true;
             }
             NBTTagCompound request = ui.library.blueprintSaveOptions();
@@ -1600,7 +1583,7 @@ final class HologramUiLibrary {
             this.deferredLibraryTargetId = "";
             this.deferredLibraryTargetName = "";
             if (action == 139 || action == 141 || action >= 14000 && action < 15000) {
-                if (target.isEmpty()) ui.session.notice("所选蓝图已变化，请重新选择");
+                if (target.isEmpty()) ui.session.notice = "所选蓝图已变化，请重新选择";
                 else sendPresetSwitch(action == 141 ? "choosePlacementPreset" : "editPreset", target, true);
             } else ui.router.activate(action);
             this.discardConfirmed = false;
@@ -1660,7 +1643,7 @@ final class HologramUiLibrary {
             if (this.overwriteMode && dedicatedLibrary() && this.publicLibrary) {
                 this.publicLibrary = false;
                 this.libraryOffset = 0;
-                ui.session.notice("请在客户端蓝图库选择覆盖目标；公库使用上传／更新公库");
+                ui.session.notice = "请在客户端蓝图库选择覆盖目标；公库使用上传／更新公库";
                 HologramLibraryClient.INSTANCE.refreshLocal();
             }
             this.overwriteTarget = this.overwriteName = "";
@@ -1729,7 +1712,7 @@ final class HologramUiLibrary {
         if (this.overwriteMode && id >= 14000 && id < 15000) {
             NBTTagCompound row = clickedRow;
             if (!privateFileId(row.getString("id"))) {
-                ui.session.notice("请选择可覆盖的客户端蓝图文件");
+                ui.session.notice = "请选择可覆盖的客户端蓝图文件";
                 return true;
             }
             this.overwriteTarget = row.getString("id");
@@ -1745,7 +1728,7 @@ final class HologramUiLibrary {
         if (id == 140 && this.overwriteMode) {
             if (!nativeCanSave()) return true;
             if (this.overwriteTarget.isEmpty()) {
-                ui.session.notice("先在列表中选择要覆盖的蓝图");
+                ui.session.notice = "先在列表中选择要覆盖的蓝图";
                 return true;
             }
             this.overwriteReview = true;
@@ -1767,7 +1750,7 @@ final class HologramUiLibrary {
             && ui.shell.built()
             && ui.shell.dockExpanded()
             && ui.shell.dockPage() == 7) {
-            ui.session.notice(HologramArchiveNamedImport.refusal(name));
+            ui.session.notice = HologramArchiveNamedImport.refusal(name);
         }
         return true; // Never open a path, start an editor/discard or use the ordinary JSON fallback.
     }
@@ -1803,7 +1786,7 @@ final class HologramUiLibrary {
                     sendPresetSwitch("editPreset", selectedServerPresetId(), false);
                     return true;
                 case 140, 141, 159, 161, 175, 176, 203, 205, 207, 226, 299, 303, 309, 310, 311:
-                    ui.session.notice("教程示例不执行真实蓝图库操作");
+                    ui.session.notice = "教程示例不执行真实蓝图库操作";
                     return true;
                 default:
                     return false;
@@ -1840,7 +1823,7 @@ final class HologramUiLibrary {
             case 148:
                 this.blueprintTab = false;
                 this.libraryDrawer = false;
-                ui.memory.structureVisited(true);
+                ui.memory.structureVisited = true;
                 SAVE_GUIDANCE.visitedStructure(ui.session.state().session);
                 ui.memory.rememberGuidance();
                 this.presetNameField.setFocused(false);
@@ -1866,7 +1849,7 @@ final class HologramUiLibrary {
                 this.libraryDrawer = true;
                 sidebar.expanded(true);
                 refreshLibrary();
-                ui.config.resetReview(false);
+                ui.config.resetReview = false;
                 if (ui.session.state().data.getBoolean("virtual") && this.presetNameField.getText()
                     .isEmpty()) this.presetNameField.setText(ui.session.state().data.getString("virtualPresetName"));
                 showNativeDockPage(2);
@@ -1874,7 +1857,7 @@ final class HologramUiLibrary {
             case 131:
                 if (ui.session.state().data.getBoolean("presetBrowseForPlacement"))
                     ui.session.send("dismissPresetBrowse", null, false);
-                this.libraryDrawer = ui.config.resetReview(false);
+                this.libraryDrawer = ui.config.resetReview = false;
                 this.presetNameField.setFocused(false);
                 showNativeDockPage(0);
                 return true;
@@ -1897,7 +1880,7 @@ final class HologramUiLibrary {
                 }
                 NBTTagCompound deletion = new NBTTagCompound();
                 deletion.setString("presetId", this.deletePresetId);
-                this.libraryResult = ui.session.notice("正在删除蓝图，请等待服务器确认");
+                this.libraryResult = ui.session.notice = "正在删除蓝图，请等待服务器确认";
                 ui.session.send("deletePreset", deletion, true);
                 this.presetSaveSequence = ui.session.sequence();
                 this.deletePresetId = this.deletePresetName = "";
@@ -1938,10 +1921,10 @@ final class HologramUiLibrary {
     }
 
     boolean consumeBrowserChooserMouse(int mx, int my, int button) {
-        if (this.libraryDrawer || ui.config.resetReview()
-            || ui.shortcuts.shortcutsDrawer()
+        if (this.libraryDrawer || ui.config.resetReview
+            || ui.shortcuts.shortcutsDrawer
             || ui.config.hatchDrawer()
-            || ui.config.presetDrawer()) {
+            || ui.config.presetDrawer) {
             if (button == 0) for (int i = ui.canvas.controls()
                 .size() - 1; i >= 0; i--) {
                     Control control = ui.canvas.controls()
@@ -1958,12 +1941,12 @@ final class HologramUiLibrary {
     }
 
     boolean consumeSwitchReviewKey(char c, int key) {
-        if (this.discardReview || this.overwriteReview || ui.processing.processingPresetSaveReview()) {
+        if (this.discardReview || this.overwriteReview || ui.processing.processingPresetSaveReview) {
             if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E
-                && (!ui.processing.processingPresetSaveReview() || !ui.processing.processingPresetField()
+                && (!ui.processing.processingPresetSaveReview || !ui.processing.processingPresetField()
                     .isFocused()))
                 ui.router.activate(225);
-            else if (ui.processing.processingPresetSaveReview()) {
+            else if (ui.processing.processingPresetSaveReview) {
                 if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(224);
                 else ui.processing.processingPresetField()
                     .textboxKeyTyped(c, key);
@@ -1994,7 +1977,7 @@ final class HologramUiLibrary {
 
     boolean consumeBrowserKey(char c, int key) {
         if (this.libraryDrawer && sidebar.expanded() && presetNameField != null && presetNameField.isFocused()) {
-            if (!ui.config.resetReview()) {
+            if (!ui.config.resetReview) {
                 if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(140);
                 else this.presetNameField.textboxKeyTyped(c, key);
             }
@@ -2112,7 +2095,7 @@ final class HologramUiLibrary {
         if (saved) {
             presetSaveSequence = -1;
             libraryResult = next.data.getString("status");
-            ui.session.notice(libraryResult);
+            ui.session.notice = libraryResult;
         }
         if (!change.handoff && !change.waiting
             && !keepLibraryOffset
@@ -2123,15 +2106,6 @@ final class HologramUiLibrary {
             presetNameField.setText(HologramDraftNameMemory.canonicalName(next.data));
             ui.memory.rememberUi();
         }
-    }
-
-    boolean blueprintTab() {
-        return this.blueprintTab;
-    }
-
-    boolean blueprintTab(boolean value) {
-        this.blueprintTab = value;
-        return value;
     }
 
     String deletePresetId() {
@@ -2146,30 +2120,8 @@ final class HologramUiLibrary {
         return this.discardReview;
     }
 
-    boolean libraryAdminDrawer() {
-        return this.libraryAdminDrawer;
-    }
-
-    boolean libraryAdminDrawer(boolean value) {
-        this.libraryAdminDrawer = value;
-        return value;
-    }
-
-    long libraryConfigRevision() {
-        return this.libraryConfigRevision;
-    }
-
-    long libraryConfigRevision(long value) {
-        this.libraryConfigRevision = value;
-        return value;
-    }
-
     HologramMuiTextField libraryDownloadField() {
         return this.libraryDownloadField;
-    }
-
-    boolean libraryDrawer() {
-        return this.libraryDrawer;
     }
 
     boolean librarySidebarVisible() {
@@ -2184,35 +2136,12 @@ final class HologramUiLibrary {
         return libraryDrawer && sidebar.contains(ui.canvas.layout(), rootX, rootY);
     }
 
-    boolean libraryDrawer(boolean value) {
-        this.libraryDrawer = value;
-        return value;
-    }
-
     LibraryNavigation libraryNavigation() {
         return this.libraryNavigation;
     }
 
-    int libraryOffset() {
-        return this.libraryOffset;
-    }
-
-    int libraryOffset(int value) {
-        this.libraryOffset = value;
-        return value;
-    }
-
     HologramMuiTextField libraryQuotaField() {
         return this.libraryQuotaField;
-    }
-
-    String libraryResult() {
-        return this.libraryResult;
-    }
-
-    String libraryResult(String value) {
-        this.libraryResult = value;
-        return value;
     }
 
     HologramMuiTextField libraryUploadField() {
@@ -2229,24 +2158,6 @@ final class HologramUiLibrary {
 
     String overwriteTarget() {
         return this.overwriteTarget;
-    }
-
-    HologramMuiTextField presetNameField() {
-        return this.presetNameField;
-    }
-
-    HologramMuiTextField presetNameField(HologramMuiTextField value) {
-        this.presetNameField = value;
-        return value;
-    }
-
-    long presetSaveSequence() {
-        return this.presetSaveSequence;
-    }
-
-    long presetSaveSequence(long value) {
-        this.presetSaveSequence = value;
-        return value;
     }
 
     boolean publicLibrary() {
@@ -2341,7 +2252,7 @@ final class HologramUiLibrary {
 
     void prepareInitialization() {
         if (ui.session.isTutorial()) return;
-        if (ui.library.presetNameField() != null) ui.memory.rememberUi();
+        if (ui.library.presetNameField != null) ui.memory.rememberUi();
         refreshLibrary();
     }
 
@@ -2353,8 +2264,8 @@ final class HologramUiLibrary {
 
     /** Modal controls are appended after the library rows; only the top modal may own this click. */
     boolean consumeSwitchReviewMouse(int mx, int my, int button) {
-        if (!discardReview && !overwriteReview && !ui.processing.processingPresetSaveReview()) return false;
-        if (ui.processing.processingPresetSaveReview() && ui.processing.processingPresetField() != null)
+        if (!discardReview && !overwriteReview && !ui.processing.processingPresetSaveReview) return false;
+        if (ui.processing.processingPresetSaveReview && ui.processing.processingPresetField() != null)
             ui.processing.processingPresetField()
                 .mouseClicked(mx, my, button);
         Control control = switchReviewControl(ui.canvas.controls(), mx, my);
@@ -2371,33 +2282,34 @@ final class HologramUiLibrary {
     }
 
     void initializeFields() {
-        ui.library.presetNameField(
-            new HologramMuiTextField(ui.host.parent(), 457, 78, HologramScreenLayout.COMPACT_PANEL_WIDTH - 10, 16));
-        ui.library.presetNameField()
-            .setMaxStringLength(240);
-        if (ui.session.state().data.getBoolean("virtual")) ui.library.presetNameField()
-            .setText(ui.session.state().data.getString("virtualPresetName"));
+        ui.library.presetNameField = new HologramMuiTextField(
+            ui.host.parent(),
+            457,
+            78,
+            HologramScreenLayout.COMPACT_PANEL_WIDTH - 10,
+            16);
+        ui.library.presetNameField.setMaxStringLength(240);
+        if (ui.session.state().data.getBoolean("virtual"))
+            ui.library.presetNameField.setText(ui.session.state().data.getString("virtualPresetName"));
         UiMemory memory = HologramUiMemory.UI_MEMORY()
             .get(ui.session.state().session);
-        if (memory != null) ui.library.presetNameField()
-            .setText(memory.draftName.restore(ui.session.state().data));
+        if (memory != null) ui.library.presetNameField.setText(memory.draftName.restore(ui.session.state().data));
     }
 
     void tickStatus() {
         if (ui.session.isTutorial()) return;
         localWorkspace.tick();
-        if (ui.library.presetSaveSequence() >= 0 && !HologramLibraryClient.INSTANCE.status()
-            .isEmpty()) ui.library.libraryResult(ui.session.notice(HologramLibraryClient.INSTANCE.status()));
-        if (ui.library.libraryAdminDrawer()) {
+        if (ui.library.presetSaveSequence >= 0 && !HologramLibraryClient.INSTANCE.status()
+            .isEmpty()) ui.library.libraryResult = ui.session.notice = HologramLibraryClient.INSTANCE.status();
+        if (ui.library.libraryAdminDrawer) {
             NBTTagCompound libraryConfig = HologramLibraryClient.INSTANCE.config();
-            if (!libraryConfig.getBoolean("admin")) ui.library.libraryAdminDrawer(false);
+            if (!libraryConfig.getBoolean("admin")) ui.library.libraryAdminDrawer = false;
             else if (libraryAdminEditor != null) libraryAdminEditor.tick();
         }
     }
 
     void tickNameField() {
-        if (ui.library.presetNameField() != null) ui.library.presetNameField()
-            .updateCursorCounter();
+        if (ui.library.presetNameField != null) ui.library.presetNameField.updateCursorCounter();
     }
 
     void prepareCommand(NBTTagCompound request) {

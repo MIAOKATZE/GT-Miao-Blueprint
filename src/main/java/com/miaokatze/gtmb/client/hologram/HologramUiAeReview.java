@@ -24,7 +24,7 @@ final class HologramUiAeReview {
         this.ui = ui;
     }
 
-    private boolean aePreviewTransition;
+    boolean aePreviewTransition;
 
     private boolean awaitingAePreview;
 
@@ -65,7 +65,7 @@ final class HologramUiAeReview {
             this.aeReview = next;
             this.aeReviewTab = this.aeReviewOffset = this.aeDetailOffset = 0;
             this.aeReviewGroup = this.aeReviewSelected = -1;
-            ui.preview.dragging(ui.preview.boxSelecting(ui.preview.inventoryDragging(false)));
+            ui.preview.dragging(ui.preview.boxSelecting = ui.preview.inventoryDragging = false);
             ui.preview.gizmo()
                 .cancel();
         }
@@ -116,7 +116,7 @@ final class HologramUiAeReview {
     void drawAeReview(int mx, int my) {
         ui.canvas.controls()
             .clear();
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         GL11.glDepthMask(true);
         GL11.glClear(GL11.GL_DEPTH_BUFFER_BIT);
         GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -215,12 +215,10 @@ final class HologramUiAeReview {
                 HologramAeReviewModel.Material material = this.aeReview.materials.get(row);
                 ui.canvas.text(material.line(), 46, y + 3, 588, "0".equals(material.missing) ? 0xa9d6cf : 0xffcf88);
                 if (mx >= 42 && mx < 638 && my >= y && my < y + 16) {
-                    ui.canvas.tooltip(
-                        new ArrayList<>(
-                            ui.host.font()
-                                .listFormattedStringToWidth(material.line(), 400)));
-                    ui.canvas.tooltip()
-                        .add("类型 " + material.type + " · " + material.key);
+                    ui.canvas.tooltip = new ArrayList<>(
+                        ui.host.font()
+                            .listFormattedStringToWidth(material.line(), 400));
+                    ui.canvas.tooltip.add("类型 " + material.type + " · " + material.key);
                 }
             }
         }
@@ -339,7 +337,7 @@ final class HologramUiAeReview {
             if (!ui.session.editable() || !ui.session.state().data.getBoolean("virtual")
                 || ui.session.pendingSequence() >= 0) return;
             if (!this.aeReview.matches(ui.session.state().session, ui.session.revision())) {
-                ui.session.notice("报告已更新，请重新查看后选择处理路径。");
+                ui.session.notice = "报告已更新，请重新查看后选择处理路径。";
                 return;
             }
             activateAeReview(182);
@@ -356,7 +354,7 @@ final class HologramUiAeReview {
                 || ui.session.pendingSequence() >= 0) return;
             NBTTagCompound exact = this.aeReview.action();
             this.aeReview = null;
-            ui.library.presetSaveSequence(ui.session.sequence() + 1);
+            ui.library.presetSaveSequence = ui.session.sequence() + 1;
             ui.session.send("confirmAeSave", exact, true);
         } else if (id == 182) {
             HologramAeReviewModel closed = this.aeReview;
@@ -377,7 +375,7 @@ final class HologramUiAeReview {
                         .get(this.aeReviewSelected);
                     if (!issue.location || !ui.session.editable() || ui.session.pendingSequence() >= 0) return;
                     if (!this.aeReview.matches(ui.session.state().session, ui.session.revision())) {
-                        ui.session.notice("报告已更新，请重新查看当前问题后定位。");
+                        ui.session.notice = "报告已更新，请重新查看当前问题后定位。";
                         return;
                     }
                     ui.ae.activateAeReview(182);
@@ -421,7 +419,7 @@ final class HologramUiAeReview {
         request.setLong("planRevision", ui.session.revision());
         request.setBoolean("virtualOnly", true);
         ui.session.send("selectStructure", request, true);
-        ui.session.notice("正在切换到相关结构，请稍候…");
+        ui.session.notice = "正在切换到相关结构，请稍候…";
     }
 
     boolean hasPendingAeReviewNavigation() {
@@ -442,7 +440,7 @@ final class HologramUiAeReview {
         this.aeReviewNavigation = null;
         if (result == HologramAeReviewNavigation.Result.READY)
             ui.ae.finishAeReviewNavigation(pending.x, pending.y, pending.z, pending.structureId, pending.replaceCell);
-        else ui.session.notice(pending.failure() + " " + ui.session.state().data.getString("status"));
+        else ui.session.notice = pending.failure() + " " + ui.session.state().data.getString("status");
     }
 
     void finishAeReviewNavigation(int x, int y, int z, String structureId, boolean replace) {
@@ -455,14 +453,14 @@ final class HologramUiAeReview {
             }
         if (target == null || !ui.session.state().data.getString("activeStructure")
             .equals(structureId) || !ui.session.editable()) {
-            ui.session.notice("相关方块或结构已变化，请重新查看当前报告后定位。");
+            ui.session.notice = "相关方块或结构已变化，请重新查看当前报告后定位。";
             return;
         }
         ui.preview.selection()
             .load(new int[] { target.index }, target.index, ui.session.state().cells.size());
-        ui.preview.selected(target.index);
+        ui.preview.selected = target.index;
         ui.config.syncTargetSelectors();
-        if (replace) ui.session.notice("请替换或删除 " + x + "," + y + "," + z + " 的蓝图方块，再重新保存。");
+        if (replace) ui.session.notice = "请替换或删除 " + x + "," + y + "," + z + " 的蓝图方块，再重新保存。";
         else ui.ae.openAePreview(x, y, z, structureId);
     }
 
@@ -470,13 +468,13 @@ final class HologramUiAeReview {
         if (this.aeReviewNavigation == null) return;
         this.aeReviewNavigation.cancel();
         this.aeReviewNavigation = null;
-        ui.session.notice("已取消定位。");
+        ui.session.notice = "已取消定位。";
     }
 
     void drawAeReviewNavigation(int mx, int my) {
         ui.canvas.controls()
             .clear();
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         ui.canvas.skin("panel", 90, 96, 500, 152);
         ui.canvas.text("正在定位相关蓝图结构…", 110, 114, 460, 0xffe59b);
         ui.canvas.text("结构：" + this.aeReviewNavigation.structureId, 110, 139, 460, 0x8bdddf);
@@ -616,21 +614,12 @@ final class HologramUiAeReview {
                 .isEmpty() && next.session.equals(preview.getString("session"))) {
                 aePreviewTransition = true;
                 new HologramAeContainerScreen(ui.host.parent(), preview).open();
-            } else ui.session.notice(next.data.getString("status"));
+            } else ui.session.notice = next.data.getString("status");
         }
     }
 
     int aeDetailOffset() {
         return this.aeDetailOffset;
-    }
-
-    boolean aePreviewTransition() {
-        return this.aePreviewTransition;
-    }
-
-    boolean aePreviewTransition(boolean value) {
-        this.aePreviewTransition = value;
-        return value;
     }
 
     HologramAeReviewModel aeReview() {

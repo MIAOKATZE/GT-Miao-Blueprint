@@ -185,7 +185,7 @@ public final class HologramRenderParityProbe {
                 snapshot = new HologramState(fixture(giant() ? 0 : scenario));
                 screen = new HologramScreen(snapshot);
                 screen.openFrom(menu);
-                screen.ui.preview.moveHandles(false);
+                screen.ui.preview.moveHandles = false;
                 setPose(0.6);
                 phase = draws = orbitIndex = 0;
                 activated = System.nanoTime();
@@ -319,7 +319,7 @@ public final class HologramRenderParityProbe {
     }
 
     private void requestGiantBrowse() throws Exception {
-        if (!screen.ui.library.libraryDrawer() && !giantDrawerDispatched) {
+        if (!screen.ui.library.libraryDrawer && !giantDrawerDispatched) {
             if (screen.ui.shell.targetBounds("header.library") != null) {
                 HologramMuiProbeInput.nativeTarget(screen, "header.library", new LinkedHashMap<>());
                 giantDrawerDispatched = true;
@@ -327,14 +327,14 @@ public final class HologramRenderParityProbe {
                 return;
             }
         }
-        if (!screen.ui.library.libraryDrawer() && System.nanoTime() - activated >= 750_000_000L
+        if (!screen.ui.library.libraryDrawer && System.nanoTime() - activated >= 750_000_000L
             && screen.ui.shell.built()) {
             giantEvidence.put("nativeHeaderDispatchObserved", giantDrawerDispatched);
             screen.ui.shell.toggleLibrary();
-            if (!screen.ui.library.libraryDrawer()) screen.ui.library.libraryDrawer(true);
+            if (!screen.ui.library.libraryDrawer) screen.ui.library.libraryDrawer = true;
             giantEvidence.put("drawerAdmission", "production drawer callback after header did not open this fixture");
         }
-        if (!screen.ui.library.libraryDrawer()) return;
+        if (!screen.ui.library.libraryDrawer) return;
         giantEvidence.putIfAbsent("drawerAdmission", "already-open production library drawer");
         if (HologramLibraryClient.INSTANCE.busy() || HologramBackgroundTasks.busy() || screen.ui.library.localBusy())
             return;
@@ -371,7 +371,7 @@ public final class HologramRenderParityProbe {
             + Minecraft.getMinecraft().currentScreen.getClass()
                 .getSimpleName()
             + " drawer="
-            + screen.ui.library.libraryDrawer()
+            + screen.ui.library.libraryDrawer
             + " browse="
             + screen.ui.library.browsePreviewActive()
             + " requested="
@@ -383,7 +383,7 @@ public final class HologramRenderParityProbe {
             + " cells="
             + (using == null ? 0 : using.cells.size())
             + " progress="
-            + (giantAuthoring ? screen.ui.session.notice() : library.browsePreviewStatus())
+            + (giantAuthoring ? screen.ui.session.notice : library.browsePreviewStatus())
             + " status="
             + library.status();
         giantEvidence.put("lastCheckpoint", checkpoint);
@@ -402,8 +402,8 @@ public final class HologramRenderParityProbe {
             diagnosticField(HologramUiPreview.class, "browsePitch").setDouble(preview, 0.58);
             diagnosticField(HologramUiPreview.class, "browseZoom").setDouble(preview, 1.0);
         } else {
-            preview.yaw(yaw);
-            preview.pitch(0.58);
+            preview.yaw = yaw;
+            preview.pitch = 0.58;
             preview.zoom(1.0);
         }
         poseDraws = 0;
@@ -415,7 +415,7 @@ public final class HologramRenderParityProbe {
             return new double[] { diagnosticField(HologramUiPreview.class, "browseYaw").getDouble(preview),
                 diagnosticField(HologramUiPreview.class, "browsePitch").getDouble(preview), preview.zoom() };
         }
-        return new double[] { preview.yaw(), preview.pitch(), preview.zoom() };
+        return new double[] { preview.yaw, preview.pitch, preview.zoom() };
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -576,7 +576,7 @@ public final class HologramRenderParityProbe {
         if (giantStarted == 0) return false;
         HologramLibraryClient library = HologramLibraryClient.INSTANCE;
         long elapsed = System.nanoTime() - giantStarted;
-        String status = giantAuthoring ? screen.ui.session.notice() : library.browsePreviewStatus();
+        String status = giantAuthoring ? screen.ui.session.notice : library.browsePreviewStatus();
         if (status != null && !status.isEmpty()) {
             giantEvidence.putIfAbsent("firstStatus", status);
             giantEvidence.put("currentStatus", status);

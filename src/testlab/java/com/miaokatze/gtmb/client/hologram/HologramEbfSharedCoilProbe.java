@@ -96,7 +96,7 @@ final class HologramEbfSharedCoilProbe {
                 }
                 int slot = HologramFourMachineRuntimeProbe.visibleCoilSlot(
                     screen.ui.config.capabilities(),
-                    screen.ui.config.drawerOffset(),
+                    screen.ui.config.drawerOffset,
                     4,
                     row -> "coil".equals(row.getString("id")));
                 if (slot < 0 || !present.test("config.capability.row." + slot)) return false;
@@ -104,12 +104,12 @@ final class HologramEbfSharedCoilProbe {
             }
             case 4 -> {
                 if (!tierClicked) {
-                    if (!"coil".equals(screen.ui.config.optionChannel())) return false;
+                    if (!"coil".equals(screen.ui.config.optionChannel)) return false;
                     var options = screen.ui.config.capability("coil")
                         .getTagList("options", 10);
                     int slot = HologramFourMachineRuntimeProbe.visibleCoilSlot(
                         options,
-                        screen.ui.config.drawerOffset(),
+                        screen.ui.config.drawerOffset,
                         7,
                         row -> row.getBoolean("present") && row.getInteger("value") == 2);
                     if (slot < 0 || !present.test("config.option.row." + slot)) return false;

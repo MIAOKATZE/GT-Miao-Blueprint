@@ -46,8 +46,7 @@ final class HologramEditorAnnotationOverlay {
     void refresh() {
         if (handler == null) return;
         HologramAnnotationMarkers.Marker pinned = pinned();
-        if (!ui.annotations.pinnedAnnotation()
-            .isEmpty() && pinned == null) ui.annotations.pinnedAnnotation("");
+        if (!ui.annotations.pinnedAnnotation.isEmpty() && pinned == null) ui.annotations.pinnedAnnotation = "";
         boolean show = pinned != null && !ui.library.browsePreviewActive()
             && ui.annotations.annotationInteractive()
             && !ui.shell.hasModalPanel();
@@ -58,7 +57,7 @@ final class HologramEditorAnnotationOverlay {
     }
 
     private HologramAnnotationMarkers.Marker pinned() {
-        String key = ui.annotations.pinnedAnnotation();
+        String key = ui.annotations.pinnedAnnotation;
         if (!key.isEmpty()) for (HologramAnnotationMarkers.Marker marker : ui.annotations.currentMarkers())
             if (key.equals(marker.key)) return marker;
         return null;
@@ -76,7 +75,7 @@ final class HologramEditorAnnotationOverlay {
             height = (int) ui.canvas.viewport()
                 .height();
         boolean inside = mx >= 0 && my >= 0 && mx < width && my < height;
-        if (inside && ui.canvas.tooltip() != null) tooltip.addAll(ui.canvas.tooltip());
+        if (inside && ui.canvas.tooltip != null) tooltip.addAll(ui.canvas.tooltip);
         if (inside) collectSceneTooltip(mx, my);
         if (!ui.annotations.annotationInteractive() || width < 32 || height < 32) return;
         int globalSlot = 0;
@@ -89,7 +88,7 @@ final class HologramEditorAnnotationOverlay {
                     marker.y = 16 + 15 * globalSlot++;
                 } else {
                     int[] bounds = marker.bounds;
-                    if (!ui.preview.allLayers() && (ui.preview.layer() < bounds[1] || ui.preview.layer() > bounds[4]))
+                    if (!ui.preview.allLayers() && (ui.preview.layer < bounds[1] || ui.preview.layer > bounds[4]))
                         continue;
                     double[] point = HologramRenderer.project(
                         (bounds[0] + (double) bounds[3]) / 2,
@@ -134,7 +133,7 @@ final class HologramEditorAnnotationOverlay {
     private void paintMarker(HologramAnnotationMarkers.Marker marker) {
         int x = marker.x, y = marker.y;
         int color = marker.blocker ? 0xffff3b35
-            : marker.key.equals(ui.annotations.pinnedAnnotation()) ? 0xff7ce1ec
+            : marker.key.equals(ui.annotations.pinnedAnnotation) ? 0xff7ce1ec
                 : marker.key.startsWith("ae:") ? 0xffffb65e : 0xffe6c980;
         Gui.drawRect(x - 6, y - 5, x + 5, y + 6, 0xff514634);
         Gui.drawRect(x - 4, y - 7, x + 7, y + 4, color);
@@ -157,7 +156,7 @@ final class HologramEditorAnnotationOverlay {
         for (int i = shown.size() - 1; i >= 0; i--) {
             HologramAnnotationMarkers.Marker marker = shown.get(i);
             if (!marker.contains(mx, my)) continue;
-            ui.annotations.pinnedAnnotation(marker.key.equals(ui.annotations.pinnedAnnotation()) ? "" : marker.key);
+            ui.annotations.pinnedAnnotation = marker.key.equals(ui.annotations.pinnedAnnotation) ? "" : marker.key;
             return true;
         }
         return false;
@@ -236,7 +235,7 @@ final class HologramEditorAnnotationOverlay {
                     .expanded()
                     .height(22));
             heading.child(
-                HologramEditorNativeTheme.button(() -> "×", () -> ui.annotations.pinnedAnnotation(""))
+                HologramEditorNativeTheme.button(() -> "×", () -> ui.annotations.pinnedAnnotation = "")
                     .size(22));
             child(heading);
             lines.pos(8, 32)
@@ -321,7 +320,7 @@ final class HologramEditorAnnotationOverlay {
         @Override
         public boolean onKeyPressed(char character, int key) {
             if (key == Keyboard.KEY_ESCAPE) {
-                ui.annotations.pinnedAnnotation("");
+                ui.annotations.pinnedAnnotation = "";
                 return true;
             }
             return super.onKeyPressed(character, key);

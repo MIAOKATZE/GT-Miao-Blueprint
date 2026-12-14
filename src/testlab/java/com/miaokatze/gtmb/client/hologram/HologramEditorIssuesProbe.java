@@ -199,7 +199,7 @@ public final class HologramEditorIssuesProbe {
                 next(4);
             } else if (stage == 4) {
                 if (stepTicks < 10) return;
-                check("inventory-opened", screen.ui.preview.inventory());
+                check("inventory-opened", screen.ui.preview.inventory);
                 check(
                     "inventory-open-no-background-task",
                     HologramBackgroundTasks.token() == taskBefore && !HologramBackgroundTasks.busy());
@@ -210,7 +210,7 @@ public final class HologramEditorIssuesProbe {
                 next(5);
             } else if (stage == 5) {
                 if (stepTicks < 5) return;
-                check("idle-X-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory());
+                check("idle-X-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory);
                 reopen();
                 click("control.61");
                 next(6);
@@ -221,7 +221,7 @@ public final class HologramEditorIssuesProbe {
                 next(7);
             } else if (stage == 7) {
                 if (stepTicks < 5) return;
-                check("idle-Esc-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory());
+                check("idle-Esc-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory);
                 reopen();
                 click("control.61");
                 next(8);
@@ -235,7 +235,7 @@ public final class HologramEditorIssuesProbe {
                 next(9);
             } else if (stage == 9) {
                 if (stepTicks < 5) return;
-                check("busy-X-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory());
+                check("busy-X-closes-only-inventory", mc.currentScreen == screen && !screen.ui.preview.inventory);
                 if (HologramBackgroundTasks.busy() || screen.ui.session.pendingSequence() >= 0) return;
                 reopen();
                 if (!screen.ui.preview.previewInteractive() || !screen.ui.session.editable()) return;
@@ -251,7 +251,7 @@ public final class HologramEditorIssuesProbe {
                 selectTwo();
                 check(
                     "native-selection-while-inventory-open",
-                    screen.ui.preview.inventory() && screen.ui.preview.selection()
+                    screen.ui.preview.inventory && screen.ui.preview.selection()
                         .size() == 2);
                 // Native inventory sample and target action; real C2S and server receipts remain enabled.
                 click("config.inventory.sample.28");
@@ -325,7 +325,7 @@ public final class HologramEditorIssuesProbe {
     }
 
     private void reopen() {
-        if (Minecraft.getMinecraft().currentScreen != screen || screen.ui.preview.inventory()) {
+        if (Minecraft.getMinecraft().currentScreen != screen || screen.ui.preview.inventory) {
             receipt.put("explicitUiResetAtStage" + stage, true);
             Minecraft.getMinecraft()
                 .displayGuiScreen(null);
@@ -348,7 +348,7 @@ public final class HologramEditorIssuesProbe {
             "task",
             HologramBackgroundTasks.actualTaskWitness()
                 .toString());
-        value.put("inventoryOpen", screen.ui.preview.inventory());
+        value.put("inventoryOpen", screen.ui.preview.inventory);
         value.put("server", serverObservation == null ? null : serverObservation.toString());
         steps.add(value);
     }
@@ -374,7 +374,7 @@ public final class HologramEditorIssuesProbe {
         for (int y = viewport[1] + 10; y < viewport[1] + viewport[3] - 10 && points.size() < requested; y += 2)
             for (int x = viewport[0] + 10; x < viewport[0] + viewport[2] - 10 && points.size() < requested; x += 2) {
                 int[] dialog = screen.ui.shell.targetBounds("config.inventory");
-                if (screen.ui.preview.inventory() && dialog != null
+                if (screen.ui.preview.inventory && dialog != null
                     && x >= dialog[0]
                     && y >= dialog[1]
                     && x < dialog[0] + dialog[2]
@@ -398,10 +398,10 @@ public final class HologramEditorIssuesProbe {
         capture.setAccessible(true);
         additive.setAccessible(true);
         boolean previousCapture = capture.getBoolean(d), previousAdditive = additive.getBoolean(d);
-        boolean handles = screen.ui.preview.moveHandles();
+        boolean handles = screen.ui.preview.moveHandles;
         try {
             capture.setBoolean(d, true);
-            screen.ui.preview.moveHandles(false);
+            screen.ui.preview.moveHandles = false;
             int n = 0;
             for (int[] point : points.values()) {
                 additive.setBoolean(d, n++ > 0);
@@ -417,7 +417,7 @@ public final class HologramEditorIssuesProbe {
         } finally {
             capture.setBoolean(d, previousCapture);
             additive.setBoolean(d, previousAdditive);
-            screen.ui.preview.moveHandles(handles);
+            screen.ui.preview.moveHandles = handles;
         }
         require(
             screen.ui.preview.selection()

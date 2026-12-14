@@ -48,8 +48,8 @@ final class HologramMaterialConfirmationClientProbe {
         result.setBoolean("displayCreated", Display.isCreated());
         result.setBoolean("displayActive", Display.isCreated() && Display.isActive());
         result.setBoolean("displayVisible", Display.isCreated() && Display.isVisible());
-        result.setBoolean("confirmation", screen.ui.review.confirmation());
-        result.setLong("confirmedRevision", screen.ui.review.confirmedRevision());
+        result.setBoolean("confirmation", screen.ui.review.confirmation);
+        result.setLong("confirmedRevision", screen.ui.review.confirmedRevision);
         result.setBoolean(
             "mainPanelValid",
             screen.getScreen()
@@ -64,13 +64,13 @@ final class HologramMaterialConfirmationClientProbe {
             "virtualPlacement", "virtualLocked", "snapshotPending", "capturePending", "localPlanPending" })
             result.setBoolean(key, state.getBoolean(key));
         result.setBoolean("nbtDrawer", screen.ui.nbt.nbtDrawer());
-        result.setBoolean("networkDrawer", screen.ui.bindings.networkDrawer());
+        result.setBoolean("networkDrawer", screen.ui.bindings.networkDrawer);
         result.setBoolean("identityDrawer", screen.ui.identity.deidentificationDrawer());
         result.setBoolean("aeReview", screen.ui.ae.aeReview() != null);
         result.setBoolean("aeNavigation", screen.ui.ae.aeReviewNavigation() != null);
         result.setBoolean("discardReview", screen.ui.library.discardReview());
         result.setBoolean("overwriteReview", screen.ui.library.overwriteReview());
-        result.setBoolean("processingPresetReview", screen.ui.processing.processingPresetSaveReview());
+        result.setBoolean("processingPresetReview", screen.ui.processing.processingPresetSaveReview);
         NBTTagList panels = new NBTTagList();
         for (ModularPanel panel : screen.getScreen()
             .getPanelManager()

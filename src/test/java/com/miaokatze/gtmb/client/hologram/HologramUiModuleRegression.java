@@ -156,7 +156,7 @@ public final class HologramUiModuleRegression {
             data.setTag("cells", cells);
             setUiField(ui.session, "state", new HologramState(data));
             setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
-            ui.preview.selected(0);
+            ui.preview.selected = 0;
             ui.preview.selection()
                 .click(0, false);
 
@@ -217,19 +217,19 @@ public final class HologramUiModuleRegression {
             ui.session.state().data.setIntArray("selectedIndices", new int[] { 0 });
             ui.router.activate(69);
             SimpleAssert.that(
-                ui.preview.selected() == -1 && ui.preview.selection()
+                ui.preview.selected == -1 && ui.preview.selection()
                     .size() == 0 && ui.session.state().data.getInteger("scope") == 2,
                 "the real clear-selection control clears local scope without rewriting the last server plan");
             ui.router.activate(50);
             NBTTagCompound review = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
             SimpleAssert.that(
-                "scan".equals(review.getString("op")) && ui.session.awaitingScan()
+                "scan".equals(review.getString("op")) && ui.session.awaitingScan
                     && review.hasKey("operationPreflight", 1)
                     && review.getBoolean("operationPreflight")
                     && review.hasKey("scope", 3)
                     && review.getInteger("scope") == 0
                     && review.hasKey("layer", 3)
-                    && review.getInteger("layer") == ui.preview.layer()
+                    && review.getInteger("layer") == ui.preview.layer
                     && review.getInteger("selected") == -1
                     && review.hasKey("selectedIndices", 11)
                     && review.getIntArray("selectedIndices").length == 0
@@ -256,7 +256,7 @@ public final class HologramUiModuleRegression {
             ui.review.acknowledgeReview(next);
             ui.review.acknowledgeScan(next);
             SimpleAssert.that(
-                ui.review.confirmation() && ui.review.confirmedRevision() == 43 && !ui.session.awaitingScan(),
+                ui.review.confirmation && ui.review.confirmedRevision == 43 && !ui.session.awaitingScan,
                 "the prepared native receipt opens the existing confirmation for its new plan revision");
             ui.review.activateControl(54);
             NBTTagCompound dismiss = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
@@ -266,7 +266,7 @@ public final class HologramUiModuleRegression {
                 "native review close sends a dismissal for precisely the displayed review");
             ui.review.acknowledgeReview(next);
             SimpleAssert
-                .that(!ui.review.confirmation(), "duplicate preparation receipts cannot reopen a dismissed review");
+                .that(!ui.review.confirmation, "duplicate preparation receipts cannot reopen a dismissed review");
             ui.router.activate(50);
             NBTTagCompound repeated = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
             SimpleAssert.that(
@@ -287,7 +287,7 @@ public final class HologramUiModuleRegression {
             ui.review.acknowledgeReview(next);
             ui.review.acknowledgeScan(next);
             SimpleAssert
-                .that(!ui.review.confirmation(), "the first late preparation receipt after dismissal stays closed");
+                .that(!ui.review.confirmation, "the first late preparation receipt after dismissal stays closed");
             ui.router.activate(50);
             NBTTagCompound fresh = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
             prepared = (NBTTagCompound) prepared.copy();
@@ -308,12 +308,11 @@ public final class HologramUiModuleRegression {
             next = new HologramState(prepared);
             setUiField(ui.session, "state", next);
             ui.review.acknowledgeReview(next);
-            SimpleAssert.that(ui.review.confirmation(), "the open screen can show a fresh review requested by build");
+            SimpleAssert.that(ui.review.confirmation, "the open screen can show a fresh review requested by build");
             ui.review.dismissConfirmation();
             ui.review.resetSession(0);
             ui.review.acknowledgeReview(next);
-            SimpleAssert
-                .that(!ui.review.confirmation(), "a reopened controller does not revive an old prepared review");
+            SimpleAssert.that(!ui.review.confirmation, "a reopened controller does not revive an old prepared review");
             ui.session.state().data.setBoolean("virtual", true);
             ui.session.state().data.setBoolean("virtualPlacement", true);
             ui.session.state().data.setBoolean("virtualLocked", true);
@@ -425,8 +424,7 @@ public final class HologramUiModuleRegression {
                         && ui.session.editable()
                         && HologramClientProgress.view("server", previous.session) == null
                         && ui.session.progress() == null
-                        && ui.session.notice()
-                            .contains("准备失败")
+                        && ui.session.notice.contains("准备失败")
                         && ui.session.state() == previous,
                     "an exact ownerless " + operation
                         + " snapshot failure releases UI/progress and retains the preview");
@@ -545,15 +543,15 @@ public final class HologramUiModuleRegression {
         try {
             setUiField(ui.session, "state", parsed);
             SimpleAssert.that(!parsed.data.hasKey("cells"), "network selection uses the real metadata-only snapshot");
-            ui.preview.selected(1);
+            ui.preview.selected = 1;
             SimpleAssert.eq(
                 "q2",
                 ui.bindings.selectedNetworkGroup(),
                 "the selected parsed cell resolves its actual network group without a raw cells tree");
-            ui.preview.selected(0);
+            ui.preview.selected = 0;
             SimpleAssert.eq("q1", ui.bindings.selectedNetworkGroup(), "changing selection follows the typed cell");
             for (int selected : new int[] { -1, 2, 3 }) {
-                ui.preview.selected(selected);
+                ui.preview.selected = selected;
                 SimpleAssert.eq(
                     "",
                     ui.bindings.selectedNetworkGroup(),
@@ -585,7 +583,7 @@ public final class HologramUiModuleRegression {
             data.setTag("cells", cells);
             HologramState parsed = new HologramState(data);
             setUiField(ui.session, "state", parsed);
-            ui.review.confirmedRevision(7);
+            ui.review.confirmedRevision = 7;
             SimpleAssert.that(
                 !parsed.data.hasKey("cells") && parsed.cells.size() == 6,
                 "a real controller snapshot keeps geometry in parsed pages instead of metadata NBT");
@@ -599,11 +597,11 @@ public final class HologramUiModuleRegression {
                 !ui.review.confirmationAllowed(ui.review.operationCount()),
                 "controller material shortages still disable confirmation");
             parsed.data.setInteger("missing", 0);
-            ui.review.confirmedRevision(6);
+            ui.review.confirmedRevision = 6;
             SimpleAssert.that(
                 !ui.review.confirmationAllowed(ui.review.operationCount()),
                 "a stale review still cannot authorize construction");
-            ui.review.confirmedRevision(7);
+            ui.review.confirmedRevision = 7;
 
             NBTTagCompound patch = new NBTTagCompound();
             patch.setBoolean("partial", true);
@@ -624,7 +622,7 @@ public final class HologramUiModuleRegression {
             patch.setTag("cells", changed);
             HologramState finished = HologramState.apply(parsed, patch);
             setUiField(ui.session, "state", finished);
-            ui.review.confirmedRevision(8);
+            ui.review.confirmedRevision = 8;
             SimpleAssert.that(
                 !finished.cells.get(0).inScope && parsed.cells.get(0).inScope && ui.review.operationCount() == 0,
                 "incremental scope/status updates change the count without mutating the prior parsed snapshot");
@@ -1323,7 +1321,7 @@ public final class HologramUiModuleRegression {
         HologramLibraryClient.INSTANCE.select(false, "original");
         setUiField(ui.session, "state", new HologramState(data));
         setUiField(ui.diagnostics, "captureRenderSmokeAction", true);
-        ui.library.libraryDrawer(true);
+        ui.library.libraryDrawer = true;
         for (int i = 0; i < rows.tagCount(); i++) visibleLibraryRows(ui).put(
             14000 + i,
             (NBTTagCompound) rows.getCompoundTagAt(i)
@@ -1481,7 +1479,7 @@ public final class HologramUiModuleRegression {
                 control.id == 147 && control.enabled,
                 "the actual preview exposes the existing axis action for a complete structure");
             ui.router.activate(control.id);
-            SimpleAssert.that(!ui.preview.moveHandles(), "the visible native action hides the actual movement handles");
+            SimpleAssert.that(!ui.preview.moveHandles, "the visible native action hides the actual movement handles");
             SimpleAssert.that(
                 ui.canvas.controlHelp(147)
                     .contains("已关闭"),
@@ -1534,7 +1532,7 @@ public final class HologramUiModuleRegression {
                 !ui.shortcuts.idleHintsVisible(HologramIdleHints.DELAY_NANOS),
                 "an open shortcut editor suppresses idle guidance instead of overlaying the modal");
             setUiField(nativeTools, "shortcuts", previousShortcuts);
-            ui.library.libraryDrawer(true);
+            ui.library.libraryDrawer = true;
             SimpleAssert.that(
                 ui.shortcuts.idleHintsVisible(HologramIdleHints.DELAY_NANOS),
                 "an expanded library dock leaves the editable scene and its idle guidance available");
@@ -1543,7 +1541,7 @@ public final class HologramUiModuleRegression {
                 !ui.shortcuts.idleHintsVisible(HologramIdleHints.DELAY_NANOS),
                 "explicit read-only library display still suppresses editing guidance");
             setUiField(ui.library, "browsePreview", false);
-            ui.library.libraryDrawer(false);
+            ui.library.libraryDrawer = false;
             ui.canvas.controls()
                 .clear();
             ui.preview.drawMoveHandleControl(-1, -1);
@@ -1553,10 +1551,10 @@ public final class HologramUiModuleRegression {
                 "hidden handles keep their recovery control enabled");
             ui.router.activate(147);
             SimpleAssert.that(
-                ui.preview.moveHandles(),
+                ui.preview.moveHandles,
                 "the same native action restores the handles without changing the selection");
             ui.preview.consumeGizmoKey('g', org.lwjgl.input.Keyboard.KEY_G);
-            SimpleAssert.that(!ui.preview.moveHandles(), "the original G shortcut shares the same visibility state");
+            SimpleAssert.that(!ui.preview.moveHandles, "the original G shortcut shares the same visibility state");
             ui.preview.selection()
                 .click(0, false);
             ui.canvas.controls()
@@ -1568,7 +1566,7 @@ public final class HologramUiModuleRegression {
                 "a partial structure never enables movement");
             ui.router.activate(147);
             SimpleAssert
-                .that(!ui.preview.moveHandles(), "an unavailable axis action cannot toggle around the selection gate");
+                .that(!ui.preview.moveHandles, "an unavailable axis action cannot toggle around the selection gate");
             SimpleAssert.that(
                 ui.canvas.disabledReason(147)
                     .contains("未包含完整结构"),
@@ -1641,11 +1639,11 @@ public final class HologramUiModuleRegression {
             SimpleAssert.that(
                 !ui.bindings.consumeNativeControl(197) && !ui.bindings.consumeNativeControl(201),
                 "a hidden binding drawer does not intercept another page's reused control ids");
-            ui.bindings.networkDrawer(true);
+            ui.bindings.networkDrawer = true;
             for (int id : new int[] { 197, 198, 199, 201, 60001, 61033 }) ui.canvas.controls()
                 .add(new HologramUiCanvas.Control(id, 0, 0, 20, 20, true));
             ui.router.activate(197);
-            SimpleAssert.that(ui.bindings.networkDrawer(), "an unbound group still refuses native confirm197");
+            SimpleAssert.that(ui.bindings.networkDrawer, "an unbound group still refuses native confirm197");
             SimpleAssert.eq(-1L, ui.session.pendingSequence(), "refused group confirmation emits no command");
             ui.router.activate(60001);
             SimpleAssert.eq(1, ui.bindings.networkGroupIndex(), "native group row reaches the binding handler");
@@ -1662,12 +1660,12 @@ public final class HologramUiModuleRegression {
             ui.canvas.controls()
                 .set(0, new HologramUiCanvas.Control(197, 0, 0, 20, 20, false));
             ui.router.activate(197);
-            SimpleAssert.that(ui.bindings.networkDrawer(), "a disabled native confirm remains inert");
+            SimpleAssert.that(ui.bindings.networkDrawer, "a disabled native confirm remains inert");
             ui.canvas.controls()
                 .set(0, new HologramUiCanvas.Control(197, 0, 0, 20, 20, true));
             ui.router.activate(197);
             NBTTagCompound confirmation = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
-            SimpleAssert.that(!ui.bindings.networkDrawer(), "native confirm closes the actual local drawer");
+            SimpleAssert.that(!ui.bindings.networkDrawer, "native confirm closes the actual local drawer");
             SimpleAssert.eq(
                 "closeNetworkBindings",
                 confirmation.getString("op"),
@@ -1678,23 +1676,22 @@ public final class HologramUiModuleRegression {
                 "confirmation retains the actual session");
             SimpleAssert.eq(4L, ui.session.pendingSequence(), "native confirm starts a fresh sequenced ACK ticket");
             ui.session.pendingSequence(-1);
-            ui.bindings.networkDrawer(true);
+            ui.bindings.networkDrawer = true;
             groups.getCompoundTagAt(0)
                 .setBoolean("bound", false);
             setUiField(ui.diagnostics, "capturedRenderSmokeAction", null);
             ui.router.activate(201);
             NBTTagCompound cancel = (NBTTagCompound) uiField(ui.diagnostics, "capturedRenderSmokeAction");
-            SimpleAssert.that(!ui.bindings.networkDrawer(), "native cancel201 can leave an incomplete drawer");
+            SimpleAssert.that(!ui.bindings.networkDrawer, "native cancel201 can leave an incomplete drawer");
             SimpleAssert
                 .eq("closeNetworkBindings", cancel.getString("op"), "native cancel uses the original close operation");
             SimpleAssert.eq(5L, ui.session.pendingSequence(), "cancel receives its own subsequent ACK ticket");
             // The real MUI panel restores the underlying canvas descriptors between paint and press.
             ui.canvas.controls()
                 .clear();
-            ui.bindings.networkDrawer(true);
+            ui.bindings.networkDrawer = true;
             ui.bindings.activateNetworkBinding(201);
-            SimpleAssert
-                .that(!ui.bindings.networkDrawer(), "retained cancel does not need transient canvas descriptors");
+            SimpleAssert.that(!ui.bindings.networkDrawer, "retained cancel does not need transient canvas descriptors");
             SimpleAssert.eq(5L, ui.session.pendingSequence(), "closing while pending preserves the outstanding ticket");
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("cannot inspect the actual composed binding dispatch", failure);

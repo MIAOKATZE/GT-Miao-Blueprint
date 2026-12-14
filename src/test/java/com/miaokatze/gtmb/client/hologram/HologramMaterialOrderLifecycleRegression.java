@@ -303,16 +303,16 @@ public final class HologramMaterialOrderLifecycleRegression {
         session.set(ui.session, "materials");
         operation.set(ui.session, "confirmAeSave");
         ui.session.pendingSequence(17);
-        ui.library.presetSaveSequence(16);
+        ui.library.presetSaveSequence = 16;
         ui.session.libraryTaskFinished("materials", 16, 77, "wrong sequence");
         ui.session.libraryTaskFinished("materials", 17, 76, "wrong owner");
         ui.session.libraryTaskFinished("other-session", 17, 77, "wrong session");
         SimpleAssert.that(
-            ui.session.pendingSequence() == 17 && ui.library.presetSaveSequence() == 16,
+            ui.session.pendingSequence() == 17 && ui.library.presetSaveSequence == 16,
             "save completion must match both the exact task owner and final command sequence");
         ui.session.libraryTaskFinished("materials", 17, 77, "cancelled");
         SimpleAssert.that(
-            ui.session.pendingSequence() < 0 && ui.library.presetSaveSequence() < 0,
+            ui.session.pendingSequence() < 0 && ui.library.presetSaveSequence < 0,
             "a terminal save releases its final ACK ticket and same-owner original preset ticket without cancelling again");
         token.setLong(ui.session, 88);
         sequence.setLong(ui.session, 18);
@@ -320,10 +320,10 @@ public final class HologramMaterialOrderLifecycleRegression {
         session.set(ui.session, "materials");
         operation.set(ui.session, "configure");
         ui.session.pendingSequence(18);
-        ui.library.presetSaveSequence(20);
+        ui.library.presetSaveSequence = 20;
         ui.session.libraryTaskFinished("materials", 18, 88, "old save finished");
         SimpleAssert.that(
-            ui.session.pendingSequence() == 18 && ui.library.presetSaveSequence() == 20,
+            ui.session.pendingSequence() == 18 && ui.library.presetSaveSequence == 20,
             "a terminal save cannot clear a different operation or a newer preset ticket");
     }
 

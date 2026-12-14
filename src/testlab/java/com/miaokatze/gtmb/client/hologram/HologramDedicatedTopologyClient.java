@@ -440,7 +440,7 @@ final class HologramDedicatedTopologyClient {
             result.addProperty("presentedSubmittedCells", model.submittedCells());
         }
         if (screen != null) {
-            result.addProperty("notice", screen.ui.session.notice());
+            result.addProperty("notice", screen.ui.session.notice);
             result.addProperty("stage", data().getString("nativeStage"));
             result.addProperty("targetRevision", data().getLong(REVISION));
             result.addProperty("sourcePending", data().getBoolean("capturePending"));
@@ -845,7 +845,7 @@ final class HologramDedicatedTopologyClient {
     }
 
     private void option() throws Exception {
-        if (!channel.equals(screen.ui.config.optionChannel()) || !present("config.options.close")) return;
+        if (!channel.equals(screen.ui.config.optionChannel) || !present("config.options.close")) return;
         int value = "main".equals(channel) ? fixture.targetMain
             : fixture.targetChannels.get(channel)
                 .getAsInt();
@@ -881,7 +881,7 @@ final class HologramDedicatedTopologyClient {
     }
 
     private boolean clickPaged(String prefix, String listName, int index, int page) throws Exception {
-        int offset = screen.ui.config.drawerOffset();
+        int offset = screen.ui.config.drawerOffset;
         int within = index - offset;
         if (within >= 0 && within < page) return click(prefix + within);
         IWidget list = HologramMuiProbeInput.nativeVisibleWidget(screen, prefix + "0");
@@ -903,8 +903,7 @@ final class HologramDedicatedTopologyClient {
 
     private void target() throws Exception {
         if (screen.ui.shell.hasModalPanel()) {
-            if (screen.ui.config.optionChannel()
-                .isEmpty()) click("config.channels.close");
+            if (screen.ui.config.optionChannel.isEmpty()) click("config.channels.close");
             return;
         }
         if (!completeModel() || !samePresentedTarget()

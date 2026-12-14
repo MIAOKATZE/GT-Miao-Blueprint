@@ -500,7 +500,7 @@ final class HologramEditorLegacyDialogs {
                 fields.setEnabled(true);
                 HologramMuiCanvasScreen owner = ui.host.parent();
                 List<HologramUiCanvas.Control> previous = new ArrayList<>(ui.canvas.controls());
-                List<String> previousTooltip = ui.canvas.tooltip();
+                List<String> previousTooltip = ui.canvas.tooltip;
                 CanvasTransform space = new CanvasTransform(domain.x, domain.y, 0, 0, 1);
                 int mx = context.getMouseX() + domain.x, my = context.getMouseY() + domain.y;
                 GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -510,7 +510,7 @@ final class HologramEditorLegacyDialogs {
                     canvas.useDialogInk();
                     ui.canvas.controls()
                         .clear();
-                    ui.canvas.tooltip(null);
+                    ui.canvas.tooltip = null;
                     for (NativeControl control : controls.values()) control.visible = false;
                     GL11.glDisable(GL11.GL_DEPTH_TEST);
                     domain.paint.accept(mx, my);
@@ -520,7 +520,7 @@ final class HologramEditorLegacyDialogs {
                         if (mx - domain.x >= source.x && mx - domain.x < source.x + source.w
                             && my - domain.y >= source.y
                             && my - domain.y < source.y + source.h
-                            && ui.canvas.tooltip() != null) control.help = String.join("\n", ui.canvas.tooltip());
+                            && ui.canvas.tooltip != null) control.help = String.join("\n", ui.canvas.tooltip);
                     }
                     for (NativeControl control : controls.values()) control.widget.setEnabled(control.visible);
                 } finally {
@@ -533,7 +533,7 @@ final class HologramEditorLegacyDialogs {
                         .clear();
                     ui.canvas.controls()
                         .addAll(previous);
-                    ui.canvas.tooltip(previousTooltip);
+                    ui.canvas.tooltip = previousTooltip;
                     GL11.glPopAttrib();
                 }
             }

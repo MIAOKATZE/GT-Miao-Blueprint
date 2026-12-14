@@ -130,7 +130,7 @@ final class HologramGiantSaveLedger {
         try {
             Object pending = pendingField.get(queue), task = taskField.get(workspace);
             var state = screen.ui.session.state();
-            String notice = screen.ui.session.notice();
+            String notice = screen.ui.session.notice;
             boolean plan = state.data.getBoolean("localPlanPending");
             boolean packed = document.packedAuthoring();
             long generation = capture.get(), rev = document.revision(), jobs = io.getTaskCount();

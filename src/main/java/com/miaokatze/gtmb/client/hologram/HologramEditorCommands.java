@@ -200,7 +200,7 @@ final class HologramEditorCommands {
                 : sceneAvailable())
             || ui.tools.modalOpen()
             || ui.tools.pointerCaptured()
-            || ui.preview.inventory()
+            || ui.preview.inventory
             || HologramBackgroundTasks.busy()
             || ui.library.browsePreviewActive()
             || !org.lwjgl.opengl.Display.isActive()) return false;
@@ -298,8 +298,9 @@ final class HologramEditorCommands {
             }
         } catch (IOException | RuntimeException invalid) {
             defaults();
-            ui.session
-                .notice(projectorOr("native.ui.invalid_editor_shortcut_file_defaults_restored", "编辑器快捷键文件无效，已使用默认键位"));
+            ui.session.notice = projectorOr(
+                "native.ui.invalid_editor_shortcut_file_defaults_restored",
+                "编辑器快捷键文件无效，已使用默认键位");
         }
     }
 
@@ -326,7 +327,7 @@ final class HologramEditorCommands {
     boolean commandContextAvailable() {
         return !HologramBackgroundTasks.busy() && !ui.library.browsePreviewActive()
             && ui.shell.sceneActive()
-            && !ui.preview.inventory();
+            && !ui.preview.inventory;
     }
 
     boolean available(String name) {
@@ -348,9 +349,9 @@ final class HologramEditorCommands {
         // The old read-only browse header also exposed its ready mesh's layer controls.
         if (!ui.library.browsePreviewActive()) return commandContextAvailable();
         return !HologramBackgroundTasks.busy() && ui.preview.previewInteractive()
-            && !ui.preview.inventory()
-            && !ui.bindings.networkDrawer()
-            && !ui.library.libraryAdminDrawer()
+            && !ui.preview.inventory
+            && !ui.bindings.networkDrawer
+            && !ui.library.libraryAdminDrawer
             && !ui.review.materialDialogOpen()
             && !ui.library.saveGuidanceOpen();
     }
@@ -511,7 +512,7 @@ final class HologramEditorCommands {
         if (command == null) return false;
         String reason = reason(name);
         if (!reason.isEmpty()) {
-            ui.session.notice(reason);
+            ui.session.notice = reason;
             return true;
         }
         if (ui.config.nativeController()) {

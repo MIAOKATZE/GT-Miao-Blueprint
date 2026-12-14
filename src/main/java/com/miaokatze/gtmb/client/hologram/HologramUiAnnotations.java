@@ -23,15 +23,15 @@ final class HologramUiAnnotations {
         this.ui = ui;
     }
 
-    private boolean promptDrawer;
+    boolean promptDrawer;
 
-    private boolean versionsDrawer;
+    boolean versionsDrawer;
 
     private int promptScope;
 
     private int versionsOffset;
 
-    private HologramMuiTextField promptField;
+    HologramMuiTextField promptField;
 
     private HologramState annotationState;
 
@@ -41,7 +41,7 @@ final class HologramUiAnnotations {
 
     private final List<HologramAnnotationMarkers.Marker> visibleMarkers = new ArrayList<>();
 
-    private String pinnedAnnotation = "";
+    String pinnedAnnotation = "";
 
     private int pinnedAnnotationOffset;
 
@@ -54,15 +54,15 @@ final class HologramUiAnnotations {
     boolean annotationInteractive() {
         return ui.ae.aeReviewNavigation() == null && ui.ae.aeReview() == null
             && !ui.identity.deidentificationDrawer()
-            && !ui.preview.inventory()
-            && (ui.preview.previewInteractive() || ui.library.libraryDrawer() && !ui.review.confirmation()
-                && !ui.config.resetReview()
+            && !ui.preview.inventory
+            && (ui.preview.previewInteractive() || ui.library.libraryDrawer && !ui.review.confirmation
+                && !ui.config.resetReview
                 && ui.library.deletePresetId()
                     .isEmpty()
                 && !ui.nbt.nbtDrawer()
                 && !this.promptDrawer
                 && !this.versionsDrawer
-                && !ui.shortcuts.shortcutsDrawer());
+                && !ui.shortcuts.shortcutsDrawer);
     }
 
     void drawPromptEditor(int mx, int my) {
@@ -82,7 +82,7 @@ final class HologramUiAnnotations {
             112,
             17,
             (this.promptScope == i ? "›" : "") + scopes[i],
-            i == 0 || ui.preview.selected() >= 0,
+            i == 0 || ui.preview.selected >= 0,
             mx,
             my);
         this.promptField.drawTextBox();
@@ -99,8 +99,8 @@ final class HologramUiAnnotations {
             .listFormattedStringToWidth("已存：" + this.promptSavedSummary, 354);
         for (int i = 0; i < Math.min(3, saved.size()); i++)
             ui.canvas.text(saved.get(i), 62, 170 + i * 11, 354, 0xffe59b);
-        ui.canvas.button(155, 62, 210, 171, 17, "排除所选施工", ui.preview.selected() >= 0 && ui.session.editable(), mx, my);
-        ui.canvas.button(156, 245, 210, 171, 17, "恢复所选施工", ui.preview.selected() >= 0 && ui.session.editable(), mx, my);
+        ui.canvas.button(155, 62, 210, 171, 17, "排除所选施工", ui.preview.selected >= 0 && ui.session.editable(), mx, my);
+        ui.canvas.button(156, 245, 210, 171, 17, "恢复所选施工", ui.preview.selected >= 0 && ui.session.editable(), mx, my);
         ui.canvas.button(151, 62, 240, 171, 17, "取消", true, mx, my);
         ui.canvas.button(
             158,
@@ -129,7 +129,7 @@ final class HologramUiAnnotations {
                 marker.y = 64 + 15 * globalMarkerSlot++;
             } else {
                 int[] b = marker.bounds;
-                if (!ui.preview.allLayers() && (ui.preview.layer() < b[1] || ui.preview.layer() > b[4])) continue;
+                if (!ui.preview.allLayers() && (ui.preview.layer < b[1] || ui.preview.layer > b[4])) continue;
                 double[] p = HologramRenderer.project((b[0] + b[3]) / 2D, (b[1] + b[4]) / 2D, (b[2] + b[5]) / 2D);
                 marker.x = (int) p[0];
                 marker.y = (int) p[1];
@@ -155,14 +155,12 @@ final class HologramUiAnnotations {
                 }
             } else ui.canvas.text(marker.key.startsWith("ae:") ? "!" : "?", x - 1, y - 5, 8, 0xff172f36);
             if (marker.contains(mx, my)) {
-                if (ui.canvas.tooltip() == null) ui.canvas.tooltip(new ArrayList<>());
-                else ui.canvas.tooltip(new ArrayList<>(ui.canvas.tooltip()));
-                ui.canvas.tooltip()
-                    .add(marker.title + " · 点击固定 / 再次点击收起");
-                ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth(marker.prompt, 250));
+                if (ui.canvas.tooltip == null) ui.canvas.tooltip = new ArrayList<>();
+                else ui.canvas.tooltip = new ArrayList<>(ui.canvas.tooltip);
+                ui.canvas.tooltip.add(marker.title + " · 点击固定 / 再次点击收起");
+                ui.canvas.tooltip.addAll(
+                    ui.host.font()
+                        .listFormattedStringToWidth(marker.prompt, 250));
             }
             if (this.visibleMarkers.size() >= 64) break;
         }
@@ -264,14 +262,12 @@ final class HologramUiAnnotations {
             String warning = "来源结构缺失：" + HologramUiText.reason(ui.session.state().data.getString("sourceWarning"));
             ui.canvas.text(warning, 62, 96, 354, 0xff7272);
             if (mx >= 62 && mx < 416 && my >= 94 && my < 106) {
-                ui.canvas.tooltip(
-                    new ArrayList<>(
-                        ui.host.font()
-                            .listFormattedStringToWidth(warning, 300)));
-                ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth(ui.session.state().data.getString("sourceClass"), 300));
+                ui.canvas.tooltip = new ArrayList<>(
+                    ui.host.font()
+                        .listFormattedStringToWidth(warning, 300));
+                ui.canvas.tooltip.addAll(
+                    ui.host.font()
+                        .listFormattedStringToWidth(ui.session.state().data.getString("sourceClass"), 300));
             }
         }
         NBTTagList versions = ui.session.state().data.getTagList("modVersions", 10);
@@ -287,9 +283,8 @@ final class HologramUiAnnotations {
                 + " → 当前 "
                 + row.getString("current");
             ui.canvas.text(label, 62, y, 354, color);
-            if (mx >= 62 && mx < 416 && my >= y && my < y + 11) ui.canvas.tooltip(
-                ui.host.font()
-                    .listFormattedStringToWidth(label, 300));
+            if (mx >= 62 && mx < 416 && my >= y && my < y + 11) ui.canvas.tooltip = ui.host.font()
+                .listFormattedStringToWidth(label, 300);
         }
         HologramState.Cell cell = ui.session.selectedCell();
         if (cell != null && (cell.missingBlock || cell.sourceMissing)) {
@@ -297,14 +292,12 @@ final class HologramUiAnnotations {
                 : "缺失方块 " + cell.wantId + " · " + cell.sourceMod + " " + cell.sourceVersion;
             ui.canvas.text(warning, 62, 240, 354, 0xff7272);
             if (mx >= 62 && mx < 416 && my >= 238 && my < 252) {
-                ui.canvas.tooltip(
-                    new ArrayList<>(
-                        ui.host.font()
-                            .listFormattedStringToWidth(warning, 300)));
-                if (!cell.sourceClass.isEmpty()) ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth(cell.sourceClass, 300));
+                ui.canvas.tooltip = new ArrayList<>(
+                    ui.host.font()
+                        .listFormattedStringToWidth(warning, 300));
+                if (!cell.sourceClass.isEmpty()) ui.canvas.tooltip.addAll(
+                    ui.host.font()
+                        .listFormattedStringToWidth(cell.sourceClass, 300));
             }
         }
         ui.canvas.button(151, 62, 255, 171, 17, "返回", true, mx, my);
@@ -317,7 +310,7 @@ final class HologramUiAnnotations {
             case 146:
                 this.promptDrawer = true;
                 this.promptSummaryState = null;
-                this.promptScope = id == 227 ? 0 : ui.preview.selected() >= 0 ? 1 : 0;
+                this.promptScope = id == 227 ? 0 : ui.preview.selected >= 0 ? 1 : 0;
                 this.promptField.setText(
                     HologramAnnotations.input(
                         ui.session.state(),
@@ -369,12 +362,11 @@ final class HologramUiAnnotations {
                             : this.promptScope == 1 ? "editCellFlags" : "editHintArea",
                         prompt,
                         true);
-                    ui.session.notice(
-                        "提示已提交 · " + HologramAnnotations.scope(
-                            ui.session.state(),
-                            ui.preview.selection()
-                                .indices(),
-                            this.promptScope));
+                    ui.session.notice = "提示已提交 · " + HologramAnnotations.scope(
+                        ui.session.state(),
+                        ui.preview.selection()
+                            .indices(),
+                        this.promptScope);
                     this.promptDrawer = false;
                     this.promptField.setFocused(false);
                 }
@@ -456,31 +448,8 @@ final class HologramUiAnnotations {
         return annotationMarkers;
     }
 
-    String pinnedAnnotation() {
-        return this.pinnedAnnotation;
-    }
-
-    String pinnedAnnotation(String value) {
-        this.pinnedAnnotation = value;
-        return value;
-    }
-
     boolean promptDrawer() {
         return this.promptDrawer;
-    }
-
-    boolean promptDrawer(boolean value) {
-        this.promptDrawer = value;
-        return value;
-    }
-
-    HologramMuiTextField promptField() {
-        return this.promptField;
-    }
-
-    HologramMuiTextField promptField(HologramMuiTextField value) {
-        this.promptField = value;
-        return value;
     }
 
     int promptScope(int value) {
@@ -492,25 +461,17 @@ final class HologramUiAnnotations {
         return this.versionsDrawer;
     }
 
-    boolean versionsDrawer(boolean value) {
-        this.versionsDrawer = value;
-        return value;
-    }
-
     List<HologramAnnotationMarkers.Marker> visibleMarkers() {
         return this.visibleMarkers;
     }
 
     void initializeFields() {
-        ui.annotations.promptField(new HologramMuiTextField(ui.host.parent(), 62, 129, 354, 18));
-        ui.annotations.promptField()
-            .setMaxStringLength(1024);
-        ui.annotations.promptField()
-            .setText(ui.session.state().data.getString("blueprintPrompt"));
+        ui.annotations.promptField = new HologramMuiTextField(ui.host.parent(), 62, 129, 354, 18);
+        ui.annotations.promptField.setMaxStringLength(1024);
+        ui.annotations.promptField.setText(ui.session.state().data.getString("blueprintPrompt"));
     }
 
     void tickField() {
-        if (ui.annotations.promptField() != null) ui.annotations.promptField()
-            .updateCursorCounter();
+        if (ui.annotations.promptField != null) ui.annotations.promptField.updateCursorCounter();
     }
 }

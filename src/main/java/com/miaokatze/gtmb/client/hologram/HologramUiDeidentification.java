@@ -87,11 +87,10 @@ final class HologramUiDeidentification {
         this.deidentificationPlacement = placement;
         this.deidentificationLevel = ui.identity.deidentificationChoice(placement);
         this.deidentificationDrawer = true;
-        ui.preview.dragging(ui.preview.boxSelecting(ui.preview.inventoryDragging(false)));
+        ui.preview.dragging(ui.preview.boxSelecting = ui.preview.inventoryDragging = false);
         ui.preview.gizmo()
             .cancel();
-        if (ui.library.presetNameField() != null) ui.library.presetNameField()
-            .setFocused(false);
+        if (ui.library.presetNameField != null) ui.library.presetNameField.setFocused(false);
     }
 
     void drawDeidentification(int mx, int my) {
@@ -161,7 +160,7 @@ final class HologramUiDeidentification {
     boolean activateDeidentification(int id) {
         if (id == 211) {
             ui.identity.openDeidentification(
-                ui.review.confirmation() && ui.review.placementReviewActive()
+                ui.review.confirmation && ui.review.placementReviewActive()
                     || ui.nbt.nbtDrawer() && ui.nbt.nbtPlacement());
             return true;
         }
@@ -215,7 +214,7 @@ final class HologramUiDeidentification {
                 request,
                 true);
         } else if (this.deidentificationPlacement) ui.session.send("configurePlacementDeidentification", request, true);
-        else ui.session.notice("已记住保存去标识等级 " + level + "，保存时将重新校验");
+        else ui.session.notice = "已记住保存去标识等级 " + level + "，保存时将重新校验";
         this.deidentificationDrawer = false;
         return true;
     }

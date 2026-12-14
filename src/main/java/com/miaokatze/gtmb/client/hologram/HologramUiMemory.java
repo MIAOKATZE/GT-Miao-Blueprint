@@ -27,11 +27,11 @@ final class HologramUiMemory {
 
     private static HologramUiTabMemory tabMemory;
 
-    private boolean initialEditHint = true;
+    boolean initialEditHint = true;
 
-    private boolean savedEditHint;
+    boolean savedEditHint;
 
-    private boolean structureVisited;
+    boolean structureVisited;
 
     private boolean basicConfigured;
 
@@ -69,21 +69,20 @@ final class HologramUiMemory {
         // An old screen closes after a new snapshot's screen is constructed; its tab must not undo the new intent.
         if (!ui.diagnostics.captureRenderSmokeAction()
             && (HologramClient.state == null || HologramClient.state.session.equals(ui.session.state().session)))
-            HologramUiMemory.tabMemory.remember(ui.library.blueprintTab());
+            HologramUiMemory.tabMemory.remember(ui.library.blueprintTab);
         HologramUiMemory.UI_MEMORY.put(
             ui.session.state().session,
             new UiMemory(
-                ui.library.blueprintTab(),
-                ui.library.libraryDrawer(),
+                ui.library.blueprintTab,
+                ui.library.libraryDrawer,
                 ui.session.revision(),
                 ui.preview.selection()
                     .indices(),
-                ui.library.libraryOffset(),
+                ui.library.libraryOffset,
                 ui.session.state().data,
-                ui.library.presetNameField() == null ? ui.session.state().data.getString("virtualPresetName")
-                    : ui.library.presetNameField()
-                        .getText(),
-                ui.review.seenPlacementReviewNonce(),
+                ui.library.presetNameField == null ? ui.session.state().data.getString("virtualPresetName")
+                    : ui.library.presetNameField.getText(),
+                ui.review.seenPlacementReviewNonce,
                 ui.memory.selectedPositions()));
         while (HologramUiMemory.UI_MEMORY.size() > 32) HologramUiMemory.UI_MEMORY.remove(
             HologramUiMemory.UI_MEMORY.keySet()
@@ -148,7 +147,7 @@ final class HologramUiMemory {
 
     void rememberGuidance() {
         HologramUiMemory.GUIDANCE_MEMORY.put(
-            ui.session.openedPurpose(),
+            ui.session.openedPurpose,
             new boolean[] { this.initialEditHint, this.savedEditHint, this.structureVisited, this.basicConfigured });
         while (HologramUiMemory.GUIDANCE_MEMORY.size() > 64) HologramUiMemory.GUIDANCE_MEMORY.remove(
             HologramUiMemory.GUIDANCE_MEMORY.keySet()
@@ -157,7 +156,7 @@ final class HologramUiMemory {
     }
 
     int contextualAccent(int id) {
-        if (id == 141 && ui.library.libraryDrawer()) return ui.library.selectedPresetExists() ? 0x80efaa : 0;
+        if (id == 141 && ui.library.libraryDrawer) return ui.library.selectedPresetExists() ? 0x80efaa : 0;
         if (id == 231 && ui.processing.processingFlow() != null
             && ui.processing.processingFlow()
                 .optional())
@@ -170,15 +169,14 @@ final class HologramUiMemory {
                 .size() > 1)
             return 0x68dded;
         if (ui.session.state().data.getBoolean("virtual") && !ui.session.state().data.getBoolean("virtualPlacement")) {
-            if ((id == 149 || id == 130) && !ui.library.libraryDrawer() && !this.initialEditHint) return 0x80efaa;
-            if (id == 148 && ui.library.libraryDrawer() && this.savedEditHint && !this.structureVisited)
-                return 0x68dded;
+            if ((id == 149 || id == 130) && !ui.library.libraryDrawer && !this.initialEditHint) return 0x80efaa;
+            if (id == 148 && ui.library.libraryDrawer && this.savedEditHint && !this.structureVisited) return 0x68dded;
             if (id == 220 && HologramGuidance.authorWorkspace(ui.session.state()) && !ui.processing.processingReady())
                 return 0x80efaa;
             if (id == 140 && HologramGuidance.authorWorkspace(ui.session.state())
                 && ui.processing.processingReady()
                 && ui.session.state().data.getBoolean("blueprintDirty")) return 0x80efaa;
-            if ((id == 166 || id == 146) && ui.preview.selected() >= 0 && this.cellEditHint) return 0x68dded;
+            if ((id == 166 || id == 146) && ui.preview.selected >= 0 && this.cellEditHint) return 0x68dded;
         }
         return 0;
     }
@@ -203,33 +201,6 @@ final class HologramUiMemory {
 
     boolean cellEditHint(boolean value) {
         this.cellEditHint = value;
-        return value;
-    }
-
-    boolean initialEditHint() {
-        return this.initialEditHint;
-    }
-
-    boolean initialEditHint(boolean value) {
-        this.initialEditHint = value;
-        return value;
-    }
-
-    boolean savedEditHint() {
-        return this.savedEditHint;
-    }
-
-    boolean savedEditHint(boolean value) {
-        this.savedEditHint = value;
-        return value;
-    }
-
-    boolean structureVisited() {
-        return this.structureVisited;
-    }
-
-    boolean structureVisited(boolean value) {
-        this.structureVisited = value;
         return value;
     }
 

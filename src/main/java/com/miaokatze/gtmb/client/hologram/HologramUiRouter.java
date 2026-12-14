@@ -70,8 +70,8 @@ final class HologramUiRouter {
         ui.library.cancelLibraryNavigation();
         ui.memory.rememberUi();
         if (ui.ae.aeReview() != null && ui.ae.aeReview().review) ui.ae.activateAeReview(182);
-        if (ui.ae.aePreviewTransition()) {
-            ui.ae.aePreviewTransition(false);
+        if (ui.ae.aePreviewTransition) {
+            ui.ae.aePreviewTransition = false;
             Keyboard.enableRepeatEvents(false);
             return;
         }
@@ -170,7 +170,7 @@ final class HologramUiRouter {
     }
 
     private boolean modalVisible() {
-        return (!ui.preview.previewInteractive() || ui.library.libraryAdminDrawer() || ui.bindings.networkDrawer())
+        return (!ui.preview.previewInteractive() || ui.library.libraryAdminDrawer || ui.bindings.networkDrawer)
             && !ui.session.areaImporting();
     }
 
@@ -183,7 +183,7 @@ final class HologramUiRouter {
         if (ui.tutorial.blockInput()) return;
         ui.shortcuts.activity();
         int rootX = ui.canvas.localX(x), rootY = ui.canvas.localY(y);
-        if (!modalVisible() && !ui.library.libraryDrawer()
+        if (!modalVisible() && !ui.library.libraryDrawer
             && ui.canvas.layout()
                 .press(rootX, rootY, button))
             return;
@@ -199,7 +199,7 @@ final class HologramUiRouter {
             if (button >= 0 && (ui.canvas.inViewport(mx, my) || ui.canvas.controls()
                 .stream()
                 .anyMatch(control -> control.enabled && control.contains(mx, my))))
-                ui.memory.initialEditHint(ui.memory.savedEditHint(false));
+                ui.memory.initialEditHint = ui.memory.savedEditHint = false;
             ui.memory.rememberGuidance();
             // The visible modal owns input, including disabled controls and empty panel space.
             if (HologramUiInputChain.consume(
@@ -214,31 +214,22 @@ final class HologramUiRouter {
                 () -> ui.nbt.consumeEditorMouse(mx, my, button),
                 () -> ui.annotations.consumeAnnotationModalMouse(mx, my, button),
                 () -> ui.config.consumeRoleDropdownMouse(mx, my, button))) return;
-            if (ui.library.libraryDrawer() && !ui.config.resetReview()) ui.library.presetNameField()
-                .mouseClicked(mx, my, button);
+            if (ui.library.libraryDrawer && !ui.config.resetReview)
+                ui.library.presetNameField.mouseClicked(mx, my, button);
             if (button == 0 && ui.annotations.annotationInteractive() && ui.annotations.toggleAnnotationAt(mx, my))
                 return;
             if (ui.library.consumeBrowserChooserMouse(mx, my, button)) return;
-            if (ui.config.drawer() && !ui.review.confirmation()
-                && ui.config.optionChannel()
-                    .isEmpty()) {
-                ui.config.mainField()
-                    .mouseClicked(mx, my, button);
-                ui.config.channelNameField()
-                    .mouseClicked(mx, my, button);
-                ui.config.channelValueField()
-                    .mouseClicked(mx, my, button);
+            if (ui.config.drawer && !ui.review.confirmation && ui.config.optionChannel.isEmpty()) {
+                ui.config.mainField.mouseClicked(mx, my, button);
+                ui.config.channelNameField.mouseClicked(mx, my, button);
+                ui.config.channelValueField.mouseClicked(mx, my, button);
             }
-            if (!ui.config.optionChannel()
-                .isEmpty() && !ui.review.confirmation()) ui.config.optionValueField()
-                    .mouseClicked(mx, my, button);
-            if (ui.position.positionDrawer() && !ui.review.confirmation()) {
-                ui.position.positionXField()
-                    .mouseClicked(mx, my, button);
-                ui.position.positionYField()
-                    .mouseClicked(mx, my, button);
-                ui.position.positionZField()
-                    .mouseClicked(mx, my, button);
+            if (!ui.config.optionChannel.isEmpty() && !ui.review.confirmation)
+                ui.config.optionValueField.mouseClicked(mx, my, button);
+            if (ui.position.positionDrawer && !ui.review.confirmation) {
+                ui.position.positionXField.mouseClicked(mx, my, button);
+                ui.position.positionYField.mouseClicked(mx, my, button);
+                ui.position.positionZField.mouseClicked(mx, my, button);
             }
             if (ui.preview.consumeViewportNavigationMouse(mx, my, button)) return;
             if (ui.tools.consumeMouse(mx, my, button)) return;
@@ -284,19 +275,19 @@ final class HologramUiRouter {
             ui.shortcuts.activity();
             if (HologramBackgroundTasks.busy()) return;
 
-            if (ui.bindings.networkDrawer()) return;
+            if (ui.bindings.networkDrawer) return;
             if (ui.session.areaImporting() || ui.ae.aeReviewNavigation() != null
                 || ui.identity.deidentificationDrawer()) return;
             int wheel = Mouse.getEventDWheel();
             if (wheel == 0) return;
             if (ui.processing.consumeProcessingWheel(wheel)) return;
-            if (ui.library.discardReview() || ui.library.overwriteReview()
-                || ui.processing.processingPresetSaveReview()) return;
+            if (ui.library.discardReview() || ui.library.overwriteReview() || ui.processing.processingPresetSaveReview)
+                return;
             if (ui.ae.consumeReviewWheel(wheel)) return;
             if (ui.nbt.consumeEditorWheel(wheel)) return;
             if (ui.annotations.consumeVersionsWheel(wheel)) return;
-            if (ui.annotations.promptDrawer()) return;
-            if (ui.config.resetReview()) return;
+            if (ui.annotations.promptDrawer) return;
+            if (ui.config.resetReview) return;
             int mx = ui.canvas.localX(Mouse.getEventX() * ui.host.screenWidth() / ui.host.minecraft().displayWidth),
                 my = ui.canvas.localY(
                     ui.host.screenHeight()
@@ -306,59 +297,52 @@ final class HologramUiRouter {
             if (ui.annotations.consumePinnedAnnotationWheel(wheel, mx, my)) return;
             if (ui.config.consumeRoleDropdownWheel(wheel)) return;
             if (ui.library.consumeBrowserWheel(wheel, mx, my)) return;
-            if (ui.position.positionDrawer() || ui.config.sourceDrawer()
-                || ui.config.presetDrawer()
-                || ui.shortcuts.shortcutsDrawer()) return;
+            if (ui.position.positionDrawer || ui.config.sourceDrawer
+                || ui.config.presetDrawer
+                || ui.shortcuts.shortcutsDrawer) return;
             if (ui.preview.consumeCompactCandidatesWheel(wheel, mx, my)) return;
             if (ui.config.consumeHatchWheel(wheel)) return;
-            if (ui.review.confirmation()) {
+            if (ui.review.confirmation) {
                 int reviewRows = HologramPlacementConfirmation.cacheResources(ui.session.state().data)
                     .tagCount() > 0 ? 2 : 3;
-                ui.review
-                    .materialOffset(
+                ui.review.materialOffset = Math.max(
+                    0,
+                    Math.min(
                         Math.max(
                             0,
-                            Math.min(
-                                Math.max(
-                                    0,
-                                    (ui.review.resourceReview()
-                                        ? ui.session.state().data.getTagList("blueprintResources", 10)
-                                            .tagCount()
-                                        : ui.session.state().materials.size()) - reviewRows),
-                                ui.review.materialOffset() + (wheel > 0 ? -1 : 1))));
-            } else if (ui.preview.inventory() && ui.preview.sourceTargets() && mx >= 157) {
+                            (ui.review.resourceReview ? ui.session.state().data.getTagList("blueprintResources", 10)
+                                .tagCount() : ui.session.state().materials.size()) - reviewRows),
+                        ui.review.materialOffset + (wheel > 0 ? -1 : 1)));
+            } else if (ui.preview.inventory && ui.preview.sourceTargets() && mx >= 157) {
                 int count = ui.session.state().data.getTagList("materialChoices", 10)
                     .tagCount();
                 int maxOffset = Math.max(0, (count - 36 + 8) / 9 * 9);
-                ui.preview
-                    .sourceOffset(Math.max(0, Math.min(maxOffset, ui.preview.sourceOffset() + (wheel > 0 ? -9 : 9))));
-            } else if (!ui.config.optionChannel()
-                .isEmpty()) {
-                    NBTTagCompound cap = ui.config.capability(ui.config.optionChannel());
-                    ui.config.drawerOffset(
+                ui.preview.sourceOffset = Math
+                    .max(0, Math.min(maxOffset, ui.preview.sourceOffset + (wheel > 0 ? -9 : 9)));
+            } else if (!ui.config.optionChannel.isEmpty()) {
+                NBTTagCompound cap = ui.config.capability(ui.config.optionChannel);
+                ui.config.drawerOffset = Math.max(
+                    0,
+                    Math.min(
                         Math.max(
                             0,
-                            Math.min(
-                                Math.max(
-                                    0,
-                                    cap == null ? 0
-                                        : cap.getTagList("options", 10)
-                                            .tagCount() - 7),
-                                ui.config.drawerOffset() + (wheel > 0 ? -1 : 1))));
-                } else if (ui.config.drawer()) {
-                    ui.config.drawerOffset(
+                            cap == null ? 0
+                                : cap.getTagList("options", 10)
+                                    .tagCount() - 7),
+                        ui.config.drawerOffset + (wheel > 0 ? -1 : 1)));
+            } else if (ui.config.drawer) {
+                ui.config.drawerOffset = Math.max(
+                    0,
+                    Math.min(
                         Math.max(
                             0,
-                            Math.min(
-                                Math.max(
-                                    0,
-                                    ui.config.capabilities()
-                                        .tagCount() - 4),
-                                ui.config.drawerOffset() + (wheel > 0 ? -1 : 1))));
-                } else if (ui.canvas.inViewport(mx, my) && !ui.preview.previewBlockedAt(mx, my)) {
-                    if (ui.library.openingLocalSource()) ui.preview.scrollNativeScene(wheel);
-                    else ui.preview.zoom(ui.preview.zoom() * (wheel > 0 ? 1.1 : 1 / 1.1));
-                }
+                            ui.config.capabilities()
+                                .tagCount() - 4),
+                        ui.config.drawerOffset + (wheel > 0 ? -1 : 1)));
+            } else if (ui.canvas.inViewport(mx, my) && !ui.preview.previewBlockedAt(mx, my)) {
+                if (ui.library.openingLocalSource()) ui.preview.scrollNativeScene(wheel);
+                else ui.preview.zoom(ui.preview.zoom() * (wheel > 0 ? 1.1 : 1 / 1.1));
+            }
         }
     }
 
@@ -369,7 +353,7 @@ final class HologramUiRouter {
             return;
         }
         if (ui.shell.hasModalPanel() && ui.shell.consumeBackLayer()) return;
-        if (ui.preview.inventory()) {
+        if (ui.preview.inventory) {
             activate(64);
             return;
         }
@@ -388,7 +372,7 @@ final class HologramUiRouter {
         }
         if (ui.processing.consumeProcessingKey(c, key)) return;
         if (ui.library.consumeSwitchReviewKey(c, key)) return;
-        ui.memory.initialEditHint(ui.memory.savedEditHint(false));
+        ui.memory.initialEditHint = ui.memory.savedEditHint = false;
         ui.memory.rememberGuidance();
         if (ui.identity.consumeIdentityKey(c, key)) return;
         if (ui.library.consumeAdminKey(c, key)) return;
@@ -404,9 +388,8 @@ final class HologramUiRouter {
         if (key == Keyboard.KEY_ESCAPE && ui.hatchPlacement.cancel()) return;
         if (!ui.router.textFieldFocused() && ui.tools.consumeKey(c, key)) return;
         if (key == Keyboard.KEY_ESCAPE) {
-            if (!ui.annotations.pinnedAnnotation()
-                .isEmpty() && ui.annotations.annotationInteractive()) {
-                ui.annotations.pinnedAnnotation("");
+            if (!ui.annotations.pinnedAnnotation.isEmpty() && ui.annotations.annotationInteractive()) {
+                ui.annotations.pinnedAnnotation = "";
                 return;
             }
             if (ui.preview.gizmo()
@@ -430,71 +413,55 @@ final class HologramUiRouter {
                     .dropDraggable(true);
                 return;
             }
-            if (ui.config.roleDropdown()) {
-                ui.config.roleDropdown(false);
+            if (ui.config.roleDropdown) {
+                ui.config.roleDropdown = false;
                 return;
             }
-            if (ui.config.resetReview()) {
-                ui.config.resetReview(false);
+            if (ui.config.resetReview) {
+                ui.config.resetReview = false;
                 return;
             }
-            if (ui.shortcuts.shortcutsDrawer()) {
-                ui.shortcuts.shortcutsDrawer(false);
+            if (ui.shortcuts.shortcutsDrawer) {
+                ui.shortcuts.shortcutsDrawer = false;
                 return;
             }
             if (ui.shell.consumeBackLayer()) return;
-            if (ui.preview.inventoryDragging() || ui.preview.inventorySlot() >= 0 || ui.preview.sourceChoice() >= 0) {
-                ui.preview.inventoryDragging(false);
+            if (ui.preview.inventoryDragging || ui.preview.inventorySlot() >= 0 || ui.preview.sourceChoice() >= 0) {
+                ui.preview.inventoryDragging = false;
                 ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
-            } else if (ui.preview.inventory()) ui.preview.inventory(false);
+            } else if (ui.preview.inventory) ui.preview.inventory = false;
             else if (ui.config.hatchDrawer()) ui.config.hatchDrawer(false);
-            else if (ui.config.presetDrawer()) ui.config.presetDrawer(false);
-            else if (ui.review.confirmation()) ui.review.dismissConfirmation();
-            else if (ui.position.positionDrawer()) ui.position.positionDrawer(false);
-            else if (ui.config.sourceDrawer()) ui.config.sourceDrawer(false);
-            else if (!ui.config.optionChannel()
-                .isEmpty()) ui.config.optionChannel("");
-            else if (ui.config.drawer()) ui.config.drawer(false);
+            else if (ui.config.presetDrawer) ui.config.presetDrawer = false;
+            else if (ui.review.confirmation) ui.review.dismissConfirmation();
+            else if (ui.position.positionDrawer) ui.position.positionDrawer = false;
+            else if (ui.config.sourceDrawer) ui.config.sourceDrawer = false;
+            else if (!ui.config.optionChannel.isEmpty()) ui.config.optionChannel = "";
+            else if (ui.config.drawer) ui.config.drawer = false;
             else ui.router.closeRoot();
             return;
         }
-        if (ui.config.resetReview()) return;
+        if (ui.config.resetReview) return;
         if (ui.library.consumeBrowserKey(c, key)) return;
         if (ui.preview.consumeCameraKey(c, key)) return;
 
         if (key == Keyboard.KEY_T && !ui.router.textFieldFocused()) return;
-        if (ui.position.positionDrawer() && !ui.review.confirmation()) {
+        if (ui.position.positionDrawer && !ui.review.confirmation) {
             if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(76);
             else {
-                ui.position.positionXField()
-                    .textboxKeyTyped(c, key);
-                ui.position.positionYField()
-                    .textboxKeyTyped(c, key);
-                ui.position.positionZField()
-                    .textboxKeyTyped(c, key);
+                ui.position.positionXField.textboxKeyTyped(c, key);
+                ui.position.positionYField.textboxKeyTyped(c, key);
+                ui.position.positionZField.textboxKeyTyped(c, key);
             }
-        } else if (!ui.config.optionChannel()
-            .isEmpty() && !ui.review.confirmation()) {
-                if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(68);
-                else ui.config.optionValueField()
-                    .textboxKeyTyped(c, key);
-            } else if (ui.config.drawer() && !ui.review.confirmation()) {
-                if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(
-                    (ui.config.channelNameField()
-                        .isFocused()
-                        || ui.config.channelValueField()
-                            .isFocused()) ? 67 : 30);
-                else if (ui.config.channelNameField()
-                    .isFocused())
-                    ui.config.channelNameField()
-                        .textboxKeyTyped(c, key);
-                else if (ui.config.channelValueField()
-                    .isFocused())
-                    ui.config.channelValueField()
-                        .textboxKeyTyped(c, key);
-                else ui.config.mainField()
-                    .textboxKeyTyped(c, key);
-            }
+        } else if (!ui.config.optionChannel.isEmpty() && !ui.review.confirmation) {
+            if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(68);
+            else ui.config.optionValueField.textboxKeyTyped(c, key);
+        } else if (ui.config.drawer && !ui.review.confirmation) {
+            if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) ui.router.activate(
+                (ui.config.channelNameField.isFocused() || ui.config.channelValueField.isFocused()) ? 67 : 30);
+            else if (ui.config.channelNameField.isFocused()) ui.config.channelNameField.textboxKeyTyped(c, key);
+            else if (ui.config.channelValueField.isFocused()) ui.config.channelValueField.textboxKeyTyped(c, key);
+            else ui.config.mainField.textboxKeyTyped(c, key);
+        }
     }
 
     void activate(int id) {
@@ -554,7 +521,7 @@ final class HologramUiRouter {
         if (ui.ae.consumeNavigationControl(id)) return;
         if (ui.ae.consumeReviewControl(id)) return;
         if (ui.ae.inspectControl(id)) return;
-        ui.session.notice("");
+        ui.session.notice = "";
         if (ui.ae.openPreviewControl(id)) return;
         if (ui.nbt.selectEntryControl(id)) return;
         if (ui.config.selectRoleControl(id)) return;
@@ -584,31 +551,19 @@ final class HologramUiRouter {
             || ui.processing.processingFlow() != null && ui.processing.processingPresetField() != null
                 && ui.processing.processingPresetField()
                     .isFocused()
-            || ui.bindings.networkDrawer() && ui.bindings.networkHintField() != null
-                && ui.bindings.networkHintField()
-                    .isFocused()
-            || ui.library.libraryAdminDrawer() && ui.library.adminFieldFocused()
-            || ui.processing.processingPresetSaveReview() && ui.processing.processingPresetField() != null
+            || ui.bindings.networkDrawer && ui.bindings.networkHintField != null
+                && ui.bindings.networkHintField.isFocused()
+            || ui.library.libraryAdminDrawer && ui.library.adminFieldFocused()
+            || ui.processing.processingPresetSaveReview && ui.processing.processingPresetField() != null
                 && ui.processing.processingPresetField()
                     .isFocused()
-            || ui.annotations.promptDrawer() && ui.annotations.promptField()
-                .isFocused()
-            || ui.library.libraryDrawer() && ui.library.presetNameField()
-                .isFocused()
-            || ui.config.drawer() && (ui.config.mainField()
-                .isFocused()
-                || ui.config.channelNameField()
-                    .isFocused()
-                || ui.config.channelValueField()
-                    .isFocused())
-            || !ui.config.optionChannel()
-                .isEmpty() && ui.config.optionValueField()
-                    .isFocused()
-            || ui.position.positionDrawer() && (ui.position.positionXField()
-                .isFocused()
-                || ui.position.positionYField()
-                    .isFocused()
-                || ui.position.positionZField()
-                    .isFocused());
+            || ui.annotations.promptDrawer && ui.annotations.promptField.isFocused()
+            || ui.library.libraryDrawer && ui.library.presetNameField.isFocused()
+            || ui.config.drawer && (ui.config.mainField.isFocused() || ui.config.channelNameField.isFocused()
+                || ui.config.channelValueField.isFocused())
+            || !ui.config.optionChannel.isEmpty() && ui.config.optionValueField.isFocused()
+            || ui.position.positionDrawer
+                && (ui.position.positionXField.isFocused() || ui.position.positionYField.isFocused()
+                    || ui.position.positionZField.isFocused());
     }
 }

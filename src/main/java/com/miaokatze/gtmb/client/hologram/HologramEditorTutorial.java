@@ -148,13 +148,13 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             && ui.session.editable()
             && ui.preview.gizmo()
                 .axis() < 0
-            && !ui.preview.boxSelecting()
+            && !ui.preview.boxSelecting
             && !state.getBoolean("snapshotPending")
             && !state.getBoolean("placementValidating")
             && !state.getBoolean("attachmentPending")
             && !ui.library.saveGuidanceOpen()
             && !ui.review.materialDialogOpen()
-            && !ui.review.confirmation();
+            && !ui.review.confirmation;
     }
 
     void start(String topic, boolean replay) {
@@ -162,7 +162,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         this.replay = replay;
         requestedTopic = topic;
         if (ready()) begin(topic, replay);
-        else ui.session.notice("当前操作完成后开始教程；后台业务继续。");
+        else ui.session.notice = "当前操作完成后开始教程；后台业务继续。";
     }
 
     String attachmentLessonLabel(boolean picture) {
@@ -221,10 +221,10 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 sandbox.annotations.initializeFields();
                 sandbox.bindings.initializeFields();
             }
-            sandbox.library.blueprintTab(id.equals("blueprint"));
-            sandbox.library.libraryDrawer(id.equals("blueprint"));
-            sandbox.preview.yaw(Math.toRadians(38));
-            sandbox.preview.pitch(Math.toRadians(25));
+            sandbox.library.blueprintTab = id.equals("blueprint");
+            sandbox.library.libraryDrawer = id.equals("blueprint");
+            sandbox.preview.yaw = Math.toRadians(38);
+            sandbox.preview.pitch = Math.toRadians(25);
             cornerCount = cutStage = worldOffsetX = worldOffsetZ = 0;
             cutStored = cutConsumed = false;
             if (id.equals("cut")) cutListLesson = new HologramEditorCutListLesson();
@@ -388,7 +388,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         Runnable returnToBrowser = completionAction;
         closeWithoutProgress();
         try {
-            ui.session.notice("本步演示未能完成，已返回原工作区。");
+            ui.session.notice = "本步演示未能完成，已返回原工作区。";
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Native tutorial aborted", failure);
         } finally {
             if (returnToBrowser != null) ui.host.parent()
@@ -723,7 +723,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         boolean firstFailure = failureState.block(reason);
         queuedNext = pressed = actionPending = false;
         if (firstFailure) {
-            sandbox.session.notice(reason);
+            sandbox.session.notice = reason;
             try {
                 NBTTagCompound diagnostic = HologramEditorTutorialFailure.redactedDiagnostic(diagnosticState());
                 if (actionIndex < actions.size())
@@ -743,9 +743,9 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         return sandbox.library.discardReview() || sandbox.library.overwriteReview()
             || !sandbox.library.deletePresetId()
                 .isEmpty()
-            || sandbox.config.resetReview()
-            || sandbox.processing.processingPresetSaveReview()
-            || sandbox.review.confirmation();
+            || sandbox.config.resetReview
+            || sandbox.processing.processingPresetSaveReview
+            || sandbox.review.confirmation;
     }
 
     private boolean actionAdmitted(Action action) {
@@ -753,7 +753,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             return sandbox.library.discardReview() && !sandbox.library.overwriteReview()
                 && sandbox.library.deletePresetId()
                     .isEmpty()
-                && !sandbox.processing.processingPresetSaveReview()
+                && !sandbox.processing.processingPresetSaveReview
                 && sandbox.panelName("gtmb_native_library_discard")
                     .equals(sandbox.shell.tutorialModalIdentity());
         if (protectedConfirmation()) return false;
@@ -788,14 +788,12 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             "selection",
             sandbox.preview.selection()
                 .indices());
-        result.setBoolean("handles", sandbox.preview.moveHandles());
-        result.setBoolean("prompt", sandbox.annotations.promptDrawer());
-        if (sandbox.annotations.promptField() != null) result.setString(
-            "promptText",
-            sandbox.annotations.promptField()
-                .getText());
+        result.setBoolean("handles", sandbox.preview.moveHandles);
+        result.setBoolean("prompt", sandbox.annotations.promptDrawer);
+        if (sandbox.annotations.promptField != null)
+            result.setString("promptText", sandbox.annotations.promptField.getText());
         result.setBoolean("nbt", sandbox.nbt.nbtDrawer());
-        result.setBoolean("network", sandbox.bindings.networkDrawer());
+        result.setBoolean("network", sandbox.bindings.networkDrawer);
         result.setBoolean("material", materialLesson.visible());
         result.setString("nativeModal", sandbox.shell.tutorialModalIdentity());
         result.setBoolean("viewWorkspace", sandbox.tools.viewWorkspaceOpen());
@@ -868,7 +866,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             case OPEN_MATERIAL:
                 return groupSatisfied(action);
             case SELECT_CELL:
-                return sandbox.preview.selected() >= 0 && sandbox.preview.selection()
+                return sandbox.preview.selected >= 0 && sandbox.preview.selection()
                     .size() > 0;
             case SELECT_STRUCTURE:
                 return sandbox.preview.selection()
@@ -907,8 +905,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                     || commandResults > actionCommandResults && !sandbox.textBoxes.active();
                 break;
             case TYPE_CAPABILITY:
-                return !failureState.blocked() && !sandbox.config.optionValueField()
-                    .getText()
+                return !failureState.blocked() && !sandbox.config.optionValueField.getText()
                     .isEmpty();
             case MATERIALS:
                 return materialLesson.visible()
@@ -920,13 +917,13 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 if (action.control >= 14000 && action.control < 15000) return commandResults > actionCommandResults
                     && !sandbox.session.state().data.getString("selectedPresetId")
                         .isEmpty();
-                if (action.control == 60) return sandbox.config.drawer() && sandbox.shell.targetBounds("modal") != null;
+                if (action.control == 60) return sandbox.config.drawer && sandbox.shell.targetBounds("modal") != null;
                 if (action.control == 94)
-                    return sandbox.config.presetDrawer() && sandbox.shell.targetBounds("modal") != null;
+                    return sandbox.config.presetDrawer && sandbox.shell.targetBounds("modal") != null;
                 if (action.control == 95)
                     return sandbox.config.hatchDrawer() && sandbox.shell.targetBounds("modal") != null;
                 if (action.control == 78)
-                    return sandbox.config.sourceDrawer() && sandbox.shell.targetBounds("modal") != null;
+                    return sandbox.config.sourceDrawer && sandbox.shell.targetBounds("modal") != null;
                 if (action.control == 163) return commandResults > actionCommandResults
                     && !sandbox.session.state().data.getString("activeStructure")
                         .isEmpty();
@@ -1138,7 +1135,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
 
     private String capabilityTarget() {
         NBTTagList caps = sandbox.config.capabilities();
-        int offset = sandbox.config.drawerOffset();
+        int offset = sandbox.config.drawerOffset;
         for (int slot = 0; slot < 4 && offset + slot < caps.tagCount(); slot++) {
             NBTTagCompound cap = caps.getCompoundTagAt(offset + slot);
             if (cap.getBoolean("editable") && !"_hatch_candidate".equals(cap.getString("id")))
@@ -1148,14 +1145,14 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
     }
 
     private void typeCapabilityValue() {
-        HologramMuiTextField field = sandbox.config.optionValueField();
+        HologramMuiTextField field = sandbox.config.optionValueField;
         if (field == null || !sandbox.shell.activateTarget("config.option.value")
             || !field.widget()
                 .isFocused()) {
             blockAction("原生输入框尚未取得焦点，未修改参数。");
             return;
         }
-        NBTTagCompound cap = sandbox.config.capability(sandbox.config.optionChannel());
+        NBTTagCompound cap = sandbox.config.capability(sandbox.config.optionChannel);
         if (cap == null || !cap.getBoolean("editable")) {
             blockAction("此能力当前不可编辑，保留原值。");
             return;
@@ -1269,9 +1266,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             sandbox.session.isolatedSnapshot(before);
             sandbox.preview.selection()
                 .load(actionBefore.getIntArray("selection"), -1, before.cells.size());
-            sandbox.preview.selected(
-                sandbox.preview.selection()
-                    .first());
+            sandbox.preview.selected = sandbox.preview.selection()
+                .first();
         }
         sandbox.preview.releasePointerCapture();
         blockAction(reason);
@@ -1340,9 +1336,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         sandbox.session.isolatedSnapshot(new HologramState(data));
         sandbox.preview.selection()
             .load(copied, -1, cells.tagCount());
-        sandbox.preview.selected(
-            sandbox.preview.selection()
-                .first());
+        sandbox.preview.selected = sandbox.preview.selection()
+            .first();
         markBlueprintEdited();
     }
 
@@ -1404,9 +1399,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 }
                 sandbox.preview.selection()
                     .previewClick(sandbox.session.state(), index, "", false, false);
-                sandbox.preview.selected(
-                    sandbox.preview.selection()
-                        .first());
+                sandbox.preview.selected = sandbox.preview.selection()
+                    .first();
                 break;
             case SELECT_STRUCTURE:
             case SELECT_ATTACHMENT:
@@ -1424,9 +1418,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                         structure,
                         false,
                         false);
-                sandbox.preview.selected(
-                    sandbox.preview.selection()
-                        .first());
+                sandbox.preview.selected = sandbox.preview.selection()
+                    .first();
                 break;
             case ATTACHMENT_CLICK:
                 if (!sandbox.shell.activateTarget(action.target)) blockAction("附件控件未接受此操作。");
@@ -1477,8 +1470,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 typeCapabilityValue();
                 break;
             case APPLY_CAPABILITY:
-                if (!sandbox.config.optionChannel()
-                    .isEmpty()) sandbox.shell.activateTarget("control.68");
+                if (!sandbox.config.optionChannel.isEmpty()) sandbox.shell.activateTarget("control.68");
                 break;
             case PROMPT:
                 sandbox.shell.activateTarget(action.target);
@@ -1510,16 +1502,16 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         closeMaterialLesson();
         sandbox.textBoxes.closeEditor();
         sandbox.textBoxes.reset();
-        sandbox.config.drawer(false);
+        sandbox.config.drawer = false;
         sandbox.config.hatchDrawer(false);
-        sandbox.config.presetDrawer(false);
-        sandbox.config.sourceDrawer(false);
-        sandbox.config.optionChannel("");
-        sandbox.preview.inventory(false);
-        sandbox.annotations.promptDrawer(false);
+        sandbox.config.presetDrawer = false;
+        sandbox.config.sourceDrawer = false;
+        sandbox.config.optionChannel = "";
+        sandbox.preview.inventory = false;
+        sandbox.annotations.promptDrawer = false;
         sandbox.nbt.nbtDrawer(false);
-        sandbox.bindings.networkDrawer(false);
-        sandbox.review.confirmation(false);
+        sandbox.bindings.networkDrawer = false;
+        sandbox.review.confirmation = false;
         if (sandbox.processing.processingFlow() != null) sandbox.processing.activateProcessing(234);
     }
 
@@ -1548,17 +1540,15 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         result.setBoolean("targetExpanded", sandbox.shell.propertiesGroupExpanded("target"));
         result.setBoolean("sourceExpanded", sandbox.shell.propertiesGroupExpanded("source"));
         result.setBoolean("materialExpanded", sandbox.shell.propertiesGroupExpanded("material"));
-        result.setBoolean("handles", sandbox.preview.moveHandles());
-        result.setBoolean("prompt", sandbox.annotations.promptDrawer());
+        result.setBoolean("handles", sandbox.preview.moveHandles);
+        result.setBoolean("prompt", sandbox.annotations.promptDrawer);
         result.setBoolean("nbt", sandbox.nbt.nbtDrawer());
-        result.setBoolean("network", sandbox.bindings.networkDrawer());
+        result.setBoolean("network", sandbox.bindings.networkDrawer);
         result.setBoolean("material", materialLesson.visible());
         result.setInteger("corners", cornerCount);
         result.setString("nativeModal", sandbox.shell.tutorialModalIdentity());
-        if (sandbox.annotations.promptField() != null) result.setString(
-            "promptText",
-            sandbox.annotations.promptField()
-                .getText());
+        if (sandbox.annotations.promptField != null)
+            result.setString("promptText", sandbox.annotations.promptField.getText());
         result.setInteger("cutStage", cutStage);
         result.setBoolean("stored", cutStored);
         result.setBoolean("consumed", cutConsumed);
@@ -1586,13 +1576,12 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             if (attachmentCourse()
                 && !sandbox.textBoxes.restoreBackgroundUiState(checkpoint.getCompoundTag("attachment")))
                 throw new IllegalStateException("附件教学状态无法恢复");
-            sandbox.preview.moveHandles(checkpoint.getBoolean("handles"));
-            sandbox.annotations.promptDrawer(checkpoint.getBoolean("prompt"));
-            if (sandbox.annotations.promptField() != null && checkpoint.hasKey("promptText", 8))
-                sandbox.annotations.promptField()
-                    .setText(checkpoint.getString("promptText"));
+            sandbox.preview.moveHandles = checkpoint.getBoolean("handles");
+            sandbox.annotations.promptDrawer = checkpoint.getBoolean("prompt");
+            if (sandbox.annotations.promptField != null && checkpoint.hasKey("promptText", 8))
+                sandbox.annotations.promptField.setText(checkpoint.getString("promptText"));
             if (checkpoint.getBoolean("nbt")) sandbox.nbt.openNbtEditor(false);
-            sandbox.bindings.networkDrawer(checkpoint.getBoolean("network"));
+            sandbox.bindings.networkDrawer = checkpoint.getBoolean("network");
             pendingMaterialRestore = checkpoint.getBoolean("material");
             pendingModalRestore = checkpoint.hasKey("nativeModal", 8) ? checkpoint.getString("nativeModal") : null;
             restoreWaitingSince = 0;
@@ -1608,7 +1597,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         NBTTagCompound presentation = checkpoint.getCompoundTag("nativePresentation");
         sandbox.shell.selectDockPage(
             checkpoint.hasKey("nativePresentation", 10) ? presentation.getInteger("dockPage")
-                : sandbox.library.libraryDrawer() ? 2 : 0);
+                : sandbox.library.libraryDrawer ? 2 : 0);
         if (checkpoint.hasKey("nativePresentation", 10))
             sandbox.shell.setDockExpanded(presentation.getBoolean("dockExpanded"));
         refreshNativeGraph();
@@ -1624,12 +1613,11 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
     }
 
     private ListWidget<?, ?> checkpointList(String name) {
-        if (name.startsWith("config.channels.") && !sandbox.config.drawer()
-            || name.startsWith("config.options.") && sandbox.config.optionChannel()
-                .isEmpty()
+        if (name.startsWith("config.channels.") && !sandbox.config.drawer
+            || name.startsWith("config.options.") && sandbox.config.optionChannel.isEmpty()
             || name.startsWith("config.candidates.") && !sandbox.config.hatchDrawer()
-            || name.startsWith("config.presets.") && !sandbox.config.presetDrawer()
-            || name.startsWith("config.sources.") && !sandbox.config.sourceDrawer()
+            || name.startsWith("config.presets.") && !sandbox.config.presetDrawer
+            || name.startsWith("config.sources.") && !sandbox.config.sourceDrawer
             || name.equals("editor_native_view_workspace_list") && !sandbox.tools.viewWorkspaceOpen()) return null;
         ListWidget<?, ?> found = WidgetTree.findFirstWithNameNullable(sandbox.shell.root(), name, ListWidget.class);
         if (found != null) return found;
@@ -1678,7 +1666,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             case CLOSE_MATERIAL:
                 return !materialLesson.visible() && sandbox.shell.targetBounds("modal") == null;
             case HANDLES:
-                return sandbox.preview.moveHandles();
+                return sandbox.preview.moveHandles;
             case CLOSE_TARGET:
                 return dockVisible(0) && !sandbox.shell.propertiesGroupExpanded("target");
             case OPEN_TARGET:
@@ -1892,7 +1880,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
 
     @Override
     public boolean handles() {
-        return sandbox != null && sandbox.preview.moveHandles();
+        return sandbox != null && sandbox.preview.moveHandles;
     }
 
     @Override
@@ -2056,7 +2044,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         if (topic.equals("projection") && step == 0)
             for (HologramState.Cell cell : state.cells) if (cell.anchor) return cell.index;
         String source = state.data.getString("activeStructure");
-        int current = sandbox.preview.selected();
+        int current = sandbox.preview.selected;
         if (current >= 0 && current < state.cells.size()
             && candidateCell(state.cells.get(current))
             && (source.isEmpty() || state.cells.get(current)
@@ -2158,7 +2146,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             if (!selectObservedSource(data, request.getString("structureId"))) return;
         } else if (op.equals("configure")) {
             if (request.getBoolean("applyHatchPreset") && data.getBoolean("virtual")) {
-                sandbox.session.notice("作者蓝图不支持整机仓室预设；此入口用于实体结构的声明配额。");
+                sandbox.session.notice = "作者蓝图不支持整机仓室预设；此入口用于实体结构的声明配额。";
                 commandFailure = "作者蓝图不支持整机仓室预设，未修改规划。";
                 return;
             }
@@ -2185,11 +2173,11 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             if (request.getBoolean("applyHatchPreset")) {
                 if (!HologramEditorTutorialSamples
                     .applyHatchPreset(data, data.getInteger("hatchTier"), data.getBoolean("hatchDowngrade"))) {
-                    sandbox.session.notice("当前 EBF 声明候选无法满足完整配额；原规划保持不变。");
+                    sandbox.session.notice = "当前 EBF 声明候选无法满足完整配额；原规划保持不变。";
                     commandFailure = "当前 EBF 候选无法满足完整配额，未应用仓室预设。";
                     return;
                 }
-                sandbox.session.notice(data.getString("presetReason"));
+                sandbox.session.notice = data.getString("presetReason");
             }
             if (request.hasKey("channels", 10)) {
                 NBTTagList cells = data.getTagList("cells", 10);
@@ -2216,7 +2204,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 }
             }
         } else if (op.equals("pin") || op.equals("hatchFacing") || op.equals("clearPin")) {
-            int selected = sandbox.preview.selected();
+            int selected = sandbox.preview.selected;
             NBTTagList cells = data.getTagList("cells", 10);
             if (selected >= 0 && selected < cells.tagCount()) {
                 NBTTagCompound cell = cells.getCompoundTagAt(selected);
@@ -2251,7 +2239,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             try {
                 HologramEditorTutorialSamples.placeAttachment(data, request);
             } catch (java.io.IOException invalid) {
-                sandbox.session.notice(invalid.getMessage());
+                sandbox.session.notice = invalid.getMessage();
                 commandFailure = invalid.getMessage();
                 return;
             }
@@ -2270,7 +2258,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             documentLoaded = true;
         } else {
             commandFailure = "此课程尚未实现隔离命令「" + op + "」，未模拟完成。";
-            sandbox.session.notice("本步演示未能完成，可返回上一步或重新开始。");
+            sandbox.session.notice = "本步演示未能完成，可返回上一步或重新开始。";
             return;
         }
         if (!op.equals("selectStructure") && !documentLoaded) {
@@ -2287,8 +2275,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             sandbox.preview.initializeSelection(sandbox.session.state());
             sandbox.preview.initializeLayer(sandbox.session.state());
             sandbox.preview.resetCamera();
-            sandbox.preview.yaw(Math.toRadians(38));
-            sandbox.preview.pitch(Math.toRadians(30));
+            sandbox.preview.yaw = Math.toRadians(38);
+            sandbox.preview.pitch = Math.toRadians(30);
         }
         commandResults++;
     }

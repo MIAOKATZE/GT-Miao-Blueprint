@@ -522,7 +522,7 @@ final class HologramFourMachineRuntimeProbe {
             "lastMaterialDialog",
             screen.ui.review.materialDialogProbeState()
                 .toString());
-        report.put("lastUiNotice", screen.ui.session.notice());
+        report.put("lastUiNotice", screen.ui.session.notice);
         report.put("flowPending", HologramClientStockNative.OWNER.pendingHere(HologramClientStockNative.context(mc)));
         report.put(
             "flowRequest",
@@ -1363,8 +1363,7 @@ final class HologramFourMachineRuntimeProbe {
                                 .action() == HologramStockNativeWire.Operation.BUILD,
                             "The refused baseline command opened construction review or changed the operation");
                         require(
-                            screen.ui.session.notice()
-                                .equals(report.get("coilBaselineRefusal")),
+                            screen.ui.session.notice.equals(report.get("coilBaselineRefusal")),
                             "The native replacement shortcut did not show the production refusal");
                     }
                 } else if (!coilShortageRefused()) return false;
@@ -1786,7 +1785,7 @@ final class HologramFourMachineRuntimeProbe {
                         + ", status="
                         + data.getString("status")
                         + ", notice="
-                        + screen.ui.session.notice());
+                        + screen.ui.session.notice);
                 return false;
             }
             require(!screen.ui.shell.hasModalPanel(), "The Replace action opened a channel modal automatically");
@@ -1827,7 +1826,7 @@ final class HologramFourMachineRuntimeProbe {
             }
             int slot = visibleCoilSlot(
                 screen.ui.config.capabilities(),
-                screen.ui.config.drawerOffset(),
+                screen.ui.config.drawerOffset,
                 4,
                 row -> "coil".equals(row.getString("id")));
             require(slot >= 0, "Native Channels did not expose the coil capability");
@@ -1838,12 +1837,12 @@ final class HologramFourMachineRuntimeProbe {
             return false;
         }
         if (editPhase == 1) {
-            if (!"coil".equals(screen.ui.config.optionChannel())) return false;
+            if (!"coil".equals(screen.ui.config.optionChannel)) return false;
             var options = screen.ui.config.capability("coil")
                 .getTagList("options", 10);
             int slot = visibleCoilSlot(
                 options,
-                screen.ui.config.drawerOffset(),
+                screen.ui.config.drawerOffset,
                 7,
                 row -> row.getBoolean("present") && row.getInteger("value") == 2);
             require(slot >= 0, "Native coil options did not expose channel value 2");
@@ -1856,8 +1855,7 @@ final class HologramFourMachineRuntimeProbe {
             editPhase++;
             return false;
         }
-        if (editPhase == 2 && !screen.ui.config.optionChannel()
-            .isEmpty()) return false;
+        if (editPhase == 2 && !screen.ui.config.optionChannel.isEmpty()) return false;
         return closeCoilChannels();
     }
 
@@ -1879,10 +1877,8 @@ final class HologramFourMachineRuntimeProbe {
         }
         if (editPhase == 1) {
             if (!present("control.67")) return false;
-            screen.ui.config.channelNameField()
-                .setText("coil");
-            screen.ui.config.channelValueField()
-                .setText("2");
+            screen.ui.config.channelNameField.setText("coil");
+            screen.ui.config.channelValueField.setText("2");
             click("control.67");
             editPhase++;
             return false;
@@ -2032,7 +2028,7 @@ final class HologramFourMachineRuntimeProbe {
         require(
             binding != null && binding.key != Keyboard.KEY_NONE && binding.modifiers == 0,
             "Baseline requires the native unmodified replacement shortcut");
-        require(!blocker.equals(screen.ui.session.notice()), "Expected a fresh refusal from the replacement shortcut");
+        require(!blocker.equals(screen.ui.session.notice), "Expected a fresh refusal from the replacement shortcut");
         coilBeginsBefore = wire.beginCount();
         record("baseline-replace-shortcut", Keyboard.getKeyName(binding.key));
         HologramMuiProbeInput.key(screen, (char) 0, binding.key);
@@ -2313,7 +2309,7 @@ final class HologramFourMachineRuntimeProbe {
         click(control);
         if (operation == HologramStockNativeWire.Operation.BUILD) wire.observeIntegratedBuild(mc, screen, beginsBefore);
         record("material-submit-post-input-" + operation, screen.ui.review.materialDialogProbeState());
-        record("material-submit-post-notice-" + operation, screen.ui.session.notice());
+        record("material-submit-post-notice-" + operation, screen.ui.session.notice);
         submittedAt = System.nanoTime();
         submitPhase = 0;
         return true;
@@ -2406,7 +2402,7 @@ final class HologramFourMachineRuntimeProbe {
             if (System.nanoTime() - submittedAt > 2_000_000_000L && !HologramClientStockNative.OWNER
                 .pendingHere(HologramClientStockNative.context(Minecraft.getMinecraft())))
                 throw new IllegalStateException(
-                    "Native submit produced no active Flow or terminal within 2s; notice=" + screen.ui.session.notice()
+                    "Native submit produced no active Flow or terminal within 2s; notice=" + screen.ui.session.notice
                         + "; material="
                         + screen.ui.review.materialDialogProbeState());
             return null;
@@ -3420,10 +3416,8 @@ final class HologramFourMachineRuntimeProbe {
         }
         if (editPhase == 1) {
             if (!present("control.67")) return false;
-            screen.ui.config.channelNameField()
-                .setText("glass");
-            screen.ui.config.channelValueField()
-                .setText(Integer.toString(glassSignal()));
+            screen.ui.config.channelNameField.setText("glass");
+            screen.ui.config.channelValueField.setText(Integer.toString(glassSignal()));
             editPhase++;
             return false;
         }
@@ -3469,8 +3463,7 @@ final class HologramFourMachineRuntimeProbe {
                 return false;
             case 1:
                 if (!present("control.30")) return false;
-                screen.ui.config.mainField()
-                    .setText("2");
+                screen.ui.config.mainField.setText("2");
                 editPhase++;
                 return false;
             case 2:
@@ -3485,10 +3478,8 @@ final class HologramFourMachineRuntimeProbe {
                     return false;
                 }
                 String[] signal = changedChannels().get(channelIndex);
-                screen.ui.config.channelNameField()
-                    .setText(signal[0]);
-                screen.ui.config.channelValueField()
-                    .setText(signal[1]);
+                screen.ui.config.channelNameField.setText(signal[0]);
+                screen.ui.config.channelValueField.setText(signal[1]);
                 editPhase++;
                 return false;
             case 4:

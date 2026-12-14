@@ -666,8 +666,8 @@ final class HologramEditorShell {
 
     private IWidget buildLibraryDrawer(boolean deferLibraryPane) {
         libraryDrawer = expandable().expanded(ui.workspaces.blueprint());
-        ui.library.libraryDrawer(ui.workspaces.blueprint());
-        ui.library.blueprintTab(ui.workspaces.blueprint());
+        ui.library.libraryDrawer = ui.workspaces.blueprint();
+        ui.library.blueprintTab = ui.workspaces.blueprint();
         Flow collapsed = Flow.col()
             .width(18)
             .heightRel(1f)
@@ -737,7 +737,7 @@ final class HologramEditorShell {
     void toggleLibrary() {
         prepareAvailableBlueprintPages();
         if (libraryDrawer != null) libraryDrawer.expanded(!libraryDrawer.isExpanded());
-        if (libraryDrawer != null) ui.library.libraryDrawer(libraryDrawer.isExpanded());
+        if (libraryDrawer != null) ui.library.libraryDrawer = libraryDrawer.isExpanded();
         if (ui.session.isTutorial() && libraryPageSelected()) setDockExpanded(false);
     }
 
@@ -945,8 +945,8 @@ final class HologramEditorShell {
         if (page == 2) {
             if (ui.session.isTutorial()) setDockExpanded(false);
             if (libraryDrawer != null) libraryDrawer.expanded(true);
-            ui.library.libraryDrawer(true);
-            ui.library.blueprintTab(true);
+            ui.library.libraryDrawer = true;
+            ui.library.blueprintTab = true;
             return;
         }
         if (ui.session.isTutorial()) closeTutorialLibrary();
@@ -1004,7 +1004,7 @@ final class HologramEditorShell {
 
     private void closeTutorialLibrary() {
         if (libraryDrawer != null) libraryDrawer.expanded(false);
-        ui.library.libraryDrawer(false);
+        ui.library.libraryDrawer = false;
     }
 
     void setDockExpanded(boolean expanded) {
@@ -1289,8 +1289,8 @@ final class HologramEditorShell {
         return !paused && !ui.workspaces.isCut()
             && !ui.workspaces.switching()
             && !ui.library.browsePreviewActive()
-            && !ui.library.libraryAdminDrawer()
-            && !ui.bindings.networkDrawer()
+            && !ui.library.libraryAdminDrawer
+            && !ui.bindings.networkDrawer
             && !HologramBackgroundTasks.busy();
     }
 

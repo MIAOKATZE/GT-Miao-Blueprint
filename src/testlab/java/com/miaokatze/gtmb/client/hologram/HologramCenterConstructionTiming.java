@@ -203,7 +203,7 @@ final class HologramCenterConstructionTiming {
                             + " target="
                             + state.data.getString("nativeTargetReason")
                             + " notice="
-                            + screen.ui.session.notice()));
+                            + screen.ui.session.notice));
         }
         if (mc.thePlayer == null || mc.theWorld == null || !mc.thePlayer.capabilities.isCreativeMode) return false;
         switch (phase) {

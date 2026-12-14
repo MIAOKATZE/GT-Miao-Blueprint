@@ -169,7 +169,7 @@ final class HologramHatchPresetRuntimeWitness {
                         manualIndex = cell.index;
                         screen.ui.preview.selection()
                             .click(cell.index, false);
-                        screen.ui.preview.selected(cell.index);
+                        screen.ui.preview.selected = cell.index;
                         screen.ui.config.requestSelectedDetails();
                         screen.ui.router.activate(95);
                         ticks = 0;
@@ -179,7 +179,7 @@ final class HologramHatchPresetRuntimeWitness {
                 }
                 var cell = screen.ui.session.selectedCell();
                 report.put("candidateExpectedIndex", manualIndex);
-                report.put("candidateSelectedIndex", screen.ui.preview.selected());
+                report.put("candidateSelectedIndex", screen.ui.preview.selected);
                 report.put(
                     "candidateSelection",
                     screen.ui.preview.selection()
@@ -209,12 +209,12 @@ final class HologramHatchPresetRuntimeWitness {
                     int visible = screen.ui.config.filteredHatches()
                         .indexOf(manualCandidate);
                     require(visible >= 0, "Exact second native tier was filtered from the real candidate pane");
-                    screen.ui.config.hatchOffset(Math.max(0, visible - 2));
+                    screen.ui.config.hatchOffset = Math.max(0, visible - 2);
                     ticks = 0;
                     return false;
                 }
                 int row = screen.ui.config.filteredHatches()
-                    .indexOf(manualCandidate) - screen.ui.config.hatchOffset();
+                    .indexOf(manualCandidate) - screen.ui.config.hatchOffset;
                 require(row >= 0 && row < 5, "Selected native candidate is outside the visible page");
                 if (!click("config.candidate.row." + row)) return false;
                 next();
@@ -315,7 +315,7 @@ final class HologramHatchPresetRuntimeWitness {
             case 16 -> {
                 screen.ui.preview.selection()
                     .click(manualIndex, false);
-                screen.ui.preview.selected(manualIndex);
+                screen.ui.preview.selected = manualIndex;
                 var restore = new NBTTagCompound();
                 restore.setInteger("selected", manualIndex);
                 screen.ui.session.send("restoreCell", restore, true);

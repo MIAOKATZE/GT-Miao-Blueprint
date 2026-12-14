@@ -325,7 +325,7 @@ final class HologramEbfFixedControls {
                     step(Phase.CHOOSE_VALUE);
             }
             case CHOOSE_VALUE -> {
-                if (!"coil".equals(screen.ui.config.optionChannel())) return false;
+                if (!"coil".equals(screen.ui.config.optionChannel)) return false;
                 int index = optionSlot(2);
                 if (index >= 0 && canClick("config.option.row." + index)) {
                     pressCoilOption(index);
@@ -531,7 +531,7 @@ final class HologramEbfFixedControls {
             sameType = screen.ui.preview.sameTypeSelectionHeld();
         boolean leftShift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT),
             rightShift = Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-        int selected = screen.ui.preview.selected();
+        int selected = screen.ui.preview.selected;
         int[] selectedIndices = screen.ui.preview.selection()
             .indices();
         boolean exactSelection = canSelectTarget(selected, selectedIndices, cell.index);
@@ -699,7 +699,7 @@ final class HologramEbfFixedControls {
 
     private boolean singleton() {
         int index = target(state()).index;
-        return screen.ui.preview.selected() == index && Arrays.equals(
+        return screen.ui.preview.selected == index && Arrays.equals(
             screen.ui.preview.selection()
                 .indices(),
             new int[] { index });
@@ -708,8 +708,8 @@ final class HologramEbfFixedControls {
     private int candidateRow(int metadata) {
         var visible = screen.ui.config.filteredHatches();
         var target = target(state());
-        for (int i = 0; i < 5 && i + screen.ui.config.hatchOffset() < visible.size(); i++) {
-            int index = visible.get(i + screen.ui.config.hatchOffset());
+        for (int i = 0; i < 5 && i + screen.ui.config.hatchOffset < visible.size(); i++) {
+            int index = visible.get(i + screen.ui.config.hatchOffset);
             ItemStack stack = target.candidates.get(index);
             if (metadata < 0 ? casing(stack) : device(stack, metadata)) return i;
         }
@@ -718,8 +718,8 @@ final class HologramEbfFixedControls {
 
     private int capabilitySlot() {
         var caps = screen.ui.config.capabilities();
-        for (int i = 0; i < 4 && i + screen.ui.config.drawerOffset() < caps.tagCount(); i++) if ("coil".equals(
-            caps.getCompoundTagAt(i + screen.ui.config.drawerOffset())
+        for (int i = 0; i < 4 && i + screen.ui.config.drawerOffset < caps.tagCount(); i++) if ("coil".equals(
+            caps.getCompoundTagAt(i + screen.ui.config.drawerOffset)
                 .getString("id")))
             return i;
         return -1;
@@ -728,8 +728,8 @@ final class HologramEbfFixedControls {
     private int optionSlot(int value) {
         var options = screen.ui.config.capability("coil")
             .getTagList("options", 10);
-        for (int i = 0; i < 7 && i + screen.ui.config.drawerOffset() < options.tagCount(); i++) {
-            var option = options.getCompoundTagAt(i + screen.ui.config.drawerOffset());
+        for (int i = 0; i < 7 && i + screen.ui.config.drawerOffset < options.tagCount(); i++) {
+            var option = options.getCompoundTagAt(i + screen.ui.config.drawerOffset);
             if (option.getBoolean("present") && option.getInteger("value") == value) return i;
         }
         return -1;
@@ -1010,7 +1010,7 @@ final class HologramEbfFixedControls {
     }
 
     private boolean emptySelection() {
-        return screen.ui.preview.selected() == -1 && screen.ui.preview.selection()
+        return screen.ui.preview.selected == -1 && screen.ui.preview.selection()
             .size() == 0;
     }
 
@@ -1227,9 +1227,10 @@ final class HologramEbfFixedControls {
             !generation(now).isEmpty() && emptySelection() && expectedCoilState(now),
             "Coil-only recapture changed configuration outside the requested channel");
         // The native option closes only its own window. Expose the completed body through the normal Channels close.
-        if (screen.ui.config.drawer()) {
-            if (!controls.containsKey("closeChannels") && screen.ui.config.optionChannel()
-                .isEmpty() && exactTopConfiguration("channels") && canClick("config.channels.close")) {
+        if (screen.ui.config.drawer) {
+            if (!controls.containsKey("closeChannels") && screen.ui.config.optionChannel.isEmpty()
+                && exactTopConfiguration("channels")
+                && canClick("config.channels.close")) {
                 minSerial = materialSerial();
                 click("config.channels.close", "closeChannels");
             }

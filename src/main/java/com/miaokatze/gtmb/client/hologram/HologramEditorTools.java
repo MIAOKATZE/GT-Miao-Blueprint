@@ -127,8 +127,8 @@ final class HologramEditorTools {
     boolean consumeMouse(int x, int y, int button) {
         if (nativeTools.modalOpen()) return true;
         if (button != 1 || !commands.commandContextAvailable()) return false;
-        if (ui.preview.inventoryDragging() || ui.preview.inventorySlot() >= 0 || ui.preview.sourceChoice() >= 0) {
-            ui.preview.inventoryDragging(false);
+        if (ui.preview.inventoryDragging || ui.preview.inventorySlot() >= 0 || ui.preview.sourceChoice() >= 0) {
+            ui.preview.inventoryDragging = false;
             ui.preview.inventorySlot(ui.preview.sourceChoice(-1));
         } else nativeTools.contextAtPointer();
         ui.preview.dragging(false);

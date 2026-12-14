@@ -900,7 +900,7 @@ final class HologramNativeStructureActionsProbe {
         if (candidateIndex < 0) return false;
         var config = screen.ui.config;
         String modal = screen.ui.shell.tutorialModalIdentity();
-        int offset = config.hatchOffset();
+        int offset = config.hatchOffset;
         int filteredIndex = config.filteredHatches()
             .indexOf(candidateIndex);
         int row = filteredIndex - offset;
@@ -1453,14 +1453,14 @@ final class HologramNativeStructureActionsProbe {
         observation.put("ready", data.getBoolean("nativeTargetReady"));
         observation.put("mode", action.name());
         observation.put("tutorialActive", screen.ui.tutorial.active());
-        observation.put("selected", screen.ui.preview.selected());
+        observation.put("selected", screen.ui.preview.selected);
         observation.put("dock", screen.ui.shell.dockPage());
         observation.put("dockExpanded", screen.ui.shell.dockExpanded());
         observation.put("modal", screen.ui.shell.tutorialModalIdentity());
         observation.put("targetRevision", data.getLong("nativeTargetRevision"));
         observation.put("replacementCells", data.getInteger("nativeReplacementCount"));
         observation.put("targetReason", data.getString("nativeTargetReason"));
-        observation.put("notice", screen.ui.session.notice());
+        observation.put("notice", screen.ui.session.notice);
         report.put("lastUi", observation);
         var demolition = screen.smokeDemolitionPreview();
         if (action == Operation.DEMOLISH || demolition.getBoolean("open")) {

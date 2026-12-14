@@ -1231,7 +1231,7 @@ final class HologramLocalPreviewStagesProbe {
         int[] legalFacings = pinned.tag()
             .getIntArray("hatchFacings");
         require(legalFacings.length > 0, "Native hatch pin did not publish the selected candidate's legal facings");
-        controller.ui.preview.selected(manual.index);
+        controller.ui.preview.selected = manual.index;
         controller.ui.router.activate(99);
         HologramState.Cell turned = controller.ui.session.state().cells.get(manual.index);
         require(

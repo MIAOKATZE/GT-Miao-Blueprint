@@ -161,9 +161,7 @@ final class HologramEditorStructurePane {
     }
 
     private boolean available(int slot) {
-        return row(slot) != null && ui.session.editable()
-            && !ui.library.browsePreviewActive()
-            && !ui.preview.inventory();
+        return row(slot) != null && ui.session.editable() && !ui.library.browsePreviewActive() && !ui.preview.inventory;
     }
 
     private boolean selected(int slot) {
@@ -177,10 +175,9 @@ final class HologramEditorStructurePane {
         String id = row(slot).getString("id");
         ui.preview.selection()
             .structure(ui.session.state(), id, ui.preview.controlSelectionHeld());
-        ui.preview.selected(
-            ui.preview.selection()
-                .first());
-        ui.memory.cellEditHint(ui.preview.selected() >= 0);
+        ui.preview.selected = ui.preview.selection()
+            .first();
+        ui.memory.cellEditHint(ui.preview.selected >= 0);
         ui.config.syncTargetSelectors();
     }
 }

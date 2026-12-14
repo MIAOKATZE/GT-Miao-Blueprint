@@ -88,7 +88,7 @@ final class HologramUiNbtEditor {
         this.nbtDrawer = true;
         this.nbtPlacement = placement;
         this.nbtOffset = 0;
-        this.nbtCellScope = !placement && ui.preview.selected() >= 0;
+        this.nbtCellScope = !placement && ui.preview.selected >= 0;
         this.nbtValueIndex = -1;
         this.nbtValueField = new HologramMuiTextField(ui.host.parent(), 62, 233, 286, 17);
         this.nbtValueField.setMaxStringLength(8192);
@@ -112,7 +112,7 @@ final class HologramUiNbtEditor {
                 if (entry.getBoolean("selected") || entry.getBoolean("blueprintSelected"))
                     keys.appendTag(new net.minecraft.nbt.NBTTagString(entry.getString("key")));
             }
-            this.nbtSelection.load(!row.hasKey("all") || row.getBoolean("all"), keys, ui.processing.retainCovers());
+            this.nbtSelection.load(!row.hasKey("all") || row.getBoolean("all"), keys, ui.processing.retainCovers);
             NBTTagList paths = row.getTagList("ignoredPaths", 8);
             for (int i = 0; i < paths.tagCount(); i++) this.nbtIgnoredPaths.add(paths.getStringTagAt(i));
         }
@@ -127,7 +127,7 @@ final class HologramUiNbtEditor {
         if (!available()) return new NBTTagCompound();
         NBTTagList rows = ui.session.state().data.getTagList("cellNbtEntries", 10);
         for (int i = 0; i < rows.tagCount(); i++) if (rows.getCompoundTagAt(i)
-            .getInteger("index") == ui.preview.selected()) return rows.getCompoundTagAt(i);
+            .getInteger("index") == ui.preview.selected) return rows.getCompoundTagAt(i);
         return new NBTTagCompound();
     }
 
@@ -224,19 +224,15 @@ final class HologramUiNbtEditor {
                 + (entry.hasKey("type") ? " [" + entry.getString("type") + "] " + entry.getString("value") : "");
             ui.canvas
                 .button(17000 + i, 62, y, 474, 15, label, this.nbtCellScope || !entry.getBoolean("protected"), mx, my);
-            if (mx >= 62 && mx < 536 && my >= y && my < y + 15) ui.canvas.tooltip(
-                ui.host.font()
-                    .listFormattedStringToWidth(
-                        (entry.hasKey("path")
-                            ? entry.getString("path") + " ["
-                                + entry.getString("type")
-                                + "] = "
-                                + entry.getString("value")
-                            : key)
-                            + " · "
-                            + (entry.getBoolean("protected") ? "服务端保护字段，只读"
-                                : this.nbtCellScope ? "点击查看并编辑此值；所选格独立提交，服务端重新核价" : "取消后不保存/匹配这一根条目"),
-                        430));
+            if (mx >= 62 && mx < 536 && my >= y && my < y + 15) ui.canvas.tooltip = ui.host.font()
+                .listFormattedStringToWidth(
+                    (entry.hasKey("path")
+                        ? entry.getString("path") + " [" + entry.getString("type") + "] = " + entry.getString("value")
+                        : key)
+                        + " · "
+                        + (entry.getBoolean("protected") ? "服务端保护字段，只读"
+                            : this.nbtCellScope ? "点击查看并编辑此值；所选格独立提交，服务端重新核价" : "取消后不保存/匹配这一根条目"),
+                    430);
         }
         if (entries.tagCount() == 0) ui.canvas.text("当前模板未包含可选设备 NBT 条目", 62, 128, 474, 0x94afb4);
         if (this.nbtCellScope && !this.nbtPathsView

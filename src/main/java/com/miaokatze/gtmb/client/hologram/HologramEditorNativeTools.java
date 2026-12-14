@@ -265,7 +265,7 @@ final class HologramEditorNativeTools {
             () -> commandLabel(name),
             command.icon,
             enabled,
-            () -> "moveHandles".equals(name) && ui.preview.moveHandles(),
+            () -> "moveHandles".equals(name) && ui.preview.moveHandles,
             () -> commandHelp(name),
             iconOnly,
             () -> execute(name));
@@ -533,7 +533,7 @@ final class HologramEditorNativeTools {
         body.child(footer);
         panel.child(body);
         panel.onCloseAction(() -> {
-            ui.shortcuts.shortcutsDrawer(false);
+            ui.shortcuts.shortcutsDrawer = false;
             ui.shortcuts.cancelBindingCapture();
         });
         ui.shell.registerControl(
@@ -681,7 +681,7 @@ final class HologramEditorNativeTools {
     }
 
     void openShortcuts() {
-        ui.shortcuts.shortcutsDrawer(true);
+        ui.shortcuts.shortcutsDrawer = true;
         open(shortcuts, true);
     }
 
@@ -691,7 +691,7 @@ final class HologramEditorNativeTools {
 
     private void open(IPanelHandler handler, boolean refresh) {
         if (handler == null) {
-            ui.session.notice(projectorOr("native_common.not_attached", "原生工具尚未挂接编辑器面板"));
+            ui.session.notice = projectorOr("native_common.not_attached", "原生工具尚未挂接编辑器面板");
             return;
         }
         ui.host.parent()

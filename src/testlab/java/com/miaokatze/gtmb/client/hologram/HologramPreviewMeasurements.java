@@ -196,14 +196,14 @@ final class HologramPreviewMeasurements {
                     .isEmpty())
                 throw new IllegalStateException("Camera verification requires complete valid native geometry");
             cameraCompilations = sampleMesh.compilations();
-            double yaw = screen.ui.preview.yaw(), pitch = screen.ui.preview.pitch();
+            double yaw = screen.ui.preview.yaw, pitch = screen.ui.preview.pitch;
             String accepted = "";
             for (String name : new String[] { "rightView", "topView", "frontView" }) {
                 var binding = screen.ui.tools.commands()
                     .get(name);
                 if (binding == null || binding.key == Keyboard.KEY_NONE || binding.modifiers != 0) continue;
                 HologramMuiProbeInput.key(screen, (char) 0, binding.key);
-                if (screen.ui.preview.yaw() != yaw || screen.ui.preview.pitch() != pitch) {
+                if (screen.ui.preview.yaw != yaw || screen.ui.preview.pitch != pitch) {
                     accepted = name + "/" + Keyboard.getKeyName(binding.key);
                     break;
                 }
@@ -419,7 +419,7 @@ final class HologramPreviewMeasurements {
             if (completePost == 0) {
                 if (System.nanoTime() - opened > 20_000_000_000L) {
                     var displayed = HologramRenderer.previewDisplayState();
-                    current.put("lastBlueprintNotice", screen.ui.session.notice());
+                    current.put("lastBlueprintNotice", screen.ui.session.notice);
                     current.put("lastBlueprintOccupied", state.cells.size());
                     current.put("lastDisplayedOccupied", displayed == null ? -1 : displayed.cells.size());
                     current.put("lastBlueprintLocalBusy", screen.ui.library.localBusy());

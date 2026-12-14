@@ -100,9 +100,9 @@ final class HologramUiSession {
         ui.config.syncTargetSelectors();
     }
 
-    private boolean awaitingScan;
+    boolean awaitingScan;
 
-    private String notice = "";
+    String notice = "";
 
     private long sequence;
 
@@ -110,7 +110,7 @@ final class HologramUiSession {
     private final HologramProgress.Tracker commandProgress = new HologramProgress.Tracker();
     private String pendingOperation = "";
 
-    private String openedPurpose = "";
+    String openedPurpose = "";
 
     private long materialReviewSequence = -1, materialReviewRevision = -1;
     private Boolean desiredVoucher;
@@ -149,7 +149,7 @@ final class HologramUiSession {
         HologramUiNetworkBindings.SnapshotTransition bindings = ui.bindings.captureSnapshotTransition();
         HologramUiLibrary.SnapshotTransition library = ui.library.prepareSnapshot(next);
         HologramState.Cell previousTarget = selectedCell();
-        int previousSelection = ui.preview.selected();
+        int previousSelection = ui.preview.selected;
         Integer previousChoice = ui.identity.prepareSnapshot(library.sourceChanged);
         boolean newSession = !state.session.equals(next.session);
         if (newSession) {
@@ -412,7 +412,7 @@ final class HologramUiSession {
     }
 
     HologramState.Cell selectedCell() {
-        int index = ui.preview.selected();
+        int index = ui.preview.selected;
         if (index < 0 || index >= state.cells.size()) return null;
         HologramScreen root = ui.host == null ? null : ui.host.parent();
         HologramState.Cell known = root == null ? null : root.interactionCell(ui, state, index);
@@ -502,17 +502,17 @@ final class HologramUiSession {
                 return;
             }
             if ("scan".equals(op) && request != null && request.getBoolean("operationPreflight")) {
-                request.setInteger("selected", ui.preview.selected());
+                request.setInteger("selected", ui.preview.selected);
                 request.setIntArray(
                     "selectedIndices",
                     ui.preview.selection()
                         .indices());
                 localRoot.reviewLocalConstruction(request);
-                awaitingScan(false);
+                this.awaitingScan = false;
                 return;
             }
             if ("scan".equals(op)) {
-                awaitingScan(false);
+                this.awaitingScan = false;
                 return;
             }
             if ("refreshMaterialChoices".equals(op)) {
@@ -523,14 +523,14 @@ final class HologramUiSession {
                 && (HologramLocalControllerEdits.handles(op) || "exportDraft".equals(op) || "addPosition".equals(op))) {
                 if (state.data.getBoolean("localStandardController") && HologramLocalControllerEdits.handles(op)
                     && !editable()) {
-                    notice(editingReason());
+                    this.notice = editingReason();
                     return;
                 }
                 NBTTagCompound prepared = request == null ? new NBTTagCompound() : (NBTTagCompound) request.copy();
                 buildOutgoingRequest(
                     op,
                     prepared,
-                    ui.preview.selected(),
+                    ui.preview.selected,
                     () -> ui.preview.selection()
                         .indices(),
                     state.data.getString("activeStructure"),
@@ -548,10 +548,9 @@ final class HologramUiSession {
             if (localRoot != null && "configure".equals(op) && request != null) {
                 if (request.getBoolean("applyHatchPreset")) {
                     if (editable() && localRoot.localMaterialOwnerCurrent(ui)) localRoot.applyNativePreset(request);
-                    else notice(
-                        projectorOr(
-                            "native.ui.the_controller_or_held_projector_changed_reopen",
-                            "控制器或手持投影仪已变化，请重新打开结构。"));
+                    else this.notice = projectorOr(
+                        "native.ui.the_controller_or_held_projector_changed_reopen",
+                        "控制器或手持投影仪已变化，请重新打开结构。");
                 } else if (configurationEditable()) localRoot.refreshLocalController(request);
             }
             return;
@@ -590,7 +589,7 @@ final class HologramUiSession {
         buildOutgoingRequest(
             op,
             n,
-            ui.preview.selected(),
+            ui.preview.selected,
             () -> ui.preview.selection()
                 .indices(),
             state.data.getString("activeStructure"),
@@ -605,7 +604,7 @@ final class HologramUiSession {
         ui.preview.recordSelectionCommand(op, sequence);
         if (localDocument()) {
             if (!ui.library.editLocalDocument(op, n) && !"close".equals(op))
-                notice(projectorOr("native.ui.this_action_is_not_connected_to_the", "当前操作尚未接入本地蓝图工作台"));
+                this.notice = projectorOr("native.ui.this_action_is_not_connected_to_the", "当前操作尚未接入本地蓝图工作台");
             return;
         }
         if (pending) {
@@ -730,7 +729,7 @@ final class HologramUiSession {
             pendingOperation = "";
             cleared = true;
         }
-        if (libraryTaskPresetSequence >= 0 && ui.library.presetSaveSequence() == libraryTaskPresetSequence) {
+        if (libraryTaskPresetSequence >= 0 && ui.library.presetSaveSequence == libraryTaskPresetSequence) {
             ui.library.rejectCommand(libraryTaskPresetSequence);
             cleared = true;
         }
@@ -740,7 +739,7 @@ final class HologramUiSession {
         libraryTaskSession = "";
         if (cleared) {
             notice = detail;
-            ui.library.libraryResult(detail);
+            ui.library.libraryResult = detail;
         }
     }
 
@@ -762,33 +761,6 @@ final class HologramUiSession {
         awaitingScan = false;
         if (pendingOperation.startsWith("saveBlueprint")) HologramLibraryClient.INSTANCE.failDraftReview(message);
         notice = message;
-    }
-
-    boolean awaitingScan() {
-        return this.awaitingScan;
-    }
-
-    boolean awaitingScan(boolean value) {
-        this.awaitingScan = value;
-        return value;
-    }
-
-    String notice() {
-        return this.notice;
-    }
-
-    String notice(String value) {
-        this.notice = value;
-        return value;
-    }
-
-    String openedPurpose() {
-        return this.openedPurpose;
-    }
-
-    String openedPurpose(String value) {
-        this.openedPurpose = value;
-        return value;
     }
 
     long pendingSequence() {

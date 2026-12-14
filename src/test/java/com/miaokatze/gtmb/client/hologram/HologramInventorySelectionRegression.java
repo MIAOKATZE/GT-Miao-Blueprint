@@ -97,10 +97,10 @@ public final class HologramInventorySelectionRegression {
             field(ui.diagnostics.getClass(), "captureRenderSmokeAction").set(ui.diagnostics, true);
             ui.preview.selection()
                 .load(new int[] { 0, 1 }, 0, 3);
-            ui.preview.selected(0);
+            ui.preview.selected = 0;
             ui.router.activate(61);
             assertRefresh(ui, "opening inventory requests only its lightweight source directory");
-            SimpleAssert.that(ui.preview.inventory(), "actual open control leaves the palette visible");
+            SimpleAssert.that(ui.preview.inventory, "actual open control leaves the palette visible");
             ui.router.activate(18);
             assertRefresh(ui, "source refresh does not submit a full scan or own an edit ACK");
             HologramEditorConfigurationDialogs dialogs = new HologramEditorConfigurationDialogs(ui);
@@ -152,7 +152,7 @@ public final class HologramInventorySelectionRegression {
             ui.session.pendingSequence(-1);
             ui.preview.selection()
                 .load(new int[] { 0, 1 }, 0, 3);
-            ui.preview.selected(0);
+            ui.preview.selected = 0;
             ui.router.activate(66);
             assertSelection(ui, "restoreCell", new int[] { 0, 1 });
             ui.session.pendingSequence(-1);
@@ -163,27 +163,27 @@ public final class HologramInventorySelectionRegression {
 
             // Physical E/Esc are intercepted before MUI's close-all fallback and execute the real local back callback.
             for (int key : new int[] { Keyboard.KEY_ESCAPE, Keyboard.KEY_E }) {
-                ui.preview.inventory(true);
+                ui.preview.inventory = true;
                 SimpleAssert.that(screen.muiKeyBefore('\0', key), "physical return key is consumed by the root host");
                 deferred.run(true);
                 SimpleAssert.that(
-                    !ui.preview.inventory() && minecraft.currentScreen == screen,
+                    !ui.preview.inventory && minecraft.currentScreen == screen,
                     "physical return key closes only inventory and retains the same root screen");
             }
-            ui.preview.inventory(true);
+            ui.preview.inventory = true;
             java.util.concurrent.atomic.AtomicInteger queuedNative = new java.util.concurrent.atomic.AtomicInteger();
             screen.deferNativeCommand(queuedNative::incrementAndGet);
             SimpleAssert.that(
-                screen.muiKeyBefore('\0', Keyboard.KEY_ESCAPE) && ui.preview.inventory() && queuedNative.get() == 0,
+                screen.muiKeyBefore('\0', Keyboard.KEY_ESCAPE) && ui.preview.inventory && queuedNative.get() == 0,
                 "physical Escape accepts dismissal without acting during MUI input");
             deferred.run(true);
             SimpleAssert.that(
-                !ui.preview.inventory() && queuedNative.get() == 0 && minecraft.currentScreen == screen,
+                !ui.preview.inventory && queuedNative.get() == 0 && minecraft.currentScreen == screen,
                 "physical Escape wins over an unexecuted native button and closes only the current owned layer");
-            ui.preview.inventory(true);
+            ui.preview.inventory = true;
             ui.router.activate(64);
             SimpleAssert.that(
-                !ui.preview.inventory() && minecraft.currentScreen == screen,
+                !ui.preview.inventory && minecraft.currentScreen == screen,
                 "explicit close control keeps the root screen and current selection");
             // Other editor forms retain their modal policy.
             Method reset = HologramEditorConfigurationDialogs.class.getDeclaredMethod("reset");
@@ -207,7 +207,7 @@ public final class HologramInventorySelectionRegression {
             .get(ui.diagnostics);
         SimpleAssert.that(
             "refreshMaterialChoices".equals(request.getString("op")) && ui.session.pendingSequence() < 0
-                && !ui.session.awaitingScan(),
+                && !ui.session.awaitingScan,
             message);
     }
 

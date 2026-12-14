@@ -23,7 +23,7 @@ final class HologramUiNetworkBindings {
         this.ui = ui;
     }
 
-    private boolean networkDrawer;
+    boolean networkDrawer;
     private String dismissedSession;
 
     private int networkGroupIndex;
@@ -34,7 +34,7 @@ final class HologramUiNetworkBindings {
 
     private final HologramNetworkBindingNavigation networkBindingNavigation = new HologramNetworkBindingNavigation();
 
-    private HologramMuiTextField networkHintField;
+    HologramMuiTextField networkHintField;
 
     NBTTagList networkGroups() {
         return ui.session.state().data.getCompoundTag("networkBindings")
@@ -66,7 +66,7 @@ final class HologramUiNetworkBindings {
     void drawNetworkBindings(int mx, int my) {
         ui.canvas.controls()
             .clear();
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         ui.canvas.skin("panel", 35, 50, 610, 249);
         boolean terminalBinding = ui.session.state().data.getCompoundTag("networkBindings")
             .getBoolean("terminalBinding");
@@ -131,15 +131,12 @@ final class HologramUiNetworkBindings {
                 ItemStack display = ItemStack.loadItemStackFromNBT(row.getCompoundTag("item"));
                 if (display != null) ui.canvas.drawItem(display, x + 2, y + 2);
                 if (mx >= x && mx < x + 21 && my >= y && my < y + 21) {
-                    ui.canvas.tooltip(new ArrayList<>());
-                    ui.canvas.tooltip()
-                        .add(row.getString("name"));
-                    ui.canvas.tooltip()
-                        .add(
-                            !selectedTerminalBinding ? "本类群保留原锚点，此处不能选择其他网络重新绑定"
-                                : available ? "点击绑定所选网络类群" : HologramUiText.reason(row.getString("reason")));
-                    if (selectedTerminalBinding && !available) ui.canvas.tooltip()
-                        .add("技术诊断：" + row.getString("reason"));
+                    ui.canvas.tooltip = new ArrayList<>();
+                    ui.canvas.tooltip.add(row.getString("name"));
+                    ui.canvas.tooltip.add(
+                        !selectedTerminalBinding ? "本类群保留原锚点，此处不能选择其他网络重新绑定"
+                            : available ? "点击绑定所选网络类群" : HologramUiText.reason(row.getString("reason")));
+                    if (selectedTerminalBinding && !available) ui.canvas.tooltip.add("技术诊断：" + row.getString("reason"));
                 }
             }
         }
@@ -155,12 +152,9 @@ final class HologramUiNetworkBindings {
             if (!selectedGroup.getBoolean("bound")) {
                 ui.canvas.text(HologramUiText.reason(selectedGroup.getString("reason")), 50, 257, 570, 0xff9292);
                 if (mx >= 50 && mx < 620 && my >= 253 && my < 269) {
-                    ui.canvas.tooltip(
-                        new ArrayList<>(
-                            ui.host.font()
-                                .listFormattedStringToWidth(
-                                    HologramUiText.reason(selectedGroup.getString("reason")),
-                                    380)));
+                    ui.canvas.tooltip = new ArrayList<>(
+                        ui.host.font()
+                            .listFormattedStringToWidth(HologramUiText.reason(selectedGroup.getString("reason")), 380));
                 }
             }
         } else ui.canvas.text("此蓝图没有需要重新绑定的量子网络组", 50, 242, 570, 0x94afb4);
@@ -344,11 +338,6 @@ final class HologramUiNetworkBindings {
         return this.networkDrawer;
     }
 
-    boolean networkDrawer(boolean value) {
-        this.networkDrawer = value;
-        return value;
-    }
-
     int networkGroupIndex() {
         return this.networkGroupIndex;
     }
@@ -357,29 +346,19 @@ final class HologramUiNetworkBindings {
         return this.networkGroupOffset;
     }
 
-    HologramMuiTextField networkHintField() {
-        return this.networkHintField;
-    }
-
-    HologramMuiTextField networkHintField(HologramMuiTextField value) {
-        this.networkHintField = value;
-        return value;
-    }
-
     boolean networkRebindSelected() {
         return this.networkRebindSelected;
     }
 
     void initializeFields() {
-        ui.bindings.networkHintField(new HologramMuiTextField(ui.host.parent(), 50, 220, 325, 18));
-        ui.bindings.networkHintField()
-            .setMaxStringLength(256);
+        ui.bindings.networkHintField = new HologramMuiTextField(ui.host.parent(), 50, 220, 325, 18);
+        ui.bindings.networkHintField.setMaxStringLength(256);
         ui.bindings.loadNetworkHintField();
     }
 
     void tickField() {
-        if (ui.bindings.networkHintField() != null && ui.bindings.networkDrawer()) ui.bindings.networkHintField()
-            .updateCursorCounter();
+        if (ui.bindings.networkHintField != null && ui.bindings.networkDrawer)
+            ui.bindings.networkHintField.updateCursorCounter();
     }
 
     void initializeSnapshot(HologramState snapshot) {

@@ -37,9 +37,9 @@ final class HologramUiPreview {
         this.ui = ui;
     }
 
-    private int selected = -1;
+    int selected = -1;
 
-    private int layer;
+    int layer;
 
     private int view;
     private int hovered = -1;
@@ -54,9 +54,9 @@ final class HologramUiPreview {
 
     private final HologramGizmo gizmo = new HologramGizmo();
 
-    private boolean boxSelecting;
+    boolean boxSelecting;
 
-    private boolean moveHandles = true;
+    boolean moveHandles = true;
 
     private int boxStart = -1;
 
@@ -64,9 +64,9 @@ final class HologramUiPreview {
 
     private int dragY;
 
-    private double yaw = Math.PI / 4;
+    double yaw = Math.PI / 4;
 
-    private double pitch = Math.atan(1 / Math.sqrt(2));
+    double pitch = Math.atan(1 / Math.sqrt(2));
 
     private double zoom = 1;
 
@@ -85,7 +85,7 @@ final class HologramUiPreview {
     private long navigationMotion;
     private boolean navigationDragged;
 
-    private boolean inventory;
+    boolean inventory;
 
     private int inventorySlot = -1;
 
@@ -93,11 +93,11 @@ final class HologramUiPreview {
 
     private ItemStack inventorySample, sourceSample;
 
-    private int sourceOffset;
+    int sourceOffset;
 
     private boolean sourceTargets;
 
-    private boolean inventoryDragging;
+    boolean inventoryDragging;
 
     private long queuedDispatchSequence = -1;
 
@@ -144,11 +144,11 @@ final class HologramUiPreview {
 
     private void applyViewportScissor() {
         ViewportCoordinates source = ui.canvas.viewport();
-        double scale = ui.canvas.scale();
+        double scale = ui.canvas.scale;
         ViewportCoordinates gui = ui.canvas.nativeScene() ? ui.canvas.nativeGuiViewport()
             : new ViewportCoordinates(
-                ui.canvas.originX() + source.x() * scale,
-                ui.canvas.originY() + source.y() * scale,
+                ui.canvas.originX + source.x() * scale,
+                ui.canvas.originY + source.y() * scale,
                 source.width() * scale,
                 source.height() * scale);
         ViewportCoordinates.FramebufferRect framebuffer = gui.framebufferRect(
@@ -192,7 +192,7 @@ final class HologramUiPreview {
         ui.hatchPlacement.prepareRenderer(viewport);
         viewport.selection = selection;
         viewport.moveOffset = gizmo.offset();
-        viewport.showEmptyCells = inventory || ui.position.positionDrawer() || airSelectionHeld();
+        viewport.showEmptyCells = inventory || ui.position.positionDrawer || airSelectionHeld();
         HologramRenderer.projectionLayer = allLayers ? Integer.MAX_VALUE : layer;
         viewport.selectedStructureId = ui.config.selectedStructureId();
         drawRect(0, 0, viewportWidth(), previewHeight(), 0xff292d2f);
@@ -316,7 +316,7 @@ final class HologramUiPreview {
         MiaoVisonLiteRenderer viewport = HologramRenderer.editor();
         viewport.selection = this.selection;
         viewport.moveOffset = this.gizmo.offset();
-        viewport.showEmptyCells = this.inventory || ui.position.positionDrawer() || ui.preview.airSelectionHeld();
+        viewport.showEmptyCells = this.inventory || ui.position.positionDrawer || ui.preview.airSelectionHeld();
         HologramRenderer.projectionLayer = this.allLayers ? Integer.MAX_VALUE : this.layer;
         viewport.selectedStructureId = ui.config.selectedStructureId();
         drawRect(viewportX(), viewportY(), viewportX() + viewportWidth(), viewportY() + height, 0xff0c1e28);
@@ -415,8 +415,8 @@ final class HologramUiPreview {
             0xffe59b);
         if (this.selection.canSelectRelated(ui.session.state()))
             ui.canvas.text(projectorOr("native_common.preview.select_related", "全选 T"), 264, 61, 42, 0xc99bff);
-        if (!ui.library.libraryDrawer()) ui.preview.drawMoveHandleControl(mx, my);
-        if (!ui.library.libraryDrawer()) {
+        if (!ui.library.libraryDrawer) ui.preview.drawMoveHandleControl(mx, my);
+        if (!ui.library.libraryDrawer) {
             ui.canvas.button(14, 38, 282, 66, 17, projectorOr("native_common.view.reset", "复位视角"), true, mx, my);
             ui.canvas.button(
                 15,
@@ -430,7 +430,7 @@ final class HologramUiPreview {
                 mx,
                 my);
         }
-        if (!ui.library.libraryDrawer()) {
+        if (!ui.library.libraryDrawer) {
             ui.config.drawResetButton(184, 282, 120, mx, my);
             if (this.selected >= 0) ui.canvas.button(
                 146,
@@ -444,42 +444,33 @@ final class HologramUiPreview {
                 my);
         }
         if (this.moveHandles && ui.preview.canMoveSelection()
-            && !ui.library.libraryDrawer()
+            && !ui.library.libraryDrawer
             && ui.preview.previewInteractive()) ui.preview.drawGizmo(mx, my);
         if (this.hovered >= 0 && this.hovered < ui.session.state().cells.size()) {
             HologramState.Cell cell = ui.session.state().cells.get(this.hovered);
             if (cell.missingBlock || cell.excluded || cell.sourceMissing) {
-                ui.canvas.tooltip(new ArrayList<>());
-                if (cell.missingBlock) ui.canvas.tooltip()
+                ui.canvas.tooltip = new ArrayList<>();
+                if (cell.missingBlock) ui.canvas.tooltip
                     .add(projectorOr("native_common.preview.missing_block", "缺失方块：%s（点击查看来源版本）", cell.wantId));
                 if (cell.sourceMissing) {
-                    ui.canvas.tooltip()
-                        .addAll(
-                            ui.host.font()
-                                .listFormattedStringToWidth(
-                                    projectorOr(
-                                        "native_common.preview.missing_source",
-                                        "来源结构缺失：%s",
-                                        cell.sourceWarning),
-                                    260));
-                    if (!cell.sourceClass.isEmpty()) ui.canvas.tooltip()
-                        .addAll(
-                            ui.host.font()
-                                .listFormattedStringToWidth(cell.sourceClass, 260));
+                    ui.canvas.tooltip.addAll(
+                        ui.host.font()
+                            .listFormattedStringToWidth(
+                                projectorOr("native_common.preview.missing_source", "来源结构缺失：%s", cell.sourceWarning),
+                                260));
+                    if (!cell.sourceClass.isEmpty()) ui.canvas.tooltip.addAll(
+                        ui.host.font()
+                            .listFormattedStringToWidth(cell.sourceClass, 260));
                 }
-                if (cell.excluded) ui.canvas.tooltip()
-                    .add(projectorOr("native_common.preview.excluded", "已排除施工"));
+                if (cell.excluded) ui.canvas.tooltip.add(projectorOr("native_common.preview.excluded", "已排除施工"));
             }
         }
         String hint = HologramRenderer.hintAt(mx, my);
         if (!hint.isEmpty()) {
-            if (ui.canvas.tooltip() == null) ui.canvas.tooltip(new ArrayList<>());
-            ui.canvas.tooltip()
-                .addAll(
-                    ui.host.font()
-                        .listFormattedStringToWidth(
-                            projectorOr("native_common.preview.hint_area", "提示区 %s", hint),
-                            260));
+            if (ui.canvas.tooltip == null) ui.canvas.tooltip = new ArrayList<>();
+            ui.canvas.tooltip.addAll(
+                ui.host.font()
+                    .listFormattedStringToWidth(projectorOr("native_common.preview.hint_area", "提示区 %s", hint), 260));
         }
         String structure = HologramRenderer.pickStructure(mx, my);
         if (!structure.isEmpty()) {
@@ -487,23 +478,21 @@ final class HologramUiPreview {
             for (int i = 0; i < labels.tagCount(); i++) {
                 NBTTagCompound row = labels.getCompoundTagAt(i);
                 if (!structure.equals(row.getString("id"))) continue;
-                if (ui.canvas.tooltip() == null) ui.canvas.tooltip(new ArrayList<>());
-                ui.canvas.tooltip()
+                if (ui.canvas.tooltip == null) ui.canvas.tooltip = new ArrayList<>();
+                ui.canvas.tooltip
                     .add(projectorOr("native_common.preview.select_outline", "%s · 点击边缘整选", row.getString("name")));
                 if (row.getBoolean("sourceMissing")) {
-                    ui.canvas.tooltip()
-                        .addAll(
-                            ui.host.font()
-                                .listFormattedStringToWidth(
-                                    projectorOr(
-                                        "native_common.preview.missing_source",
-                                        "来源结构缺失：%s",
-                                        row.getString("sourceWarning")),
-                                    260));
-                    ui.canvas.tooltip()
-                        .addAll(
-                            ui.host.font()
-                                .listFormattedStringToWidth(row.getString("sourceClass"), 260));
+                    ui.canvas.tooltip.addAll(
+                        ui.host.font()
+                            .listFormattedStringToWidth(
+                                projectorOr(
+                                    "native_common.preview.missing_source",
+                                    "来源结构缺失：%s",
+                                    row.getString("sourceWarning")),
+                                260));
+                    ui.canvas.tooltip.addAll(
+                        ui.host.font()
+                            .listFormattedStringToWidth(row.getString("sourceClass"), 260));
                 }
                 break;
             }
@@ -772,8 +761,7 @@ final class HologramUiPreview {
         ui.canvas.text(
             "空气 " + p[0] + "," + p[1] + "," + p[2] + " · 偏移 " + dx + "," + dy + "," + dz + " · Alt+点击选中",
             viewportX() + 8,
-            ui.annotations.pinnedAnnotation()
-                .isEmpty() ? 263 : 80,
+            ui.annotations.pinnedAnnotation.isEmpty() ? 263 : 80,
             viewportWidth() - 16,
             0x9eedc1);
     }
@@ -781,7 +769,7 @@ final class HologramUiPreview {
     boolean selectEmptyVoxel(int mx, int my) {
         int[] voxel = ui.preview.emptyVoxelAt(mx, my);
         if (voxel == null) {
-            ui.session.notice("此光标位置没有可编辑空气；调整视角或选择工作层");
+            ui.session.notice = "此光标位置没有可编辑空气；调整视角或选择工作层";
             return true;
         }
         HologramState.Cell cell = ui.session.state().regions.at(voxel[0], voxel[1], voxel[2]);
@@ -822,11 +810,11 @@ final class HologramUiPreview {
             280,
             0xffffaa);
         else if (gizmo.pick(mx, my) >= 0)
-            ui.canvas.tooltip(new ArrayList<>(Collections.singletonList("拖轴沿单轴移动，拖彩色小面沿平面移动；Ctrl 开始拖动即复制；松开提交规划")));
+            ui.canvas.tooltip = new ArrayList<>(Collections.singletonList("拖轴沿单轴移动，拖彩色小面沿平面移动；Ctrl 开始拖动即复制；松开提交规划"));
     }
 
     void drawInventory(int mx, int my) {
-        ui.canvas.tooltip(null);
+        ui.canvas.tooltip = null;
         drawRect(157, 59, 405, 257, 0xff172f36);
         ui.canvas.text("选择方块 / 仓室 · 不消耗物品", 165, 65, 205, 0xf5e4b9);
         ui.canvas.button(16, 165, 82, 74, 18, (this.sourceTargets ? "" : "› ") + "主背包", true, mx, my);
@@ -856,7 +844,7 @@ final class HologramUiPreview {
                 : ui.host.minecraft().thePlayer.inventory.mainInventory[slot];
             ui.canvas.drawItem(stack, x + 2, y + 1);
             if (mx >= x && mx < x + 20 && my >= y && my < y + 18 && stack != null)
-                ui.canvas.tooltip(Collections.singletonList(stack.getDisplayName() + " · 选为目标（不消耗）"));
+                ui.canvas.tooltip = Collections.singletonList(stack.getDisplayName() + " · 选为目标（不消耗）");
         }
         if (this.sourceTargets && choices.tagCount() == 0) {
             ui.canvas.text("开启来源并准备物品", 183, 160, 194, 0xe4d3a9);
@@ -873,28 +861,22 @@ final class HologramUiPreview {
             231,
             0xffbd91);
         if (mx >= 165 && mx < 396 && my >= 240 && my < 255) {
-            ui.canvas.tooltip(
-                new ArrayList<>(
-                    ui.host.font()
-                        .listFormattedStringToWidth(ui.session.state().data.getString("status"), 230)));
-            if (ui.session.pendingSequence() >= 0) ui.canvas.tooltip()
-                .add("等待服务端校验目标…");
+            ui.canvas.tooltip = new ArrayList<>(
+                ui.host.font()
+                    .listFormattedStringToWidth(ui.session.state().data.getString("status"), 230));
+            if (ui.session.pendingSequence() >= 0) ui.canvas.tooltip.add("等待服务端校验目标…");
             if (cell != null) {
-                ui.canvas.tooltip()
-                    .add("选中格 #" + cell.index + " · 世界坐标 " + cell.x + "," + cell.y + "," + cell.z);
-                ui.canvas.tooltip()
-                    .addAll(
-                        ui.host.font()
-                            .listFormattedStringToWidth("当前目标：" + ui.preview.cellName(cell, false), 230));
-                ui.canvas.tooltip()
-                    .add(cell.wantId + " @ " + cell.wantMeta);
-            }
-            if (picked != null) ui.canvas.tooltip()
-                .addAll(
+                ui.canvas.tooltip.add("选中格 #" + cell.index + " · 世界坐标 " + cell.x + "," + cell.y + "," + cell.z);
+                ui.canvas.tooltip.addAll(
                     ui.host.font()
-                        .listFormattedStringToWidth(
-                            (this.sourceTargets ? "来源选择：" : "背包选择：") + picked.getDisplayName(),
-                            230));
+                        .listFormattedStringToWidth("当前目标：" + ui.preview.cellName(cell, false), 230));
+                ui.canvas.tooltip.add(cell.wantId + " @ " + cell.wantMeta);
+            }
+            if (picked != null) ui.canvas.tooltip.addAll(
+                ui.host.font()
+                    .listFormattedStringToWidth(
+                        (this.sourceTargets ? "来源选择：" : "背包选择：") + picked.getDisplayName(),
+                        230));
         }
         if (picked != null && this.inventoryDragging) ui.canvas.drawItem(picked, mx - 8, my - 8);
     }
@@ -1003,7 +985,7 @@ final class HologramUiPreview {
                 allLayers ? Integer.MAX_VALUE : layer,
                 view,
                 renderedEmpty)
-            && renderedEmpty == (inventory || ui.position.positionDrawer() || airSelectionHeld());
+            && renderedEmpty == (inventory || ui.position.positionDrawer || airSelectionHeld());
     }
 
     boolean previewNavigable() {
@@ -1018,10 +1000,10 @@ final class HologramUiPreview {
         if (ui.canvas.nativeScene()) return ui.canvas.nativeGuiViewport();
         if (scene != null) return scene.openingBounds();
         ViewportCoordinates area = ui.canvas.viewport();
-        double scale = ui.canvas.scale();
+        double scale = ui.canvas.scale;
         return new ViewportCoordinates(
-            ui.canvas.originX() + area.x() * scale,
-            ui.canvas.originY() + area.y() * scale,
+            ui.canvas.originX + area.x() * scale,
+            ui.canvas.originY + area.y() * scale,
             area.width() * scale,
             area.height() * scale);
     }
@@ -1048,27 +1030,26 @@ final class HologramUiPreview {
         return ui.session.workbenchModelVisible() && !ui.session.areaImporting()
             && ui.ae.aeReviewNavigation() == null
             && ui.ae.aeReview() == null
-            && !ui.config.drawer()
-            && !ui.position.positionDrawer()
-            && !ui.config.sourceDrawer()
+            && !ui.config.drawer
+            && !ui.position.positionDrawer
+            && !ui.config.sourceDrawer
             && !ui.config.hatchDrawer()
-            && !ui.config.presetDrawer()
-            && !ui.review.confirmation()
-            && !ui.shortcuts.shortcutsDrawer()
+            && !ui.config.presetDrawer
+            && !ui.review.confirmation
+            && !ui.shortcuts.shortcutsDrawer
             && ui.processing.processingFlow() == null
             && !ui.library.discardReview()
             && !ui.library.overwriteReview()
-            && !ui.processing.processingPresetSaveReview()
-            && !ui.annotations.promptDrawer()
-            && !ui.annotations.versionsDrawer()
+            && !ui.processing.processingPresetSaveReview
+            && !ui.annotations.promptDrawer
+            && !ui.annotations.versionsDrawer
             && !ui.nbt.nbtDrawer()
             && !ui.identity.deidentificationDrawer()
-            && !ui.config.resetReview()
+            && !ui.config.resetReview
             && ui.library.deletePresetId()
                 .isEmpty()
-            && !ui.config.roleDropdown()
-            && ui.config.optionChannel()
-                .isEmpty();
+            && !ui.config.roleDropdown
+            && ui.config.optionChannel.isEmpty();
     }
 
     String cellName(HologramState.Cell cell, boolean current) {
@@ -1162,9 +1143,8 @@ final class HologramUiPreview {
     boolean previewBlockedAt(int x, int y) {
         if (ui.canvas.nativeScene()) return !ui.shell.sceneActive() && !ui.library.browsePreviewActive();
         if (ui.tools.blocksViewport(x, y)) return true;
-        if (ui.library.libraryDrawer()) return ui.library.sidebarContains(x, y);
-        if (!ui.annotations.pinnedAnnotation()
-            .isEmpty() && ui.canvas.inViewport(x, y)
+        if (ui.library.libraryDrawer) return ui.library.sidebarContains(x, y);
+        if (!ui.annotations.pinnedAnnotation.isEmpty() && ui.canvas.inViewport(x, y)
             && y >= ui.annotations.pinnedAnnotationTop()
             && y < ui.annotations.pinnedAnnotationTop() + 60) return true;
         if (this.inventory) return x >= 157 && x < 405 && y >= 59 && y < 257;
@@ -1185,19 +1165,19 @@ final class HologramUiPreview {
             && !ui.session.state().data.getBoolean("targetClosed")
             && ui.session.state().data.getInteger("job") != 1
             && ui.session.state().data.getInteger("job") != 2
-            && !ui.session.awaitingScan()) {
+            && !ui.session.awaitingScan) {
             List<HologramState.Cell> frozenSelection = new ArrayList<>();
             if (!history)
                 for (int index : this.selection.indices()) frozenSelection.add(ui.session.state().cells.get(index));
             if (!this.editQueue.offer(action, ui.session.state().session, history ? null : cell, frozenSelection)) {
-                ui.session.notice("等待队列已满（8项），请等待校验后重试");
+                ui.session.notice = "等待队列已满（8项），请等待校验后重试";
                 return;
             }
-            ui.session.notice("已排队 " + this.editQueue.size() + " 项编辑，等待服务端校验");
+            ui.session.notice = "已排队 " + this.editQueue.size() + " 项编辑，等待服务端校验";
             return;
         }
         if (!ui.session.editable()) {
-            ui.session.notice(ui.session.pendingSequence() >= 0 ? "等待服务端校验，请稍后再操作" : ui.session.editingReason());
+            ui.session.notice = ui.session.pendingSequence() >= 0 ? "等待服务端校验，请稍后再操作" : ui.session.editingReason();
             return;
         }
         ui.preview.dispatchEdit(action, this.selected);
@@ -1211,7 +1191,7 @@ final class HologramUiPreview {
         if ("editUndo".equals(action) && !ui.session.state().data.getBoolean("editCanUndo")
             || "editRedo".equals(action) && !ui.session.state().data.getBoolean("editCanRedo")
             || "editPaste".equals(action) && !ui.session.state().data.getBoolean("editCanPaste")) {
-            ui.session.notice("此编辑当前不可用，未执行");
+            ui.session.notice = "此编辑当前不可用，未执行";
             return;
         }
         NBTTagCompound request = new NBTTagCompound();
@@ -1236,7 +1216,7 @@ final class HologramUiPreview {
     void cancelQueuedEdits(String reason) {
         if (this.editQueue.isEmpty()) return;
         this.editQueue.clear();
-        ui.session.notice(reason);
+        ui.session.notice = reason;
     }
 
     void rejectCommand(long sequence, String reason) {
@@ -1246,7 +1226,7 @@ final class HologramUiPreview {
     }
 
     void drainQueuedEdits() {
-        if (ui.session.state().data.getBoolean("capturePending") || ui.session.awaitingScan()
+        if (ui.session.state().data.getBoolean("capturePending") || ui.session.awaitingScan
             || ui.session.state().data.getBoolean("targetClosed")
             || ui.session.state().data.getInteger("job") == 1
             || ui.session.state().data.getInteger("job") == 2) {
@@ -1256,15 +1236,15 @@ final class HologramUiPreview {
         while (ui.session.editable() && !this.editQueue.isEmpty()) {
             HologramEditQueue.Entry edit = this.editQueue.removeFirst(ui.session.state());
             if (edit == null) {
-                ui.session.notice("会话或目标格已变化，已取消等待中的编辑");
+                ui.session.notice = "会话或目标格已变化，已取消等待中的编辑";
                 return;
             }
             ui.preview
                 .dispatchEdit(edit.action, edit.selectionIn(ui.session.state()), edit.indicesIn(ui.session.state()));
             if (ui.session.pendingSequence() >= 0) {
                 this.queuedDispatchSequence = ui.session.pendingSequence();
-                ui.session
-                    .notice(this.editQueue.isEmpty() ? "正在执行排队编辑" : "正在执行排队编辑，剩余 " + this.editQueue.size() + " 项");
+                ui.session.notice = this.editQueue.isEmpty() ? "正在执行排队编辑"
+                    : "正在执行排队编辑，剩余 " + this.editQueue.size() + " 项";
             }
         }
     }
@@ -1285,8 +1265,8 @@ final class HologramUiPreview {
             || !org.lwjgl.opengl.Display.isActive()
             || !ui.preview.previewNavigable()
             || ui.router.textFieldFocused()
-            || ui.library.libraryAdminDrawer()
-            || ui.bindings.networkDrawer()
+            || ui.library.libraryAdminDrawer
+            || ui.bindings.networkDrawer
             || this.inventory
             || ui.shortcuts.captureBinding() >= 0
             || this.boxSelecting
@@ -1468,10 +1448,10 @@ final class HologramUiPreview {
                 if (ui.session.editable()) {
                     HologramScreen root = ui.host.parent();
                     if (root != null && root.localWorkspaceView()) {
-                        ui.session.notice("当前视图没有可用的本地材料估算；本次未核验服务器库存或回收结果。");
+                        ui.session.notice = "当前视图没有可用的本地材料估算；本次未核验服务器库存或回收结果。";
                         return true;
                     }
-                    ui.session.awaitingScan(true);
+                    ui.session.awaitingScan = true;
                     ui.session.send("scan", null, true);
                 }
                 return true;
@@ -1596,9 +1576,8 @@ final class HologramUiPreview {
                 }
             }
             if (!ui.canvas.nativeScene() && this.inventory
-                && !ui.review.confirmation()
-                && ui.config.optionChannel()
-                    .isEmpty()) {
+                && !ui.review.confirmation
+                && ui.config.optionChannel.isEmpty()) {
                 int slot = ui.preview.inventorySlotAt(mx, my);
                 if (slot >= 0) {
                     if ((this.sourceTargets ? ui.preview.sourceStack(slot)
@@ -1616,15 +1595,14 @@ final class HologramUiPreview {
                     Control c = ui.canvas.controls()
                         .get(i);
                     if (c.contains(mx, my)) {
-                        if (ui.config.sourceDrawer() && (c.id < 84 || c.id > 88)) return true;
-                        if (ui.position.positionDrawer() && c.id != 76 && c.id != 77) return true;
-                        if (ui.review.confirmation() && c.id != 54
+                        if (ui.config.sourceDrawer && (c.id < 84 || c.id > 88)) return true;
+                        if (ui.position.positionDrawer && c.id != 76 && c.id != 77) return true;
+                        if (ui.review.confirmation && c.id != 54
                             && c.id != 55
                             && c.id != 162
                             && c.id != 168
                             && c.id != 169) return true;
-                        if (!ui.config.optionChannel()
-                            .isEmpty() && c.id != 63 && c.id != 68 && c.id < 4000) return true;
+                        if (!ui.config.optionChannel.isEmpty() && c.id != 63 && c.id != 68 && c.id < 4000) return true;
                         if (this.inventory && c.id != 64
                             && c.id != 65
                             && c.id != 66
@@ -1633,9 +1611,8 @@ final class HologramUiPreview {
                             && c.id != 18
                             && c.id != 95
                             && !ui.canvas.inViewport(mx, my)) return true;
-                        if (ui.config.drawer() && !ui.review.confirmation()
-                            && ui.config.optionChannel()
-                                .isEmpty()
+                        if (ui.config.drawer && !ui.review.confirmation
+                            && ui.config.optionChannel.isEmpty()
                             && c.id < 1000
                             && c.id != 62
                             && c.id != 30
@@ -1719,15 +1696,14 @@ final class HologramUiPreview {
 
     boolean consumeCompactCandidatesWheel(int wheel, int mx, int my) {
         if (ui.preview.previewInteractive() && !this.inventory && ui.canvas.inPanel(mx, my)) {
-            ui.config.hatchOffset(
-                Math.max(
-                    0,
-                    Math.min(
-                        Math.max(
-                            0,
-                            ui.config.filteredHatches()
-                                .size() - 2),
-                        ui.config.hatchOffset() + (wheel > 0 ? -1 : 1))));
+            ui.config.hatchOffset = Math.max(
+                0,
+                Math.min(
+                    Math.max(
+                        0,
+                        ui.config.filteredHatches()
+                            .size() - 2),
+                    ui.config.hatchOffset + (wheel > 0 ? -1 : 1)));
             return true;
         }
         return false;
@@ -1925,7 +1901,7 @@ final class HologramUiPreview {
                     .previewClick(ui.session.state(), target, structure, whole, ui.preview.controlSelectionHeld());
                 selectionChangedByPlayer();
                 if (target >= 0 && (ui.session.state().cells.get(target).missingBlock
-                    || ui.session.state().cells.get(target).sourceMissing)) ui.annotations.versionsDrawer(true);
+                    || ui.session.state().cells.get(target).sourceMissing)) ui.annotations.versionsDrawer = true;
             }
             this.dragging = false;
         }
@@ -2003,7 +1979,7 @@ final class HologramUiPreview {
     void acknowledgeEdits(HologramState next) {
         if (queuedDispatchSequence >= 0 && next.data.getLong("uiSequence") >= queuedDispatchSequence) {
             queuedDispatchSequence = -1;
-            ui.session.notice("");
+            ui.session.notice = "";
         }
     }
 
@@ -2014,15 +1990,6 @@ final class HologramUiPreview {
 
     boolean allLayers() {
         return this.allLayers;
-    }
-
-    boolean boxSelecting() {
-        return this.boxSelecting;
-    }
-
-    boolean boxSelecting(boolean value) {
-        this.boxSelecting = value;
-        return value;
     }
 
     boolean dragging(boolean value) {
@@ -2042,24 +2009,6 @@ final class HologramUiPreview {
         return this.gizmo;
     }
 
-    boolean inventory() {
-        return this.inventory;
-    }
-
-    boolean inventory(boolean value) {
-        this.inventory = value;
-        return value;
-    }
-
-    boolean inventoryDragging() {
-        return this.inventoryDragging;
-    }
-
-    boolean inventoryDragging(boolean value) {
-        this.inventoryDragging = value;
-        return value;
-    }
-
     int inventorySlot() {
         return this.inventorySlot;
     }
@@ -2073,49 +2022,13 @@ final class HologramUiPreview {
         return value;
     }
 
-    int layer() {
-        return this.layer;
-    }
-
-    int layer(int value) {
-        this.layer = value;
-        return value;
-    }
-
-    boolean moveHandles() {
-        return this.moveHandles;
-    }
-
-    boolean moveHandles(boolean value) {
-        this.moveHandles = value;
-        return value;
-    }
-
     long pendingSelectionSequence(long value) {
         this.pendingSelectionSequence = value;
         return value;
     }
 
-    double pitch() {
-        return this.pitch;
-    }
-
-    double pitch(double value) {
-        this.pitch = value;
-        return value;
-    }
-
     long queuedDispatchSequence(long value) {
         this.queuedDispatchSequence = value;
-        return value;
-    }
-
-    int selected() {
-        return this.selected;
-    }
-
-    int selected(int value) {
-        this.selected = value;
         return value;
     }
 
@@ -2134,15 +2047,6 @@ final class HologramUiPreview {
         return value;
     }
 
-    int sourceOffset() {
-        return this.sourceOffset;
-    }
-
-    int sourceOffset(int value) {
-        this.sourceOffset = value;
-        return value;
-    }
-
     boolean sourceTargets() {
         return this.sourceTargets;
     }
@@ -2153,15 +2057,6 @@ final class HologramUiPreview {
 
     int view(int value) {
         this.view = controllerTargetOnly() ? 0 : value;
-        return value;
-    }
-
-    double yaw() {
-        return this.yaw;
-    }
-
-    double yaw(double value) {
-        this.yaw = value;
         return value;
     }
 
