@@ -356,6 +356,7 @@ public final class HologramWorldServiceRegression {
             set(session, "job", 0);
             set(session, "open", false);
             set(session, "openPurpose", "");
+            HologramWorkBudget.startServerTick();
             Object capture = get(session, "capture");
             world.readAnchor = new net.minecraft.util.ChunkCoordinates(0, 64, 0);
             try {

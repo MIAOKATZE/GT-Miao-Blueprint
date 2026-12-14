@@ -151,6 +151,9 @@ final class HologramNativeControllerAccessRegression {
         var actor = HologramWorkspace.ActionEndpoint.class.getDeclaredField("actor");
         actor.setAccessible(true);
         actor.set(endpoint, UUID.randomUUID());
+        var pendingInboxField = HologramStockNativeServer.class.getDeclaredField("hasPendingInbox");
+        pendingInboxField.setAccessible(true);
+        var pendingInbox = (java.util.concurrent.atomic.AtomicBoolean) pendingInboxField.get(server);
         for (boolean reset : new boolean[] { false, true }) {
             var lease = gate.acquire(new Object());
             var waiting = create.newInstance(endpoint, null, lease, null);
@@ -158,6 +161,7 @@ final class HologramNativeControllerAccessRegression {
                 .allocateInstance(HologramNativeProjectionJob.Observation.class);
             ownedObservation.set(waiting, pending);
             inbox.addLast(waiting);
+            pendingInbox.set(true);
             SimpleAssert.eq(1, gate.size(), "a sliced observation retains its ingress capacity until it terminates");
             if (reset) server.reset();
             else server.tick(Long.MAX_VALUE);
@@ -186,6 +190,7 @@ final class HologramNativeControllerAccessRegression {
         inbox.add(sleeping);
         var otherLease = gate.acquire(new Object());
         inbox.add(create.newInstance(endpoint, null, otherLease, null));
+        pendingInbox.set(true);
         server.tick(Long.MAX_VALUE);
         SimpleAssert.that(
             inbox.size() == 1 && inbox.peek() == sleeping && sleepingLease.active() && !otherLease.active(),

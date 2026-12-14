@@ -134,15 +134,33 @@ final class HologramAssemblyGeometry {
         }
     }
 
+    private enum Stage {
+        SORT_AND_SKY,
+        WAKE_AND_COMPONENTS,
+        REGIONS,
+        RUNOFF_AND_RECEIVERS,
+        DONE,
+        CANCELLED
+    }
+
     final List<Electrode> electrodes = new ArrayList<>();
     final int seed, roof, volume;
-    private final Frame frame;
-    private final HologramAssemblyField.Occupied scene;
-    private final Set<BlockPos> solids;
+    private Frame frame;
+    private HologramAssemblyField.Occupied scene;
+    private Set<BlockPos> solids;
     private final Map<Long, Integer> caps = new HashMap<>();
+    private Stage stage = Stage.SORT_AND_SKY;
+    private List<Electrode> shared;
+    private List<BlockPos> ordered;
+    private Set<Long> sky;
+    private List<List<BlockPos>> components;
+    private int componentIndex;
+    private int builtElectrodes;
+    private int electrodeLimit;
 
     HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene) {
         this(frame, cells, scene, null);
+        advance(Long.MAX_VALUE);
     }
 
     HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene,
@@ -150,15 +168,91 @@ final class HologramAssemblyGeometry {
         this.frame = frame;
         this.scene = scene;
         solids = cells;
+        this.shared = shared;
         seed = frame.job()
             .hashCode() + 317
             + frame.group() * 197;
         roof = frame.overallMaxY() + 1 - frame.minY();
         volume = cells.size();
-        List<BlockPos> ordered = new ArrayList<>(cells);
+    }
+
+    boolean isComplete() {
+        return stage == Stage.DONE;
+    }
+
+    boolean advance(long deadline) {
+        if (stage == Stage.DONE) return true;
+        if (stage == Stage.CANCELLED) return false;
+        while (stage != Stage.DONE) {
+            switch (stage) {
+                case SORT_AND_SKY:
+                    stepSortAndSky();
+                    stage = Stage.WAKE_AND_COMPONENTS;
+                    break;
+                case WAKE_AND_COMPONENTS:
+                    stepWakeAndComponents();
+                    stage = Stage.REGIONS;
+                    break;
+                case REGIONS:
+                    if (componentIndex < components.size() && builtElectrodes < electrodeLimit) {
+                        List<BlockPos> region = components.get(componentIndex++);
+                        builtElectrodes += buildRegion(
+                            region,
+                            sky,
+                            builtElectrodes,
+                            electrodeLimit - builtElectrodes,
+                            shared);
+                    }
+                    if (componentIndex >= components.size() || builtElectrodes >= electrodeLimit) {
+                        components = null;
+                        sky = null;
+                        shared = null;
+                        stage = Stage.RUNOFF_AND_RECEIVERS;
+                    }
+                    break;
+                case RUNOFF_AND_RECEIVERS:
+                    stepRunoffAndReceivers();
+                    stage = Stage.DONE;
+                    return true;
+                default:
+                    return false;
+            }
+            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+        }
+        return true;
+    }
+
+    void cancel() {
+        stage = Stage.CANCELLED;
+        shared = null;
+        ordered = null;
+        sky = null;
+        components = null;
+        frame = null;
+        scene = null;
+        solids = null;
+        walls.clear();
+        rim.clear();
+        arcs.clear();
+        floor.clear();
+        runoff.clear();
+        receivers.clear();
+        grounded.clear();
+        floorTiles.clear();
+        feet.clear();
+        electrodes.clear();
+        caps.clear();
+    }
+
+    void close() {
+        cancel();
+    }
+
+    private void stepSortAndSky() {
+        ordered = new ArrayList<>(solids);
         ordered.sort(ORDER);
         for (BlockPos p : ordered) caps.merge(column(p.x, p.z), p.y + 1, Math::max);
-        Set<Long> sky = new HashSet<>();
+        sky = new HashSet<>();
         for (BlockPos p : ordered) {
             long key = column(p.x, p.z);
             if (caps.get(key) != p.y + 1) continue;
@@ -169,9 +263,12 @@ final class HologramAssemblyGeometry {
             }
             if (exposed) sky.add(key);
         }
+    }
+
+    private void stepWakeAndComponents() {
         buildWake(ordered, sky);
-        List<List<BlockPos>> components = new ArrayList<>();
-        Set<BlockPos> left = new HashSet<>(cells);
+        components = new ArrayList<>();
+        Set<BlockPos> left = new HashSet<>(solids);
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         for (BlockPos start : ordered) if (left.remove(start)) {
             List<BlockPos> region = new ArrayList<>();
@@ -189,12 +286,13 @@ final class HologramAssemblyGeometry {
         components.sort(
             Comparator.<List<BlockPos>>comparingInt(List::size)
                 .reversed());
-        int built = 0;
-        int limit = shared == null ? 8 : Math.max(8, shared.size());
-        for (List<BlockPos> region : components) {
-            if (built == limit) break;
-            built += buildRegion(region, sky, built, limit - built, shared);
-        }
+        ordered = null;
+        componentIndex = 0;
+        builtElectrodes = 0;
+        electrodeLimit = shared == null ? 8 : Math.max(8, shared.size());
+    }
+
+    private void stepRunoffAndReceivers() {
         buildRunoff();
         double radius = Math.min(4.6, 1.45 + Math.cbrt(volume) * .17);
         Set<P> litShoes = new HashSet<>();
@@ -218,7 +316,10 @@ final class HologramAssemblyGeometry {
     }
 
     boolean exposed(int x, int y, int z, int side) {
-        return solids.contains(new BlockPos(x, y, z)) && !occupied(x + DX[side], y + DY[side], z + DZ[side]);
+        return solids != null && scene != null
+            && frame != null
+            && solids.contains(new BlockPos(x, y, z))
+            && !occupied(x + DX[side], y + DY[side], z + DZ[side]);
     }
 
     private boolean occupied(int x, int y, int z) {

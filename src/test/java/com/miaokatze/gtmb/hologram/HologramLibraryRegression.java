@@ -220,7 +220,13 @@ public final class HologramLibraryRegression {
                 "denied public upgrade preserves the original bytes");
             Object administrator = peer(player(UUID.randomUUID(), "UpgradeAdministrator"));
             set(administrator, "admin", true);
-            runWorker(active, () -> handle(active, administrator, upgrade));
+            runWorker(active, () -> {
+                handle(active, administrator, upgrade);
+                Method advance = TestSupport.method(HologramServerLibrary.class, "advanceUpgradeTask");
+                for (int guard = 0; guard < 1024 && get(active, "upgradeTask") != null; guard++) {
+                    advance.invoke(active);
+                }
+            });
             Path upgraded = HologramBlueprintFiles.resolve(entries, id);
             SimpleAssert.that(
                 !old.equals(upgraded) && Files.isRegularFile(upgraded)
@@ -675,6 +681,7 @@ public final class HologramLibraryRegression {
                         EntityPlayerMP reader = connectedLibraryPlayer("Quiet" + readers.size(), channels);
                         readers.add(reader);
                         peers.put(HologramLibraryFacade.actorId(reader), peer(reader));
+                        set(store, "hasPeers", true);
                     }
                     for (int tick = 0; tick < 12000; tick++) pump.invoke(store);
                     SimpleAssert.eq(size, peers.size(), "idle does not evict registered readers");

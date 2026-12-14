@@ -26,6 +26,7 @@ import com.miaokatze.gtmb.util.ServerTaskScheduler;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.PlayerEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import io.netty.channel.Channel;
 
@@ -37,6 +38,7 @@ public final class HologramLibraryFacade {
     private static boolean initialized;
     private static final ArrayBlockingQueue<Inbound> inbound = new ArrayBlockingQueue<>(
         HologramLibraryProtocol.INBOUND_REQUESTS);
+    private static volatile boolean inboundPending;
     private static final ConcurrentHashMap<UUID, HologramLibraryProtocol.RequestQuota> pending = new ConcurrentHashMap<>();
     private static final HologramLibraryProtocol.RequestQuota inboundQuota = new HologramLibraryProtocol.RequestQuota(
         HologramLibraryProtocol.ACTIVE_UPLOADS * HologramLibraryProtocol.MAX_UPLOAD_WINDOW,
@@ -46,6 +48,7 @@ public final class HologramLibraryFacade {
     private static final HologramRequestGate callbacks = new HologramRequestGate(2, 16);
     private static final int RETIRED_DRAFT_NOTICE_LIMIT = 64, RETIRED_DRAFT_NOTICES_PER_TICK = 4;
     private static final LinkedHashMap<UUID, SavePeerEndpoint> retiredDraftNotices = new LinkedHashMap<>();
+    private static volatile boolean hasRetiredDraftNotices;
     private static volatile BiConsumer<EntityPlayerMP, NBTTagCompound> draftReceiver;
 
     private HologramLibraryFacade() {}
@@ -114,13 +117,31 @@ public final class HologramLibraryFacade {
         return entry != null && entry.func_152644_a() >= 4;
     }
 
+    private static HologramServerLibrary ensureLibrary() {
+        HologramServerLibrary current = library;
+        if (current != null) return current;
+        synchronized (HologramLibraryFacade.class) {
+            current = library;
+            if (current == null) {
+                Path directory = blueprintDirectory();
+                current = new HologramServerLibrary(
+                    directory,
+                    directory.getParent()
+                        .resolve("config/gtmb/server-blueprint-library.cfg"));
+                library = current;
+            }
+            return current;
+        }
+    }
+
     public static HologramPresets.Preset get(EntityPlayerMP player, String id) throws IOException {
         if (id != null && id.startsWith("private_")) return HologramService.libraryPrivatePreset(player, id);
         if (!enabled()) return HologramPresets.getForUse(id);
         if (id == null) return null;
-        if (!id.startsWith("public_") || library == null) return null;
-        library.requireDownload(actorId(player));
-        return library.get(id);
+        if (!id.startsWith("public_")) return null;
+        HologramServerLibrary current = ensureLibrary();
+        current.requireDownload(actorId(player));
+        return current.get(id);
     }
 
     public static void setDraftReceiver(BiConsumer<EntityPlayerMP, NBTTagCompound> receiver) {
@@ -140,7 +161,7 @@ public final class HologramLibraryFacade {
         synchronized (pending) {
             UUID owner = actorId(player);
             boolean chunk = HologramLibraryProtocol.uploadChunk(request);
-            HologramServerLibrary current = library;
+            HologramServerLibrary current = enabled() ? ensureLibrary() : library;
             boolean admitted = chunk && current != null && current.uploadAdmitted(player, request);
             HologramLibraryProtocol.RequestQuota quota = pending.get(owner);
             if (quota == null) {
@@ -165,6 +186,7 @@ public final class HologramLibraryFacade {
             boolean offered = false;
             try {
                 offered = inbound.offer(new Inbound(player, (NBTTagCompound) request.copy(), quota, chunk));
+                if (offered) inboundPending = true;
             } finally {
                 if (!offered) {
                     quota.release(chunk);
@@ -193,15 +215,22 @@ public final class HologramLibraryFacade {
             UUID owner = actorId(player);
             SavePeerEndpoint pendingNotice = retiredDraftNotices.get(owner);
             if ((pendingNotice == null && retiredDraftNotices.size() < RETIRED_DRAFT_NOTICE_LIMIT)
-                || pendingNotice != null && !pendingNotice.current()) retiredDraftNotices.put(owner, notice);
+                || pendingNotice != null && !pendingNotice.current()) {
+                retiredDraftNotices.put(owner, notice);
+                hasRetiredDraftNotices = true;
+            }
         }
     }
 
     /** Chat only, coalesced per authenticated peer; a full notice queue is deliberately silent. */
     private static void flushRetiredDraftNotices() {
+        if (!hasRetiredDraftNotices) return;
         ArrayList<SavePeerEndpoint> ready;
         synchronized (retiredDraftNotices) {
-            if (retiredDraftNotices.isEmpty()) return;
+            if (retiredDraftNotices.isEmpty()) {
+                hasRetiredDraftNotices = false;
+                return;
+            }
             ready = new ArrayList<>(RETIRED_DRAFT_NOTICES_PER_TICK);
             var pendingNotices = retiredDraftNotices.values()
                 .iterator();
@@ -209,6 +238,7 @@ public final class HologramLibraryFacade {
                 ready.add(pendingNotices.next());
                 pendingNotices.remove();
             }
+            if (retiredDraftNotices.isEmpty()) hasRetiredDraftNotices = false;
         }
         for (SavePeerEndpoint notice : ready) if (notice.current()) retiredDraftNotice(notice.player);
     }
@@ -216,6 +246,7 @@ public final class HologramLibraryFacade {
     private static void clearRetiredDraftNotices() {
         synchronized (retiredDraftNotices) {
             retiredDraftNotices.clear();
+            hasRetiredDraftNotices = false;
         }
     }
 
@@ -517,6 +548,7 @@ public final class HologramLibraryFacade {
 
     public static void downloadDraft(EntityPlayerMP player, HologramPresets.Preset preset, String session,
         long revision, String replaceLocalId, String saveReceipt, long clientTaskToken) throws IOException {
+        if (enabled()) ensureLibrary();
         // Final fence also covers the integrated logical-server fallback and delayed review continuations.
         throw new IOException(SERVER_DRAFT_LOCAL_ONLY);
     }
@@ -557,6 +589,7 @@ public final class HologramLibraryFacade {
         HologramPresets.clearCache();
         synchronized (pending) {
             inbound.clear();
+            inboundPending = false;
             pending.clear();
             inboundQuota.clear();
         }
@@ -571,6 +604,7 @@ public final class HologramLibraryFacade {
     static synchronized void restartRuntime() {
         synchronized (pending) {
             inbound.clear();
+            inboundPending = false;
             pending.clear();
             inboundQuota.clear();
         }
@@ -587,20 +621,20 @@ public final class HologramLibraryFacade {
         public void tick(TickEvent.ServerTickEvent event) {
             MinecraftServer server = MinecraftServer.getServer();
             if (event.phase != TickEvent.Phase.END || server == null) return;
-            pruneSavedResults();
-            flushRetiredDraftNotices();
             HologramServerLibrary current = library;
-            if (current == null) {
-                current = new HologramServerLibrary(
-                    blueprintDirectory(),
-                    blueprintDirectory().getParent()
-                        .resolve("config/gtmb/server-blueprint-library.cfg"));
-                library = current;
-            }
-            current.heartbeat();
+            boolean hasInbound = inboundPending || !pending.isEmpty();
+            if (current == null && !hasInbound && savedResults.isEmpty() && !hasRetiredDraftNotices) return;
+            if (!savedResults.isEmpty()) pruneSavedResults();
+            if (hasRetiredDraftNotices) flushRetiredDraftNotices();
+            if (current == null && hasInbound) current = ensureLibrary();
+            if (current != null) current.heartbeat();
+            if (!hasInbound) return;
             for (int i = 0; i < 64; i++) {
                 Inbound next = inbound.poll();
-                if (next == null) break;
+                if (next == null) {
+                    inboundPending = !inbound.isEmpty();
+                    break;
+                }
                 synchronized (pending) {
                     next.quota.release(next.chunk);
                     inboundQuota.release(next.chunk);
@@ -621,7 +655,16 @@ public final class HologramLibraryFacade {
                     exportDraft(next.player, next.request);
                     continue;
                 }
+                if (current == null) current = ensureLibrary();
                 current.submit(next.player, next.request, isAdmin(next.player));
+            }
+        }
+
+        @SubscribeEvent
+        public void loggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+            if (event.player instanceof EntityPlayerMP player) {
+                HologramServerLibrary current = library;
+                if (current != null) current.playerLoggedOut(player);
             }
         }
     }

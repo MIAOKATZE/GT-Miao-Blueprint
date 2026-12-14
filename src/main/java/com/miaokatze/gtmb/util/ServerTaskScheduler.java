@@ -54,19 +54,19 @@ public final class ServerTaskScheduler {
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
+        Runnable task = SERVER_TASKS.poll();
+        if (task == null) return;
         long measured = com.miaokatze.gtmb.hologram.HologramRuntimeMetrics.serverTasksStarted();
         long deadline = System.nanoTime() + 5_000_000L;
         int executed = 0;
-        Runnable task;
-        while (executed < 64 && (executed == 0 || System.nanoTime() < deadline)
-            && (task = SERVER_TASKS.poll()) != null) {
+        do {
             executed++;
             try {
                 task.run();
             } catch (Throwable t) {
                 LOG.error("执行服务器主线程任务失败", t);
             }
-        }
+        } while (executed < 64 && System.nanoTime() < deadline && (task = SERVER_TASKS.poll()) != null);
         if (com.miaokatze.gtmb.hologram.HologramRuntimeMetrics.isEnabled())
             com.miaokatze.gtmb.hologram.HologramRuntimeMetrics
                 .serverTasksFinished(measured, executed, SERVER_TASKS.size());

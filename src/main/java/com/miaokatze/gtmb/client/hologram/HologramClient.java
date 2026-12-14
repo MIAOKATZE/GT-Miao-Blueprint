@@ -164,9 +164,16 @@ public final class HologramClient {
         // This client-only initialization precedes opening any editor; no file lookup in an action or frame.
         var directory = Minecraft.getMinecraft().mcDataDir;
         privateEditPreset = HologramPrivateEditPerformance.load(directory == null ? null : directory.toPath());
-        HologramPreviewAssets.install(
-            Minecraft.getMinecraft()
-                .getResourceManager());
+        net.minecraft.client.resources.IResourceManager resources = Minecraft.getMinecraft()
+            .getResourceManager();
+        HologramPreviewAssets.install(resources);
+        if (resources instanceof net.minecraft.client.resources.IReloadableResourceManager manager) {
+            manager.registerReloadListener(ignored -> {
+                HologramAreaOverlay.discardSurface();
+                hudLanguageGeneration++;
+                invalidateHudCache();
+            });
+        }
         HologramSelectionInput.install();
         HologramIsometricCamera.INSTANCE.install();
         HologramLibraryClient.INSTANCE.install();
@@ -787,10 +794,188 @@ public final class HologramClient {
         localAreaPoint(event.button == 0 ? 1 : 2, anchor[0], anchor[1], anchor[2], areaSelectionMode(control, shift));
     }
 
+    private static final int[] NUDGE_KEYS = { Keyboard.KEY_UP, Keyboard.KEY_DOWN, Keyboard.KEY_LEFT,
+        Keyboard.KEY_RIGHT };
+    private static HologramClientStockNative.Context cachedStockContext;
+    private static boolean wasActiveClientWork;
+    private static final java.util.ArrayList<String> hudLines = new java.util.ArrayList<>(8);
+    private static boolean hudCacheValid;
+    private static int hudScaledWidth, hudScaledHeight, hudScaleFactor;
+    private static long hudResourceGeneration, hudLanguageGeneration, hudCachedLanguageGeneration;
+    private static long hudStateDigest, hudProgressRevision;
+    private static String hudLanguageCode = "";
+    private static Object hudStateRef, hudLocalAreaViewRef, hudScreenRef;
+    private static String hudPlacementStatus = "";
+
+    private static void invalidateHudCache() {
+        hudCacheValid = false;
+        hudLines.clear();
+        hudStateRef = null;
+        hudLocalAreaViewRef = null;
+        hudScreenRef = null;
+        hudPlacementStatus = "";
+    }
+
+    private static HologramClientStockNative.Context stockContext(Minecraft mc) {
+        if (mc == null || mc.thePlayer == null || mc.theWorld == null || mc.getNetHandler() == null) {
+            cachedStockContext = null;
+            return null;
+        }
+        HologramClientStockNative.Context cached = cachedStockContext;
+        if (cached != null && cached.handler() == mc.getNetHandler()
+            && cached.world() == mc.theWorld
+            && cached.player() == mc.thePlayer
+            && cached.dimension() == mc.thePlayer.dimension) return cached;
+        cached = HologramClientStockNative.context(mc);
+        cachedStockContext = cached;
+        return cached;
+    }
+
+    private static boolean stockNativeActive(Minecraft mc) {
+        HologramClientStockNative.Context ctx = stockContext(mc);
+        if (ctx == null) return false;
+        return HologramClientStockNative.OWNER.pendingHere(ctx)
+            || !HologramClientStockNative.OWNER.worldStatus(ctx, System.nanoTime())
+                .isEmpty();
+    }
+
+    static boolean hasActiveClientWork(Minecraft mc) {
+        if (state != null || localArea != null || localAreaCapture != null) return true;
+        if (HologramBackgroundTasks.busy() || HologramBackgroundTasks.ownedPlacementTask()
+            || HologramBackgroundTasks.ownedPlacementVisible()) return true;
+        if (HologramIsometricCamera.INSTANCE.active() || HologramIsometricCamera.INSTANCE.blocksWorldInput())
+            return true;
+        if (HologramCutClient.INSTANCE.active() || HologramCutClient.INSTANCE.busy()) return true;
+        if (HologramLocalPlacement.INSTANCE.active()) return true;
+        if (HologramLibraryClient.INSTANCE.quickInProgress()) return true;
+        if (!snapshotInbox.idle() || preparingSnapshot != null
+            || !deferredSnapshots.isEmpty()
+            || snapshotFlowReceiving >= 0
+            || snapshotFlowConsumed >= 0
+            || snapshotFlowRetiring >= 0) return true;
+        if (mc != null) {
+            if (mc.thePlayer != null && com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector
+                .isProjector(mc.thePlayer.getHeldItem())) return true;
+            if (mc.currentScreen instanceof HologramScreen || mc.currentScreen instanceof HologramSettingsScreen)
+                return true;
+            if (HologramLocalControllerGhost.retainedPreview(mc) != null) return true;
+            if (stockNativeActive(mc)) return true;
+        }
+        return false;
+    }
+
+    private static long mixProgress(long hash, HologramProgress p, long now) {
+        if (p == null) return hash * 31L;
+        hash = hash * 31L + p.phase.hashCode();
+        hash = hash * 31L + p.detail.hashCode();
+        hash = hash * 31L + p.done;
+        hash = hash * 31L + p.total;
+        hash = hash * 31L + (p.complete ? 1L : 0L);
+        hash = hash * 31L + p.elapsedSeconds(now);
+        return hash;
+    }
+
+    private static long computeHudProgressRevision(HologramProgress worldProgress, HologramProgress snapshotProgress,
+        HologramProgress libraryProgress, long now) {
+        long h = 17L;
+        h = mixProgress(h, worldProgress, now);
+        h = mixProgress(h, snapshotProgress, now);
+        h = mixProgress(h, libraryProgress, now);
+        h = h * 31L + (HologramJobVisuals.waitingForFull() ? 1L : 0L);
+        boolean quick = HologramLibraryClient.INSTANCE.quickInProgress();
+        h = h * 31L + (quick ? 1L : 0L);
+        if (quick) {
+            h = h * 31L + HologramLibraryClient.INSTANCE.progressBytes();
+            h = h * 31L + HologramLibraryClient.INSTANCE.totalBytes();
+            h = h * 31L + HologramLibraryClient.INSTANCE.status()
+                .hashCode();
+        }
+        if (localAreaCapture != null) h = h * 31L + localAreaCapture.progress();
+        return h;
+    }
+
+    private static long computeHudStateDigest(Minecraft mc, HologramClientStockNative.Context stockCtx,
+        boolean projector, boolean isometric, boolean localPlacementActive, boolean bgBusy,
+        HologramWorldFlow.Stage stage, int[] targetAnchor) {
+        long h = 17L;
+        h = h * 31L + (projector ? 1L : 0L);
+        h = h * 31L + (isometric ? 1L : 0L);
+        h = h * 31L + (localPlacementActive ? 1L : 0L);
+        h = h * 31L + (bgBusy ? 1L : 0L);
+        h = h * 31L + stage.ordinal();
+        h = h * 31L + (stockCtx != null && HologramClientStockNative.OWNER.pendingHere(stockCtx) ? 1L : 0L);
+        h = h * 31L + (HologramBackgroundTasks.ownedPlacementTask() ? 1L : 0L);
+        h = h * 31L + (areaWorldContext() ? 1L : 0L);
+        h = h * 31L + (areaProjectorWorld() ? 1L : 0L);
+        h = h * 31L + (mc.theWorld == snapshotWorld ? 1L : 0L);
+        h = h * 31L + mc.thePlayer.dimension;
+        h = h * 31L + mc.thePlayer.inventory.currentItem;
+        ItemStack held = mc.thePlayer.getHeldItem();
+        if (held != null) {
+            h = h * 31L + System.identityHashCode(held.getItem());
+            h = h * 31L + held.getItemDamage();
+            if (held.hasTagCompound()) {
+                NBTTagCompound tag = held.getTagCompound();
+                h = h * 31L + tag.getString("gtitHologramToolId")
+                    .hashCode();
+                h = h * 31L + tag.getString("gtitHologramPreset")
+                    .hashCode();
+            }
+        }
+        h = h * 31L + HologramLibraryClient.INSTANCE.knownQuickSource();
+        if (localPlacementActive) {
+            h = h * 31L + (HologramLocalPlacement.INSTANCE.display() != null ? 1L : 0L);
+            h = h * 31L + (HologramLocalPlacement.INSTANCE.locked() ? 1L : 0L);
+            h = h * 31L + (HologramLocalPlacement.INSTANCE.carried() ? 1L : 0L);
+        }
+        if (bgBusy) h = h * 31L + HologramBackgroundTasks.status()
+            .hashCode();
+        if (state != null) {
+            h = h * 31L + state.data.getLong("planRevision");
+            h = h * 31L + state.data.getLong("uiSequence");
+            h = h * 31L + state.data.getLong("areaSelectionSequence");
+            h = h * 31L + state.data.getInteger("job");
+            h = h * 31L + (state.data.getBoolean("areaImporting") ? 1L : 0L);
+            h = h * 31L + (state.data.getBoolean("areaSelecting") ? 1L : 0L);
+            h = h * 31L + (state.data.getBoolean("capturePending") ? 1L : 0L);
+            h = h * 31L + (state.data.getBoolean("editCanUndo") ? 1L : 0L);
+            h = h * 31L + (state.data.getBoolean("draftAvailable") ? 1L : 0L);
+            h = h * 31L + state.data.getString("status")
+                .hashCode();
+            h = h * 31L + state.data.getString("selectedPresetId")
+                .hashCode();
+            h = h * 31L + (positionLockPending(state) ? 1L : 0L);
+            h = h * 31L + (pendingPositionLock.cancelling(state.data) ? 1L : 0L);
+            if (stage == HologramWorldFlow.Stage.LOCKED) {
+                int[] locked = positionLockPending(state) ? pendingPositionLock.anchor() : null;
+                if (locked != null) {
+                    h = h * 31L + locked[0];
+                    h = h * 31L + locked[1];
+                    h = h * 31L + locked[2];
+                } else {
+                    h = h * 31L + state.data.getInteger("x");
+                    h = h * 31L + state.data.getInteger("y");
+                    h = h * 31L + state.data.getInteger("z");
+                }
+            }
+        }
+        if (isometric || stage == HologramWorldFlow.Stage.MOVING || stage == HologramWorldFlow.Stage.AREA) {
+            h = h * 31L + (isometric ? cameraOffset : previewDistance.distance());
+            if (targetAnchor != null) {
+                h = h * 31L + targetAnchor[0];
+                h = h * 31L + targetAnchor[1];
+                h = h * 31L + targetAnchor[2];
+            } else {
+                h = h * 31L + Long.MIN_VALUE;
+            }
+        }
+        return h;
+    }
+
     private static boolean handlePlacementUse(Minecraft mc) {
-        var context = HologramClientStockNative.context(mc);
+        var context = stockContext(mc);
         var structure = HologramClientStockNative.OWNER;
-        boolean structurePending = structure.pendingHere(context);
+        boolean structurePending = context != null && structure.pendingHere(context);
         if (!structurePending && !HologramBackgroundTasks.ownedPlacementTask()) return false;
         if (usePressFence.consume() && shiftHeld()) {
             if (structurePending) structure.cancelHere(context, System.nanoTime());
@@ -804,83 +989,174 @@ public final class HologramClient {
         HologramWorldGuide.clearRenderWitness();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || mc.theWorld == null || mc.gameSettings.hideGUI) return;
-        java.util.List<String> lines = new java.util.ArrayList<>();
-        var stockContext = HologramClientStockNative.context(mc);
+        if (!hasActiveClientWork(mc)) {
+            invalidateHudCache();
+            return;
+        }
+        long now = System.nanoTime();
+        var stockContext = stockContext(mc);
         var stock = HologramClientStockNative.OWNER;
-        String placement = stock.worldStatus(stockContext, System.nanoTime());
+        String placement = stockContext == null ? "" : stock.worldStatus(stockContext, now);
         if (placement.isEmpty() && HologramBackgroundTasks.ownedPlacementVisible())
             placement = HologramBackgroundTasks.ownedPlacementStatus();
+        if (placement.isEmpty() && mc.currentScreen != null) {
+            invalidateHudCache();
+            return;
+        }
+        boolean projector = projectorWorld();
+        boolean isometric = HologramIsometricCamera.INSTANCE.active();
+        boolean localPlacementActive = projector && HologramLocalPlacement.INSTANCE.activeHeld()
+            && !HologramLocalPlacement.INSTANCE.submitting();
+        boolean bgBusy = projector && HologramBackgroundTasks.busy() && !HologramBackgroundTasks.ownedPlacementTask();
+        NBTTagCompound areaSelection = localAreaRenderSelection();
+        if (placement.isEmpty() && !isometric && !localPlacementActive && !bgBusy) {
+            NBTTagCompound cursorSelection = HologramCutClient.INSTANCE.selectionSnapshot();
+            if (cursorSelection == null && areaProjectorWorld()) cursorSelection = areaSelection;
+            if (cursorSelection != null) HologramWorldGuide.drawSelectionCursor(cursorSelection, event.resolution);
+        }
+        HologramWorldFlow.Stage stage = worldStage();
+        HologramProgress worldProgress = projector ? HologramClientProgress.view("server", "") : null;
+        HologramProgress snapshotProgress = projector ? HologramClientProgress.view("snapshot", "") : null;
+        HologramProgress libraryProgress = projector ? HologramLibraryClient.INSTANCE.progress() : null;
+        int[] targetAnchor = null;
+        if (placement.isEmpty() && !localPlacementActive && !bgBusy) {
+            if (isometric && !HologramCutClient.INSTANCE.cameraContext()
+                && areaSelection == null
+                && !areaProjectorWorld()
+                && stage == HologramWorldFlow.Stage.MOVING) {
+                targetAnchor = cameraPositioning() ? movingAnchor(state) : worldTarget(false).anchor;
+            } else if (!isometric && areaSelection == null
+                && projector
+                && state != null
+                && mc.theWorld == snapshotWorld
+                && (stage == HologramWorldFlow.Stage.MOVING || stage == HologramWorldFlow.Stage.AREA)) {
+                    targetAnchor = stage == HologramWorldFlow.Stage.AREA ? areaSelectionAnchor() : movingAnchor(state);
+                }
+        }
+        boolean cacheable = !HologramCutClient.INSTANCE.active() && !HologramCutClient.INSTANCE.busy();
+        int scaledW = event.resolution.getScaledWidth();
+        int scaledH = event.resolution.getScaledHeight();
+        int scaleF = event.resolution.getScaleFactor();
+        long resGen = HologramPreviewAssets.resourceGeneration();
+        long langGen = hudLanguageGeneration;
+        String lang = mc.gameSettings != null && mc.gameSettings.language != null ? mc.gameSettings.language : "";
+        long progressRev = cacheable ? computeHudProgressRevision(worldProgress, snapshotProgress, libraryProgress, now)
+            : 0L;
+        long stateDigest = cacheable
+            ? computeHudStateDigest(
+                mc,
+                stockContext,
+                projector,
+                isometric,
+                localPlacementActive,
+                bgBusy,
+                stage,
+                targetAnchor)
+            : 0L;
+        if (cacheable && hudCacheValid
+            && hudScaledWidth == scaledW
+            && hudScaledHeight == scaledH
+            && hudScaleFactor == scaleF
+            && hudResourceGeneration == resGen
+            && hudCachedLanguageGeneration == langGen
+            && hudLanguageCode.equals(lang)
+            && hudStateRef == state
+            && hudLocalAreaViewRef == areaSelection
+            && hudScreenRef == mc.currentScreen
+            && hudStateDigest == stateDigest
+            && hudProgressRevision == progressRev
+            && hudPlacementStatus.equals(placement)) {
+            if (!hudLines.isEmpty()) HologramWorldGuide.draw(hudLines, event.resolution);
+            return;
+        }
+        hudLines.clear();
+        populateAreaGuide(
+            mc,
+            event.resolution,
+            stockContext,
+            stock,
+            placement,
+            now,
+            projector,
+            isometric,
+            localPlacementActive,
+            bgBusy,
+            stage,
+            areaSelection,
+            worldProgress,
+            snapshotProgress,
+            libraryProgress,
+            targetAnchor);
+        if (cacheable) {
+            hudCacheValid = true;
+            hudScaledWidth = scaledW;
+            hudScaledHeight = scaledH;
+            hudScaleFactor = scaleF;
+            hudResourceGeneration = resGen;
+            hudCachedLanguageGeneration = langGen;
+            hudLanguageCode = lang;
+            hudStateRef = state;
+            hudLocalAreaViewRef = areaSelection;
+            hudScreenRef = mc.currentScreen;
+            hudStateDigest = stateDigest;
+            hudProgressRevision = progressRev;
+            hudPlacementStatus = placement;
+        } else {
+            hudCacheValid = false;
+        }
+        if (!hudLines.isEmpty()) HologramWorldGuide.draw(hudLines, event.resolution);
+    }
+
+    private static void populateAreaGuide(Minecraft mc, net.minecraft.client.gui.ScaledResolution resolution,
+        HologramClientStockNative.Context stockContext, HologramClientStockNative.Flow stock, String placement,
+        long now, boolean projector, boolean isometric, boolean localPlacementActive, boolean bgBusy,
+        HologramWorldFlow.Stage stage, NBTTagCompound areaSelection, HologramProgress worldProgress,
+        HologramProgress snapshotProgress, HologramProgress libraryProgress, int[] targetAnchor) {
+        java.util.List<String> lines = hudLines;
         if (!placement.isEmpty()) {
             lines.add(placement);
-            if (mc.currentScreen == null && projectorWorld()
-                && (stock.pendingHere(stockContext) || HologramBackgroundTasks.ownedPlacementTask()))
+            if (mc.currentScreen == null && projector
+                && ((stockContext != null && stock.pendingHere(stockContext))
+                    || HologramBackgroundTasks.ownedPlacementTask()))
                 lines.add(text("worldGuideStopPlacement", "Shift + right-click: stop placement"));
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
         if (mc.currentScreen != null) return;
         HologramIsometricCamera.INSTANCE.guide(lines);
-        if (HologramIsometricCamera.INSTANCE.active()) {
-            cameraGuide(lines, event.resolution);
+        if (isometric) {
+            cameraGuide(lines, targetAnchor, now);
             return;
         }
-        if (projectorWorld() && HologramLocalPlacement.INSTANCE.activeHeld()
-            && !HologramLocalPlacement.INSTANCE.submitting()) {
-            if (HologramIsometricCamera.INSTANCE.active()) {
-                lines.add(
-                    text(
-                        HologramLocalPlacement.INSTANCE.locked() ? "camera.placementLocked" : "camera.placementMoving",
-                        "Left: lock / confirm placement"));
-                if (HologramLocalPlacement.INSTANCE.locked())
-                    lines.add(text("worldGuideSelectionKeys", "Arrows: move"));
-                HologramWorldGuide.draw(lines, event.resolution);
-                return;
-            }
+        if (localPlacementActive) {
             lines.add(
                 HologramLocalPlacement.INSTANCE.display() == null ? "正在准备蓝图预览…"
                     : HologramLocalPlacement.INSTANCE.locked() ? "位置已锁定；右键核对材料，Shift + 右键解锁" : "移动鼠标预览位置；右键锁定位置");
             lines.add("R：水平旋转 · Ctrl + R：垂直旋转 · Esc：取消");
             if (HologramLocalPlacement.INSTANCE.locked()) lines.add("方向键：微调位置 · Alt + 上/下：高度");
             if (HologramLocalPlacement.INSTANCE.carried()) lines.add(HologramControllerPicker.word("quick_help"));
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
-        if (projectorWorld() && HologramBackgroundTasks.busy() && !HologramBackgroundTasks.ownedPlacementTask()) {
+        if (bgBusy) {
             lines.add(HologramBackgroundTasks.status());
             lines.add(text("worldGuideBackground", "Right-click: return to the current task"));
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
-        HologramProgress worldProgress = HologramClientProgress.view("server", "");
-        if (projectorWorld() && worldProgress != null)
-            lines.add(HologramProgressView.summary(worldProgress, System.nanoTime()));
-        HologramProgress snapshotProgress = HologramClientProgress.view("snapshot", "");
-        if (projectorWorld() && snapshotProgress != null && (worldProgress == null || !snapshotProgress.complete))
-            lines.add(HologramProgressView.summary(snapshotProgress, System.nanoTime()));
-        if (projectorWorld() && HologramJobVisuals.waitingForFull())
-            lines.add(HologramProgressView.phase("job.visualLag"));
-        HologramProgress libraryProgress = HologramLibraryClient.INSTANCE.progress();
-        if (projectorWorld() && libraryProgress != null)
-            lines.add(HologramProgressView.summary(libraryProgress, System.nanoTime()));
-        NBTTagCompound cursorSelection = HologramCutClient.INSTANCE.selectionSnapshot();
-        if (cursorSelection == null && areaProjectorWorld()) cursorSelection = localAreaRenderSelection();
-        if (cursorSelection != null) HologramWorldGuide.drawSelectionCursor(cursorSelection, event.resolution);
-        if (HologramCutClient.INSTANCE.guide(lines)) {
-            HologramWorldGuide.draw(lines, event.resolution);
-            return;
-        }
-        if (projectorWorld() && HologramLibraryClient.INSTANCE.quickInProgress()) lines.add(
+        if (projector && worldProgress != null) lines.add(HologramProgressView.summary(worldProgress, now));
+        if (projector && snapshotProgress != null && (worldProgress == null || !snapshotProgress.complete))
+            lines.add(HologramProgressView.summary(snapshotProgress, now));
+        if (projector && HologramJobVisuals.waitingForFull()) lines.add(HologramProgressView.phase("job.visualLag"));
+        if (projector && libraryProgress != null) lines.add(HologramProgressView.summary(libraryProgress, now));
+        if (HologramCutClient.INSTANCE.guide(lines)) return;
+        if (projector && HologramLibraryClient.INSTANCE.quickInProgress()) lines.add(
             HologramLibraryClient.INSTANCE.status() + " · "
                 + HologramLibraryClient.bytes(HologramLibraryClient.INSTANCE.progressBytes())
                 + " / "
                 + HologramLibraryClient.bytes(HologramLibraryClient.INSTANCE.totalBytes()));
-        HologramWorldFlow.Stage stage = worldStage();
-        if (state != null && pendingPositionLock.cancelling(state.data) && projectorWorld())
+        if (state != null && pendingPositionLock.cancelling(state.data) && projector)
             lines.add(text("worldGuideLockCancelling", "Cancelling placement…"));
         if (stage == HologramWorldFlow.Stage.WORKSPACE) {
-            if (projectorWorld() && !HologramLibraryClient.INSTANCE.quickInProgress()
+            if (projector && !HologramLibraryClient.INSTANCE.quickInProgress()
                 && (state == null || !pendingPositionLock.cancelling(state.data))) idleGuide(lines);
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
         if (stage == HologramWorldFlow.Stage.AREA && areaWorldContext() && !areaProjectorWorld()) {
@@ -888,28 +1164,27 @@ public final class HologramClient {
                 text(
                     "worldGuideAreaPaused",
                     "Area selection paused · Hold the same projector to continue · Esc exits selection"));
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
-        NBTTagCompound areaSelection = localAreaRenderSelection();
         if (areaSelection != null) {
             if (localAreaCapture != null) {
                 lines.add(
                     text("worldGuideAreaImport", "Importing selected area") + " " + localAreaCapture.progress() + "%");
-                HologramWorldGuide.draw(lines, event.resolution);
                 return;
             }
             lines.add(
                 text(
-                    HologramIsometricCamera.INSTANCE.active() ? "worldGuideArea.camera" : "worldGuideArea",
+                    isometric ? "worldGuideArea.camera" : "worldGuideArea",
                     "Select corners locally; Shift + right-click imports; Esc cancels"));
             HologramWorldGuide.selectionGuide(lines, areaSelection);
-            HologramWorldGuide.draw(lines, event.resolution);
             return;
         }
-        if (!projectorWorld() || state == null || mc.theWorld != snapshotWorld) return;
-        if (areaSelection == null) areaSelection = state.data;
-        String key = state != null && state.data.getBoolean("areaImporting") ? "worldGuideAreaImport"
+        if (!projector || state == null || mc.theWorld != snapshotWorld) {
+            lines.clear();
+            return;
+        }
+        areaSelection = state.data;
+        String key = state.data.getBoolean("areaImporting") ? "worldGuideAreaImport"
             : stage == HologramWorldFlow.Stage.AREA ? "worldGuideArea"
                 : stage == HologramWorldFlow.Stage.MOVING ? "worldGuideMoving"
                     : stage == HologramWorldFlow.Stage.LOCKED ? "worldGuideLocked"
@@ -917,9 +1192,7 @@ public final class HologramClient {
         lines.add(
             positionLockPending(state)
                 ? text("worldGuideLockPending", "Position locked; checking with the server… Esc cancels")
-                : text(
-                    HologramIsometricCamera.INSTANCE.active() ? key + ".camera" : key,
-                    "Left-click: select / lock / confirm"));
+                : text(isometric ? key + ".camera" : key, "Left-click: select / lock / confirm"));
         if (stage == HologramWorldFlow.Stage.AREA && !state.data.getBoolean("areaImporting")) {
             net.minecraft.nbt.NBTTagList regions = areaSelection.getTagList("areaRegions", 10);
             int subtracted = 0;
@@ -936,14 +1209,15 @@ public final class HologramClient {
             HologramWorldGuide.selectionGuide(lines, areaSelection);
         }
         if (stage == HologramWorldFlow.Stage.MOVING || stage == HologramWorldFlow.Stage.AREA) {
-            int[] anchor = stage == HologramWorldFlow.Stage.AREA ? areaSelectionAnchor() : movingAnchor(state);
+            int[] anchor = targetAnchor != null ? targetAnchor
+                : stage == HologramWorldFlow.Stage.AREA ? areaSelectionAnchor() : movingAnchor(state);
             if (anchor == null)
                 lines.add(text("camera.noTarget", "No valid displayed target / target chunk is not loaded"));
             else lines.add(
                 String.format(
                     java.util.Locale.ROOT,
                     text("worldGuideTarget", "Distance %d | Target %d, %d, %d | Alt + scroll: distance"),
-                    HologramIsometricCamera.INSTANCE.active() ? cameraOffset : previewDistance.distance(),
+                    isometric ? cameraOffset : previewDistance.distance(),
                     anchor[0],
                     anchor[1],
                     anchor[2]));
@@ -962,19 +1236,16 @@ public final class HologramClient {
             String status = HologramUiText.reason(state.data.getString("status"));
             if (!positionLockPending(state) && !status.isEmpty()) lines.add(status);
         }
-        HologramWorldGuide.draw(lines, event.resolution);
     }
 
     /** The active camera shows its own gestures, without ordinary-view or unrelated tool guidance. */
-    private static void cameraGuide(java.util.List<String> lines,
-        net.minecraft.client.gui.ScaledResolution resolution) {
+    private static void cameraGuide(java.util.List<String> lines, int[] cachedTarget, long now) {
         NBTTagCompound selection = HologramCutClient.INSTANCE.selectionSnapshot();
         if (selection == null && areaProjectorWorld()) selection = localAreaRenderSelection();
         if (selection == null && areaProjectorWorld() && state != null) selection = state.data;
         if (selection != null) {
             lines.clear();
             HologramWorldGuide.selectionGuide(lines, selection);
-            HologramWorldGuide.draw(lines, resolution);
             return;
         } else if (HologramCutClient.INSTANCE.cameraContext()) {
             HologramCutClient.INSTANCE.guide(lines);
@@ -986,10 +1257,11 @@ public final class HologramClient {
         }
         HologramProgress progress = HologramClientProgress.view("server", "");
         String status = HologramCutClient.INSTANCE.cameraContext() ? HologramCutClient.INSTANCE.cameraStatus()
-            : progress == null ? "" : HologramProgressView.summary(progress, System.nanoTime());
+            : progress == null ? "" : HologramProgressView.summary(progress, now);
         if (!status.isEmpty()) lines.add(status);
         else if (selection != null || worldStage() == HologramWorldFlow.Stage.MOVING) {
-            int[] target = cameraPositioning() ? movingAnchor(state) : worldTarget(false).anchor;
+            int[] target = cachedTarget != null ? cachedTarget
+                : cameraPositioning() ? movingAnchor(state) : worldTarget(false).anchor;
             lines.add(
                 target == null ? text("camera.noTarget", "No visible loaded target / camera updating")
                     : String.format(
@@ -1000,7 +1272,6 @@ public final class HologramClient {
                         target[2],
                         cameraOffset));
         }
-        HologramWorldGuide.draw(lines, resolution);
     }
 
     /** Only observed local metadata: no catalog requests, file access, or snapshot/preview preparation. */
@@ -1037,8 +1308,12 @@ public final class HologramClient {
     @SubscribeEvent
     public void clientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
-        HologramIsometricCamera.INSTANCE.tick();
+        Minecraft mc = Minecraft.getMinecraft();
         syncSnapshotWorld();
+        boolean active = hasActiveClientWork(mc);
+        if (!active && !wasActiveClientWork && !inputScreenChanged) return;
+        wasActiveClientWork = active;
+        HologramIsometricCamera.INSTANCE.tick();
         HologramBackgroundTasks.tick();
         installDecoded(snapshotInbox.poll());
         prepareSnapshotStep();
@@ -1046,7 +1321,6 @@ public final class HologramClient {
         HologramLibraryClient.INSTANCE.tick();
         HologramLocalPlacement.INSTANCE.tick();
         HologramCutClient.INSTANCE.tick();
-        Minecraft mc = Minecraft.getMinecraft();
         HologramLocalControllerGhost.tickHeld(mc);
         advanceLocalAreaCapture(mc);
         ItemStack tool = mc.thePlayer == null ? null : mc.thePlayer.getHeldItem();
@@ -1128,16 +1402,16 @@ public final class HologramClient {
         long tick = mc.theWorld == null ? 0 : mc.theWorld.getTotalWorldTime();
         String currentSession = enabled ? state.session : "";
         boolean changed = contextChanged || !nudgeInputSession.equals(currentSession);
+        if (!enabled && !changed && queuedRepeatKey < 0) return;
         nudgeInputSession = currentSession;
         nudgeDispatch
             .sync(currentSession, state == null ? -1 : state.data.getLong("planRevision"), tick, changed || !enabled);
         if (changed || !enabled) queuedRepeatKey = -1;
-        int[] keys = { Keyboard.KEY_UP, Keyboard.KEY_DOWN, Keyboard.KEY_LEFT, Keyboard.KEY_RIGHT };
         int fired = -1, pressed = 0;
         boolean repeat = false;
         boolean repeatHeld = queuedRepeatKey < 0;
-        for (int i = 0; i < keys.length; i++) {
-            boolean held = Keyboard.isCreated() && Keyboard.isKeyDown(keys[i]);
+        for (int i = 0; i < NUDGE_KEYS.length; i++) {
+            boolean held = Keyboard.isCreated() && Keyboard.isKeyDown(NUDGE_KEYS[i]);
             if (i == queuedRepeatKey) repeatHeld = held;
             if (held) pressed++;
             if (nudgeKeys[i].sample(held, enabled, changed, tick)) {
@@ -1803,6 +2077,9 @@ public final class HologramClient {
         Object connection = Minecraft.getMinecraft()
             .getNetHandler();
         if (world == assemblyWorld && connection == assemblyConnection) return;
+        HologramAreaOverlay.discardSurface();
+        invalidateHudCache();
+        cachedStockContext = null;
         HologramLocalControllerGhost.clear();
         controllerOpen.forgetTarget();
         boolean connectionChanged = connection != assemblyConnection;
@@ -2400,6 +2677,8 @@ public final class HologramClient {
         }
         // A decoded server cancellation can precede an already arriving new-session snapshot.
         if (state != null) retire(state.session);
+        HologramAreaOverlay.discardSurface();
+        invalidateHudCache();
         HologramRenderer.release();
         HologramJobVisuals.bind(null);
         state = null;
@@ -2428,6 +2707,12 @@ public final class HologramClient {
 
     @SubscribeEvent
     public void renderWorld(RenderWorldLastEvent event) {
+        Minecraft mc = Minecraft.getMinecraft();
+        syncSnapshotWorld();
+        if (!hasActiveClientWork(mc)) {
+            HologramAreaOverlay.clearRenderWitness();
+            return;
+        }
         try (SliceBackend.Scope scope = SliceBackend.worldPreview()) {
             renderWorldPreview(event);
         }

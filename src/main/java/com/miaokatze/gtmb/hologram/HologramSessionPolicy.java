@@ -125,19 +125,52 @@ final class HologramSessionPolicy {
         return !s.cancelled && jobTool(s) != null && validWorldContext(s);
     }
 
+    static void invalidateControllerCheck(HologramSession s) {
+        if (s != null) s.invalidateControllerCheck();
+    }
+
+    private static int controllerState(HologramSession s) {
+        long tick = HologramWorkBudget.serverTickSerial();
+        if (tick > 0L && s.controllerCheckTick == tick
+            && s.controllerCheckState != HologramSession.CONTROLLER_CHECK_UNSET) {
+            if (s.controllerCheckState != HologramSession.CONTROLLER_CHECK_MATCHES
+                || (s.target != null && !s.target.isInvalid()
+                    && (!(s.target instanceof IGregTechTileEntity)
+                        || ((IGregTechTileEntity) s.target).getMetaTileEntity() == s.context))) {
+                return s.controllerCheckState;
+            }
+            s.invalidateControllerCheck();
+        }
+        int state;
+        if (!s.libraryWorld.blockExists(s.x, s.y, s.z)) {
+            state = HologramSession.CONTROLLER_CHECK_UNLOADED;
+        } else if (s.target != null && controllerMatches(s)) {
+            state = HologramSession.CONTROLLER_CHECK_MATCHES;
+        } else {
+            state = HologramSession.CONTROLLER_CHECK_REPLACED;
+        }
+        if (tick > 0L) {
+            s.controllerCheckTick = tick;
+            s.controllerCheckState = state;
+        }
+        return state;
+    }
+
     private static boolean validWorldContext(HologramSession s) {
-        return !s.player.isDead && s.player.dimension == s.dimension
-            && s.player.worldObj == s.libraryWorld
-            && (!s.virtual || !s.virtualPlacement
-                || !s.virtualLocked
-                || (HologramWorldFlow.worldPosition(s.x, s.y, s.z, s.player.worldObj.getHeight())
-                    && s.player.worldObj.blockExists(s.x, s.y, s.z)))
-            && (s.target == null || (s.player.worldObj.blockExists(s.x, s.y, s.z) && controllerMatches(s)));
+        if (s.player.isDead || s.player.dimension != s.dimension || s.player.worldObj != s.libraryWorld) return false;
+        boolean needsVirtualBlock = s.virtual && s.virtualPlacement && s.virtualLocked;
+        if (needsVirtualBlock && !HologramWorldFlow.worldPosition(s.x, s.y, s.z, s.player.worldObj.getHeight()))
+            return false;
+        if (!needsVirtualBlock && s.target == null) return true;
+        int state = controllerState(s);
+        if (needsVirtualBlock && state == HologramSession.CONTROLLER_CHECK_UNLOADED) return false;
+        return s.target == null || state == HologramSession.CONTROLLER_CHECK_MATCHES;
     }
 
     static boolean controllerReplaced(HologramSession s) {
         // A missing chunk alone says nothing about the controller in it.
-        return s.libraryWorld.blockExists(s.x, s.y, s.z) && !controllerMatches(s);
+        if (s.target == null) return false;
+        return controllerState(s) == HologramSession.CONTROLLER_CHECK_REPLACED;
     }
 
     private static boolean controllerMatches(HologramSession s) {

@@ -73,6 +73,7 @@ public final class HologramJobLifecycleRegression {
                     && HologramSessionPolicy.saveValid(s),
                 "locked blueprint admits commands and reviewed saves beyond the old anchor radii");
             world.unloaded = true;
+            HologramWorkBudget.startServerTick();
             SimpleAssert.that(
                 !HologramSessionPolicy.valid(s) && !HologramSessionPolicy.jobValid(s),
                 "unloaded locked anchors remain invalid at any distance");
@@ -91,8 +92,10 @@ public final class HologramJobLifecycleRegression {
             world.occupant = controller;
             s.virtual = false;
             s.target = controller;
+            HologramWorkBudget.startServerTick();
             SimpleAssert.that(HologramSessionPolicy.valid(s), "a loaded identical controller opens beyond 64 blocks");
             world.occupant = new net.minecraft.tileentity.TileEntity();
+            HologramWorkBudget.startServerTick();
             SimpleAssert
                 .that(!HologramSessionPolicy.valid(s), "controller replacement still invalidates remote commands");
             world.occupant = null;

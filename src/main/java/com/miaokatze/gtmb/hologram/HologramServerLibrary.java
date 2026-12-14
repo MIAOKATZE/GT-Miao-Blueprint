@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -47,6 +48,8 @@ final class HologramServerLibrary {
     static final long MAX_PUBLIC_DTO_BYTES = 512L * 1024 * 1024;
     private static final long MAX_RESERVED_BYTES = 2L * HologramBlueprintArtifact.MAX_BYTES;
     private static final Field LIST_FIELD = listField();
+    private static final long PUMP_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    private static final long UPGRADE_SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(15);
     private final Path directory;
     private final HologramNativePublicStore nativePublic;
     private final ScheduledThreadPoolExecutor worker;
@@ -57,6 +60,7 @@ final class HologramServerLibrary {
     private volatile HologramLibraryConfig config;
     private volatile boolean closed;
     private volatile boolean ready;
+    private volatile boolean hasPeers;
     private volatile long runtimeEpoch;
     private volatile String loadFailure;
     private long storedBytes, publicDtoBytes, reservedBytes, downloadBytes, catalogRevision = 1;
@@ -64,6 +68,10 @@ final class HologramServerLibrary {
     private int activeUploads, cursor;
     // Guarded by this. The server wakes the worker; active transfers renew their own next round.
     private boolean peerWork;
+    private ScheduledFuture<?> scheduledPump;
+    private long scheduledPumpAtNanos;
+    private UpgradeTask upgradeTask;
+    private boolean inPump;
     private final HologramLibraryProtocol.FairBudget uploadBudget = new HologramLibraryProtocol.FairBudget(true);
     private final HologramLibraryProtocol.FairBudget downloadBudget = new HologramLibraryProtocol.FairBudget();
 
@@ -81,6 +89,10 @@ final class HologramServerLibrary {
                 config = new HologramLibraryConfig(configFile.toFile());
                 load();
                 ready = true;
+                synchronized (this) {
+                    if (peerWork || !tasks.isEmpty() || activeUploads > 0 || activeDownloads > 0 || upgradeTask != null)
+                        schedulePump(0L);
+                }
             } catch (IOException | RuntimeException failure) {
                 GTMiaoBlueprint.LOG.error("Server blueprint library could not load", failure);
                 loadFailure = failure.getMessage() == null ? failure.getClass()
@@ -88,7 +100,18 @@ final class HologramServerLibrary {
                 closed = true;
             }
         });
-        worker.scheduleAtFixedRate(this::pumpSafely, 50, 50, TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void schedulePump(long delayNanos) {
+        if (closed || worker.isShutdown()) return;
+        long clampedDelay = Math.max(0L, delayNanos);
+        long targetAt = System.nanoTime() + clampedDelay;
+        if (scheduledPump != null && !scheduledPump.isDone()) {
+            if (scheduledPumpAtNanos - targetAt <= 0L) return;
+            scheduledPump.cancel(false);
+        }
+        scheduledPumpAtNanos = targetAt;
+        scheduledPump = worker.schedule(this::pumpSafely, clampedDelay, TimeUnit.NANOSECONDS);
     }
 
     synchronized void submit(EntityPlayerMP player, NBTTagCompound request, boolean admin) {
@@ -111,6 +134,7 @@ final class HologramServerLibrary {
             if (peer != null) {
                 peer.online = false;
                 trusted.retire(peer);
+                schedulePump(0L);
                 HologramLibraryFacade
                     .error(player, "Server library connection changed; retry", request.getLong("clientTaskToken"));
                 return;
@@ -126,6 +150,7 @@ final class HologramServerLibrary {
                         candidate.online = false;
                         trusted.retire(candidate);
                         idle.remove();
+                        hasPeers = !peers.isEmpty();
                         break;
                     }
                 }
@@ -139,6 +164,7 @@ final class HologramServerLibrary {
             }
             peer = new Peer(player);
             peers.put(peer.owner, peer);
+            hasPeers = true;
         }
         peer.admin = admin;
         if (cancelling) {
@@ -150,6 +176,7 @@ final class HologramServerLibrary {
         if (!peer.requests.offer(request, admitted(peer, request))) {
             error(peer, "Server library request queue is busy; retry later", request.getLong("clientTaskToken"));
         }
+        schedulePump(0L);
     }
 
     /** Immutable transfer identity plus volatile admission, without native world access on Netty. */
@@ -170,17 +197,39 @@ final class HologramServerLibrary {
         return true;
     }
 
-    synchronized void heartbeat() {
-        if (peers.isEmpty()) return;
-        for (Peer peer : peers.values()) {
-            peer.online = peer.player.playerNetServerHandler != null
-                && peer.player.playerNetServerHandler.netManager != null
-                && peer.player.playerNetServerHandler.netManager.isChannelOpen();
-            if (!peer.online) {
-                peerWork = true;
-                trusted.retire(peer);
+    void heartbeat() {
+        if (!hasPeers) return;
+        synchronized (this) {
+            if (peers.isEmpty()) {
+                hasPeers = false;
+                return;
             }
-            peer.admin = HologramLibraryFacade.isAdmin(peer.player);
+            boolean disconnected = false;
+            for (Peer peer : peers.values()) {
+                peer.online = peer.player.playerNetServerHandler != null
+                    && peer.player.playerNetServerHandler.netManager != null
+                    && peer.player.playerNetServerHandler.netManager.isChannelOpen();
+                if (!peer.online) {
+                    peerWork = true;
+                    disconnected = true;
+                    trusted.retire(peer);
+                }
+                peer.admin = HologramLibraryFacade.isAdmin(peer.player);
+            }
+            if (disconnected) schedulePump(0L);
+        }
+    }
+
+    void playerLoggedOut(EntityPlayerMP player) {
+        if (!hasPeers || player == null) return;
+        UUID owner = HologramLibraryFacade.actorId(player);
+        synchronized (this) {
+            Peer peer = peers.get(owner);
+            if (peer == null || peer.player != player) return;
+            peer.online = false;
+            peerWork = true;
+            trusted.retire(peer);
+            schedulePump(0L);
         }
     }
 
@@ -258,6 +307,10 @@ final class HologramServerLibrary {
     }
 
     private void pumpSafely() {
+        synchronized (this) {
+            scheduledPump = null;
+            scheduledPumpAtNanos = 0L;
+        }
         try {
             if (!closed && config != null) pump();
         } catch (RuntimeException failure) {
@@ -267,6 +320,12 @@ final class HologramServerLibrary {
             closed = true;
             List<Peer> failed;
             synchronized (this) {
+                upgradeTask = null;
+                if (scheduledPump != null) {
+                    scheduledPump.cancel(false);
+                    scheduledPump = null;
+                    scheduledPumpAtNanos = 0L;
+                }
                 failed = new ArrayList<>(peers.values());
             }
             for (Peer peer : failed) {
@@ -282,87 +341,115 @@ final class HologramServerLibrary {
     }
 
     private void pump() {
-        Runnable task = tasks.poll();
-        if (task != null) task.run();
-        List<Peer> round;
-        int start;
-        synchronized (this) {
-            if (peers.isEmpty()) return;
-            start = Math.floorMod(cursor++, peers.size());
-            if (task == null && !peerWork && activeUploads == 0 && activeDownloads == 0) return;
-            // Consume before processing: a concurrent submit or disconnect cannot be erased on exit.
-            peerWork = false;
-            round = new ArrayList<>(peers.values());
-        }
-        long now = System.nanoTime();
-        for (int n = 0; n < round.size(); n++) {
-            Peer peer = round.get((start + n) % round.size());
-            if (!peer.online || peer.upload != null
-                && (!peer.upload.valid || now - peer.upload.lastActivity > HologramLibraryProtocol.TIMEOUT_NANOS)) {
-                long clientTaskToken = taskToken(peer);
-                abort(peer);
-                clearDownload(peer);
-                if (peer.online) error(peer, "Upload timed out; retry", clientTaskToken);
-                else synchronized (this) {
-                    peers.remove(peer.owner, peer);
-                }
-                continue;
-            }
-            NBTTagCompound control;
+        inPump = true;
+        try {
+            Runnable task = tasks.poll();
+            if (task != null) task.run();
+            List<Peer> round;
+            int start;
             synchronized (this) {
-                control = peer.requests.pollControl();
+                if (peers.isEmpty()) {
+                    if (upgradeTask != null && !upgradeTask.valid(closed, runtimeEpoch)) upgradeTask = null;
+                    if (!tasks.isEmpty() || upgradeTask != null) schedulePump(0L);
+                    return;
+                }
+                start = Math.floorMod(cursor++, peers.size());
+                if (task == null && !peerWork && activeUploads == 0 && activeDownloads == 0 && upgradeTask == null) {
+                    if (!tasks.isEmpty()) schedulePump(0L);
+                    return;
+                }
+                // Consume before processing: a concurrent submit or disconnect cannot be erased on exit.
+                peerWork = false;
+                round = new ArrayList<>(peers.values());
             }
-            if (control != null) process(peer, control);
-        }
-        // Every peer gets one opportunity per round; no UUID can drain the shared bucket first.
-        for (int pass = 0; pass < 4; pass++) {
-            boolean progressed = false;
+            long now = System.nanoTime();
             for (int n = 0; n < round.size(); n++) {
                 Peer peer = round.get((start + n) % round.size());
-                NBTTagCompound request;
-                synchronized (this) {
-                    request = peer.requests.peekChunk();
-                }
-                if (request == null || !peer.online) continue;
-                int length = request.getByteArray("data").length;
-                if (length > 0 && length <= HologramLibraryProtocol.CHUNK_BYTES
-                    && !uploadBudget.take(peer.owner, length, config.view().uploadKiB * 1024, System.nanoTime()))
-                    continue;
-                synchronized (this) {
-                    request = peer.requests.pollChunk();
-                }
-                if (request != null) {
-                    process(peer, request);
-                    progressed = true;
-                }
-            }
-            if (!progressed) break;
-        }
-        for (Peer peer : round) {
-            flushUploadAck(peer);
-            sendUpgradeReport(peer);
-        }
-        // A single 16 KiB slice per 50ms caps throughput at 320 KiB/s regardless
-        // of configuration. Drain a bounded number of fair rounds instead.
-        for (int pass = 0; pass < 4; pass++) {
-            for (int n = 0; n < round.size(); n++) {
-                Peer peer = round.get((start + n) % round.size());
-                try {
-                    sendDownload(peer, now);
-                } catch (RuntimeException failure) {
+                if (!peer.online || peer.upload != null
+                    && (!peer.upload.valid || now - peer.upload.lastActivity > HologramLibraryProtocol.TIMEOUT_NANOS)) {
                     long clientTaskToken = taskToken(peer);
+                    abort(peer);
                     clearDownload(peer);
-                    error(peer, failure.getMessage(), clientTaskToken);
+                    if (peer.online) error(peer, "Upload timed out; retry", clientTaskToken);
+                    else synchronized (this) {
+                        peers.remove(peer.owner, peer);
+                        hasPeers = !peers.isEmpty();
+                    }
+                    continue;
                 }
+                NBTTagCompound control;
+                synchronized (this) {
+                    control = peer.requests.pollControl();
+                }
+                if (control != null) process(peer, control);
             }
-        }
-        synchronized (this) {
+            // Every peer gets one opportunity per round; no UUID can drain the shared bucket first.
+            boolean uploadThrottled = false;
+            for (int pass = 0; pass < 4; pass++) {
+                boolean progressed = false;
+                for (int n = 0; n < round.size(); n++) {
+                    Peer peer = round.get((start + n) % round.size());
+                    NBTTagCompound request;
+                    synchronized (this) {
+                        request = peer.requests.peekChunk();
+                    }
+                    if (request == null || !peer.online) continue;
+                    int length = request.getByteArray("data").length;
+                    if (length > 0 && length <= HologramLibraryProtocol.CHUNK_BYTES
+                        && !uploadBudget.take(peer.owner, length, config.view().uploadKiB * 1024, System.nanoTime())) {
+                        uploadThrottled = true;
+                        continue;
+                    }
+                    synchronized (this) {
+                        request = peer.requests.pollChunk();
+                    }
+                    if (request != null) {
+                        process(peer, request);
+                        progressed = true;
+                    }
+                }
+                if (!progressed) break;
+            }
             for (Peer peer : round) {
-                if (peer.upgradeReport != null || !peer.requests.isEmpty()) {
-                    peerWork = true;
-                    break;
+                flushUploadAck(peer);
+                sendUpgradeReport(peer);
+            }
+            // A single 16 KiB slice per 50ms caps throughput at 320 KiB/s regardless
+            // of configuration. Drain a bounded number of fair rounds instead.
+            for (int pass = 0; pass < 4; pass++) {
+                for (int n = 0; n < round.size(); n++) {
+                    Peer peer = round.get((start + n) % round.size());
+                    try {
+                        sendDownload(peer, now);
+                    } catch (RuntimeException failure) {
+                        long clientTaskToken = taskToken(peer);
+                        clearDownload(peer);
+                        error(peer, failure.getMessage(), clientTaskToken);
+                    }
                 }
             }
+            // Advance at most one bounded upgrade slice after servicing all peers' control/upload/download.
+            advanceUpgradeTask();
+            synchronized (this) {
+                boolean hasReport = false;
+                boolean hasPending = false;
+                for (Peer peer : round) {
+                    if (peer.upgradeReport != null) hasReport = true;
+                    if (!peer.requests.isEmpty()) hasPending = true;
+                }
+                boolean concurrentWake = peerWork;
+                if (hasReport || hasPending || upgradeTask != null) peerWork = true;
+                if (!tasks.isEmpty() || upgradeTask != null
+                    || hasReport
+                    || concurrentWake
+                    || (hasPending && !uploadThrottled)) {
+                    schedulePump(0L);
+                } else if (hasPending || activeUploads > 0 || activeDownloads > 0) {
+                    schedulePump(PUMP_INTERVAL_NANOS);
+                }
+            }
+        } finally {
+            inPump = false;
         }
     }
 
@@ -827,99 +914,167 @@ final class HologramServerLibrary {
         if (token <= 0) throw new IOException("Invalid library upgrade task");
         if (peer.upgradeReport != null && peer.upgradeReport.token > peer.retiredThrough)
             throw new IOException("A library upgrade report is already active");
-        List<NBTTagCompound> report = new ArrayList<>();
-        int upgraded = 0, current = 0, skipped = 0;
-        long epoch = runtimeEpoch;
-        for (Entry previous : new ArrayList<>(published.values())) {
-            if (!peer.online || token <= peer.retiredThrough || closed || epoch != runtimeEpoch) break;
-            NBTTagCompound row = new NBTTagCompound();
-            row.setString("id", previous.id());
-            if (previous.nativeSlot != null) {
-                row.setString("state", "current");
-                report.add(row);
-                current++;
-                continue;
-            }
-            try {
-                requireUpgradeAdmin(peer.admin);
-                if (!peer.online || closed || epoch != runtimeEpoch)
-                    throw new IOException("Library connection or runtime changed");
-                HologramBlueprintArtifact.Artifact original = storedArtifact(previous);
-                byte[] source = HologramBlueprintPreviewBinding.sourceJson(original.json);
-                byte[] compact = HologramBlueprintUpgrade.migrate(
-                    source,
-                    HologramBlueprintArtifact.MAX_JSON_BYTES,
-                    () -> peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch);
-                if (source == compact) {
-                    row.setString("state", "current");
-                    current++;
-                } else {
-                    HologramBlueprintArtifact.Artifact migratedPair = HologramBlueprintArtifact
-                        .transfer(compact, original);
-                    compact = migratedPair.json;
-                    byte[] bound = migratedPair.png;
-                    Envelope envelope = new Envelope();
-                    envelope.owner = previous.owner.toString();
-                    envelope.uploadedBy = previous.uploadedBy;
-                    // Reuse already admitted immutable cells; the IO worker must not re-resolve registries.
-                    HologramPresets.Preset migrated = previous.blueprint;
-                    if (HologramBlueprintUpgrade
-                        .status(migrated.nativeBlueprint == null ? "" : migrated.nativeBlueprint.gtmbVersion) > 0) {
-                        migrated = HologramSnapshotMetadataSource.copyMetadata(previous.blueprint);
-                        migrated.cells.addAll(previous.blueprint.cells);
-                        migrated.palette.addAll(previous.blueprint.palette);
-                        com.google.gson.JsonObject header = HologramBlueprintCompactCodec
-                            .displayRows(compact).blueprint;
-                        migrated.nativeBlueprint = new com.google.gson.Gson()
-                            .fromJson(header.get("nativeBlueprint"), HologramBlueprintVersions.Metadata.class);
-                        migrated.modVersions.put(
-                            "gtmb",
-                            header.getAsJsonObject("modVersions")
-                                .get("gtmb")
-                                .getAsString());
-                        migrated.fullyVoucherCovered = header.get("fullyVoucherCovered")
-                            .getAsBoolean();
-                    }
-                    envelope.blueprint = migrated;
-                    Entry replacement = new Entry(
-                        envelope,
-                        compact.length + bound.length,
-                        HologramBlueprintContentHash.of(compact),
-                        previous.revision + 1,
-                        compact);
-                    long nextBytes = storedBytes - previous.bytes + replacement.bytes;
-                    long nextDtoBytes = publicDtoBytes - previous.dtoBytes + replacement.dtoBytes;
-                    if (nextBytes > MAX_STORED_BYTES) throw new IOException("Server library byte budget is full");
-                    if (nextDtoBytes > MAX_PUBLIC_DTO_BYTES)
-                        throw new IOException("Server library expanded DTO memory budget is full");
-                    String warning = writePublicPair(
-                        previous.blueprint.id,
-                        compact,
-                        bound,
-                        () -> peer.online && peer.admin
-                            && token > peer.retiredThrough
-                            && !closed
-                            && epoch == runtimeEpoch);
-                    Map<String, Entry> next = new LinkedHashMap<>(published);
-                    next.put(previous.blueprint.id, replacement);
-                    publishIndex(next);
-                    storedBytes = nextBytes;
-                    publicDtoBytes = nextDtoBytes;
-                    catalogRevision++;
-                    row.setString("state", "upgraded");
-                    row.setString("reason", warning.substring(0, Math.min(512, warning.length())));
-                    upgraded++;
-                }
-            } catch (IOException | RuntimeException failure) {
-                row.setString("state", "skipped");
-                String reason = failure.getMessage() == null ? failure.getClass()
-                    .getSimpleName() : failure.getMessage();
-                row.setString("reason", reason.substring(0, Math.min(512, reason.length())));
-                skipped++;
-            }
-            report.add(row);
+        if (upgradeTask != null && upgradeTask.valid(closed, runtimeEpoch))
+            throw new IOException("A library upgrade is already active");
+        upgradeTask = new UpgradeTask(peer, token, runtimeEpoch, new ArrayList<>(published.values()));
+        if (!inPump) advanceUpgradeTask();
+    }
+
+    private void advanceUpgradeTask() {
+        UpgradeTask task = upgradeTask;
+        if (task == null) return;
+        if (!task.valid(closed, runtimeEpoch)) {
+            upgradeTask = null;
+            return;
         }
-        peer.upgradeReport = new UpgradeReport(token, report, upgraded, current, skipped);
+        long deadline = System.nanoTime() + UPGRADE_SLICE_NANOS;
+        int processed = 0;
+        while (!task.done()) {
+            if (!task.valid(closed, runtimeEpoch)) {
+                upgradeTask = null;
+                return;
+            }
+            if (processed >= 1 || System.nanoTime() >= deadline) break;
+            Entry previous = task.entries.get(task.index++);
+            upgradeSingleEntry(task, previous);
+            processed++;
+        }
+        if (task.done()) {
+            upgradeTask = null;
+            if (task.valid(closed, runtimeEpoch)) {
+                task.peer.upgradeReport = new UpgradeReport(
+                    task.token,
+                    task.report,
+                    task.upgraded,
+                    task.current,
+                    task.skipped);
+            }
+        }
+    }
+
+    private void upgradeSingleEntry(UpgradeTask task, Entry previous) {
+        Peer peer = task.peer;
+        long token = task.token;
+        long epoch = task.epoch;
+        NBTTagCompound row = new NBTTagCompound();
+        row.setString("id", previous.id());
+        Entry live = published.get(previous.id());
+        if (live == null || live != previous || live.revision != previous.revision) {
+            row.setString("state", "skipped");
+            row.setString("reason", "Blueprint changed or was deleted during library upgrade");
+            task.skipped++;
+            task.report.add(row);
+            return;
+        }
+        if (previous.nativeSlot != null) {
+            row.setString("state", "current");
+            task.report.add(row);
+            task.current++;
+            return;
+        }
+        try {
+            requireUpgradeAdmin(peer.admin);
+            if (!task.valid(closed, runtimeEpoch)) throw new IOException("Library connection or runtime changed");
+            HologramBlueprintArtifact.Artifact original = storedArtifact(previous);
+            byte[] source = HologramBlueprintPreviewBinding.sourceJson(original.json);
+            byte[] compact = HologramBlueprintUpgrade.migrate(
+                source,
+                HologramBlueprintArtifact.MAX_JSON_BYTES,
+                () -> peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch);
+            if (source == compact) {
+                row.setString("state", "current");
+                task.current++;
+            } else {
+                HologramBlueprintArtifact.Artifact migratedPair = HologramBlueprintArtifact.transfer(compact, original);
+                compact = migratedPair.json;
+                byte[] bound = migratedPair.png;
+                Envelope envelope = new Envelope();
+                envelope.owner = previous.owner.toString();
+                envelope.uploadedBy = previous.uploadedBy;
+                // Reuse already admitted immutable cells; the IO worker must not re-resolve registries.
+                HologramPresets.Preset migrated = previous.blueprint;
+                if (HologramBlueprintUpgrade
+                    .status(migrated.nativeBlueprint == null ? "" : migrated.nativeBlueprint.gtmbVersion) > 0) {
+                    migrated = HologramSnapshotMetadataSource.copyMetadata(previous.blueprint);
+                    migrated.cells.addAll(previous.blueprint.cells);
+                    migrated.palette.addAll(previous.blueprint.palette);
+                    com.google.gson.JsonObject header = HologramBlueprintCompactCodec.displayRows(compact).blueprint;
+                    migrated.nativeBlueprint = GSON
+                        .fromJson(header.get("nativeBlueprint"), HologramBlueprintVersions.Metadata.class);
+                    migrated.modVersions.put(
+                        "gtmb",
+                        header.getAsJsonObject("modVersions")
+                            .get("gtmb")
+                            .getAsString());
+                    migrated.fullyVoucherCovered = header.get("fullyVoucherCovered")
+                        .getAsBoolean();
+                }
+                envelope.blueprint = migrated;
+                Entry replacement = new Entry(
+                    envelope,
+                    compact.length + bound.length,
+                    HologramBlueprintContentHash.of(compact),
+                    previous.revision + 1,
+                    compact);
+                if (!task.valid(closed, runtimeEpoch)) throw new IOException("Library connection or runtime changed");
+                Entry latest = published.get(previous.blueprint.id);
+                if (latest == null || latest != previous || latest.revision != previous.revision)
+                    throw new IOException("Blueprint changed during library upgrade");
+                long nextBytes = storedBytes - previous.bytes + replacement.bytes;
+                long nextDtoBytes = publicDtoBytes - previous.dtoBytes + replacement.dtoBytes;
+                if (nextBytes > MAX_STORED_BYTES) throw new IOException("Server library byte budget is full");
+                if (nextDtoBytes > MAX_PUBLIC_DTO_BYTES)
+                    throw new IOException("Server library expanded DTO memory budget is full");
+                String warning = writePublicPair(
+                    previous.blueprint.id,
+                    compact,
+                    bound,
+                    () -> peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch);
+                Map<String, Entry> next = new LinkedHashMap<>(published);
+                next.put(previous.blueprint.id, replacement);
+                publishIndex(next);
+                storedBytes = nextBytes;
+                publicDtoBytes = nextDtoBytes;
+                catalogRevision++;
+                row.setString("state", "upgraded");
+                row.setString("reason", warning.substring(0, Math.min(512, warning.length())));
+                task.upgraded++;
+            }
+        } catch (IOException | RuntimeException failure) {
+            row.setString("state", "skipped");
+            String reason = failure.getMessage() == null ? failure.getClass()
+                .getSimpleName() : failure.getMessage();
+            row.setString("reason", reason.substring(0, Math.min(512, reason.length())));
+            task.skipped++;
+        }
+        task.report.add(row);
+    }
+
+    private static final class UpgradeTask {
+
+        final Peer peer;
+        final long token;
+        final long epoch;
+        final List<Entry> entries;
+        final List<NBTTagCompound> report;
+        int index;
+        int upgraded, current, skipped;
+
+        UpgradeTask(Peer peer, long token, long epoch, List<Entry> entries) {
+            this.peer = peer;
+            this.token = token;
+            this.epoch = epoch;
+            this.entries = entries;
+            this.report = new ArrayList<>(entries.size());
+        }
+
+        boolean valid(boolean closed, long runtimeEpoch) {
+            return peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch;
+        }
+
+        boolean done() {
+            return index >= entries.size();
+        }
     }
 
     private void sendUpgradeReport(Peer peer) {
@@ -993,10 +1148,20 @@ final class HologramServerLibrary {
     static HologramPresets.Preset canonical(HologramPresets.Preset source) throws IOException {
         HologramPresets.Preset copy = HologramPresets.copy(source);
         HologramPresets.validate(copy);
+        // Public library canonicalization never trusts the uploader's self-reported deidentificationLevel.
+        copy.deidentificationLevel = Math
+            .max(HologramDeidentification.PUBLIC_SHARE_FLOOR, HologramDeidentification.level(copy));
         for (List<HologramPresets.Cell> cells : java.util.Arrays.asList(copy.cells, copy.palette)) {
+            if (cells == null) continue;
             for (HologramPresets.Cell cell : cells) {
-                rejectDropPayload(HologramBlueprintNbt.decode(cell.tileNbt));
-                rejectDropPayload(HologramBlueprintNbt.decode(cell.itemNbt));
+                NBTTagCompound tile = HologramBlueprintNbt.decode(cell.tileNbt);
+                NBTTagCompound item = HologramBlueprintNbt.decode(cell.itemNbt);
+                rejectDropPayload(tile);
+                rejectDropPayload(item);
+                if (HologramNetworkSchemas.sanitizeExternalReferencesStrict(cell.block(), cell.damage, tile)
+                    && tile != null) cell.tileNbt = HologramBlueprintNbt.encodeCanonical(tile);
+                if (HologramNetworkSchemas.sanitizeExternalReferencesStrict(cell.block(), cell.damage, item)
+                    && item != null) cell.itemNbt = HologramBlueprintNbt.encodeCanonical(item);
             }
         }
         // Portable library data has no live-world context, including while canonicalizing on the I/O worker.
@@ -1061,7 +1226,11 @@ final class HologramServerLibrary {
 
     boolean enqueue(Runnable task) {
         long epoch = runtimeEpoch;
-        return !closed && tasks.offer(() -> { if (epoch == runtimeEpoch && !closed) task.run(); });
+        if (closed || !tasks.offer(() -> { if (epoch == runtimeEpoch && !closed) task.run(); })) return false;
+        synchronized (this) {
+            schedulePump(0L);
+        }
+        return true;
     }
 
     /** Retire capabilities immediately; serialize temporary-file cleanup with the existing writer. */
@@ -1076,13 +1245,21 @@ final class HologramServerLibrary {
             if (peer.download != null) peer.download.valid = false;
         }
         peers.clear();
+        hasPeers = false;
+        upgradeTask = null;
         tasks.clear();
+        if (scheduledPump != null) {
+            scheduledPump.cancel(false);
+            scheduledPump = null;
+            scheduledPumpAtNanos = 0L;
+        }
         worker.execute(() -> {
             for (Peer peer : retired) {
                 abort(peer);
                 clearDownload(peer);
             }
         });
+        schedulePump(0L);
     }
 
     void changeConfig(boolean admin, long revision, int up, int down, int max) throws IOException {
@@ -1234,11 +1411,20 @@ final class HologramServerLibrary {
     void stop() {
         closed = true;
         trusted.clear();
+        synchronized (this) {
+            upgradeTask = null;
+            if (scheduledPump != null) {
+                scheduledPump.cancel(false);
+                scheduledPump = null;
+                scheduledPumpAtNanos = 0L;
+            }
+        }
         worker.execute(() -> {
             List<Peer> copy;
             synchronized (this) {
                 copy = new ArrayList<>(peers.values());
                 peers.clear();
+                hasPeers = false;
             }
             for (Peer peer : copy) {
                 peer.online = false;

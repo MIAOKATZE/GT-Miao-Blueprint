@@ -140,26 +140,34 @@ final class HologramWorkspaceScheduler {
     private static void continueSession(HologramSession s) {
         if (s.voucherCoverageTask != null) {
             s.voucherCoverageTask.tick();
+            s.invalidateControllerCheck();
             return;
         }
         if (s.attachmentTask != null) {
             s.attachmentTask.tick();
+            s.invalidateControllerCheck();
             return;
         }
         if (s.capturePending) {
             HologramBuildPreparation.tickPending(s);
+            s.invalidateControllerCheck();
             return;
         }
         if (HologramStructureProjection.pending(s)) {
             HologramStructureProjection.tick(s);
+            s.invalidateControllerCheck();
             return;
         }
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         if (area != null && area.importing) {
-            if (canAdvanceImport(area)) HologramAreaWorkflow.tickImport(s, area);
-            else HologramSnapshotPreparation.tick(s);
-        } else if (s.localPlanPending && s.localPlanError.isEmpty()) HologramDeferredPlanRefresh.tick(s);
-        else HologramSnapshotPreparation.tick(s);
+            if (canAdvanceImport(area)) {
+                HologramAreaWorkflow.tickImport(s, area);
+                s.invalidateControllerCheck();
+            } else HologramSnapshotPreparation.tick(s);
+        } else if (s.localPlanPending && s.localPlanError.isEmpty()) {
+            HologramDeferredPlanRefresh.tick(s);
+            s.invalidateControllerCheck();
+        } else HologramSnapshotPreparation.tick(s);
     }
 
     private static void tickSession(HologramSession s) {
@@ -168,10 +176,12 @@ final class HologramWorkspaceScheduler {
         if (HologramWorkspace.find(s.player.getUniqueID()) != s) return;
         if (s.voucherCoverageTask != null) {
             s.voucherCoverageTask.tick();
+            s.invalidateControllerCheck();
             return;
         }
         if (s.attachmentTask != null) {
             s.attachmentTask.tick();
+            s.invalidateControllerCheck();
             return;
         }
         if (!HologramSessionPolicy.tickValid(s) || s.libraryWorld != s.player.worldObj) {
@@ -179,12 +189,16 @@ final class HologramWorkspaceScheduler {
             HologramProjectorWorkflow.libraryCloseUi(s);
             if (!HologramWorkspace.areaSessionOwned(s)) HologramWorkspace.clearAreaSelection(s);
         }
-        if (HologramExecutionReview.tick(s)) return;
+        if (HologramExecutionReview.tick(s)) {
+            s.invalidateControllerCheck();
+            return;
+        }
         HologramArea area = HologramWorkspace.AREAS.get(s.player.getUniqueID());
         if (area != null && area.importing && !HologramSessionPolicy.valid(s) && HologramWorkspace.areaSessionOwned(s))
             return;
         if (area != null && area.importing) {
             HologramAreaWorkflow.tickImport(s, area);
+            s.invalidateControllerCheck();
             // The published selection baseline is independent of the private staging import. Keep
             // its pending UI snapshot moving while preserving the scheduler's shared tick deadline.
             long snapshotDeadline = HologramWorkBudget.deadline(2_000_000L);
@@ -195,11 +209,13 @@ final class HologramWorkspaceScheduler {
         }
         if (s.capturePending) {
             HologramBuildPreparation.tickPending(s);
+            s.invalidateControllerCheck();
             return;
         }
         if (s.localPlanPending) {
             if (!s.localPlanError.isEmpty() && HologramSnapshotPreparation.tick(s)) return;
             HologramDeferredPlanRefresh.tick(s);
+            s.invalidateControllerCheck();
             return;
         }
         HologramSnapshotPreparation.tick(s);

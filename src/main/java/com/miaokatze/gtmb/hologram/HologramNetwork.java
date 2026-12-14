@@ -62,6 +62,8 @@ public final class HologramNetwork {
         });
     private static final Map<UUID, CutOutbox> cutOutgoing = new LinkedHashMap<>();
     private static HologramSnapshotAssembly cutPreviewAssembly = new HologramSnapshotAssembly();
+    private static volatile boolean hasCutPreview;
+    private static long cutPreviewLastActivity;
     private static long cutPreviewGeneration, cutPreviewSequence = -1;
     private static BiConsumer<NBTTagCompound, INetHandler> cutPreviewReceiver;
     private static final java.util.concurrent.ThreadPoolExecutor cutPreviewDecoder = new java.util.concurrent.ThreadPoolExecutor(
@@ -463,6 +465,8 @@ public final class HologramNetwork {
         cutPreviewGeneration++;
         cutPreviewSequence = -1;
         cutPreviewAssembly = new HologramSnapshotAssembly();
+        hasCutPreview = false;
+        cutPreviewLastActivity = 0L;
         cutPreviewDecoder.getQueue()
             .clear();
     }
@@ -771,9 +775,15 @@ public final class HologramNetwork {
                     if (message.index != 0) return null;
                     cutPreviewSequence = message.sequence;
                 }
+                long now = System.nanoTime();
                 byte[] complete = cutPreviewAssembly
-                    .accept(message.sequence, message.total, message.index, message.bytes, System.nanoTime());
-                if (complete == null) return null;
+                    .accept(message.sequence, message.total, message.index, message.bytes, now);
+                if (complete == null) {
+                    cutPreviewLastActivity = now;
+                    hasCutPreview = true;
+                    return null;
+                }
+                hasCutPreview = false;
                 long generation = cutPreviewGeneration;
                 cutPreviewDecoder.getQueue()
                     .clear();
@@ -1379,12 +1389,20 @@ public final class HologramNetwork {
     /** Main-thread FIFO: one bounded fragment per player and tick, including every ACK snapshot. */
     public static final class TransportTicks {
 
+        private static final long CUT_PREVIEW_TIMEOUT_NS = 30_000_000_000L;
+
         @SubscribeEvent
         public void clientTick(TickEvent.ClientTickEvent event) {
             if (event.phase != TickEvent.Phase.END) return;
             HologramAttachmentUpload.clientTick();
-            synchronized (cutTransportLock) {
-                cutPreviewAssembly.expire(System.nanoTime());
+            if (hasCutPreview) {
+                long now = System.nanoTime();
+                synchronized (cutTransportLock) {
+                    if (hasCutPreview) {
+                        cutPreviewAssembly.expire(now);
+                        if (now - cutPreviewLastActivity > CUT_PREVIEW_TIMEOUT_NS) hasCutPreview = false;
+                    }
+                }
             }
         }
 
@@ -1402,13 +1420,19 @@ public final class HologramNetwork {
         }
 
         private void tickTransfers() {
-            if (!snapshotFlows.isEmpty()) snapshotFlows.values()
-                .removeIf(flow -> !flow.current(flow.player) || !progressConnected(flow.player));
             HologramAttachmentUpload.tick();
             HologramSnapshotPreparation.pruneRetired();
+            HologramCutPreviewTransfers.tick(channel);
+            if (outgoing.isEmpty() && cutOutgoing.isEmpty()) {
+                if (!snapshotFlows.isEmpty() && (HologramWorkBudget.serverTickSerial() & 31L) == 0L)
+                    snapshotFlows.values()
+                        .removeIf(flow -> !flow.current(flow.player) || !progressConnected(flow.player));
+                return;
+            }
+            if (!snapshotFlows.isEmpty()) snapshotFlows.values()
+                .removeIf(flow -> !flow.current(flow.player) || !progressConnected(flow.player));
             if (!outgoing.isEmpty()) tickEncoding();
             if (!cutOutgoing.isEmpty()) tickCuts();
-            HologramCutPreviewTransfers.tick(channel);
             if (outgoing.isEmpty()) return;
             tickOutboxes();
         }
@@ -1438,12 +1462,15 @@ public final class HologramNetwork {
 
         private void tickOutboxes() {
             // Rotate only the initial file-like hydration queues; normal interaction snapshots retain their FIFO.
-            java.util.List<Outbox> initial = new java.util.ArrayList<>();
+            java.util.List<Outbox> initial = null;
             for (Outbox box : outgoing.values()) {
                 OutgoingSnapshot first = box.snapshots.peekFirst();
-                if (first != null && first.bytes != null && first.libraryInitial) initial.add(box);
+                if (first != null && first.bytes != null && first.libraryInitial) {
+                    if (initial == null) initial = new java.util.ArrayList<>();
+                    initial.add(box);
+                }
             }
-            if (!initial.isEmpty()) {
+            if (initial != null) {
                 int start = publicSnapshotCursor++ % initial.size();
                 for (int n = 0; n < initial.size(); n++) {
                     Outbox box = initial.get((start + n) % initial.size());
@@ -1897,7 +1924,12 @@ public final class HologramNetwork {
     /** Generic owner-thread Action only; stock/normal layer and library ingress never come through here. */
     static void dispatchWorkspaceAction(EntityPlayerMP player, NBTTagCompound tag) {
         if (HologramWorkspace.stockNativePrivate(player)) return;
-        HologramControllerOpen.dispatch(player, tag, () -> dispatch(player, tag));
+        try {
+            HologramControllerOpen.dispatch(player, tag, () -> dispatch(player, tag));
+        } finally {
+            HologramSession current = HologramWorkspace.find(player.getUniqueID());
+            if (current != null) current.invalidateControllerCheck();
+        }
     }
 
     private static void dispatch(EntityPlayerMP player, NBTTagCompound tag) {

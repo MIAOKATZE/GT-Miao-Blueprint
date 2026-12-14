@@ -105,7 +105,7 @@ public final class HologramAssemblyAnimation {
         void seal() {
             if (sealed >= 0) return;
             sealed = world.getTotalWorldTime();
-            HologramAssemblyMask.publish(world);
+            publishMask(world);
             var sections = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
             for (Group g : groups) for (Piece p : g.parts.values()) for (Cell c : p.cells) {
                 long section = HologramAssemblyMask.section(c.x(), c.y(), c.z());
@@ -130,7 +130,8 @@ public final class HologramAssemblyAnimation {
     private final List<Piece> finishing = new ArrayList<>();
     private long nextRelease = Long.MAX_VALUE, checkedUpload = -1;
     private final DoubleBuffer clip = BufferUtils.createDoubleBuffer(4);
-    private World world;
+    private volatile World world;
+    private boolean maskDirty;
     private HologramAssemblyApproach approach;
     private static boolean installed;
 
@@ -322,10 +323,10 @@ public final class HologramAssemblyAnimation {
 
     private void schedule(INetHandler connection, int dimension, Runnable operation) {
         Minecraft mc = Minecraft.getMinecraft();
-        World incoming = mc.theWorld;
         mc.func_152344_a(() -> {
+            World incoming = mc.theWorld;
             if (!HologramAnimationConfig.enabled() || incoming == null
-                || incoming != mc.theWorld
+                || incoming.provider == null
                 || dimension != incoming.provider.dimensionId
                 || connection != mc.getNetHandler()) return;
             if (world != incoming) clear(incoming);
@@ -342,7 +343,13 @@ public final class HologramAssemblyAnimation {
     }
 
     private static void cover(Cell c, int delta) {
+        INSTANCE.maskDirty = true;
         HologramAssemblyMask.change(c.x(), c.y(), c.z(), delta, INSTANCE.world);
+    }
+
+    private void publishMask(World target) {
+        maskDirty = false;
+        HologramAssemblyMask.publish(target);
     }
 
     private void mask(Mask mask) {
@@ -495,8 +502,11 @@ public final class HologramAssemblyAnimation {
                         part.mesh.prepare(deadline);
                         if (!part.mesh.complete()) return;
                     }
-                    if (System.nanoTime() >= deadline) return;
-                    group.field.prepare();
+                    if (!group.field.ready()) {
+                        if (System.nanoTime() >= deadline) return;
+                        if (!group.field.prepare(deadline)) return;
+                        if (!group.field.ready()) return;
+                    }
                 }
                 warm.nativeReady = world.getTotalWorldTime();
             }
@@ -571,11 +581,18 @@ public final class HologramAssemblyAnimation {
             return;
         }
         if (approach != null && !approach.current(Minecraft.getMinecraft(), System.nanoTime())) releaseApproach();
+        boolean activeEmpty = groups.isEmpty() && holds
+            .isEmpty() && finishing.isEmpty() && soundCues.isEmpty() && shapes.isEmpty() && warmups.isEmpty();
+        if (activeEmpty && claimed.byChunk.isEmpty()) {
+            if (!maskDirty && !HologramAssemblyMask.hasLightSnapshots() && !HologramAssemblyMask.lightActive()) return;
+            publishMask(world);
+            return;
+        }
         long now = world.getTotalWorldTime();
         claimed.expire(now);
-        if (groups.isEmpty() && holds
-            .isEmpty() && finishing.isEmpty() && soundCues.isEmpty() && shapes.isEmpty() && warmups.isEmpty()) {
-            HologramAssemblyMask.publish(world);
+        if (activeEmpty) {
+            if (maskDirty || HologramAssemblyMask.hasLightSnapshots() || HologramAssemblyMask.lightActive())
+                publishMask(world);
             return;
         }
         holds.entrySet()
@@ -597,7 +614,10 @@ public final class HologramAssemblyAnimation {
                 group.close(false);
                 iterator.remove();
                 Warmup warm = warmups.remove(group.header.job());
-                if (warm != null) warm.close();
+                if (warm != null) {
+                    for (Group sibling : warm.groups) if (sibling != group) sibling.field.invalidate();
+                    warm.close();
+                }
             } else if (now >= group.header.endTick()) {
                 group.close(true);
                 iterator.remove();
@@ -631,7 +651,7 @@ public final class HologramAssemblyAnimation {
                 return true;
             });
         }
-        HologramAssemblyMask.publish(world);
+        publishMask(world);
     }
 
     @SubscribeEvent
@@ -694,7 +714,7 @@ public final class HologramAssemblyAnimation {
             invalidate(s.job);
         }
         discardFinishedShapes();
-        HologramAssemblyMask.publish(world);
+        publishMask(world);
     }
 
     @SubscribeEvent
@@ -726,8 +746,9 @@ public final class HologramAssemblyAnimation {
         finishing.clear();
         nextRelease = Long.MAX_VALUE;
         checkedUpload = -1;
-        if (world != null && world == Minecraft.getMinecraft().theWorld) HologramAssemblyMask.publish(world);
+        if (world != null && world == Minecraft.getMinecraft().theWorld) publishMask(world);
         HologramAssemblyMask.clear();
+        maskDirty = false;
         if (world != null) {
             HologramAssemblyFieldDraw.reload();
             HologramAssemblyPost.reload();
@@ -784,7 +805,7 @@ public final class HologramAssemblyAnimation {
         frustum.setPosition(x, y, z);
         double now = world.getTotalWorldTime() + pt;
         long deadline = System.nanoTime() + 4_000_000L;
-        HologramAssemblyMask.publish(world);
+        publishMask(world);
         Group sample = null, shock = null;
         int batches = 0, active = 0;
         try (MiaoVisonLiteRenderScope ignored = MiaoVisonLiteRenderScope.enter()) {
@@ -1033,6 +1054,7 @@ public final class HologramAssemblyAnimation {
                 } else p.close();
             }
             if (header.motion() == Motion.DROP) shape.drops.remove(header);
+            field.close();
             parts.clear();
         }
     }

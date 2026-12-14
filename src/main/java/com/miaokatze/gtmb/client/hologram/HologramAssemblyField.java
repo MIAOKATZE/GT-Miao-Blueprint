@@ -48,6 +48,7 @@ final class HologramAssemblyField {
     final HologramAssemblyCasing casing = new HologramAssemblyCasing();
     private final Set<BlockPos> cells = new HashSet<>();
     private HologramAssemblyGeometry geometry;
+    private boolean rimLinked;
     private final Map<Integer, List<FlightPiece>> flightBands = new HashMap<>();
     private final List<List<Wall>> rims = new ArrayList<>();
     private final Map<Wall, Wall> next = new HashMap<>(), previous = new HashMap<>();
@@ -102,23 +103,51 @@ final class HologramAssemblyField {
     }
 
     void invalidate() {
-        geometry = null;
+        if (geometry != null) {
+            geometry.close();
+            geometry = null;
+        }
+        rimLinked = false;
+        casing.resetSelection();
         flightBands.clear();
         next.clear();
         previous.clear();
         for (List<Wall> rim : rims) rim.clear();
     }
 
+    void close() {
+        invalidate();
+        casing.clear();
+        cells.clear();
+    }
+
+    boolean ready() {
+        return geometry != null && geometry.isComplete() && rimLinked && casing.isSelected(geometry);
+    }
+
     void prepare() {
+        prepare(Long.MAX_VALUE);
+    }
+
+    boolean prepare(long deadline) {
         if (geometry == null) {
             geometry = new HologramAssemblyGeometry(
                 frame,
                 cells,
                 scene,
                 network == null ? null : network.contacts(frame));
-            linkRim();
+            rimLinked = false;
         }
-        casing.select(frame, geometry);
+        if (!geometry.isComplete()) {
+            if (!geometry.advance(deadline)) return false;
+            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+        }
+        if (!rimLinked) {
+            linkRim();
+            rimLinked = true;
+            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+        }
+        return casing.select(frame, geometry, deadline);
     }
 
     int draw(double ageTicks, double lift, double remaining, double cameraX, double cameraY, double cameraZ) {
