@@ -57,7 +57,7 @@ final class HologramFloodLightsPreviewSmoke {
             HologramBlockRender.begin(state);
             HologramState.Cell cell = state.cells.get(0);
             require(
-                HologramBlockRender.invisible(cell, false) && HologramBlockRender.ready(cell, false),
+                HologramNativeRenderRegistry.invisible(cell, false) && HologramBlockRender.ready(cell, false),
                 "explicit data-only policy");
             require(HologramBlockRender.vertexCount(cell, false) == 0, "data carrier has no fabricated geometry");
             HologramBlockRender.draw(cell, false);

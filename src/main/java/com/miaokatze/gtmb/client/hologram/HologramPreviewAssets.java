@@ -3,15 +3,35 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-/** The snapshot material, native model, and cover caches of one render-thread view. */
+import net.minecraft.client.resources.IReloadableResourceManager;
+import net.minecraft.client.resources.IResourceManager;
+
+/** One render-thread view owns its nodes and releases any attached layer at the same boundary. */
 final class HologramPreviewAssets {
 
     static final HologramPreviewAssets EDITOR = new HologramPreviewAssets();
     private static HologramPreviewAssets active = EDITOR;
 
-    final HologramBlockRender.Cache blocks = new HologramBlockRender.Cache();
-    final HologramTextures.Cache textures = new HologramTextures.Cache();
+    private static volatile long resourceGeneration;
+
+    interface Layer {
+
+        void clear();
+    }
+
+    Layer layer;
     final HologramLinkNodePreview.Cache linkNodes = new HologramLinkNodePreview.Cache();
+
+    static void install(IResourceManager resources) {
+        if (resources instanceof IReloadableResourceManager manager) manager.registerReloadListener(ignored -> {
+            resourceGeneration++;
+            HologramRenderer.release();
+        });
+    }
+
+    static long resourceGeneration() {
+        return resourceGeneration;
+    }
 
     static HologramPreviewAssets active() {
         return active;
@@ -25,8 +45,10 @@ final class HologramPreviewAssets {
 
     void clear() {
         try (Scope ignored = enter()) {
-            HologramBlockRender.clear();
-            HologramTextures.clear();
+            if (layer != null) {
+                layer.clear();
+                layer = null;
+            }
             HologramLinkNodePreview.begin();
         }
     }

@@ -1808,10 +1808,6 @@ final class HologramState {
             return hintIcons == null ? "" : hintIcons[side];
         }
 
-        String hintIconKey() {
-            return hintIcons == null ? "[, , , , , ]" : java.util.Arrays.toString(hintIcons);
-        }
-
         private static ItemStack readStack(NBTTagCompound source) {
             // Vanilla borrows the nested "tag" compound. Mutable inventory/render stacks must not own snapshot NBT.
             ItemStack stack = ItemStack.loadItemStackFromNBT(source);

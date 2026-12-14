@@ -164,6 +164,9 @@ public final class HologramClient {
         // This client-only initialization precedes opening any editor; no file lookup in an action or frame.
         var directory = Minecraft.getMinecraft().mcDataDir;
         privateEditPreset = HologramPrivateEditPerformance.load(directory == null ? null : directory.toPath());
+        HologramPreviewAssets.install(
+            Minecraft.getMinecraft()
+                .getResourceManager());
         HologramSelectionInput.install();
         HologramIsometricCamera.INSTANCE.install();
         HologramLibraryClient.INSTANCE.install();
@@ -1530,7 +1533,7 @@ public final class HologramClient {
                 localDraftConnection,
                 localDraftPlayer,
                 mc.thePlayer.dimension,
-                HologramTextures.resourceGeneration(),
+                HologramPreviewAssets.resourceGeneration(),
                 idle);
     }
 

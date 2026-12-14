@@ -5,16 +5,11 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureMap;
-import net.minecraft.client.resources.IReloadableResourceManager;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -37,7 +32,7 @@ import gregtech.common.render.GTRenderedTexture;
 import gregtech.common.render.GTSidedTextureRender;
 import gregtech.common.render.IIconTexture;
 
-/** Native GT texture callbacks and static geometry, resolved once per snapshot without live tiles. */
+/** Uncached reference for the two native display probes, independent of production mesh state. */
 final class HologramTextures {
 
     static final class Sample {
@@ -74,130 +69,10 @@ final class HologramTextures {
         }
     }
 
-    static final class Cache {
-
-        final Map<String, Material> resolvedVariants = new HashMap<>();
-        final Map<String, Map<Integer, Material>> plain = new HashMap<>();
-        final Map<HologramState.Cell, Material[]> cells = new IdentityHashMap<>();
-        // Exact snapshot descriptors only. Neighbor-dependent native models are owned by their cells.
-        final Map<Object, Material[]> descriptors = new IdentityHashMap<>();
-        HologramState snapshot;
-    }
-
-    private static Cache cache() {
-        return HologramPreviewAssets.active().textures;
-    }
-
     private static final Field MULTI = texturesField(GTMultiTextureRender.class);
     private static final Field SIDED = texturesField(GTSidedTextureRender.class);
-    private static volatile long resourceGeneration;
-    private static boolean reloadInstalled;
 
     private HologramTextures() {}
-
-    static void clear() {
-        Cache cache = cache();
-        cache.resolvedVariants.clear();
-        cache.plain.clear();
-        cache.cells.clear();
-        cache.descriptors.clear();
-        cache.snapshot = null;
-    }
-
-    static void begin(HologramState state) {
-        Cache cache = cache();
-        installReloadListener();
-        if (cache.snapshot != state) {
-            cache.resolvedVariants.clear();
-            cache.plain.clear();
-            cache.cells.clear();
-            cache.descriptors.clear();
-            cache.snapshot = state;
-        }
-    }
-
-    static void advance(HologramState previous, HologramState next, List<HologramState.Cell> retired) {
-        Cache cache = cache();
-        if (cache.snapshot != previous) return;
-        for (HologramState.Cell cell : retired) {
-            cache.cells.remove(cell);
-            cache.descriptors.remove(cell.descriptorIdentity());
-        }
-        cache.snapshot = next;
-    }
-
-    static long resourceGeneration() {
-        return resourceGeneration;
-    }
-
-    static void installReloadListener() {
-        if (!reloadInstalled) {
-            reloadInstalled = true;
-            if (Minecraft.getMinecraft()
-                .getResourceManager() instanceof IReloadableResourceManager)
-                ((IReloadableResourceManager) Minecraft.getMinecraft()
-                    .getResourceManager()).registerReloadListener(manager -> {
-                        resourceGeneration++;
-                        HologramRenderer.release();
-                    });
-        }
-    }
-
-    static Material material(HologramState.Cell cell, boolean current) {
-        Cache cache = cache();
-        installReloadListener();
-        current = current || cell.anchor || (cell.status.equals("protected") && cell.actualStack != null);
-        ItemStack stack = current ? cell.actualStack : cell.targetStack;
-        if (!cell.iconOnly && !machine(stack) && !cell.hasDisplayTag(current, "gt.covers", 9)) {
-            // This part of resolve reads only the registered block and metadata. A repeated ordinary
-            // block does not need a per-cell entry or a serialized copy of its display and item tags.
-            Map<Integer, Material> variants = cache.plain
-                .computeIfAbsent(current ? cell.id : cell.wantId, unused -> new HashMap<>());
-            int metadata = current ? cell.meta : cell.wantMeta;
-            Material material = variants.get(metadata);
-            if (material == null) {
-                material = resolve(cell, current);
-                variants.put(metadata, material);
-            }
-            return material;
-        }
-        Material[] pair = cache.cells.get(cell);
-        if (pair == null) {
-            pair = new Material[2];
-            cache.cells.put(cell, pair);
-        }
-        int index = current ? 1 : 0;
-        if (pair[index] != null) return pair[index];
-        Object descriptor = cell.descriptorIdentity();
-        Material[] shared = descriptor == cell ? null : cache.descriptors.get(descriptor);
-        if (shared != null && shared[index] != null) return pair[index] = shared[index];
-        String key = (current ? cell.id : cell.wantId) + ":"
-            + (current ? cell.meta : cell.wantMeta)
-            + ":"
-            + (stack == null ? "" : stack.getItem() + ":" + stack.getItemDamage() + ":" + stack.getTagCompound())
-            + ":"
-            + cell.iconOnly
-            + ":"
-            + cell.hintIconKey()
-            + ":"
-            + Arrays.toString(cell.hintTint);
-        key += ":" + (current ? cell.actualFacing : cell.targetFacing);
-        key += ":" + cell.display(current);
-        Material material = cache.resolvedVariants.get(key);
-        if (material == null) {
-            material = resolve(cell, current);
-            cache.resolvedVariants.put(key, material);
-        }
-        pair[index] = material;
-        if (descriptor != cell) {
-            if (shared == null) {
-                shared = new Material[2];
-                cache.descriptors.put(descriptor, shared);
-            }
-            shared[index] = material;
-        }
-        return material;
-    }
 
     static boolean partial(HologramState.Cell cell, boolean current) {
         current = current || cell.anchor || (cell.status.equals("protected") && cell.actualStack != null);
@@ -211,7 +86,7 @@ final class HologramTextures {
     }
 
     @SuppressWarnings("unchecked")
-    private static Material resolve(HologramState.Cell cell, boolean current) {
+    static Material material(HologramState.Cell cell, boolean current) {
         List<Sample>[] sides = (List<Sample>[]) new List<?>[6];
         List<Sample>[] covers = (List<Sample>[]) new List<?>[6];
         for (int side = 0; side < 6; side++) sides[side] = new ArrayList<>();
@@ -314,10 +189,6 @@ final class HologramTextures {
     }
 
     static int inventorySide(int front, int side) {
-        return sourceSide(side, front);
-    }
-
-    static int sourceSide(int side, int front) {
         // GT CommonMetaTileEntity inventory textures face WEST. Reorder the six immutable
         // atlas samples to the planned/world facing without mutating the shared prototype.
         return HologramMachineTextures.inventorySide(front, side);

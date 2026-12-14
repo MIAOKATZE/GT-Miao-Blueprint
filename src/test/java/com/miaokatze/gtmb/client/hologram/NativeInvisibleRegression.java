@@ -88,7 +88,7 @@ public final class NativeInvisibleRegression {
             HologramBlockRender.clear();
         }
         SimpleAssert.that(
-            !HologramBlockRender.invisible(state.cells.get(0), false),
+            !HologramNativeRenderRegistry.invisible(state.cells.get(0), false),
             "removing policy restores strict defaults");
         System.out.println("Explicit native invisible/data-only policy passed; ordinary adapter default remains false");
     }

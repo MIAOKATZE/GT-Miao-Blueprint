@@ -37,7 +37,7 @@ import cpw.mods.fml.relauncher.ReflectionHelper;
 /** Produces Lite compatibility draws from audited static renderers and detached snapshot tiles. */
 final class HologramBlockRender {
 
-    static final class Cache {
+    static final class Cache implements HologramPreviewAssets.Layer {
 
         final Map<HologramState.Cell, Model[]> models = new IdentityHashMap<>();
         final Map<String, String> failures = new HashMap<>();
@@ -45,6 +45,16 @@ final class HologramBlockRender {
         int compiled;
         HologramBlockAccess target, actual;
         VertexScratch scratch;
+
+        @Override
+        public void clear() {
+            for (Model[] pair : models.values()) for (Model model : pair) if (model != null) model.close();
+            models.clear();
+            failures.clear();
+            snapshot = null;
+            target = actual = null;
+            compiled = 0;
+        }
     }
 
     private static final Set<String> WARNED_FAILURES = new HashSet<>();
@@ -67,7 +77,13 @@ final class HologramBlockRender {
     private HologramBlockRender() {}
 
     private static Cache cache() {
-        return HologramPreviewAssets.active().blocks;
+        HologramPreviewAssets assets = HologramPreviewAssets.active();
+        if (assets.layer == null) assets.layer = new Cache();
+        return (Cache) assets.layer;
+    }
+
+    static int compiled(HologramPreviewAssets assets) {
+        return assets.layer instanceof Cache cache ? cache.compiled : 0;
     }
 
     static void begin(HologramState state) {
@@ -75,12 +91,6 @@ final class HologramBlockRender {
         if (cache.snapshot == state) return;
         if (HologramPreviewAssets.active() == HologramPreviewAssets.EDITOR)
             HologramRenderer.editorNativeSnapshotChanged();
-        beginViewport(state);
-    }
-
-    static void beginViewport(HologramState state) {
-        Cache cache = cache();
-        if (cache.snapshot == state) return;
         clear();
         cache.snapshot = state;
         HologramLinkNodePreview.begin();
@@ -89,42 +99,11 @@ final class HologramBlockRender {
     }
 
     static void clear() {
-        Cache cache = cache();
-        for (Model[] pair : cache.models.values()) for (Model model : pair) if (model != null) model.close();
-        cache.models.clear();
-        cache.failures.clear();
-        cache.snapshot = null;
-        cache.target = cache.actual = null;
-        cache.compiled = 0;
-    }
-
-    static void advance(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty) {
-        Cache cache = cache();
-        if (cache.snapshot != previous) return;
-        for (HologramRegionCache.Key key : dirty) {
-            List<HologramState.Cell> cells = previous.regions.regions.get(key);
-            if (cells == null) continue;
-            for (HologramState.Cell cell : cells) {
-                Model[] pair = cache.models.remove(cell);
-                if (pair == null) continue;
-                for (Model model : pair) if (model != null) model.close();
-            }
-        }
-        cache.snapshot = next;
-        // The spatial index is shared; constructing these views does not walk all cells.
-        cache.target = new HologramBlockAccess(next, false);
-        cache.actual = new HologramBlockAccess(next, true);
+        if (HologramPreviewAssets.active().layer instanceof Cache cache) cache.clear();
     }
 
     static String failure(HologramState.Cell cell, boolean current) {
         return cache().failures.getOrDefault((current ? cell.id : cell.wantId), "");
-    }
-
-    static boolean invisible(HologramState.Cell cell, boolean current) {
-        current = HologramNativeDifference.renderActual(cell, current);
-        Block block = cell.block(current);
-        HologramNativeRenderRegistry.Adapter adapter = HologramNativeRenderRegistry.adapter(block);
-        return adapter != null && adapter.invisible(block, current ? cell.meta : cell.wantMeta);
     }
 
     /** An empty/air-only or partly unsupported snapshot is never inferred to be an intentional data-only model. */
@@ -133,7 +112,7 @@ final class HologramBlockRender {
         for (HologramState.Cell cell : state.cells) {
             boolean actual = HologramNativeDifference.renderActual(cell, current);
             if ((actual ? cell.id : cell.wantId).equals("minecraft:air") || cell.status.equals("removed")) continue;
-            if (!invisible(cell, actual)) return false;
+            if (!HologramNativeRenderRegistry.invisible(cell, actual)) return false;
             declared = true;
         }
         return declared;

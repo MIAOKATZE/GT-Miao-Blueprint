@@ -105,7 +105,7 @@ final class HologramArchiveTileGl {
         try {
             if (phase == null) return unsupported(Refusal.CORE_UNAVAILABLE);
             // The ordinary renderer owns listener setup and atlas creation. Neither is safe to initiate here.
-            long epoch = HologramTextures.resourceGeneration();
+            long epoch = HologramPreviewAssets.resourceGeneration();
             if (epoch <= 0) return unsupported(Refusal.ORDINARY_ATLAS_EPOCH_UNAVAILABLE);
             AtlasPin before = AtlasPin.loaded(phase.token);
             if (before == null || atlas == epoch && !before.same(atlasPin))
@@ -115,7 +115,7 @@ final class HologramArchiveTileGl {
             if (resolved == null || !before.same(after)) return unsupported(Refusal.ATLAS_RESIDENCY_UNAVAILABLE);
             // Atlas and block-icon lookups are outside all GL pushes. They may have changed context, FBO or clip.
             if (retiring.get() || phase.supported() == null
-                || HologramTextures.resourceGeneration() != epoch
+                || HologramPreviewAssets.resourceGeneration() != epoch
                 || !after.resident(phase.token)) return unsupported(Refusal.RENDER_SCOPE_CHANGED);
             palette = resolved;
             atlas = epoch;
@@ -125,7 +125,7 @@ final class HologramArchiveTileGl {
             phase.paletteEpoch = epoch;
             var frame = source.plan(pose, candidates, epoch, layer, 0); // No runtime opacity proof: nothing occludes.
             if (frame == null) return new Result(Status.STALE, null, null);
-            Report report = submission.submit(physicalFrame, frame, HologramTextures::resourceGeneration);
+            Report report = submission.submit(physicalFrame, frame, HologramPreviewAssets::resourceGeneration);
             hasHandles = report.handles != 0;
             Ticket enqueue = frame.enqueue;
             if (enqueue != null
@@ -352,7 +352,7 @@ final class HologramArchiveTileGl {
             var builder = new MiaoVisonLiteMesh.Builder(count); // Zero Tessellator offset; tile-local floats only.
             encode(slice, palette, builder::color, builder::vertex);
             var exact = supported();
-            return exact == null || HologramTextures.resourceGeneration() != paletteEpoch ? null
+            return exact == null || HologramPreviewAssets.resourceGeneration() != paletteEpoch ? null
                 : MiaoVisonLiteMesh.upload(exact, builder, MiaoVisonLiteMesh.Quads.RECORDED);
         }
 
@@ -368,7 +368,7 @@ final class HologramArchiveTileGl {
             if (target == null || pose == null || context() == null) return false;
             var exact = supported();
             if (exact == null || !handle.matches(exact)
-                || HologramTextures.resourceGeneration() != paletteEpoch
+                || HologramPreviewAssets.resourceGeneration() != paletteEpoch
                 || texture <= 0
                 || !GL11.glIsTexture(texture)
                 || bound() != token) return false;
@@ -391,7 +391,7 @@ final class HologramArchiveTileGl {
                 GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
                 GL11.glEnable(GL11.GL_TEXTURE_2D);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture); // Loaded atlas name, no TextureManager callback.
-                if (context() == null || retiring.get() || HologramTextures.resourceGeneration() != paletteEpoch)
+                if (context() == null || retiring.get() || HologramPreviewAssets.resourceGeneration() != paletteEpoch)
                     return false;
                 GL11.glTranslated(tile.screenX, tile.screenY, 0);
                 GL11.glScaled(tile.scale, -tile.scale, tile.depthScale);

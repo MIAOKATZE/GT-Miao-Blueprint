@@ -631,11 +631,11 @@ public final class HologramClientSmoke {
     /** This fixture is written from real GT pipe/hatch/cover objects by the isolated server smoke. */
     private static void validateNativeDisplay(NBTTagCompound scene) {
         HologramState state = new HologramState(scene);
-        HologramTextures.begin(state);
         int pipes = 0, hatches = 0, covers = 0;
         for (HologramState.Cell cell : state.cells) {
             for (boolean current : new boolean[] { false, true }) {
                 HologramTextures.Material material = HologramTextures.material(cell, current);
+                if (!current && material.pipe) pipes++;
                 if (!material.gregTech || material.fallback)
                     throw new IllegalStateException("Native fixture has unresolved GT material at cell " + cell.index);
                 for (int side = 0; side < 6; side++) for (int layer = 0; layer < material.sides[side].size(); layer++) {
@@ -662,7 +662,6 @@ public final class HologramClientSmoke {
                                 + nativeTextureDiagnostic(cell, current, side));
                 }
             }
-            if (HologramTextures.material(cell, false).pipe) pipes++;
             if (cell.display(false)
                 .hasKey("texturePage")
                 && cell.display(false)

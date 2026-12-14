@@ -274,7 +274,7 @@ final class HologramLocalBlueprintWorkspace {
             mc.getNetHandler(),
             mc.thePlayer,
             mc.thePlayer.dimension,
-            HologramTextures.resourceGeneration());
+            HologramPreviewAssets.resourceGeneration());
     }
 
     void openPublic(String id) {

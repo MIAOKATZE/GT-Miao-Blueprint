@@ -109,7 +109,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         openedConnection = client.getNetHandler();
         openedPlayer = client.thePlayer;
         openedDimension = client.thePlayer == null ? Integer.MIN_VALUE : client.thePlayer.dimension;
-        openedPresentationResources = HologramTextures.resourceGeneration();
+        openedPresentationResources = HologramPreviewAssets.resourceGeneration();
         HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.WORKBENCH_SCREEN_MODULES, modulesStarted);
         long sessionStarted = modulesStarted == 0 ? 0 : HologramRuntimeMetrics.start();
         try {
@@ -2694,7 +2694,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     graph.session.state(),
                     !graph.library.localBusy() && graph.session.pendingSequence() < 0
                         && !graph.session.isTutorial()
-                        && openedPresentationResources == HologramTextures.resourceGeneration());
+                        && openedPresentationResources == HologramPreviewAssets.resourceGeneration());
                 graph.library.retireLocalView();
                 graph.shell.close();
                 graph.canvas.layout()

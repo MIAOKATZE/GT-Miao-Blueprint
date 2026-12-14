@@ -39,6 +39,7 @@ public final class HologramRenderingRegression {
         currentSiteOutlines();
         completePreviewMaterial();
         try {
+            HologramPreviewOwnershipRegression.run();
             HologramWorldProjectionMatchRegression.run();
         } catch (Exception failure) {
             throw new AssertionError("native world projection matching", failure);
@@ -963,6 +964,22 @@ public final class HologramRenderingRegression {
     }
 
     @SuppressWarnings("unchecked")
+    /** Already-resolved material evidence distinguishes unavailable models from ordinary targets. */
+    private static boolean completePreviewMaterial(HologramTextures.Material material) {
+        if (material == null || material.geometry.isEmpty()) return false;
+        for (HologramGeometry.Surface surface : material.geometry) {
+            List<HologramTextures.Sample> samples = material.samples(surface);
+            if (samples.isEmpty()) return false;
+            for (HologramTextures.Sample sample : samples) {
+                if (sample.icon == null) return false;
+                String name = sample.icon.getIconName();
+                if (name == null || name.isEmpty() || name.equals("missingno") || name.endsWith(":missingno"))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     private static void completePreviewMaterial() {
         List<HologramTextures.Sample>[] sides = new List[6];
         for (int side = 0; side < 6; side++) sides[side] = Collections
@@ -975,13 +992,10 @@ public final class HologramRenderingRegression {
             false,
             false,
             false);
+        SimpleAssert.that(completePreviewMaterial(material), "all cached real material samples permit density fading");
+        SimpleAssert.that(!completePreviewMaterial(null), "absent material keeps diagnostic lines");
         SimpleAssert.that(
-            MiaoVisonLiteRenderer.completePreviewMaterial(material),
-            "all cached real material samples permit density fading");
-        SimpleAssert
-            .that(!MiaoVisonLiteRenderer.completePreviewMaterial(null), "absent material keeps diagnostic lines");
-        SimpleAssert.that(
-            MiaoVisonLiteRenderer.completePreviewMaterial(
+            completePreviewMaterial(
                 new HologramTextures.Material(sides, sides, HologramGeometry.cube(), false, true, false, false)),
             "a successful block-icon fallback is ordinary material, not a rendering failure");
         NBTTagCompound ordinary = new NBTTagCompound();
@@ -997,12 +1011,12 @@ public final class HologramRenderingRegression {
             false,
             false);
         boolean problem = MiaoVisonLiteRenderer
-            .previewProblemOutline(null, cell, false, MiaoVisonLiteRenderer.completePreviewMaterial(fallback));
+            .previewProblemOutline(null, cell, false, completePreviewMaterial(fallback));
         LineTessellator fallbackLines = new LineTessellator();
         SimpleAssert.eq(0, MiaoVisonLiteRenderer.emitPreviewOutline((ax, ay, az, bx, by, bz) -> {
             fallbackLines.addVertex(ax, ay, az);
             fallbackLines.addVertex(bx, by, bz);
-        }, null, cell, false, MiaoVisonLiteRenderer.completePreviewMaterial(fallback), false, new double[24], 1),
+        }, null, cell, false, completePreviewMaterial(fallback), false, new double[24], 1),
             "valid fallback samples pass through the actual UI submission boundary without lines");
         SimpleAssert.eq(0, fallbackLines.vertices.size(), "valid icon fallback submits no hidden vertices");
         SimpleAssert.eq(
@@ -1019,20 +1033,16 @@ public final class HologramRenderingRegression {
                 null,
                 new HologramState.Cell(0, ordinary),
                 false,
-                MiaoVisonLiteRenderer.completePreviewMaterial(fallback)),
+                completePreviewMaterial(fallback)),
             "a real conflict still reaches the preview line emitter");
         sides[0] = Collections
             .singletonList(new HologramTextures.Sample(new TextureAtlasSprite("minecraft:missingno") {}, 0xffffff));
+        SimpleAssert
+            .that(!completePreviewMaterial(material), "an actual missing atlas icon is not proof of a normal material");
         SimpleAssert.that(
-            !MiaoVisonLiteRenderer.completePreviewMaterial(material),
-            "an actual missing atlas icon is not proof of a normal material");
-        SimpleAssert.that(
-            MiaoVisonLiteRenderer
-                .previewProblemOutline(null, cell, false, MiaoVisonLiteRenderer.completePreviewMaterial(material)),
+            MiaoVisonLiteRenderer.previewProblemOutline(null, cell, false, completePreviewMaterial(material)),
             "missing atlas samples still reach the actual preview line decision");
         sides[0] = Collections.emptyList();
-        SimpleAssert.that(
-            !MiaoVisonLiteRenderer.completePreviewMaterial(material),
-            "unavailable face samples keep diagnostic lines");
+        SimpleAssert.that(!completePreviewMaterial(material), "unavailable face samples keep diagnostic lines");
     }
 }

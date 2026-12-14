@@ -254,7 +254,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         }
         if (boundsState == previous) boundsState = next.topologyChanged ? null : next;
         if (structureBoundsState == previous) structureBoundsState = null;
-        advanceAssets(previous, next, assets, retired);
+        advanceAssets(assets, retired);
     }
 
     static void worldSnapshotChanged(HologramState previous, HologramState next, Set<HologramRegionCache.Key> dirty,
@@ -262,14 +262,12 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         nativeWorldMesh.snapshotChanged(previous, next, dirty);
         if (worldState == previous) {
             worldState = next;
-            advanceAssets(previous, next, assets, next.changedPreviousCells);
+            advanceAssets(assets, next.changedPreviousCells);
         }
     }
 
-    private static void advanceAssets(HologramState previous, HologramState next, HologramPreviewAssets assets,
-        List<HologramState.Cell> retired) {
+    private static void advanceAssets(HologramPreviewAssets assets, List<HologramState.Cell> retired) {
         try (HologramPreviewAssets.Scope ignored = assets.enter()) {
-            HologramTextures.advance(previous, next, retired);
             HologramLinkNodePreview.invalidate(retired);
         }
     }
@@ -287,7 +285,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         if (displayedState == previous) displayedState = next;
         if (projectedRequest != null) projectedRequest = projectedRequest.forState(next);
         if (presentedRequest != null) presentedRequest = presentedRequest.forState(next);
-        advanceAssets(previous, next, assets, next.changedPreviousCells);
+        advanceAssets(assets, next.changedPreviousCells);
     }
 
     void reopenPreviewPatch(HologramState previous, HologramState published, HologramState patch, int view) {
@@ -1218,7 +1216,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                         && y - presentedState.data.getInteger("y") != visibleLayer)
                     return;
                 Block block = c.block(HologramNativeDifference.renderActual(c, current));
-                if (block == null || block == Blocks.air || HologramBlockRender.invisible(c, current)) return;
+                if (block == null || block == Blocks.air || HologramNativeRenderRegistry.invisible(c, current)) return;
                 double box = com.miaokatze.miaokatzecore.api.camera.CameraIntersections
                     .aabb(ray, x, y, z, x + 1.0, y + 1.0, z + 1.0, 0, best[0]);
                 if (Double.isNaN(box)) return;
@@ -1301,7 +1299,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         boolean showEmptyCells) {
         if (c.status.equals("removed") || view == 2 && (c.completed() || c.status.equals("satisfied"))) return false;
         if (current && c.capturedNativeTarget() != null && c.localObservationMissing()) return false;
-        if (HologramBlockRender.invisible(c, current)) return false;
+        if (HologramNativeRenderRegistry.invisible(c, current)) return false;
         boolean empty = !c.anchor && !c.iconOnly && (current ? c.id : c.wantId).equals("minecraft:air");
         return (!empty || showEmptyCells) && (c.anchor || c.dy == layer || layer == Integer.MAX_VALUE);
     }
@@ -1729,27 +1727,4 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             cell.z + .5 + VERTICES[vertex][2]);
         return 24;
     }
-
-    /** Already-resolved material evidence distinguishes unavailable models from ordinary targets. */
-    static boolean completePreviewMaterial(HologramTextures.Material material) {
-        if (material == null || material.geometry.isEmpty()) return false;
-        for (HologramGeometry.Surface surface : material.geometry) {
-            List<HologramTextures.Sample> samples = material.samples(surface);
-            if (samples.isEmpty()) return false;
-            for (HologramTextures.Sample sample : samples) {
-                if (sample.icon == null) return false;
-                String name = sample.icon.getIconName();
-                if (name == null || name.isEmpty() || name.equals("missingno") || name.endsWith(":missingno"))
-                    return false;
-            }
-        }
-        return true;
-    }
-
-    /** Dynamic icons, drag transforms and extended tessellators keep the same once-only vertex commands. */
-
-    /** Reused only by one complete editor submission; neither a wrapper nor its atlas address is immutable. */
-
-    /** Original sorted face/layer order, partitioned only at complete quad boundaries. */
-
 }

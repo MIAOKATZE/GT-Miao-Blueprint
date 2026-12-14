@@ -552,8 +552,9 @@ public final class HologramRenderParityProbe {
                 giantEvidence.put("firstWorkerCounters", workerCounters());
                 giantEvidence.put(
                     "firstNativeModelCompiles",
-                    HologramRenderer.viewportFor(snapshot)
-                        .assets().blocks.compiled);
+                    HologramBlockRender.compiled(
+                        HologramRenderer.viewportFor(snapshot)
+                            .assets()));
                 if (!giantPerformance) {
                     String file = "giant-first-full.png";
                     captureFramebuffer(file);
@@ -641,8 +642,9 @@ public final class HologramRenderParityProbe {
         giantEvidence.put("completeWorkerCounters", workerCounters());
         giantEvidence.put(
             "completeNativeModelCompiles",
-            HologramRenderer.viewportFor(snapshot)
-                .assets().blocks.compiled);
+            HologramBlockRender.compiled(
+                HologramRenderer.viewportFor(snapshot)
+                    .assets()));
         require(
             stacks > 0 && tileData > 0 && nativeModels > 0,
             "Private blueprint did not hydrate native model inputs");
@@ -843,8 +845,9 @@ public final class HologramRenderParityProbe {
             frame.put("workerRendererCounters", workerCounters());
             frame.put(
                 "nativeModelCompiles",
-                HologramRenderer.viewportFor(snapshot)
-                    .assets().blocks.compiled);
+                HologramBlockRender.compiled(
+                    HologramRenderer.viewportFor(snapshot)
+                        .assets()));
         }
         frame.put("scene", cropScene(output, file, name + "-scene.png", screen.ui));
         if (giant()) giantFrames.add(frame);

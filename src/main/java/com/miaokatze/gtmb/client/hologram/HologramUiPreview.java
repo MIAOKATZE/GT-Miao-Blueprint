@@ -529,7 +529,7 @@ final class HologramUiPreview {
         opening.observe(
             viewport.previewMeshVisible(opening.state) ? viewport.previewDisplayState() : null,
             openingViewport(),
-            HologramTextures.resourceGeneration(),
+            HologramPreviewAssets.resourceGeneration(),
             viewport.gridScale(),
             viewport.previewExtent());
         return true;
@@ -1019,7 +1019,7 @@ final class HologramUiPreview {
             && opening.navigable(
                 HologramRenderer.previewDisplayState(),
                 openingViewport(),
-                HologramTextures.resourceGeneration()) ? opening : null;
+                HologramPreviewAssets.resourceGeneration()) ? opening : null;
     }
 
     private boolean previewInputOpen() {

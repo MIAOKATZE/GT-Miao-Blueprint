@@ -152,6 +152,13 @@ public final class HologramNativeRenderRegistry {
         return null;
     }
 
+    static boolean invisible(HologramState.Cell cell, boolean current) {
+        current = HologramNativeDifference.renderActual(cell, current);
+        Block block = cell.block(current);
+        Adapter adapter = adapter(block);
+        return adapter != null && adapter.invisible(block, current ? cell.meta : cell.wantMeta);
+    }
+
     static Adapter adapter(Block block) {
         if (HologramQuantumNativeRender.INSTANCE.supports(block)) return HologramQuantumNativeRender.INSTANCE;
         String family = block == null ? ""
