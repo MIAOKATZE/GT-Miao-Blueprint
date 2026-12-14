@@ -24,6 +24,7 @@ import gregtech.api.GregTechAPI;
 final class HologramDeidentification {
 
     static final int VERSION = 1;
+    static final int PUBLIC_SHARE_FLOOR = 6;
     private static final String[][] FIELDS = { {},
         { "owner", "ownerName", "ownerID", "ownerUUID", "mOwnerName", "mOwnerUUID", "owner_uuid", "owner_id",
             "ownerUUIDMost", "ownerUUIDLeast", "mOwnerUUIDMost", "mOwnerUUIDLeast" },
@@ -82,6 +83,12 @@ final class HologramDeidentification {
             cell.tileNbt = cache.deidentify(cell.block(), cell.tileNbt, level);
             cell.itemNbt = cache.deidentify(cell.block(), cell.itemNbt, level);
         }
+        if (result.palette != null) {
+            for (HologramPresets.Cell cell : result.palette) {
+                cell.tileNbt = cache.deidentify(cell.block(), cell.tileNbt, level);
+                cell.itemNbt = cache.deidentify(cell.block(), cell.itemNbt, level);
+            }
+        }
         progress.update("deidentify", completed, result.cells.size());
         return result;
     }
@@ -90,12 +97,17 @@ final class HologramDeidentification {
         if (encoded == null || encoded.isEmpty()) return encoded;
         if (level == 0) return HologramCarpentersCompatibility.normalize(block, encoded);
         NBTTagCompound tag = HologramBlueprintNbt.decode(encoded);
+        HologramEnderStoragePlacement.rejectPrivatePublicShare(block, tag, level);
         HologramCarpentersCompatibility.stripOwner(block, tag);
         boolean registered = block != null && block == GregTechAPI.sBlockMachines
             || HologramAeBlueprint.supports(block, tag)
             || HologramNetworkBindings.node(block)
+            || HologramNetworkSchemas.isGridProxyableHost(block, -1, tag)
             || tag.getString("id")
                 .startsWith("gtswn.");
+        if (level >= 5 && HologramNetworkSchemas.isGridProxyableHost(block, -1, tag)) {
+            HologramNetworkSchemas.removeExternalReferences(block, -1, tag);
+        }
         project(tag, level, registered, false);
         return HologramBlueprintNbt.encodeCanonical(tag);
     }
@@ -110,6 +122,12 @@ final class HologramDeidentification {
         if (tag == null || level == 0) return;
         // A recipe input/output ItemStack owns its entire tag subtree, even when names resemble identity fields.
         if (tag.hasKey("id", 99) && tag.hasKey("Count", 99) && tag.hasKey("Damage", 99)) return;
+        if (level >= 5 && !cover
+            && tag.hasKey("mID", 99)
+            && HologramNetworkSchemas.isGridProxyableMetaTileId(tag.getInteger("mID"))) {
+            HologramNetworkSchemas.removeExternalReferences(GregTechAPI.sBlockMachines, tag.getInteger("mID"), tag);
+        }
+        if (!cover) HologramEnderStoragePlacement.rejectPrivatePublicShare(null, tag, level);
         if (!cover && carpenterOwner(tag)) tag.setString("cbOwner", "");
         for (Object raw : new ArrayList<>(tag.func_150296_c())) {
             String key = (String) raw;
@@ -117,6 +135,9 @@ final class HologramDeidentification {
                 for (String field : FIELDS[index]) if (key.equalsIgnoreCase(field)) {
                     // An explicitly reviewed relationship owns its tuple; later canonical passes retain that decision.
                     if (tag.hasKey(HologramCoordinatePolicies.RELATIONS, 9) && (index == 2 || index == 6)) continue;
+                    if (index == 1 && !cover
+                        && "owner".equalsIgnoreCase(key)
+                        && HologramEnderStoragePlacement.isEnderStorageTag(tag)) continue;
                     if (index == 1) clearActorField(tag, key);
                     else if (!("proxy".equals(field) && tag.hasKey("mID", 99))) tag.removeTag(key);
                 }
@@ -210,6 +231,7 @@ final class HologramDeidentification {
         return cell.block() != null && cell.block() == GregTechAPI.sBlockMachines
             || HologramAeBlueprint.supports(cell.block(), tag)
             || HologramNetworkBindings.node(cell.block())
+            || HologramNetworkSchemas.isGridProxyableHost(cell.block(), cell.damage, tag)
             || tag != null && tag.getString("id")
                 .startsWith("gtswn.");
     }
@@ -228,6 +250,11 @@ final class HologramDeidentification {
         for (Object raw : before.func_150296_c()) {
             String key = (String) raw;
             if (retained && !cover && carpenterPlacementOwner(cell.block(), before, key)) continue;
+            if (retained && !cover
+                && "owner".equalsIgnoreCase(key)
+                && (HologramEnderStoragePlacement.isEnderStorageBlock(cell.block())
+                    || HologramEnderStoragePlacement.isEnderStorageTag(before))
+                && !HologramEnderStoragePlacement.isPrivateOwner(before)) continue;
             int group = !cover && "cbOwner".equals(key) && carpenterOwner(cell.block(), before) ? 1 : 0;
             for (int index = 1; index <= (registered || cover ? 10 : 2); index++)
                 for (String field : FIELDS[index]) if (key.equalsIgnoreCase(field)) group = index;
@@ -313,6 +340,11 @@ final class HologramDeidentification {
         for (Object raw : tag.func_150296_c()) {
             String key = (String) raw;
             if (!actorContext && !coverContext && carpenterPlacementOwner(block, tag, key)) continue;
+            if (!actorContext && !coverContext
+                && "owner".equalsIgnoreCase(key)
+                && (HologramEnderStoragePlacement.isEnderStorageBlock(block)
+                    || HologramEnderStoragePlacement.isEnderStorageTag(tag))
+                && !HologramEnderStoragePlacement.isPrivateOwner(tag)) continue;
             String normalized = key.toLowerCase(Locale.ROOT);
             boolean owner = actorContext && (normalized.equals("id") || normalized.equals("uuid")
                 || normalized.equals("name")

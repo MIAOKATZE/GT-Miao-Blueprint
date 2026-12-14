@@ -280,6 +280,16 @@ final class HologramNetworkBindings {
             progress.update("networks", completed++, total);
             next = Math.max(next, cache.networkGroup(cell.tileNbt) + 1);
         }
+        if (preset.palette != null) {
+            for (HologramPresets.Cell cell : preset.palette) {
+                NBTTagCompound tag = HologramBlueprintNbt.decode(cell.tileNbt);
+                NBTTagCompound item = HologramBlueprintNbt.decode(cell.itemNbt);
+                boolean removed = HologramNetworkSchemas.removeExternalReferences(cell.block(), cell.damage, tag);
+                boolean removedItem = HologramNetworkSchemas.removeExternalReferences(cell.block(), cell.damage, item);
+                if (removed && tag != null) cell.tileNbt = HologramBlueprintNbt.encodeCaptured(tag);
+                if (removedItem && item != null) cell.itemNbt = HologramBlueprintNbt.encodeCaptured(item);
+            }
+        }
         for (HologramPresets.Cell cell : preset.cells) {
             progress.update("networks", completed++, total);
             String originalTile = cell.tileNbt, originalItem = cell.itemNbt;

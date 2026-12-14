@@ -238,12 +238,22 @@ public final class HologramNativePublicArtifact {
         HologramServerLibrary.rejectDropPayload(tile);
         HologramServerLibrary.rejectDropPayload(item);
         need(cell.block() != null && !cell.missing(), "Register the native payload host before publishing");
+        boolean tileProxy = HologramNetworkSchemas.sanitizeExternalReferencesStrict(
+            cell.block(),
+            cell.damage,
+            tile == null ? null : (NBTTagCompound) tile.copy());
+        boolean itemProxy = HologramNetworkSchemas.sanitizeExternalReferencesStrict(
+            cell.block(),
+            cell.damage,
+            item == null ? null : (NBTTagCompound) item.copy());
+        need(!tileProxy && !itemProxy, "Public native payload retains AE2 proxy identity; sanitize before publishing");
         if (tile != null || item != null) HologramExecutionEligibility
             .validate(cell.block(), cell.metadata, cell.stack(), cell.facing, cell.controller, tile, item);
         String carrier = cell.item;
         int damage = cell.damage;
         boolean excluded = cell.excluded;
         HologramPresets.Preset specimen = new HologramPresets.Preset();
+        specimen.deidentificationLevel = HologramDeidentification.PUBLIC_SHARE_FLOOR;
         specimen.cells.add(cell);
         HologramAePolicy.Draft audit = HologramAePolicy.sanitizeOwned(
             specimen,

@@ -142,10 +142,7 @@ final class HologramAePolicy {
                 cell.tileNbt = HologramBlueprintNbt.encodeCanonical(payload);
             cell.itemNbt = HologramCarpentersCompatibility.normalize(block, cell.itemNbt);
             boolean levelOne = HologramAeBlueprint.supports(block, payload) || HologramNetworkBindings.node(block)
-                || HologramNetworkSchemas.removeExternalReferences(
-                    block,
-                    cell.damage,
-                    payload == null ? null : (NBTTagCompound) payload.copy())
+                || HologramNetworkSchemas.hasExternalReferences(block, cell.damage, payload)
                 || payload != null && (payload.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR)
                     || payload.hasKey(HologramNetworkBindings.GROUP));
             if (levelOne) result.deidentificationLevel = Math.max(1, result.deidentificationLevel);
