@@ -210,7 +210,8 @@ final class HologramCutWorld {
                 int metadata = bound.chunk.getBlockMetadata(px & 15, py, pz & 15);
                 TileEntity tile = bound.tiles.get(new ChunkPosition(px & 15, py, pz & 15));
                 originalBlocks.add(block);
-                if (block.hasTileEntity(metadata) && tile == null) throw new IOException("原方块实体尚未完整加载，原方块与暂存已保留");
+                if (block.hasTileEntity(metadata) && !HologramFrameSupport.inertFrameBlock(block, metadata)
+                    && tile == null) throw new IOException("原方块实体尚未完整加载，原方块与暂存已保留");
                 NBTTagCompound data = null;
                 if (tile != null) {
                     data = new NBTTagCompound();
@@ -318,8 +319,9 @@ final class HologramCutWorld {
                         || candidate.yCoord != payload.getInteger("y")
                         || candidate.zCoord != payload.getInteger("z"))
                         throw new IOException("原生方块实体不能安全地准备可撤销放置，原方块与暂存已保留");
-                } else
-                    if (block.hasTileEntity(cell.getInteger("meta"))) throw new IOException("剪切记录缺少原始方块实体，原方块与暂存已保留");
+                } else if (block.hasTileEntity(cell.getInteger("meta"))
+                    && !HologramFrameSupport.inertFrameBlock(block, cell.getInteger("meta")))
+                    throw new IOException("剪切记录缺少原始方块实体，原方块与暂存已保留");
                 fence.require();
                 candidates.add(candidate);
             }
@@ -515,6 +517,14 @@ final class HologramCutWorld {
         return sameNbt(live, HologramCutEntry.relocatedTile(cell, x, y, z));
     }
 
+    @FunctionalInterface
+    interface MultipartFactory {
+
+        TileEntity create(WorldServer world, NBTTagCompound tag) throws IOException;
+    }
+
+    static volatile MultipartFactory multipartFactoryOverride;
+
     /** FMP registers a loading carrier, so its own factory must build the live composite. No payload is rewritten. */
     static TileEntity createTile(WorldServer world, NBTTagCompound tag) throws IOException {
         if (!"savedMultipart".equals(tag.getString("id"))) return HologramCutTiles.create(
@@ -522,6 +532,8 @@ final class HologramCutWorld {
             world.getBlock(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z")),
             world.getBlockMetadata(tag.getInteger("x"), tag.getInteger("y"), tag.getInteger("z")),
             tag);
+        MultipartFactory override = multipartFactoryOverride;
+        if (override != null) return override.create(world, tag);
         try {
             Object loader = Class.forName("codechicken.multipart.handler.MultipartSaveLoad$")
                 .getField("MODULE$")
@@ -606,13 +618,224 @@ final class HologramCutWorld {
         }
     }
 
+    private static final List<java.lang.reflect.Field> WORLD_EXTRA_TILE_LISTS = findWorldExtraTileLists();
+
+    private static List<java.lang.reflect.Field> findWorldExtraTileLists() {
+        List<java.lang.reflect.Field> fields = new ArrayList<>();
+        for (String name : new String[] { "addedTileEntityList", "field_147484_a", "field_147483_b" }) {
+            try {
+                java.lang.reflect.Field field = net.minecraft.world.World.class.getDeclaredField(name);
+                field.setAccessible(true);
+                if (List.class.isAssignableFrom(field.getType())) fields.add(field);
+            } catch (ReflectiveOperationException | SecurityException ignored) {}
+        }
+        return Collections.unmodifiableList(fields);
+    }
+
+    private static final class OwnedCell {
+
+        final int x, y, z;
+        final Chunk chunk;
+        final ChunkPosition position;
+        Block expectedBlock;
+        int expectedMeta;
+        TileEntity expectedTile;
+        boolean tileOptional;
+        boolean metadataMutable;
+        ExtendedBlockStorage expectedSection;
+
+        OwnedCell(int x, int y, int z, Chunk chunk) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.chunk = chunk;
+            this.position = new ChunkPosition(x & 15, y, z & 15);
+        }
+    }
+
+    private static final class MountedTile {
+
+        final Chunk chunk;
+        final ChunkPosition position;
+        final TileEntity tile;
+
+        MountedTile(Chunk chunk, ChunkPosition position, TileEntity tile) {
+            this.chunk = chunk;
+            this.position = position;
+            this.tile = tile;
+        }
+    }
+
+    private static void detachTilesFromWorld(WorldServer world, Set<TileEntity> targets) {
+        if (targets.isEmpty()) return;
+        if (world.loadedTileEntityList != null) world.loadedTileEntityList.removeIf(targets::contains);
+        for (java.lang.reflect.Field field : WORLD_EXTRA_TILE_LISTS) {
+            try {
+                Object value = field.get(world);
+                if (value instanceof List<?>) ((List<?>) value).removeIf(targets::contains);
+            } catch (IllegalAccessException | RuntimeException ignored) {}
+        }
+    }
+
+    private static Set<TileEntity> snapshotWorldTiles(WorldServer world) {
+        Set<TileEntity> snapshot = Collections.newSetFromMap(new IdentityHashMap<>());
+        if (world.loadedTileEntityList != null) {
+            for (Object tile : world.loadedTileEntityList)
+                if (tile instanceof TileEntity) snapshot.add((TileEntity) tile);
+        }
+        for (java.lang.reflect.Field field : WORLD_EXTRA_TILE_LISTS) {
+            try {
+                Object value = field.get(world);
+                if (value instanceof List<?>) {
+                    for (Object tile : (List<?>) value) if (tile instanceof TileEntity) snapshot.add((TileEntity) tile);
+                }
+            } catch (IllegalAccessException | RuntimeException ignored) {}
+        }
+        return snapshot;
+    }
+
+    private static void recordExternalSideEffect(List<String> effects, String detail) {
+        if (effects.size() < 8 && !effects.contains(detail)) effects.add(detail);
+    }
+
+    private static void detectCellSideEffects(List<OwnedCell> ownedCells, List<String> externalSideEffects) {
+        for (OwnedCell owned : ownedCells) {
+            ExtendedBlockStorage section = owned.chunk.getBlockStorageArray()[owned.y >> 4];
+            Block actualBlock = owned.chunk.getBlock(owned.x & 15, owned.y, owned.z & 15);
+            int actualMeta = owned.chunk.getBlockMetadata(owned.x & 15, owned.y, owned.z & 15);
+            TileEntity actualTile = owned.chunk.chunkTileEntityMap.get(owned.position);
+            boolean sectionMismatch = section != owned.expectedSection;
+            boolean blockMismatch = actualBlock != owned.expectedBlock;
+            boolean metaMismatch = !owned.metadataMutable && actualMeta != owned.expectedMeta;
+            boolean tileMismatch = owned.tileOptional ? (actualTile != null && actualTile != owned.expectedTile)
+                : (actualTile != owned.expectedTile);
+            if (sectionMismatch || blockMismatch || metaMismatch || tileMismatch) {
+                recordExternalSideEffect(
+                    externalSideEffects,
+                    "[" + owned.x
+                        + ","
+                        + owned.y
+                        + ","
+                        + owned.z
+                        + "] block="
+                        + Block.blockRegistry.getNameForObject(actualBlock)
+                        + ":"
+                        + actualMeta
+                        + " tile="
+                        + (actualTile == null ? "null"
+                            : actualTile.getClass()
+                                .getSimpleName()));
+            }
+        }
+    }
+
+    private static void detectUnexpectedWorldTiles(WorldServer world, Set<TileEntity> baseline, Set<TileEntity> allowed,
+        List<String> externalSideEffects) {
+        if (world.loadedTileEntityList != null) {
+            for (Object obj : world.loadedTileEntityList) {
+                if (obj instanceof TileEntity) {
+                    TileEntity tile = (TileEntity) obj;
+                    if (!baseline.contains(tile) && (allowed == null || !allowed.contains(tile))) {
+                        recordExternalSideEffect(
+                            externalSideEffects,
+                            "loadedTileEntityList+" + tile.getClass()
+                                .getSimpleName() + "@[" + tile.xCoord + "," + tile.yCoord + "," + tile.zCoord + "]");
+                    }
+                }
+            }
+        }
+        for (java.lang.reflect.Field field : WORLD_EXTRA_TILE_LISTS) {
+            try {
+                Object value = field.get(world);
+                if (value instanceof List<?>) {
+                    for (Object obj : (List<?>) value) {
+                        if (obj instanceof TileEntity) {
+                            TileEntity tile = (TileEntity) obj;
+                            if (!baseline.contains(tile) && (allowed == null || !allowed.contains(tile))) {
+                                recordExternalSideEffect(
+                                    externalSideEffects,
+                                    field.getName() + "+"
+                                        + tile.getClass()
+                                            .getSimpleName()
+                                        + "@["
+                                        + tile.xCoord
+                                        + ","
+                                        + tile.yCoord
+                                        + ","
+                                        + tile.zCoord
+                                        + "]");
+                            }
+                        }
+                    }
+                }
+            } catch (IllegalAccessException | RuntimeException ignored) {}
+        }
+    }
+
+    private static void addSuppressedBounded(Throwable target, Throwable suppressed) {
+        if (suppressed != null && suppressed != target && target.getSuppressed().length < 8)
+            target.addSuppressed(suppressed);
+    }
+
+    private static IOException freezeException(String prefix, List<String> effects, Throwable cause) {
+        String detail = String.join("; ", effects);
+        return cause == null ? new IOException(prefix + ": " + detail) : new IOException(prefix + ": " + detail, cause);
+    }
+
+    private static void detachAndInvalidateMounted(WorldServer world, List<MountedTile> mountedTiles,
+        Set<TileEntity> mountedTileSet, List<OwnedCell> ownedCells, Throwable primary) {
+        for (MountedTile mounted : mountedTiles) {
+            if (mounted.chunk.chunkTileEntityMap.get(mounted.position) == mounted.tile) {
+                mounted.chunk.chunkTileEntityMap.remove(mounted.position);
+                mounted.chunk.setChunkModified();
+            }
+        }
+        if (ownedCells != null) {
+            for (OwnedCell owned : ownedCells) {
+                if (owned.expectedTile != null && mountedTileSet.contains(owned.expectedTile)) {
+                    owned.expectedTile = null;
+                    owned.tileOptional = false;
+                }
+            }
+        }
+        detachTilesFromWorld(world, mountedTileSet);
+        try {
+            for (int i = mountedTiles.size() - 1; i >= 0; i--) {
+                try {
+                    mountedTiles.get(i).tile.invalidate();
+                } catch (RuntimeException | LinkageError cleanupFailure) {
+                    addSuppressedBounded(primary, cleanupFailure);
+                }
+            }
+        } finally {
+            detachTilesFromWorld(world, mountedTileSet);
+        }
+    }
+
     static void apply(WorldServer world, NBTTagCompound entry, int ox, int oy, int oz, boolean air) throws IOException {
+        apply(world, entry, ox, oy, oz, air, null);
+    }
+
+    static void apply(WorldServer world, NBTTagCompound entry, int ox, int oy, int oz, boolean air,
+        NBTTagCompound rollbackBefore) throws IOException {
         entry = HologramBwMaterialCompatibility.forRestoration(entry);
         HologramCutEntry.validate(entry);
         HologramCutEntry
             .bounds(ox, oy, oz, entry.getInteger("sizeX"), entry.getInteger("sizeY"), entry.getInteger("sizeZ"));
         if (!(world.theChunkProviderServer.currentChunkLoader instanceof AnvilChunkLoader))
             throw new IOException("剪切需要可验证存盘的 Anvil 世界");
+        Map<Long, NBTTagCompound> rollbackCellsByPos = null;
+        if (rollbackBefore != null) {
+            NBTTagCompound normalizedBefore = HologramBwMaterialCompatibility.forRestoration(rollbackBefore);
+            NBTTagList beforeList = normalizedBefore.getTagList("cells", 10);
+            rollbackCellsByPos = new LinkedHashMap<>();
+            for (int i = 0; i < beforeList.tagCount(); i++) {
+                NBTTagCompound cell = beforeList.getCompoundTagAt(i);
+                rollbackCellsByPos.put(
+                    tileKey(ox + cell.getInteger("x"), oy + cell.getInteger("y"), oz + cell.getInteger("z")),
+                    cell);
+            }
+        }
         NBTTagList cells = entry.getTagList("cells", 10);
         HologramCutChunks.loadWithLightNeighbors(world, ox, oz, entry.getInteger("sizeX"), entry.getInteger("sizeZ"));
         List<TileEntity> tiles = new ArrayList<>();
@@ -638,7 +861,9 @@ final class HologramCutWorld {
             tiles.add(tile);
         }
         HologramCutLighting lighting = new HologramCutLighting();
+        List<TileEntity> previousOrder = new ArrayList<>();
         Set<TileEntity> previousTiles = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<OwnedCell> ownedCells = new ArrayList<>(cells.tagCount());
         // Remove every old host from lookup before any native teardown can re-enter a neighboring lookup.
         for (int i = 0; i < cells.tagCount(); i++) {
             NBTTagCompound cell = cells.getCompoundTagAt(i);
@@ -646,89 +871,243 @@ final class HologramCutWorld {
             Chunk chunk = world.getChunkFromChunkCoords(x >> 4, z >> 4);
             lighting.capture(chunk);
             TileEntity previous = chunk.chunkTileEntityMap.remove(new ChunkPosition(x & 15, y, z & 15));
-            if (previous != null) previousTiles.add(previous);
+            if (previous != null) {
+                chunk.setChunkModified();
+                if (previousTiles.add(previous)) previousOrder.add(previous);
+            }
+            ownedCells.add(new OwnedCell(x, y, z, chunk));
         }
         // Vanilla replaces the block before teardown. Keep the whole selection air while old networks disconnect:
         // a reentrant native getter must not create an empty host from either an old or a new destination block.
-        for (int i = 0; i < cells.tagCount(); i++) {
-            NBTTagCompound cell = cells.getCompoundTagAt(i);
-            int x = ox + cell.getInteger("x"), y = oy + cell.getInteger("y"), z = oz + cell.getInteger("z");
-            Chunk chunk = world.getChunkFromChunkCoords(x >> 4, z >> 4);
-            ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
-            if (sections[y >> 4] == null) continue;
-            sections[y >> 4].func_150818_a(x & 15, y & 15, z & 15, Blocks.air);
-            sections[y >> 4].setExtBlockMetadata(x & 15, y & 15, z & 15, 0);
+        for (int i = 0; i < ownedCells.size(); i++) {
+            OwnedCell owned = ownedCells.get(i);
+            ExtendedBlockStorage[] sections = owned.chunk.getBlockStorageArray();
+            if (sections[owned.y >> 4] != null) {
+                sections[owned.y >> 4].func_150818_a(owned.x & 15, owned.y & 15, owned.z & 15, Blocks.air);
+                sections[owned.y >> 4].setExtBlockMetadata(owned.x & 15, owned.y & 15, owned.z & 15, 0);
+                owned.chunk.setChunkModified();
+            }
+            owned.expectedBlock = Blocks.air;
+            owned.expectedMeta = 0;
+            owned.expectedTile = null;
+            owned.expectedSection = sections[owned.y >> 4];
         }
+        // Detach old TEs from world lists BEFORE invalidate() so reentrant callbacks never observe stale entries.
+        detachTilesFromWorld(world, previousTiles);
+        Set<TileEntity> loadedBeforeTeardown = snapshotWorldTiles(world);
+        List<String> teardownSideEffects = new ArrayList<>();
         IOException teardownFailure = null;
         try {
-            for (TileEntity previous : previousTiles) {
+            for (TileEntity previous : previousOrder) {
                 try {
                     previous.invalidate();
                 } catch (RuntimeException | LinkageError failure) {
                     if (teardownFailure == null) teardownFailure = new IOException("原生方块实体拆卸失败，完整剪切记录已保留", failure);
-                    else if (teardownFailure.getSuppressed().length < 8) teardownFailure.addSuppressed(failure);
+                    else addSuppressedBounded(teardownFailure, failure);
                 }
+                detectCellSideEffects(ownedCells, teardownSideEffects);
+                detectUnexpectedWorldTiles(world, loadedBeforeTeardown, previousTiles, teardownSideEffects);
             }
         } finally {
-            if (!previousTiles.isEmpty()) world.loadedTileEntityList.removeIf(previousTiles::contains);
+            detachTilesFromWorld(world, previousTiles);
         }
-        if (teardownFailure != null) throw teardownFailure;
+        if (!teardownSideEffects.isEmpty()) {
+            lighting.complete();
+            throw freezeException("原生方块实体拆卸期间检测到外部副作用，已冻结并保留对账日志", teardownSideEffects, teardownFailure);
+        }
+        if (teardownFailure != null) {
+            lighting.complete();
+            throw teardownFailure;
+        }
         // Old callbacks have finished before any replacement tile is attached; teardown cannot remove a new host.
-        if (!air) for (int i = 0; i < cells.tagCount(); i++) {
-            NBTTagCompound cell = cells.getCompoundTagAt(i);
-            int x = ox + cell.getInteger("x"), y = oy + cell.getInteger("y"), z = oz + cell.getInteger("z");
-            Chunk chunk = world.getChunkFromChunkCoords(x >> 4, z >> 4);
-            ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
-            Block replacement = Block.getBlockFromName(cell.getString("block"));
-            if (sections[y >> 4] == null && replacement != Blocks.air) {
-                sections[y >> 4] = new ExtendedBlockStorage((y >> 4) << 4, !world.provider.hasNoSky);
-                lighting.sectionCreated(chunk, y >> 4);
+        Set<TileEntity> loadedBeforeMount = snapshotWorldTiles(world);
+        List<MountedTile> mountedTiles = new ArrayList<>();
+        Set<TileEntity> mountedTileSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        try {
+            if (!air) for (int i = 0; i < cells.tagCount(); i++) {
+                NBTTagCompound cell = cells.getCompoundTagAt(i);
+                OwnedCell owned = ownedCells.get(i);
+                ExtendedBlockStorage[] sections = owned.chunk.getBlockStorageArray();
+                Block replacement = Block.getBlockFromName(cell.getString("block"));
+                int meta = cell.getInteger("meta");
+                if (sections[owned.y >> 4] == null && replacement != Blocks.air) {
+                    sections[owned.y >> 4] = new ExtendedBlockStorage((owned.y >> 4) << 4, !world.provider.hasNoSky);
+                    lighting.sectionCreated(owned.chunk, owned.y >> 4);
+                }
+                if (sections[owned.y >> 4] != null) {
+                    sections[owned.y >> 4].func_150818_a(owned.x & 15, owned.y & 15, owned.z & 15, replacement);
+                    sections[owned.y >> 4].setExtBlockMetadata(owned.x & 15, owned.y & 15, owned.z & 15, meta);
+                    owned.chunk.setChunkModified();
+                }
+                owned.expectedBlock = replacement;
+                owned.expectedMeta = meta;
+                owned.expectedSection = sections[owned.y >> 4];
+                TileEntity tile = tiles.get(i);
+                if (tile != null) {
+                    owned.metadataMutable = true;
+                    owned.expectedTile = tile;
+                    owned.tileOptional = true;
+                    if (mountedTileSet.add(tile)) mountedTiles.add(new MountedTile(owned.chunk, owned.position, tile));
+                    tile.setWorldObj(world);
+                    owned.chunk.addTileEntity(tile);
+                    owned.tileOptional = false;
+                }
             }
-            if (sections[y >> 4] != null) {
-                sections[y >> 4].func_150818_a(x & 15, y & 15, z & 15, replacement);
-                sections[y >> 4].setExtBlockMetadata(x & 15, y & 15, z & 15, cell.getInteger("meta"));
-            }
-            TileEntity tile = tiles.get(i);
-            if (tile != null) {
-                tile.setWorldObj(world);
-                chunk.addTileEntity(tile);
-            }
-        }
-        // Native loading must finish before serialization: AE defers its saved node NBT until onReady.
-        // All blocks/tiles are attached first, so each part sees the complete restored structure.
-        for (int i = 0; i < tiles.size(); i++) {
-            TileEntity tile = tiles.get(i);
-            if (tile == null) continue;
-            try {
+            // Native loading must finish before serialization: AE defers its saved node NBT until onReady.
+            // All blocks/tiles are attached first, so each part sees the complete restored structure.
+            for (int i = 0; i < tiles.size(); i++) {
+                TileEntity tile = tiles.get(i);
+                if (tile == null) continue;
                 if ("savedMultipart".equals(
                     cells.getCompoundTagAt(i)
                         .getCompoundTag("tile")
                         .getString("id")))
                     loadMultipart(tile);
                 else HologramCutTiles.ready(tile);
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                throw new IOException("原生方块实体加载失败，完整剪切记录已保留", failure);
             }
+            // Native initialization can rewrite metadata (for example an AE host's transient powered bit).
+            // Commit the captured raw state first; ordinary native updates resume after the durable commit.
+            for (int i = 0; i < cells.tagCount(); i++) {
+                NBTTagCompound cell = cells.getCompoundTagAt(i);
+                restoreMetadata(
+                    world,
+                    ox + cell.getInteger("x"),
+                    oy + cell.getInteger("y"),
+                    oz + cell.getInteger("z"),
+                    air ? 0 : cell.getInteger("meta"));
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            IOException primary = new IOException("原生方块实体加载失败，完整剪切记录已保留", failure);
+            List<String> externalSideEffects = new ArrayList<>();
+            detectCellSideEffects(ownedCells, externalSideEffects);
+            detectUnexpectedWorldTiles(world, loadedBeforeMount, mountedTileSet, externalSideEffects);
+            detachAndInvalidateMounted(world, mountedTiles, mountedTileSet, ownedCells, primary);
+            detectCellSideEffects(ownedCells, externalSideEffects);
+            detectUnexpectedWorldTiles(world, loadedBeforeMount, null, externalSideEffects);
+            if (!externalSideEffects.isEmpty()) {
+                lighting.complete();
+                throw freezeException("剪切写入初始化失败且检测到外部副作用，已冻结并保留对账日志", externalSideEffects, primary);
+            }
+            if (rollbackCellsByPos != null) {
+                rollbackOwnedCells(world, ownedCells, rollbackCellsByPos, lighting, primary);
+            } else {
+                lighting.complete();
+            }
+            throw primary;
         }
-        // Native initialization can rewrite metadata (for example an AE host's transient powered bit).
-        // Commit the captured raw state first; ordinary native updates resume after the durable commit.
-        for (int i = 0; i < cells.tagCount(); i++) {
-            NBTTagCompound cell = cells.getCompoundTagAt(i);
-            restoreMetadata(
-                world,
-                ox + cell.getInteger("x"),
-                oy + cell.getInteger("y"),
-                oz + cell.getInteger("z"),
-                air ? 0 : cell.getInteger("meta"));
+        try {
+            lighting.finish(world);
+            for (int i = 0; i < cells.tagCount(); i++) {
+                NBTTagCompound cell = cells.getCompoundTagAt(i);
+                int x = ox + cell.getInteger("x"), y = oy + cell.getInteger("y"), z = oz + cell.getInteger("z");
+                try {
+                    world.func_147451_t(x, y, z);
+                } catch (RuntimeException | LinkageError failure) {
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                        .warn("Post-cut light update failed at [{},{},{}]", x, y, z, failure);
+                }
+                try {
+                    world.markBlockForUpdate(x, y, z);
+                } catch (RuntimeException | LinkageError failure) {
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                        .warn("Post-cut block update failed at [{},{},{}]", x, y, z, failure);
+                }
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Post-cut lighting finish failed", failure);
+        } finally {
+            lighting.complete();
         }
-        lighting.finish(world);
-        for (int i = 0; i < cells.tagCount(); i++) {
-            NBTTagCompound cell = cells.getCompoundTagAt(i);
-            int x = ox + cell.getInteger("x"), y = oy + cell.getInteger("y"), z = oz + cell.getInteger("z");
-            world.func_147451_t(x, y, z);
-            world.markBlockForUpdate(x, y, z);
+    }
+
+    private static void rollbackOwnedCells(WorldServer world, List<OwnedCell> ownedCells,
+        Map<Long, NBTTagCompound> rollbackCellsByPos, HologramCutLighting lighting, IOException primary)
+        throws IOException {
+        List<NBTTagCompound> beforeCells = new ArrayList<>(ownedCells.size());
+        List<Block> beforeBlocks = new ArrayList<>(ownedCells.size());
+        List<TileEntity> beforeTiles = new ArrayList<>(ownedCells.size());
+        try {
+            for (int i = 0; i < ownedCells.size(); i++) {
+                OwnedCell owned = ownedCells.get(i);
+                NBTTagCompound beforeCell = rollbackCellsByPos.get(tileKey(owned.x, owned.y, owned.z));
+                if (beforeCell == null)
+                    throw new IOException("回滚快照缺少坐标 [" + owned.x + "," + owned.y + "," + owned.z + "]");
+                Block beforeBlock = Block.getBlockFromName(beforeCell.getString("block"));
+                if (beforeBlock == null) throw new IOException("回滚原方块模组未加载: " + beforeCell.getString("block"));
+                TileEntity beforeTile = null;
+                if (beforeCell.hasKey("tile", 10)) {
+                    NBTTagCompound payload = HologramCutEntry.relocatedTile(beforeCell, owned.x, owned.y, owned.z);
+                    beforeTile = "savedMultipart".equals(payload.getString("id")) ? createTile(world, payload)
+                        : HologramCutTiles.create(world, beforeBlock, beforeCell.getInteger("meta"), payload);
+                    if (beforeTile == null)
+                        throw new IOException("回滚原方块实体无法读取 at [" + owned.x + "," + owned.y + "," + owned.z + "]");
+                }
+                beforeCells.add(beforeCell);
+                beforeBlocks.add(beforeBlock);
+                beforeTiles.add(beforeTile);
+            }
+        } catch (IOException | RuntimeException | LinkageError prepFailure) {
+            lighting.complete();
+            addSuppressedBounded(primary, prepFailure);
+            throw new IOException("剪切写入失败且无法准备回滚补偿，已冻结并保留对账日志", primary);
         }
-        lighting.complete();
+        List<MountedTile> rollbackMounted = new ArrayList<>();
+        Set<TileEntity> rollbackMountedSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        try {
+            // Reverse-order compensation strictly over confirmed-owned cells.
+            for (int i = ownedCells.size() - 1; i >= 0; i--) {
+                OwnedCell owned = ownedCells.get(i);
+                List<String> drift = new ArrayList<>();
+                detectCellSideEffects(Collections.singletonList(owned), drift);
+                if (!drift.isEmpty()) throw freezeException("回滚补偿期间检测到外部副作用，已冻结并保留对账日志", drift, null);
+                NBTTagCompound beforeCell = beforeCells.get(i);
+                Block beforeBlock = beforeBlocks.get(i);
+                int beforeMeta = beforeCell.getInteger("meta");
+                ExtendedBlockStorage[] sections = owned.chunk.getBlockStorageArray();
+                if (sections[owned.y >> 4] == null && beforeBlock != Blocks.air) {
+                    sections[owned.y >> 4] = new ExtendedBlockStorage((owned.y >> 4) << 4, !world.provider.hasNoSky);
+                    lighting.sectionCreated(owned.chunk, owned.y >> 4);
+                }
+                if (sections[owned.y >> 4] != null) {
+                    sections[owned.y >> 4].func_150818_a(owned.x & 15, owned.y & 15, owned.z & 15, beforeBlock);
+                    sections[owned.y >> 4].setExtBlockMetadata(owned.x & 15, owned.y & 15, owned.z & 15, beforeMeta);
+                    owned.chunk.setChunkModified();
+                }
+                TileEntity beforeTile = beforeTiles.get(i);
+                if (beforeTile != null) {
+                    if (rollbackMountedSet.add(beforeTile))
+                        rollbackMounted.add(new MountedTile(owned.chunk, owned.position, beforeTile));
+                    beforeTile.setWorldObj(world);
+                    owned.chunk.addTileEntity(beforeTile);
+                }
+            }
+            for (int i = ownedCells.size() - 1; i >= 0; i--) {
+                TileEntity beforeTile = beforeTiles.get(i);
+                if (beforeTile == null) continue;
+                if ("savedMultipart".equals(
+                    beforeCells.get(i)
+                        .getCompoundTag("tile")
+                        .getString("id")))
+                    loadMultipart(beforeTile);
+                else HologramCutTiles.ready(beforeTile);
+            }
+            for (int i = ownedCells.size() - 1; i >= 0; i--) {
+                OwnedCell owned = ownedCells.get(i);
+                restoreMetadata(
+                    world,
+                    owned.x,
+                    owned.y,
+                    owned.z,
+                    beforeCells.get(i)
+                        .getInteger("meta"));
+            }
+        } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError rollbackFailure) {
+            detachAndInvalidateMounted(world, rollbackMounted, rollbackMountedSet, null, primary);
+            addSuppressedBounded(primary, rollbackFailure);
+            throw new IOException("剪切写入失败且回滚补偿中断，已冻结并保留对账日志", primary);
+        } finally {
+            lighting.complete();
+        }
     }
 
     private static void restoreMetadata(WorldServer world, int x, int y, int z, int metadata) {

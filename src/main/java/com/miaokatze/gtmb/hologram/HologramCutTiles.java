@@ -58,8 +58,13 @@ final class HologramCutTiles {
         }
     }
 
+    static volatile java.util.function.Consumer<TileEntity> readyHook;
+
     /** No machine tick: only finish AE's deferred node read, after every restored tile has been attached. */
     static void ready(TileEntity tile) {
+        if (tile == null || tile.isInvalid()) return;
+        java.util.function.Consumer<TileEntity> hook = readyHook;
+        if (hook != null) hook.accept(tile);
         if (tile instanceof appeng.tile.AEBaseTile) ((appeng.tile.AEBaseTile) tile).onReady();
         if (tile instanceof IGridProxyable) {
             AENetworkProxy proxy = ((IGridProxyable) tile).getProxy();
