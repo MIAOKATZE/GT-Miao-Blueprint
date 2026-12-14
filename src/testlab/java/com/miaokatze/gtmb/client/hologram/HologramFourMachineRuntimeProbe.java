@@ -2452,6 +2452,14 @@ final class HologramFourMachineRuntimeProbe {
                 && begin.destination == submittedDestination,
             "Screen closed without exactly the submitted real business BEGIN");
         var reply = wire.latest(begin.request);
+        // A hot local preview releases the screen as soon as the handoff succeeds. This is NOT admission.
+        if (reply == null && begin.integrated
+            && System.nanoTime() - submittedAt < 2_000_000_000L
+            && begin.request.equals(HologramClientStockNative.OWNER.requestFor(screen, submittedContext))
+            && HologramAssemblyAnimation.previewInFlight(screen.ui.session.state())) {
+            report.put("worldScreenReleasedBeforeAdmission", begin.request.toString());
+            return;
+        }
         require(
             reply != null && reply.key()
                 .sequence() == begin.sequence
