@@ -132,6 +132,12 @@ final class HologramExecutionEligibility {
                 throw new IOException("原生设备配置与实际付款材料不符");
             return;
         }
+        if (saved && block == Blocks.chest && tile != null && !tile.hasNoTags()) {
+            requireSavedChest(metadata, sample, HologramBlueprintNbt.nativePayload(tile));
+            // Only eligibility is projected here. The saved target still pays for the original inventory,
+            // places the native ItemBlock, verifies retained state and honors the normal Forge veto.
+            tile = null;
+        }
         if (!(sample.getItem() instanceof ItemBlock) || tile != null && !tile.hasNoTags()
             || item != null && !item.hasNoTags()) throw new IOException("该设备没有已适配的施工状态，请调整保留项或手动放置");
         Block paidBlock = Block.getBlockFromItem(sample.getItem());
@@ -142,6 +148,38 @@ final class HologramExecutionEligibility {
             .getMetadata(sample.getItemDamage());
         if (itemMetadata < 0) throw new IOException("实际付款材料的方块状态无效");
         HologramPresets.validateMaterialVariant(block, metadata, sample);
+    }
+
+    private static void requireSavedChest(int metadata, ItemStack sample, NBTTagCompound tag) throws IOException {
+        if (metadata < 2 || metadata > 5 || sample.getItem() != net.minecraft.item.Item.getItemFromBlock(Blocks.chest)
+            || sample.getItemDamage() != 0
+            || sample.hasTagCompound()
+            || tag == null
+            || !tag.hasKey("Items", 9)) throw new IOException("保存的箱子方向、方块或库存无效");
+        for (Object field : tag.func_150296_c()) {
+            if (!"id".equals(field) && !"x".equals(field)
+                && !"y".equals(field)
+                && !"z".equals(field)
+                && !"Items".equals(field)
+                && !"CustomName".equals(field)) throw new IOException("箱子包含未适配的状态");
+        }
+        var tile = HologramNativePlacement.createDetached(
+            Blocks.chest,
+            metadata,
+            tag,
+            HologramResourceWorld.create(Blocks.chest, metadata));
+        if (tile.getClass() != net.minecraft.tileentity.TileEntityChest.class)
+            throw new IOException("箱子原生类型不匹配");
+        var chest = (net.minecraft.tileentity.TileEntityChest) tile;
+        for (int slot = 0; slot < chest.getSizeInventory(); slot++) {
+            ItemStack stack = chest.getStackInSlot(slot);
+            if (stack != null && (stack.stackSize <= 0 || stack.stackSize > chest.getInventoryStackLimit()
+                || stack.stackSize > stack.getMaxStackSize())) throw new IOException("箱子中的物品数量无效");
+        }
+        var reencoded = new NBTTagCompound();
+        chest.writeToNBT(reencoded);
+        for (String axis : new String[] { "x", "y", "z" }) if (!tag.hasKey(axis)) reencoded.removeTag(axis);
+        if (!reencoded.equals(tag)) throw new IOException("无法完整还原箱子内容");
     }
 
     static NBTTagCompound payload(String encoded) throws IOException {
