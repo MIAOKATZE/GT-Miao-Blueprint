@@ -14,8 +14,31 @@ import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.Size;
 import net.minecraft.nbt.NBTTagCompound;
 
-/** Each generated level has a stripped side-only descriptor as well as optional ordinary overrides. */
+/** Optional integration contracts must hold without a live client or a registered quantum network. */
 class BlueprintIsolationPropertyTest {
+
+    @Property(tries = 396)
+    void quantumAttributionRequiresTypedBoundedText(@ForAll @IntRange(min = 0, max = 65) int length,
+        @ForAll @IntRange(min = 0, max = 5) int variant) {
+        NBTTagCompound raw = new NBTTagCompound();
+        String id = "cdf90139-63c0-4e89-905e-20833e0683a2";
+        String name = String.join("", java.util.Collections.nCopies(length, "猫"));
+        if (variant == 1) {
+            raw.setInteger("placerName", length);
+            raw.setTag("placerUUID", new NBTTagCompound());
+        } else if (variant >= 2) {
+            raw.setString("placerName", variant == 4 ? name + (char) 127 : variant == 5 ? name + (char) 31 : name);
+            raw.setString(
+                "placerUUID",
+                variant == 2 ? ""
+                    : variant == 3 ? id : variant == 4 ? id.toUpperCase(java.util.Locale.ROOT) : "0-0-0-0-0");
+        }
+        NBTTagCompound before = (NBTTagCompound) raw.copy();
+        boolean ordinary = variant == 2 || variant == 3;
+        assertEquals(ordinary && length <= 64, HologramNetworkBindings.validOwnerField(raw, "placerName", false));
+        assertEquals(ordinary, HologramNetworkBindings.validOwnerField(raw, "placerUUID", true));
+        assertEquals(before, raw);
+    }
 
     @Property(tries = 128)
     void lookupDoesNotEnumerateUnrelatedClientMethods(

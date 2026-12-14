@@ -2796,17 +2796,20 @@ final class HologramFourMachineRuntimeProbe {
 
     // FORMED selects REPLACE. The unchanged preview has no selection to quote, unlike a payable build.
     private boolean blockedNoChangePreview(HologramState state) {
-        if (previewMeasurements == null || centerReviewOpened || !centerReviewLauncherUsed
+        if (previewMeasurements == null || centerReviewOpened
+            || !centerReviewLauncherUsed
             || !screen.ui.shell.dockExpanded()
             || screen.ui.shell.dockPage() != 8
             || !"FORMED".equals(state.data.getString("nativeStage"))
-            || screen.nativeControllerState().action() != HologramStockNativeWire.Operation.REPLACE
+            || screen.nativeControllerState()
+                .action() != HologramStockNativeWire.Operation.REPLACE
             || state.data.getInteger("nativeReplacementCount") != 0) return false;
         String blocker = screen.nativeActionBlocker(HologramStockNativeWire.Operation.REPLACE);
         if (!HologramUiText.projector("native.replace.select_parts")
             .equals(blocker)) return false;
         require(
-            !present("control.50") && !screen.ui.review.materialDialogOpen() && !screen.ui.review.localSubmitAvailable(),
+            !present("control.50") && !screen.ui.review.materialDialogOpen()
+                && !screen.ui.review.localSubmitAvailable(),
             "Unchanged center offered a replacement review or submission");
         report.put("centerNoSelectionBlocked", blocker);
         report.put("centerExplicitReview", "NOT_AVAILABLE_WITHOUT_REPLACEMENT");

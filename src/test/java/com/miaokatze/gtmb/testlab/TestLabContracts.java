@@ -3,13 +3,35 @@
 
 package com.miaokatze.gtmb.testlab;
 
+import net.minecraftforge.event.world.WorldEvent;
+
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
+
+import cpw.mods.fml.common.eventhandler.ASMEventHandler;
+import cpw.mods.fml.common.eventhandler.Event;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 /** Focused source-set, bounds, ownership and public contract regression; no game/server process is started. */
 public final class TestLabContracts {
 
     private TestLabContracts() {}
+
+    private static void verifyNativeDispatch() throws Exception {
+        TestLabRuntime runtime = new TestLabRuntime(TestLabRegression.config(4096));
+        for (Event event : new Event[] { new TickEvent.ServerTickEvent(TickEvent.Phase.START),
+            new WorldEvent.Unload(null) }) {
+            String name = event instanceof WorldEvent ? "onWorldUnload" : "tick";
+            var method = TestLabRuntime.class.getMethod(name, event.getClass());
+            SimpleAssert.that(method.isAnnotationPresent(SubscribeEvent.class), "FML subscription " + name);
+            // Reflection alone misses cross-loader access failures in Forge's generated invoker.
+            new ASMEventHandler(runtime, method, null).invoke(event);
+            SimpleAssert.that(
+                !runtime.active() && runtime.ticks() == 0 && runtime.activeTicketCount() == 0,
+                "idle event changed the lab: " + name);
+        }
+    }
 
     private static void verifyPermissionGate() throws Exception {
         java.lang.reflect.Field configured = TestLab.class.getDeclaredField("config");
@@ -184,6 +206,7 @@ public final class TestLabContracts {
                         "refresh")),
                 "all ten existing kinds remain discoverable");
             SimpleAssert.that(!TestLabModule.INSTANCE.ownsWorld(null), "null world never gains ownership");
+            verifyNativeDispatch();
             verifyPermissionGate();
             verifyDefaultSuiteDispatch();
             verifyRecoveryGuard();
