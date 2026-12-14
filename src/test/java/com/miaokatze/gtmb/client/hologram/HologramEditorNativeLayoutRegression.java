@@ -23,7 +23,29 @@ public final class HologramEditorNativeLayoutRegression {
         run();
     }
 
+    private static void verifyToolAnchors() {
+        for (int w : new int[] { 90, 120, 136, 178, 196, 200, 201, 264, 265, 640, 1280 }) {
+            for (int h : new int[] { 80, 120, 140, 200, 260, 261, 296, 297, 720 }) {
+                Area screen = new Area(0, 0, w, h);
+                for (int point : new int[] { -1, 0, 1, 72, 80, 321, 2000 }) {
+                    for (boolean context : new boolean[] { false, true }) {
+                        Area box = HologramEditorNativeTools.toolBounds(screen, point, point, context);
+                        int width = context ? Math.max(180, Math.min(248, w - 16))
+                            : Math.max(120, Math.min(184, w - 16));
+                        int height = Math.max(120, Math.min(context ? 276 : 240, h - 20));
+                        SimpleAssert.that(
+                            box.width == width && box.height == height
+                                && box.x == Math.min(Math.max(0, point), Math.max(0, w - width))
+                                && box.y == Math.min(Math.max(0, point), Math.max(0, h - height)),
+                            "Tool anchor differs at " + w + "x" + h + ":" + point);
+                    }
+                }
+            }
+        }
+    }
+
     public static void run() {
+        verifyToolAnchors();
         waitsForParentAxis(GuiAxis.Y, 434, 388);
         waitsForParentAxis(GuiAxis.X, 224, 24);
         ownedDockedPaperTracksTheResizedSlot();

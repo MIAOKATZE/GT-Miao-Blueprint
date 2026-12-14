@@ -14,6 +14,7 @@ import com.cleanroommc.modularui.api.GuiAxis;
 import com.cleanroommc.modularui.api.IPanelHandler;
 import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.widget.sizer.Area;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.cleanroommc.modularui.widgets.Dialog;
 import com.cleanroommc.modularui.widgets.ListWidget;
@@ -347,38 +348,34 @@ final class HologramEditorNativeTools {
             });
     }
 
+    static Area toolBounds(Area screen, int x, int y, boolean context) {
+        int width = Math.min(context ? 248 : 184, Math.max(context ? 180 : 120, screen.width - 16));
+        int height = Math.min(context ? 276 : 240, Math.max(120, screen.height - 20));
+        return new Area(
+            Math.max(0, Math.min(x, screen.width - width)),
+            Math.max(0, Math.min(y, screen.height - height)),
+            width,
+            height);
+    }
+
+    private void placeTool(ToolDialog panel, int x, int y, boolean context) {
+        var bounds = toolBounds(
+            host.getScreen()
+                .getScreenArea(),
+            x,
+            y,
+            context);
+        panel.size(bounds.width, bounds.height)
+            .pos(bounds.x, bounds.y)
+            .background(HologramEditorNativeTheme.PANEL);
+    }
+
     private ModularPanel buildFloating() {
         ToolDialog panel = new ToolDialog("gtmb_editor_floating_tools", false);
         panel.setDraggable(true)
             .setDisablePanelsBelow(false)
             .setCloseOnOutOfBoundsClick(false);
-        int width = Math.min(
-            184,
-            Math.max(
-                120,
-                host.getScreen()
-                    .getScreenArea().width - 16));
-        int height = Math.min(
-            240,
-            Math.max(
-                120,
-                host.getScreen()
-                    .getScreenArea().height - 20));
-        panel.size(width, height)
-            .pos(
-                Math.max(
-                    0,
-                    Math.min(
-                        72,
-                        host.getScreen()
-                            .getScreenArea().width - width)),
-                Math.max(
-                    0,
-                    Math.min(
-                        80,
-                        host.getScreen()
-                            .getScreenArea().height - height)))
-            .background(HologramEditorNativeTheme.PANEL);
+        placeTool(panel, 72, 80, false);
         Flow body = Flow.column()
             .sizeRel(1f)
             .padding(7)
@@ -418,33 +415,7 @@ final class HologramEditorNativeTools {
         panel.setDisablePanelsBelow(true)
             .setCloseOnOutOfBoundsClick(true)
             .setDraggable(false);
-        int width = Math.min(
-            248,
-            Math.max(
-                180,
-                host.getScreen()
-                    .getScreenArea().width - 16));
-        int height = Math.min(
-            276,
-            Math.max(
-                120,
-                host.getScreen()
-                    .getScreenArea().height - 20));
-        panel.size(width, height)
-            .pos(
-                Math.max(
-                    0,
-                    Math.min(
-                        contextX,
-                        host.getScreen()
-                            .getScreenArea().width - width)),
-                Math.max(
-                    0,
-                    Math.min(
-                        contextY,
-                        host.getScreen()
-                            .getScreenArea().height - height)))
-            .background(HologramEditorNativeTheme.PANEL);
+        placeTool(panel, contextX, contextY, true);
         Flow body = Flow.column()
             .sizeRel(1f)
             .padding(7)
@@ -492,19 +463,9 @@ final class HologramEditorNativeTools {
         panel.setDisablePanelsBelow(true)
             .setCloseOnOutOfBoundsClick(false)
             .setDraggable(true);
-        panel.size(
-            Math.min(
-                462,
-                Math.max(
-                    250,
-                    host.getScreen()
-                        .getScreenArea().width - 20)),
-            Math.min(
-                300,
-                Math.max(
-                    180,
-                    host.getScreen()
-                        .getScreenArea().height - 20)))
+        var screen = host.getScreen()
+            .getScreenArea();
+        panel.size(Math.min(462, Math.max(250, screen.width - 20)), Math.min(300, Math.max(180, screen.height - 20)))
             .center()
             .background(HologramEditorNativeTheme.PANEL);
         Flow body = Flow.column()
