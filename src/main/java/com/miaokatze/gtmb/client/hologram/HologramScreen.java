@@ -2219,14 +2219,20 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             if (formedOpening != null && localController.sealedNativeDisplay()
                 && localControllerTarget.compactViewport != null
                 && localControllerTarget.cells.size() > LOCAL_CONTROLLER_FRAME_ROWS
-                && localControllerTarget.data.getString("presetReason").isEmpty()
+                && localControllerTarget.data.getString("presetReason")
+                    .isEmpty()
                 && HologramFormedPresentation.eligible(observedFormation)
                 && openedPresentationResources == HologramPreviewAssets.resourceGeneration()) {
                 var site = stockNativeSite();
-                if (site != null && site.current(minecraft().theWorld))
-                    HologramRenderer.editor().rememberFormed(
+                if (site != null && site.current(minecraft().theWorld)) HologramRenderer.editor()
+                    .rememberFormed(
                         new HologramFormedPresentation(
-                            site, openedConnection, openedPlayer, observedFormation, formedOpening, localControllerTarget));
+                            site,
+                            openedConnection,
+                            openedPlayer,
+                            observedFormation,
+                            formedOpening,
+                            localControllerTarget));
             }
             formedOpening = null;
             if (pendingControllerToolSettings != null) localControllerToolSettings = pendingControllerToolSettings;

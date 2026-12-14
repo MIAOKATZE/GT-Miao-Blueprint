@@ -30,7 +30,8 @@ public final class TestLabContracts {
         SimpleAssert.that(place.isAnnotationPresent(SubscribeEvent.class), "FML retained placement subscription");
         var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
-        var eventWithoutWorld = (Event) ((sun.misc.Unsafe) field.get(null)).allocateInstance(BlockEvent.PlaceEvent.class);
+        var eventWithoutWorld = (Event) ((sun.misc.Unsafe) field.get(null))
+            .allocateInstance(BlockEvent.PlaceEvent.class);
         new ASMEventHandler(observer, place, null).invoke(eventWithoutWorld);
         TestLabRuntime runtime = new TestLabRuntime(TestLabRegression.config(4096));
         for (Event event : new Event[] { new TickEvent.ServerTickEvent(TickEvent.Phase.START),

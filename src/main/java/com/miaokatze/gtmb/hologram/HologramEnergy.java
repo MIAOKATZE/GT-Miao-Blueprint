@@ -163,7 +163,8 @@ public final class HologramEnergy {
     /** Immediate AE-only transfer. The native debit callback must reauthenticate after the capacity check. */
     static boolean settleTransfer(double amount, double available, java.util.function.DoubleSupplier authorizedDebit,
         java.util.function.DoubleConsumer refund) {
-        if (!(amount > 0) || !Double.isFinite(amount) || !Double.isFinite(available) || available < amount) return false;
+        if (!(amount > 0) || !Double.isFinite(amount) || !Double.isFinite(available) || available < amount)
+            return false;
         double paid = authorizedDebit.getAsDouble();
         if (!Double.isFinite(paid) || paid < 0 || paid > amount)
             throw new IllegalStateException("Invalid AE extraction receipt");

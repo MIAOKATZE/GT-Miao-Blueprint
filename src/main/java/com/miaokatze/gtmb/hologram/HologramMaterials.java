@@ -1691,8 +1691,8 @@ public final class HologramMaterials {
             if (mode == Actionable.SIMULATE)
                 return multiplier.divide(HologramEnergyNetwork.transferCapacity(player, terminalKey, physical));
             if (transaction == null) {
-                if (!HologramEnergyNetwork.payTransfer(player, terminalKey, physical))
-                    throw new IllegalStateException("Authenticated network energy is insufficient for material transfer");
+                if (!HologramEnergyNetwork.payTransfer(player, terminalKey, physical)) throw new IllegalStateException(
+                    "Authenticated network energy is insufficient for material transfer");
                 return amount;
             }
             HologramEnergyNetwork bank = new HologramEnergyNetwork(player, terminalKey);

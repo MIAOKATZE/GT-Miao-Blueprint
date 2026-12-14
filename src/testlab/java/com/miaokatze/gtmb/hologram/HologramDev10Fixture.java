@@ -108,6 +108,7 @@ final class HologramDev10Fixture implements AutoCloseable {
             return result;
         }
     }
+
     private boolean initialized, floor, ownedFootprint, closed, oldStaged;
 
     HologramDev10Fixture(WorldServer world, EntityPlayerMP actor, Path output) throws Exception {

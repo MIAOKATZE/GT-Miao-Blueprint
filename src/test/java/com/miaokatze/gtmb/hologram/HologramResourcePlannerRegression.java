@@ -69,9 +69,13 @@ public final class HologramResourcePlannerRegression {
             var invalid = (NBTTagCompound) tag.copy();
             var slots = invalid.getTagList("Items", 10);
             if (i == 0) invalid.setString("id", "Furnace");
-            if (i == 1) slots.appendTag(slots.getCompoundTagAt(0).copy());
-            if (i == 2) slots.getCompoundTagAt(0).setByte("Slot", (byte) 27);
-            if (i == 3) slots.getCompoundTagAt(0).setByte("Count", (byte) 65);
+            if (i == 1) slots.appendTag(
+                slots.getCompoundTagAt(0)
+                    .copy());
+            if (i == 2) slots.getCompoundTagAt(0)
+                .setByte("Slot", (byte) 27);
+            if (i == 3) slots.getCompoundTagAt(0)
+                .setByte("Count", (byte) 65);
             if (i == 4) invalid.setString("unknown", "unbilled");
             try {
                 HologramExecutionEligibility.validateSaved(

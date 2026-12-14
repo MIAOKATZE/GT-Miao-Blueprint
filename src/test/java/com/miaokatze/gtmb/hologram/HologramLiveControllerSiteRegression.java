@@ -303,11 +303,14 @@ public final class HologramLiveControllerSiteRegression {
         SimpleAssert.eq(baseType, shown.meta(), "formed hatch current metadata must match native placement");
         SimpleAssert.eq(baseType, shown.wantMeta(), "formed hatch target metadata must match native placement");
         for (int side = 0; side < 6; side++) {
-            var face = HologramLocalControllerCapture.showFormedHatch(
-                baseline, new HologramLocalControllerCapture.FormedHatch(meta, side), null);
+            var face = HologramLocalControllerCapture
+                .showFormedHatch(baseline, new HologramLocalControllerCapture.FormedHatch(meta, side), null);
             SimpleAssert.that(
-                face.targetFacing() == side && face.actualFacing() == side && face.meta() == baseType
-                    && face.wantMeta() == baseType && face.targetStack().getItemDamage() == meta,
+                face.targetFacing() == side && face.actualFacing() == side
+                    && face.meta() == baseType
+                    && face.wantMeta() == baseType
+                    && face.targetStack()
+                        .getItemDamage() == meta,
                 "item model, block base and facing are independent on side " + side);
         }
         SimpleAssert.that(

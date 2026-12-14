@@ -222,7 +222,8 @@ final class HologramState {
         }
 
         boolean owns(HologramState view) {
-            return view != null && view.cells == cells && view.regions == regions
+            return view != null && view.cells == cells
+                && view.regions == regions
                 && view.compactViewport == compactViewport;
         }
 

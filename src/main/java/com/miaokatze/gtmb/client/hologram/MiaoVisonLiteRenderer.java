@@ -224,7 +224,9 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         if (parkedMesh != null && (lastFormed == null || !lastFormed.owns(parkedDisplay)
             || !incoming && (next.nativeViewport == null || next.cells.size() > MAX_PARKED_CELLS))) discardParked();
         if (nativeMesh != null) {
-            if (!incoming && next.nativeViewport != null && lastFormed != null && lastFormed.owns(visibleState)
+            if (!incoming && next.nativeViewport != null
+                && lastFormed != null
+                && lastFormed.owns(visibleState)
                 && visibleState.cells.size() <= MAX_PARKED_CELLS
                 && next.cells.size() <= MAX_PARKED_CELLS
                 && visibleView == 0
@@ -232,7 +234,8 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 && !movingPreviewActive
                 && movingMesh == null
                 && nativeMesh.complete()
-                && nativeMesh.failures().isEmpty()) {
+                && nativeMesh.failures()
+                    .isEmpty()) {
                 discardParked();
                 parkedMesh = nativeMesh;
                 parkedDisplay = visibleState;

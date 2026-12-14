@@ -1938,8 +1938,8 @@ final class HologramFourMachineRuntimeProbe {
             if (cell.same(placed)) continue;
             require(
                 placed.hatch() && !original.hatch() && cell.same(original),
-                "Unexpected formed proposal at " + cell.key() + " actual=" + cell.tag()
-                    + " paid=" + placed.tag() + " default=" + original.tag());
+                "Unexpected formed proposal at " + cell
+                    .key() + " actual=" + cell.tag() + " paid=" + placed.tag() + " default=" + original.tag());
             casingProposals++;
         }
         require(defaults.isEmpty() && paid.isEmpty(), "Proposal omitted part of the paid footprint");
@@ -2452,7 +2452,8 @@ final class HologramFourMachineRuntimeProbe {
         // A hot local preview releases the screen as soon as the handoff succeeds. This is NOT admission.
         if (reply == null) {
             long waiting = System.nanoTime() - submittedAt;
-            boolean pending = begin.request.equals(HologramClientStockNative.OWNER.requestFor(screen, submittedContext));
+            boolean pending = begin.request
+                .equals(HologramClientStockNative.OWNER.requestFor(screen, submittedContext));
             boolean visual = HologramFourMachineWireAudit.approaching(begin);
             boolean sameDisplay = HologramAssemblyAnimation.previewInFlight(screen.ui.session.state());
             require(
@@ -2471,9 +2472,15 @@ final class HologramFourMachineRuntimeProbe {
                     + sameDisplay
                     + " elapsedNs="
                     + waiting);
-            if (report.put("worldScreenReleasedBeforeAdmission", begin.request.toString()) == null)
-                record("keyed-preview-before-admission", "request=" + begin.request + "; sequence=" + begin.sequence
-                    + "; sameDisplay=" + sameDisplay + "; waitNs=" + waiting);
+            if (report.put("worldScreenReleasedBeforeAdmission", begin.request.toString()) == null) record(
+                "keyed-preview-before-admission",
+                "request=" + begin.request
+                    + "; sequence="
+                    + begin.sequence
+                    + "; sameDisplay="
+                    + sameDisplay
+                    + "; waitNs="
+                    + waiting);
             return;
         }
         require(
@@ -2576,11 +2583,10 @@ final class HologramFourMachineRuntimeProbe {
             Target want = expected.get(i);
             NBTTagCompound got = actual.getCompoundTagAt(i);
             require(
-                Arrays.equals(want.position(), got.getIntArray("position"))
-                    && want.block.equals(got.getString("block"))
+                Arrays.equals(want.position(), got.getIntArray("position")) && want.block.equals(got.getString("block"))
                     && want.meta == got.getInteger("metadata"),
-                "Actual coordinate/block/meta differs at " + want.key() + " expected=" + want.block + ":"
-                    + want.meta + " actual=" + got);
+                "Actual coordinate/block/meta differs at " + want
+                    .key() + " expected=" + want.block + ":" + want.meta + " actual=" + got);
             if (want.item != null && want.item.getItem() instanceof ItemMachines) {
                 require(
                     got.getInteger("metaTileId") == want.item.getItemDamage(),

@@ -44,6 +44,7 @@ public final class HologramAssemblyLanding implements AutoCloseable {
     static void worldClosed() {
         waiting.releaseIdleTable();
     }
+
     private static volatile long serial;
     private static long installed, frame;
     private long observed = -1;

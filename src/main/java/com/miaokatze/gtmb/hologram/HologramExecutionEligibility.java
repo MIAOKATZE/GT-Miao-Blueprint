@@ -151,7 +151,8 @@ final class HologramExecutionEligibility {
     }
 
     private static void requireSavedChest(int metadata, ItemStack sample, NBTTagCompound tag) throws IOException {
-        if (metadata < 2 || metadata > 5 || sample.getItem() != net.minecraft.item.Item.getItemFromBlock(Blocks.chest)
+        if (metadata < 2 || metadata > 5
+            || sample.getItem() != net.minecraft.item.Item.getItemFromBlock(Blocks.chest)
             || sample.getItemDamage() != 0
             || sample.hasTagCompound()
             || tag == null
@@ -163,13 +164,9 @@ final class HologramExecutionEligibility {
                 && !"Items".equals(field)
                 && !"CustomName".equals(field)) throw new IOException("箱子包含未适配的状态");
         }
-        var tile = HologramNativePlacement.createDetached(
-            Blocks.chest,
-            metadata,
-            tag,
-            HologramResourceWorld.create(Blocks.chest, metadata));
-        if (tile.getClass() != net.minecraft.tileentity.TileEntityChest.class)
-            throw new IOException("箱子原生类型不匹配");
+        var tile = HologramNativePlacement
+            .createDetached(Blocks.chest, metadata, tag, HologramResourceWorld.create(Blocks.chest, metadata));
+        if (tile.getClass() != net.minecraft.tileentity.TileEntityChest.class) throw new IOException("箱子原生类型不匹配");
         var chest = (net.minecraft.tileentity.TileEntityChest) tile;
         for (int slot = 0; slot < chest.getSizeInventory(); slot++) {
             ItemStack stack = chest.getStackInSlot(slot);

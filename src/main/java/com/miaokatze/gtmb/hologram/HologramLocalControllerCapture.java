@@ -1032,8 +1032,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
 
     /** Only an untouched, independently declared projection may be re-presented after fresh server observation. */
     public boolean sealedNativeDisplay() {
-        return targetPublished && nativeWorkflow && !alreadyDetached && nativeTarget != null
-            && nativeTarget.complete() && !consultedWorldHatch && editedPresetRows.isEmpty();
+        return targetPublished && nativeWorkflow
+            && !alreadyDetached
+            && nativeTarget != null
+            && nativeTarget.complete()
+            && !consultedWorldHatch
+            && editedPresetRows.isEmpty();
     }
 
     private HologramProjectorProbe.InstalledHatch installedHatch(HologramNativeTargetPlan.Offset at) {

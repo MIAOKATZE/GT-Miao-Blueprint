@@ -191,7 +191,9 @@ final class HologramNativeStructureActionsProbe {
                 output.resolve("native-structure-actions-actor.txt"));
             bodies = new HologramNativeStructureActionsFixture(world, actor, fixture);
             fixture.prepare(false);
-            report.put("serverLight", HologramNativePresentationWitness.nativeLight(world, actor.posX, actor.posY, actor.posZ));
+            report.put(
+                "serverLight",
+                HologramNativePresentationWitness.nativeLight(world, actor.posX, actor.posY, actor.posZ));
             preparingReward = true;
         }
         fixture.tick(world);

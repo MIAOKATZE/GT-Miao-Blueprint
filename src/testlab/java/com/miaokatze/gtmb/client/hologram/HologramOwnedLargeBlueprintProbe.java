@@ -50,12 +50,12 @@ import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage;
 import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction;
 import com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction.Attempt;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps.BorrowedSlots;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintCli;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
-import com.miaokatze.gtmb.hologram.TestLabCommonOps.BorrowedSlots;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -383,7 +383,8 @@ public final class HologramOwnedLargeBlueprintProbe {
                     // player's exact source. A fresh load would hide a stale owner or a second debit for stone.
                     if (attempt() != null || placement.submitting()) return false;
                     require(
-                        mc.currentScreen == null && placement.locked() && placement.worldDisplay(System.nanoTime()) == lockedPreview
+                        mc.currentScreen == null && placement.locked()
+                            && placement.worldDisplay(System.nanoTime()) == lockedPreview
                             && Arrays.equals(placement.anchor(), new int[] { ax, ay, az }),
                         "Refusal did not release the job and retain the same retryable anchor");
                     refusedId = attempt.id;
@@ -392,7 +393,8 @@ public final class HologramOwnedLargeBlueprintProbe {
                     evidence.put("permissionRefusalClosed", evidence.get("automaticallyClosedDuringConstruction"));
                     evidence.put("permissionRefusalRetryable", true);
                     placement.use(false);
-                    require(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen,
+                    require(
+                        mc.currentScreen instanceof HologramLibraryMaterialReviewScreen,
                         "Retry could not reopen the ordinary material review on the same lock");
                     terminal = null;
                     attempt = null;
@@ -412,8 +414,11 @@ public final class HologramOwnedLargeBlueprintProbe {
                 if (!witnessedTerminal || !restored) return false;
                 if (retainedNbt) {
                     if (attempt() != null || placement.submitting()) return false;
-                    require(!attempt.id.equals(refusedId) && !placement.active() && placement.display() == null
-                        && mc.currentScreen == null, "Successful retry did not retire the exact placement owner");
+                    require(
+                        !attempt.id.equals(refusedId) && !placement.active()
+                            && placement.display() == null
+                            && mc.currentScreen == null,
+                        "Successful retry did not retire the exact placement owner");
                     evidence.put("permissionRetryId", attempt.id.toString());
                     evidence.put("successfulRetryProjectionRetired", true);
                 }
@@ -779,13 +784,18 @@ public final class HologramOwnedLargeBlueprintProbe {
         evidence.put("preRetryPlaced", terminal.placed);
         evidence.put("preRetrySatisfied", terminal.satisfied);
         require(
-            stoneEvents > 0 && chestEvents > 0 && vetoHits > 0
+            stoneEvents > 0 && chestEvents > 0
+                && vetoHits > 0
                 && terminal.phase == HologramNativeLocalConstruction.Phase.FAILED
                 && terminal.total == 2
                 && terminal.placed == 1
                 && terminal.satisfied == 0,
             "First retained BUILD must place only stone and refuse the fully restored chest; stone/chest/veto: "
-                + stoneEvents + "/" + chestEvents + "/" + vetoHits);
+                + stoneEvents
+                + "/"
+                + chestEvents
+                + "/"
+                + vetoHits);
         require(
             owned.isAirBlock(chestX(), chestY(), chestZ()) && owned.getTileEntity(chestX(), chestY(), chestZ()) == null,
             "Protection refusal did not restore empty target and remove restored chest NBT");

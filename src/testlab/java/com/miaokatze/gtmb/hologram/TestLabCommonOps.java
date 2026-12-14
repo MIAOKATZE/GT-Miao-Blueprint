@@ -45,24 +45,30 @@ public final class TestLabCommonOps {
             var container = actor.inventoryContainer;
             var main = actor.inventory.mainInventory;
             var armor = actor.inventory.armorInventory;
-            require(main.length == savedMain.length && armor.length == savedArmor.length,
+            require(
+                main.length == savedMain.length && armor.length == savedArmor.length,
                 "Fixture slot layout changed");
             copy(savedMain, main);
             copy(savedArmor, armor);
             actor.inventory.markDirty();
-            require(actor.inventoryContainer == container && actor.inventory.mainInventory == main
-                && actor.inventory.armorInventory == armor, "Slot restoration replaced the installed inventory layout");
+            require(
+                actor.inventoryContainer == container && actor.inventory.mainInventory == main
+                    && actor.inventory.armorInventory == armor,
+                "Slot restoration replaced the installed inventory layout");
         }
     }
 
     /** Resolve the actual 3x3 pad before the first fixture write. EmptyChunk can acknowledge a lost write. */
     public static void requirePlatform(WorldServer world, int x, int z) {
-        for (int cx = (x - 1) >> 4; cx <= (x + 1) >> 4; cx++)
-            for (int cz = (z - 1) >> 4; cz <= (z + 1) >> 4; cz++) {
-                Chunk chunk = world.theChunkProviderServer.loadChunk(cx, cz);
-                require(chunk != null && !(chunk instanceof EmptyChunk) && chunk.isChunkLoaded
-                    && chunk.xPosition == cx && chunk.zPosition == cz, "Actor platform chunk did not load natively");
-            }
+        for (int cx = (x - 1) >> 4; cx <= (x + 1) >> 4; cx++) for (int cz = (z - 1) >> 4; cz <= (z + 1) >> 4; cz++) {
+            Chunk chunk = world.theChunkProviderServer.loadChunk(cx, cz);
+            require(
+                chunk != null && !(chunk instanceof EmptyChunk)
+                    && chunk.isChunkLoaded
+                    && chunk.xPosition == cx
+                    && chunk.zPosition == cz,
+                "Actor platform chunk did not load natively");
+        }
     }
 
     public static void require(boolean condition, String message) {

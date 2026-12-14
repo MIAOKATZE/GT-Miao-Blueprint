@@ -87,7 +87,8 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
         var bank = new HologramEnergyNetwork(player, key);
         if (bank.connection != null) {
             double available = bank.extract(amount, true);
-            if (bank.euAvailable().signum() < 0) return false;
+            if (bank.euAvailable()
+                .signum() < 0) return false;
             // takeAe obtains the live key, permission, range, grid and energy identity again after native callbacks.
             return HologramEnergy.settleTransfer(amount, available, () -> bank.takeAe(amount, false), bank::refundAe);
         }

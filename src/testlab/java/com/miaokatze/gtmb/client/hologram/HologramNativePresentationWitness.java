@@ -103,7 +103,8 @@ final class HologramNativePresentationWitness {
         var lookup = TestLabCommonOps.method(chunks.getClass(), "func_76164_a", long.class);
         Object chunk = lookup.invoke(chunks, ChunkCoordIntPair.chunkXZ2Int(x >> 4, z >> 4));
         require(chunk instanceof Chunk && !(chunk instanceof EmptyChunk), "Actor chunk is not actually loaded");
-        var light = TestLabCommonOps.method(world.getClass(), getter, EnumSkyBlock.class, int.class, int.class, int.class);
+        var light = TestLabCommonOps
+            .method(world.getClass(), getter, EnumSkyBlock.class, int.class, int.class, int.class);
         int block = (Integer) light.invoke(world, EnumSkyBlock.Block, x, y, z);
         int sky = world.provider.hasNoSky ? 0 : (Integer) light.invoke(world, EnumSkyBlock.Sky, x, y, z);
         require(block >= 0 && block <= 15 && sky >= 0 && sky <= 15, "Invalid native light sample");
@@ -122,7 +123,9 @@ final class HologramNativePresentationWitness {
         require(mc.currentScreen == group, "The detached group draft did not open");
         facts.put("fixture", "three synthetic nodes; native GUI Post and mouseClicked; no server submission");
         facts.put("gl", GL11.glGetString(GL11.GL_VERSION));
-        facts.put("profileMask", GLContext.getCapabilities().OpenGL32 ? GL11.glGetInteger(GL32.GL_CONTEXT_PROFILE_MASK) : 0);
+        facts.put(
+            "profileMask",
+            GLContext.getCapabilities().OpenGL32 ? GL11.glGetInteger(GL32.GL_CONTEXT_PROFILE_MASK) : 0);
         facts.put("clientLight", nativeLight(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ));
         var buffer = org.lwjgl.BufferUtils.createFloatBuffer(16);
         // GL_CURRENT_COLOR is not a legal Core read. Verify the same actual getter using an available read-only state.
@@ -142,15 +145,17 @@ final class HologramNativePresentationWitness {
     private void labels(Minecraft mc) throws Exception {
         String count = HologramCutStoragePreview.format("count", 37);
         String bounds = HologramCutStoragePreview.format("bounds_only", 17, 29, 41);
-        require(count.contains("37") && bounds.contains("17") && bounds.contains("29") && bounds.contains("41"),
+        require(
+            count.contains("37") && bounds.contains("17") && bounds.contains("29") && bounds.contains("41"),
             "Cut preview omitted translated arguments");
         facts.put("cutCount", count);
         facts.put("cutBounds", bounds);
         for (boolean picture : new boolean[] { true, false }) {
             String label = editor.ui.tutorial.attachmentLessonLabel(picture);
             String prefix = "gtmb.hologram." + (picture ? "picture" : "text") + "_editor.tutorial";
-            require(!label.startsWith("gtmb.") && (label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix))
-                || label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix + "_first"))),
+            require(
+                !label.startsWith("gtmb.") && (label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix))
+                    || label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix + "_first"))),
                 "Attachment lesson did not resolve");
             facts.put(picture ? "pictureLesson" : "textLesson", label);
         }
@@ -159,7 +164,8 @@ final class HologramNativePresentationWitness {
         for (String key : new String[] { "bold", "underline", "vertical" }) {
             int actual = (Integer) width.invoke(text, key);
             String label = HologramTextEditorScreen.tr(key);
-            require(!label.startsWith("gtmb.") && actual == 17 + mc.fontRenderer.getStringWidth(label),
+            require(
+                !label.startsWith("gtmb.") && actual == 17 + mc.fontRenderer.getStringWidth(label),
                 "Style label did not reserve the current real font width");
             facts.put(key, label + ":" + actual);
         }
@@ -171,8 +177,7 @@ final class HologramNativePresentationWitness {
     }
 
     private void capture() {
-        HologramBlueprintPreview.capture(source, this::owner, rendered -> image = rendered,
-            problem -> error = problem);
+        HologramBlueprintPreview.capture(source, this::owner, rendered -> image = rendered, problem -> error = problem);
     }
 
     void post(GuiScreen gui, long serial) {
@@ -200,7 +205,8 @@ final class HologramNativePresentationWitness {
                 capture();
             } else require(png.equals(digest), "Identical source changed the native PNG");
         }
-        if (frame <= clicked || !HologramRenderer.quantum().previewMeshReady(fixture)) return false;
+        if (frame <= clicked || !HologramRenderer.quantum()
+            .previewMeshReady(fixture)) return false;
         var markers = (NBTTagList) read("renderedNodeMarkers");
         require(markers.tagCount() == 3, "Missing actual group markers");
         var model = (HologramQuantumGroupsModel) read("model");
@@ -210,8 +216,11 @@ final class HologramNativePresentationWitness {
             facts.put("outsideIgnored", true);
         }
         if (clicks > 0) {
-            require(model.selected.size() == 1 && model.selected.contains(clicks - 1)
-                && markers.getCompoundTagAt(clicks - 1).getBoolean("selected"), "Wrong marker selected after GUI Post");
+            require(
+                model.selected.size() == 1 && model.selected.contains(clicks - 1)
+                    && markers.getCompoundTagAt(clicks - 1)
+                        .getBoolean("selected"),
+                "Wrong marker selected after GUI Post");
         }
         if (clicks == 3) {
             if (captures < 2) return false;
@@ -222,10 +231,16 @@ final class HologramNativePresentationWitness {
         float scale = (Float) read("scale");
         int x = (Integer) read("originX") + Math.round(scale * marker.getInteger("drawX"));
         int y = (Integer) read("originY") + Math.round(scale * marker.getInteger("drawY"));
-        require(scale > 0 && scale != 1 && marker.getBoolean("centerInViewport") && marker.getBoolean("drawSubmitted")
-            && marker.getInteger("cell") == clicks, "No scaled in-viewport marker");
+        require(
+            scale > 0 && scale != 1
+                && marker.getBoolean("centerInViewport")
+                && marker.getBoolean("drawSubmitted")
+                && marker.getInteger("cell") == clicks,
+            "No scaled in-viewport marker");
         group.mouseClicked(x, y, 0);
-        require(model.selected.size() == 1 && model.selected.contains(clicks), "Projected center did not pick its cell");
+        require(
+            model.selected.size() == 1 && model.selected.contains(clicks),
+            "Projected center did not pick its cell");
         facts.put("scale", scale);
         facts.put("marker" + clicks, marker.toString());
         facts.put("click" + clicks, new int[] { x, y });
