@@ -98,13 +98,14 @@ public final class HologramAssemblyAnimation {
 
         final List<Group> groups = new ArrayList<>();
         final Map<HologramAssemblyLanding, Cell> terrain = new LinkedHashMap<>();
-        long sealed = -1, nativeReady = -1, maskReady = -1;
+        long sealed = -1, nativeReady = -1, maskReady = -1, lastTerrainRequest = -1;
         boolean acknowledged;
         int sectionCount;
 
         void seal() {
             if (sealed >= 0) return;
             sealed = world.getTotalWorldTime();
+            lastTerrainRequest = sealed;
             publishMask(world);
             var sections = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
             for (Group g : groups) for (Piece p : g.parts.values()) for (Cell c : p.cells) {
@@ -112,10 +113,14 @@ public final class HologramAssemblyAnimation {
                 if (!sections.add(section)) continue;
                 terrain.put(new HologramAssemblyLanding(Collections.singletonList(c)), c);
                 sectionCount++;
-                int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
-                if (!angelica || !NativeSections.request(c))
-                    world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
+                requestTerrain(c);
             }
+        }
+
+        void requestTerrain(Cell c) {
+            int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
+            if (!angelica || !NativeSections.request(c))
+                world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
         }
 
         void close() {
@@ -514,11 +519,19 @@ public final class HologramAssemblyAnimation {
             // Landing separately requires actual upload receipts even when the camera turns.
             warm.terrain.keySet()
                 .removeIf(receipt -> receipt.pending() == 0);
-            if (visible(
-                warm.terrain.values(),
-                (x, y, z, mx, my, mz) -> frustum.isBoxInFrustum(x, y, z, mx, my, mz)
-                    && (!warm.angelica || NativeSections.shown((int) x, (int) y, (int) z))))
+            Clip sectionVisible = (x, y, z, mx, my, mz) -> frustum.isBoxInFrustum(x, y, z, mx, my, mz)
+                && (!warm.angelica || NativeSections.shown((int) x, (int) y, (int) z));
+            if (visible(warm.terrain.values(), sectionVisible)) {
+                long now = world.getTotalWorldTime();
+                if (now - warm.lastTerrainRequest >= 10L) {
+                    for (Cell c : warm.terrain.values()) {
+                        int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
+                        if (sectionVisible.intersects(x, y, z, x + 16, y + 16, z + 16)) warm.requestTerrain(c);
+                    }
+                    warm.lastTerrainRequest = now;
+                }
                 continue;
+            }
             warm.maskReady = world.getTotalWorldTime();
             warm.acknowledged = true;
             HologramAssemblyWire
