@@ -2449,11 +2449,30 @@ final class HologramFourMachineRuntimeProbe {
             "Screen closed without exactly the submitted real business BEGIN");
         var reply = wire.latest(begin.request);
         // A hot local preview releases the screen as soon as the handoff succeeds. This is NOT admission.
-        if (reply == null && begin.integrated
-            && System.nanoTime() - submittedAt < 2_000_000_000L
-            && begin.request.equals(HologramClientStockNative.OWNER.requestFor(screen, submittedContext))
-            && HologramAssemblyAnimation.previewInFlight(screen.ui.session.state())) {
-            report.put("worldScreenReleasedBeforeAdmission", begin.request.toString());
+        if (reply == null) {
+            long waiting = System.nanoTime() - submittedAt;
+            boolean pending = begin.request.equals(HologramClientStockNative.OWNER.requestFor(screen, submittedContext));
+            boolean visual = HologramFourMachineWireAudit.approaching(begin);
+            boolean sameDisplay = HologramAssemblyAnimation.previewInFlight(screen.ui.session.state());
+            require(
+                begin.operation == HologramStockNativeWire.Operation.BUILD.wireId()
+                    && begin.targetRevision == submittedTargetRevision
+                    && waiting >= 0
+                    && waiting < 2_000_000_000L
+                    && pending
+                    && visual,
+                "Unowned early release: " + begin.request
+                    + " pending="
+                    + pending
+                    + " visual="
+                    + visual
+                    + " sameDisplay="
+                    + sameDisplay
+                    + " elapsedNs="
+                    + waiting);
+            if (report.put("worldScreenReleasedBeforeAdmission", begin.request.toString()) == null)
+                record("keyed-preview-before-admission", "request=" + begin.request + "; sequence=" + begin.sequence
+                    + "; sameDisplay=" + sameDisplay + "; waitNs=" + waiting);
             return;
         }
         require(
@@ -2556,8 +2575,11 @@ final class HologramFourMachineRuntimeProbe {
             Target want = expected.get(i);
             NBTTagCompound got = actual.getCompoundTagAt(i);
             require(
-                want.block.equals(got.getString("block")) && want.meta == got.getInteger("metadata"),
-                "Actual block/meta differs at " + want.key() + ": " + got);
+                Arrays.equals(want.position(), got.getIntArray("position"))
+                    && want.block.equals(got.getString("block"))
+                    && want.meta == got.getInteger("metadata"),
+                "Actual coordinate/block/meta differs at " + want.key() + " expected=" + want.block + ":"
+                    + want.meta + " actual=" + got);
             if (want.item != null && want.item.getItem() instanceof ItemMachines) {
                 require(
                     got.getInteger("metaTileId") == want.item.getItemDamage(),

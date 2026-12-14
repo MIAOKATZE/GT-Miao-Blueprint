@@ -250,6 +250,18 @@ final class HologramFourMachineWireAudit {
         }
     }
 
+    // Closing the GUI can replace its state object. Match the actual approach, not a disposed view.
+    static boolean approaching(Begin begin) {
+        try {
+            Class<?> animation = HologramAssemblyAnimation.class;
+            Object owner = field(animation, "INSTANCE").get(null);
+            var approach = (HologramAssemblyApproach) field(animation, "approach").get(owner);
+            return approach != null && approach.matches(begin.request, begin.sequence);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot witness submitted preview", failure);
+        }
+    }
+
     int eventCount() {
         synchronized (events) {
             return events.size();
