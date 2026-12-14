@@ -49,6 +49,7 @@ public final class HologramFourMachineWorldFixture {
 
     private final ConcurrentLinkedQueue<Runnable> commands = new ConcurrentLinkedQueue<>();
     private final NBTTagList originalInventory;
+    private final TestLabCommonOps.BorrowedSlots borrowedSlots;
     private final int originalSlot, toolSlot;
     private final double originalX, originalY, originalZ;
     private final float originalYaw, originalPitch;
@@ -93,6 +94,7 @@ public final class HologramFourMachineWorldFixture {
         this.recoveryFile = recoveryFile;
         originalInventory = (NBTTagList) actor.inventory.writeToNBT(new NBTTagList())
             .copy();
+        borrowedSlots = new TestLabCommonOps.BorrowedSlots(actor);
         originalSlot = actor.inventory.currentItem;
         originalX = actor.posX;
         originalY = actor.posY;
@@ -295,7 +297,8 @@ public final class HologramFourMachineWorldFixture {
     }
 
     void resetDemolitionInventory(boolean terminal) throws Exception {
-        actor.inventory.readFromNBT((NBTTagList) originalInventory.copy());
+        borrowedSlots.restore();
+        require(originalInventory.equals(actor.inventory.writeToNBT(new NBTTagList())), "Borrowed slot data changed");
         actor.inventory.setInventorySlotContents(toolSlot, new ItemStack(ProjectorRegistry.projector));
         actor.inventory.currentItem = toolSlot;
         actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(toolSlot));
@@ -410,11 +413,15 @@ public final class HologramFourMachineWorldFixture {
     void standAt(int standX, int standY, int standZ) {
         for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
         actorFloor.clear();
+        TestLabCommonOps.requirePlatform(world, standX, standZ);
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             int[] p = { standX + dx, standY - 1, standZ + dz };
             require(world.isAirBlock(p[0], p[1], p[2]), "Owned standing platform is not empty");
             actorFloor.add(p);
-            world.setBlock(p[0], p[1], p[2], Blocks.stone, 0, 3);
+            require(
+                world.setBlock(p[0], p[1], p[2], Blocks.stone, 0, 3)
+                    && world.getBlock(p[0], p[1], p[2]) == Blocks.stone,
+                "Standing platform was not committed to its native chunk");
         }
         actor.setPositionAndUpdate(standX + .5, standY, standZ + .5);
     }
@@ -633,7 +640,8 @@ public final class HologramFourMachineWorldFixture {
         if (bankAttempted) for (int[] p : bankPositions()) world.setBlockToAir(p[0], p[1], p[2]);
         for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
         for (int[] p : sentinels) world.setBlockToAir(p[0], p[1], p[2]);
-        actor.inventory.readFromNBT((NBTTagList) originalInventory.copy());
+        borrowedSlots.restore();
+        require(originalInventory.equals(actor.inventory.writeToNBT(new NBTTagList())), "Borrowed slot data changed");
         actor.inventory.currentItem = originalSlot;
         actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(originalSlot));
         actor.setPositionAndUpdate(originalX, originalY, originalZ);
@@ -651,6 +659,8 @@ public final class HologramFourMachineWorldFixture {
                 && actor.rotationPitch == originalPitch,
             "Complete fixture actor pose restoration failed");
         result.setBoolean("inventoryAndSlotRestored", true);
+        result.setInteger("retainedMainSlots", actor.inventory.mainInventory.length);
+        result.setBoolean("retainedNativeContainer", true);
         result.setBoolean("cleanupPending", false);
         result.setBoolean("positionAndRotationRestored", true);
         result.setBoolean("temporaryAeNetworkRemoved", true);

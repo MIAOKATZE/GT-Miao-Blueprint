@@ -22,8 +22,6 @@ import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.Teleporter;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.EmptyChunk;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 
@@ -96,15 +94,7 @@ final class TestLabActor {
             connectedBank = bank;
             int actorZ = nativePlatforms ? 29 : 20;
             // Actor admission precedes the facility lease; ordinary provideChunk may return EmptyChunk here.
-            for (int cx = (bank.x + 1) >> 4; cx <= (bank.x + 3) >> 4; cx++)
-                for (int cz = (bank.z + actorZ - 1) >> 4; cz <= (bank.z + actorZ + 1) >> 4; cz++) {
-                    Chunk chunk = world.theChunkProviderServer.loadChunk(cx, cz);
-                    if (chunk == null || chunk instanceof EmptyChunk
-                        || !chunk.isChunkLoaded
-                        || chunk.xPosition != cx
-                        || chunk.zPosition != cz)
-                        throw new IllegalStateException("Composite actor platform chunk did not load natively");
-                }
+            com.miaokatze.gtmb.hologram.TestLabCommonOps.requirePlatform(world, bank.x + 2, bank.z + actorZ);
             if (!nativePlatforms) for (int dx = 1; dx <= 3; dx++)
                 for (int dz = 19; dz <= 21; dz++) world.setBlock(bank.x + dx, bank.y, bank.z + dz, Blocks.glass, 0, 3);
             // EmptyChunk accepts writes without storing blocks, so check the actual world before transferring.

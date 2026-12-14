@@ -7,13 +7,59 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.Container;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.EmptyChunk;
 
 /** Shared assertion, reflection, encoding, and NBT boilerplate helpers for TestLab probes and smokes. */
 public final class TestLabCommonOps {
 
     private TestLabCommonOps() {}
+
+    /** Restore the real Backhand-expanded slots in place. The container already owns the installed layout. */
+    public static final class BorrowedSlots {
+
+        private final EntityPlayerMP actor;
+        private final Container container;
+        private final ItemStack[] main, armor, savedMain, savedArmor;
+
+        public BorrowedSlots(EntityPlayerMP actor) {
+            this.actor = actor;
+            container = actor.inventoryContainer;
+            main = actor.inventory.mainInventory;
+            armor = actor.inventory.armorInventory;
+            savedMain = copy(main, new ItemStack[main.length]);
+            savedArmor = copy(armor, new ItemStack[armor.length]);
+        }
+
+        private static ItemStack[] copy(ItemStack[] source, ItemStack[] result) {
+            for (int i = 0; i < source.length; i++) result[i] = source[i] == null ? null : source[i].copy();
+            return result;
+        }
+
+        public void restore() {
+            require(actor.inventoryContainer == container && actor.inventory.mainInventory == main
+                && actor.inventory.armorInventory == armor, "Fixture no longer owns the installed inventory layout");
+            copy(savedMain, main);
+            copy(savedArmor, armor);
+            actor.inventory.markDirty();
+        }
+    }
+
+    /** Resolve the actual 3x3 pad before the first fixture write. EmptyChunk can acknowledge a lost write. */
+    public static void requirePlatform(WorldServer world, int x, int z) {
+        for (int cx = (x - 1) >> 4; cx <= (x + 1) >> 4; cx++)
+            for (int cz = (z - 1) >> 4; cz <= (z + 1) >> 4; cz++) {
+                Chunk chunk = world.theChunkProviderServer.loadChunk(cx, cz);
+                require(chunk != null && !(chunk instanceof EmptyChunk) && chunk.isChunkLoaded
+                    && chunk.xPosition == cx && chunk.zPosition == cz, "Actor platform chunk did not load natively");
+            }
+    }
 
     public static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);

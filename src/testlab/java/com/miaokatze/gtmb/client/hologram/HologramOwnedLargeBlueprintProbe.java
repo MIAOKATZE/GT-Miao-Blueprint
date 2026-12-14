@@ -55,6 +55,7 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintMigration;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintSpatialView;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps.BorrowedSlots;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -79,6 +80,7 @@ final class HologramOwnedLargeBlueprintProbe {
     private EntityPlayerMP actor;
     private ItemStack projector;
     private NBTTagList startingInventory;
+    private BorrowedSlots borrowedSlots;
     private int startingSlot, toolSlot;
     private double startingX, startingY, startingZ;
     private float startingYaw, startingPitch;
@@ -500,6 +502,7 @@ final class HologramOwnedLargeBlueprintProbe {
             targetAirProven = true;
         }
         startingInventory = inventory();
+        borrowedSlots = new BorrowedSlots(actor);
         startingSlot = actor.inventory.currentItem;
         startingX = actor.posX;
         startingY = actor.posY;
@@ -701,7 +704,8 @@ final class HologramOwnedLargeBlueprintProbe {
     }
 
     private void restoreBorrowedActor() {
-        actor.inventory.readFromNBT((NBTTagList) startingInventory.copy());
+        borrowedSlots.restore();
+        evidence.put("retainedMainSlots", actor.inventory.mainInventory.length);
         actor.inventory.currentItem = startingSlot;
         actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(startingSlot));
         actor.playerNetServerHandler.setPlayerLocation(startingX, startingY, startingZ, startingYaw, startingPitch);
