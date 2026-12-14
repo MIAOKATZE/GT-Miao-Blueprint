@@ -9,10 +9,10 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import net.minecraft.block.Block;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.IBlockAccess;
-import net.minecraft.world.World;
+
+import com.miaokatze.gtmb.api.ClientRendering;
 
 import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
 
@@ -25,36 +25,7 @@ public final class HologramNativeRenderRegistry {
      * tick/placement hooks and arbitrary TESRs are outside this static rendering contract.
      * Lite captures the ordered Forge pass commands and reuses them until the region or its atlas changes.
      */
-    public interface Adapter {
-
-        boolean supports(Block block);
-
-        /** Explicit native data-carrier policy; independent of missing/empty models and neighbor-owned geometry. */
-        default boolean invisible(Block block, int metadata) {
-            return false;
-        }
-
-        default boolean requiresTile(Block block, int metadata) {
-            return block.hasTileEntity(metadata);
-        }
-
-        default TileEntity createTile(Block block, int metadata, World isolatedWorld) {
-            return block.createTileEntity(isolatedWorld, metadata);
-        }
-
-        /** Decode only reviewed visual state. Override to avoid native inventory/event readers. */
-        default void loadTile(TileEntity tile, NBTTagCompound payload) {
-            tile.readFromNBT(payload);
-        }
-
-        /** Return a fresh instance here when the registered handler retains mutable world/tile context. */
-        default ISimpleBlockRenderingHandler renderer(Block block, ISimpleBlockRenderingHandler registered) {
-            return registered;
-        }
-
-        default boolean allowsEmptyGeometry(Block block, int metadata, IBlockAccess access, int x, int y, int z) {
-            return false;
-        }
+    public interface Adapter extends ClientRendering.Adapter {
 
         default boolean detachedRead(Block block) {
             return false;
@@ -81,14 +52,7 @@ public final class HologramNativeRenderRegistry {
      * Converts a newly loaded, detached multipart into its static client variant.
      * Implementations must never reuse a live part or invoke network/placement hooks.
      */
-    public interface MultipartAdapter {
-
-        boolean supports(String type, Object detachedPart);
-
-        Object create(String type, Object detachedPart, NBTTagCompound payload) throws ReflectiveOperationException;
-
-        /** Initialize local render caches after binding; do not dispatch native part/network events. */
-        default void prepare(Object detachedPart) throws ReflectiveOperationException {}
+    public interface MultipartAdapter extends ClientRendering.MultipartAdapter {
     }
 
     private static final List<Adapter> ADAPTERS = new CopyOnWriteArrayList<>();
