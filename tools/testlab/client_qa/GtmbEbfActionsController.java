@@ -34,6 +34,13 @@ public final class GtmbEbfActionsController {
     private Object recoveryReport;
     private Throwable recoveryFailure;
     private int readyTicks;
+    private boolean respawnRequested;
+
+    private boolean settledRecovery() {
+        String value = System.getProperty("gtmb.testlab.centerRecoveryCheckpoint");
+        return firstFrameRecovery && value != null
+            && "settled-preview-actor.json".equals(Paths.get(value).getFileName().toString());
+    }
 
     public GtmbEbfActionsController(HostClientQa host) {
         this.host = host;
@@ -82,6 +89,18 @@ public final class GtmbEbfActionsController {
         }
         if (!begun) {
             Object world = field(mc, "theWorld|field_71441_e"), player = field(mc, "thePlayer|field_71439_g");
+            if (settledRecovery() && world != null && player != null && host.integratedServer != null
+                && Class.forName("net.minecraft.client.gui.GuiGameOver").isInstance(field(mc, "currentScreen|field_71462_r"))) {
+                if (!respawnRequested) {
+                    host.ownedSave(call(host.integratedServer, "worldServerForDimension|func_71218_a", 0));
+                    if (!UUID.fromString(System.getProperty("miaotest.host.actorUuid")).equals(
+                            call(player, "getUniqueID|func_110124_au"))) throw new IllegalStateException("Wrong respawn actor");
+                    call(player, "respawnPlayer|func_71004_bE");
+                    respawnRequested = true;
+                } else if (((Number) call(player, "getHealth|func_110143_aJ")).floatValue() > 0)
+                    call(mc, "displayGuiScreen|func_147108_a", (Object) null);
+                return;
+            }
             if (world == null || player == null || host.integratedServer == null
                 || field(mc, "currentScreen|field_71462_r") != null || ++readyTicks < 20) return;
             host.check("ebf.real-integrated-login", call(mc, "getIntegratedServer|func_71401_C") == host.integratedServer
@@ -106,7 +125,10 @@ public final class GtmbEbfActionsController {
                 host.result.add("nativeProfile", report);
                 String check = "center.first-frame-recovery";
                 String proof = "centerFirstFrameRecoveryPassed";
-                if (ebfPreviewRecovery) {
+                if (settledRecovery()) {
+                    check = "preview.settled-actor-recovery";
+                    proof = "settledPreviewRecoveryPassed";
+                } else if (ebfPreviewRecovery) {
                     check = "ebf.unformed-preview-recovery";
                     proof = "ebfDemolitionPreviewRecoveryPassed";
                 } else if (ebfDisconnectRecovery) {
@@ -248,7 +270,9 @@ public final class GtmbEbfActionsController {
             String checkpoint = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpoint");
             String checkpointSha = System.getProperty("gtmb.testlab.firstFrameRecoveryCheckpointSha256");
             String center = System.getProperty("gtmb.testlab.centerRecoveryCheckpoint");
-            if (ebfDisconnectRecovery) recoveryReport = recovery.getMethod("restoreInterruptedEbf", Object.class,
+            if (settledRecovery()) recoveryReport = restoreSettled(world, actor, expected, save, recovery,
+                checkpoint, checkpointSha, center, System.getProperty("gtmb.testlab.centerRecoveryCheckpointSha256"));
+            else if (ebfDisconnectRecovery) recoveryReport = recovery.getMethod("restoreInterruptedEbf", Object.class,
                 Object.class, String.class, String.class, String.class, String.class, String.class, String.class,
                 String.class).invoke(null, world, actor, host.run, expected.toString(), save.toString(), checkpoint,
                     checkpointSha, System.getProperty("gtmb.testlab.ebfDisconnectRecoveryWitness"),
@@ -268,6 +292,101 @@ public final class GtmbEbfActionsController {
         } finally {
             recoveryDone = true;
         }
+    }
+
+    private static void require(boolean valid, String reason) {
+        if (!valid) throw new IllegalStateException(reason);
+    }
+
+    private static byte[] verified(Path path, String digest) throws Exception {
+        require(Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            && path.toAbsolutePath().equals(path.toRealPath()) && Files.size(path) <= 1048576L, "Recovery input scope");
+        byte[] input = Files.readAllBytes(path);
+        byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(input);
+        require(String.format("%064x", new java.math.BigInteger(1, hash)).equals(digest), "Recovery input changed");
+        return input;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> restoreSettled(Object world, Object actor, UUID expected, Path save, Class<?> recovery,
+        String checkpoint, String checkpointSha, String proof, String proofSha) throws Exception {
+        Path data = Paths.get(proof), source = Paths.get(checkpoint);
+        require(source.getFileName().toString().equals("four-machine-actor-recovery.snbt")
+            && source.getParent().equals(data.getParent()) && source.getParent().getFileName().toString().equals(host.run)
+            && save.getFileName().toString().equals("MiaoHost-" + host.run), "Recovery path mismatch");
+        JsonObject receipt = new JsonParser().parse(new String(verified(data, proofSha), StandardCharsets.UTF_8))
+            .getAsJsonObject();
+        require(receipt.get("actor").getAsString().equals(expected.toString())
+            && receipt.get("world").getAsString().equals(save.toString())
+            && receipt.get("runId").getAsString().equals(host.run)
+            && receipt.get("checkpointSHA256").getAsString().equals(checkpointSha)
+            && receipt.get("originalSlots").getAsInt() == 2, "Unverified actor, world or checkpoint");
+        String tomb = receipt.get("tomb").getAsString();
+        require(tomb.matches("inventory-MiaoHostQA-[0-9_.-]+-grave-0[.]dat"), "Unexpected grave receipt");
+        verified(save.resolve("data").resolve(tomb), receipt.get("tombSHA256").getAsString());
+        String snbt = new String(verified(source, checkpointSha), StandardCharsets.UTF_8);
+        Object initial = call(Class.forName("net.minecraft.nbt.JsonToNBT"), "func_150315_a", snbt);
+        require(expected.toString().equals(call(initial, "getString|func_74779_i", "actor"))
+            && save.toString().equals(call(initial, "getString|func_74779_i", "ownedSave")), "Checkpoint owner");
+        Object original = call(initial, "getTagList|func_150295_c", "inventory", 10);
+        require((Integer) call(original, "tagCount|func_74745_c") == 2, "Unexpected pre-run slots");
+        Object fixture = Class.forName("com.miaokatze.gtmb.hologram.HologramFourMachineWorldFixture");
+        Object clear = call(fixture, "recoveryState", world, actor);
+        require(Boolean.TRUE.equals(call(clear, "getBoolean|func_74767_n", "clear"))
+            && Boolean.TRUE.equals(call(actor, "isEntityAlive|func_70089_S"))
+            && !Boolean.TRUE.equals(field(field(actor, "capabilities|field_71075_bZ"), "isCreativeMode|field_75098_d"))
+            && !Boolean.TRUE.equals(call(actor, "canCommandSenderUseCommand|func_70003_b", 2, "miaotest")),
+            "Expected a settled survival actor without pending work");
+        com.google.gson.JsonArray pos = receipt.getAsJsonArray("grave");
+        int x = pos.get(0).getAsInt(), y = pos.get(1).getAsInt(), z = pos.get(2).getAsInt();
+        Object tile = call(world, "getTileEntity|func_147438_o", x, y, z);
+        require(Class.forName("openblocks.common.tileentity.TileEntityGrave").isInstance(tile)
+            && Boolean.TRUE.equals(call(tile, "isOwner", actor))
+            && "MiaoHostQA".equals(call(tile, "getUsername")), "Foreign or missing fixture grave");
+        Object inventory = field(actor, "inventory|field_71071_by"), slots = call(tile, "getInventory");
+        int length = (Integer) call(inventory, "getSizeInventory|func_70302_i_");
+        for (int i = 0; i < length; i++)
+            require(call(inventory, "getStackInSlot|func_70301_a", i) == null, "Unexpected post-respawn inventory");
+        Object registry = field(Class.forName("net.minecraft.item.Item"), "itemRegistry|field_150901_e");
+        Class<?> stack = Class.forName("net.minecraft.item.ItemStack");
+        com.google.gson.JsonArray items = receipt.getAsJsonArray("items");
+        require((Integer) call(slots, "getSizeInventory|func_70302_i_") == 21 && items.size() == 21,
+            "Grave layout changed");
+        Object[] owned = new Object[2];
+        for (int i = 0; i < items.size(); i++) {
+            com.google.gson.JsonArray row = items.get(i).getAsJsonArray();
+            Object found = call(slots, "getStackInSlot|func_70301_a", i);
+            require(found != null && row.get(0).getAsString().equals(
+                call(registry, "getNameForObject|func_148750_c", call(found, "getItem|func_77973_b")))
+                && row.get(1).getAsInt() == (Integer) call(found, "getItemDamage|func_77960_j")
+                && row.get(2).getAsInt() == (Integer) field(found, "stackSize|field_77994_a"), "Grave slot " + i);
+            if (i < 2) {
+                Object entry = call(original, "getCompoundTagAt|func_150305_b", i);
+                require(((Number) call(entry, "getByte|func_74771_c", "Slot")).intValue() == i
+                    && Boolean.TRUE.equals(call(stack, "areItemStacksEqual|func_77989_b",
+                        call(stack, "loadItemStackFromNBT|func_77949_a", entry), found)), "Original asset mismatch");
+                owned[i] = found;
+            }
+        }
+        // Move only the two exact original stacks. Settled fixture stock stays in the owned, disposable world.
+        for (int i = 0; i < 2; i++) {
+            Object before = call(slots, "getStackInSlot|func_70301_a", i);
+            require(before == owned[i], "Grave slot identity changed");
+            Object returned = call(slots, "decrStackSize|func_70298_a", i, 1);
+            require(returned != null && call(slots, "getStackInSlot|func_70301_a", i) == null, "Asset not withdrawn");
+            call(inventory, "setInventorySlotContents|func_70299_a", i, returned);
+        }
+        call(tile, "markDirty|func_70296_d");
+        Map<String, Object> result = (Map<String, Object>) call(recovery, "restore", world, actor, host.run,
+            expected.toString(), save.toString(), checkpoint, checkpointSha);
+        require(Boolean.TRUE.equals(result.get("actorRestored")) && Boolean.TRUE.equals(result.get("recoveryClear"))
+            && Boolean.TRUE.equals(result.get("fixtureRestored")), "Native postcondition failed");
+        result.remove("centerFirstFrameRecoveryPassed");
+        result.put("settledPreviewRecoveryPassed", true);
+        result.put("centerCheckpointSha256", proofSha);
+        result.put("originalStacksReturned", 2);
+        result.put("graveSlotsBefore", items.size());
+        return result;
     }
 
     public void cleanup() throws Exception {

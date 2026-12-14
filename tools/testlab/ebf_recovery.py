@@ -13,6 +13,7 @@ import preparation
 
 CENTER_PROFILE = 'center-construction-timing'
 CENTER_RECOVERY = 'center-first-frame-recovery'
+SETTLED_RECOVERY = 'preview-settled-actor-recovery'
 EBF_PREVIEW_PROFILE = 'ebf-demolition-preview'
 EBF_PREVIEW_RECOVERY = 'ebf-unformed-preview-recovery'
 EBF_DISCONNECT_PROFILE = 'ebf-demolition-disconnect'
@@ -90,6 +91,98 @@ def center_recovery_witness(plan, report, result, evidence, world, run_id):
     elif not ab_flags or ab_flags[-1] != '-Dgtmb.testlab.firstFrameAB=true':
         raise RuntimeError('Original run did not opt in to first-frame comparison')
     return witness
+
+
+def settled_preview_witness(plan, report, result, evidence, world, run_id):
+    """Only the already settled 34-cell inventory teardown, never a live construction or unknown player death."""
+    import importlib.util
+    import sys
+    import re
+    def verify(condition):
+        if not condition:
+            raise RuntimeError('Settled preview ownership, stock or receipt is unproved; preserve the world')
+    def archived(name):
+        local = host.unredirected(result / name)
+        verify(host.sha(local) == host.sha(host.unredirected(evidence / 'client' / name)))
+        return local
+    original_path = archived('receipt.json')
+    original = host.read(original_path)
+    runtime_path = archived('gtmb-four-machine-runtime.json')
+    runtime = host.read(runtime_path)
+    checks = host.read(archived('checks.json'))
+    checkpoint = archived('four-machine-actor-recovery.snbt')
+    verify(plan['case'] == plan['clientAdapter']['mode'] == report['case'] == 'preview-performance'
+           and report['status'] == 'FAIL' and report['nativeReport']['sha256'] == host.sha(original_path)
+           and original['runId'] == runtime['runId'] == checks['runId'] == run_id
+           and original['status'] == 'CANCELLED' and original['cancellationRequested'] is True
+           and original['forcedStop'] is False and original['hiddenDesktop']['handleClosed'] is True
+           and original['cleanup']['helperRemoved'] is True and original['cleanup']['nativeBusinessRestored'] is False
+           and original['cleanup']['worldRetainedForRecovery'] == runtime['retainedOwnedWorld'] == str(world)
+           and runtime['passed'] is False and runtime['phase'] == 29 and runtime['cleanupPending'] is True
+           and runtime['ebfActionsSlicePassed'] is True and runtime['retainedBlueprintOutcome'] == 'NOT_RUN'
+           and runtime['restorationFailure'] == 'java.lang.IllegalStateException: Fixture no longer owns the installed inventory layout'
+           and all(checks[a['modId'] + 'Artifact']['jarSha256'] == a['sha256'] for a in plan['artifacts']))
+    steps = runtime['steps'][-3:]
+    verify([v['name'] for v in steps] == ['native-terminal', 'native-terminal-write-accounting',
+            'formed-demolished-to-inventory'] and all(v['machine'] == 'ebf' and not v['aeCycle'] for v in steps)
+           and 'phase=COMPLETE,placed=34,' in steps[0]['evidence']
+           and steps[1]['evidence'].startswith('placed=34; expected=34;'))
+    settings = 'client-settings/settings-recovery/'
+    metadata = host.read(archived(settings + 'inventory.json'))
+    root = world.parent.parent
+    verify(metadata['root'] == str(root) and metadata['owner']['runId'] == run_id
+           and metadata['files'] == {'options.txt': True}
+           and host.read(archived(settings + 'restoration.json'))['restored'] is True
+           and host.sha(archived(settings + 'options.txt')) == host.sha(host.unredirected(root / 'options.txt')))
+    # Decode only the registered run-owned actor and its OpenBlocks inventory receipts, without loading a game.
+    src = Path(__file__).resolve().parents[1] / 'hologram/followup/v0111/analyze_raw_cut_nbt.py'
+    spec = importlib.util.spec_from_file_location('settled_nbt', src)
+    n = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = n
+    spec.loader.exec_module(n)
+    def saved(kind):
+        path, = (world / 'data').glob('inventory-MiaoHostQA-*-' + kind + '-0.dat')
+        row = n.read_nbt(host.unredirected(path)).value
+        verify(row['Type'].value == kind and row['PlayerUUID'].value == client_qa.ACTOR_UUID
+               and row['PlayerName'].value == 'MiaoHostQA')
+        return row, path
+    death, death_path = saved('death')
+    tomb, tomb_path = saved('grave')
+    verify(tomb['Placed'].value == 1 and tomb['Created'].value >= death['Created'].value)
+    x, y, z = [tomb['GraveLocation'].value[key].value for key in 'XYZ']
+    actor = n.read_nbt(host.unredirected(world / 'playerdata' / (client_qa.ACTOR_UUID + '.dat'))).value
+    player = n.read_nbt(host.unredirected(world / 'level.dat')).value['Data'].value['Player'].value
+    verify(all(not a['Inventory'].value and a['DeathTime'].value > 0 and a['Dimension'].value == 0
+               and a['playerGameType'].value == 0 for a in [player, actor]))
+    snap = checkpoint.read_text(encoding='utf-8')
+    anchor = re.search(r'anchor:\[(-?\d+),80,(-?\d+),\]', snap)
+    verify(anchor and abs(x - int(anchor[1])) <= 5 and abs(z - int(anchor[2])) <= 5 and 0 < y < 12)
+    verify('actor:"' + client_qa.ACTOR_UUID + '"' in snap and 'ownedSave:"' + str(world) + '"' in snap)
+    region = host.unredirected(world / 'region' / f'r.{x >> 9}.{z >> 9}.mca')
+    tile, = n.RegionWorld(world, 0, {}).chunk(x >> 4, z >> 4)[1][(x, y, z)]
+    items = tile.value['Items'].value
+    verify(tile.value['id'].value == 'openblocks_grave' and tile.value['perishedUsername'].value == 'MiaoHostQA'
+           and items == tomb['Inventory'].value['Items'].value and len(items) == 21
+           and items[:20] == death['Inventory'].value['Items'].value)
+    expected = [('OpenComputers:item', 98, 1), ('questbook:ItemQuestBook', 0, 1),
+                ('gtmb:neko_hologram_projector', 0, 1), ('gregtech:gt.blockmachines', 1000, 2),
+                ('amazingtrophies:trophy', 0, 1)]
+    expected += [('gregtech:gt.blockmachines', m, c) for c, ms in
+                 [(9, (41, 51, 61, 71, 81, 91)), (8, (42, 52, 62, 72, 82, 92)), (9, (90,))] for m in ms]
+    expected += [('gregtech:gt.blockcasings', 11, 10), ('gregtech:gt.blockcasings5', 0, 16), ('minecraft:skull', 3, 1)]
+    for i, item in enumerate(items):
+        r = item.value
+        verify(r['Slot'].value == i and (r['id'].value, r['Damage'].value, r['Count'].value) == expected[i]
+               and ('tag' in r) == (i in (2, 4, 20)))
+    trophy = items[4].value['tag'].value
+    verify(trophy['uuid'].value == client_qa.ACTOR_UUID and trophy['trophyID'].value == 'electric_blast_furnace'
+           and trophy['name'].value == 'MiaoHostQA')
+    proof = dict(runId=run_id, actor=client_qa.ACTOR_UUID, world=str(world), grave=[x, y, z],
+                 tomb=tomb_path.name, tombSHA256=host.sha(tomb_path), deathSHA256=host.sha(death_path),
+                 regionSHA256=host.sha(region), runtimeSHA256=host.sha(runtime_path), items=expected,
+                 checkpointSHA256=host.sha(checkpoint), originalSlots=2)
+    return dict(proof='GTMB_SETTLED_PREVIEW_ACTOR', checkpoint=str(checkpoint),
+                checkpointSHA256=host.sha(checkpoint), settledActor=proof)
 
 
 def native_recovery_bundle(bundle, plan):
@@ -189,6 +282,9 @@ def reopen_gtmb_recovery(registry, bundle, root, world, attempt, run_id, witness
     proof_key = {EBF_PREVIEW_PROFILE: 'ebfDemolitionPreviewRecoveryPassed',
                  EBF_DISCONNECT_PROFILE: 'ebfDemolitionDisconnectRecoveryPassed',
                  CENTER_PROFILE: 'centerFirstFrameRecoveryPassed'}[profile]
+    if 'settledActor' in witness:
+        proof_key = 'settledPreviewRecoveryPassed'
+        resume['centerCheckpoint'] = attempt / run_id / 'settled-preview-actor.json'
     if 'centerCheckpoint' in witness:
         resume.update(centerCheckpoint=attempt / run_id / Path(witness['centerCheckpoint']).name,
                       centerCheckpointSHA256=witness['centerCheckpointSHA256'])
@@ -209,7 +305,10 @@ def reopen_gtmb_recovery(registry, bundle, root, world, attempt, run_id, witness
         shutil.copy2(witness['checkpoint'], resume['checkpoint'])
         if host.sha(resume['checkpoint']) != resume['checkpointSHA256']:
             raise RuntimeError('Actor recovery checkpoint changed after verification')
-        if 'centerCheckpoint' in resume:
+        if 'settledActor' in witness:
+            host.write(resume['centerCheckpoint'], witness['settledActor'])
+            resume['centerCheckpointSHA256'] = host.sha(resume['centerCheckpoint'])
+        elif 'centerCheckpoint' in resume:
             shutil.copy2(witness['centerCheckpoint'], resume['centerCheckpoint'])
             if host.sha(resume['centerCheckpoint']) != resume['centerCheckpointSHA256']:
                 raise RuntimeError('Center footprint checkpoint changed after verification')
@@ -289,6 +388,7 @@ def recover_gtmb_world(registry, evidence_root, run_id, execute, case=None, bund
     if not run_id or str(uuid.UUID(run_id)) != run_id:
         raise ValueError('Client recovery requires the exact original run UUID')
     native_cases = {CENTER_RECOVERY: (CENTER_PROFILE, center_recovery_witness),
+                    SETTLED_RECOVERY: (CENTER_PROFILE, settled_preview_witness),
                     EBF_PREVIEW_RECOVERY: (EBF_PREVIEW_PROFILE, ebf_preview_recovery_witness),
                     EBF_DISCONNECT_RECOVERY: (EBF_DISCONNECT_PROFILE, ebf_disconnect_recovery_witness)}
     reopen = case in native_cases
@@ -331,7 +431,9 @@ def recover_gtmb_world(registry, evidence_root, run_id, execute, case=None, bund
                        or (checks.get('integratedLifecycle') or {}).get('noServerCreated') is not False):
             raise RuntimeError('Original first-frame client did not stop with the expected owned cancellation')
     cleanup = report.get('cleanup', {})
-    if not all(cleanup.get(key) is True for key in ('jarsRestored', 'configRestored', 'optionsRestored')):
+    # A cancelled integrated run records the exact options snapshot separately (verified in settled_preview_witness).
+    required = ('jarsRestored', 'configRestored') if case == SETTLED_RECOVERY else ('jarsRestored', 'configRestored', 'optionsRestored')
+    if not all(cleanup.get(key) is True for key in required):
         raise RuntimeError('Original instance files are not proven restored')
     archived = host.unredirected(marker.with_name(f'business-recovery-resolved-{run_id}.json'))
     receipt_path = evidence / 'client-recovery.json'
@@ -359,6 +461,9 @@ def recover_gtmb_world(registry, evidence_root, run_id, execute, case=None, bund
         profile, identify_witness = native_cases[case]
         native_witness = identify_witness(plan, report, result, evidence, world, run_id)
         artifacts = native_recovery_bundle(bundle, plan)
+        if case == SETTLED_RECOVERY and {a['modId']: a['sha256'] for a in artifacts} != {
+                a['modId']: a['sha256'] for a in plan['artifacts']}:
+            raise RuntimeError('Settled preview recovery requires every original runtime binary')
         receipt.update(native_witness, artifacts=artifacts)
         attempt = host.unredirected(evidence / 'native-recovery' / str(uuid.uuid4()))
         attempt_pid = attempt / 'client/pid.json'
