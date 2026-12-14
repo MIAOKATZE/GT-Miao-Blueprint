@@ -44,11 +44,32 @@ final class HologramFourMachineWireAudit {
 
         final UUID request;
         final int ordinal, operation, sources, destination, version;
-        final long targetRevision, time;
-        final boolean hasDigest, hasTargetConfiguration;
+        final long targetRevision, time, sequence;
+        final boolean hasDigest, hasTargetConfiguration, integrated;
+
+        Begin(HologramStockNativeWire.Confirmation value, int ordinal) {
+            var target = value.projection();
+            request = value.key()
+                .request();
+            sequence = value.key()
+                .sequence();
+            this.ordinal = ordinal;
+            operation = target.operation()
+                .wireId();
+            sources = value.sources();
+            destination = target.destination();
+            targetRevision = target.targetRevision();
+            time = System.nanoTime();
+            version = HologramStockNativeWire.VERSION;
+            integrated = true;
+            hasTargetConfiguration = true;
+            hasDigest = false;
+        }
 
         Begin(UUID request, int ordinal, NBTTagCompound payload) {
             this.request = request;
+            integrated = false;
+            sequence = payload.getLong("nativeStockIntent");
             this.ordinal = ordinal;
             operation = payload.getInteger("projectionOperation");
             sources = payload.getInteger("sources");
@@ -197,6 +218,36 @@ final class HologramFourMachineWireAudit {
             if (original != null) original.accept(reply, inbound);
         };
         HologramNetwork.setStockNativeReplies(observer);
+    }
+
+    // Direct integrated BUILD hands the immutable confirmation to the server queue, not the Netty writer.
+    // Observe that actual submit only in the absence of a wire fallback. Admission still needs a keyed S2C reply.
+    void observeIntegratedBuild(Minecraft mc, HologramScreen screen, int before) throws Exception {
+        if (!mc.isIntegratedServerRunning() || mc.getNetHandler() != connection) return;
+        var flow = HologramClientStockNative.OWNER;
+        Object attempt = field(flow.getClass(), "active").get(flow);
+        if (attempt == null || field(attempt.getClass(), "customBegin").get(attempt) == null
+            || !field(attempt.getClass(), "beginSent").getBoolean(attempt)) return;
+        var value = (HologramStockNativeWire.Confirmation) field(attempt.getClass(), "original").get(attempt);
+        if (value.projection()
+            .operation() != HologramStockNativeWire.Operation.BUILD
+            || !value.key()
+                .request()
+                .equals(flow.requestFor(screen, HologramClientStockNative.context(mc))))
+            throw new IllegalStateException("Integrated submission did not belong to this BUILD");
+        synchronized (events) {
+            if (beginCommands != before) return;
+            latestBegin = new Begin(value, ++beginCommands);
+            var event = new LinkedHashMap<String, Object>();
+            event.put("direction", "INTEGRATED_SUBMIT");
+            event.put("request", latestBegin.request.toString());
+            event.put("sequence", latestBegin.sequence);
+            event.put("sources", latestBegin.sources);
+            event.put("destination", latestBegin.destination);
+            event.put("targetRevision", latestBegin.targetRevision);
+            event.put("nanoTime", latestBegin.time);
+            append(event);
+        }
     }
 
     int eventCount() {

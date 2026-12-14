@@ -2290,6 +2290,7 @@ final class HologramFourMachineRuntimeProbe {
         performance.submitted(current().spec.key, current().facing.toString(), phase, operation.name(), aeCycle);
         if (phase == 65) coilWorldWitness.armAfterFirstWrite();
         click(control);
+        if (operation == HologramStockNativeWire.Operation.BUILD) wire.observeIntegratedBuild(mc, screen, beginsBefore);
         record("material-submit-post-input-" + operation, screen.ui.review.materialDialogProbeState());
         record("material-submit-post-notice-" + operation, screen.ui.session.notice());
         submittedAt = System.nanoTime();
@@ -2302,6 +2303,10 @@ final class HologramFourMachineRuntimeProbe {
             return finishBusinessObservation();
         var reply = nativeTerminal();
         if (reply == null) return false;
+        require(
+            reply.key()
+                .sequence() == submittedBegin.sequence,
+            "Native terminal does not match submission sequence");
         record("native-terminal", reply.toString());
         require(
             reply.phase() == HologramStockNativeWire.Phase.COMPLETE,
@@ -2358,7 +2363,7 @@ final class HologramFourMachineRuntimeProbe {
                     submittedBegin.operation == submittedOperation && (submittedBegin.sources & 7) == submittedSources
                         && submittedBegin.destination == submittedDestination
                         && submittedBegin.targetRevision == submittedTargetRevision
-                        && (submittedBegin.version < 11
+                        && (submittedBegin.integrated || submittedBegin.version < 11
                             || !submittedBegin.hasDigest && !submittedBegin.hasTargetConfiguration),
                     "Real business BEGIN differs from the UI revision, operation, source mask or destination");
                 record(
@@ -2427,11 +2432,13 @@ final class HologramFourMachineRuntimeProbe {
             "Screen closed without exactly the submitted real business BEGIN");
         var reply = wire.latest(begin.request);
         require(
-            reply != null && (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
-                || reply.phase() == HologramStockNativeWire.Phase.ACTIVE
-                || reply.phase() == HologramStockNativeWire.Phase.COMPLETE
-                || phase == 63 && reply.phase() == HologramStockNativeWire.Phase.STOPPED
-                    && wire.admitted(begin.request)),
+            reply != null && reply.key()
+                .sequence() == begin.sequence
+                && (reply.phase() == HologramStockNativeWire.Phase.ACCEPTED
+                    || reply.phase() == HologramStockNativeWire.Phase.ACTIVE
+                    || reply.phase() == HologramStockNativeWire.Phase.COMPLETE
+                    || phase == 63 && reply.phase() == HologramStockNativeWire.Phase.STOPPED
+                        && wire.admitted(begin.request)),
             "Screen closed without a matching admitted or completed real business reply");
         if (!submittedScreenClosed) {
             submittedScreenClosed = true;
