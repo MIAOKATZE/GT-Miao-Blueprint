@@ -178,6 +178,8 @@ final class HologramSnapshotInbox<T> implements AutoCloseable {
                             } catch (InterruptedException ignored) {
                                 // No Minecraft state or thread interrupt is used for cancellation; epoch owns
                                 // publication.
+                                Thread.currentThread()
+                                    .interrupt();
                             }
                         }
                     }

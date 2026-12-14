@@ -4,6 +4,7 @@ import importlib.util
 import os
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -53,3 +54,16 @@ class GiantProfile(unittest.TestCase):
                 self.assertIn("packedAuthoring=false", flags)
                 p.client_details("client-ui")
                 self.assertEqual(p.CLIENT_JVM, p.BASE_CLIENT_JVM)
+
+    def test_client_mode_rejects_all_fail_closed(self):
+        p = load()
+        blockers = []
+        selected = p.client_mode(SimpleNamespace(case="all"), {}, False, blockers)
+        self.assertIsNone(selected)
+        self.assertNotEqual(selected, "client-ui")
+        self.assertTrue(blockers)
+        self.assertIn("Native client profiles:", blockers[0])
+
+        ok_blockers = []
+        self.assertEqual(p.client_mode(SimpleNamespace(case="client-ui"), {}, False, ok_blockers), "client-ui")
+        self.assertEqual(ok_blockers, [])

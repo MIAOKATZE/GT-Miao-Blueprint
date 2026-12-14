@@ -1,6 +1,6 @@
 # GTMB 测试入口
 
-[共享宿主](../tools/testlab/README.md)管登记、预检、租约和恢复；[测试维度指南](plan/测试维度指南.md)列场景。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
+共享宿主（CodeGT 工作区 `../tools/testlab/README.md`）管登记、预检、租约和恢复；本仓客户端场景清单见 [profile.py](tools/testlab/profile.py)。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
 
 ## 巨图夹具
 

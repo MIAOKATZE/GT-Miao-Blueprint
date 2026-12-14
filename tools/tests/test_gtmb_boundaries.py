@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import zipfile
 
 VERIFIER_PATH = Path(__file__).resolve().parents[1] / "verify_gtmb_boundaries.py"
 SPEC = importlib.util.spec_from_file_location("verify_gtmb_boundaries", VERIFIER_PATH)
@@ -229,6 +230,163 @@ class GtmbBoundariesTests(unittest.TestCase):
             argv_lines = marker.read_text(encoding="utf-8").splitlines()
             self.assertEqual(argv_lines[:2], ["--carrier", "ui"])
             self.assertEqual(Path(argv_lines[2]).resolve(), tip.resolve())
+
+    def test_catches_api_client_fqn_leak_and_ignores_comments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_gtmb(root)
+            commented = root / "src/main/java/com/miaokatze/gtmb/api/CommentedApi.java"
+            commented.write_text(
+                "package com.miaokatze.gtmb.api;\n"
+                "// Never touch net.minecraft.client.Minecraft or org.lwjgl.opengl.GL11\n"
+                "/* Also safe in block comment: org.lwjgl.input.Keyboard */\n"
+                "public final class CommentedApi {}\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(VERIFIER.verify_gtmb_repo(root), [])
+
+            fqn_cli = root / "src/main/java/com/miaokatze/gtmb/api/FqnClientApi.java"
+            fqn_cli.write_text(
+                "package com.miaokatze.gtmb.api;\n"
+                "public final class FqnClientApi { Object mc() { return net.minecraft.client.Minecraft.getMinecraft(); } }\n",
+                encoding="utf-8",
+            )
+            fqn_gl = root / "src/main/java/com/miaokatze/gtmb/api/FqnGlApi.java"
+            fqn_gl.write_text(
+                "package com.miaokatze.gtmb.api;\n"
+                "public final class FqnGlApi { void draw() { org.lwjgl.opengl.GL11.glPushMatrix(); } }\n",
+                encoding="utf-8",
+            )
+            findings = [f for f in VERIFIER.verify_gtmb_repo(root) if f.rule == "api.client_fqn_leak"]
+            self.assertEqual(len(findings), 2)
+            self.assertEqual(
+                {f.path for f in findings},
+                {
+                    "src/main/java/com/miaokatze/gtmb/api/FqnClientApi.java",
+                    "src/main/java/com/miaokatze/gtmb/api/FqnGlApi.java",
+                },
+            )
+
+    def test_catches_orphan_assets_and_allows_manifest_properties(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_gtmb(root)
+            assets = root / "src/main/resources/assets/gtmb"
+            ok_props = assets / "tutorial/manifest.properties"
+            ok_props.parent.mkdir(parents=True, exist_ok=True)
+            ok_props.write_text("version=1\n", encoding="utf-8")
+            self.assertEqual(VERIFIER.verify_gtmb_repo(root), [])
+
+            orphans = [
+                "textures/gui/editor/icons/manifest.json",
+                "textures/gui/editor/kraft/native-style-manifest.json",
+                "textures/gui/editor/atlas/editor-icons.png",
+                "tutorial/portable-conversion.json",
+            ]
+            for rel in orphans:
+                fp = assets / rel
+                fp.parent.mkdir(parents=True, exist_ok=True)
+                fp.write_bytes(b"{}")
+            findings = [f for f in VERIFIER.verify_gtmb_repo(root) if f.rule == "assets.orphan_file"]
+            self.assertEqual(
+                {f.path for f in findings},
+                {f"src/main/resources/assets/gtmb/{rel}" for rel in orphans},
+            )
+
+    def test_verify_jars_clean_pair_and_violation_detection(self) -> None:
+        def make_jar(path: Path, entries: dict[str, bytes]) -> None:
+            with zipfile.ZipFile(path, "w") as zf:
+                for name, data in entries.items():
+                    zf.writestr(name, data)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            _seed_gtmb(root)
+            testlab_probe_src = root / "src/testlab/java/com/miaokatze/gtmb/client/hologram/HologramClientSmoke.java"
+            testlab_probe_src.parent.mkdir(parents=True, exist_ok=True)
+            testlab_probe_src.write_text("package com.miaokatze.gtmb.client.hologram;\nclass HologramClientSmoke {}\n", encoding="utf-8")
+            normal = Path(tmp) / "gtmb.jar"
+            testlab = Path(tmp) / "gtmb-testlab.jar"
+
+            clean_normal_mf = (
+                b"Manifest-Version: 1.0\r\n"
+                b"FMLCorePluginContainsFMLMod: true\r\n"
+                b"ForceLoadAsMod: true\r\n"
+                b"TweakClass: org.spongepowered.asm.launch.MixinTweaker\r\n"
+                b"MixinConfigs: mixins.gtmb.json\r\n"
+                b"Miaokatze-Source-Dirty: false\r\n\r\n"
+            )
+            clean_testlab_mf = (
+                b"Manifest-Version: 1.0\r\n"
+                b"FMLCorePluginContainsFMLMod: true\r\n"
+                b"ForceLoadAsMod: true\r\n"
+                b"Miaokatze-Source-Dirty: false\r\n"
+                b"Miaokatze-Testlab-Variant: replacement\r\n"
+                b"FMLCorePlugin: com.miaokatze.gtmb.testlab.world.GtmbFormedCenterWorldEarlyMixinLoader\r\n\r\n"
+            )
+            make_jar(
+                normal,
+                {
+                    "META-INF/MANIFEST.MF": clean_normal_mf,
+                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
+                },
+            )
+            make_jar(
+                testlab,
+                {
+                    "META-INF/MANIFEST.MF": clean_testlab_mf,
+                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
+                    "com/miaokatze/gtmb/testlab/Probe.class": b"CAFEBABE-LAB",
+                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke.class": b"CAFEBABE-SMOKE",
+                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class": b"CAFEBABE-INNER",
+                },
+            )
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = VERIFIER.main(["--repo", str(root), "--verify-jars", str(normal), str(testlab), "--require-clean"])
+            self.assertEqual(rc, 0, msg=err.getvalue())
+            self.assertIn("GTMB_BOUNDARIES_OK", out.getvalue())
+
+            # Violate: dirty manifest, shared class mismatch, testlab class (both package & source-derived) & manifest in normal jar, extra non-testlab class in testlab jar
+            make_jar(
+                normal,
+                {
+                    "META-INF/MANIFEST.MF": (
+                        b"Manifest-Version: 1.0\r\n"
+                        b"Miaokatze-Source-Dirty: true\r\n"
+                        b"Miaokatze-Testlab-Variant: replacement\r\n"
+                        b"TestLab-Extra: yes\r\n"
+                        b"FMLCorePlugin: com.miaokatze.gtmb.testlab.world.GtmbFormedCenterWorldEarlyMixinLoader\r\n\r\n"
+                    ),
+                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
+                    "com/miaokatze/gtmb/testlab/Leaked.class": b"LEAK",
+                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class": b"LEAK-INNER",
+                },
+            )
+            make_jar(
+                testlab,
+                {
+                    "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
+                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-2",
+                    "com/miaokatze/gtmb/hologram/UnlistedExtra.class": b"EXTRA",
+                },
+            )
+            findings = VERIFIER.verify_jar_pair(normal, testlab, repo=root, require_clean=True)
+            rules = {f.rule for f in findings}
+            self.assertIn("jar.normal_contains_testlab_class", rules)
+            self.assertIn("jar.normal_has_testlab_manifest", rules)
+            self.assertIn("jar.shared_class_mismatch", rules)
+            self.assertIn("jar.extra_non_testlab_class", rules)
+            self.assertIn("jar.source_dirty", rules)
+            leaked_paths = {f.path for f in findings if f.rule == "jar.normal_contains_testlab_class"}
+            self.assertEqual(
+                leaked_paths,
+                {
+                    f"{normal.name}!com/miaokatze/gtmb/testlab/Leaked.class",
+                    f"{normal.name}!com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class",
+                },
+            )
 
 
 if __name__ == "__main__":
