@@ -230,12 +230,13 @@ final class HologramPrepaidMaterials {
 
         boolean take(ItemStack stack, boolean fuzzy, boolean simulate) {
             int count = stack.stackSize;
+            if (count <= 0) return count == 0;
             if (!fuzzy && !HologramMaterialReservations.coordinate(stack)
                 && net.minecraft.init.Items.feather.getDamage(stack) != -1) {
                 var key = HologramValues.lookupKey(stack);
                 var row = balance.get(key);
                 if (row != null && row.amount - protectedQuantity(key, protectedAssets, currentAssets) >= count) {
-                    if (!simulate && count != 0) {
+                    if (!simulate) {
                         if (row.amount == count) balance.remove(key);
                         else balance.replace(key, new Quantity(row.sample, row.amount - count));
                         recordDebit(row.sample, count);

@@ -133,6 +133,10 @@ public final class HologramNativeSavedWorldRegression {
             var source = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), slot);
             var order = new HologramPrepaidMaterials(player, UUID.randomUUID(), () -> true, source, demand);
             require(order.advance(Long.MAX_VALUE, demand, true) && f.stock() == 0, "Initial debit");
+            var invalid = order.cell(Collections.emptyMap(), Collections.emptyMap(), 0, 64, 8);
+            var negative = new ItemStack(Blocks.stone, -1);
+            require(!invalid.take(negative, false, true) && !invalid.take(negative, false, false), "Negative debit");
+            require(order.reserved() == 4, "Negative debit created stock");
             for (int path = 0; path < 16; path++) {
                 var cell = order.cell(Collections.emptyMap(), Collections.emptyMap(), path, 64, 8);
                 for (int step = 0; step < 4; step++) {
