@@ -13,7 +13,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.function.LongSupplier;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -204,13 +203,6 @@ public final class HologramAeCraftingOrders {
         if (!active(player)) releaseDeliveries(player, null);
     }
 
-    private static NBTTagCompound recoveryOwner(EntityPlayerMP player) {
-        NBTTagCompound data = player.getEntityData();
-        if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG, 10))
-            data.setTag(EntityPlayer.PERSISTED_NBT_TAG, new NBTTagCompound());
-        return data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
-    }
-
     private static long receiptAmount(NBTTagCompound receipt) {
         return Math.max(
             0L,
@@ -223,7 +215,7 @@ public final class HologramAeCraftingOrders {
     }
 
     private static void releaseDeliveries(EntityPlayerMP player, String orderId) {
-        NBTTagCompound owner = recoveryOwner(player);
+        NBTTagCompound owner = HologramConstructionJournal.owner(player);
         NBTTagList queued = owner.getTagList(DELIVERY, 10), retained = new NBTTagList();
         NBTTagList items = owner.getTagList(ITEM_RECOVERY, 10), fluids = owner.getTagList(FLUID_RECOVERY, 10);
         for (int i = 0; i < queued.tagCount(); i++) {
@@ -502,7 +494,7 @@ public final class HologramAeCraftingOrders {
                 || output.getStackSize() <= 0
                 || index >= requests.size()
                 || !output.isSameType((Object) requests.get(index).stack)) return output;
-            NBTTagCompound owner = recoveryOwner(player);
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList queued = owner.getTagList(DELIVERY, 10);
             boolean fluid = output instanceof IAEFluidStack;
             if (!fluid && !(output instanceof IAEItemStack)) return output;
@@ -555,7 +547,8 @@ public final class HologramAeCraftingOrders {
         }
 
         long pendingDelivery() {
-            NBTTagList queued = recoveryOwner(player).getTagList(DELIVERY, 10);
+            NBTTagList queued = HologramConstructionJournal.owner(player)
+                .getTagList(DELIVERY, 10);
             long pending = 0;
             for (int i = 0; i < queued.tagCount(); i++) {
                 NBTTagCompound receipt = queued.getCompoundTagAt(i);
@@ -592,7 +585,7 @@ public final class HologramAeCraftingOrders {
         }
 
         void flushDeliveries(Delivery delivery) {
-            NBTTagCompound owner = recoveryOwner(player);
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList queued = owner.getTagList(DELIVERY, 10);
             int processed = 0;
             long deadline = System.nanoTime() + 5_000_000L;

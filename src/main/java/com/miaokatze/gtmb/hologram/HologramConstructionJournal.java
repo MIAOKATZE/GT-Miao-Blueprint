@@ -71,9 +71,10 @@ final class HologramConstructionJournal {
 
     static NBTTagCompound owner(EntityPlayer player) {
         NBTTagCompound data = player.getEntityData();
-        if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG, 10))
-            data.setTag(EntityPlayer.PERSISTED_NBT_TAG, new NBTTagCompound());
-        return data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+        if (data.getTag(EntityPlayer.PERSISTED_NBT_TAG) instanceof NBTTagCompound owned) return owned;
+        var created = new NBTTagCompound();
+        data.setTag(EntityPlayer.PERSISTED_NBT_TAG, created);
+        return created;
     }
 
     static boolean pending(EntityPlayer player) {

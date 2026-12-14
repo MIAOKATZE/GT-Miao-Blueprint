@@ -896,7 +896,7 @@ public final class HologramMaterials {
 
         private void recoverEssentia(NBTTagCompound receipt) {
             if (receipt.getLong("Cnt") <= 0) return;
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = owner.getTagList(RECOVERY_ESSENTIA, 10);
             stored.appendTag(receipt.copy());
             owner.setTag(RECOVERY_ESSENTIA, stored);
@@ -968,7 +968,7 @@ public final class HologramMaterials {
 
         private void recoverFluid(NBTTagCompound entry) {
             if (entry.getLong("gtmbRecoveryAmount") <= 0) return;
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = owner.getTagList(RECOVERY_FLUID, 10);
             stored.appendTag(entry);
             owner.setTag(RECOVERY_FLUID, stored);
@@ -976,7 +976,7 @@ public final class HologramMaterials {
 
         private void recoverEnergy(BigInteger amount) {
             if (amount.signum() <= 0) return;
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             BigInteger prior = owner.hasKey(RECOVERY_ENERGY, 8) ? new BigInteger(owner.getString(RECOVERY_ENERGY))
                 : BigInteger.ZERO;
             owner.setString(
@@ -987,7 +987,7 @@ public final class HologramMaterials {
 
         private void flushResourceRecovery() {
             HologramEnergyNetwork.flushPending(player);
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             if (owner.hasKey(RECOVERY_ENERGY, 8)) {
                 try {
                     BigInteger amount = new BigInteger(owner.getString(RECOVERY_ENERGY));
@@ -1971,7 +1971,7 @@ public final class HologramMaterials {
 
         void recoverFormedDrops(List<ItemStack> stacks, int destination) {
             requireRecoveryDestination(destination);
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = recoveryQueue(owner);
             // These drops are already grouped. Transfer all native item records before sizing or delivery callbacks.
             // The existing incremental index starts at this suffix and preserves any older indexed receipts.
@@ -2002,8 +2002,7 @@ public final class HologramMaterials {
 
         static boolean pendingWorldRecovery(EntityPlayerMP player) {
             NBTTagCompound data = player.getEntityData();
-            if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG, 10)) return false;
-            NBTTagCompound owner = data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
+            if (!(data.getTag(EntityPlayer.PERSISTED_NBT_TAG) instanceof NBTTagCompound owner)) return false;
             // Old ledgers have no summary. Keep them attached until bounded indexing proves no drops remain.
             if (!owner.hasKey(RECOVERY_BYTES, 4) || owner.hasKey(RECOVERY_SCAN, 3))
                 return owner.getTagList(RECOVERY, 10)
@@ -2013,7 +2012,7 @@ public final class HologramMaterials {
 
         /** A native removal's committed drops are always retained, even if that one block exceeds the limit. */
         boolean recoveryBacklogged() {
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = recoveryQueue(owner);
             return owner.hasKey(RECOVERY_SCAN, 3) || stored.tagCount() >= RECOVERY_BACKLOG_ENTRIES
                 || owner.getLong(RECOVERY_BYTES) >= RECOVERY_BACKLOG_BYTES;
@@ -2036,7 +2035,7 @@ public final class HologramMaterials {
 
         private boolean flushRecoveryItems(long limit) {
             if (demolitionDestination < 0) flushResourceRecovery();
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = recoveryQueue(owner);
             long deadline = Math.min(limit, System.nanoTime() + 10_000_000L);
             boolean accepted = true;
@@ -2152,7 +2151,7 @@ public final class HologramMaterials {
         }
 
         private void enqueueRecovery(NBTTagCompound entry) {
-            NBTTagCompound owner = recoveryOwner();
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList stored = recoveryQueue(owner);
             // A small recent window joins exact receipts without scanning or copying a large old backlog.
             for (int i = stored.tagCount() - 1; i >= Math.max(0, stored.tagCount() - 8); i--) {
@@ -2269,13 +2268,6 @@ public final class HologramMaterials {
             entry.setBoolean(RECOVERY_ME, meFirst);
             enqueueRecovery(entry);
             stack.stackSize = 0;
-        }
-
-        private NBTTagCompound recoveryOwner() {
-            NBTTagCompound data = player.getEntityData();
-            if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG, 10))
-                data.setTag(EntityPlayer.PERSISTED_NBT_TAG, new NBTTagCompound());
-            return data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
         }
     }
 

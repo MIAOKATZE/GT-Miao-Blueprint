@@ -5,7 +5,6 @@ package com.miaokatze.gtmb.hologram;
 
 import java.math.BigInteger;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -67,7 +66,7 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
         } catch (RuntimeException | LinkageError failure) {
             LOG.warn("Retained buffer EU refund queued", failure);
         }
-        NBTTagCompound owner = owner(player);
+        NBTTagCompound owner = HologramConstructionJournal.owner(player);
         BigInteger prior = owner.hasKey(EU_RECOVERY, 8) ? new BigInteger(owner.getString(EU_RECOVERY))
             : BigInteger.ZERO;
         owner.setString(
@@ -109,7 +108,7 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
             LOG.warn("Retained buffer AE refund needs review: native acknowledgement failed", failure);
         }
         if (remaining > 0) {
-            NBTTagCompound owner = owner(player);
+            NBTTagCompound owner = HologramConstructionJournal.owner(player);
             NBTTagList queue = owner.getTagList(AE_RECOVERY, 10);
             NBTTagCompound row = new NBTTagCompound();
             if (sourceKey().isEmpty())
@@ -133,7 +132,7 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
     }
 
     static void flushPending(EntityPlayerMP player) {
-        NBTTagCompound owner = owner(player);
+        NBTTagCompound owner = HologramConstructionJournal.owner(player);
         NBTTagList queue = owner.getTagList(AE_RECOVERY, 10);
         NBTTagList remaining = new NBTTagList();
         for (int i = 0; i < queue.tagCount(); i++) {
@@ -163,13 +162,6 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
         if (!Double.isFinite(value) || value < 0 || value > offered)
             throw new IllegalStateException("Invalid native AE refund remainder");
         return value;
-    }
-
-    private static NBTTagCompound owner(EntityPlayerMP player) {
-        NBTTagCompound data = player.getEntityData();
-        if (!data.hasKey(EntityPlayer.PERSISTED_NBT_TAG, 10))
-            data.setTag(EntityPlayer.PERSISTED_NBT_TAG, new NBTTagCompound());
-        return data.getCompoundTag(EntityPlayer.PERSISTED_NBT_TAG);
     }
 
     private static Connection findConnection(EntityPlayerMP player, String requestedKey) {
