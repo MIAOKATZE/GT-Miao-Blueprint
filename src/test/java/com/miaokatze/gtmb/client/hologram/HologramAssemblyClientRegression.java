@@ -200,6 +200,29 @@ public final class HologramAssemblyClientRegression {
             HologramAssemblyLanding.uploaded(firstBuild, -32, 16, 32);
             check(first.pending() == 0, "vertical sections hand off independently");
         }
+        for (int round = 0; round < 2; round++) {
+            var batch = new java.util.ArrayList<HologramAssemblyLanding>();
+            long stale = HologramAssemblyLanding.buildSerial();
+            for (int i = 0; i < 2048; i++) {
+                var rows = new java.util.ArrayList<Cell>();
+                for (int y = 0; y < 4; y++) rows.add(new Cell((i - 300) * 16, y * 16, 0, 1, 0, 0, -1, -1, -1));
+                batch.add(new HologramAssemblyLanding(rows));
+            }
+            check(HologramAssemblyLanding.waitingSections() == 8192, "all native sections own a ticket");
+            HologramAssemblyLanding.worldClosed();
+            for (int i = 2047; i >= 0; i--) {
+                var ticket = batch.get(i);
+                int bx = (i - 300) * 16;
+                HologramAssemblyLanding.uploaded(stale, bx, 0, 0);
+                check(ticket.pending() == 15, "stale batch cannot release any section");
+                for (int y = 0; y < 4; y++)
+                    HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial(), bx, y * 16, 0);
+                check(ticket.pending() == 0, "exact batch receipt was not released");
+                ticket.close();
+            }
+            check(HologramAssemblyLanding.waitingSections() == 0, "frame drain left a live world section");
+            HologramAssemblyLanding.worldClosed();
+        }
         try (var reloaded = new HologramAssemblyLanding(Collections.singletonList(high))) {
             check(reloaded.pending() == 2, "clearing blocks does not install the empty terrain result");
             HologramAssemblyLanding.uploaded(HologramAssemblyLanding.buildSerial() - 1, -32, 16, 32);

@@ -739,6 +739,7 @@ public final class HologramAssemblyAnimation {
         shapes.clear();
         for (Warmup warm : warmups.values()) warm.close();
         warmups.clear();
+        HologramAssemblyLanding.worldClosed();
         view = null;
         received = duplicates = 0;
         world = next;

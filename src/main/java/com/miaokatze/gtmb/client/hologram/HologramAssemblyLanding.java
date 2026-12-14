@@ -25,7 +25,25 @@ public final class HologramAssemblyLanding implements AutoCloseable {
         long gtmb$emptyAssemblyBuild();
     }
 
-    private static final Long2ObjectOpenHashMap<Section> waiting = new Long2ObjectOpenHashMap<>();
+    /** Do not copy and rehash the surviving tickets on every step of a single render-thread drain. */
+    private static final class Waiting extends Long2ObjectOpenHashMap<Section> {
+
+        @Override
+        protected void rehash(int size) {
+            // Grow normally; shrink very large bursts, keeping at most 16K reusable buckets per world.
+            if (size >= n || size >= 16384) super.rehash(size);
+        }
+
+        void releaseIdleTable() {
+            if (isEmpty() && n > 32) super.rehash(32);
+        }
+    }
+
+    private static final Waiting waiting = new Waiting();
+
+    static void worldClosed() {
+        waiting.releaseIdleTable();
+    }
     private static volatile long serial;
     private static long installed, frame;
     private long observed = -1;
