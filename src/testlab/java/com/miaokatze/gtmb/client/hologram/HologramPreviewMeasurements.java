@@ -540,8 +540,26 @@ final class HologramPreviewMeasurements {
         }
         current.put("fixtureGeometryWitnessRows", rows.tagCount());
         current.put("fixtureNativeFacingWitnessRows", nativeFacingWitnesses);
-        if (String.valueOf(current.get("name"))
-            .endsWith("modified-reopen")) verifyTargetIgnoresPaint(geometry, ax, ay, az);
+        if ("center-modified-reopen".equals(current.get("name"))) verifyTargetIgnoresPaint(geometry, ax, ay, az);
+        if ("blueprint-center-modified-reopen".equals(current.get("name"))) {
+            // A saved blueprint serializes this hatch. A controller target above must not copy the live site.
+            int[] offset = paintedSite.getIntArray("measurementPaintOffset");
+            int paint = paintedSite.getInteger("measurementPaintAfter");
+            Object original = samples.stream()
+                .filter(sample -> "blueprint-center-first".equals(sample.get("name")))
+                .findFirst()
+                .get()
+                .get("fileSha256");
+            if (original.equals(current.get("fileSha256")) || paint == paintedSite.getInteger("measurementPaintBefore")
+                || !(access.getTileEntity(
+                    offset[0],
+                    offset[1],
+                    offset[2]) instanceof gregtech.api.interfaces.tileentity.IGregTechTileEntity hatch)
+                || hatch.getColorization() != paint)
+                throw new IllegalStateException("The revised blueprint lost the captured hatch paint");
+            current.put("savedHatchPaint", paint);
+            current.put("changedHatchOffset", offset);
+        }
     }
 
     private boolean exactFile(HologramState state) {
