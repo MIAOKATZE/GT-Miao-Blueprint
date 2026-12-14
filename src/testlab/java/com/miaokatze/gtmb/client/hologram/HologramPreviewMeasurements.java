@@ -41,8 +41,8 @@ final class HologramPreviewMeasurements {
     private final Object recording;
     private long opened, firstPost, completePost, lastPost;
     private long firstCorrectPost;
-    private HologramNativeMesh openingMesh, sampleMesh;
-    private long openingCompilations;
+    private HologramNativeMesh openingMesh, parkedAtOpen, sampleMesh;
+    private long openingCompilations, parkedCompilations;
     private final List<Object> opaqueWitnesses = new ArrayList<>();
     private int appendFrames, cameraPhase, cameraPosts;
     private int previousCompiled;
@@ -115,6 +115,9 @@ final class HologramPreviewMeasurements {
         current.put("openedNanos", opened);
         openingMesh = (HologramNativeMesh) read(HologramRenderer.editor(), "nativeMesh");
         openingCompilations = openingMesh == null ? 0 : openingMesh.compilations();
+        parkedAtOpen = (HologramNativeMesh) read(HologramRenderer.editor(), "parkedMesh");
+        parkedCompilations = parkedAtOpen == null ? 0 : parkedAtOpen.compilations();
+        current.put("parkedMeshCompilationsAtOpen", parkedCompilations);
         current.put("nativeMeshPresentAtOpen", openingMesh != null);
         current.put("nativeMeshCompilationsAtOpen", openingCompilations);
         if ("center-first".equals(name) && fileFirst) current.put("afterFileRender", true);
@@ -651,9 +654,11 @@ final class HologramPreviewMeasurements {
             current.put("compiledCellsAtComplete", mesh.compiledCells());
             current.put("nativeMeshCompilationsAtComplete", mesh.compilations());
             current.put("nativeMeshReusedAtComplete", mesh == openingMesh);
+            current.put("restoredParkedMesh", mesh == parkedAtOpen);
             current.put(
                 "nativeMeshCompilationDelta",
-                mesh.compilations() - (mesh == openingMesh ? openingCompilations : 0));
+                mesh.compilations()
+                    - (mesh == openingMesh ? openingCompilations : mesh == parkedAtOpen ? parkedCompilations : 0));
         } else if (gui == nei) {
             Object view = read(nei.getHandler(), "guiHandler"), renderer = read(view, "renderer");
             if (renderer == null) return;

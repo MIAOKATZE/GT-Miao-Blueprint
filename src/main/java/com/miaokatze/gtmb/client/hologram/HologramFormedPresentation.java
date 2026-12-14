@@ -43,6 +43,11 @@ final class HologramFormedPresentation {
         geometry = new HologramState.LocalGeometry(display);
     }
 
+    boolean owns(HologramState view) {
+        return geometry.owns(view) && renderers == HologramNativeRenderRegistry.generation()
+            && resources == HologramPreviewAssets.resourceGeneration();
+    }
+
     static boolean eligible(NBTTagCompound formation) {
         return formation != null && formation.getBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS)
             && formation.getLong(HologramStockNativeWire.FORMATION_REVISION) > 0

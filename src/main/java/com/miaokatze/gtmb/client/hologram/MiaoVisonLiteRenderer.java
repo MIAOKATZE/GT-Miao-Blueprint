@@ -202,8 +202,61 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
 
     HologramFormedPresentation lastFormed;
 
+    private static final int MAX_PARKED_CELLS = 5 * LARGE_BROWSE_CELLS;
+    private HologramNativeMesh parkedMesh;
+    private HologramState parkedDisplay;
+    private int parkedLayer, parkedView;
+
+    void rememberFormed(HologramFormedPresentation declaration) {
+        discardParked();
+        lastFormed = declaration;
+    }
+
+    private void discardParked() {
+        if (parkedMesh != null) parkedMesh.close();
+        parkedMesh = null;
+        parkedDisplay = null;
+    }
+
+    /** Only one complete target may wait behind a file editor; never retain a current-world or moving view. */
+    private HologramNativeMesh switchMesh(HologramState next, int layer, int view) {
+        boolean incoming = lastFormed != null && lastFormed.owns(next);
+        if (parkedMesh != null && (lastFormed == null || !lastFormed.owns(parkedDisplay)
+            || !incoming && (next.nativeViewport == null || next.cells.size() > MAX_PARKED_CELLS))) discardParked();
+        if (nativeMesh != null) {
+            if (!incoming && next.nativeViewport != null && lastFormed != null && lastFormed.owns(visibleState)
+                && visibleState.cells.size() <= MAX_PARKED_CELLS
+                && next.cells.size() <= MAX_PARKED_CELLS
+                && visibleView == 0
+                && visibleMode != 2
+                && !movingPreviewActive
+                && movingMesh == null
+                && nativeMesh.complete()
+                && nativeMesh.failures().isEmpty()) {
+                discardParked();
+                parkedMesh = nativeMesh;
+                parkedDisplay = visibleState;
+                parkedView = visibleView;
+                parkedLayer = visibleLayer;
+            } else nativeMesh.close();
+        }
+        if (incoming && parkedMesh != null) {
+            if (view == parkedView && layer == parkedLayer
+                && next.data.getInteger("mode") == parkedDisplay.data.getInteger("mode")
+                && sameUnchangedGeometry(parkedDisplay, next)
+                && !localRenderMetadataChanged(parkedDisplay, next)) {
+                var restored = parkedMesh;
+                parkedMesh = null;
+                parkedDisplay = null;
+                return restored;
+            }
+            discardParked();
+        }
+        return null;
+    }
+
     private void releasePreview() {
-        lastFormed = null;
+        rememberFormed(null);
         if (nativeMesh != null) nativeMesh.close();
         if (movingMesh != null) movingMesh.close();
         movingMesh = null;
@@ -568,14 +621,15 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             && sameUnchangedGeometry(visibleState, state)
             && !localRenderMetadataChanged(visibleState, state)) retainLocalPresentation(visibleState, state);
         if (!sameView || visibleState != state) {
-            if (nativeMesh != null) nativeMesh.close();
+            nativeMesh = switchMesh(state, layer, view);
             visibleState = previewState = state;
             visibleLayer = layer;
             visibleView = view;
             visibleMode = state.data.getInteger("mode");
             previewRegistryGeneration = HologramNativeRenderRegistry.generation();
             nativeGeometry = new HologramRenderGeometry(state);
-            nativeMesh = new HologramNativeMesh(
+            if (nativeMesh != null) nativeMesh.invalidate(java.util.Collections.emptySet(), nativeGeometry);
+            else nativeMesh = new HologramNativeMesh(
                 nativeGeometry,
                 current,
                 (ordinal, cx, cy, cz, c) -> !(movingPreviewActive && movingOrdinals.get(ordinal))

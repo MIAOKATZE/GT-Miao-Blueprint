@@ -221,6 +221,11 @@ final class HologramState {
             maxWorldZ = view.maxWorldZ;
         }
 
+        boolean owns(HologramState view) {
+            return view != null && view.cells == cells && view.regions == regions
+                && view.compactViewport == compactViewport;
+        }
+
         HologramState rebase(NBTTagCompound fresh) {
             return new HologramState(fresh, this);
         }
