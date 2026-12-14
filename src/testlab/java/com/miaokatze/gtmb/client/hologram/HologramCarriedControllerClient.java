@@ -6,14 +6,12 @@ import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ScreenShotHelper;
 
-import com.cleanroommc.modularui.api.widget.IWidget;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.HologramTestLabKey.Key;
@@ -566,20 +564,7 @@ final class HologramCarriedControllerClient {
     }
 
     private boolean click(String key) throws Exception {
-        var widgets = new ArrayDeque<IWidget>();
-        widgets.addAll(
-            screen.getScreen()
-                .getPanelManager()
-                .getOpenPanels());
-        while (!widgets.isEmpty()) {
-            IWidget widget = widgets.removeFirst();
-            if (key.equals(widget.getName()) && screen.ui.shell.nativeWidgetBounds(widget) != null) {
-                HologramMuiProbeInput.nativeAttachedWidget(screen, key, widget, new LinkedHashMap<>());
-                return true;
-            }
-            widgets.addAll(widget.getChildren());
-        }
-        return false;
+        return HologramMuiProbeInput.clickNamed(screen, key, new LinkedHashMap<>());
     }
 
     private void shot(String stage) {

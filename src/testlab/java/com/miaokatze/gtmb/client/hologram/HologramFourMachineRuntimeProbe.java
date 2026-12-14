@@ -2820,7 +2820,8 @@ final class HologramFourMachineRuntimeProbe {
 
     private boolean selectBasePreset(int tier) throws Exception {
         if (screen.ui.config.showCustomHatchPresetWindow()) {
-            if (present("preset.basic")) click("preset.basic");
+            Map<String, Object> event = new LinkedHashMap<>();
+            if (HologramMuiProbeInput.clickNamed(screen, "preset.basic", event)) record("input", event);
             return false;
         }
         String key = "control." + (1700 + tier);

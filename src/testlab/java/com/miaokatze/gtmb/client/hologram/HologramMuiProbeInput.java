@@ -130,6 +130,24 @@ final class HologramMuiProbeInput {
         dispatchNativeWidget(owner, target, clipped, key, evidence, beforePress, disabled);
     }
 
+    static boolean clickNamed(HologramScreen screen, String key, java.util.Map<String, Object> evidence)
+        throws ReflectiveOperationException {
+        var widgets = new java.util.ArrayDeque<IWidget>();
+        widgets.addAll(
+            screen.getScreen()
+                .getPanelManager()
+                .getOpenPanels());
+        while (!widgets.isEmpty()) {
+            IWidget widget = widgets.removeFirst();
+            if (key.equals(widget.getName()) && screen.ui.shell.nativeWidgetBounds(widget) != null) {
+                nativeAttachedWidget(screen, key, widget, evidence);
+                return true;
+            }
+            widgets.addAll(widget.getChildren());
+        }
+        return false;
+    }
+
     static void nativeAttachedWidget(HologramScreen owner, String key, IWidget target,
         java.util.Map<String, Object> evidence) throws ReflectiveOperationException {
         evidence.put("targetKey", key);
