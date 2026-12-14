@@ -213,7 +213,9 @@ final class HologramPrepaidMaterials {
 
     final class Cell {
 
-        private final Map<ExactKey, Quantity> held = new LinkedHashMap<>();
+        // Most cells spend exactly one shell. Materialize a ledger only for multi-debits or suspension.
+        private Quantity first;
+        private Map<ExactKey, Quantity> held;
         private final Map<ExactKey, Long> protectedAssets;
         private final Map<ExactKey, Long> currentAssets;
         private final int x, y, z;
@@ -233,7 +235,11 @@ final class HologramPrepaidMaterials {
                 var key = HologramValues.lookupKey(stack);
                 var row = balance.get(key);
                 if (row != null && row.amount - protectedQuantity(key, protectedAssets, currentAssets) >= count) {
-                    if (!simulate) hold(row.sample, count);
+                    if (!simulate && count != 0) {
+                        if (row.amount == count) balance.remove(key);
+                        else balance.replace(key, new Quantity(row.sample, row.amount - count));
+                        recordDebit(row.sample, count);
+                    }
                     return true;
                 }
             }
@@ -256,7 +262,23 @@ final class HologramPrepaidMaterials {
 
         private void hold(ItemStack item, int count) {
             change(balance, item, -count);
-            change(held, item, count);
+            recordDebit(item, count);
+        }
+
+        private void recordDebit(ItemStack item, int count) {
+            if (first == null && held == null) first = new Quantity(copy(item, 1), count);
+            else change(payments(), item, count);
+        }
+
+        private Map<ExactKey, Quantity> payments() {
+            if (held == null) {
+                held = new LinkedHashMap<>();
+                if (first != null) {
+                    held.put(HologramValues.stackKey(first.sample), first);
+                    first = null;
+                }
+            }
+            return held;
         }
 
         long count(ItemStack sample, long limit) {
@@ -270,13 +292,17 @@ final class HologramPrepaidMaterials {
         }
 
         void commit() {
-            receipt.setLong("spent", Math.addExact(receipt.getLong("spent"), total(held)));
-            held.clear();
+            long amount = first != null ? first.amount : held == null ? 0 : total(held);
+            receipt.setLong("spent", Math.addExact(receipt.getLong("spent"), amount));
+            first = null;
+            held = null;
         }
 
         void rollback() {
-            for (var row : held.values()) change(balance, row.sample, row.amount);
-            held.clear();
+            if (first != null) change(balance, first.sample, first.amount);
+            if (held != null) for (var row : held.values()) change(balance, row.sample, row.amount);
+            first = null;
+            held = null;
         }
 
         void freeze() {
@@ -284,7 +310,7 @@ final class HologramPrepaidMaterials {
             var pending = new NBTTagCompound();
             pending.setString("state", "unverified-placement");
             pending.setIntArray("cell", new int[] { x, y, z });
-            pending.setTag("items", encode(held));
+            pending.setTag("items", encode(payments()));
             pending.setLong("amount", total(held));
             receipt.setTag("cellPending", pending);
         }

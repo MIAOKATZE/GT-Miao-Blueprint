@@ -116,8 +116,53 @@ public final class HologramNativeSavedWorldRegression {
                 }
             }
             exactShellCannotTakeAnotherCellsAssets(unsafe);
+            mixedCellReservations(unsafe);
             nativeVoucher(unsafe);
         });
+    }
+
+    private static void mixedCellReservations(sun.misc.Unsafe unsafe) throws Exception {
+        // Every four-step prefix over exact and predicate withdrawals, with a failed attempt before rollback.
+        try (Fixture f = new Fixture(unsafe, 4)) {
+            f.login();
+            var sample = new ItemStack(Blocks.stone);
+            var demand = new HologramPrepaidMaterials.Demand();
+            demand.add(sample, 4L, false);
+            var player = f.player;
+            int slot = player.inventory.currentItem;
+            var source = new HologramMaterials.Context(player, HologramMaterials.read(player.getHeldItem()), slot);
+            var order = new HologramPrepaidMaterials(player, UUID.randomUUID(), () -> true, source, demand);
+            require(order.advance(Long.MAX_VALUE, demand, true) && f.stock() == 0, "Initial debit");
+            for (int path = 0; path < 16; path++) {
+                var cell = order.cell(Collections.emptyMap(), Collections.emptyMap(), path, 64, 8);
+                for (int step = 0; step < 4; step++) {
+                    require(
+                        cell.take(sample, false, true) && order.reserved() == 4 - step,
+                        "Simulation consumed stock");
+                    if ((path & (1 << step)) == 0) require(cell.take(sample, false, false), "Exact debit");
+                    else require(
+                        cell.take(sample::isItemEqual, 1, false, true, true)
+                            .containsValue(1),
+                        "Predicate debit");
+                    require(order.reserved() == 3 - step, "Intermediate balance");
+                }
+                require(!cell.take(sample, false, false) && order.reserved() == 0, "Shortage consumed stock");
+                cell.rollback();
+                cell.rollback();
+                require(order.reserved() == 4 && f.stock() == 0, "Rollback must refund once");
+            }
+            var paid = order.cell(Collections.emptyMap(), Collections.emptyMap(), 1, 64, 8);
+            require(paid.take(sample, false, false), "Direct debit");
+            require(
+                paid.take(sample::isItemEqual, 3, false, true, true)
+                    .containsValue(3),
+                "Remainder");
+            paid.commit();
+            paid.rollback();
+            require(order.reserved() == 0, "Post-commit rollback returned payment");
+            order.settle(slot, true);
+            require(order.settled() && f.stock() == 0 && !HologramPrepaidJournal.pending(player), "Paid once");
+        }
     }
 
     private static void exactShellCannotTakeAnotherCellsAssets(sun.misc.Unsafe unsafe) throws Exception {
