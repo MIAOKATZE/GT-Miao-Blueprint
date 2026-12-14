@@ -87,6 +87,7 @@ public final class HologramLibraryRegression {
         permissions();
         streamingDraftProgress();
         cancelledPublicEncodingCannotPublish();
+        quietLibraryWakesEveryMailbox();
     }
 
     @SuppressWarnings("unchecked")
@@ -654,6 +655,49 @@ public final class HologramLibraryRegression {
             SimpleAssert.eq(0L, get(store, "downloadBytes"), "cancelled copies leave no byte reservation");
         } finally {
             release.countDown();
+            store.stop();
+            for (Channel socket : channels) socket.close();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void quietLibraryWakesEveryMailbox() throws Exception {
+        Path directory = Files.createTempDirectory("gtmb-library-idle-");
+        List<Channel> channels = new ArrayList<>();
+        var store = new HologramServerLibrary(directory.resolve("entries"), directory.resolve("library.cfg"));
+        try {
+            runWorker(store, () -> {
+                var readers = new ArrayList<EntityPlayerMP>();
+                Map<UUID, Object> peers = (Map<UUID, Object>) get(store, "peers");
+                Method pump = TestSupport.method(HologramServerLibrary.class, "pump");
+                for (int size : new int[] { 0, 1, 32 }) {
+                    while (readers.size() < size) {
+                        EntityPlayerMP reader = connectedLibraryPlayer("Quiet" + readers.size(), channels);
+                        readers.add(reader);
+                        peers.put(HologramLibraryFacade.actorId(reader), peer(reader));
+                    }
+                    for (int tick = 0; tick < 12000; tick++) pump.invoke(store);
+                    SimpleAssert.eq(size, peers.size(), "idle does not evict registered readers");
+                    for (EntityPlayerMP reader : readers) for (int i = 1; i <= 3; i++) {
+                        var control = HologramLibraryProtocol.request("cancel");
+                        control.setLong("clientTaskToken", size * 4L + i);
+                        store.submit(reader, control, false);
+                    }
+                    for (int pass = 1; pass <= 3; pass++) {
+                        pump.invoke(store);
+                        for (Object peer : peers.values()) {
+                            var fifo = (HologramLibraryProtocol.RequestQueue) get(peer, "requests");
+                            SimpleAssert.eq(pass == 3, fifo.isEmpty(), "one control per peer on each live round");
+                        }
+                    }
+                }
+                for (Channel socket : channels) socket.close()
+                    .syncUninterruptibly();
+                store.heartbeat();
+                pump.invoke(store);
+                SimpleAssert.that(peers.isEmpty(), "a quiet disconnect retires all sleeping mailboxes");
+            });
+        } finally {
             store.stop();
             for (Channel socket : channels) socket.close();
         }
@@ -2668,6 +2712,7 @@ public final class HologramLibraryRegression {
         try {
             done.get(10, TimeUnit.SECONDS);
         } catch (java.util.concurrent.ExecutionException failure) {
+            if (failure.getCause() instanceof Error error) throw error;
             throw (Exception) failure.getCause();
         }
     }

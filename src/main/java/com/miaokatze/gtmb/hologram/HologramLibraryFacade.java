@@ -199,8 +199,10 @@ public final class HologramLibraryFacade {
 
     /** Chat only, coalesced per authenticated peer; a full notice queue is deliberately silent. */
     private static void flushRetiredDraftNotices() {
-        ArrayList<SavePeerEndpoint> ready = new ArrayList<>(RETIRED_DRAFT_NOTICES_PER_TICK);
+        ArrayList<SavePeerEndpoint> ready;
         synchronized (retiredDraftNotices) {
+            if (retiredDraftNotices.isEmpty()) return;
+            ready = new ArrayList<>(RETIRED_DRAFT_NOTICES_PER_TICK);
             var pendingNotices = retiredDraftNotices.values()
                 .iterator();
             while (ready.size() < RETIRED_DRAFT_NOTICES_PER_TICK && pendingNotices.hasNext()) {
@@ -473,6 +475,7 @@ public final class HologramLibraryFacade {
     }
 
     private static void pruneSavedResults() {
+        if (savedResults.isEmpty()) return;
         long now = System.nanoTime();
         for (java.util.Map.Entry<UUID, SavedResult> entry : savedResults.entrySet()) {
             SavedResult result = entry.getValue();

@@ -62,6 +62,8 @@ final class HologramServerLibrary {
     private long storedBytes, publicDtoBytes, reservedBytes, downloadBytes, catalogRevision = 1;
     private int activeDownloads;
     private int activeUploads, cursor;
+    // Guarded by this. The server wakes the worker; active transfers renew their own next round.
+    private boolean peerWork;
     private final HologramLibraryProtocol.FairBudget uploadBudget = new HologramLibraryProtocol.FairBudget(true);
     private final HologramLibraryProtocol.FairBudget downloadBudget = new HologramLibraryProtocol.FairBudget();
 
@@ -95,6 +97,7 @@ final class HologramServerLibrary {
             HologramNetwork.sendLibraryReply(player, statusTag(admin));
             return;
         }
+        peerWork = true;
         String op = request.getString("op");
         boolean cancelling = "cancel".equals(op) || "cancelTransfer".equals(op);
         long clientTask = request.getLong("clientTaskToken");
@@ -168,11 +171,15 @@ final class HologramServerLibrary {
     }
 
     synchronized void heartbeat() {
+        if (peers.isEmpty()) return;
         for (Peer peer : peers.values()) {
             peer.online = peer.player.playerNetServerHandler != null
                 && peer.player.playerNetServerHandler.netManager != null
                 && peer.player.playerNetServerHandler.netManager.isChannelOpen();
-            if (!peer.online) trusted.retire(peer);
+            if (!peer.online) {
+                peerWork = true;
+                trusted.retire(peer);
+            }
             peer.admin = HologramLibraryFacade.isAdmin(peer.player);
         }
     }
@@ -278,12 +285,16 @@ final class HologramServerLibrary {
         Runnable task = tasks.poll();
         if (task != null) task.run();
         List<Peer> round;
+        int start;
         synchronized (this) {
+            if (peers.isEmpty()) return;
+            start = Math.floorMod(cursor++, peers.size());
+            if (task == null && !peerWork && activeUploads == 0 && activeDownloads == 0) return;
+            // Consume before processing: a concurrent submit or disconnect cannot be erased on exit.
+            peerWork = false;
             round = new ArrayList<>(peers.values());
         }
-        if (round.isEmpty()) return;
         long now = System.nanoTime();
-        int start = cursor++ % round.size();
         for (int n = 0; n < round.size(); n++) {
             Peer peer = round.get((start + n) % round.size());
             if (!peer.online || peer.upload != null
@@ -342,6 +353,14 @@ final class HologramServerLibrary {
                     long clientTaskToken = taskToken(peer);
                     clearDownload(peer);
                     error(peer, failure.getMessage(), clientTaskToken);
+                }
+            }
+        }
+        synchronized (this) {
+            for (Peer peer : round) {
+                if (peer.upgradeReport != null || !peer.requests.isEmpty()) {
+                    peerWork = true;
+                    break;
                 }
             }
         }
@@ -1109,7 +1128,7 @@ final class HologramServerLibrary {
     }
 
     private void sendDownload(Peer peer, long now) {
-        if (!canDownload(peer.owner) && peer.download != null) {
+        if (peer.download != null && !canDownload(peer.owner)) {
             long token = peer.download.clientTaskToken;
             clearDownload(peer);
             error(peer, "权限组已变更，公共蓝图读取已取消", token);
