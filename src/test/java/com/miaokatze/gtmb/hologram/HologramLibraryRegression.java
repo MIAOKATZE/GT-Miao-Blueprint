@@ -87,6 +87,7 @@ public final class HologramLibraryRegression {
         permissions();
         streamingDraftProgress();
         cancelledServerPreparationReleasesQueue();
+        cancelledPublicEncodingCannotPublish();
     }
 
     @SuppressWarnings("unchecked")
@@ -661,6 +662,79 @@ public final class HologramLibraryRegression {
         } finally {
             release.countDown();
             store.stop();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void cancelledPublicEncodingCannotPublish() throws Exception {
+        Path directory = Files.createTempDirectory("gtmb-public-encoding-");
+        List<Channel> channels = new ArrayList<>();
+        var store = new HologramServerLibrary(directory.resolve("entries"), directory.resolve("library.cfg"));
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        try {
+            runWorker(store, () -> {});
+            EntityPlayerMP reader = connectedLibraryPlayer("PublicEncoding", channels);
+            Object peer = peer(reader);
+            ((java.util.Map<UUID, Object>) get(store, "peers")).put(HologramLibraryFacade.actorId(reader), peer);
+            Method current = TestSupport
+                .method(HologramServerLibrary.class, "publicCopyCurrent", peer.getClass(), long.class);
+            for (int token = 1; token <= 64; token++) {
+                int task = token;
+                denied(
+                    () -> HologramLibraryFacade.downloadDraft(reader, blueprint(), "local", 1, "", "", task),
+                    "old server draft entry is local-only, even with an available worker");
+            }
+            var interrupted = new CompletableFuture<Boolean>();
+            var bytes = new byte[32768];
+            SimpleAssert.that(store.enqueue(() -> {
+                try {
+                    int[] checkpoints = { 0 };
+                    HologramLibraryDownload.encode(bytes, () -> {
+                        try {
+                            if (++checkpoints[0] == 3) {
+                                entered.countDown();
+                                if (!release.await(5, TimeUnit.SECONDS)) throw new AssertionError("fixture timeout");
+                            }
+                            return (boolean) current.invoke(store, peer, 81L);
+                        } catch (Exception failure) {
+                            throw new AssertionError(failure);
+                        }
+                    });
+                    interrupted.complete(false);
+                } catch (java.io.InterruptedIOException retirement) {
+                    interrupted.complete(true);
+                } catch (Throwable failure) {
+                    interrupted.completeExceptionally(failure);
+                }
+            }), "public encoding accepted");
+            SimpleAssert.that(entered.await(5, TimeUnit.SECONDS), "worker reaches third real gzip checkpoint");
+            var replay = new CompletableFuture<Boolean>();
+            SimpleAssert.that(store.enqueue(() -> {
+                try {
+                    queueDownload(store, peer, bytes, 81);
+                    replay.complete(false);
+                } catch (IOException retired) {
+                    replay.complete(true);
+                } catch (Throwable failure) {
+                    replay.completeExceptionally(failure);
+                }
+            }), "second copy waits behind the active one");
+            NBTTagCompound cancel = HologramLibraryProtocol.request("cancel");
+            cancel.setLong("clientTaskToken", 81);
+            store.submit(reader, cancel, false);
+            SimpleAssert.that(!(boolean) current.invoke(store, peer, 81L), "cancel is immediate, not a queued hint");
+            SimpleAssert.that((boolean) current.invoke(store, peer, 82L), "newer confirmation remains eligible");
+            release.countDown();
+            SimpleAssert.that(interrupted.get(10, TimeUnit.SECONDS), "active copy stops before publishing");
+            SimpleAssert.that(replay.get(10, TimeUnit.SECONDS), "queued copy cannot re-admit a retired token");
+            runWorker(store, () -> {});
+            SimpleAssert.that(get(peer, "download") == null, "cancelled copies leave no transfer");
+            SimpleAssert.eq(0L, get(store, "downloadBytes"), "cancelled copies leave no byte reservation");
+        } finally {
+            release.countDown();
+            store.stop();
+            for (Channel socket : channels) socket.close();
         }
     }
 
