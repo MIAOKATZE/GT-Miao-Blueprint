@@ -97,6 +97,7 @@ final class HologramNativeStructureActionsProbe {
         REVIEW_DEMOLITION,
         CONFIRM_DEMOLITION,
         VERIFY_DEMOLITION,
+        PRESENTATION,
         DONE
     }
 
@@ -141,6 +142,7 @@ final class HologramNativeStructureActionsProbe {
     private DisplayMode originalDisplay;
     private int originalDisplayWidth, originalDisplayHeight, originalGuiScale;
     private boolean narrowRestoreRequested;
+    private HologramNativePresentationWitness presentation;
     private String capture;
 
     HologramNativeStructureActionsProbe(Path save, Path output, UUID actorId, Map<String, Object> parent) {
@@ -562,11 +564,23 @@ final class HologramNativeStructureActionsProbe {
                     wire.failure());
                 if (machineIndex + 1 == MACHINES.size()) {
                     report.put("nativeStructureActionsPassed", true);
-                    advance(Step.DONE);
-                    return true;
+                    advance(Step.PRESENTATION);
+                    return false;
                 }
                 machineIndex++;
                 advance(Step.STAGE_FORMED);
+            }
+            case PRESENTATION -> {
+                if (presentation == null) {
+                    if (!closeEditor(mc)) return false;
+                    presentation = new HologramNativePresentationWitness(output, report);
+                    presentation.open(mc);
+                } else if (presentation.advance(mc)) {
+                    presentation.close(mc);
+                    presentation = null;
+                    advance(Step.DONE);
+                    return true;
+                }
             }
             case DONE -> throw new AssertionError("Already terminal");
         }
@@ -1439,6 +1453,7 @@ final class HologramNativeStructureActionsProbe {
     }
 
     void guiPost(GuiScreen gui, long sequence) throws Exception {
+        if (presentation != null) presentation.post(gui, sequence);
         if (gui != screen) return;
         frame = sequence;
         var state = screen.ui.session.state();
@@ -1504,6 +1519,7 @@ final class HologramNativeStructureActionsProbe {
     }
 
     boolean finish(Minecraft mc) throws Exception {
+        if (presentation != null) presentation.close(mc);
         restoreTutorialRace();
         if (!restoreNarrowSize(mc)) return false;
         var context = HologramClientStockNative.context(mc);
