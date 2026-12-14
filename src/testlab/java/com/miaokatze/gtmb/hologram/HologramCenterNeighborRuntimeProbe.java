@@ -117,6 +117,8 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     private long previousNeighborTick;
     private String baselineTarget, baselineCells;
     private int phase, observation, formationTicks, standingZ;
+    private long readyRevision;
+    private int readyTicks;
     private int lastFormationTier = Integer.MIN_VALUE, lastFormationMask = Integer.MIN_VALUE;
     private boolean lastFormationFormed, lastFormationChecking;
     private long readStart, sourceElapsedNanos, targetStart;
@@ -339,10 +341,24 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 if (!((MTEMultiBlockBase) live.getMetaTileEntity()).mMachine || !status.getBoolean("Formed")
                     || status.getBoolean("CheckingFormation")
                     || status.getInteger("Tier") != 0
-                    || status.getInteger("Sectors") != (1 << SECTORS) - 1) return;
-                // The native site reader requires a published revision, not just the first formed machine tick.
-                if (!projectionReady(live.getMetaTileEntity())) return;
-                report.setInteger("naturalFormationTicks", formationTicks);
+                    || status.getInteger("Sectors") != (1 << SECTORS) - 1) {
+                    readyTicks = 0;
+                    return;
+                }
+                // GT can invalidate its first published proof during post-formation checks.
+                // Settle the fixture BEFORE starting the first read. Never retry a failed observation.
+                long revision = projectionRevision(live.getMetaTileEntity());
+                if (revision > 0 && !report.hasKey("naturalFormationTicks"))
+                    report.setInteger("naturalFormationTicks", formationTicks);
+                if (revision <= 0 || revision != readyRevision) {
+                    readyTicks = 0;
+                    readyRevision = revision;
+                    return;
+                }
+                if (++readyTicks < 20) return;
+                report.setLong("settledProjectionRevision", readyRevision);
+                report.setInteger("settledProjectionTicks", readyTicks);
+                report.setInteger("fixtureReadyTicks", formationTicks);
                 startObservation();
                 phase = 6;
             }
@@ -624,9 +640,13 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
     }
 
     private static boolean projectionReady(Object machine) throws ReflectiveOperationException {
+        return projectionRevision(machine) > 0;
+    }
+
+    private static long projectionRevision(Object machine) throws ReflectiveOperationException {
         return machine.getClass()
             .getMethod("visitFormedStructure", java.util.function.BiConsumer.class)
-            .invoke(machine, (Object) null) instanceof NBTTagCompound;
+            .invoke(machine, (Object) null) instanceof NBTTagCompound proof ? proof.getLong("revision") : 0;
     }
 
     /** Compare the complete physical result with the independent source rows, including the native port orientation. */
