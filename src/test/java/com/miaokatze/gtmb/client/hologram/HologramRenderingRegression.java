@@ -228,10 +228,23 @@ public final class HologramRenderingRegression {
                     && !MiaoVisonLiteRenderer.problemOutline(null, state.cells.get(1)),
                 "failed receipt evidence cannot escape its owning snapshot");
             LineTessellator tess = new LineTessellator();
-            SimpleAssert.eq(
-                24,
-                MiaoVisonLiteRenderer.emitWorldOutline(tess, state.cells.get(0)),
-                "a problem submits exactly twelve world-space edges");
+            MiaoVisonLiteRenderer.emitWorldOutline(tess, state.cells.get(0), null);
+            var batched = new LineTessellator();
+            int limit = MiaoVisonLiteRenderer.previewLineBatchLimit(batched), used = 0;
+            int[] offset = { 7, -3, 11 };
+            for (int i = 0; i < 341; i++) {
+                used = MiaoVisonLiteRenderer.reserveOutline(batched, used, limit);
+                MiaoVisonLiteRenderer.emitWorldOutline(batched, state.cells.get(0), (i & 1) == 0 ? offset : null);
+            }
+            batched.draw();
+            SimpleAssert.eq(java.util.Arrays.asList(4080, 4080, 24), batched.batches, "no partial boxes");
+            for (int i = 0; i < batched.vertices.size(); i++) {
+                var point = batched.vertices.get(i);
+                var reference = tess.vertices.get(i % 24);
+                for (int axis = 0; axis < 3; axis++) SimpleAssert.that(
+                    point[axis] == reference[axis] + ((i / 24 & 1) == 0 ? offset[axis] : 0),
+                    "static and moving edges retain order across submissions");
+            }
             SimpleAssert.eq(24, tess.vertices.size(), "the real line emitter submits every edge endpoint");
             for (double[] point : tess.vertices) SimpleAssert.that(
                 point[0] >= 17 && point[0] <= 18
@@ -347,6 +360,21 @@ public final class HologramRenderingRegression {
     }
 
     private static final class LineTessellator extends Tessellator {
+
+        final java.util.List<Integer> batches = new java.util.ArrayList<>();
+        int first;
+
+        @Override
+        public void startDrawing(int mode) {
+            SimpleAssert.eq(org.lwjgl.opengl.GL11.GL_LINES, mode, "outline primitive");
+            first = vertices.size();
+        }
+
+        @Override
+        public int draw() {
+            batches.add(vertices.size() - first);
+            return vertices.size() - first;
+        }
 
         final java.util.List<double[]> vertices = new java.util.ArrayList<>();
 

@@ -841,18 +841,19 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         GL11.glLineWidth(1f);
         GL11.glDepthMask(false);
         Tessellator t = Tessellator.instance;
-        t.startDrawing(GL11.GL_LINES);
+        int used = 0, limit = previewLineBatchLimit(t);
         var casings = hatchPlacement.casings();
         var staged = hatchPlacement.staged();
         for (int index = casings.nextSetBit(0); index >= 0; index = casings.nextSetBit(index + 1)) {
             var cell = state.cells.get(index);
             if (visibleLayer != Integer.MAX_VALUE && cell.dy != visibleLayer) continue;
+            used = reserveOutline(t, used, limit);
             if (staged.get(index)) t.setColorRGBA_F(1f, .79f, .34f, .92f);
             else if (hatchCompatibility.get(index)) t.setColorRGBA_F(.36f, 1f, .88f, .78f);
             else t.setColorRGBA_F(.44f, .73f, .76f, .29f);
-            emitWorldOutline(t, cell);
+            emitWorldOutline(t, cell, null);
         }
-        t.draw();
+        if (used != 0) t.draw();
         GL11.glDepthMask(true);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
     }
@@ -875,20 +876,16 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glLineWidth(1.5f);
         Tessellator t = Tessellator.instance;
-        t.startDrawing(GL11.GL_LINES);
-        t.setColorRGBA_F(1, .85f, .35f, .95f);
+        int used = 0, limit = previewLineBatchLimit(t);
         int difference = HologramNativeDifference.filter(state);
         for (int index : marked) if (index >= 0 && index < state.cells.size()) {
             var cell = state.cells.get(index);
             if (!HologramNativeDifference.visible(difference, cell, visibleView == 1)) continue;
-            if (movingPreviewActive && movingOrdinals.get(index))
-                for (int[] edge : EDGES) for (int vertex : edge) t.addVertex(
-                    cell.x + .5 + VERTICES[vertex][0] + moveOffset[0],
-                    cell.y + .5 + VERTICES[vertex][1] + moveOffset[1],
-                    cell.z + .5 + VERTICES[vertex][2] + moveOffset[2]);
-            else emitWorldOutline(t, cell);
+            used = reserveOutline(t, used, limit);
+            if (used == 24) t.setColorRGBA_F(1, .85f, .35f, .95f);
+            emitWorldOutline(t, cell, movingPreviewActive && movingOrdinals.get(index) ? moveOffset : null);
         }
-        t.draw();
+        if (used != 0) t.draw();
         GL11.glEnable(GL11.GL_TEXTURE_2D);
     }
 
@@ -1725,11 +1722,21 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return 24;
     }
 
-    static int emitWorldOutline(Tessellator tess, HologramState.Cell cell) {
-        for (int[] edge : EDGES) for (int vertex : edge) tess.addVertex(
-            cell.x + .5 + VERTICES[vertex][0],
-            cell.y + .5 + VERTICES[vertex][1],
-            cell.z + .5 + VERTICES[vertex][2]);
-        return 24;
+    /** Reserve all twelve edges before adding the first vertex. A restart clears tessellator color. */
+    static int reserveOutline(Tessellator tess, int used, int limit) {
+        if (used + 24 > limit) {
+            tess.draw();
+            used = 0;
+        }
+        if (used == 0) tess.startDrawing(GL11.GL_LINES);
+        return used + 24;
+    }
+
+    static void emitWorldOutline(Tessellator tess, HologramState.Cell cell, int[] offset) {
+        double x = cell.x + .5 + (offset == null ? 0 : offset[0]);
+        double y = cell.y + .5 + (offset == null ? 0 : offset[1]);
+        double z = cell.z + .5 + (offset == null ? 0 : offset[2]);
+        for (int[] edge : EDGES) for (int vertex : edge)
+            tess.addVertex(x + VERTICES[vertex][0], y + VERTICES[vertex][1], z + VERTICES[vertex][2]);
     }
 }
