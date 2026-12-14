@@ -1279,6 +1279,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (row.anchor() || row.kind() != HologramControllerTarget.TargetKind.MATERIAL || block == null) return row;
         String registry = Block.blockRegistry.getNameForObject(block);
         if (registry == null) return row;
+        // ItemMachines places the prototype's base block metadata, not the item damage or a fixed zero.
+        int base = GregTechAPI.METATILEENTITIES[hatch.meta()].getTileEntityBaseType();
         ItemStack item = new ItemStack(block, 1, hatch.meta());
         NBTTagCompound display = HologramDisplaySnapshot.target(block, item, hatch.facing(), element, "", false);
         return new HologramControllerTarget.Cell(
@@ -1290,8 +1292,8 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             row.dz(),
             registry,
             registry,
-            0,
-            0,
+            base,
+            base,
             block,
             block,
             item,

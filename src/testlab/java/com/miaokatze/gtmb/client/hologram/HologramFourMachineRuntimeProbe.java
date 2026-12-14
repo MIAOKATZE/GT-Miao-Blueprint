@@ -1938,7 +1938,8 @@ final class HologramFourMachineRuntimeProbe {
             if (cell.same(placed)) continue;
             require(
                 placed.hatch() && !original.hatch() && cell.same(original),
-                "Unexpected change outside the original optional casing proposal: " + cell.key());
+                "Unexpected formed proposal at " + cell.key() + " actual=" + cell.tag()
+                    + " paid=" + placed.tag() + " default=" + original.tag());
             casingProposals++;
         }
         require(defaults.isEmpty() && paid.isEmpty(), "Proposal omitted part of the paid footprint");

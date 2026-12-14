@@ -298,6 +298,18 @@ public final class HologramLiveControllerSiteRegression {
                 .isEmpty(),
             "a truncated observation never publishes a partial hatch");
         var shown = HologramLocalControllerCapture.showFormedHatch(baseline, registered.get(position), null);
+        int baseType = gregtech.api.GregTechAPI.METATILEENTITIES[meta].getTileEntityBaseType();
+        SimpleAssert.that(baseType != 0, "this output hatch must expose a non-zero native base block");
+        SimpleAssert.eq(baseType, shown.meta(), "formed hatch current metadata must match native placement");
+        SimpleAssert.eq(baseType, shown.wantMeta(), "formed hatch target metadata must match native placement");
+        for (int side = 0; side < 6; side++) {
+            var face = HologramLocalControllerCapture.showFormedHatch(
+                baseline, new HologramLocalControllerCapture.FormedHatch(meta, side), null);
+            SimpleAssert.that(
+                face.targetFacing() == side && face.actualFacing() == side && face.meta() == baseType
+                    && face.wantMeta() == baseType && face.targetStack().getItemDamage() == meta,
+                "item model, block base and facing are independent on side " + side);
+        }
         SimpleAssert.that(
             baseline.targetBlock() == Blocks.wool && baseline.localObservationMissing()
                 && shown.x() == baseline.x()
