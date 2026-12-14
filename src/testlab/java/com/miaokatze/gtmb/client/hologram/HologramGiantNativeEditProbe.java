@@ -141,7 +141,7 @@ public final class HologramGiantNativeEditProbe {
     private long stageStart = start;
     private long guiPosts, consumedPosts, openedPosts, inputAt;
     private String observedOpeningSession;
-    private NBTTagCompound countersBeforeRow;
+    private NBTTagCompound countersBeforeRow, activityBeforeRow;
     private boolean tutorialDismissed, libraryOpenInput, finalPairVerified, ownMaterialMetrics;
     private String failure;
 
@@ -473,8 +473,9 @@ public final class HologramGiantNativeEditProbe {
         load.put("row", fixtureId);
         load.put("sourceRows", fixtureCells);
         load.put("heapGcBeforeNativeRow", heapGc());
-        countersBeforeRow = HologramRuntimeMetrics.snapshot()
-            .getCompoundTag("queues");
+        var snapshot = HologramRuntimeMetrics.snapshot();
+        countersBeforeRow = snapshot.getCompoundTag("queues");
+        activityBeforeRow = snapshot.getCompoundTag("activity");
         Map<String, Object> hit = new LinkedHashMap<>();
         load.put("nativeEditRowClick", hit);
         HologramMuiProbeInput.nativeTarget(screen, "library.row.0", hit, () -> {
@@ -575,6 +576,19 @@ public final class HologramGiantNativeEditProbe {
             load.putIfAbsent("cleanEditableObservedAtEndNanos", end - inputAt);
             if (!witness.sawComplete()) return;
             load.put("heapGcAfterCompleteBeforeProofCopies", heapGc());
+            var activity = HologramRuntimeMetrics.snapshot()
+                .getCompoundTag("activity");
+            Map<String, Object> operations = new LinkedHashMap<>();
+            for (String key : new String[] { "editorSourceRead", "editorDraftOpen", "editorPayloadPrepare",
+                "editorViewPublish", "editorMeshAppend" }) {
+                var row = activity.getCompoundTag(key);
+                var before = activityBeforeRow.getCompoundTag(key);
+                Map<String, Long> sample = new LinkedHashMap<>();
+                for (String field : new String[] { "calls", "totalNanos" })
+                    sample.put(field, row.getLong(field) - before.getLong(field));
+                operations.put(key, sample);
+            }
+            load.put("jvmActivitiesUntilCleanEditableEnd", operations);
             recordCompletedRenderTrace(state, end);
             if (shared) {
                 var actual = document.nativeReceipt();

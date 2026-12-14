@@ -30,6 +30,7 @@ import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument.HistoryDelta;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument.LocalEditorOrigin;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument.LocalSaveIntent;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage;
+import com.miaokatze.gtmb.hologram.HologramRuntimeMetrics;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 
@@ -380,13 +381,19 @@ final class HologramLocalBlueprintWorkspace {
         Task current = beginView("正在读取客户端蓝图", explicitPrivateEdit ? localId : null);
         if (current == null) return;
         beginOpening(current);
-        work(current, () -> prepareOpen(current, source.read(), localId, "已打开客户端蓝图"));
+        work(current, () -> {
+            long started = HologramRuntimeMetrics.start();
+            var files = source.read();
+            HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.EDITOR_SOURCE_READ, started);
+            prepareOpen(current, files, localId, "已打开客户端蓝图");
+        });
     }
 
     private void prepareOpen(Task current, EditorSource source, String localId, String notice) throws IOException {
         // A file read already in progress may finish after disposal. Do not then start decoding it.
         if (retiredView(current)) return;
         if (source.nativePair() != null) {
+            long started = HologramRuntimeMetrics.start();
             var files = source.nativePair();
             String stamp = HologramLibraryClient.nativePairStamp(files);
             var reused = HologramLibraryClient.INSTANCE.borrowSavedDisplay(files, stamp);
@@ -394,6 +401,7 @@ final class HologramLocalBlueprintWorkspace {
             var document = reused == null ? openNativeEditorSource(source, localId, index, () -> current(current))
                 : HologramLocalBlueprintDocument
                     .openNativeRetained(reused.viewport().draft, reused.lease(), localId, source.origin(), files);
+            HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.EDITOR_DRAFT_OPEN, started);
             if (retiredView(current)) {
                 document.closeNative();
                 return;
@@ -1114,8 +1122,11 @@ final class HologramLocalBlueprintWorkspace {
             var index = openedIndex != null ? openedIndex
                 : previous != null && previous.geometry == nativeDraft.space() ? previous.index
                     : new HologramNativeViewport.Index(nativeDraft.space(), () -> current(current));
-            if (reused == null && (previous == null || previous.geometry != nativeDraft.space()))
+            if (reused == null && (previous == null || previous.geometry != nativeDraft.space())) {
+                long started = HologramRuntimeMetrics.start();
                 nativeDraft.preparePayloads(() -> current(current));
+                HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.EDITOR_PAYLOAD_PREPARE, started);
+            }
             var metadata = commandResult(current, document.nativeEditorMetadata(), true, "");
             main(() -> {
                 if (!current(current) || !screenCurrent(current)) {
@@ -1128,6 +1139,7 @@ final class HologramLocalBlueprintWorkspace {
                         .getAsBoolean()) throw new IOException("蓝图文件已变化，请重新打开");
                     // Provider and block access stays on the client owner; spatial indexing was detached on IO.
                     current.destination = document;
+                    long started = HologramRuntimeMetrics.start();
                     current.preparedView = publishNativeView(
                         metadata,
                         nativeDraft,
@@ -1141,6 +1153,7 @@ final class HologramLocalBlueprintWorkspace {
                         current.preparedView.nativeViewport);
                     current.notice = notice;
                     publishView(current);
+                    HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.EDITOR_VIEW_PUBLISH, started);
                 } catch (IOException | RuntimeException failure) {
                     if (document != current.draft && document != current.resumeDocument) document.closeNative();
                     failed(current, failure);

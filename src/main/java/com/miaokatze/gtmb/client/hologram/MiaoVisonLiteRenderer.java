@@ -616,7 +616,9 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             int ambientOcclusion = settings.ambientOcclusion;
             settings.ambientOcclusion = 0;
             try {
+                long append = HologramRuntimeMetrics.start();
                 nativeMesh.advance(deadline, Integer.MAX_VALUE);
+                HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.EDITOR_MESH_APPEND, append);
                 if (movingMesh != null) movingMesh.advance(deadline, Integer.MAX_VALUE);
             } finally {
                 settings.ambientOcclusion = ambientOcclusion;
