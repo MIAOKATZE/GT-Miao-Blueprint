@@ -81,7 +81,7 @@ final class HologramFourMachineRuntimeProbe {
     private final HologramIntegratedCenterProbe integratedCenter;
     private final HologramPreviewMeasurements previewMeasurements;
     private boolean centerMeasurementPending, centerMeasured, centerReviewOpened, centerReviewPrepared;
-    private boolean centerReviewLauncherUsed;
+    private boolean centerReviewLauncherUsed, centerReviewBlocked;
     private long centerReviewStarted;
     private boolean nativeSectionVerified;
     private volatile HologramOwnedLargeBlueprintProbe retainedBlueprint;
@@ -1514,7 +1514,9 @@ final class HologramFourMachineRuntimeProbe {
             report.put("centerOpenToCompleteNaturalFrameNanos", System.nanoTime() - initialOpenAt);
             centerMeasured = true;
         }
-        boolean inspect = inspectCenterMaterials && !blockedNoChangePreview(state);
+        // The first back action can close just the dock. A later tick must not request its review again.
+        if (inspectCenterMaterials && !centerReviewBlocked) centerReviewBlocked = blockedNoChangePreview(state);
+        boolean inspect = inspectCenterMaterials && !centerReviewBlocked;
         if (inspect && !centerReviewOpened) {
             if (!present("control.50")) {
                 if (!present("launcher.8")) return;
@@ -1542,8 +1544,10 @@ final class HologramFourMachineRuntimeProbe {
             click("materials.control.54");
             return;
         }
-        if (Boolean.getBoolean("gtmb.testlab.dedupTiming")) mc.displayGuiScreen(null);
-        else HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+        if (mc.currentScreen == screen) {
+            if (Boolean.getBoolean("gtmb.testlab.dedupTiming")) mc.displayGuiScreen(null);
+            else HologramMuiProbeInput.key(screen, (char) 0, Keyboard.KEY_ESCAPE);
+        }
         if (mc.currentScreen == screen) return;
         require(mc.currentScreen == null, "Center native workspace did not return to the owned world");
         report.put("centerOpenToNaturalGuiPostNanos", report.get("initialOpenToNaturalGuiPostNanos"));

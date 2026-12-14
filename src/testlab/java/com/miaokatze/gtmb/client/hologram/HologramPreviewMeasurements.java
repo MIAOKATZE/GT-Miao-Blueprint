@@ -331,8 +331,8 @@ final class HologramPreviewMeasurements {
                     throw new IllegalStateException("Warm center target size changed");
                 if (!verifyCamera()) return false;
                 completed(state, expected);
-                closeMeasuredScreen(mc);
             }
+            if (mc.currentScreen == screen) closeMeasuredScreen(mc);
             if (mc.currentScreen == screen) return false;
             screen = null;
             if (repeats < 3) phase = 0;
@@ -434,8 +434,8 @@ final class HologramPreviewMeasurements {
             if (!Boolean.TRUE.equals(current.get("sampleCompleted"))) {
                 if (!verifyCamera()) return false;
                 completed(state, expected);
-                closeMeasuredScreen(mc);
             }
+            if (mc.currentScreen == screen) closeMeasuredScreen(mc);
             if (mc.currentScreen == screen) return false;
             screen = null;
             current = null;
@@ -475,8 +475,8 @@ final class HologramPreviewMeasurements {
                     throw new IllegalStateException("Painting a world hatch changed the reopened target");
                 if (!verifyCamera()) return false;
                 completed(state, expected);
-                closeMeasuredScreen(mc);
             }
+            if (mc.currentScreen == screen) closeMeasuredScreen(mc);
             if (mc.currentScreen == screen) return false;
             screen = null;
             current = null;
