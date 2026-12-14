@@ -3,6 +3,7 @@
 
 package com.miaokatze.gtmb.testlab;
 
+import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
@@ -19,6 +20,18 @@ public final class TestLabContracts {
     private TestLabContracts() {}
 
     private static void verifyNativeDispatch() throws Exception {
+        // Use the real Forge-generated cross-loader invoker. An unbound observer must ignore unrelated
+        // worlds. A marker check for a public method alone will not detect a package-private owner.
+        Class<?> owner = Class.forName("com.miaokatze.gtmb.client.hologram.HologramOwnedLargeBlueprintProbe");
+        var create = owner.getDeclaredMethod("retainedNbt", java.nio.file.Path.class, java.util.UUID.class);
+        create.setAccessible(true);
+        Object observer = create.invoke(null, java.nio.file.Paths.get("."), new java.util.UUID(0, 1));
+        var place = owner.getMethod("retainedPlace", BlockEvent.PlaceEvent.class);
+        SimpleAssert.that(place.isAnnotationPresent(SubscribeEvent.class), "FML retained placement subscription");
+        var field = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        var eventWithoutWorld = (Event) ((sun.misc.Unsafe) field.get(null)).allocateInstance(BlockEvent.PlaceEvent.class);
+        new ASMEventHandler(observer, place, null).invoke(eventWithoutWorld);
         TestLabRuntime runtime = new TestLabRuntime(TestLabRegression.config(4096));
         for (Event event : new Event[] { new TickEvent.ServerTickEvent(TickEvent.Phase.START),
             new WorldEvent.Unload(null) }) {
