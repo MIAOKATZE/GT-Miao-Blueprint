@@ -102,6 +102,8 @@ final class HologramOwnedLargeBlueprintProbe {
     private volatile boolean clientOwnerRetired;
     private volatile Throwable observationFailure;
     private volatile int vetoHits;
+    private int stoneEvents, chestEvents;
+    private Object retainedSession;
     private boolean observerRegistered;
     private boolean retrying, actorBorrowed, targetAirProven;
     private final List<int[]> temporaryBlocks = new ArrayList<>();
@@ -188,8 +190,13 @@ final class HologramOwnedLargeBlueprintProbe {
             for (var w : catalog.witnesses) require(
                 air(w) || retainedNbt && vetoVerified && w.block.equals("minecraft:stone") && matches(w),
                 "Pre-confirmation sample already occupied " + w);
+            if (retainedNbt && !vetoVerified) {
+                evidence.put("stoneChecks", checks(Blocks.stone, ax, ay, az));
+                evidence.put("chestChecks", checks(Blocks.chest, chestX(), chestY(), chestZ()));
+            }
             cleared = true;
         } else if (worldStage >= 2 && !witnessedTerminal) {
+            if (retainedNbt && !vetoVerified) observeActiveSession();
             int matches = 0;
             for (var w : catalog.witnesses) if (matches(w)) matches++;
             if (matches > 0 && !witnessedFirst) {
@@ -332,7 +339,7 @@ final class HologramOwnedLargeBlueprintProbe {
                 var result = attempt.result();
                 // Submission is asynchronous. PREPARING is not an admission or permission to close a GUI.
                 if (result.phase == HologramNativeLocalConstruction.Phase.PREPARING) return false;
-                if (!Boolean.TRUE.equals(evidence.get("manuallyClosedDuringConstruction"))) {
+                if (!evidence.containsKey("manuallyClosedDuringConstruction")) {
                     int admissionPolls = ((Number) evidence.getOrDefault("admissionClientPolls", 0)).intValue() + 1;
                     evidence.put("admissionClientPolls", admissionPolls);
                     // Let the production client observer consume the admitted sequence in its normal tick order.
@@ -349,7 +356,7 @@ final class HologramOwnedLargeBlueprintProbe {
                         placement.worldDisplay(System.nanoTime()) != null,
                         "Active construction did not retain its world projection");
                     if (!automaticallyClosed) mc.displayGuiScreen(null);
-                    evidence.put("manuallyClosedDuringConstruction", true);
+                    evidence.put("manuallyClosedDuringConstruction", !automaticallyClosed);
                 }
                 if (prefix > 0 && !cancellationSent
                     && result.placed >= prefix
@@ -750,13 +757,49 @@ final class HologramOwnedLargeBlueprintProbe {
         return clear;
     }
 
+    private Map<String, Boolean> checks(Block block, int x, int y, int z) {
+        return Map.of(
+            "loaded", owned.blockExists(x, y, z),
+            "mine", owned.canMineBlock(actor, x, y, z),
+            "edit", actor.canPlayerEdit(x, y, z, 1, new ItemStack(block)),
+            "place", owned.canPlaceEntityOnSide(block, x, y, z, false, 1, actor, new ItemStack(block)),
+            "snapshotsIdle", !owned.captureBlockSnapshots && !owned.restoringBlockSnapshots);
+    }
+
+    private void observeActiveSession() {
+        if (retainedSession != null) return;
+        try {
+            var find = Class.forName("com.miaokatze.gtmb.hologram.HologramConstructionJobs")
+                .getDeclaredMethod("find", EntityPlayerMP.class);
+            find.setAccessible(true);
+            Object job = find.invoke(null, actor);
+            if (job != null) retainedSession = field(job.getClass(), "session").get(job);
+        } catch (ReflectiveOperationException failure) {
+            observationFailure = failure;
+        }
+    }
+
     private void verifyVetoRefund() {
+        if (retainedSession != null) try {
+            String status = (String) field(retainedSession.getClass(), "status").get(retainedSession);
+            // Correlate known stock refusal messages without logging third-party exception contents.
+            evidence.put("preRetryStatusHash", status == null ? 0 : status.hashCode());
+            retainedSession = null;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Unable to read retained result", failure);
+        }
+        evidence.put("preRetryStoneEvents", stoneEvents);
+        evidence.put("preRetryChestEvents", chestEvents);
+        evidence.put("preRetryVetoHits", vetoHits);
+        evidence.put("preRetryPlaced", terminal.placed);
+        evidence.put("preRetrySatisfied", terminal.satisfied);
         require(
             vetoHits > 0 && terminal.phase == HologramNativeLocalConstruction.Phase.FAILED
                 && terminal.total == 2
                 && terminal.placed == 1
                 && terminal.satisfied == 0,
-            "First retained BUILD must place only stone and refuse the fully restored chest");
+            "First retained BUILD must place only stone and refuse the fully restored chest; stone/chest/veto: "
+                + stoneEvents + "/" + chestEvents + "/" + vetoHits);
         require(
             owned.isAirBlock(chestX(), chestY(), chestZ()) && owned.getTileEntity(chestX(), chestY(), chestZ()) == null,
             "Protection refusal did not restore empty target and remove restored chest NBT");
@@ -773,6 +816,9 @@ final class HologramOwnedLargeBlueprintProbe {
     @SubscribeEvent
     public void retainedPlace(BlockEvent.PlaceEvent event) {
         if (!retainedNbt || owned == null || catalog == null || event.world != owned || event.player != actor) return;
+        if (vetoEnabled) observeActiveSession();
+        if (event.x == ax && event.y == ay && event.z == az) stoneEvents++;
+        if (event.x == chestX() && event.y == chestY() && event.z == chestZ()) chestEvents++;
         if (attempt == null) try {
             // Two cells can finish between client observations. During an actual native place event the
             // production owner is necessarily still executing, so retain its real Attempt here, without

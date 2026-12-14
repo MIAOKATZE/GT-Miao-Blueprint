@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 
 import java.awt.image.BufferedImage;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -23,6 +24,7 @@ import org.lwjgl.opengl.GL32;
 import org.lwjgl.opengl.GLContext;
 
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
+import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
 
 /** After native settlement: a detached UI-only fixture. No world projection, binding or group submission. */
 final class HologramNativePresentationWitness {
@@ -30,6 +32,9 @@ final class HologramNativePresentationWitness {
     private final Map<String, Object> facts = new LinkedHashMap<>();
     private final HologramState fixture;
     private final HologramQuantumGroupsScreen group;
+    private final HologramScreen editor;
+    private final HologramLocalBlueprintDocument document;
+    private final NBTTagCompound source;
     private final Path output;
     private volatile BufferedImage image;
     private volatile Throwable error;
@@ -37,10 +42,19 @@ final class HologramNativePresentationWitness {
     private long frame, clicked;
     private String png;
 
-    HologramNativePresentationWitness(Path output, Map<String, Object> report) {
+    HologramNativePresentationWitness(Path output, Map<String, Object> report) throws java.io.IOException {
         this.output = output;
         report.put("historicalPresentation", facts);
+        byte[] input = """
+            {"blueprint":{"cells":[
+              {"x":-5,"block":"minecraft:stone","item":"minecraft:stone"},
+              {"x":0,"block":"minecraft:stone","item":"minecraft:stone"},
+              {"x":5,"block":"minecraft:stone","item":"minecraft:stone"}]}}
+            """.getBytes(StandardCharsets.UTF_8);
+        source = HologramBlueprintPreview.snapshot(input);
+        document = HologramLocalBlueprintDocument.open(input);
         var data = new NBTTagCompound();
+        data.setBoolean("localBlueprintDocument", true);
         data.setString("session", "owned-detached-markers");
         data.setBoolean("target", true);
         data.setBoolean("supported", true);
@@ -68,12 +82,14 @@ final class HologramNativePresentationWitness {
         processing.setTag("quantumNodes", nodes);
         data.setTag("processing", processing);
         fixture = new HologramState(data);
-        group = new HologramQuantumGroupsScreen(new HologramScreen(fixture), fixture);
+        editor = new HologramScreen(fixture);
+        editor.ui.session.installLocalDocument(document, fixture);
+        group = new HologramQuantumGroupsScreen(editor, fixture);
     }
 
     void open(Minecraft mc) {
         require(mc.currentScreen == null && HologramClient.state == null, "A previous editor is still active");
-        HologramClient.state = fixture;
+        require(owner(), "Detached editor did not retain its local document");
         group.openFrom(null);
         require(mc.currentScreen == group, "The detached group draft did not open");
         facts.put("fixture", "three synthetic nodes; native GUI Post and mouseClicked; no server submission");
@@ -82,8 +98,13 @@ final class HologramNativePresentationWitness {
         capture();
     }
 
+    private boolean owner() {
+        return editor.ui.session.document() == document && editor.ui.session.state() == fixture
+            && HologramClient.state == null;
+    }
+
     private void capture() {
-        HologramBlueprintPreview.capture(fixture.data, () -> HologramClient.state == fixture, rendered -> image = rendered,
+        HologramBlueprintPreview.capture(source, this::owner, rendered -> image = rendered,
             problem -> error = problem);
     }
 
@@ -92,7 +113,7 @@ final class HologramNativePresentationWitness {
     }
 
     boolean advance(Minecraft mc) throws Exception {
-        require(mc.currentScreen == group && HologramClient.state == fixture, "Lost detached group owner");
+        require(mc.currentScreen == group && owner(), "Lost detached group owner");
         if (error != null) throw new IllegalStateException("Native thumbnail capture failed", error);
         if (image != null) {
             var fresh = image;
@@ -152,7 +173,7 @@ final class HologramNativePresentationWitness {
     }
 
     void close(Minecraft mc) {
-        if (HologramClient.state == fixture) HologramClient.state = null;
+        document.closeNative();
         if (mc.currentScreen == group) mc.displayGuiScreen(null);
         facts.put("closed", HologramClient.state != fixture && mc.currentScreen != group);
     }
