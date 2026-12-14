@@ -635,18 +635,13 @@ public final class HologramFourMachineWorldFixture {
             result.setTag("worldWrites", writes.snapshot());
             writes.close();
         }
-        if (bank != null) bank.removeOwned();
-        // The exact owned AE footprint is predeclared so partial constructor failures are recoverable too.
-        if (bankAttempted) for (int[] p : bankPositions()) world.setBlockToAir(p[0], p[1], p[2]);
-        for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
-        for (int[] p : sentinels) world.setBlockToAir(p[0], p[1], p[2]);
+        // Never take away a survival actor's footing before actor restoration has completed.
         borrowedSlots.restore();
         require(originalInventory.equals(actor.inventory.writeToNBT(new NBTTagList())), "Borrowed slot data changed");
         actor.inventory.currentItem = originalSlot;
         actor.playerNetServerHandler.sendPacket(new S09PacketHeldItemChange(originalSlot));
-        actor.setPositionAndUpdate(originalX, originalY, originalZ);
-        actor.rotationYaw = originalYaw;
-        actor.rotationPitch = originalPitch;
+        actor.playerNetServerHandler.setPlayerLocation(originalX, originalY, originalZ, originalYaw, originalPitch);
+        actor.fallDistance = 0;
         actor.inventoryContainer.detectAndSendChanges();
         require(
             originalInventory.equals(actor.inventory.writeToNBT(new NBTTagList()))
@@ -658,6 +653,11 @@ public final class HologramFourMachineWorldFixture {
                 && actor.rotationYaw == originalYaw
                 && actor.rotationPitch == originalPitch,
             "Complete fixture actor pose restoration failed");
+        if (bank != null) bank.removeOwned();
+        // The exact owned AE footprint is predeclared so partial constructor failures are recoverable too.
+        if (bankAttempted) for (int[] p : bankPositions()) world.setBlockToAir(p[0], p[1], p[2]);
+        for (int[] p : actorFloor) world.setBlockToAir(p[0], p[1], p[2]);
+        for (int[] p : sentinels) world.setBlockToAir(p[0], p[1], p[2]);
         result.setBoolean("inventoryAndSlotRestored", true);
         result.setInteger("retainedMainSlots", actor.inventory.mainInventory.length);
         result.setBoolean("retainedNativeContainer", true);

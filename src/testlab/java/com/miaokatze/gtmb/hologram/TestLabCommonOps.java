@@ -8,7 +8,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.inventory.Container;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -25,14 +24,12 @@ public final class TestLabCommonOps {
     public static final class BorrowedSlots {
 
         private final EntityPlayerMP actor;
-        private final Container container;
-        private final ItemStack[] main, armor, savedMain, savedArmor;
+        private final ItemStack[] savedMain, savedArmor;
 
         public BorrowedSlots(EntityPlayerMP actor) {
             this.actor = actor;
-            container = actor.inventoryContainer;
-            main = actor.inventory.mainInventory;
-            armor = actor.inventory.armorInventory;
+            var main = actor.inventory.mainInventory;
+            var armor = actor.inventory.armorInventory;
             savedMain = copy(main, new ItemStack[main.length]);
             savedArmor = copy(armor, new ItemStack[armor.length]);
         }
@@ -43,11 +40,18 @@ public final class TestLabCommonOps {
         }
 
         public void restore() {
-            require(actor.inventoryContainer == container && actor.inventory.mainInventory == main
-                && actor.inventory.armorInventory == armor, "Fixture no longer owns the installed inventory layout");
+            // A native transaction may have rebuilt the backing arrays since admission. The invariant is
+            // the layout and container installed across THIS restoration, not object identity over a whole game.
+            var container = actor.inventoryContainer;
+            var main = actor.inventory.mainInventory;
+            var armor = actor.inventory.armorInventory;
+            require(main.length == savedMain.length && armor.length == savedArmor.length,
+                "Fixture slot layout changed");
             copy(savedMain, main);
             copy(savedArmor, armor);
             actor.inventory.markDirty();
+            require(actor.inventoryContainer == container && actor.inventory.mainInventory == main
+                && actor.inventory.armorInventory == armor, "Slot restoration replaced the installed inventory layout");
         }
     }
 
