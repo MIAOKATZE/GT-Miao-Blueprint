@@ -2852,7 +2852,8 @@ final class HologramFourMachineRuntimeProbe {
 
     // FORMED selects REPLACE. The unchanged preview has no selection to quote, unlike a payable build.
     private boolean blockedNoChangePreview(HologramState state) {
-        if (previewMeasurements == null || centerReviewOpened
+        if (previewMeasurements == null && !"ebf-actions".equals(System.getProperty("miaotest.host.profile"))
+            || centerReviewOpened
             || !centerReviewLauncherUsed
             || !screen.ui.shell.dockExpanded()
             || screen.ui.shell.dockPage() != 8
