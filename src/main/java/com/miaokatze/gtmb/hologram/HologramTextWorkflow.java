@@ -356,7 +356,7 @@ final class HologramTextWorkflow {
     private static void validateMaterial(String name, int metadata) throws IOException {
         Block block = Block.getBlockFromName(name);
         if (block == null || block == Blocks.air
-            || block.hasTileEntity(metadata)
+            || HologramFrameSupport.hasEffectiveTileEntity(block, metadata)
             || Item.getItemFromBlock(block) == null)
             throw new IOException("附加材料不可用：" + name + "；混凝土组合需要 Et Futurum Requiem");
     }

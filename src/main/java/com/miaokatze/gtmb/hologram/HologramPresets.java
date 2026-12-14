@@ -1432,7 +1432,8 @@ final class HologramPresets {
         } else {
             Block block = Block.getBlockFromItem(stack.getItem());
             if (!(stack.getItem() instanceof ItemBlock) || block == Blocks.air
-                || block.hasTileEntity(
+                || HologramFrameSupport.hasEffectiveTileEntity(
+                    block,
                     stack.getItem()
                         .getMetadata(stack.getItemDamage())))
                 throw new IOException("模板普通方块没有安全放置路径");

@@ -100,7 +100,8 @@ final class HologramPresetWorkflow {
                     TileEntity actual = s.player.worldObj.getTileEntity(cell.x, cell.y, cell.z);
                     Block placed = Block.getBlockFromItem(target.getItem());
                     if ((actual != null && !HologramRecovery.supported(actual))
-                        || (!(target.getItem() instanceof ItemMachines) && placed.hasTileEntity(
+                        || (!(target.getItem() instanceof ItemMachines) && HologramFrameSupport.hasEffectiveTileEntity(
+                            placed,
                             target.getItem()
                                 .getMetadata(target.getItemDamage())))) {
                         s.status = "预设含未支持的方块实体，不能保存为普通物品模板";

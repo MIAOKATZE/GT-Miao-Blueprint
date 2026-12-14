@@ -30,7 +30,8 @@ final class HologramReplacementFamily {
     private HologramReplacementFamily() {}
 
     static Family resolve(IStructureElement<?> element, Block target, int targetMeta) {
-        if (element == null || target == null || target.hasTileEntity(targetMeta)) return null;
+        if (element == null || target == null || HologramFrameSupport.hasEffectiveTileEntity(target, targetMeta))
+            return null;
         Family found = null;
         for (IStructureElement<?> part : HologramElementCatalog.parts(element)) {
             Method method = HologramDeclarationWrappers.factory(part.getClass());
@@ -82,7 +83,7 @@ final class HologramReplacementFamily {
             // metadata mapping grants an inventory variant; creative enumeration is client-only.
             for (int damage = 0; damage < 16; damage++) {
                 int meta = item.getMetadata(damage);
-                if (meta != damage || block.hasTileEntity(meta)) continue;
+                if (meta != damage || HologramFrameSupport.hasEffectiveTileEntity(block, meta)) continue;
                 Pair<Block, Integer> state = Pair.of(block, meta);
                 if (!states.contains(state)) states.add(state);
                 targets.add(new ItemStack(item, 1, damage));
@@ -101,7 +102,7 @@ final class HologramReplacementFamily {
         for (Pair<Block, Integer> state : states) {
             Block block = state.getLeft();
             int meta = state.getRight();
-            if (meta < 0 || meta > 15 || block.hasTileEntity(meta)) return null;
+            if (meta < 0 || meta > 15 || HologramFrameSupport.hasEffectiveTileEntity(block, meta)) return null;
             String identity = HologramBlockIdentity.key(block, meta);
             if (identity.isEmpty()) return null;
             keys.add(identity);
@@ -127,7 +128,7 @@ final class HologramReplacementFamily {
                 if (!(pair.getLeft() instanceof Block) || !(pair.getRight() instanceof Integer)) return null;
                 Block block = (Block) pair.getLeft();
                 int meta = (Integer) pair.getRight();
-                if (meta < 0 || block.hasTileEntity(meta)) return null;
+                if (meta < 0 || HologramFrameSupport.hasEffectiveTileEntity(block, meta)) return null;
                 if (block instanceof BlockFrameBox) {
                     if (meta > 0xFFF) return null;
                 } else if (meta > 15) return null;
@@ -160,7 +161,7 @@ final class HologramReplacementFamily {
         }
 
         boolean contains(Block block, int meta) {
-            if (block == null || block.hasTileEntity(meta)) return false;
+            if (block == null || HologramFrameSupport.hasEffectiveTileEntity(block, meta)) return false;
             if (coil) return block instanceof IHeatingCoil
                 && ((IHeatingCoil) block).getCoilHeat(meta) != gregtech.api.enums.HeatingCoilLevel.None;
             for (Pair<Block, Integer> state : states)

@@ -100,7 +100,7 @@ final class HologramCellPolicy {
     /** A capture position plus a real valid coil family is the deliberately narrow destructive adapter. */
     static boolean destructive(HologramCapture.Cell c, Block old, int meta) {
         Declarations.PureElement<?> declaration = HologramElementCatalog.pure(c.element);
-        if (declaration != null && !old.hasTileEntity(meta))
+        if (declaration != null && !HologramFrameSupport.hasEffectiveTileEntity(old, meta))
             return declaration.accepts(HologramBlockIdentity.materialStack(old, meta));
         if (HologramFrameSupport.accepts(c.element, old, meta)) return true;
         if (old instanceof BlockFrameBox && !old.hasTileEntity(meta)
@@ -871,7 +871,7 @@ final class HologramCellPolicy {
         int id = envelope.getInteger("mID");
         if (id <= 0 || id >= GregTechAPI.METATILEENTITIES.length || GregTechAPI.METATILEENTITIES[id] == null)
             throw new java.io.IOException("封存设备的原机器 ID 未注册，未扣材料");
-        if (HologramNetworkSchemas.removeExternalReferences(block, id, (NBTTagCompound) stored.copy())
+        if (HologramNetworkSchemas.hasExternalReferences(block, id, stored)
             || stored.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR)
             || stored.hasKey("anchorDim")
             || stored.hasKey(HologramNetworkBindings.GROUP))
@@ -1304,7 +1304,8 @@ final class HologramCellPolicy {
         Block block = Block.getBlockFromItem(sample.getItem());
         return sample.getItem() instanceof ItemBlock && block != Blocks.air
             && (!s.virtual || s.virtualPreset.schema >= 2
-                || !block.hasTileEntity(
+                || !HologramFrameSupport.hasEffectiveTileEntity(
+                    block,
                     sample.getItem()
                         .getMetadata(sample.getItemDamage())));
     }

@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.client.hologram.HologramLocalSaveTrace.mark;
 
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +21,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.zip.GZIPInputStream;
 
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -936,15 +934,9 @@ public final class HologramBlueprintPreview {
                 byte[] bytes = Base64.getDecoder()
                     .decode(encoded);
                 if (bytes.length > 1024 * 1024) throw new IOException("Blueprint preview NBT byte budget");
-                int size = 0;
-                try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(bytes))) {
-                    byte[] chunk = new byte[8192];
-                    for (int count; (count = input.read(chunk)) != -1;) {
-                        size += count;
-                        if (size > 4 * 1024 * 1024) throw new IOException("Blueprint preview expanded NBT byte budget");
-                    }
-                }
-                expanded.put(encoded, size);
+                byte[] raw = com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt
+                    .gunzip(bytes, 1024 * 1024, 4 * 1024 * 1024, -1);
+                expanded.put(encoded, raw.length);
                 decoded.put(encoded, HologramSnapshotCodec.decode(bytes));
             }
             account(expanded.get(encoded));

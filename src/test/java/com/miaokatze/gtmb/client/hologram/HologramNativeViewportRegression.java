@@ -112,7 +112,7 @@ public final class HologramNativeViewportRegression {
             + "\",\"name\":\"Topo\",\"authorName\":\"Fixture\",\"authorUuid\":\""
             + UUID_TEXT
             + "\",\"cells\":["
-            + "{\"x\":-2,\"y\":0,\"z\":0,\"block\":\"minecraft:chest\",\"item\":\"minecraft:chest\",\"count\":1,\"tileNbt\":\""
+            + "{\"x\":-2,\"y\":0,\"z\":0,\"block\":\"minecraft:chest\",\"metadata\":2,\"item\":\"minecraft:chest\",\"count\":1,\"tileNbt\":\""
             + binary
             + "\"},"
             + String.format(Locale.ROOT, STONE, 2, 0, 0)

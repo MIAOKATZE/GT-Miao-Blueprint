@@ -189,9 +189,11 @@ final class HologramBlueprintProjection {
                 || !(target.getItem() instanceof ItemMachines)
                 || target.getItemDamage() != original.controllerId)) throw new java.io.IOException("不能改变原预设控制器身份");
             Block block = Block.getBlockFromItem(target.getItem());
-            if (!(target.getItem() instanceof ItemMachines) && (block == null || block.hasTileEntity(
-                target.getItem()
-                    .getMetadata(target.getItemDamage()))))
+            if (!(target.getItem() instanceof ItemMachines)
+                && (block == null || HologramFrameSupport.hasEffectiveTileEntity(
+                    block,
+                    target.getItem()
+                        .getMetadata(target.getItemDamage()))))
                 throw new java.io.IOException("预设含未支持的方块实体");
             int direction = fallback != null && !s.virtualEdited.contains(HologramValues.position(cell))
                 ? fallback.facing

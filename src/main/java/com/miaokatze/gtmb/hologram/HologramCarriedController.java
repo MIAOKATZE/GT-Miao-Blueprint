@@ -91,7 +91,7 @@ public record HologramCarriedController(Block block, int metadata, int metaTileI
                     block = (Block) blocks.next();
                     metadata = 0;
                 }
-                if (block != GregTechAPI.sBlockMachines && block.hasTileEntity(metadata)
+                if (block != GregTechAPI.sBlockMachines && HologramFrameSupport.hasEffectiveTileEntity(block, metadata)
                     && net.minecraft.item.Item.getItemFromBlock(block) != null)
                     sample = new ItemStack(block, 1, metadata);
                 if (++metadata == 16) block = null;
@@ -145,7 +145,7 @@ public record HologramCarriedController(Block block, int metadata, int metaTileI
             Block block = Block.getBlockFromItem(item);
             int metadata = item.getMetadata(sample.getItemDamage());
             if (block == null || block == Blocks.air
-                || !block.hasTileEntity(metadata)
+                || !HologramFrameSupport.hasEffectiveTileEntity(block, metadata)
                 || !cosmetic(sample) && !HologramRecovery.hasSeal(sample)
                     && !HologramNativePlacement.supported(block, null))
                 return null;

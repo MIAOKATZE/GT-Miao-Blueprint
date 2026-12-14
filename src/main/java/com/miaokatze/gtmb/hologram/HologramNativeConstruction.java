@@ -770,7 +770,8 @@ final class HologramNativeConstruction {
                 Block block = simple != null ? simple.block : world.getBlock(snapshot.x, snapshot.y, snapshot.z);
                 int metadata = simple != null ? simple.metadata
                     : world.getBlockMetadata(snapshot.x, snapshot.y, snapshot.z);
-                if (!block.hasTileEntity(metadata)) block.onBlockAdded(world, snapshot.x, snapshot.y, snapshot.z);
+                if (!HologramFrameSupport.hasEffectiveTileEntity(block, metadata))
+                    block.onBlockAdded(world, snapshot.x, snapshot.y, snapshot.z);
                 world.markAndNotifyBlock(
                     snapshot.x,
                     snapshot.y,

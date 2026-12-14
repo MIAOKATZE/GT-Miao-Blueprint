@@ -31,6 +31,10 @@ final class HologramFrameSupport {
             && ((BlockBaseModular) block).blockType == BasicBlock.BlockTypes.FRAME;
     }
 
+    static boolean hasEffectiveTileEntity(Block block, int meta) {
+        return block != null && block.hasTileEntity(meta) && !inertFrameBlock(block, meta);
+    }
+
     static Materials material(IStructureElement<?> element) {
         for (IStructureElement<?> part : HologramElementCatalog.parts(element)) {
             Method method = HologramDeclarationWrappers.factory(part.getClass());

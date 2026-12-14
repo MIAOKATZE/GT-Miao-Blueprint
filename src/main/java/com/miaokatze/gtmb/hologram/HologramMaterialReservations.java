@@ -31,7 +31,10 @@ final class HologramMaterialReservations {
     HologramMaterialReservations(Map<ExactKey, Long> pending, Stock stock) {
         this.pending = pending;
         this.stock = stock;
-        for (Map.Entry<ExactKey, Long> entry : pending.entrySet()) budget.add(sample(entry.getKey()), entry.getValue());
+        for (Map.Entry<ExactKey, Long> entry : pending.entrySet()) {
+            long amount = requireNonNegative(entry.getValue(), "pending reservation amount");
+            budget.addExact(sample(entry.getKey()), amount);
+        }
     }
 
     boolean owns(Map<ExactKey, Long> other) {
@@ -43,7 +46,13 @@ final class HologramMaterialReservations {
     }
 
     void committed(Map<ExactKey, Long> paid) {
-        for (Map.Entry<ExactKey, Long> entry : paid.entrySet()) budget.add(sample(entry.getKey()), -entry.getValue());
+        if (paid == null || paid.isEmpty()) return;
+        Budget staged = budget.copy();
+        for (Map.Entry<ExactKey, Long> entry : paid.entrySet()) {
+            long amount = requireNonNegative(entry.getValue(), "committed amount");
+            staged.subtractExact(sample(entry.getKey()), amount);
+        }
+        budget.replaceWith(staged);
     }
 
     void invalidateStock() {
@@ -53,6 +62,8 @@ final class HologramMaterialReservations {
     }
 
     void extracted(ItemStack actual, long amount) {
+        requireNonNegative(amount, "extracted amount");
+        if (actual == null || amount == 0L) return;
         decrement(strictStock, HologramValues.lookupKey(actual), amount);
         if (coordinate(actual)) {
             decrement(absoluteStock, key(actual, 1), amount);
@@ -61,8 +72,9 @@ final class HologramMaterialReservations {
     }
 
     private static void decrement(Map<ExactKey, Long> stocks, ExactKey key, long amount) {
+        requireNonNegative(amount, "decrement amount");
         Long known = stocks.get(key);
-        if (known != null) stocks.put(key, Math.max(0L, known - amount));
+        if (known != null) stocks.put(key, known > amount ? known - amount : 0L);
     }
 
     private long stock(ItemStack actual, int priority) {
@@ -91,28 +103,34 @@ final class HologramMaterialReservations {
             this.fuzzy = fuzzy;
             priority = priority(payment);
             guarded = fuzzy || priority > 0;
-            if (priority > 0) for (Map.Entry<ExactKey, Long> entry : current.entrySet())
-                currentBudget.add(sample(entry.getKey()), entry.getValue());
+            if (priority > 0) for (Map.Entry<ExactKey, Long> entry : current.entrySet()) {
+                long amount = requireNonNegative(entry.getValue(), "current reservation amount");
+                currentBudget.addExact(sample(entry.getKey()), amount);
+            }
         }
 
         long allowance(ItemStack actual, long limit) {
-            if (!guarded || actual == null) return limit;
+            requireNonNegative(limit, "allowance limit");
+            if (limit == 0L || !guarded || actual == null) return limit;
             ExactKey raw = HologramValues.lookupKey(actual);
-            long exactNeed = fuzzy ? pending.getOrDefault(raw, 0L) - current.getOrDefault(raw, 0L)
-                : budget.strict.getOrDefault(raw, 0L) - currentBudget.strict.getOrDefault(raw, 0L);
+            long exactNeed = fuzzy ? positiveDiff(pending.getOrDefault(raw, 0L), current.getOrDefault(raw, 0L))
+                : positiveDiff(budget.strict.getOrDefault(raw, 0L), currentBudget.strict.getOrDefault(raw, 0L));
             long result = limit;
-            if (exactNeed > 0)
+            if (exactNeed > 0L)
                 result = Math.min(result, surplus(stock(actual, 0), exactNeed, usedExact.getOrDefault(raw, 0L)));
             if (priority > 0) {
                 ExactKey absolute = key(actual, 1);
-                long need = budget.absolute.getOrDefault(absolute, 0L)
-                    - currentBudget.absolute.getOrDefault(absolute, 0L);
-                if (need > 0) result = Math
+                long need = positiveDiff(
+                    budget.absolute.getOrDefault(absolute, 0L),
+                    currentBudget.absolute.getOrDefault(absolute, 0L));
+                if (need > 0L) result = Math
                     .min(result, surplus(stock(actual, 1), need, used.absolute.getOrDefault(absolute, 0L)));
                 if (priority == 2) {
                     ExactKey broad = key(actual, 2);
-                    need = budget.broad.getOrDefault(broad, 0L) - currentBudget.broad.getOrDefault(broad, 0L);
-                    if (need > 0)
+                    need = positiveDiff(
+                        budget.broad.getOrDefault(broad, 0L),
+                        currentBudget.broad.getOrDefault(broad, 0L));
+                    if (need > 0L)
                         result = Math.min(result, surplus(stock(actual, 2), need, used.broad.getOrDefault(broad, 0L)));
                 }
             }
@@ -120,12 +138,38 @@ final class HologramMaterialReservations {
         }
 
         void extracted(ItemStack actual, long amount) {
-            HologramValues.mergeStack(usedExact, actual, amount, Long::sum);
+            requireNonNegative(amount, "selection extracted amount");
+            if (actual == null || amount == 0L) return;
+            ExactKey exactKey = HologramValues.stackKey(actual);
+            long nextExact = Math.addExact(usedExact.getOrDefault(exactKey, 0L), amount);
             if (coordinate(actual)) {
-                used.absolute.merge(key(actual, 1), amount, Long::sum);
-                used.broad.merge(key(actual, 2), amount, Long::sum);
+                ExactKey k1 = key(actual, 1);
+                ExactKey k2 = key(actual, 2);
+                long nextAbs = Math.addExact(used.absolute.getOrDefault(k1, 0L), amount);
+                long nextBroad = Math.addExact(used.broad.getOrDefault(k2, 0L), amount);
+                usedExact.put(exactKey, nextExact);
+                used.absolute.put(k1, nextAbs);
+                used.broad.put(k2, nextBroad);
+            } else {
+                usedExact.put(exactKey, nextExact);
             }
         }
+    }
+
+    private static long requireNonNegative(Long value, String label) {
+        if (value == null || value < 0L) throw new IllegalArgumentException("Negative or null " + label + ": " + value);
+        return value;
+    }
+
+    private static long requireNonNegative(long value, String label) {
+        if (value < 0L) throw new IllegalArgumentException("Negative " + label + ": " + value);
+        return value;
+    }
+
+    private static long positiveDiff(long total, long part) {
+        long clampedTotal = Math.max(0L, total);
+        long clampedPart = Math.max(0L, part);
+        return clampedTotal > clampedPart ? clampedTotal - clampedPart : 0L;
     }
 
     private static long surplus(long stock, long protectedAmount, long alreadySelected) {
@@ -137,12 +181,52 @@ final class HologramMaterialReservations {
 
         final Map<ExactKey, Long> strict = new HashMap<>(), absolute = new HashMap<>(), broad = new HashMap<>();
 
-        void add(ItemStack item, long amount) {
-            if (item == null || !coordinate(item) || amount == 0) return;
+        Budget copy() {
+            Budget clone = new Budget();
+            clone.strict.putAll(strict);
+            clone.absolute.putAll(absolute);
+            clone.broad.putAll(broad);
+            return clone;
+        }
+
+        void replaceWith(Budget other) {
+            strict.clear();
+            strict.putAll(other.strict);
+            absolute.clear();
+            absolute.putAll(other.absolute);
+            broad.clear();
+            broad.putAll(other.broad);
+        }
+
+        void addExact(ItemStack item, long amount) {
+            requireNonNegative(amount, "budget add amount");
+            if (item == null || !coordinate(item) || amount == 0L) return;
             int priority = priority(item);
-            if (priority == 0) strict.merge(HologramValues.stackKey(item), amount, Long::sum);
-            if (priority <= 1) absolute.merge(key(item, 1), amount, Long::sum);
-            broad.merge(key(item, 2), amount, Long::sum);
+            ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
+            ExactKey k1 = priority <= 1 ? key(item, 1) : null;
+            ExactKey k2 = key(item, 2);
+            long v0 = k0 == null ? 0L : Math.addExact(strict.getOrDefault(k0, 0L), amount);
+            long v1 = k1 == null ? 0L : Math.addExact(absolute.getOrDefault(k1, 0L), amount);
+            long v2 = Math.addExact(broad.getOrDefault(k2, 0L), amount);
+            if (k0 != null) strict.put(k0, v0);
+            if (k1 != null) absolute.put(k1, v1);
+            broad.put(k2, v2);
+        }
+
+        void subtractExact(ItemStack item, long amount) {
+            requireNonNegative(amount, "budget subtract amount");
+            if (item == null || !coordinate(item) || amount == 0L) return;
+            int priority = priority(item);
+            ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
+            ExactKey k1 = priority <= 1 ? key(item, 1) : null;
+            ExactKey k2 = key(item, 2);
+            long v0 = k0 == null ? 0L : Math.subtractExact(strict.getOrDefault(k0, 0L), amount);
+            long v1 = k1 == null ? 0L : Math.subtractExact(absolute.getOrDefault(k1, 0L), amount);
+            long v2 = Math.subtractExact(broad.getOrDefault(k2, 0L), amount);
+            if (v0 < 0L || v1 < 0L || v2 < 0L) throw new IllegalStateException("Material reservation budget underflow");
+            if (k0 != null) strict.put(k0, v0);
+            if (k1 != null) absolute.put(k1, v1);
+            broad.put(k2, v2);
         }
     }
 

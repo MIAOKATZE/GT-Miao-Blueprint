@@ -14,14 +14,24 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 /** Raw 1.7.10 NBT validation without loading Minecraft or modifying a tag. */
-final class NativeBlueprintNbt {
+public final class NativeBlueprintNbt {
 
     private NativeBlueprintNbt() {}
 
     static byte[] gunzip(byte[] data, int expected) throws IOException {
+        return gunzip(data, NativeBlueprintLimits.NBT_BYTES, NativeBlueprintLimits.NBT_BYTES, expected);
+    }
+
+    /**
+     * Strict single-member RFC 1952 gunzip: rejects multi-member streams, trailing bytes, bad CRC32/ISIZE and
+     * overflows.
+     */
+    public static byte[] gunzip(byte[] data, int maxCompressed, int maxExpanded, int expectedExpanded)
+        throws IOException {
+        NativeBlueprintBytes.need(data != null && maxCompressed >= 0 && maxExpanded >= 0, "gzip budget");
         NativeBlueprintBytes.need(
-            data.length <= NativeBlueprintLimits.NBT_BYTES && expected <= NativeBlueprintLimits.NBT_BYTES,
-            "NBT budget");
+            data.length <= maxCompressed && (expectedExpanded < 0 || expectedExpanded <= maxExpanded),
+            "gzip budget");
         int at = 10;
         NativeBlueprintBytes
             .need(data.length >= 18 && (data[0] & 255) == 31 && (data[1] & 255) == 139 && data[2] == 8, "gzip header");
@@ -48,26 +58,28 @@ final class NativeBlueprintNbt {
                 "gzip header CRC");
             at += 2;
         }
+        NativeBlueprintBytes.need(at + 8 <= data.length, "gzip truncated");
         Inflater inflater = new Inflater(true);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream(
+            expectedExpanded >= 0 ? Math.min(expectedExpanded, 65536) : Math.min(maxExpanded, 65536));
         try {
             inflater.setInput(data, at, data.length - at);
             byte[] b = new byte[8192];
             while (!inflater.finished()) {
                 int n = inflater.inflate(b);
-                NativeBlueprintBytes.need(out.size() <= NativeBlueprintLimits.NBT_BYTES - n, "NBT expanded budget");
-                out.write(b, 0, n);
-                if (n == 0)
-                    NativeBlueprintBytes.need(!inflater.needsInput() && !inflater.needsDictionary(), "gzip truncated");
+                NativeBlueprintBytes.need(out.size() <= maxExpanded - n, "gzip expanded budget");
+                if (n > 0) out.write(b, 0, n);
+                else NativeBlueprintBytes.need(!inflater.needsInput() && !inflater.needsDictionary(), "gzip truncated");
             }
             int trailer = data.length - inflater.getRemaining();
-            NativeBlueprintBytes.need(trailer + 8 == data.length, "gzip multiple members or trailer");
+            NativeBlueprintBytes.need(trailer >= at && trailer + 8 == data.length, "gzip multiple members or trailer");
             byte[] raw = out.toByteArray();
             NativeBlueprintBytes.In t = new NativeBlueprintBytes.In(Arrays.copyOfRange(data, trailer, data.length));
             CRC32 crc = new CRC32();
             crc.update(raw);
-            NativeBlueprintBytes.need(t.u32() == crc.getValue() && t.u32() == raw.length, "gzip CRC/size");
-            NativeBlueprintBytes.need(expected < 0 || raw.length == expected, "NBT expanded length");
+            NativeBlueprintBytes
+                .need(t.u32() == crc.getValue() && t.u32() == (raw.length & 0xFFFFFFFFL), "gzip CRC/size");
+            NativeBlueprintBytes.need(expectedExpanded < 0 || raw.length == expectedExpanded, "gzip expanded length");
             return raw;
         } catch (DataFormatException e) {
             throw new IOException("Native blueprint: gzip", e);

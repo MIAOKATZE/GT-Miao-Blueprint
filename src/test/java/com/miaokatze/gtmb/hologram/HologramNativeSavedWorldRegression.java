@@ -140,7 +140,19 @@ public final class HologramNativeSavedWorldRegression {
             require(order.advance(Long.MAX_VALUE, demand, true) && f.stock() == 0, "Initial debit");
             var invalid = order.cell(Collections.emptyMap(), Collections.emptyMap(), 0, 64, 8);
             var negative = new ItemStack(Blocks.stone, -1);
-            require(!invalid.take(negative, false, true) && !invalid.take(negative, false, false), "Negative debit");
+            boolean rejectedSim = false;
+            try {
+                rejectedSim = !invalid.take(negative, false, true);
+            } catch (IllegalArgumentException expected) {
+                rejectedSim = true;
+            }
+            boolean rejectedReal = false;
+            try {
+                rejectedReal = !invalid.take(negative, false, false);
+            } catch (IllegalArgumentException expected) {
+                rejectedReal = true;
+            }
+            require(rejectedSim && rejectedReal, "Negative debit");
             require(order.reserved() == 4, "Negative debit created stock");
             for (int path = 0; path < 16; path++) {
                 var cell = order.cell(Collections.emptyMap(), Collections.emptyMap(), path, 64, 8);

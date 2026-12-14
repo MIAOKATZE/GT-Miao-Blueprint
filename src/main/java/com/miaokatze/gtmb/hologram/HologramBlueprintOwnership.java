@@ -25,6 +25,15 @@ public final class HologramBlueprintOwnership {
     /** Return a detached payload. Other AE node fields, including security/storage IDs, stay unchanged. */
     public static NBTTagCompound prepare(TileEntity target, NBTTagCompound data, EntityPlayerMP actor)
         throws IOException {
+        return prepare(target, data, actor, true);
+    }
+
+    static NBTTagCompound prepare(TileEntity target, NBTTagCompound data, EntityPlayerMP actor,
+        boolean authorizedRebind) throws IOException {
+        if (HologramEnderStoragePlacement.isEnderStorageTile(target)
+            || (target == null && HologramEnderStoragePlacement.isEnderStorageTag(data))) {
+            return HologramEnderStoragePlacement.prepareOwnership(target, data, actor, authorizedRebind);
+        }
         if (!(target instanceof IGridProxyable)) return data;
         AENetworkProxy proxy = ((IGridProxyable) target).getProxy();
         if (proxy == null) return data;
