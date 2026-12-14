@@ -266,6 +266,11 @@ final class HologramPreviewMeasurements {
         current.put("cellCount", state.cells.size());
         if (state.data.getBoolean("controllerTargetOnly")) {
             current.put("nativeStage", state.data.getString("nativeStage"));
+            current.put("formedDisplayReused", read(screen, "reusedFormedDisplay"));
+            current.put("nativeExecutionSupported", state.data.getBoolean("nativeExecutionSupported"));
+            current.put("session", state.session);
+            current.put("generation", state.data.getString("generation"));
+            current.put("formationRevision", state.data.getLong("nativeFormationRevision"));
             current.put("targetMain", state.data.getInteger("main"));
             current.put(
                 "targetSectors",

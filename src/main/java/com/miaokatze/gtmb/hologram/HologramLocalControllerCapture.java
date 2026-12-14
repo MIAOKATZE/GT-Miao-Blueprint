@@ -71,7 +71,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
     private HologramNativeMaterialDelta executionDemand;
     private long compactTargetRevision;
     private HologramNativeTargetSnapshot compactTarget;
-    private boolean targetPublished;
+    private boolean targetPublished, consultedWorldHatch;
     private HologramNativePresetIndex presetIndex;
     private final Map<IStructureElement<?>, Map<HologramBlueprintResources.ExactKey, Integer>> facingMasks = new IdentityHashMap<>();
     private HologramControllerTarget.Cell previewAnchor;
@@ -1030,7 +1030,14 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return true;
     }
 
+    /** Only an untouched, independently declared projection may be re-presented after fresh server observation. */
+    public boolean sealedNativeDisplay() {
+        return targetPublished && nativeWorkflow && !alreadyDetached && nativeTarget != null
+            && nativeTarget.complete() && !consultedWorldHatch && editedPresetRows.isEmpty();
+    }
+
     private HologramProjectorProbe.InstalledHatch installedHatch(HologramNativeTargetPlan.Offset at) {
+        consultedWorldHatch = true;
         int bx = x + at.x(), by = y + at.y(), bz = z + at.z();
         if (world == null || !world.blockExists(bx, by, bz)
             || world.getBlock(bx, by, bz) != GregTechAPI.sBlockMachines

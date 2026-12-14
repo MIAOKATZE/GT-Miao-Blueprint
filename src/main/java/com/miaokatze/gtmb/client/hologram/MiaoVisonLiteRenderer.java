@@ -200,7 +200,10 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         worldState = null;
     }
 
+    HologramFormedPresentation lastFormed;
+
     private void releasePreview() {
+        lastFormed = null;
         if (nativeMesh != null) nativeMesh.close();
         if (movingMesh != null) movingMesh.close();
         movingMesh = null;

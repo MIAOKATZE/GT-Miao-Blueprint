@@ -61,6 +61,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private HologramLocalControllerCapture replacementDeclaration;
     private boolean replacementDeclarationReady, replacementDeclarationFailed;
     private NBTTagCompound formedSourceSettings;
+    private NBTTagCompound formedOpening;
+    private boolean reusedFormedDisplay;
     private NBTTagCompound observedFormation;
     private int observedFacing = -1;
     private boolean remoteTargetInstalled, nativeDeclarationReady, nativeDeclarationFailed;
@@ -911,6 +913,19 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         nativeObservationNeeded = false;
         var opening = localController.opening();
         opening.setString("status", nativeControllerState().statusCaption());
+        if (HologramFormedPresentation.eligible(formation) && site.current(minecraft().theWorld)) {
+            var cached = HologramRenderer.editor().lastFormed;
+            HologramState display = cached == null ? null
+                : cached.reopen(site, openedConnection, openedPlayer, formation, opening);
+            if (display != null) {
+                // Keep the new capture for lazy selection/offers, as for an authoritative display snapshot.
+                reusedFormedDisplay = remoteTargetInstalled = true;
+                localControllerTarget = localControllerBaseline = display;
+                publishLocalController(display, HologramRuntimeMetrics.LoadStage.CLIENT_CONTROLLER_TARGET);
+                return;
+            }
+            formedOpening = (NBTTagCompound) opening.copy();
+        }
         updateState(new HologramState(withNativeControllerState(opening)));
     }
 
@@ -2201,6 +2216,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             if (localControllerCapabilities != null)
                 localControllerTarget = localControllerTarget.withMetadata(localControllerCapabilityMetadata());
             localControllerBaseline = localControllerTarget;
+            if (formedOpening != null && localController.sealedNativeDisplay()
+                && localControllerTarget.compactViewport != null
+                && localControllerTarget.cells.size() > LOCAL_CONTROLLER_FRAME_ROWS
+                && localControllerTarget.data.getString("presetReason").isEmpty()
+                && HologramFormedPresentation.eligible(observedFormation)
+                && openedPresentationResources == HologramPreviewAssets.resourceGeneration()) {
+                var site = stockNativeSite();
+                if (site != null && site.current(minecraft().theWorld))
+                    HologramRenderer.editor().lastFormed = new HologramFormedPresentation(
+                        site, openedConnection, openedPlayer, observedFormation, formedOpening, localControllerTarget);
+            }
+            formedOpening = null;
             if (pendingControllerToolSettings != null) localControllerToolSettings = pendingControllerToolSettings;
             pendingControllerToolSettings = null;
             localControllerPreparation = null;
@@ -2391,7 +2418,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         remoteTargetInstalled = false;
         preparedTargetSnapshot = false;
         replacementPreview = null;
-        formedSourceSettings = null;
+        formedSourceSettings = formedOpening = null;
+        reusedFormedDisplay = false;
         observedFormation = null;
         observedFacing = -1;
         nativeDeclarationReady = false;

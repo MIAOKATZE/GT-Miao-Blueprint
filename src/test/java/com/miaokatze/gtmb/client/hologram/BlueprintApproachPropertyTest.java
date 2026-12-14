@@ -18,15 +18,50 @@ import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.LongRange;
 import net.jqwik.api.constraints.Size;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.chunk.NibbleArray;
 
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Reply;
 
 class BlueprintApproachPropertyTest {
+
+    @Property(tries = 360)
+    void formedDisplayOnlyIgnoresPublicationIdentity(@ForAll int x, @ForAll int z,
+        @ForAll @IntRange(min = 1, max = 6) int sectors, @ForAll @IntRange(min = 1, max = 500) int revision) {
+        NBTTagCompound source = new NBTTagCompound();
+        source.setBoolean(HologramStockNativeWire.CACHED_FORMATION_PARAMETERS, true);
+        source.setLong(HologramStockNativeWire.FORMATION_REVISION, revision);
+        source.setInteger("main", 1);
+        NBTTagCompound channels = new NBTTagCompound();
+        channels.setInteger("ore_center_sectors", sectors);
+        source.setTag("channels", channels);
+        source.setInteger("x", x);
+        source.setInteger("z", z);
+        assertTrue(HologramFormedPresentation.eligible(source));
+        var original = HologramFormedPresentation.inputs(source);
+        for (String key : new String[] { "session", "generation", "status" }) source.setString(key, "new");
+        assertEquals(original, HologramFormedPresentation.inputs(source));
+        for (String key : new String[] { "x", "z", "side", "facing", "main", "dimension", "nativeFormationRevision" }) {
+            var other = (NBTTagCompound) source.copy();
+            other.setInteger(key, source.getInteger(key) + 1);
+            assertTrue(!original.equals(HologramFormedPresentation.inputs(other)));
+        }
+        channels.setInteger("ore_center_sectors", sectors % 6 + 1);
+        assertTrue(!original.equals(HologramFormedPresentation.inputs(source)));
+        for (String key : new String[] { HologramStockNativeWire.CACHED_FORMATION_PARAMETERS,
+            HologramStockNativeWire.FORMATION_REVISION, "main" }) {
+            var other = (NBTTagCompound) source.copy();
+            other.removeTag(key);
+            assertTrue(!HologramFormedPresentation.eligible(other));
+        }
+        source.setBoolean(HologramStockNativeWire.FORMED_READ_ONLY, true);
+        assertTrue(!HologramFormedPresentation.eligible(source));
+    }
 
     @Property(tries = 300)
     void handoffNeverReversesOrTakesTheContactTick(@ForAll @LongRange(min = 0, max = 35000000000L) long delay,
