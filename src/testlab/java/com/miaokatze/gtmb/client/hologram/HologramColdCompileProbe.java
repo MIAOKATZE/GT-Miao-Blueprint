@@ -130,7 +130,7 @@ final class HologramColdCompileProbe {
     private static void compileGroups(HologramNativeMesh mesh, HologramRenderGeometry geometry)
         throws ReflectiveOperationException {
         Class<?> sectionType = nested("Section"), entryType = nested("Entry");
-        var section = sectionType.getDeclaredConstructor(HologramRegionCache.Key.class);
+        var section = sectionType.getDeclaredConstructor(HologramRegionCache.Key.class, long.class);
         section.setAccessible(true);
         var entry = entryType
             .getDeclaredConstructor(int.class, int.class, int.class, int.class, HologramState.Cell.class);
@@ -145,7 +145,7 @@ final class HologramColdCompileProbe {
             if (group == null || entries.size() + geometry.sectionSize(key) > GROUP_CELLS) {
                 if (group != null) compile.invoke(mesh, group, entries);
                 entries.clear();
-                group = section.newInstance(key);
+                group = section.newInstance(key, (long) sections.size());
                 sections.put(key, group);
             }
             geometry.visit(key, 0, geometry.sectionSize(key), (ordinal, x, y, z, cell) -> {
