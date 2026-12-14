@@ -18,6 +18,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.world.ChunkCoordIntPair;
+import net.minecraft.world.EnumSkyBlock;
+import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.EmptyChunk;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL32;
@@ -25,6 +30,8 @@ import org.lwjgl.opengl.GLContext;
 
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramLocalBlueprintDocument;
+import com.miaokatze.gtmb.hologram.HologramTextBox;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 
 /** After native settlement: a detached UI-only fixture. No world projection, binding or group submission. */
 final class HologramNativePresentationWitness {
@@ -87,7 +94,28 @@ final class HologramNativePresentationWitness {
         group = new HologramQuantumGroupsScreen(editor, fixture);
     }
 
-    void open(Minecraft mc) {
+    /** Observe only a loaded actor chunk. Keep the historical observer's runtime names under test on both sides. */
+    static Map<String, Object> nativeLight(World world, double px, double py, double pz) throws Exception {
+        int x = (int) Math.floor(px), y = (int) Math.floor(py), z = (int) Math.floor(pz);
+        String index = world.isRemote ? "field_73236_b" : "field_73244_f";
+        String getter = world.isRemote ? "func_72925_a" : "func_72972_b";
+        var chunks = TestLabCommonOps.get(world.getChunkProvider(), index);
+        var lookup = TestLabCommonOps.method(chunks.getClass(), "func_76164_a", long.class);
+        Object chunk = lookup.invoke(chunks, ChunkCoordIntPair.chunkXZ2Int(x >> 4, z >> 4));
+        require(chunk instanceof Chunk && !(chunk instanceof EmptyChunk), "Actor chunk is not actually loaded");
+        var light = TestLabCommonOps.method(world.getClass(), getter, EnumSkyBlock.class, int.class, int.class, int.class);
+        int block = (Integer) light.invoke(world, EnumSkyBlock.Block, x, y, z);
+        int sky = world.provider.hasNoSky ? 0 : (Integer) light.invoke(world, EnumSkyBlock.Sky, x, y, z);
+        require(block >= 0 && block <= 15 && sky >= 0 && sky <= 15, "Invalid native light sample");
+        Map<String, Object> witness = new LinkedHashMap<>();
+        witness.put("resident", index);
+        witness.put("getter", getter);
+        witness.put("block", block);
+        witness.put("sky", sky);
+        return witness;
+    }
+
+    void open(Minecraft mc) throws Exception {
         require(mc.currentScreen == null && HologramClient.state == null, "A previous editor is still active");
         require(owner(), "Detached editor did not retain its local document");
         group.openFrom(null);
@@ -95,7 +123,46 @@ final class HologramNativePresentationWitness {
         facts.put("fixture", "three synthetic nodes; native GUI Post and mouseClicked; no server submission");
         facts.put("gl", GL11.glGetString(GL11.GL_VERSION));
         facts.put("profileMask", GLContext.getCapabilities().OpenGL32 ? GL11.glGetInteger(GL32.GL_CONTEXT_PROFILE_MASK) : 0);
+        facts.put("clientLight", nativeLight(mc.theWorld, mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ));
+        var buffer = org.lwjgl.BufferUtils.createFloatBuffer(16);
+        // GL_CURRENT_COLOR is not a legal Core read. Verify the same actual getter using an available read-only state.
+        java.lang.reflect.Method query;
+        try {
+            query = GL11.class.getMethod("glGetFloatv", int.class, java.nio.FloatBuffer.class);
+        } catch (NoSuchMethodException legacy) {
+            query = GL11.class.getMethod("glGetFloat", int.class, java.nio.FloatBuffer.class);
+        }
+        query.invoke(null, GL11.GL_COLOR_CLEAR_VALUE, buffer);
+        for (int i = 0; i < 4; i++) require(Float.isFinite(buffer.get(i)), "Invalid GL state read");
+        facts.put("glRead", query.getName());
+        labels(mc);
         capture();
+    }
+
+    private void labels(Minecraft mc) throws Exception {
+        String count = HologramCutStoragePreview.format("count", 37);
+        String bounds = HologramCutStoragePreview.format("bounds_only", 17, 29, 41);
+        require(count.contains("37") && bounds.contains("17") && bounds.contains("29") && bounds.contains("41"),
+            "Cut preview omitted translated arguments");
+        facts.put("cutCount", count);
+        facts.put("cutBounds", bounds);
+        for (boolean picture : new boolean[] { true, false }) {
+            String label = editor.ui.tutorial.attachmentLessonLabel(picture);
+            String prefix = "gtmb.hologram." + (picture ? "picture" : "text") + "_editor.tutorial";
+            require(!label.startsWith("gtmb.") && (label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix))
+                || label.equals(net.minecraft.util.StatCollector.translateToLocal(prefix + "_first"))),
+                "Attachment lesson did not resolve");
+            facts.put(picture ? "pictureLesson" : "textLesson", label);
+        }
+        var text = new HologramTextEditorScreen(editor.ui, new HologramTextBox());
+        var width = TestLabCommonOps.method(text.getClass(), "styleCaptionWidth", String.class);
+        for (String key : new String[] { "bold", "underline", "vertical" }) {
+            int actual = (Integer) width.invoke(text, key);
+            String label = HologramTextEditorScreen.tr(key);
+            require(!label.startsWith("gtmb.") && actual == 17 + mc.fontRenderer.getStringWidth(label),
+                "Style label did not reserve the current real font width");
+            facts.put(key, label + ":" + actual);
+        }
     }
 
     private boolean owner() {
