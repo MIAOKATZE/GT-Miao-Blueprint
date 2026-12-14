@@ -128,7 +128,7 @@ final class HologramFourMachineRuntimeProbe {
     private NBTTagCompound coilChannels, coilOriginal;
     private int coilTierWireStart;
     private UUID coilTierRequest;
-    private List<Target> coilPreviewBaseline;
+    private List<Target> coilPreviewBaseline, defaultEbfTarget;
     private ItemStack coilSupply, originalCoil;
     private boolean coilShortageDisabled;
     private int coilBeginsBefore;
@@ -596,6 +596,7 @@ final class HologramFourMachineRuntimeProbe {
                         + target.size());
                 else require(hatchCount == 0 && materials > 0, "Default optional-free native target differs");
                 record("controller-only-default", targetTag(target));
+                if (ebfActionsSlice) defaultEbfTarget = target;
                 if (survivalPreflight) {
                     if (survivalGap == null) survivalGap = target.stream()
                         .filter(
@@ -1205,7 +1206,8 @@ final class HologramFourMachineRuntimeProbe {
                         && screen.nativeActionSelectionBlocker(HologramStockNativeWire.Operation.DEMOLISH)
                             .isEmpty(),
                     "FORMED native gate did not enable replacement and demolition");
-                target = freeze();
+                // A formed controller can show the optional-free proposal. It is not a receipt for the paid build.
+                requireUnchangedProposal(freeze());
                 previous = target;
                 pending = fixture.request(() -> {
                     unchangedWorld = audit();
@@ -1927,6 +1929,25 @@ final class HologramFourMachineRuntimeProbe {
         return coilBaseline ? coilChannels.equals(channels)
             : channels.getInteger("coil") == 2
                 && screen.ui.session.state().data.getInteger("nativeReplacementCount") == COIL_COUNT;
+    }
+
+    private void requireUnchangedProposal(List<Target> proposed) {
+        Map<String, Target> defaults = new LinkedHashMap<>(), paid = new LinkedHashMap<>();
+        for (Target cell : defaultEbfTarget) defaults.put(cell.key(), cell);
+        for (Target cell : target) paid.put(cell.key(), cell);
+        int casingProposals = 0;
+        for (Target cell : proposed) {
+            Target original = defaults.remove(cell.key()), placed = paid.remove(cell.key());
+            require(original != null && placed != null, "Proposal moved or repeated a paid cell: " + cell.key());
+            if (cell.same(placed)) continue;
+            require(
+                placed.hatch() && !original.hatch() && cell.same(original),
+                "Unexpected change outside the original optional casing proposal: " + cell.key());
+            casingProposals++;
+        }
+        require(defaults.isEmpty() && paid.isEmpty(), "Proposal omitted part of the paid footprint");
+        record("formed-proposal-vs-paid-casings", casingProposals);
+        record("formed-no-selection-proposal", targetTag(proposed));
     }
 
     private List<Target> verifiedCoilWorldTarget(List<Target> offered) {
