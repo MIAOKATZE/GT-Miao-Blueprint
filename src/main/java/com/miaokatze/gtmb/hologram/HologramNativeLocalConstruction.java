@@ -475,6 +475,19 @@ public final class HologramNativeLocalConstruction {
         HologramPrepaidMaterials.retryUnsaved();
     }
 
+    static String refusal(String status, String fallback) {
+        if (status == null) return fallback;
+        return switch (status) {
+            case "施工凭据已变化或目标未加载。", "目标位置未加载或超出世界边界，已跳过。", "建造目标被占用，未修改原方块。", "当前无权修改目标，或世界正在恢复。",
+                "目标位置不满足原生放置条件。", "权限检查后施工凭据或材料已变化。", "封存设备必须提供完整原件，本格未施工。", "装饰抵用券不足，本格未施工。",
+                "所选材料来源不足，本格未施工。", "装饰材料不足，本格未施工。", "覆盖板材料不足，本格未施工。", "设备资产材料不足，本格未施工。",
+                "设备源质不足，本格未施工。", "付款期间施工条件已变化。", "原生放置未提供世界变更凭据。", "原生放置后的身份、朝向或配置与目标不符。",
+                "原生碰撞检查拒绝施工。", "原生物品拒绝放置。", "该原生目标没有可用的物品放置接口。", "领地或模组保护取消放置，本格已还原。",
+                "保护事件后施工权限或付款库存已变化。" -> status;
+            default -> fallback;
+        };
+    }
+
     private static final class Source implements HologramConstructionJobs.Source {
 
         final Attempt attempt;
@@ -696,6 +709,11 @@ public final class HologramNativeLocalConstruction {
         }
 
         public void finished(HologramConstructionJobs.Job job) {
+            // The generic partial-result line is misleading if no block was accepted. Only relay known
+            // stock refusals, never raw mod exceptions or the contents of a private blueprint.
+            String detail = job.reason;
+            if (job.end == HologramConstructionJobs.End.PARTIAL && job.completed == 0 && job.satisfied == 0
+                && job.blocked > 0) detail = refusal(tx.status, detail);
             boolean remaining = false;
             if (job.end == HologramConstructionJobs.End.COMPLETE && controllerSample != null) {
                 remaining = creative || HologramWorkspace.currentActionEndpoint(endpoint) && !player.isDead
@@ -708,7 +726,7 @@ public final class HologramNativeLocalConstruction {
                 (int) job.completed,
                 (int) job.satisfied,
                 prepared.total,
-                job.reason,
+                detail,
                 remaining);
         }
     }

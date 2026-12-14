@@ -93,6 +93,11 @@ public final class HologramNativeSavedWorldRegression {
     }
 
     public static void runNativeLocalPlacement() throws Exception {
+        String fallback = "blocked", known = "设备资产材料不足，本格未施工。";
+        if (!known.equals(HologramNativeLocalConstruction.refusal(known, fallback))
+            || !fallback.equals(HologramNativeLocalConstruction.refusal(null, fallback))
+            || !fallback.equals(HologramNativeLocalConstruction.refusal(known + " private tag", fallback)))
+            throw new AssertionError("Only explicit stock refusals can enter the public local receipt");
         isolated(unsafe -> {
             for (String mode : new String[] { "complete", "permission", "cancel", "changed", "changedBeforeAdmission",
                 "changedWhilePreparing", "changedAfterAdmission", "cancelPreparing", "sourceChanged", "creative",

@@ -606,7 +606,10 @@ final class HologramNativeConstruction {
             && actor.inventory == ownerInventory
             && ownerInventory.mainInventory == ownerMain;
         BooleanSupplier forwardAllowed = () -> mayAdvance(session, authority);
-        if (!authorized(forwardAllowed, bound) || !world.blockExists(x, y, z)) return Outcome.FAILED;
+        if (!authorized(forwardAllowed, bound) || !world.blockExists(x, y, z)) {
+            session.status = "施工凭据已变化或目标未加载。";
+            return Outcome.FAILED;
+        }
         Block observed = world.getBlock(x, y, z);
         try {
             if (observed != Blocks.air || target.block == Blocks.air) {
@@ -619,21 +622,28 @@ final class HologramNativeConstruction {
             return Outcome.FAILED;
         }
         if (observed != Blocks.air || world.getTileEntity(x, y, z) != null) {
-            if (!retryOccupied) return Outcome.FAILED;
             session.status = "建造目标被占用，未修改原方块。";
+            if (!retryOccupied) return Outcome.FAILED;
             return Outcome.OBSTRUCTED;
         }
         // Permission hooks receive only this cell's material, never the reusable descriptor's sample.
         ItemStack material = target.sample.copy();
         if (!world.canMineBlock(actor, x, y, z) || !actor.canPlayerEdit(x, y, z, 1, material)
             || world.captureBlockSnapshots
-            || world.restoringBlockSnapshots) return Outcome.FAILED;
+            || world.restoringBlockSnapshots) {
+            session.status = "当前无权修改目标，或世界正在恢复。";
+            return Outcome.FAILED;
+        }
         int side = target.side;
         if (!target.nativeTile && target.sample.getItem() instanceof ItemBlock item
-            && !world.canPlaceEntityOnSide(item.field_150939_a, x, y, z, false, side, actor, material))
+            && !world.canPlaceEntityOnSide(item.field_150939_a, x, y, z, false, side, actor, material)) {
+            session.status = "目标位置不满足原生放置条件。";
             return Outcome.OBSTRUCTED;
-        if (!authorized(forwardAllowed, bound) || !ItemStack.areItemStacksEqual(material, target.sample))
+        }
+        if (!authorized(forwardAllowed, bound) || !ItemStack.areItemStacksEqual(material, target.sample)) {
+            session.status = "权限检查后施工凭据或材料已变化。";
             return Outcome.FAILED;
+        }
         var transaction = session.materialContext.begin();
         if (prepaid == null) {
             if (!session.pendingAssetBudget.isEmpty())
