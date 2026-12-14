@@ -236,36 +236,6 @@ public final class HologramLibraryFacade {
         else retiredDraftNotice(player);
     }
 
-    static void draftPrepared(EntityPlayerMP player, NBTTagCompound request, byte[] json, String name) {
-        scheduleLibraryCallback(player, request, () -> {
-            try {
-                HologramServerLibrary current = library;
-                if (current == null || !current.draftTaskCurrent(player, request)) return;
-                if (!HologramLibraryService.draftCurrent(player, request))
-                    throw new IOException("Blueprint save source changed; retry");
-                String jsonHash = HologramBlueprintArtifact.hash(json);
-                if (!request.getString("saveReceipt")
-                    .isEmpty() && !HologramService.libraryDraftPrepared(player, request, jsonHash))
-                    throw new IOException("Blueprint save receipt changed; retry");
-                if (current != library) throw new IOException("Blueprint library stopped");
-                if (!request.getString("saveReceipt")
-                    .isEmpty()) {
-                    NBTTagCompound proof = (NBTTagCompound) request.copy();
-                    proof.setString("localId", request.getString("replaceLocalId"));
-                    proof.setString("jsonSha256", jsonHash);
-                    proof.setString("previewSha256", "");
-                    proof.setInteger("artifactVersion", HologramBlueprintArtifact.VERSION);
-                    proof.setBoolean("localSaveReceipt", true);
-                    rememberSavedResult(player, proof, json);
-                }
-                // Publish the result capability before the worker can advertise the download.
-                current.draft(player, request, json, name);
-            } catch (IOException | RuntimeException failure) {
-                draftPreparationFailed(player, request, failure.getMessage());
-            }
-        });
-    }
-
     /** Failed encoding/download admission retires only the still-current issued owner capability. */
     static void draftPreparationFailed(EntityPlayerMP player, NBTTagCompound request, String message) {
         NBTTagCompound proof = (NBTTagCompound) request.copy();

@@ -108,11 +108,6 @@ final class HologramServerLibrary {
             if (peer != null) {
                 peer.online = false;
                 trusted.retire(peer);
-                if (peer.preparation != null) {
-                    peer.preparation.valid = false;
-                    tasks.remove(peer.preparation);
-                    peer.preparation = null;
-                }
                 HologramLibraryFacade
                     .error(player, "Server library connection changed; retry", request.getLong("clientTaskToken"));
                 return;
@@ -123,8 +118,6 @@ final class HologramServerLibrary {
                 while (idle.hasNext()) {
                     Peer candidate = idle.next();
                     if (candidate.upload == null && candidate.download == null
-                        && candidate.pendingDraft == null
-                        && candidate.preparation == null
                         && candidate.upgradeReport == null
                         && candidate.requests.isEmpty()) {
                         candidate.online = false;
@@ -146,13 +139,8 @@ final class HologramServerLibrary {
         }
         peer.admin = admin;
         if (cancelling) {
-            // This runs on the server thread even while the sole IO pump is inside serialization.
+            // Retire on the server thread even when the sole IO worker is compressing a public copy.
             peer.retiredThrough = Math.max(peer.retiredThrough, clientTask);
-            if (peer.preparation != null && (clientTask == 0 || peer.preparation.token == clientTask)) {
-                peer.preparation.valid = false;
-                tasks.remove(peer.preparation);
-                peer.preparation = null;
-            }
             if (peer.download != null && (clientTask == 0 || peer.download.clientTaskToken == clientTask))
                 peer.download.valid = false;
         }
@@ -186,15 +174,6 @@ final class HologramServerLibrary {
                 && peer.player.playerNetServerHandler.netManager.isChannelOpen();
             if (!peer.online) trusted.retire(peer);
             peer.admin = HologramLibraryFacade.isAdmin(peer.player);
-            if (peer.preparation != null
-                && (!peer.online || !HologramLibraryService.draftCurrent(peer.player, peer.preparationRequest))) {
-                peer.preparation.valid = false;
-                tasks.remove(peer.preparation);
-                peer.preparation = null;
-            }
-            Download download = peer.download;
-            if (download != null && download.boundRequest != null
-                && !HologramLibraryService.draftCurrent(peer.player, download.boundRequest)) download.valid = false;
         }
     }
 
@@ -473,11 +452,6 @@ final class HologramServerLibrary {
                 && (transfer.isEmpty() || transfer.equals(peer.upload.transfer))) abort(peer);
             if (peer.download != null && (task == 0 || task == peer.download.clientTaskToken)
                 && (transfer.isEmpty() || transfer.equals(peer.download.transfer))) clearDownload(peer);
-            synchronized (this) {
-                if (peer.pendingDraft != null
-                    && (task == 0 || task == peer.pendingDraft.request.getLong("clientTaskToken")))
-                    peer.pendingDraft = null;
-            }
         } else throw new IOException("Unknown library operation");
     }
 
@@ -1048,29 +1022,6 @@ final class HologramServerLibrary {
         return HologramDraftEncoding.encode(blueprint, (done, total) -> {});
     }
 
-    synchronized boolean draftTaskCurrent(EntityPlayerMP player, NBTTagCompound request) {
-        Peer peer = peers.get(HologramLibraryFacade.actorId(player));
-        long token = request.getLong("clientTaskToken");
-        return !closed && peer != null
-            && peer.player == player
-            && peer.online
-            && (token == 0 || token > peer.retiredThrough);
-    }
-
-    synchronized void draft(EntityPlayerMP player, NBTTagCompound request, byte[] bytes, String name)
-        throws IOException {
-        checkAvailable();
-        Peer peer = peers.get(HologramLibraryFacade.actorId(player));
-        if (!draftTaskCurrent(player, request))
-            throw new IOException("Server library connection or preparation changed; retry");
-        if (bytes == null || bytes.length == 0 || bytes.length > HologramLibraryProtocol.MAX_BYTES)
-            throw new IOException("Blueprint download byte budget exceeded");
-        if (peer.pendingDraft != null || peer.download != null) throw new IOException("A download is already active");
-        peer.pendingDraft = new Draft(bytes, name, (NBTTagCompound) request.copy());
-        peer.preparation = null;
-        peer.preparationRequest = null;
-    }
-
     synchronized String savedContentCommitted(EntityPlayerMP player, NBTTagCompound proof) {
         Peer peer = peers.get(HologramLibraryFacade.actorId(player));
         if (closed || peer == null || peer.player != player || !peer.online) return "";
@@ -1089,110 +1040,6 @@ final class HologramServerLibrary {
         if (peer != null && peer.player == player) trusted.discardPending(peer, request.getString("saveReceipt"));
     }
 
-    void prepareDraft(EntityPlayerMP player, NBTTagCompound request, HologramPresets.Preset preset) throws IOException {
-        checkAvailable();
-        synchronized (this) {
-            UUID owner = HologramLibraryFacade.actorId(player);
-            Peer peer = peers.get(owner);
-            if (peer != null && peer.player != player) throw new IOException("Blueprint connection changed");
-            if (peer == null) {
-                if (peers.size() >= MAX_PEERS) throw new IOException("Blueprint peer queue full");
-                peers.put(owner, new Peer(player));
-            }
-        }
-        HologramPresets.Preset detached = HologramPresets.copy(preset);
-        long epoch = runtimeEpoch;
-        NBTTagCompound identity = (NBTTagCompound) request.copy();
-        HologramSession session = HologramWorkspace.find(player.getUniqueID());
-        if (session == null || !session.id.equals(identity.getString("session"))
-            || session.planRevision != identity.getLong("planRevision"))
-            throw new IOException("Blueprint preparation source changed");
-        identity.setLong("uiSequence", session.uiSequence);
-        final Preparation preparation = new Preparation(identity.getLong("clientTaskToken"));
-        synchronized (this) {
-            Peer peer = peers.get(HologramLibraryFacade.actorId(player));
-            if (!draftTaskCurrent(player, identity)) throw new IOException("Blueprint preparation was cancelled");
-            if (peer.preparation != null) {
-                peer.preparation.valid = false;
-                tasks.remove(peer.preparation);
-            }
-            peer.preparation = preparation;
-            peer.preparationRequest = identity;
-        }
-        preparation.action = () -> {
-            long[] lastProgress = { Long.MIN_VALUE };
-            long[] advancedAt = { System.nanoTime() };
-            try {
-                byte[] encoded = HologramDraftEncoding.encode(detached, new HologramDraftEncoding.Progress() {
-
-                    @Override
-                    public void checkpoint() throws IOException {
-                        if (!preparation.valid || epoch != runtimeEpoch || closed)
-                            throw new java.io.InterruptedIOException("Blueprint preparation retired");
-                        long now = System.nanoTime();
-                        if (now - advancedAt[0] > TimeUnit.SECONDS.toNanos(120))
-                            throw new IOException("Blueprint preparation stalled");
-                        advancedAt[0] = now;
-                    }
-
-                    @Override
-                    public void update(long done, long total) throws IOException {
-                        checkpoint();
-                        long now = System.nanoTime();
-                        if (done != 0 && done != total
-                            && lastProgress[0] != Long.MIN_VALUE
-                            && now - lastProgress[0] < TimeUnit.MILLISECONDS.toNanos(250)) return;
-                        lastProgress[0] = now;
-                        NBTTagCompound progress = (NBTTagCompound) identity.copy();
-                        progress.setString("op", "preparationProgress");
-                        progress.setString("phase", "snapshot.prepare");
-                        progress.setString("detail", "export_json");
-                        progress.setLong("done", done);
-                        progress.setLong("total", total);
-                        progress.setString("unit", "rows");
-                        HologramNetwork.sendLibraryReply(player, progress);
-                    }
-                });
-                if (preparation.valid && epoch == runtimeEpoch && !closed) {
-                    if (!identity.getString("saveReceipt")
-                        .isEmpty()) {
-                        String hash = HologramBlueprintContentHash.of(detached);
-                        Peer peer;
-                        synchronized (this) {
-                            peer = peers.get(HologramLibraryFacade.actorId(player));
-                            if (!draftTaskCurrent(player, identity))
-                                throw new IOException("Blueprint save preparation was retired");
-                        }
-                        identity.setString("contentHash", hash);
-                        trusted.stage(
-                            peer.owner,
-                            peer,
-                            peer.world,
-                            epoch,
-                            hash,
-                            detached,
-                            encoded.length,
-                            identity.getString("saveReceipt"),
-                            HologramBlueprintArtifact.hash(encoded));
-                        if (closed || epoch != runtimeEpoch || !peer.online) trusted.retire(peer);
-                    }
-                    HologramLibraryFacade.draftPrepared(player, identity, encoded, detached.name);
-                }
-            } catch (IOException | RuntimeException failure) {
-                if (preparation.valid && epoch == runtimeEpoch && !closed)
-                    HologramLibraryFacade.draftPreparationFailed(player, identity, failure.getMessage());
-            }
-        };
-        if (!tasks.offer(preparation)) {
-            synchronized (this) {
-                Peer peer = peers.get(HologramLibraryFacade.actorId(player));
-                if (peer != null && peer.preparation == preparation) peer.preparation = null;
-            }
-            preparation.valid = false;
-            throw new IOException("Server library worker is busy; retry");
-        }
-    }
-
     boolean enqueue(Runnable task) {
         long epoch = runtimeEpoch;
         return !closed && tasks.offer(() -> { if (epoch == runtimeEpoch && !closed) task.run(); });
@@ -1206,8 +1053,6 @@ final class HologramServerLibrary {
         List<Peer> retired = new ArrayList<>(peers.values());
         for (Peer peer : retired) {
             peer.online = false;
-            peer.pendingDraft = null;
-            if (peer.preparation != null) peer.preparation.valid = false;
             if (peer.upload != null) peer.upload.valid = false;
             if (peer.download != null) peer.download.valid = false;
         }
@@ -1229,26 +1074,16 @@ final class HologramServerLibrary {
 
     private void queueDownload(Peer peer, byte[] bytes, String name, NBTTagCompound request, String id,
         int artifactVersion) throws IOException {
-        String operation = request.getString("op");
-        boolean publicDownload = "download".equals(operation);
-        if (publicDownload) requirePublicCopy(peer, request);
-        else if (!"exportDraft".equals(operation)) throw new IOException("Unknown library transfer purpose");
-        if (peer.download != null) throw new IOException("A download is already active");
+        // Only an explicit public copy may reserve a download. Server draft export is a notice, never a transfer.
+        requirePublicCopy(peer, request);
         if (activeDownloads >= 4 || bytes.length > MAX_RESERVED_BYTES - downloadBytes)
             throw new IOException("Server download queue is busy; retry later");
         long task = request.getLong("clientTaskToken");
-        HologramLibraryDownload.Encoded encoded = HologramLibraryDownload.encode(
-            bytes,
-            () -> publicDownload ? publicCopyCurrent(peer, task)
-                : peer.online && !closed && (task == 0 || task > peer.retiredThrough));
-        if (publicDownload) requirePublicCopy(peer, request);
+        var encoded = HologramLibraryDownload.encode(bytes, () -> publicCopyCurrent(peer, task));
+        requirePublicCopy(peer, request);
         peer.download = new Download(encoded, task);
-        peer.download.publicDownload = publicDownload;
-        if (publicDownload) {
-            peer.download.publicId = id;
-            peer.download.publicEntry = published.get(id);
-        }
-        if ("exportDraft".equals(request.getString("op"))) peer.download.boundRequest = (NBTTagCompound) request.copy();
+        peer.download.publicId = id;
+        peer.download.publicEntry = published.get(id);
         downloadBytes += bytes.length;
         activeDownloads++;
         NBTTagCompound begin = HologramLibraryProtocol.reply("downloadBegin");
@@ -1260,20 +1095,13 @@ final class HologramServerLibrary {
         begin.setInteger("decodedTotal", bytes.length);
         begin.setString("id", id);
         begin.setString("name", name == null ? "" : name);
-        begin.setString("purpose", "exportDraft".equals(request.getString("op")) ? "draft" : "public");
+        begin.setString("purpose", "public");
         begin.setInteger("artifactVersion", artifactVersion);
-        if (publicDownload) {
-            begin.setString("sourceHash", request.getString("sourceHash"));
-            begin.setLong("sourceRevision", request.getLong("sourceRevision"));
-        }
-        begin.setBoolean("capturePreview", "exportDraft".equals(request.getString("op")));
-        begin.setBoolean(
-            "localSaveReceipt",
-            "exportDraft".equals(request.getString("op")) && !request.getString("saveReceipt")
-                .isEmpty());
+        begin.setString("sourceHash", request.getString("sourceHash"));
+        begin.setLong("sourceRevision", request.getLong("sourceRevision"));
+        begin.setBoolean("capturePreview", false);
+        begin.setBoolean("localSaveReceipt", false);
         begin.setString("localId", request.getString("replaceLocalId"));
-        if ("exportDraft".equals(request.getString("op")))
-            begin.setString("saveReceipt", request.getString("saveReceipt"));
         begin.setString("session", request.getString("session"));
         begin.setLong("planRevision", request.getLong("planRevision"));
         send(peer, begin);
@@ -1281,28 +1109,16 @@ final class HologramServerLibrary {
     }
 
     private void sendDownload(Peer peer, long now) {
-        if (!canDownload(peer.owner) && peer.download != null && peer.download.publicDownload) {
+        if (!canDownload(peer.owner) && peer.download != null) {
             long token = peer.download.clientTaskToken;
             clearDownload(peer);
             error(peer, "权限组已变更，公共蓝图读取已取消", token);
             return;
         }
-        Draft draft;
-        synchronized (this) {
-            draft = peer.pendingDraft;
-            peer.pendingDraft = null;
-        }
-        if (draft != null && draftTaskCurrent(peer.player, draft.request)) {
-            try {
-                queueDownload(peer, draft.bytes, draft.name, draft.request, "", HologramBlueprintArtifact.VERSION);
-            } catch (IOException | RuntimeException failure) {
-                error(peer, failure.getMessage(), draft.request.getLong("clientTaskToken"));
-            }
-        }
         Download download = peer.download;
         if (download == null || !peer.online) return;
-        if (!download.valid || download.publicDownload && (!publicCopyCurrent(peer, download.clientTaskToken)
-            || published.get(download.publicId) != download.publicEntry)) {
+        if (!download.valid || !publicCopyCurrent(peer, download.clientTaskToken)
+            || published.get(download.publicId) != download.publicEntry) {
             clearDownload(peer);
             error(peer, "Blueprint session changed; transfer cancelled", download.clientTaskToken);
             return;
@@ -1588,11 +1404,8 @@ final class HologramServerLibrary {
         volatile boolean online = true, admin;
         volatile Upload upload;
         volatile Download download;
-        Draft pendingDraft;
         UpgradeReport upgradeReport;
         volatile long retiredThrough;
-        Preparation preparation;
-        NBTTagCompound preparationRequest;
 
         Peer(EntityPlayerMP player) {
             this.player = player;
@@ -1600,23 +1413,6 @@ final class HologramServerLibrary {
             owner = HologramLibraryFacade.actorId(player);
             name = player.getCommandSenderName();
             copyConnection = PublicCopyConnection.capture(player);
-        }
-    }
-
-    /** Queue entry and running capability are the same object, so retirement removes queued work too. */
-    static final class Preparation implements Runnable {
-
-        final long token;
-        volatile boolean valid = true;
-        Runnable action;
-
-        Preparation(long token) {
-            this.token = token;
-        }
-
-        public void run() {
-            if (valid && action != null) action.run();
-            action = null;
         }
     }
 
@@ -1658,26 +1454,11 @@ final class HologramServerLibrary {
         long startedAt;
         long lastActivity = System.nanoTime();
         volatile boolean valid = true;
-        boolean publicDownload;
-        NBTTagCompound boundRequest;
 
         Download(HologramLibraryDownload.Encoded payload, long clientTaskToken) {
             this.payload = payload;
             this.clientTaskToken = clientTaskToken;
             this.bytes = payload.bytes;
-        }
-    }
-
-    private static final class Draft {
-
-        final byte[] bytes;
-        final String name;
-        final NBTTagCompound request;
-
-        Draft(byte[] bytes, String name, NBTTagCompound request) {
-            this.bytes = bytes;
-            this.name = name;
-            this.request = request;
         }
     }
 }
