@@ -83,11 +83,15 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
     }
 
     /** One fresh check per capacity probe; a connected but empty grid never switches to wireless EU. */
-    double transferCapacity(double amount) {
-        if (aeAvailable()) return extract(amount, true);
-        double factor = aeToEu();
+    static double transferCapacity(EntityPlayerMP player, String key, double amount) {
+        var bank = new HologramEnergyNetwork(player, key);
+        if (bank.connection != null) return bank.extract(amount, true);
+        double factor = bank.aeToEu();
         if (!Double.isFinite(factor) || factor <= 0) return 0;
-        return Math.min(amount, euAvailable().doubleValue() / factor);
+        return Math.min(
+            amount,
+            bank.euAvailable()
+                .doubleValue() / factor);
     }
 
     @Override

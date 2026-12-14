@@ -86,13 +86,17 @@ public final class HologramEnergy {
 
         /** Rechecks and pays from this quote's bound banks. Preview values cannot authorize restoration. */
         public synchronized Receipt consume() {
+            return consume(true);
+        }
+
+        private Receipt consume(boolean previewed) {
             if (consumed) throw new IllegalStateException("Energy quote already consumed");
             consumed = true;
             if (!affordable) return null;
             BigInteger paidEu = BigInteger.ZERO;
             double paidAe = 0;
             try {
-                if (ae > 0 && (!bank.aeAvailable() || bank.takeAe(ae, true) < ae)) return null;
+                if (ae > 0 && (!bank.aeAvailable() || previewed && bank.takeAe(ae, true) < ae)) return null;
                 if (eu.signum() > 0) {
                     if (!bank.takeEu(eu)) return null;
                     paidEu = eu;
@@ -154,6 +158,11 @@ public final class HologramEnergy {
         if (eu.signum() < 0 || !Double.isFinite(ae) || ae < 0)
             throw new IllegalArgumentException("Invalid persisted energy receipt");
         return new Receipt(bank, eu, ae, source);
+    }
+
+    /** No intervening owner callback or escaped quote. Live authority and actual extraction are still required. */
+    static Receipt payNow(Demand demand, Bank bank) {
+        return quote(demand, bank).consume(false);
     }
 
     public static Quote quote(Demand demand, Bank bank) {

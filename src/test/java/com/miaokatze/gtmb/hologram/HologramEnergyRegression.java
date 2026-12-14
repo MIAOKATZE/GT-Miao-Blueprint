@@ -18,6 +18,7 @@ public final class HologramEnergyRegression {
 
     public static void run() {
         singleSnapshotAndLiveReadmission();
+        immediatePaymentStillRequiresAuthorityAndExactReceipt();
         realWithdrawalAndSingleUse();
         runtimeConversionAndFallback();
         perCellConversionRounding();
@@ -42,6 +43,29 @@ public final class HologramEnergyRegression {
             check(
                 quote.consume() == null && bank.simulations == 2 && bank.eu.equals(BigInteger.ONE),
                 "A quote cannot authorize a withdrawal after power is lost");
+        }
+    }
+
+    private static void immediatePaymentStillRequiresAuthorityAndExactReceipt() {
+        for (int amount = 1; amount <= 64; amount++) {
+            var demand = new HologramEnergy.Demand();
+            demand.ae = BigDecimal.valueOf(amount);
+            demand.eu = BigInteger.ONE;
+            for (int outcome = 0; outcome < 4; outcome++) {
+                var bank = new Bank(100, outcome == 3 ? amount - 1 : amount, true);
+                bank.disconnectAfterPreview = outcome == 1;
+                bank.partial = outcome == 2;
+                var receipt = HologramEnergy.payNow(demand, bank);
+                check(bank.simulations == 1, "An immediate debit needs one capacity simulation");
+                if (outcome == 0) {
+                    check(receipt != null && bank.ae == 0 && bank.eu.intValue() == 99, "Immediate debit");
+                    receipt.refund();
+                    receipt.refund();
+                } else check(receipt == null, "Disconnected, partial or short immediate debit");
+                check(
+                    bank.ae == (outcome == 3 ? amount - 1 : amount) && bank.eu.intValue() == 100,
+                    "Failed payment or repeated refund changed the balance");
+            }
         }
     }
 
@@ -142,7 +166,7 @@ public final class HologramEnergyRegression {
 
         BigInteger eu;
         double ae;
-        boolean connected, partial;
+        boolean connected, partial, disconnectAfterPreview;
         int simulations, balanceReads;
         double rfRatio = 100, aeRatio = 0.5;
 
@@ -172,7 +196,10 @@ public final class HologramEnergyRegression {
         }
 
         public double takeAe(double amount, boolean simulate) {
-            if (simulate) simulations++;
+            if (simulate) {
+                simulations++;
+                if (disconnectAfterPreview) connected = false;
+            }
             double taken = Math.min(ae, amount);
             if (!simulate) {
                 if (partial) taken /= 2;
