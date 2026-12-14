@@ -3228,7 +3228,8 @@ final class HologramFourMachineRuntimeProbe {
         report.put("recoveryClear", true);
         boolean passed = retainedClientFinished;
         for (String proof : new String[] { "passed", "retainedFullNbtVerified", "retainedSourceFileUnchanged",
-            "permissionRefundExact", "permissionObservedRestoredPrivateNbt", "permissionRefusalProjectionRetired" })
+            "permissionRefundExact", "permissionObservedRestoredPrivateNbt", "permissionRefusalClosed",
+            "permissionRefusalRetryable", "successfulRetryProjectionRetired" })
             passed &= Boolean.TRUE.equals(evidence.get(proof));
         report.put("retainedBlueprintPassed", passed);
         report.put("retainedBlueprintOutcome", passed ? "PASS" : "FAIL");

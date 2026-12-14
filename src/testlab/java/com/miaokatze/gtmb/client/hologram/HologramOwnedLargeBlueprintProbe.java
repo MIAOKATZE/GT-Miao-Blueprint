@@ -94,6 +94,8 @@ public final class HologramOwnedLargeBlueprintProbe {
     private CompletableFuture<Catalog> file;
     private Object originalStore, temporaryStore;
     private volatile Attempt attempt;
+    private UUID refusedId;
+    private HologramState lockedPreview;
     private int clientStage;
     private boolean cancellationSent;
     private volatile boolean postObserved;
@@ -185,7 +187,7 @@ public final class HologramOwnedLargeBlueprintProbe {
             return;
         }
         if (worldStage == 1 && !cleared) {
-            require(
+            if (!vetoVerified) require(
                 world.getBlock(ax, ay - 1, az) == Blocks.glass && world.setBlockToAir(ax, ay - 1, az),
                 "Owned temporary lock support did not clear");
             for (var w : catalog.witnesses) require(
@@ -206,10 +208,7 @@ public final class HologramOwnedLargeBlueprintProbe {
             if (retainedNbt && !vetoVerified) {
                 verifyVetoRefund();
                 vetoEnabled = false;
-                require(
-                    owned.isAirBlock(ax, ay - 1, az) && owned.setBlock(ax, ay - 1, az, Blocks.glass),
-                    "Retained retry support is not empty owned space");
-                temporaryBlocks.add(new int[] { ax, ay - 1, az });
+                require(owned.isAirBlock(ax, ay - 1, az), "Retry must not rely on artificial support");
                 witnessedTerminal = true;
                 vetoVerified = true;
                 return;
@@ -306,6 +305,7 @@ public final class HologramOwnedLargeBlueprintProbe {
                 require(
                     placement.locked() && Arrays.equals(placement.anchor(), new int[] { ax, ay, az }),
                     "Normal ghost lock failed or used a different anchor");
+                lockedPreview = placement.display();
                 placement.use(false);
                 require(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen, "No normal material review");
                 worldStage = 1;
@@ -326,7 +326,7 @@ public final class HologramOwnedLargeBlueprintProbe {
                     "BLUEPRINT_BUILD",
                     false);
                 review.localAction(LocalAction.SUBMIT);
-                evidence.put("ordinaryMaterialConfirm", 1);
+                evidence.put("ordinaryMaterialConfirm", retrying ? 2 : 1);
                 clientStage++;
             }
             case 3 -> {
@@ -342,7 +342,7 @@ public final class HologramOwnedLargeBlueprintProbe {
                     if (admissionPolls < 2) return false;
                     boolean automaticallyClosed = mc.currentScreen == null;
                     evidence.put("automaticallyClosedDuringConstruction", automaticallyClosed);
-                    if (Boolean.getBoolean("gtmb.testlab.nativeConstructionContracts")) require(
+                    if (retainedNbt || Boolean.getBoolean("gtmb.testlab.nativeConstructionContracts")) require(
                         automaticallyClosed,
                         "Candidate construction must close the confirmation UI after admission");
                     require(
@@ -379,17 +379,27 @@ public final class HologramOwnedLargeBlueprintProbe {
                     require(
                         terminal.phase == HologramNativeLocalConstruction.Phase.FAILED,
                         "Protected retained-NBT placement did not report a failed/partial terminal");
+                    // Both native transports keep a failed lock retryable. The job must be gone, not the
+                    // player's exact source. A fresh load would hide a stale owner or a second debit for stone.
+                    if (attempt() != null || placement.submitting()) return false;
                     require(
-                        placement.worldDisplay(System.nanoTime()) == null,
-                        "Refused retained placement kept an active world projection");
-                    evidence.put("permissionRefusalProjectionRetired", true);
+                        mc.currentScreen == null && placement.locked() && placement.worldDisplay(System.nanoTime()) == lockedPreview
+                            && Arrays.equals(placement.anchor(), new int[] { ax, ay, az }),
+                        "Refusal did not release the job and retain the same retryable anchor");
+                    refusedId = attempt.id;
                     evidence.put("permissionRefusalPhase", terminal.phase.name());
+                    evidence.put("permissionRefusalId", refusedId.toString());
+                    evidence.put("permissionRefusalClosed", evidence.get("automaticallyClosedDuringConstruction"));
+                    evidence.put("permissionRefusalRetryable", true);
+                    placement.use(false);
+                    require(mc.currentScreen instanceof HologramLibraryMaterialReviewScreen,
+                        "Retry could not reopen the ordinary material review on the same lock");
                     terminal = null;
                     attempt = null;
                     witnessedTerminal = false;
                     cleared = false;
-                    worldStage = 0;
-                    clientStage = 0;
+                    worldStage = 1;
+                    clientStage = 2;
                     retrying = true;
                     evidence.remove("manuallyClosedDuringConstruction");
                     evidence.remove("admissionClientPolls");
@@ -400,6 +410,13 @@ public final class HologramOwnedLargeBlueprintProbe {
                     postObserved = true;
                 }
                 if (!witnessedTerminal || !restored) return false;
+                if (retainedNbt) {
+                    if (attempt() != null || placement.submitting()) return false;
+                    require(!attempt.id.equals(refusedId) && !placement.active() && placement.display() == null
+                        && mc.currentScreen == null, "Successful retry did not retire the exact placement owner");
+                    evidence.put("permissionRetryId", attempt.id.toString());
+                    evidence.put("successfulRetryProjectionRetired", true);
+                }
                 require(
                     placement.worldDisplay(System.nanoTime()) == null,
                     "World projection survived the terminal placement receipt");
