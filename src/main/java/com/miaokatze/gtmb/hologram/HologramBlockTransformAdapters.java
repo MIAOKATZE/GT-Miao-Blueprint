@@ -71,6 +71,23 @@ final class HologramBlockTransformAdapters {
         add(
             d -> d.type("com.carpentersblocks.") || d.id("TileEntityCarpentersBlock"),
             HologramBlockTransformCarpenters::turn);
+        add(
+            d -> d.type(HologramEnderStoragePlacement.BLOCK_ENDER_STORAGE)
+                || HologramEnderStoragePlacement.isEnderStorageTag(d.tile),
+            (d, v) -> enderStorage(d.tile, v));
+        HologramCutTransforms.install(new CutTransforms.Adapter() {
+
+            @Override
+            public boolean accepts(CutTransforms.State state) {
+                return HologramEnderStoragePlacement.isEnderStorageBlock(state.block)
+                    || HologramEnderStoragePlacement.isEnderStorageTag(state.tile);
+            }
+
+            @Override
+            public void transform(CutTransforms.State state, CutTransforms.Transform transform) throws IOException {
+                enderStorage(state.tile, transform);
+            }
+        });
     }
 
     private static void add(Predicate<HologramBlockTransforms.Data> match, TurnAction action) {
@@ -167,5 +184,34 @@ final class HologramBlockTransformAdapters {
             zz = oldX;
         }
         return new int[] { xx, y[side], zz };
+    }
+
+    /** EnderStorage rot encoding: 0=SOUTH(3), 1=WEST(4), 2=NORTH(2), 3=EAST(5). */
+    private static final int[] ENDER_STORAGE_ROT_TO_DIR = { ForgeDirection.SOUTH.ordinal(),
+        ForgeDirection.WEST.ordinal(), ForgeDirection.NORTH.ordinal(), ForgeDirection.EAST.ordinal() };
+
+    static void enderStorage(NBTTagCompound tag, boolean vertical) throws IOException {
+        enderStorage(tag, HologramCutTransformDirections.step(vertical));
+    }
+
+    /** Closed horizontal D4 mapping for EnderStorage rot (0=S/1=W/2=N/3=E); vertical rotations/mirrors throw. */
+    static void enderStorage(NBTTagCompound tag, CutTransforms.Transform pose) throws IOException {
+        if (pose == null) throw new IOException("EnderStorage transform is required");
+        if (pose.direction(ForgeDirection.UP.ordinal()) != ForgeDirection.UP.ordinal()
+            || pose.direction(ForgeDirection.DOWN.ordinal()) != ForgeDirection.DOWN.ordinal()) {
+            throw new IOException("EnderStorage supports horizontal D4 transforms only");
+        }
+        if (tag == null || !tag.hasKey("rot")) return;
+        if (!tag.hasKey("rot", 99)) throw new IOException("Invalid EnderStorage rot tag type");
+        int rot = tag.getInteger("rot");
+        if (rot < 0 || rot > 3) throw new IOException("Invalid EnderStorage rot: " + rot);
+        int nextDir = pose.direction(ENDER_STORAGE_ROT_TO_DIR[rot]);
+        int nextRot;
+        if (nextDir == ForgeDirection.SOUTH.ordinal()) nextRot = 0;
+        else if (nextDir == ForgeDirection.WEST.ordinal()) nextRot = 1;
+        else if (nextDir == ForgeDirection.NORTH.ordinal()) nextRot = 2;
+        else if (nextDir == ForgeDirection.EAST.ordinal()) nextRot = 3;
+        else throw new IOException("EnderStorage supports horizontal D4 transforms only");
+        tag.setByte("rot", (byte) nextRot);
     }
 }

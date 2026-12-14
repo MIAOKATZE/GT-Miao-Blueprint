@@ -15,7 +15,10 @@ import time
 import uuid
 import zipfile
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 
 def standard_namespace(path):
@@ -96,6 +99,8 @@ def validate_runtime(java, *, jvms=2):
 
 def assert_idle(targets=None):
     """Reject only Java using the selected instance directories; never terminate a JVM."""
+    if psutil is None:
+        raise RuntimeError("psutil is required for live JVM occupancy checks")
     if targets is None:
         targets = (FIXTURE / "client", FIXTURE / "server")
     prefixes = tuple(standard_namespace(Path(target).resolve()).as_posix().casefold().rstrip("/")

@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutput;
 import java.io.DataOutputStream;
@@ -19,7 +18,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import net.minecraft.block.Block;
@@ -35,6 +33,7 @@ import net.minecraftforge.fluids.Fluid;
 import net.minecraftforge.fluids.FluidRegistry;
 
 import com.miaokatze.gtmb.api.ResourceContainers;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
 import com.miaokatze.miaokatzecore.api.items.NativeItemIds;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
@@ -395,15 +394,7 @@ public final class HologramBlueprintNbt {
             byte[] compressed = Base64.getDecoder()
                 .decode(value);
             if (compressed.length > MAX_COMPRESSED) throw new IOException("蓝图压缩NBT超出上限");
-            try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-                byte[] buffer = new byte[8192];
-                int total = 0, count;
-                while ((count = input.read(buffer)) != -1) {
-                    if (count > MAX_EXPANDED - total) throw new IOException("蓝图展开NBT超出上限");
-                    total += count;
-                }
-                return total;
-            }
+            return NativeBlueprintNbt.gunzip(compressed, MAX_COMPRESSED, MAX_EXPANDED, -1).length;
         } catch (IllegalArgumentException invalid) {
             throw new IOException("蓝图NBT编码无效", invalid);
         }
@@ -589,11 +580,13 @@ public final class HologramBlueprintNbt {
     }
 
     static boolean protectedKey(NBTTagCompound source, String key) {
-        return protectedKey(key) || "cbOwner".equals(key) && HologramDeidentification.carpenterOwner(source);
+        return protectedKey(key) || "cbOwner".equals(key) && HologramDeidentification.carpenterOwner(source)
+            || HologramEnderStoragePlacement.isProtectedKey(null, source, key);
     }
 
     static boolean protectedKey(Block block, NBTTagCompound source, String key) {
-        return protectedKey(key) || "cbOwner".equals(key) && HologramDeidentification.carpenterOwner(block, source);
+        return protectedKey(key) || "cbOwner".equals(key) && HologramDeidentification.carpenterOwner(block, source)
+            || HologramEnderStoragePlacement.isProtectedKey(block, source, key);
     }
 
     /** Exact audited paired asset schema. An omitted type or quantity cannot leave a malformed phantom payload. */
@@ -861,6 +854,9 @@ public final class HologramBlueprintNbt {
                 String key = (String) raw;
                 if (HologramFullPreservation.TAG.equals(key) || HologramFullPreservation.preserves(compound, key))
                     continue;
+                if (!ownerContext && !coverContext
+                    && "owner".equalsIgnoreCase(key)
+                    && HologramEnderStoragePlacement.isEnderStorageTag(compound)) continue;
                 String normalized = key.toLowerCase(Locale.ROOT);
                 NBTBase original = compound.getTag(key);
                 if (stripCovers && coverKey(normalized)) {

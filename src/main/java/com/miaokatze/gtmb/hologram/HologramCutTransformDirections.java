@@ -45,7 +45,7 @@ final class HologramCutTransformDirections {
                 return true;
             }
         }
-        return HologramCutTransformMetadata.apply(state, pose);
+        return HologramCutTransformMetadata.applyResult(state, pose) >= 0;
     }
 
     private static boolean type(CutTransforms.State state, String prefix) {

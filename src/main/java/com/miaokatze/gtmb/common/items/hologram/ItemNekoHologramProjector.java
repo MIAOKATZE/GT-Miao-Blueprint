@@ -11,6 +11,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 
 import com.gtnewhorizon.structurelib.item.ItemConstructableTrigger;
@@ -73,16 +74,19 @@ public class ItemNekoHologramProjector extends ItemConstructableTrigger {
     @Override
     public void onUpdate(ItemStack stack, World world, Entity entity, int slot, boolean selected) {
         super.onUpdate(stack, world, entity, slot, selected);
-        if (selected && !world.isRemote && entity instanceof EntityPlayerMP player)
-            HologramService.initializeHeldProjectorIdentity(player, world, slot, stack);
-        if (!world.isRemote && entity instanceof EntityPlayer
-            && stack.hasTagCompound()
-            && stack.getTagCompound()
-                .getBoolean("gtitHologramAreaSelecting")
-            && !HologramService.isAreaSelecting((EntityPlayer) entity, stack)) {
-            stack.getTagCompound()
-                .removeTag("gtitHologramAreaSelecting");
-            ((EntityPlayer) entity).inventory.markDirty();
+        if (world.isRemote || !(entity instanceof EntityPlayer player)) return;
+        NBTTagCompound tag = stack.getTagCompound();
+        if (selected && player instanceof EntityPlayerMP mp
+            && (tag == null || !tag.hasKey("gtitHologramToolId")
+                || tag.hasKey("gtitHologramToolId", 8) && tag.getString("gtitHologramToolId")
+                    .isEmpty())) {
+            HologramService.initializeHeldProjectorIdentity(mp, world, slot, stack);
+            tag = stack.getTagCompound();
+        }
+        if (tag != null && tag.getBoolean("gtitHologramAreaSelecting")
+            && !HologramService.isAreaSelecting(player, stack)) {
+            tag.removeTag("gtitHologramAreaSelecting");
+            player.inventory.markDirty();
         }
     }
 

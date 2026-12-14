@@ -3,14 +3,14 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import net.minecraft.nbt.NBTTagCompound;
+
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
 
 /** Whole-file compression runs only on the library workers; packet and decoded limits remain independent. */
 public final class HologramLibraryDownload {
@@ -74,18 +74,8 @@ public final class HologramLibraryDownload {
         byte[] decoded;
         MessageDigest digest = HologramLibraryProtocol.digest();
         if ("gzip".equals(encoding)) {
-            decoded = new byte[decodedTotal];
-            try (GZIPInputStream input = new GZIPInputStream(new ByteArrayInputStream(bytes))) {
-                int offset = 0;
-                while (offset < decoded.length) {
-                    int count = input.read(decoded, offset, decoded.length - offset);
-                    if (count < 0) throw new IOException("Truncated decoded download");
-                    digest.update(decoded, offset, count);
-                    offset += count;
-                }
-                // Also consumes and validates the gzip trailer; reject expansion past the declared bound.
-                if (input.read() != -1) throw new IOException("Decoded download exceeds declared size");
-            }
+            decoded = NativeBlueprintNbt.gunzip(bytes, HologramLibraryProtocol.MAX_BYTES, decodedTotal, decodedTotal);
+            digest.update(decoded);
         } else {
             decoded = bytes;
             digest.update(decoded);

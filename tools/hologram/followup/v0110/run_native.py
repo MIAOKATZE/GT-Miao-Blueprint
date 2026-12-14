@@ -15,7 +15,10 @@ import time
 import uuid
 import zipfile
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 
 def standard_namespace(path):
@@ -87,6 +90,8 @@ def save(path, value):
 
 def assert_idle():
     """Never terminate a pre-existing JVM: all workspace-owned Java must already be stopped."""
+    if psutil is None:
+        raise RuntimeError("psutil is required for live JVM occupancy checks")
     prefix = ROOT.as_posix().casefold().rstrip("/")
     for process in psutil.process_iter(["pid", "name"]):
         if (process.info["name"] or "").casefold() not in ("java.exe", "javaw.exe", "java"):

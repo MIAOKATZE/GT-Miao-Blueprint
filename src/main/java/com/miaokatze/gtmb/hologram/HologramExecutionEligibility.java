@@ -132,8 +132,8 @@ final class HologramExecutionEligibility {
                 throw new IOException("原生设备配置与实际付款材料不符");
             return;
         }
-        if (saved && block == Blocks.chest && tile != null && !tile.hasNoTags()) {
-            requireSavedChest(metadata, sample, HologramBlueprintNbt.nativePayload(tile));
+        if (saved && (block == Blocks.chest || block == Blocks.trapped_chest) && tile != null && !tile.hasNoTags()) {
+            requireSavedChest(block, metadata, sample, HologramBlueprintNbt.nativePayload(tile));
             // Only eligibility is projected here. The saved target still pays for the original inventory,
             // places the native ItemBlock, verifies retained state and honors the normal Forge veto.
             tile = null;
@@ -150,9 +150,10 @@ final class HologramExecutionEligibility {
         HologramPresets.validateMaterialVariant(block, metadata, sample);
     }
 
-    private static void requireSavedChest(int metadata, ItemStack sample, NBTTagCompound tag) throws IOException {
+    private static void requireSavedChest(Block block, int metadata, ItemStack sample, NBTTagCompound tag)
+        throws IOException {
         if (metadata < 2 || metadata > 5
-            || sample.getItem() != net.minecraft.item.Item.getItemFromBlock(Blocks.chest)
+            || sample.getItem() != net.minecraft.item.Item.getItemFromBlock(block)
             || sample.getItemDamage() != 0
             || sample.hasTagCompound()
             || tag == null
@@ -165,7 +166,7 @@ final class HologramExecutionEligibility {
                 && !"CustomName".equals(field)) throw new IOException("箱子包含未适配的状态");
         }
         var tile = HologramNativePlacement
-            .createDetached(Blocks.chest, metadata, tag, HologramResourceWorld.create(Blocks.chest, metadata));
+            .createDetached(block, metadata, tag, HologramResourceWorld.create(block, metadata));
         if (tile.getClass() != net.minecraft.tileentity.TileEntityChest.class) throw new IOException("箱子原生类型不匹配");
         var chest = (net.minecraft.tileentity.TileEntityChest) tile;
         for (int slot = 0; slot < chest.getSizeInventory(); slot++) {

@@ -35,6 +35,7 @@ final class HologramAssemblyFieldDraw {
     private IntBuffer indices = BufferUtils.createIntBuffer(order.length * 6);
     private boolean textured;
     private int count, buffer, elements, vao;
+    private int vboCapacityBytes, iboCapacityBytes;
     private final Program[] programs = new Program[2];
     private final boolean[] failed = new boolean[2];
 
@@ -71,6 +72,8 @@ final class HologramAssemblyFieldDraw {
         d.buffer = 0;
         d.elements = 0;
         d.vao = 0;
+        d.vboCapacityBytes = 0;
+        d.iboCapacityBytes = 0;
     }
 
     void begin() {
@@ -178,13 +181,14 @@ final class HologramAssemblyFieldDraw {
             GTMiaoBlueprint.LOG.warn("Could not load assembly impact shaders", e);
             return 0;
         }
-        try (var saved = new HologramAssemblyPost.DrawState(pressure ? 2 : -1);
-            var atlas = textured ? new HologramAssemblyPost.DrawState(1) : null) {
+        try (var saved = new HologramAssemblyPost.DrawState(pressure ? 2 : -1, textured ? 1 : -1)) {
             if (saved.vaos && vao == 0) vao = HologramAssemblyPost.newVao();
             saved.vao(vao);
             if (buffer == 0) {
                 buffer = GL15.glGenBuffers();
                 elements = GL15.glGenBuffers();
+                vboCapacityBytes = 0;
+                iboCapacityBytes = 0;
             }
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             GL11.glDepthFunc(GL11.GL_LEQUAL);
@@ -200,6 +204,7 @@ final class HologramAssemblyFieldDraw {
                     .getTextureManager()
                     .getTexture(TextureMap.locationBlocksTexture);
                 if (texture == null) return 0;
+                GL13.glActiveTexture(GL13.GL_TEXTURE1);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture.getGlTextureId());
                 GL20.glUniform1i(p.atlas, 1);
             }
@@ -252,10 +257,22 @@ final class HologramAssemblyFieldDraw {
                     .put(j + 2);
             }
             indices.flip();
+            int vboBytes = count * QUAD * Float.BYTES;
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
-            GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
+            if (vboBytes > vboCapacityBytes) {
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
+                vboCapacityBytes = vboBytes;
+            } else {
+                GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, upload);
+            }
+            int iboBytes = count * 6 * Integer.BYTES;
             GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, elements);
-            GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STREAM_DRAW);
+            if (iboBytes > iboCapacityBytes) {
+                GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STREAM_DRAW);
+                iboCapacityBytes = iboBytes;
+            } else {
+                GL15.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0L, indices);
+            }
             attribute(p.pos, 3, 0);
             attribute(p.uv, 2, 3);
             attribute(p.fx, 4, 5);

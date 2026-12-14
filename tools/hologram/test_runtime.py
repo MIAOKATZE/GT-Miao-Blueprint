@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -75,7 +76,22 @@ class RuntimeBudget(unittest.TestCase):
                     self.assertEqual([(kw.arg, kw.value.value) for kw in gates[0].keywords], [('jvms', 1)])
 
 
+class _FakeNoSuchProcess(Exception):
+    pass
+
+
+class _FakeAccessDenied(Exception):
+    pass
+
+
 class InstanceOccupancy(unittest.TestCase):
+    def fake_psutil(self, processes):
+        return SimpleNamespace(
+            NoSuchProcess=_FakeNoSuchProcess,
+            AccessDenied=_FakeAccessDenied,
+            process_iter=Mock(return_value=processes),
+        )
+
     def process(self, runner, cwd, command=()):
         process = Mock()
         process.pid = 123
@@ -89,47 +105,59 @@ class InstanceOccupancy(unittest.TestCase):
             processes = [self.process(runner, runner.ROOT.parent / "Other-Mod", ["java", "GradleDaemon"]),
                          self.process(runner, runner.ROOT, ["java", "-cp", str(runner.ROOT / "build/classes")]),
                          self.process(runner, runner.FIXTURE / "client-other", ["java"])]
-            with self.subTest(runner=runner.__name__), patch.object(runner.psutil, 'process_iter', return_value=processes):
+            with self.subTest(runner=runner.__name__), patch.object(runner, 'psutil', self.fake_psutil(processes)):
                 runner.assert_idle()
 
     def test_each_target_and_its_descendants_stay_exclusive(self):
         for runner in (loaded, composite):
             for role in ('client', 'server'):
+                fake = self.fake_psutil([])
                 process = self.process(runner, runner.FIXTURE / role / 'child')
-                process.cmdline.side_effect = runner.psutil.AccessDenied(123)
+                process.cmdline.side_effect = fake.AccessDenied(123)
+                fake.process_iter.return_value = [process]
                 with self.subTest(runner=runner.__name__, role=role), \
-                        patch.object(runner.psutil, 'process_iter', return_value=[process]):
+                        patch.object(runner, 'psutil', fake):
                     with self.assertRaisesRegex(RuntimeError, 'Target instance Java PID 123'):
                         runner.assert_idle()
                     process.cmdline.assert_not_called()
 
     def test_target_command_is_detected_when_cwd_is_unavailable(self):
         for runner in (loaded, composite):
+            fake = self.fake_psutil([])
             process = self.process(runner, runner.ROOT, ['java', '--gameDir=' + str(runner.FIXTURE / 'client')])
-            process.cwd.side_effect = runner.psutil.AccessDenied(123)
-            with self.subTest(runner=runner.__name__), patch.object(runner.psutil, 'process_iter', return_value=[process]):
+            process.cwd.side_effect = fake.AccessDenied(123)
+            fake.process_iter.return_value = [process]
+            with self.subTest(runner=runner.__name__), patch.object(runner, 'psutil', fake):
                 with self.assertRaisesRegex(RuntimeError, 'Target instance Java PID 123'):
                     runner.assert_idle()
 
     def test_unrelated_and_unknown_access_denied_processes_are_allowed(self):
         for runner in (loaded, composite):
+            fake = self.fake_psutil([])
             unrelated = self.process(runner, runner.ROOT.parent / 'Other-Mod')
-            unrelated.cmdline.side_effect = runner.psutil.AccessDenied(123)
+            unrelated.cmdline.side_effect = fake.AccessDenied(123)
             unknown = self.process(runner, runner.ROOT)
-            unknown.cwd.side_effect = runner.psutil.AccessDenied(123)
-            unknown.cmdline.side_effect = runner.psutil.AccessDenied(123)
+            unknown.cwd.side_effect = fake.AccessDenied(123)
+            unknown.cmdline.side_effect = fake.AccessDenied(123)
+            fake.process_iter.return_value = [unrelated, unknown]
             with self.subTest(runner=runner.__name__), \
-                    patch.object(runner.psutil, 'process_iter', return_value=[unrelated, unknown]):
+                    patch.object(runner, 'psutil', fake):
                 runner.assert_idle()
 
     def test_server_only_target_allows_an_independent_client(self):
         client = self.process(composite, composite.FIXTURE / 'client')
         server = self.process(composite, composite.FIXTURE / 'server')
-        with patch.object(composite.psutil, 'process_iter', return_value=[client]):
+        with patch.object(composite, 'psutil', self.fake_psutil([client])):
             composite.assert_idle(targets=(composite.FIXTURE / 'server',))
-        with patch.object(composite.psutil, 'process_iter', return_value=[server]):
+        with patch.object(composite, 'psutil', self.fake_psutil([server])):
             with self.assertRaisesRegex(RuntimeError, 'Target instance Java PID 123'):
                 composite.assert_idle(targets=(composite.FIXTURE / 'server',))
+
+    def test_missing_psutil_fails_closed(self):
+        for runner in (loaded, composite):
+            with self.subTest(runner=runner.__name__), patch.object(runner, 'psutil', None):
+                with self.assertRaisesRegex(RuntimeError, 'psutil'):
+                    runner.assert_idle()
 
     def test_native_contracts_checks_only_its_server(self):
         tree = ast.parse(Path(contracts.__file__).read_text(encoding='utf-8'))

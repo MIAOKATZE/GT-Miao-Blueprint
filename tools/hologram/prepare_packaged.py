@@ -14,7 +14,6 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[2]
-V008_BASELINE_SHA = '45c37b3f6a0fa83bbe11ddffddf3f2fb5ca8c8ef855dc9814dac7f559527d66f'
 PRIVATE = re.compile(r'account|credential|password|token|secret|authlib|session', re.I)
 PRIVATE_VALUE = re.compile(
     r'(?im)(?:^|[,{])[ \t]*["\']?[\w.:-]{0,64}'
@@ -130,11 +129,11 @@ def main():
     parser.add_argument('--instance', type=Path, required=True)
     parser.add_argument('--prism-data', type=Path, required=True)
     parser.add_argument('--jar', type=Path, required=True)
-    parser.add_argument('--run', required=True, help='Fresh directory suffix, e.g. candidate-v008-01')
+    parser.add_argument('--run', required=True, help='Fresh directory suffix, e.g. candidate-01')
     parser.add_argument('--java', type=Path, required=True)
     parser.add_argument('--jvm-arg', action='append', default=[])
     parser.add_argument('--probe-addon', type=Path)
-    parser.add_argument('--profile', choices=['native-v008', 'adjacent-v009', 'adjacent-v008-baseline', 'v016-gui'], default='native-v008')
+    parser.add_argument('--profile', choices=['standard', 'adjacent-preview'], default='standard')
     parser.add_argument('--width', type=int, default=1280)
     parser.add_argument('--height', type=int, default=800)
     parser.add_argument('--finish-incomplete', action='store_true',
@@ -150,8 +149,6 @@ def main():
         parser.error('Java executable is missing')
     if not normal.is_file() or re.search(r'-(dev|sources)\.jar$', normal.name, re.I):
         parser.error('An existing normal reobfuscated jar is required')
-    if args.profile == 'adjacent-v008-baseline' and digest(normal) != V008_BASELINE_SHA:
-        parser.error('Adjacent v008 baseline requires the unchanged official normal jar SHA256')
     with zipfile.ZipFile(normal) as archive:
         normal_classes = {name for name in archive.namelist() if name.endswith('.class')}
         if 'com/miaokatze/gtmb/GTMB.class' not in archive.namelist() and not any(
@@ -208,21 +205,11 @@ def main():
         shutil.copy2(args.probe_addon, client / 'mods' / args.probe_addon.name)
     (client / 'options.txt').write_text(
         options_text(width, height), encoding='utf-8')
-    baseline_profile = args.profile == 'adjacent-v008-baseline'
-    gui_profile = args.profile == 'v016-gui'
-    if gui_profile and not args.probe_addon:
-        parser.error('v016-gui requires the test-only production GUI addon')
-    profile_args = [] if args.profile in ('native-v008', 'v016-gui') else [
+    profile_args = [] if args.profile == 'standard' else [
         '-Dgtmb.hologram.productionAdjacentPreview=true', '-Dgtmb.hologram.extendedCompatibilitySmoke=true']
-    if gui_profile:
-        (fixture / 'receipts').mkdir()
-        profile_args.extend(['-Dgtmb.v016.productionGui=true', '-Dgtmb.v016.output=' + str(fixture / 'receipts')])
-    if baseline_profile:
-        profile_args.append('-Dgtmb.hologram.productionAdjacentBaselineWitness=true')
-        profile_args.append('-Dgtmb.hologram.energyNetworkSmoke=false')
     launch = ['-Xms768M', '-Xmx4096M'] + jvm + args.jvm_arg + profile_args + [
-        '-Dgtmb.hologram.packagedPreviewProbe=' + ('false' if gui_profile else 'true'),
-        '-Dgtmb.hologram.productionPreviewSmoke=' + ('false' if baseline_profile or gui_profile else 'true'),
+        '-Dgtmb.hologram.packagedPreviewProbe=true',
+        '-Dgtmb.hologram.productionPreviewSmoke=true',
         '-Dgtmb.hologram.packagedProbeDir=' + str(fixture),
         '-Djava.library.path=' + str(client / 'natives'), '-cp',
         ';'.join(str(path) for path in libraries), main_class,
@@ -238,8 +225,7 @@ def main():
                'normal_jar': normal.name, 'normal_sha256': digest(normal), 'main_class': main_class,
                'library_count': len(libraries), 'mod_count': len(list((client / 'mods').rglob('*.jar'))),
                'window_size': [width, height], 'windows_working_area': working_area, 'gui_scale': 2,
-               'profile': args.profile, 'expected_source_cells': 0 if gui_profile else 7 if args.profile == 'native-v008' else 57,
-               'baseline_witness_addon_required': baseline_profile,
+               'profile': args.profile, 'expected_source_cells': 7 if args.profile == 'standard' else 57,
                'user_worlds_copied': False, 'launcher_accounts_read': False,
                'user_gtmb_presets_copied': False,
                'scripts': 'Only .zs files; credential paths and nonempty credential values excluded',

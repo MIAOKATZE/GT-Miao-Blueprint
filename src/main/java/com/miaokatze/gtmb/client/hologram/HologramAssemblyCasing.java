@@ -33,6 +33,17 @@ final class HologramAssemblyCasing {
         captured.clear();
         panels.clear();
         selected = null;
+        selectedCount = 0;
+    }
+
+    void resetSelection() {
+        panels.clear();
+        selected = null;
+        selectedCount = 0;
+    }
+
+    boolean isSelected(HologramAssemblyGeometry geo) {
+        return geo != null && selected == geo && selectedCount == captured.size();
     }
 
     private static double value(int[] vertices, int at) {
@@ -134,13 +145,22 @@ final class HologramAssemblyCasing {
     }
 
     void select(Frame f, HologramAssemblyGeometry geo) {
+        select(f, geo, Long.MAX_VALUE);
+    }
+
+    boolean select(Frame f, HologramAssemblyGeometry geo, long deadline) {
+        if (geo == null || !geo.isComplete()) return false;
         if (selected != geo) {
             selected = geo;
             selectedCount = 0;
             panels.clear();
         }
         double spread = Math.min(7, 1.8 + .32 * Math.cbrt(geo.volume));
+        int processed = 0;
         for (; selectedCount < captured.size(); selectedCount++) {
+            if (deadline != Long.MAX_VALUE && processed > 0 && (processed & 63) == 0 && System.nanoTime() >= deadline)
+                return false;
+            processed++;
             Face face = captured.get(selectedCount);
             int x = face.x - f.minX(), y = face.y - f.minY(), z = face.z - f.minZ(), s = face.side;
             int nx = HologramAssemblyGeometry.DX[s], nz = HologramAssemblyGeometry.DZ[s];
@@ -190,5 +210,6 @@ final class HologramAssemblyCasing {
                     shoeLight,
                     selectedElectrode));
         }
+        return true;
     }
 }

@@ -9,7 +9,10 @@ import sys
 import time
 from urllib.parse import unquote, urlsplit
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    psutil = None
 
 
 
@@ -68,15 +71,16 @@ def main():
     with log_path.open('wb') as log:
         process = subprocess.Popen(command, cwd=env['client'], stdout=log, stderr=subprocess.STDOUT)
         receipt['pid'] = process.pid
-        client_monitor = psutil.Process(process.pid)
+        client_monitor = psutil.Process(process.pid) if psutil is not None else None
         receipt_file.write_text(json.dumps(receipt, indent=2), encoding='utf-8')
         while process.poll() is None:
-            try:
-                rss = client_monitor.memory_info().rss
-                receipt['client_rss_samples'] += 1
-                receipt['client_peak_rss_bytes'] = max(receipt['client_peak_rss_bytes'], rss)
-            except psutil.NoSuchProcess:
-                pass
+            if client_monitor is not None:
+                try:
+                    rss = client_monitor.memory_info().rss
+                    receipt['client_rss_samples'] += 1
+                    receipt['client_peak_rss_bytes'] = max(receipt['client_peak_rss_bytes'], rss)
+                except psutil.NoSuchProcess:
+                    pass
             if time.time() - started >= args.timeout:
                 receipt['timeout'] = True
                 break

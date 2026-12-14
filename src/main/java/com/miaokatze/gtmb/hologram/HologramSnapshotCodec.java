@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.hologram;
 
-import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -12,12 +11,14 @@ import java.io.DataOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.zip.GZIPInputStream;
+import java.util.Arrays;
 import java.util.zip.GZIPOutputStream;
 
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
+
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
 
 /** Byte budgets are independent of structure dimensions and cell counts. */
 public final class HologramSnapshotCodec {
@@ -104,19 +105,17 @@ public final class HologramSnapshotCodec {
             }
             offset = 8;
         }
+        byte[] compressed = offset == 0 ? bytes : Arrays.copyOfRange(bytes, offset, bytes.length);
+        byte[] raw = NativeBlueprintNbt.gunzip(compressed, HologramSnapshotAssembly.MAX_BYTES - offset, rawLimit, -1);
         // Vanilla 1.7 array-size accounting multiplies ints before casting to long. Validate lengths first.
-        try (DataInputStream input = new DataInputStream(
-            new BufferedInputStream(
-                new GZIPInputStream(new ByteArrayInputStream(bytes, offset, bytes.length - offset))))) {
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(raw))) {
             Validator validator = new Validator(input, rawLimit);
             if (validator.byteValue() != 10) throw new IOException("snapshot root is not a compound");
             validator.string();
             validator.payload(10, 0);
             if (input.read() != -1) throw new IOException("snapshot trailing bytes");
         }
-        try (DataInputStream input = new DataInputStream(
-            new BufferedInputStream(
-                new GZIPInputStream(new ByteArrayInputStream(bytes, offset, bytes.length - offset))))) {
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(raw))) {
             NBTTagCompound root = CompressedStreamTools.func_152456_a(input, new NBTSizeTracker(nbtLimit));
             if (offset == 0) return root;
             if (!root.hasKey(HologramSnapshotPalette.VERSION_KEY, 3)

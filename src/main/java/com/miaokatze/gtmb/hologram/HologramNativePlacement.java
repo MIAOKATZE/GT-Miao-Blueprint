@@ -88,6 +88,7 @@ public final class HologramNativePlacement {
 
     static {
         register("gtmb:native", new Builtin());
+        register("gtmb:enderstorage", new HologramEnderStoragePlacement());
         register("gtmb:ae", new HologramAeBlueprint.NativeAdapter());
     }
 

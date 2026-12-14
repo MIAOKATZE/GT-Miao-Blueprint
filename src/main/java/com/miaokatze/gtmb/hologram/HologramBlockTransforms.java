@@ -122,7 +122,7 @@ final class HologramBlockTransforms {
         return data;
     }
 
-    private static boolean turnVanillaMetadata(Data data, boolean vertical) {
+    private static boolean turnVanillaMetadata(Data data, boolean vertical) throws IOException {
         if (data.block != null && data.block.getClass()
             .getName()
             .startsWith("net.minecraft.block.")) {
@@ -136,7 +136,10 @@ final class HologramBlockTransforms {
                 data.x,
                 data.y,
                 data.z);
-            if (HologramCutTransformMetadata.apply(state, HologramCutTransformDirections.step(vertical))) {
+            int next = HologramCutTransformMetadata.applyResult(state, HologramCutTransformDirections.step(vertical));
+            if (next == HologramCutTransformMetadata.UNREPRESENTABLE)
+                throw new IOException("Vanilla block metadata cannot be represented after rotation");
+            if (next >= 0) {
                 data.metadata = state.metadata;
                 return true;
             }

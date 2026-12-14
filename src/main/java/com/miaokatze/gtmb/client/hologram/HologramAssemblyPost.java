@@ -38,6 +38,7 @@ final class HologramAssemblyPost {
     private static final FloatBuffer model = BufferUtils.createFloatBuffer(16),
         projection = BufferUtils.createFloatBuffer(16), window = BufferUtils.createFloatBuffer(3);
     private static int post, scene, width, height, triangleVao, triangleBuffer, sceneFramebuffer;
+    private static int uScene = -1, uAge = -1, uStrength = -1, uAspect = -1, uContactUV = -1, aScreenPosition = -1;
     private static boolean failed;
 
     static int program(String vertex, String fragment) throws IOException {
@@ -172,19 +173,35 @@ final class HologramAssemblyPost {
             dstAlpha = GL11.glGetInteger(GL14.GL_BLEND_DST_ALPHA);
         final int eqRgb = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_RGB),
             eqAlpha = GL11.glGetInteger(GL20.GL_BLEND_EQUATION_ALPHA);
-        final int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE), slot, texture, sampler;
+        final int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        final int slot, texture, sampler;
+        final int secondSlot, secondTexture, secondSampler;
 
         DrawState(int slot) {
+            this(slot, -1);
+        }
+
+        DrawState(int slot, int secondSlot) {
             this.slot = slot;
+            this.secondSlot = secondSlot == slot ? -1 : secondSlot;
             if (!vaos) GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
-            if (slot < 0) {
+            boolean hasSampler = GLContext.getCapabilities().OpenGL33;
+            if (slot >= 0) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
+                texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                sampler = hasSampler ? GL11.glGetInteger(GL33.GL_SAMPLER_BINDING) : 0;
+                if (sampler != 0) GL33.glBindSampler(slot, 0);
+            } else {
                 texture = sampler = 0;
-                return;
             }
-            GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
-            texture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-            sampler = GLContext.getCapabilities().OpenGL33 ? GL11.glGetInteger(GL33.GL_SAMPLER_BINDING) : 0;
-            if (sampler != 0) GL33.glBindSampler(slot, 0);
+            if (this.secondSlot >= 0) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + this.secondSlot);
+                secondTexture = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+                secondSampler = hasSampler ? GL11.glGetInteger(GL33.GL_SAMPLER_BINDING) : 0;
+                if (secondSampler != 0) GL33.glBindSampler(this.secondSlot, 0);
+            } else {
+                secondTexture = secondSampler = 0;
+            }
         }
 
         void vao(int owned) {
@@ -199,10 +216,17 @@ final class HologramAssemblyPost {
                 GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, element);
             }
             GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, array);
+            if (secondSlot >= 0) {
+                GL13.glActiveTexture(GL13.GL_TEXTURE0 + secondSlot);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, secondTexture);
+                if (secondSampler != 0) GL33.glBindSampler(secondSlot, secondSampler);
+            }
             if (slot >= 0) {
                 GL13.glActiveTexture(GL13.GL_TEXTURE0 + slot);
                 GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
                 if (sampler != 0) GL33.glBindSampler(slot, sampler);
+            }
+            if (slot >= 0 || secondSlot >= 0) {
                 GL13.glActiveTexture(active);
             }
             setEnabled(GL11.GL_CULL_FACE, cull);
@@ -314,7 +338,15 @@ final class HologramAssemblyPost {
     static boolean draw(double ageSeconds, double x, double y, double z) {
         if (ageSeconds < 0 || ageSeconds >= .44 || failed || !GLContext.getCapabilities().OpenGL20) return false;
         try (DrawState saved = new DrawState(0)) {
-            if (post == 0) post = program("impact-post.vert", "impact-post.frag", "IMPACT_PROJECTED_ORIGIN");
+            if (post == 0) {
+                post = program("impact-post.vert", "impact-post.frag", "IMPACT_PROJECTED_ORIGIN");
+                uScene = GL20.glGetUniformLocation(post, "scene");
+                uAge = GL20.glGetUniformLocation(post, "age");
+                uStrength = GL20.glGetUniformLocation(post, "strength");
+                uAspect = GL20.glGetUniformLocation(post, "aspect");
+                uContactUV = GL20.glGetUniformLocation(post, "contactUV");
+                aScreenPosition = saved.core ? -1 : GL20.glGetAttribLocation(post, "screenPosition");
+            }
             if (copyScene() == 0) return false;
             model.clear();
             projection.clear();
@@ -323,12 +355,12 @@ final class HologramAssemblyPost {
             GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, projection);
             boolean projected = GLU.gluProject((float) x, (float) y, (float) z, model, projection, viewport, window);
             GL20.glUseProgram(post);
-            GL20.glUniform1i(GL20.glGetUniformLocation(post, "scene"), 0);
-            GL20.glUniform1f(GL20.glGetUniformLocation(post, "age"), (float) ageSeconds);
-            GL20.glUniform1f(GL20.glGetUniformLocation(post, "strength"), 1);
-            GL20.glUniform1f(GL20.glGetUniformLocation(post, "aspect"), (float) width / height);
+            GL20.glUniform1i(uScene, 0);
+            GL20.glUniform1f(uAge, (float) ageSeconds);
+            GL20.glUniform1f(uStrength, 1);
+            GL20.glUniform1f(uAspect, (float) width / height);
             GL20.glUniform2f(
-                GL20.glGetUniformLocation(post, "contactUV"),
+                uContactUV,
                 projected ? (window.get(0) - viewport.get(0)) / width : .5f,
                 projected ? (window.get(1) - viewport.get(1)) / height : .5f);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -347,9 +379,10 @@ final class HologramAssemblyPost {
                     GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, triangleBuffer);
                     GL15.glBufferData(GL15.GL_ARRAY_BUFFER, points, GL15.GL_STATIC_DRAW);
                 } else GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, triangleBuffer);
-                int position = GL20.glGetAttribLocation(post, "screenPosition");
-                GL20.glEnableVertexAttribArray(position);
-                GL20.glVertexAttribPointer(position, 2, GL11.GL_FLOAT, false, 0, 0L);
+                if (aScreenPosition >= 0) {
+                    GL20.glEnableVertexAttribArray(aScreenPosition);
+                    GL20.glVertexAttribPointer(aScreenPosition, 2, GL11.GL_FLOAT, false, 0, 0L);
+                }
             }
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3);
             return true;
@@ -367,6 +400,7 @@ final class HologramAssemblyPost {
         if (triangleBuffer != 0) GL15.glDeleteBuffers(triangleBuffer);
         if (sceneFramebuffer != 0) GL30.glDeleteFramebuffers(sceneFramebuffer);
         post = scene = width = height = triangleVao = triangleBuffer = sceneFramebuffer = 0;
+        uScene = uAge = uStrength = uAspect = uContactUV = aScreenPosition = -1;
         failed = false;
     }
 }

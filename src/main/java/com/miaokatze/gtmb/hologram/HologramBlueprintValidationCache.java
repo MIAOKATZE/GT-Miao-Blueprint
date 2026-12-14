@@ -194,7 +194,7 @@ final class HologramBlueprintValidationCache {
     }
 
     boolean ordinaryMaterial(Block block, int metadata) {
-        return block != null && !block.hasTileEntity(metadata)
+        return block != null && !HologramFrameSupport.hasEffectiveTileEntity(block, metadata)
             && !HologramMaterialDescriptor.hasExact(block)
             && (vanillaMaterial(block) || HologramMaterialDescriptor.kind(block) != 0);
     }

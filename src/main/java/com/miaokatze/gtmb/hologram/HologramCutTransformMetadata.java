@@ -48,12 +48,20 @@ final class HologramCutTransformMetadata {
         return transform(block, meta, pose, true);
     }
 
-    /** Legacy detached/raw transformation is intentionally unchanged. */
-    static boolean apply(CutTransforms.State state, CutTransforms.Transform pose) {
-        if (state.block == null || state.block == Blocks.air) return true;
+    /**
+     * Tri-state vanilla metadata transformation: >=0 updated, LEGACY unhandled, UNREPRESENTABLE rejected without
+     * mutation.
+     */
+    static int applyResult(CutTransforms.State state, CutTransforms.Transform pose) {
+        if (state.block == null || state.block == Blocks.air) return Math.max(0, state.metadata);
         int next = transform(state.block, state.metadata, pose, false);
         if (next >= 0) state.metadata = next;
-        return next != LEGACY;
+        return next;
+    }
+
+    /** Returns true only when the state was validly transformed; UNREPRESENTABLE leaves state.metadata unchanged. */
+    static boolean apply(CutTransforms.State state, CutTransforms.Transform pose) {
+        return applyResult(state, pose) >= 0;
     }
 
     private static int transform(Block b, int m, CutTransforms.Transform pose, boolean strict) {
@@ -79,8 +87,10 @@ final class HologramCutTransformMetadata {
                 || b instanceof BlockPistonBase
                 || b instanceof BlockPistonExtension) {
             int face = m & 7;
-            if (strict && (!nibble || b == Blocks.hopper && (up != UP || face == UP))) return UNREPRESENTABLE;
-            return face < 6 ? (m & ~7) | pose.direction(face) : UNREPRESENTABLE;
+            if (strict && !nibble || face >= 6) return UNREPRESENTABLE;
+            int next = pose.direction(face);
+            if (b instanceof BlockHopper && (up != UP || face == UP || next == UP)) return UNREPRESENTABLE;
+            return (m & ~7) | next;
         }
         if (strict
             ? b == Blocks.stone_button || b == Blocks.wooden_button

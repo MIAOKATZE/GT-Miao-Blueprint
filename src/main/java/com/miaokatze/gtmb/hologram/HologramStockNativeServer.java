@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Key;
@@ -92,6 +93,7 @@ final class HologramStockNativeServer {
     private final HologramRequestGate requests = new HologramRequestGate(2, 64),
         controls = new HologramRequestGate(2, 64);
     private final ArrayDeque<Waiting> inbox = new ArrayDeque<>(), stops = new ArrayDeque<>();
+    private final AtomicBoolean hasPendingInbox = new AtomicBoolean();
     private final Map<UUID, Owned> reporting = new LinkedHashMap<>();
     private final Map<Identity, Reply> results = new LinkedHashMap<>();
     private final Map<UUID, Waiting> preparing = new LinkedHashMap<>();
@@ -118,57 +120,71 @@ final class HologramStockNativeServer {
                 return false;
             }
             (stop ? stops : inbox).addLast(new Waiting(endpoint, request, slot, offer));
+            hasPendingInbox.set(true);
         }
         return true;
     }
 
     void tick(long deadline) {
         if (draining) return;
+        boolean pending = hasPendingInbox.get();
+        if (!pending && reporting.isEmpty()) return;
         draining = true;
         try {
             long tick = HologramWorkBudget.serverTickSerial();
-            int sleeping = 0;
-            for (int work = 0; work < 64 && (work == 0 || System.nanoTime() < deadline); work++) {
-                Waiting waiting;
-                synchronized (inbox) {
-                    if (!stops.isEmpty()) waiting = stops.removeFirst();
-                    else {
-                        waiting = inbox.peekFirst();
-                        if (waiting == null) break;
-                        if (waiting.observation != null && !waiting.observation.readyAt(tick)) {
-                            if (++sleeping >= inbox.size()) break;
-                            inbox.addLast(inbox.removeFirst());
-                            continue;
+            if (pending) {
+                int sleeping = 0;
+                for (int work = 0; work < 64 && (work == 0 || System.nanoTime() < deadline); work++) {
+                    Waiting waiting;
+                    synchronized (inbox) {
+                        if (!stops.isEmpty()) {
+                            waiting = stops.removeFirst();
+                            if (stops.isEmpty() && inbox.isEmpty()) hasPendingInbox.set(false);
+                        } else {
+                            waiting = inbox.peekFirst();
+                            if (waiting == null) {
+                                hasPendingInbox.set(false);
+                                break;
+                            }
+                            if (waiting.observation != null && !waiting.observation.readyAt(tick)) {
+                                if (++sleeping >= inbox.size()) break;
+                                inbox.addLast(inbox.removeFirst());
+                                continue;
+                            }
+                            inbox.removeFirst();
+                            if (stops.isEmpty() && inbox.isEmpty()) hasPendingInbox.set(false);
                         }
-                        inbox.removeFirst();
+                    }
+                    sleeping = 0;
+                    boolean complete = true;
+                    try {
+                        if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint))
+                            complete = dispatch(waiting, deadline);
+                    } finally {
+                        if (complete) finish(waiting);
+                        else if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint)) {
+                            synchronized (inbox) {
+                                inbox.addLast(waiting);
+                                hasPendingInbox.set(true);
+                            }
+                        } else finish(waiting);
                     }
                 }
-                sleeping = 0;
-                boolean complete = true;
-                try {
-                    if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint))
-                        complete = dispatch(waiting, deadline);
-                } finally {
-                    if (complete) finish(waiting);
-                    else if (waiting.slot.active() && HologramWorkspace.currentActionEndpoint(waiting.endpoint)) {
-                        synchronized (inbox) {
-                            inbox.addLast(waiting);
-                        }
-                    } else finish(waiting);
-                }
             }
-            for (Owned owned : new ArrayList<>(reporting.values())) {
-                var state = owned.entry.state();
-                var phase = state == HologramNativeProjectionJob.State.COMPLETE ? Phase.COMPLETE
-                    : state == HologramNativeProjectionJob.State.RECOVERY_PENDING ? Phase.RECOVERY_PENDING
-                        : state == HologramNativeProjectionJob.State.STOPPED ? Phase.STOPPED : Phase.ACTIVE;
-                int placed = owned.entry.placed();
-                String reason = owned.entry.reason();
-                if (phase != Phase.ACTIVE) {
-                    reporting.remove(owned.endpoint.actor, owned);
-                    remember(owned.endpoint, new Reply(owned.key, phase, placed, reason));
-                } else if (owned.updateProgress(tick, placed, reason))
-                    emit(owned.endpoint, new Reply(owned.key, phase, placed, reason));
+            if (!reporting.isEmpty()) {
+                for (Owned owned : new ArrayList<>(reporting.values())) {
+                    var state = owned.entry.state();
+                    var phase = state == HologramNativeProjectionJob.State.COMPLETE ? Phase.COMPLETE
+                        : state == HologramNativeProjectionJob.State.RECOVERY_PENDING ? Phase.RECOVERY_PENDING
+                            : state == HologramNativeProjectionJob.State.STOPPED ? Phase.STOPPED : Phase.ACTIVE;
+                    int placed = owned.entry.placed();
+                    String reason = owned.entry.reason();
+                    if (phase != Phase.ACTIVE) {
+                        reporting.remove(owned.endpoint.actor, owned);
+                        remember(owned.endpoint, new Reply(owned.key, phase, placed, reason));
+                    } else if (owned.updateProgress(tick, placed, reason))
+                        emit(owned.endpoint, new Reply(owned.key, phase, placed, reason));
+                }
             }
         } finally {
             draining = false;
@@ -216,6 +232,7 @@ final class HologramStockNativeServer {
                             && queued.request.key()
                                 .equals(key)) {
                             iterator.remove();
+                            if (stops.isEmpty() && inbox.isEmpty()) hasPendingInbox.set(false);
                             finish(queued);
                             if (queued.request.command() == Command.BEGIN) {
                                 HologramConstructionJobs.retire(endpoint.connection, key.sequence());
@@ -360,6 +377,7 @@ final class HologramStockNativeServer {
                     finish(waiting);
                 }
             }
+            if (stops.isEmpty() && inbox.isEmpty()) hasPendingInbox.set(false);
         }
     }
 
@@ -417,6 +435,7 @@ final class HologramStockNativeServer {
             for (var waiting : stops) waiting.close();
             inbox.clear();
             stops.clear();
+            hasPendingInbox.set(false);
         }
         requests.clear();
         controls.clear();

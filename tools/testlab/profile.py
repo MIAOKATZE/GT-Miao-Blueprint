@@ -61,9 +61,10 @@ def client_mode(args, config, preparing, blockers):
             giant_fixture()
         except (OSError, ValueError) as error:
             blockers.append(str(error))
-    if args.case not in ('all', *CLIENT_CASES):
+    if args.case not in CLIENT_CASES:
         blockers.append('Native client profiles: ' + ', '.join(CLIENT_CASES))
-    return args.case if args.case in CLIENT_CASES else 'client-ui'
+        return None
+    return args.case
 
 
 def client_details(mode):

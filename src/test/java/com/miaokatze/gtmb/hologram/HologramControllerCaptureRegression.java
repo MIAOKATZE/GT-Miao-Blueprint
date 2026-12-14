@@ -1721,6 +1721,7 @@ public final class HologramControllerCaptureRegression {
                 "an existing valid projection still requires confirmation before changing its source");
             HologramAuthoringWorkflow.clearSourceSwitch(old);
             world.occupants.remove("0,64,0");
+            HologramWorkBudget.startServerTick();
             HologramProjectorWorkflow.open(player, 16, 64, 0, 2);
             HologramSession next = HologramWorkspace.find(player.getUniqueID());
             SimpleAssert.that(

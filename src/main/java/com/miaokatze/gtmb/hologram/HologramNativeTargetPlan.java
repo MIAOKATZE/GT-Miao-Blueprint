@@ -696,7 +696,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 if (block == null || block == Blocks.air
                     || meta < 0
                     || meta > 15
-                    || block.hasTileEntity(meta)
+                    || HologramFrameSupport.hasEffectiveTileEntity(block, meta)
                     || world.isAirBlock(x, y, z)
                     || world.getTileEntity(x, y, z) != null
                     || nativeRun.elementAt(x, y, z) == null) throw new IOException("现场方块采用项不属于已证明的普通原生位置。");
@@ -711,9 +711,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                 if (requireSameSiteShape && (actual.dx() != 0 || actual.dy() != 0 || actual.dz() != 0))
                     remainingSiteShape.add(new Offset(actual.dx(), actual.dy(), actual.dz()));
                 if (actual.dx() == 0 && actual.dy() == 0 && actual.dz() == 0 || actual.block() == Blocks.air
-                    || actual.block()
-                        .hasTileEntity(actual.metadata()))
-                    continue;
+                    || HologramFrameSupport.hasEffectiveTileEntity(actual.block(), actual.metadata())) continue;
                 int x = Math.addExact(controller.xCoord, actual.dx()),
                     y = Math.addExact(controller.yCoord, actual.dy()),
                     z = Math.addExact(controller.zCoord, actual.dz());
@@ -807,8 +805,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             if (!editedSiteChannels.isEmpty()) {
                 var declaredChannels = element.getChannels();
                 if (declaredChannels != null) retainedMaterialChannels.addAll(declaredChannels);
-                if (!cell.block()
-                    .hasTileEntity(cell.metadata()) && editedSiteDomain(element)) {
+                if (!HologramFrameSupport.hasEffectiveTileEntity(cell.block(), cell.metadata())
+                    && editedSiteDomain(element)) {
                     if (retainedMaterialEdits == null) retainedMaterialEdits = new ArrayList<>();
                     retainedMaterialEdits.add(cell);
                 }

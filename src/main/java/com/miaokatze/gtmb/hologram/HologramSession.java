@@ -234,6 +234,15 @@ final class HologramSession {
     final List<String> planStatus = new ArrayList<>();
     final List<ItemStack> planTargets = new ArrayList<>();
     final HologramPlacementDiagnostics.Limits placementDiagnostics = new HologramPlacementDiagnostics.Limits();
+    static final int CONTROLLER_CHECK_UNSET = 0;
+    static final int CONTROLLER_CHECK_UNLOADED = 1;
+    static final int CONTROLLER_CHECK_MATCHES = 2;
+    static final int CONTROLLER_CHECK_REPLACED = 3;
+
+    // Server-thread-only per-tick cache for (libraryWorld, x, y, z, target) probe; invalidated on world writes/resets.
+    long controllerCheckTick = Long.MIN_VALUE;
+    int controllerCheckState;
+
     long actionTick = -1;
     long positionNudgeTick = Long.MIN_VALUE;
     long positionNudgeRefillTick = Long.MIN_VALUE;
@@ -302,7 +311,13 @@ final class HologramSession {
         return id;
     }
 
+    void invalidateControllerCheck() {
+        controllerCheckTick = Long.MIN_VALUE;
+        controllerCheckState = CONTROLLER_CHECK_UNSET;
+    }
+
     static void resetJobCounts(HologramSession s, boolean partial) {
+        s.invalidateControllerCheck();
         s.jobPublication.clear();
         s.placementDiagnostics.clear();
         s.jobVoucherConsumed = false;
@@ -312,6 +327,7 @@ final class HologramSession {
     }
 
     static void clearPending(HologramSession s) {
+        s.invalidateControllerCheck();
         s.ackIndices.clear();
         s.ackSuccesses.clear();
         s.work.clear();
@@ -321,6 +337,7 @@ final class HologramSession {
     }
 
     static void cancelCaptureRetry(HologramSession s) {
+        s.invalidateControllerCheck();
         s.structureSavePreparation = null;
         s.projectionHatchConfiguration = null;
         s.projectionHatchCapture = null;

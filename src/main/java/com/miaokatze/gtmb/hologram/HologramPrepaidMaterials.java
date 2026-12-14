@@ -69,11 +69,13 @@ final class HologramPrepaidMaterials {
         private final Map<ExactKey, Request> options = new LinkedHashMap<>();
 
         void add(ItemStack sample, long quantity, boolean broad) {
+            if (quantity < 0L) throw new IllegalArgumentException("Negative demand quantity: " + quantity);
             add(broad ? fuzzy : exact, sample, quantity, broad);
         }
 
         private static void add(Map<ExactKey, Request> target, ItemStack sample, long quantity, boolean broad) {
-            if (sample == null || quantity <= 0 || HologramGtswnPlacementMaterials.supplyKind(sample) >= 0) return;
+            if (quantity < 0L) throw new IllegalArgumentException("Negative demand quantity: " + quantity);
+            if (sample == null || quantity == 0L || HologramGtswnPlacementMaterials.supplyKind(sample) >= 0) return;
             var key = HologramValues.stackKey(sample);
             var previous = target.get(key);
             target.put(
@@ -85,7 +87,8 @@ final class HologramPrepaidMaterials {
         }
 
         void add(HologramSession session, HologramNativeConstruction.Prepared target, long cells) {
-            if (target == null || cells <= 0 || target.block == net.minecraft.init.Blocks.air) return;
+            if (cells < 0L) throw new IllegalArgumentException("Negative demand cells: " + cells);
+            if (target == null || cells == 0L || target.block == net.minecraft.init.Blocks.air) return;
             boolean voucher = HologramNativeConstruction.usesVoucher(session, target);
             if (target.decoration != null) {
                 var decoration = voucher ? HologramDecorationVoucher.payable(target.block, target.decoration)
@@ -229,13 +232,17 @@ final class HologramPrepaidMaterials {
         }
 
         boolean take(ItemStack stack, boolean fuzzy, boolean simulate) {
+            if (stack == null) return false;
             int count = stack.stackSize;
-            if (count <= 0) return count == 0;
+            if (count < 0) throw new IllegalArgumentException("Negative take count: " + count);
+            if (count == 0) return true;
             if (!fuzzy && !HologramMaterialReservations.coordinate(stack)
                 && net.minecraft.init.Items.feather.getDamage(stack) != -1) {
                 var key = HologramValues.lookupKey(stack);
                 var row = balance.get(key);
-                if (row != null && row.amount - protectedQuantity(key, protectedAssets, currentAssets) >= count) {
+                long protectedCount = protectedQuantity(key, protectedAssets, currentAssets);
+                long available = row != null && row.amount > protectedCount ? row.amount - protectedCount : 0L;
+                if (available >= count) {
                     if (!simulate) {
                         if (row.amount == count) balance.remove(key);
                         else balance.replace(key, new Quantity(row.sample, row.amount - count));
@@ -247,12 +254,14 @@ final class HologramPrepaidMaterials {
             var predicate = fuzzy ? HologramMaterials.shellPredicate(stack) : HologramMaterials.paymentPredicate(stack);
             return take(predicate, count, simulate, true, true).values()
                 .stream()
-                .mapToInt(Integer::intValue)
+                .mapToLong(Integer::longValue)
                 .sum() == count;
         }
 
         Map<ItemStack, Integer> take(Predicate<ItemStack> predicate, int count, boolean simulate, boolean whole,
             boolean protect) {
+            if (count < 0) throw new IllegalArgumentException("Negative take count: " + count);
+            if (count == 0) return Collections.emptyMap();
             var selected = new LinkedHashMap<ItemStack, Integer>();
             var pending = protect ? protectedAssets : null;
             long found = allocate(balance, predicate, count, pending, currentAssets, selected);
@@ -262,7 +271,9 @@ final class HologramPrepaidMaterials {
         }
 
         private void hold(ItemStack item, int count) {
-            change(balance, item, -count);
+            if (count < 0) throw new IllegalArgumentException("Negative hold count: " + count);
+            if (count == 0) return;
+            change(balance, item, -(long) count);
             recordDebit(item, count);
         }
 
@@ -283,11 +294,13 @@ final class HologramPrepaidMaterials {
         }
 
         long count(ItemStack sample, long limit) {
+            if (limit < 0L) throw new IllegalArgumentException("Negative count limit: " + limit);
+            if (limit == 0L || sample == null) return 0L;
             var predicate = HologramMaterials.paymentPredicate(sample);
             long remaining = limit;
             for (var row : balance.values()) {
                 if (predicate.test(row.sample)) remaining -= Math.min(remaining, row.amount);
-                if (remaining == 0) break;
+                if (remaining == 0L) break;
             }
             return limit - remaining;
         }
@@ -325,17 +338,21 @@ final class HologramPrepaidMaterials {
     /** If selection is omitted, allocate from the supplied scratch balance directly. */
     private static long allocate(Map<ExactKey, Quantity> from, Predicate<ItemStack> predicate, long count,
         Map<ExactKey, Long> protectedAssets, Map<ExactKey, Long> currentAssets, Map<ItemStack, Integer> selection) {
+        if (count < 0L) throw new IllegalArgumentException("Negative allocation count: " + count);
+        if (count == 0L) return 0L;
         long remaining = count;
         var items = from.entrySet()
             .iterator();
-        while (remaining > 0 && items.hasNext()) {
+        while (remaining > 0L && items.hasNext()) {
             var entry = items.next();
             var row = entry.getValue();
             if (!predicate.test(row.sample)) continue;
             long protectedCount = protectedQuantity(entry.getKey(), protectedAssets, currentAssets);
-            long take = Math.min(remaining, Math.max(0L, row.amount - protectedCount));
-            if (take == 0) continue;
-            if (selection != null) selection.put(row.sample, (int) Math.min(Integer.MAX_VALUE, take));
+            long available = row.amount > protectedCount ? row.amount - protectedCount : 0L;
+            long take = Math.min(remaining, available);
+            if (selection != null && take > Integer.MAX_VALUE) take = Integer.MAX_VALUE;
+            if (take == 0L) continue;
+            if (selection != null) selection.put(row.sample, (int) take);
             else if (take == row.amount) items.remove();
             else entry.setValue(new Quantity(row.sample, row.amount - take));
             remaining -= take;
@@ -345,7 +362,9 @@ final class HologramPrepaidMaterials {
 
     private static long protectedQuantity(ExactKey key, Map<ExactKey, Long> pending, Map<ExactKey, Long> current) {
         if (pending == null || pending.isEmpty()) return 0L;
-        return Math.max(0L, pending.getOrDefault(key, 0L) - current.getOrDefault(key, 0L));
+        long p = Math.max(0L, pending.getOrDefault(key, 0L));
+        long c = Math.max(0L, current == null ? 0L : current.getOrDefault(key, 0L));
+        return p > c ? p - c : 0L;
     }
 
     private static void change(Map<ExactKey, Quantity> target, ItemStack item, long delta) {

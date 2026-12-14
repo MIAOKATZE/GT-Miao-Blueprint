@@ -234,15 +234,16 @@ final class HologramArea extends HologramAreaSelection {
 
     /** Inventory identity is read without client-only pick hooks or harvesting callbacks. */
     static ItemStack serverSample(Block block, int metadata, TileEntity tile) {
-        boolean ae = HologramAeBlueprint.supports(block) || (block != null && block.getClass()
+        boolean precapture = HologramAeBlueprint.supports(block) || (block != null && block.getClass()
             .getName()
-            .equals("codechicken.multipart.BlockMultipart"));
+            .equals("codechicken.multipart.BlockMultipart"))
+            || HologramEnderStoragePlacement.isEnderStorageBlock(block);
         try {
             return serverSample(
                 block,
                 metadata,
                 tile,
-                !ae || tile == null ? null : HologramNativeCapture.capture(tile));
+                !precapture || tile == null ? null : HologramNativeCapture.capture(tile));
         } catch (IOException unsupported) {
             return null;
         }
@@ -264,6 +265,13 @@ final class HologramArea extends HologramAreaSelection {
         net.minecraft.world.World sourceWorld, int x, int y, int z) {
         if (tile instanceof IGregTechTileEntity gt) return HologramGtNativeItemState.sample(block, gt);
         if (block instanceof BlockFrameBox) return ((BlockFrameBox) block).getStackForm(1, metadata);
+        if (data == null && tile != null && HologramEnderStoragePlacement.isEnderStorageBlock(block)) {
+            try {
+                data = HologramNativeCapture.capture(tile);
+            } catch (IOException unsupported) {
+                return null;
+            }
+        }
         if (HologramAeBlueprint.supports(block, data)) {
             try {
                 return HologramAeBlueprint.sampleIdentity(block, metadata, data);
@@ -273,7 +281,9 @@ final class HologramArea extends HologramAreaSelection {
         }
         if (HologramNativePlacement.supported(block, data)) {
             try {
-                return HologramNativePlacement.sample(block, metadata, tile);
+                return data != null && HologramEnderStoragePlacement.isEnderStorageBlock(block)
+                    ? HologramEnderStoragePlacement.sampleStack(block, metadata, data)
+                    : HologramNativePlacement.sample(block, metadata, tile);
             } catch (IOException unsupported) {
                 // Preserve its real block and complete tile NBT as an unsupported draft cell.
                 return null;

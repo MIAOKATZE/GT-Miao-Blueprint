@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -57,7 +58,7 @@ public final class HologramAeCraftingOrders {
     private static final long POLL_INTERVAL = 100, CPU_WAIT_POLLS = 12;
     private static final Map<UUID, Order> ORDERS = new LinkedHashMap<>();
     private static long clock;
-    private static boolean callbacksPending;
+    private static final AtomicBoolean callbacksPending = new AtomicBoolean();
 
     private HologramAeCraftingOrders() {}
 
@@ -145,10 +146,10 @@ public final class HologramAeCraftingOrders {
 
     /** Native callbacks wake the next server END phase; access/CPU/capacity maintenance runs every 100 ticks. */
     public static void tick() {
+        if (ORDERS.isEmpty()) return;
         clock++;
         boolean maintenance = clock % POLL_INTERVAL == 0;
-        if (!maintenance && !callbacksPending) return;
-        callbacksPending = false;
+        if (!callbacksPending.getAndSet(false) && !maintenance) return;
         Iterator<Order> iterator = ORDERS.values()
             .iterator();
         while (iterator.hasNext()) {
@@ -157,8 +158,7 @@ public final class HologramAeCraftingOrders {
                 if (clock - order.finishedAt >= 1200) iterator.remove();
                 continue;
             }
-            if (!maintenance && !order.woken) continue;
-            order.woken = false;
+            if (!order.woken.getAndSet(false) && !maintenance) continue;
             try {
                 order.poll();
             } catch (InterruptedException interrupted) {
@@ -195,7 +195,7 @@ public final class HologramAeCraftingOrders {
         }
         ORDERS.clear();
         clock = 0;
-        callbacksPending = false;
+        callbacksPending.set(false);
     }
 
     /** Login recovery after an unclean server exit never resubmits an order or reconstructs a requester. */
@@ -310,11 +310,12 @@ public final class HologramAeCraftingOrders {
         ICraftingLink link;
         ICraftingCPU cpu;
         boolean nativeCompleted, nativeCancelled;
-        boolean calculationFinished, futureChecked, woken;
+        boolean calculationFinished, futureChecked;
+        final AtomicBoolean woken = new AtomicBoolean();
 
         private void wake() {
-            woken = true;
-            callbacksPending = true;
+            woken.set(true);
+            callbacksPending.set(true);
         }
 
         long received;

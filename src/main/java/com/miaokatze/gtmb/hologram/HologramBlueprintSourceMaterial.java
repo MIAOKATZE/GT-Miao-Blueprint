@@ -43,7 +43,8 @@ final class HologramBlueprintSourceMaterial {
             || !cell.blueprintItem.equals(Item.itemRegistry.getNameForObject(sample.getItem()))
             || !cell.blueprintBlock.equals(Block.blockRegistry.getNameForObject(cell.block))) return false;
         try {
-            if (cell.block.hasTileEntity(cell.meta) || HologramNativePlacement.supported(cell.block)) return false;
+            if (HologramFrameSupport.hasEffectiveTileEntity(cell.block, cell.meta)
+                || HologramNativePlacement.supported(cell.block)) return false;
             // The native inventory variant must still pay for this exact saved block state. In particular,
             // matching a registry name alone never authorizes another casing tier or frame material.
             HologramPresets.validateMaterialVariant(cell.block, cell.meta, sample, validation);

@@ -82,14 +82,28 @@ final class HologramAreaOverlay {
     private static java.util.List<HologramSelectionSurface.Box> surfaceBoxes = java.util.Collections.emptyList();
     private static java.util.List<HologramSelectionSurface.Face> surfaceFaces = java.util.Collections.emptyList();
     private static HologramSelectionSurface.Builder surfaceBuilder;
+    static final int MAX_HATCH_TILES = 256;
+    static final int MAX_HATCH_VERTICES = 262_144;
+    static final int MAX_HATCH_BYTES = 8 * 1024 * 1024;
+    private static final int HATCH_BYTES_PER_VERTEX = 32;
     private static final java.util.List<SurfaceBatch> surfaceLists = new java.util.ArrayList<>();
-    private static final java.util.List<SurfaceBatch> hatchLists = new java.util.ArrayList<>();
+    private static final java.util.LinkedHashMap<HatchTileKey, HatchBatch> hatchLists = new java.util.LinkedHashMap<>(
+        64,
+        0.75f,
+        true);
     private static java.util.List<HologramSelectionSurface.Face> hatchFaces = java.util.Collections.emptyList();
     private static HologramSelectionSurface.Hatch hatchBuilder;
     private static int hatchUploaded;
+    private static int hatchFaceChunk;
     private static int hatchLineCount;
+    private static int hatchAllocatedLists;
+    private static int hatchAllocatedVertices;
+    private static int hatchAllocatedBytes;
     private static float lastHatchWidth;
-    private static double[] hatchTransform;
+    private static final double[] HATCH_CLIP_SCRATCH = new double[19];
+    private static final double[] HATCH_TRANSFORM_CACHE = new double[19];
+    private static boolean hatchTransformValid;
+    private static final double[] SURFACE_VIEW_SCRATCH = new double[7];
     private static int surfaceUploaded;
     private static double surfaceOriginX, surfaceOriginY, surfaceOriginZ;
     private static java.util.List<int[]> surfaceFootprintOutline;
@@ -98,6 +112,18 @@ final class HologramAreaOverlay {
         .emptyList();
 
     private HologramAreaOverlay() {}
+
+    static int hatchListCount() {
+        return hatchAllocatedLists;
+    }
+
+    static int hatchVertexCount() {
+        return hatchAllocatedVertices;
+    }
+
+    static int hatchByteCount() {
+        return hatchAllocatedBytes;
+    }
 
     static RenderWitness lastRenderWitness() {
         return lastRenderWitness;
@@ -236,6 +262,95 @@ final class HologramAreaOverlay {
         }
     }
 
+    private static final class HatchTileKey {
+
+        final int axis, normal, chunk;
+        final long plane, u0, u1, v0, v1;
+        private final int hash;
+
+        HatchTileKey(HologramSelectionSurface.Face face, int chunk) {
+            axis = face.axis;
+            normal = face.normal;
+            plane = face.plane;
+            u0 = face.u0;
+            u1 = face.u1;
+            v0 = face.v0;
+            v1 = face.v1;
+            this.chunk = chunk;
+            int h = axis;
+            h = 31 * h + normal;
+            h = 31 * h + Long.hashCode(plane);
+            h = 31 * h + Long.hashCode(u0);
+            h = 31 * h + Long.hashCode(u1);
+            h = 31 * h + Long.hashCode(v0);
+            h = 31 * h + Long.hashCode(v1);
+            h = 31 * h + chunk;
+            hash = h;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof HatchTileKey key)) return false;
+            return axis == key.axis && normal == key.normal
+                && chunk == key.chunk
+                && plane == key.plane
+                && u0 == key.u0
+                && u1 == key.u1
+                && v0 == key.v0
+                && v1 == key.v1;
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+    }
+
+    private static final class HatchBatch {
+
+        final int list, lines, vertices, bytes;
+
+        HatchBatch(int list, int lines, int vertices, int bytes) {
+            this.list = list;
+            this.lines = lines;
+            this.vertices = vertices;
+            this.bytes = bytes;
+        }
+    }
+
+    private static void putHatchBatch(HatchTileKey key, HatchBatch batch) {
+        HatchBatch replaced = hatchLists.remove(key);
+        if (replaced != null) releaseHatchBatch(replaced);
+        if (batch.vertices > MAX_HATCH_VERTICES || batch.bytes > MAX_HATCH_BYTES) {
+            if (batch.list != 0) GL11.glDeleteLists(batch.list, 1);
+            hatchLineCount = Math.max(0, hatchLineCount - batch.lines);
+            return;
+        }
+        java.util.Iterator<java.util.Map.Entry<HatchTileKey, HatchBatch>> it = hatchLists.entrySet()
+            .iterator();
+        while (it.hasNext() && (hatchAllocatedLists + 1 > MAX_HATCH_TILES
+            || hatchAllocatedVertices + batch.vertices > MAX_HATCH_VERTICES
+            || hatchAllocatedBytes + batch.bytes > MAX_HATCH_BYTES)) {
+            HatchBatch evicted = it.next()
+                .getValue();
+            it.remove();
+            releaseHatchBatch(evicted);
+        }
+        hatchLists.put(key, batch);
+        hatchAllocatedLists++;
+        hatchAllocatedVertices += batch.vertices;
+        hatchAllocatedBytes += batch.bytes;
+    }
+
+    private static void releaseHatchBatch(HatchBatch batch) {
+        if (batch.list != 0) GL11.glDeleteLists(batch.list, 1);
+        hatchAllocatedLists = Math.max(0, hatchAllocatedLists - 1);
+        hatchAllocatedVertices = Math.max(0, hatchAllocatedVertices - batch.vertices);
+        hatchAllocatedBytes = Math.max(0, hatchAllocatedBytes - batch.bytes);
+        hatchLineCount = Math.max(0, hatchLineCount - batch.lines);
+    }
+
     private static int drawSurface(NBTTagCompound selection, int[] cursor, double px, double py, double pz) {
         long started = System.nanoTime();
         if (selection.getBoolean("areaContinuous") && selection.getBoolean("areaPolygonClosed")) {
@@ -297,15 +412,25 @@ final class HologramAreaOverlay {
         updateHatch(view, px, py, pz);
         while (hatchUploaded < hatchFaces.size() && System.nanoTime() - started < 1_500_000L) {
             HologramSelectionSurface.Face face = hatchFaces.get(hatchUploaded);
-            if (hatchBuilder == null) hatchBuilder = new HologramSelectionSurface.Hatch(face);
+            if (hatchBuilder == null) {
+                hatchBuilder = new HologramSelectionSurface.Hatch(face);
+                hatchFaceChunk = 0;
+            }
             int list = GL11.glGenLists(1);
             if (list == 0) break;
+            int linesBefore = hatchLineCount;
             GL11.glNewList(list, GL11.GL_COMPILE);
             boolean complete = surfaceLines(face, hatchBuilder, surfaceOriginX, surfaceOriginY, surfaceOriginZ);
             GL11.glEndList();
-            hatchLists.add(new SurfaceBatch(list, face));
+            int batchLines = hatchLineCount - linesBefore;
+            int batchVertices = batchLines * 2;
+            int batchBytes = batchVertices * HATCH_BYTES_PER_VERTEX;
+            putHatchBatch(
+                new HatchTileKey(face, hatchFaceChunk++),
+                new HatchBatch(list, batchLines, batchVertices, batchBytes));
             if (complete) {
                 hatchBuilder = null;
+                hatchFaceChunk = 0;
                 hatchUploaded++;
             }
         }
@@ -328,7 +453,7 @@ final class HologramAreaOverlay {
                 : selection.hasKey("areaCurrentRegion", 3) && selection.getInteger("areaCurrentRegion") >= 0 ? 4 : 2;
             GL11.glLineWidth(lastHatchWidth);
             GL11.glColor4f(.35f, .85f, 1, .8f);
-            for (SurfaceBatch batch : hatchLists) GL11.glCallList(batch.list);
+            for (HatchBatch batch : hatchLists.values()) GL11.glCallList(batch.list);
         } finally {
             GL11.glPopMatrix();
             GL11.glMatrixMode(matrixMode);
@@ -337,34 +462,39 @@ final class HologramAreaOverlay {
         return surfaceFaces.size();
     }
 
-    private static void discardSurface() {
+    static void discardSurface() {
         surfaceBoxes = null;
         surfaceBuilder = null;
         surfaceFaces = java.util.Collections.emptyList();
-        for (SurfaceBatch batch : surfaceLists) GL11.glDeleteLists(batch.list, 1);
+        for (SurfaceBatch batch : surfaceLists) if (batch.list != 0) GL11.glDeleteLists(batch.list, 1);
         surfaceLists.clear();
         surfaceUploaded = 0;
         discardHatch();
     }
 
-    private static void discardHatch() {
-        for (SurfaceBatch batch : hatchLists) GL11.glDeleteLists(batch.list, 1);
+    static void discardHatch() {
+        for (HatchBatch batch : hatchLists.values()) if (batch.list != 0) GL11.glDeleteLists(batch.list, 1);
         hatchLists.clear();
         hatchFaces = java.util.Collections.emptyList();
         hatchUploaded = 0;
+        hatchFaceChunk = 0;
         hatchLineCount = 0;
+        hatchAllocatedLists = 0;
+        hatchAllocatedVertices = 0;
+        hatchAllocatedBytes = 0;
         hatchBuilder = null;
-        hatchTransform = null;
+        hatchTransformValid = false;
     }
 
     private static void updateHatch(double[] view, double px, double py, double pz) {
-        double[] clip = new double[19];
+        double[] clip = HATCH_CLIP_SCRATCH;
+        java.util.Arrays.fill(clip, 0, 16, 0.0);
         for (int column = 0; column < 4; column++) for (int row = 0; row < 4; row++) for (int k = 0; k < 4; k++)
             clip[column * 4 + row] += SURFACE_PROJECTION.get(k * 4 + row) * SURFACE_MODELVIEW.get(column * 4 + k);
         clip[16] = px;
         clip[17] = py;
         clip[18] = pz;
-        if (java.util.Arrays.equals(clip, hatchTransform)) return;
+        if (hatchTransformValid && java.util.Arrays.equals(clip, HATCH_TRANSFORM_CACHE)) return;
         java.util.List<HologramSelectionSurface.Face> visible = new java.util.ArrayList<>();
         for (HologramSelectionSurface.Face face : surfaceFaces) {
             // Lines do not participate in GL face culling. Select exterior-facing CSG faces explicitly.
@@ -389,7 +519,8 @@ final class HologramAreaOverlay {
             discardHatch();
             hatchFaces = visible;
         }
-        hatchTransform = clip;
+        System.arraycopy(clip, 0, HATCH_TRANSFORM_CACHE, 0, 19);
+        hatchTransformValid = true;
     }
 
     private static void surfaceTriangles(int start, int end, double px, double py, double pz) {
@@ -455,12 +586,15 @@ final class HologramAreaOverlay {
         double determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         if (!Double.isFinite(determinant) || Math.abs(determinant) < 1e-12) return null;
         double x = SURFACE_MODELVIEW.get(12), y = SURFACE_MODELVIEW.get(13), z = SURFACE_MODELVIEW.get(14);
-        double[] view = { px - ((e * i - f * h) * x + (c * h - b * i) * y + (b * f - c * e) * z) / determinant,
-            py - ((f * g - d * i) * x + (a * i - c * g) * y + (c * d - a * f) * z) / determinant,
-            pz - ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d) * z) / determinant,
-            (b * f - c * e) / determinant, (c * d - a * f) / determinant, (a * e - b * d) / determinant,
-            Math.abs(SURFACE_PROJECTION.get(15)) > .5 ? 0 : 1 };
-        for (double value : view) if (!Double.isFinite(value)) return null;
+        double[] view = SURFACE_VIEW_SCRATCH;
+        view[0] = px - ((e * i - f * h) * x + (c * h - b * i) * y + (b * f - c * e) * z) / determinant;
+        view[1] = py - ((f * g - d * i) * x + (a * i - c * g) * y + (c * d - a * f) * z) / determinant;
+        view[2] = pz - ((d * h - e * g) * x + (b * g - a * h) * y + (a * e - b * d) * z) / determinant;
+        view[3] = (b * f - c * e) / determinant;
+        view[4] = (c * d - a * f) / determinant;
+        view[5] = (a * e - b * d) / determinant;
+        view[6] = Math.abs(SURFACE_PROJECTION.get(15)) > .5 ? 0 : 1;
+        for (int idx = 0; idx < 7; idx++) if (!Double.isFinite(view[idx])) return null;
         return view;
     }
 
