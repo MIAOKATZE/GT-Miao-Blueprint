@@ -1514,7 +1514,8 @@ final class HologramFourMachineRuntimeProbe {
             report.put("centerOpenToCompleteNaturalFrameNanos", System.nanoTime() - initialOpenAt);
             centerMeasured = true;
         }
-        if (inspectCenterMaterials && !centerReviewOpened) {
+        boolean inspect = inspectCenterMaterials && !blockedNoChangePreview(state);
+        if (inspect && !centerReviewOpened) {
             if (!present("control.50")) {
                 if (!present("launcher.8")) return;
                 if (!centerReviewLauncherUsed) {
@@ -1528,7 +1529,7 @@ final class HologramFourMachineRuntimeProbe {
             centerReviewOpened = true;
             return;
         }
-        if (inspectCenterMaterials && !centerReviewPrepared) {
+        if (inspect && !centerReviewPrepared) {
             var pane = screen.ui.review.localFrame();
             if (!screen.ui.review.materialDialogOpen() || pane == null || !pane.ready()) return;
             report.put("centerExplicitReviewWaitNanos", System.nanoTime() - centerReviewStarted);
@@ -2791,6 +2792,25 @@ final class HologramFourMachineRuntimeProbe {
         NBTTagList result = new NBTTagList();
         for (Target cell : cells) result.appendTag(cell.tag());
         return result;
+    }
+
+    // FORMED selects REPLACE. The unchanged preview has no selection to quote, unlike a payable build.
+    private boolean blockedNoChangePreview(HologramState state) {
+        if (previewMeasurements == null || centerReviewOpened || !centerReviewLauncherUsed
+            || !screen.ui.shell.dockExpanded()
+            || screen.ui.shell.dockPage() != 8
+            || !"FORMED".equals(state.data.getString("nativeStage"))
+            || screen.nativeControllerState().action() != HologramStockNativeWire.Operation.REPLACE
+            || state.data.getInteger("nativeReplacementCount") != 0) return false;
+        String blocker = screen.nativeActionBlocker(HologramStockNativeWire.Operation.REPLACE);
+        if (!HologramUiText.projector("native.replace.select_parts")
+            .equals(blocker)) return false;
+        require(
+            !present("control.50") && !screen.ui.review.materialDialogOpen() && !screen.ui.review.localSubmitAvailable(),
+            "Unchanged center offered a replacement review or submission");
+        report.put("centerNoSelectionBlocked", blocker);
+        report.put("centerExplicitReview", "NOT_AVAILABLE_WITHOUT_REPLACEMENT");
+        return true;
     }
 
     private boolean present(String key) {
