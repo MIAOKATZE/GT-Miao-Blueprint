@@ -683,8 +683,7 @@ final class HologramFourMachineRuntimeProbe {
                 next();
             }
             case 6 -> {
-                if (!present("control.1701")) return false;
-                click("control.1701");
+                if (!selectBasePreset(1)) return false;
                 next();
             }
             case 7 -> {
@@ -1135,8 +1134,7 @@ final class HologramFourMachineRuntimeProbe {
                 next();
             }
             case 36 -> {
-                if (!present("control.1702")) return false;
-                click("control.1702");
+                if (!selectBasePreset(2)) return false;
                 next();
             }
             case 37 -> {
@@ -2820,6 +2818,17 @@ final class HologramFourMachineRuntimeProbe {
         return true;
     }
 
+    private boolean selectBasePreset(int tier) throws Exception {
+        if (screen.ui.config.showCustomHatchPresetWindow()) {
+            if (present("preset.basic")) click("preset.basic");
+            return false;
+        }
+        String key = "control." + (1700 + tier);
+        if (!present(key)) return false;
+        click(key);
+        return true;
+    }
+
     private boolean present(String key) {
         return screen.ui.shell.targetBounds(key) != null;
     }
@@ -3466,8 +3475,7 @@ final class HologramFourMachineRuntimeProbe {
                 editPhase++;
                 return false;
             case 7:
-                if (!present("control.1702")) return false;
-                click("control.1702");
+                if (!selectBasePreset(2)) return false;
                 editPhase++;
                 return false;
             case 8:
