@@ -56,6 +56,58 @@ final class HologramDev10Fixture implements AutoCloseable {
     private HologramConstructionJobs.Job job;
     private int step, unchanged;
     private long started, finished, writeStart, writeEnd, startNanos, settledNanos;
+    private RemovalWindow removalWindow;
+
+    /** Opt-in diagnostic: read only this server thread's frames, never the fixture or the mutable world. */
+    private static final class RemovalWindow {
+
+        private final Thread server = Thread.currentThread();
+        private final java.util.Map<String, Integer> samples = new java.util.TreeMap<>();
+        private final Thread sampler = new Thread(this::sample, "GTMB dev10 demolition witness");
+        private volatile boolean finished;
+
+        RemovalWindow() {
+            sampler.setDaemon(true);
+            sampler.start();
+        }
+
+        private void sample() {
+            for (int n = 0; n < 3000 && !finished; n++) {
+                try {
+                    Thread.sleep(2);
+                } catch (InterruptedException stop) {
+                    return;
+                }
+                String stage = "outsideWorker", leaf = "";
+                for (var frame : server.getStackTrace()) {
+                    String type = frame.getClassName();
+                    if (!type.startsWith("com.miaokatze.gtmb.hologram.")) continue;
+                    String call = frame.getMethodName();
+                    if (leaf.isEmpty()) leaf = type.substring(type.lastIndexOf('.') + 1) + "." + call;
+                    if (type.endsWith(".HologramConstructionJobs$Job")) {
+                        if (call.equals("recoverImmediately") || call.equals("remove") || call.equals("step")) {
+                            if (stage.equals("outsideWorker")) stage = call;
+                        }
+                    }
+                }
+                samples.merge(stage + "/" + leaf, 1, Integer::sum);
+            }
+        }
+
+        void stop() {
+            finished = true;
+            sampler.interrupt();
+        }
+
+        JsonObject totals() throws InterruptedException {
+            stop();
+            sampler.join(2000);
+            require(!sampler.isAlive(), "Demolition sample window did not close");
+            JsonObject result = new JsonObject();
+            samples.forEach(result::addProperty);
+            return result;
+        }
+    }
     private boolean initialized, floor, ownedFootprint, closed, oldStaged;
 
     HologramDev10Fixture(WorldServer world, EntityPlayerMP actor, Path output) throws Exception {
@@ -265,6 +317,10 @@ final class HologramDev10Fixture implements AutoCloseable {
             proof.addProperty("settledTick", writeEnd);
             proof.addProperty("firstWriteTick", writeStart);
             proof.addProperty("workerElapsedNanos", settledNanos - startNanos);
+            if (removalWindow != null) {
+                proof.add("demolitionThreadSamples", removalWindow.totals());
+                removalWindow = null;
+            }
             if (job.prepaid != null) {
                 require(job.prepaid.settled(), "Paid dev10 settlement pending");
                 proof.addProperty("wholeOrderDebits", job.prepaid.debitCount());
@@ -311,6 +367,8 @@ final class HologramDev10Fixture implements AutoCloseable {
         beforeStock = bankStock();
         writeStart = 0;
         started = now;
+        if (step == 1 && "timing".equals(System.getProperty("gtmb.testlab.motionTrace")))
+            removalWindow = new RemovalWindow();
         startNanos = System.nanoTime();
         job = HologramConstructionJobs.start(
             UUID.randomUUID(),
@@ -492,6 +550,7 @@ final class HologramDev10Fixture implements AutoCloseable {
         public void finished(HologramConstructionJobs.Job job) {
             writeEnd = world.getTotalWorldTime();
             settledNanos = System.nanoTime();
+            if (removalWindow != null) removalWindow.stop();
         }
     }
 
@@ -556,6 +615,7 @@ final class HologramDev10Fixture implements AutoCloseable {
 
     public void close() throws Exception {
         if (closed) return;
+        if (removalWindow != null) removalWindow.stop();
         if (job != null && !job.terminal) job.finish(HologramConstructionJobs.End.CANCELLED, "Dev10 Testlab cleanup");
         if (ownedFootprint) for (var p : parts) world.setBlockToAir(p.x, p.y, p.z);
         if (floor) world.setBlockToAir(x + 34, y + 24, z + 42);
