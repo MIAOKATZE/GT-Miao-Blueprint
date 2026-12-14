@@ -137,7 +137,7 @@ final class HologramSnapshotMetadataRegression {
                     .phase() + " batches=" + batches + " captureChecked=" + captureChecked);
             NBTTagCompound expected = new NBTTagCompound();
             HologramSnapshots.writeBlueprintState(session, expected);
-            HologramSnapshots.aeSnapshot(session, expected);
+            HologramAeReportOracle.snapshot(session, expected);
             SimpleAssert
                 .eq(expected, actual, "budgeted metadata preserves every existing snapshot field and NBT entry");
             editingScalarContract(session);
@@ -660,7 +660,7 @@ final class HologramSnapshotMetadataRegression {
         SimpleAssert.eq("metadata.complete", task.phase(), "native metadata completes in bounded phases");
         NBTTagCompound expected = new NBTTagCompound();
         HologramSnapshots.writeBlueprintState(session, expected);
-        HologramSnapshots.aeSnapshot(session, expected);
+        HologramAeReportOracle.snapshot(session, expected);
         SimpleAssert
             .eq(expected, actual, "native metadata preserves all legacy snapshot fields without a virtual preset");
         SimpleAssert.that(

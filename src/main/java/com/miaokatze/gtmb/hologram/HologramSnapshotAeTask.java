@@ -11,7 +11,7 @@ import java.util.Map;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-/** Same complete AE report as AuthoringQueries, with an owner-thread checkpoint at every cell/issue. */
+/** Build the complete AE report with an owner-thread checkpoint at every cell and issue. */
 final class HologramSnapshotAeTask {
 
     private final HologramSession s;
@@ -98,17 +98,14 @@ final class HologramSnapshotAeTask {
                     if (draftOnly) {
                         if (s.ae.ack != null) state.setTag("aeEditAck", s.ae.ack.copy());
                         state.setBoolean("aePreviewIncomplete", true);
-                    } else HologramSnapshots.aeSnapshot(s, state, false);
+                    } else HologramSnapshots.aeSnapshot(s, state);
                     stage = 5;
                     cursor = 1;
                 }
                 if (issues.size() > HologramAePolicy.MAX_ISSUES) throw new IOException("AE complete report budget");
             }
         } catch (IOException | RuntimeException invalid) {
-            state.setString("aeReportError", "ae.report.rejected");
-            state.setBoolean("aeReportBlocking", true);
-            state.removeTag("aeSaveReview");
-            s.ae.review = null;
+            HologramSnapshots.rejectAeReport(s, state);
             stage = 5;
             cursor = 1;
         }

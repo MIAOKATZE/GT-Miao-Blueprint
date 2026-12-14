@@ -28,14 +28,8 @@ final class HologramSnapshots {
     private HologramSnapshots() {}
 
     static void aeSnapshot(HologramSession s, NBTTagCompound state) {
-        aeSnapshot(s, state, true);
-    }
-
-    static void aeSnapshot(HologramSession s, NBTTagCompound state, boolean currentIssues) {
         boolean authoring = HologramSessionPolicy.authoring(s);
         try {
-            if (currentIssues && s.virtualPreset != null)
-                state.setTag("aeIssues", HologramAuthoringQueries.aeCurrentIssues(s));
             if (s.ae.ack != null) state.setTag("aeEditAck", s.ae.ack.copy());
             if (s.ae.review != null) {
                 if (s.ae.review.revision != s.planRevision) s.ae.review = null;
@@ -100,12 +94,16 @@ final class HologramSnapshots {
                 }
             }
         } catch (java.io.IOException | RuntimeException invalid) {
-            state.setString("aeReportError", "ae.report.rejected");
-            state.setBoolean("aeReportBlocking", true);
-            // Never publish an incomplete/truncated report as a successful review.
-            state.removeTag("aeSaveReview");
-            s.ae.review = null;
+            rejectAeReport(s, state);
         }
+    }
+
+    static void rejectAeReport(HologramSession s, NBTTagCompound state) {
+        state.setString("aeReportError", "ae.report.rejected");
+        state.setBoolean("aeReportBlocking", true);
+        // Never publish an incomplete/truncated report as a successful review.
+        state.removeTag("aeSaveReview");
+        s.ae.review = null;
     }
 
     static void cellNbtSnapshot(HologramSession s, NBTTagCompound state, HologramPresets.Preset raw)

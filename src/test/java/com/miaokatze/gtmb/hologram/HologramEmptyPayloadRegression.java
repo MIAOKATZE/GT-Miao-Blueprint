@@ -139,7 +139,7 @@ public final class HologramEmptyPayloadRegression {
         add(ae, host, payload(), -3, 4, 5);
         NBTTagCompound expected = new NBTTagCompound();
         expected.setLong("unknownReportLong", Long.MIN_VALUE);
-        expected.setTag("aeIssues", HologramAuthoringQueries.aeCurrentIssues(ae));
+        expected.setTag("aeIssues", HologramAeReportOracle.aeCurrentIssues(ae));
         expected.setBoolean("aePreviewIncomplete", true);
         for (int batch : new int[] { 1, 3, 100 }) {
             NBTTagCompound actual = new NBTTagCompound();

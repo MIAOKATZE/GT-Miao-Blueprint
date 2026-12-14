@@ -206,7 +206,7 @@ public final class HologramLoadedMetadataRegression {
     private static void oracle(HologramSession session, NBTTagCompound actual) {
         NBTTagCompound expected = new NBTTagCompound();
         HologramSnapshots.writeBlueprintState(session, expected);
-        HologramSnapshots.aeSnapshot(session, expected);
+        HologramAeReportOracle.snapshot(session, expected);
         SimpleAssert.eq(expected, actual, "budgeted metadata preserves the complete synchronous field/NBT contract");
     }
 

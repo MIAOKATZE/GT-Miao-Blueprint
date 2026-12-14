@@ -64,7 +64,7 @@ public final class HologramSnapshotAeTaskRegression {
                 2,
                 3,
                 -1));
-        NBTTagList reference = HologramAuthoringQueries.aeCurrentIssues(session);
+        NBTTagList reference = HologramAeReportOracle.aeCurrentIssues(session);
         SimpleAssert.that(reference.tagCount() >= 5, "fixture exercises a complete, ordered multi-host AE report");
         NBTTagCompound input = new NBTTagCompound();
         input.setLong("unknownTypedSentinel", Long.MAX_VALUE);
@@ -124,7 +124,7 @@ public final class HologramSnapshotAeTaskRegression {
         HologramAePolicy.Issue prior = new HologramAePolicy.Issue("runtime_reset", "warning", "old", "old", 0, 0, 0);
         prior.path = "\u0000invalid";
         session.virtualPreset.aeIssues.add(prior);
-        IOException first = rejected(() -> HologramAuthoringQueries.aeCurrentIssues(session));
+        IOException first = rejected(() -> HologramAeReportOracle.aeCurrentIssues(session));
         SimpleAssert.that(!error(first).contains("蓝图NBT"), "invalid historical issue precedes malformed cell decode");
         NBTTagCompound state = new NBTTagCompound();
         state.setTag("aeSaveReview", new NBTTagCompound());
