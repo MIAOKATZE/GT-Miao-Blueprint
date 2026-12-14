@@ -17,11 +17,32 @@ public final class HologramEnergyRegression {
     }
 
     public static void run() {
+        singleSnapshotAndLiveReadmission();
         realWithdrawalAndSingleUse();
         runtimeConversionAndFallback();
         perCellConversionRounding();
         partialAeRefund();
         staleQuoteAndInsufficientNetwork();
+    }
+
+    private static void singleSnapshotAndLiveReadmission() {
+        for (int amount = 1; amount <= 64; amount++) {
+            var demand = new HologramEnergy.Demand();
+            demand.ae = BigDecimal.valueOf(amount);
+            demand.eu = BigInteger.ONE;
+            Bank bank = new Bank(1, amount, true);
+            var quote = HologramEnergy.quote(demand, bank);
+            check(
+                quote.affordable && quote.availableAe == amount
+                    && quote.availableEu.equals(BigInteger.ONE)
+                    && bank.simulations == 1
+                    && bank.balanceReads == 1,
+                "A quote must show exactly the balances used for admission");
+            bank.ae--;
+            check(
+                quote.consume() == null && bank.simulations == 2 && bank.eu.equals(BigInteger.ONE),
+                "A quote cannot authorize a withdrawal after power is lost");
+        }
     }
 
     private static void realWithdrawalAndSingleUse() {
@@ -122,6 +143,7 @@ public final class HologramEnergyRegression {
         BigInteger eu;
         double ae;
         boolean connected, partial;
+        int simulations, balanceReads;
         double rfRatio = 100, aeRatio = 0.5;
 
         Bank(long eu, double ae, boolean connected) {
@@ -131,6 +153,7 @@ public final class HologramEnergyRegression {
         }
 
         public BigInteger euAvailable() {
+            balanceReads++;
             return eu;
         }
 
@@ -149,6 +172,7 @@ public final class HologramEnergyRegression {
         }
 
         public double takeAe(double amount, boolean simulate) {
+            if (simulate) simulations++;
             double taken = Math.min(ae, amount);
             if (!simulate) {
                 if (partial) taken /= 2;

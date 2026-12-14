@@ -74,14 +74,14 @@ public final class HologramEnergy {
         private final Bank bank;
         private boolean consumed;
 
-        private Quote(Bank bank, BigInteger eu, double ae, String source, boolean affordable) {
+        private Quote(Bank bank, BigInteger eu, double ae, String source, boolean representable) {
             this.bank = bank;
             this.eu = eu;
             this.ae = ae;
             this.source = source;
-            this.affordable = affordable;
             this.availableEu = bank.euAvailable();
             this.availableAe = ae > 0 ? bank.takeAe(ae, true) : 0;
+            this.affordable = representable && availableEu.compareTo(eu) >= 0 && availableAe >= ae;
         }
 
         /** Rechecks and pays from this quote's bound banks. Preview values cannot authorize restoration. */
@@ -179,9 +179,7 @@ public final class HologramEnergy {
         String source = networkAe ? (eu.signum() > 0 ? "AE network + wireless EU" : "AE network")
             : demand.ae.signum() > 0 ? "wireless EU (AE network unavailable)"
                 : demand.rf.signum() > 0 ? "wireless EU (RF conversion)" : "wireless EU";
-        boolean affordable = bank.euAvailable()
-            .compareTo(eu) >= 0 && (ae == 0 || bank.takeAe(ae, true) >= ae);
-        return new Quote(bank, eu, ae, source, affordable);
+        return new Quote(bank, eu, ae, source, true);
     }
 
     private static BigDecimal convert(BigDecimal amount, double factor) {

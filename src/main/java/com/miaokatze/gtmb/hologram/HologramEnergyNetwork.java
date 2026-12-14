@@ -82,9 +82,20 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
         return current != null && current.grid == connection.grid && current.energy == connection.energy;
     }
 
+    /** One fresh check per capacity probe; a connected but empty grid never switches to wireless EU. */
+    double transferCapacity(double amount) {
+        if (aeAvailable()) return extract(amount, true);
+        double factor = aeToEu();
+        if (!Double.isFinite(factor) || factor <= 0) return 0;
+        return Math.min(amount, euAvailable().doubleValue() / factor);
+    }
+
     @Override
     public double takeAe(double amount, boolean simulate) {
-        if (!aeAvailable()) return 0;
+        return aeAvailable() ? extract(amount, simulate) : 0;
+    }
+
+    private double extract(double amount, boolean simulate) {
         // ONE transfers the exact cached AE amount; CONFIG would multiply a stored buffer by usage scaling.
         return connection.energy
             .extractAEPower(amount, simulate ? Actionable.SIMULATE : Actionable.MODULATE, PowerMultiplier.ONE);

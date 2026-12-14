@@ -1689,16 +1689,7 @@ public final class HologramMaterials {
             double physical = multiplier.multiply(amount);
             if (!Double.isFinite(physical) || physical <= 0) return 0;
             HologramEnergyNetwork bank = new HologramEnergyNetwork(player, terminalKey);
-            if (mode == Actionable.SIMULATE) {
-                if (bank.aeAvailable()) return multiplier.divide(bank.takeAe(physical, true));
-                double factor = bank.aeToEu();
-                if (!Double.isFinite(factor) || factor <= 0) return 0;
-                return multiplier.divide(
-                    Math.min(
-                        physical,
-                        bank.euAvailable()
-                            .doubleValue() / factor));
-            }
+            if (mode == Actionable.SIMULATE) return multiplier.divide(bank.transferCapacity(physical));
             HologramEnergy.Demand demand = new HologramEnergy.Demand();
             demand.ae = BigDecimal.valueOf(physical);
             HologramEnergy.Quote quote = HologramEnergy.quote(demand, bank);
