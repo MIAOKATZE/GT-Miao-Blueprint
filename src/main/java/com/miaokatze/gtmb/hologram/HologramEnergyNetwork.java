@@ -82,6 +82,23 @@ final class HologramEnergyNetwork implements HologramEnergy.Bank {
         return current != null && current.grid == connection.grid && current.energy == connection.energy;
     }
 
+    /** No escaped quote or EU component. A fresh connection authorizes exactly the immediate simulation. */
+    static boolean payTransfer(EntityPlayerMP player, String key, double amount) {
+        var bank = new HologramEnergyNetwork(player, key);
+        if (bank.connection != null) {
+            double available = bank.extract(amount, true);
+            if (bank.euAvailable().signum() < 0) return false;
+            // takeAe obtains the live key, permission, range, grid and energy identity again after native callbacks.
+            return HologramEnergy.settleTransfer(amount, available, () -> bank.takeAe(amount, false), bank::refundAe);
+        }
+        var demand = new HologramEnergy.Demand();
+        demand.ae = java.math.BigDecimal.valueOf(amount);
+        var receipt = HologramEnergy.payNow(demand, bank);
+        if (receipt == null) return false;
+        receipt.commit();
+        return true;
+    }
+
     /** One fresh check per capacity probe; a connected but empty grid never switches to wireless EU. */
     static double transferCapacity(EntityPlayerMP player, String key, double amount) {
         var bank = new HologramEnergyNetwork(player, key);

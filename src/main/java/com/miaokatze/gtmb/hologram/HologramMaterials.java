@@ -1690,24 +1690,22 @@ public final class HologramMaterials {
             if (!Double.isFinite(physical) || physical <= 0) return 0;
             if (mode == Actionable.SIMULATE)
                 return multiplier.divide(HologramEnergyNetwork.transferCapacity(player, terminalKey, physical));
+            if (transaction == null) {
+                if (!HologramEnergyNetwork.payTransfer(player, terminalKey, physical))
+                    throw new IllegalStateException("Authenticated network energy is insufficient for material transfer");
+                return amount;
+            }
             HologramEnergyNetwork bank = new HologramEnergyNetwork(player, terminalKey);
             HologramEnergy.Demand demand = new HologramEnergy.Demand();
             demand.ae = BigDecimal.valueOf(physical);
-            HologramEnergy.Receipt receipt;
-            if (transaction == null) receipt = HologramEnergy.payNow(demand, bank);
-            else {
-                HologramEnergy.Quote quote = HologramEnergy.quote(demand, bank);
-                transaction.checkGuard();
-                receipt = quote.consume();
-            }
+            HologramEnergy.Quote quote = HologramEnergy.quote(demand, bank);
+            transaction.checkGuard();
+            HologramEnergy.Receipt receipt = quote.consume();
             if (receipt == null)
                 throw new IllegalStateException("Authenticated network energy is insufficient for material transfer");
-            if (transaction == null) receipt.commit();
-            else {
-                transaction.external().cachedEnergyReceipts.add(receipt);
-                transaction.paymentChanged();
-                transaction.checkGuard();
-            }
+            transaction.external().cachedEnergyReceipts.add(receipt);
+            transaction.paymentChanged();
+            transaction.checkGuard();
             return amount;
         }
 

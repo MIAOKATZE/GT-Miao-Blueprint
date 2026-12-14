@@ -17,6 +17,7 @@ public final class HologramEnergyRegression {
     }
 
     public static void run() {
+        boundTransferRequiresExactReauthenticatedDebit();
         singleSnapshotAndLiveReadmission();
         immediatePaymentStillRequiresAuthorityAndExactReceipt();
         realWithdrawalAndSingleUse();
@@ -65,6 +66,26 @@ public final class HologramEnergyRegression {
                 check(
                     bank.ae == (outcome == 3 ? amount - 1 : amount) && bank.eu.intValue() == 100,
                     "Failed payment or repeated refund changed the balance");
+            }
+        }
+    }
+
+    private static void boundTransferRequiresExactReauthenticatedDebit() {
+        for (int units = 1; units <= 64; units++) {
+            double amount = units / 4.0;
+            for (int outcome = 0; outcome < 4; outcome++) {
+                Bank bank = new Bank(100, outcome == 3 ? amount - .25 : amount, true);
+                double before = bank.ae;
+                bank.disconnectAfterPreview = outcome == 1;
+                bank.partial = outcome == 2;
+                int[] debits = { 0 };
+                boolean paid = HologramEnergy.settleTransfer(amount, bank.takeAe(amount, true), () -> {
+                    debits[0]++;
+                    return bank.aeAvailable() ? bank.takeAe(amount, false) : 0;
+                }, bank::refundAe);
+                check(paid == (outcome == 0), "A transfer needs its exact, live debit");
+                check(bank.ae == (paid ? 0 : before) && bank.eu.intValue() == 100, "No EU switch or partial loss");
+                check(debits[0] == (outcome == 3 ? 0 : 1) && bank.simulations == 1, "No duplicate native debit");
             }
         }
     }
