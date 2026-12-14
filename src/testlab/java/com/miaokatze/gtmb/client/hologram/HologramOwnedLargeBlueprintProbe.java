@@ -758,12 +758,13 @@ final class HologramOwnedLargeBlueprintProbe {
     }
 
     private Map<String, Boolean> checks(Block block, int x, int y, int z) {
-        return Map.of(
-            "loaded", owned.blockExists(x, y, z),
-            "mine", owned.canMineBlock(actor, x, y, z),
-            "edit", actor.canPlayerEdit(x, y, z, 1, new ItemStack(block)),
-            "place", owned.canPlaceEntityOnSide(block, x, y, z, false, 1, actor, new ItemStack(block)),
-            "snapshotsIdle", !owned.captureBlockSnapshots && !owned.restoringBlockSnapshots);
+        Map<String, Boolean> result = new LinkedHashMap<>();
+        result.put("loaded", owned.blockExists(x, y, z));
+        result.put("mine", owned.canMineBlock(actor, x, y, z));
+        result.put("edit", actor.canPlayerEdit(x, y, z, 1, new ItemStack(block)));
+        result.put("place", owned.canPlaceEntityOnSide(block, x, y, z, false, 1, actor, new ItemStack(block)));
+        result.put("snapshotsIdle", !owned.captureBlockSnapshots && !owned.restoringBlockSnapshots);
+        return result;
     }
 
     private void observeActiveSession() {
