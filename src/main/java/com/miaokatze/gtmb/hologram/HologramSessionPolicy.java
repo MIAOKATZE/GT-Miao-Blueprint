@@ -132,7 +132,12 @@ final class HologramSessionPolicy {
     private static int controllerState(HologramSession s) {
         long tick = HologramWorkBudget.serverTickSerial();
         if (tick > 0L && s.controllerCheckTick == tick
-            && s.controllerCheckState != HologramSession.CONTROLLER_CHECK_UNSET) {
+            && s.controllerCheckState != HologramSession.CONTROLLER_CHECK_UNSET
+            && s.controllerCheckX == s.x
+            && s.controllerCheckY == s.y
+            && s.controllerCheckZ == s.z
+            && s.controllerCheckWorld == s.libraryWorld
+            && s.controllerCheckTarget == s.target) {
             if (s.controllerCheckState != HologramSession.CONTROLLER_CHECK_MATCHES
                 || (s.target != null && !s.target.isInvalid()
                     && (!(s.target instanceof IGregTechTileEntity)
@@ -151,6 +156,11 @@ final class HologramSessionPolicy {
         }
         if (tick > 0L) {
             s.controllerCheckTick = tick;
+            s.controllerCheckX = s.x;
+            s.controllerCheckY = s.y;
+            s.controllerCheckZ = s.z;
+            s.controllerCheckWorld = s.libraryWorld;
+            s.controllerCheckTarget = s.target;
             s.controllerCheckState = state;
         }
         return state;

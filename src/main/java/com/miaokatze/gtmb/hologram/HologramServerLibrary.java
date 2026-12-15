@@ -50,6 +50,7 @@ final class HologramServerLibrary {
     private static final Field LIST_FIELD = listField();
     private static final long PUMP_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long UPGRADE_SLICE_NANOS = TimeUnit.MILLISECONDS.toNanos(15);
+    private static final int IDLE_HEARTBEAT_INTERVAL = 20;
     private final Path directory;
     private final HologramNativePublicStore nativePublic;
     private final ScheduledThreadPoolExecutor worker;
@@ -64,13 +65,15 @@ final class HologramServerLibrary {
     private volatile long runtimeEpoch;
     private volatile String loadFailure;
     private long storedBytes, publicDtoBytes, reservedBytes, downloadBytes, catalogRevision = 1;
-    private int activeDownloads;
-    private int activeUploads, cursor;
+    private volatile int activeDownloads;
+    private volatile int activeUploads;
+    private int cursor;
+    private int idleHeartbeatTicks;
     // Guarded by this. The server wakes the worker; active transfers renew their own next round.
-    private boolean peerWork;
+    private volatile boolean peerWork;
     private ScheduledFuture<?> scheduledPump;
     private long scheduledPumpAtNanos;
-    private UpgradeTask upgradeTask;
+    private volatile UpgradeTask upgradeTask;
     private boolean inPump;
     private final HologramLibraryProtocol.FairBudget uploadBudget = new HologramLibraryProtocol.FairBudget(true);
     private final HologramLibraryProtocol.FairBudget downloadBudget = new HologramLibraryProtocol.FairBudget();
@@ -198,7 +201,18 @@ final class HologramServerLibrary {
     }
 
     void heartbeat() {
-        if (!hasPeers) return;
+        if (!hasPeers) {
+            idleHeartbeatTicks = 0;
+            return;
+        }
+        boolean busy = activeUploads > 0 || activeDownloads > 0 || upgradeTask != null || peerWork;
+        if (busy) {
+            idleHeartbeatTicks = 0;
+        } else {
+            int tick = idleHeartbeatTicks++;
+            if (idleHeartbeatTicks >= IDLE_HEARTBEAT_INTERVAL) idleHeartbeatTicks = 0;
+            if (tick != 0) return;
+        }
         synchronized (this) {
             if (peers.isEmpty()) {
                 hasPeers = false;
@@ -539,7 +553,7 @@ final class HologramServerLibrary {
             } else {
                 HologramBlueprintArtifact.Artifact artifact = storedArtifact(entry);
                 HologramBlueprintArtifact.Artifact download = HologramBlueprintArtifact
-                    .transfer(HologramBlueprintCompactCodec.publicShare(artifact.json), artifact);
+                    .transfer(sanitizePublicDownloadJson(artifact.json), artifact);
                 bundle = HologramBlueprintArtifact.encode(download.json, download.png);
             }
             queueDownload(
@@ -934,7 +948,7 @@ final class HologramServerLibrary {
                 upgradeTask = null;
                 return;
             }
-            if (processed >= 1 || System.nanoTime() >= deadline) break;
+            if (processed > 0 && System.nanoTime() >= deadline) break;
             Entry previous = task.entries.get(task.index++);
             upgradeSingleEntry(task, previous);
             processed++;
@@ -980,7 +994,8 @@ final class HologramServerLibrary {
             byte[] compact = HologramBlueprintUpgrade.migrate(
                 source,
                 HologramBlueprintArtifact.MAX_JSON_BYTES,
-                () -> peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch);
+                () -> peer.online && peer.admin && token > peer.retiredThrough && !closed && epoch == runtimeEpoch,
+                true);
             if (source == compact) {
                 row.setString("state", "current");
                 task.current++;
@@ -993,21 +1008,35 @@ final class HologramServerLibrary {
                 envelope.uploadedBy = previous.uploadedBy;
                 // Reuse already admitted immutable cells; the IO worker must not re-resolve registries.
                 HologramPresets.Preset migrated = previous.blueprint;
-                if (HologramBlueprintUpgrade
-                    .status(migrated.nativeBlueprint == null ? "" : migrated.nativeBlueprint.gtmbVersion) > 0) {
+                boolean metadataUpgraded = HologramBlueprintUpgrade
+                    .status(migrated.nativeBlueprint == null ? "" : migrated.nativeBlueprint.gtmbVersion) > 0;
+                boolean levelUpgraded = HologramDeidentification.level(migrated)
+                    < HologramDeidentification.PUBLIC_SHARE_FLOOR;
+                if (metadataUpgraded || levelUpgraded) {
                     migrated = HologramSnapshotMetadataSource.copyMetadata(previous.blueprint);
                     migrated.cells.addAll(previous.blueprint.cells);
                     migrated.palette.addAll(previous.blueprint.palette);
+                    migrated.deidentificationLevel = Math
+                        .max(HologramDeidentification.PUBLIC_SHARE_FLOOR, HologramDeidentification.level(migrated));
+                    migrated.deidentificationVersion = HologramDeidentification.VERSION;
                     com.google.gson.JsonObject header = HologramBlueprintCompactCodec.displayRows(compact).blueprint;
-                    migrated.nativeBlueprint = GSON
-                        .fromJson(header.get("nativeBlueprint"), HologramBlueprintVersions.Metadata.class);
-                    migrated.modVersions.put(
-                        "gtmb",
-                        header.getAsJsonObject("modVersions")
-                            .get("gtmb")
-                            .getAsString());
-                    migrated.fullyVoucherCovered = header.get("fullyVoucherCovered")
-                        .getAsBoolean();
+                    if (header.has("nativeBlueprint") && header.get("nativeBlueprint")
+                        .isJsonObject())
+                        migrated.nativeBlueprint = GSON
+                            .fromJson(header.get("nativeBlueprint"), HologramBlueprintVersions.Metadata.class);
+                    if (header.has("modVersions") && header.get("modVersions")
+                        .isJsonObject()
+                        && header.getAsJsonObject("modVersions")
+                            .has("gtmb"))
+                        migrated.modVersions.put(
+                            "gtmb",
+                            header.getAsJsonObject("modVersions")
+                                .get("gtmb")
+                                .getAsString());
+                    if (header.has("fullyVoucherCovered") && header.get("fullyVoucherCovered")
+                        .isJsonPrimitive())
+                        migrated.fullyVoucherCovered = header.get("fullyVoucherCovered")
+                            .getAsBoolean();
                 }
                 envelope.blueprint = migrated;
                 Entry replacement = new Entry(
@@ -1145,6 +1174,40 @@ final class HologramServerLibrary {
         published = Collections.unmodifiableMap(entries);
     }
 
+    static byte[] sanitizePublicDownloadJson(byte[] storedJson) throws IOException {
+        byte[] shareJson = HologramBlueprintCompactCodec.publicShare(storedJson);
+        HologramPresets.Preset decoded = HologramBlueprintSharing.decodeStored(shareJson);
+        if (needsPublicResanitization(decoded)) {
+            HologramPresets.Preset sanitized = canonical(decoded);
+            return HologramBlueprintCompactCodec.encode(sanitized, (done, total) -> {});
+        }
+        return shareJson;
+    }
+
+    static boolean needsPublicResanitization(HologramPresets.Preset preset) throws IOException {
+        if (preset == null) return true;
+        if (HologramDeidentification.level(preset) < HologramDeidentification.PUBLIC_SHARE_FLOOR) return true;
+        for (List<HologramPresets.Cell> cells : java.util.Arrays.asList(preset.cells, preset.palette)) {
+            if (cells == null) continue;
+            for (HologramPresets.Cell cell : cells) {
+                NBTTagCompound tile = HologramBlueprintNbt.decode(cell.tileNbt);
+                NBTTagCompound item = HologramBlueprintNbt.decode(cell.itemNbt);
+                if (HologramNetworkSchemas.hasExternalReferences(cell.block(), cell.damage, tile)
+                    || HologramNetworkSchemas.hasExternalReferences(cell.block(), cell.damage, item)) return true;
+                if (tile != null && (tile.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR)
+                    || tile.hasKey("GTSWN_IncorporationIdentity")
+                    || HologramNetworkBindings.node(cell.block()) && (tile.hasKey("anchorDim") || tile.hasKey("proxy")
+                        || tile.hasKey("linked")
+                        || tile.hasKey("placerUUID")
+                        || tile.hasKey("placerName"))))
+                    return true;
+                if (HologramCarpentersCompatibility.stripOwner(cell.block(), tile)
+                    || HologramCarpentersCompatibility.stripOwner(cell.block(), item)) return true;
+            }
+        }
+        return false;
+    }
+
     static HologramPresets.Preset canonical(HologramPresets.Preset source) throws IOException {
         HologramPresets.Preset copy = HologramPresets.copy(source);
         HologramPresets.validate(copy);
@@ -1259,7 +1322,6 @@ final class HologramServerLibrary {
                 clearDownload(peer);
             }
         });
-        schedulePump(0L);
     }
 
     void changeConfig(boolean admin, long revision, int up, int down, int max) throws IOException {

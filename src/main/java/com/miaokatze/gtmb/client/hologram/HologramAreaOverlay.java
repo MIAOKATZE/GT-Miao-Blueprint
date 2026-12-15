@@ -82,11 +82,12 @@ final class HologramAreaOverlay {
     private static java.util.List<HologramSelectionSurface.Box> surfaceBoxes = java.util.Collections.emptyList();
     private static java.util.List<HologramSelectionSurface.Face> surfaceFaces = java.util.Collections.emptyList();
     private static HologramSelectionSurface.Builder surfaceBuilder;
+    static final int MAX_SURFACE_LISTS = 256;
     static final int MAX_HATCH_TILES = 256;
     static final int MAX_HATCH_VERTICES = 262_144;
     static final int MAX_HATCH_BYTES = 8 * 1024 * 1024;
     private static final int HATCH_BYTES_PER_VERTEX = 32;
-    private static final java.util.List<SurfaceBatch> surfaceLists = new java.util.ArrayList<>();
+    private static final java.util.ArrayDeque<SurfaceBatch> surfaceLists = new java.util.ArrayDeque<>();
     private static final java.util.LinkedHashMap<HatchTileKey, HatchBatch> hatchLists = new java.util.LinkedHashMap<>(
         64,
         0.75f,
@@ -112,6 +113,10 @@ final class HologramAreaOverlay {
         .emptyList();
 
     private HologramAreaOverlay() {}
+
+    static int surfaceListCount() {
+        return surfaceLists.size();
+    }
 
     static int hatchListCount() {
         return hatchAllocatedLists;
@@ -319,6 +324,18 @@ final class HologramAreaOverlay {
         }
     }
 
+    private static void evictSurfaceListsToCapacity(int maxSize) {
+        while (surfaceLists.size() > maxSize) {
+            SurfaceBatch evicted = surfaceLists.pollFirst();
+            if (evicted != null && evicted.list != 0) GL11.glDeleteLists(evicted.list, 1);
+        }
+    }
+
+    private static void addSurfaceBatch(SurfaceBatch batch) {
+        evictSurfaceListsToCapacity(MAX_SURFACE_LISTS - 1);
+        surfaceLists.addLast(batch);
+    }
+
     private static void putHatchBatch(HatchTileKey key, HatchBatch batch) {
         HatchBatch replaced = hatchLists.remove(key);
         if (replaced != null) releaseHatchBatch(replaced);
@@ -396,15 +413,16 @@ final class HologramAreaOverlay {
         // Upload small chunks under the same frame budget. Steady-state rendering never resubmits every vertex in Java.
         while (surfaceUploaded < surfaceFaces.size() && System.nanoTime() - started < 1_500_000L) {
             HologramSelectionSurface.Face first = surfaceFaces.get(surfaceUploaded);
+            evictSurfaceListsToCapacity(MAX_SURFACE_LISTS - 1);
             int list = GL11.glGenLists(1);
             if (list == 0) return 0;
-            surfaceLists.add(new SurfaceBatch(list, first));
             int end = surfaceUploaded + 1;
             while (end < Math.min(surfaceFaces.size(), surfaceUploaded + 32) && surfaceFaces.get(end).axis == first.axis
                 && surfaceFaces.get(end).plane == first.plane) end++;
             GL11.glNewList(list, GL11.GL_COMPILE);
             surfaceTriangles(surfaceUploaded, end, surfaceOriginX, surfaceOriginY, surfaceOriginZ);
             GL11.glEndList();
+            addSurfaceBatch(new SurfaceBatch(list, first));
             surfaceUploaded = end;
         }
         if (surfaceUploaded != surfaceFaces.size()) return 0;

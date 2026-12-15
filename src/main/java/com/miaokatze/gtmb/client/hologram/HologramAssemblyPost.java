@@ -176,6 +176,8 @@ final class HologramAssemblyPost {
         final int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         final int slot, texture, sampler;
         final int secondSlot, secondTexture, secondSampler;
+        private final int[] enabledAttribs;
+        private int enabledAttribCount;
 
         DrawState(int slot) {
             this(slot, -1);
@@ -184,6 +186,7 @@ final class HologramAssemblyPost {
         DrawState(int slot, int secondSlot) {
             this.slot = slot;
             this.secondSlot = secondSlot == slot ? -1 : secondSlot;
+            this.enabledAttribs = vaos ? null : new int[8];
             if (!vaos) GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
             boolean hasSampler = GLContext.getCapabilities().OpenGL33;
             if (slot >= 0) {
@@ -208,10 +211,26 @@ final class HologramAssemblyPost {
             if (vaos) bindVao(owned);
         }
 
+        void enableVertexAttribArray(int location) {
+            if (location < 0) return;
+            GL20.glEnableVertexAttribArray(location);
+            if (!vaos) {
+                for (int i = 0; i < enabledAttribCount; i++) {
+                    if (enabledAttribs[i] == location) return;
+                }
+                if (enabledAttribCount < enabledAttribs.length) {
+                    enabledAttribs[enabledAttribCount++] = location;
+                }
+            }
+        }
+
         @Override
         public void close() {
             if (vaos) bindVao(vao);
             else {
+                for (int i = enabledAttribCount - 1; i >= 0; i--) {
+                    GL20.glDisableVertexAttribArray(enabledAttribs[i]);
+                }
                 GL11.glPopClientAttrib();
                 GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, element);
             }
@@ -380,7 +399,7 @@ final class HologramAssemblyPost {
                     GL15.glBufferData(GL15.GL_ARRAY_BUFFER, points, GL15.GL_STATIC_DRAW);
                 } else GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, triangleBuffer);
                 if (aScreenPosition >= 0) {
-                    GL20.glEnableVertexAttribArray(aScreenPosition);
+                    saved.enableVertexAttribArray(aScreenPosition);
                     GL20.glVertexAttribPointer(aScreenPosition, 2, GL11.GL_FLOAT, false, 0, 0L);
                 }
             }

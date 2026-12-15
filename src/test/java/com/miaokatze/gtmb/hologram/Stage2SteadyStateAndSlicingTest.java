@@ -558,6 +558,297 @@ class Stage2SteadyStateAndSlicingTest {
     }
 
     // -------------------------------------------------------------------------
+    // 7. HologramMaterials.CatalogCursor: multi-slice resume, sync non-truncation & clampInt
+    // -------------------------------------------------------------------------
+
+    @Test
+    void catalogCursorResumesAcrossSlicesAndSyncCatalogDoesNotTruncate() throws Exception {
+        // Verify explicit long -> int clamping for AE extraction counts.
+        assertEquals(0, HologramMaterials.clampInt(-100L));
+        assertEquals(0, HologramMaterials.clampInt(0L));
+        assertEquals(12345, HologramMaterials.clampInt(12345L));
+        assertEquals(Integer.MAX_VALUE, HologramMaterials.clampInt(Integer.MAX_VALUE));
+        assertEquals(Integer.MAX_VALUE, HologramMaterials.clampInt((long) Integer.MAX_VALUE + 999_999L));
+        assertEquals(Integer.MAX_VALUE, HologramMaterials.clampInt(Long.MAX_VALUE));
+
+        EntityPlayerMP player = connectedPlayer("CatalogCursorTester");
+        net.minecraft.entity.player.InventoryPlayer inventory = (net.minecraft.entity.player.InventoryPlayer) UNSAFE
+            .allocateInstance(net.minecraft.entity.player.InventoryPlayer.class);
+        inventory.mainInventory = new net.minecraft.item.ItemStack[36];
+        inventory.currentItem = 0;
+        player.inventory = inventory;
+
+        net.minecraft.block.Block stubBlock = new net.minecraft.block.Block(
+            net.minecraft.block.material.Material.rock) {};
+        net.minecraft.item.ItemBlock stubItem = new net.minecraft.item.ItemBlock(stubBlock);
+        stubItem.setHasSubtypes(true);
+        // Slot 0 is protectedSlot; slots 1..20 hold 20 distinct placeable variants, slot 21 duplicates variant 0.
+        inventory.mainInventory[0] = new net.minecraft.item.ItemStack(stubItem, 1, 999);
+        for (int i = 0; i < 20; i++) {
+            inventory.mainInventory[i + 1] = new net.minecraft.item.ItemStack(stubItem, 1, i);
+        }
+        inventory.mainInventory[21] = new net.minecraft.item.ItemStack(stubItem, 1, 0);
+
+        HologramMaterials.Settings settings = new HologramMaterials.Settings();
+        settings.main = true;
+        settings.containers = false;
+        settings.me = false;
+
+        HologramMaterials.Context ctx = new HologramMaterials.Context(player, settings, Collections.emptyList());
+
+        // Multi-slice cursor resumption with 0 ns budget must advance across multiple slices until isDone().
+        HologramMaterials.Context.CatalogCursor cursor = ctx.beginCatalog(96, false);
+        assertFalse(cursor.isDone(), "Fresh cursor must not be done before advancing");
+        int slices = 0;
+        while (!cursor.isDone() && slices < 1000) {
+            cursor.advance(0L);
+            slices++;
+        }
+        assertTrue(cursor.isDone(), "Cursor must reach isDone() across bounded slices");
+        assertTrue(slices > 1, "Zero-budget resumption must span multiple slices");
+        assertEquals(
+            20,
+            cursor.items()
+                .size(),
+            "Multi-slice cursor must return all 20 unique items without truncation");
+
+        // Synchronous catalog() must not silently truncate at 2ms and must return the complete catalog.
+        List<net.minecraft.item.ItemStack> syncItems = ctx.catalog(96, false);
+        assertEquals(20, syncItems.size(), "Synchronous catalog() must return all 20 unique items");
+
+        // Session continuation via HologramMaterialAccess must retain previous cache until cursor finishes.
+        HologramSession session = (HologramSession) UNSAFE.allocateInstance(HologramSession.class);
+        Field choicesField = HologramSession.class.getDeclaredField("materialChoices");
+        choicesField.setAccessible(true);
+        choicesField.set(session, new ArrayList<net.minecraft.item.ItemStack>());
+        session.materialChoices.add(new net.minecraft.item.ItemStack(stubItem, 1, 777));
+        session.materialCatalogCursor = ctx.beginCatalog(96, false);
+        session.materialCatalogNotifyClient = false;
+
+        assertFalse(
+            HologramMaterialAccess.tickMaterialChoices(session, 0L),
+            "First 0ns slice should not complete a 36-slot scan");
+        assertTrue(HologramMaterialAccess.hasPendingMaterialChoices(session));
+        assertEquals(
+            1,
+            session.materialChoices.size(),
+            "Existing materialChoices cache must not be wiped/truncated before cursor completes");
+
+        int guard = 0;
+        while (HologramMaterialAccess.hasPendingMaterialChoices(session) && guard++ < 1000) {
+            HologramMaterialAccess.tickMaterialChoices(session, 0L);
+        }
+        assertFalse(HologramMaterialAccess.hasPendingMaterialChoices(session));
+        assertEquals(
+            20,
+            session.materialChoices.size(),
+            "Completed cursor must replace session cache with full catalog");
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. HologramSessionPolicy: same-tick cache invalidation on coord / world / target change
+    // -------------------------------------------------------------------------
+
+    private static final class StubProbeWorld extends net.minecraft.world.WorldServer {
+
+        final AtomicInteger probes = new AtomicInteger();
+        final Map<String, net.minecraft.tileentity.TileEntity> tiles = new java.util.HashMap<>();
+        boolean loaded = true;
+
+        private StubProbeWorld() {
+            super(null, null, null, 0, null, null);
+        }
+
+        @Override
+        public boolean blockExists(int x, int y, int z) {
+            probes.incrementAndGet();
+            return loaded;
+        }
+
+        @Override
+        public net.minecraft.tileentity.TileEntity getTileEntity(int x, int y, int z) {
+            return tiles.get(x + "," + y + "," + z);
+        }
+    }
+
+    @Test
+    void sessionPolicyControllerStateInvalidatesOnSameTickCoordOrTargetChange() throws Exception {
+        StubProbeWorld worldA = (StubProbeWorld) UNSAFE.allocateInstance(StubProbeWorld.class);
+        Field probesFieldA = StubProbeWorld.class.getDeclaredField("probes");
+        probesFieldA.setAccessible(true);
+        probesFieldA.set(worldA, new AtomicInteger());
+        Field tilesFieldA = StubProbeWorld.class.getDeclaredField("tiles");
+        tilesFieldA.setAccessible(true);
+        tilesFieldA.set(worldA, new java.util.HashMap<String, net.minecraft.tileentity.TileEntity>());
+        worldA.loaded = true;
+
+        net.minecraft.tileentity.TileEntity tileA = new net.minecraft.tileentity.TileEntity() {};
+        net.minecraft.tileentity.TileEntity tileB = new net.minecraft.tileentity.TileEntity() {};
+        worldA.tiles.put("10,64,20", tileA);
+
+        HologramSession session = (HologramSession) UNSAFE.allocateInstance(HologramSession.class);
+        Field worldField = HologramSession.class.getDeclaredField("libraryWorld");
+        worldField.setAccessible(true);
+        worldField.set(session, worldA);
+        session.x = 10;
+        session.y = 64;
+        session.z = 20;
+        session.target = tileA;
+        session.invalidateControllerCheck();
+
+        HologramWorkBudget.startServerTick();
+        try {
+            // First probe in this tick hits world and caches MATCHES.
+            assertFalse(HologramSessionPolicy.controllerReplaced(session));
+            assertEquals(1, worldA.probes.get());
+
+            // Second probe in the same tick with identical (x, y, z, libraryWorld, target) hits cache.
+            assertFalse(HologramSessionPolicy.controllerReplaced(session));
+            assertEquals(1, worldA.probes.get(), "Unchanged key in same tick must reuse cache");
+
+            // Changing coordinates in the same tick must invalidate cache and re-probe.
+            session.x = 11;
+            assertTrue(
+                HologramSessionPolicy.controllerReplaced(session),
+                "Changed X in same tick must not return stale MATCHES");
+            assertEquals(2, worldA.probes.get());
+
+            // Restoring coordinates in the same tick must re-probe again.
+            session.x = 10;
+            assertFalse(HologramSessionPolicy.controllerReplaced(session));
+            assertEquals(3, worldA.probes.get());
+
+            // Changing target in the same tick must invalidate cache and re-probe.
+            session.target = tileB;
+            assertTrue(
+                HologramSessionPolicy.controllerReplaced(session),
+                "Changed target in same tick must not return stale MATCHES");
+            assertEquals(4, worldA.probes.get());
+        } finally {
+            HologramWorkBudget.endServerTick();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. HologramLibraryClient: hasActiveBackgroundWork covers all background states
+    // -------------------------------------------------------------------------
+
+    @Test
+    void libraryClientHasActiveBackgroundWorkCoversBackgroundStates() throws Exception {
+        Class<?> libraryClass = Class.forName("com.miaokatze.gtmb.client.hologram.HologramLibraryClient");
+        Class<?> nativePlacementClass = Class
+            .forName("com.miaokatze.gtmb.client.hologram.HologramClientNativePlacement");
+        Class<?> remotePlacementClass = Class
+            .forName("com.miaokatze.gtmb.client.hologram.HologramClientRemoteNativePlacement");
+
+        Object library = UNSAFE.allocateInstance(libraryClass);
+        Field connectionField = libraryClass.getDeclaredField("connection");
+        connectionField.setAccessible(true);
+        connectionField.set(library, "");
+        Field dimensionField = libraryClass.getDeclaredField("libraryDimension");
+        dimensionField.setAccessible(true);
+        dimensionField.setInt(library, Integer.MIN_VALUE);
+
+        Method hasActiveWork = libraryClass.getDeclaredMethod(
+            "hasActiveBackgroundWork",
+            Object.class,
+            Object.class,
+            String.class,
+            UUID.class,
+            int.class,
+            boolean.class);
+        hasActiveWork.setAccessible(true);
+
+        Field pendingDiskSaveField = libraryClass.getDeclaredField("pendingDiskSave");
+        pendingDiskSaveField.setAccessible(true);
+        Field publicUploadField = libraryClass.getDeclaredField("publicUpload");
+        publicUploadField.setAccessible(true);
+        Field libraryWorldField = libraryClass.getDeclaredField("libraryWorld");
+        libraryWorldField.setAccessible(true);
+
+        Field nativeActiveField = nativePlacementClass.getDeclaredField("active");
+        nativeActiveField.setAccessible(true);
+        Field remoteActiveField = remotePlacementClass.getDeclaredField("active");
+        remoteActiveField.setAccessible(true);
+
+        Object prevNativeActive = nativeActiveField.get(null);
+        Object prevRemoteActive = remoteActiveField.get(null);
+        try {
+            nativeActiveField.set(null, null);
+            remoteActiveField.set(null, null);
+
+            // Idle state returns false.
+            assertFalse((Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false));
+
+            // 1) pendingDiskSave active -> true.
+            Object dummyDiskSave = UNSAFE.allocateInstance(pendingDiskSaveField.getType());
+            pendingDiskSaveField.set(library, dummyDiskSave);
+            assertTrue(
+                (Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false),
+                "pendingDiskSave must trigger hasActiveBackgroundWork");
+            pendingDiskSaveField.set(library, null);
+
+            // 2) publicUpload active (unreported) -> true; expired & reported with no commit -> false.
+            Object dummyUpload = UNSAFE.allocateInstance(publicUploadField.getType());
+            Field expiryReportedField = publicUploadField.getType()
+                .getDeclaredField("expiryReported");
+            expiryReportedField.setAccessible(true);
+            expiryReportedField.setBoolean(dummyUpload, false);
+            publicUploadField.set(library, dummyUpload);
+            assertTrue(
+                (Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false),
+                "active publicUpload must trigger hasActiveBackgroundWork");
+            expiryReportedField.setBoolean(dummyUpload, true);
+            assertFalse(
+                (Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false),
+                "expired reported publicUpload with no commit should not stay active");
+            publicUploadField.set(library, null);
+
+            // 3) HologramClientNativePlacement active -> true.
+            nativeActiveField.set(null, UNSAFE.allocateInstance(nativeActiveField.getType()));
+            assertTrue(
+                (Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false),
+                "HologramClientNativePlacement active must trigger hasActiveBackgroundWork");
+            nativeActiveField.set(null, null);
+
+            // 4) HologramClientRemoteNativePlacement active -> true.
+            remoteActiveField.set(null, UNSAFE.allocateInstance(remoteActiveField.getType()));
+            assertTrue(
+                (Boolean) hasActiveWork.invoke(library, null, null, null, null, Integer.MIN_VALUE, false),
+                "HologramClientRemoteNativePlacement active must trigger hasActiveBackgroundWork");
+            remoteActiveField.set(null, null);
+
+            // 5) World/dimension mismatch pending cleanup -> true.
+            libraryWorldField.set(library, new Object());
+            assertTrue(
+                (Boolean) hasActiveWork.invoke(library, null, null, "", null, Integer.MIN_VALUE, true),
+                "World mismatch pending cleanup must trigger hasActiveBackgroundWork");
+            libraryWorldField.set(library, null);
+            assertFalse(
+                (Boolean) hasActiveWork.invoke(library, null, null, "", null, Integer.MIN_VALUE, true),
+                "Matching empty world/connection/dimension must return false");
+
+            if (hasLwjgl()) {
+                Class<?> mcClass = Class.forName("net.minecraft.client.Minecraft");
+                Method hasActiveMcWork = libraryClass.getDeclaredMethod("hasActiveBackgroundWork", mcClass);
+                hasActiveMcWork.setAccessible(true);
+                Object stubMc = UNSAFE.allocateInstance(mcClass);
+                libraryWorldField.set(library, new Object());
+                assertTrue(
+                    (Boolean) hasActiveMcWork.invoke(library, stubMc),
+                    "Minecraft world mismatch pending cleanup must trigger hasActiveBackgroundWork");
+                libraryWorldField.set(library, null);
+                assertFalse(
+                    (Boolean) hasActiveMcWork.invoke(library, stubMc),
+                    "Minecraft matching empty world/connection/dimension must return false");
+            }
+        } finally {
+            nativeActiveField.set(null, prevNativeActive);
+            remoteActiveField.set(null, prevRemoteActive);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 

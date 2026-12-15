@@ -798,6 +798,7 @@ public final class HologramClient {
         Keyboard.KEY_RIGHT };
     private static HologramClientStockNative.Context cachedStockContext;
     private static boolean wasActiveClientWork;
+    private static boolean progressFrameWasActive;
     private static final java.util.ArrayList<String> hudLines = new java.util.ArrayList<>(8);
     private static boolean hudCacheValid;
     private static int hudScaledWidth, hudScaledHeight, hudScaleFactor;
@@ -840,6 +841,10 @@ public final class HologramClient {
     }
 
     static boolean hasActiveClientWork(Minecraft mc) {
+        return hasActiveClientWork(mc, null);
+    }
+
+    private static boolean hasActiveClientWork(Minecraft mc, Boolean stockActiveOverride) {
         if (state != null || localArea != null || localAreaCapture != null) return true;
         if (HologramBackgroundTasks.busy() || HologramBackgroundTasks.ownedPlacementTask()
             || HologramBackgroundTasks.ownedPlacementVisible()) return true;
@@ -847,7 +852,8 @@ public final class HologramClient {
             return true;
         if (HologramCutClient.INSTANCE.active() || HologramCutClient.INSTANCE.busy()) return true;
         if (HologramLocalPlacement.INSTANCE.active()) return true;
-        if (HologramLibraryClient.INSTANCE.quickInProgress()) return true;
+        if (HologramLibraryClient.INSTANCE.quickInProgress()
+            || HologramLibraryClient.INSTANCE.hasActiveBackgroundWork(mc)) return true;
         if (!snapshotInbox.idle() || preparingSnapshot != null
             || !deferredSnapshots.isEmpty()
             || snapshotFlowReceiving >= 0
@@ -859,7 +865,7 @@ public final class HologramClient {
             if (mc.currentScreen instanceof HologramScreen || mc.currentScreen instanceof HologramSettingsScreen)
                 return true;
             if (HologramLocalControllerGhost.retainedPreview(mc) != null) return true;
-            if (stockNativeActive(mc)) return true;
+            if (stockActiveOverride != null ? stockActiveOverride : stockNativeActive(mc)) return true;
         }
         return false;
     }
@@ -896,13 +902,19 @@ public final class HologramClient {
 
     private static long computeHudStateDigest(Minecraft mc, HologramClientStockNative.Context stockCtx,
         boolean projector, boolean isometric, boolean localPlacementActive, boolean bgBusy,
-        HologramWorldFlow.Stage stage, int[] targetAnchor) {
+        HologramWorldFlow.Stage stage, NBTTagCompound areaSelection, int[] targetAnchor) {
         long h = 17L;
         h = h * 31L + (projector ? 1L : 0L);
         h = h * 31L + (isometric ? 1L : 0L);
+        h = h * 31L + (cameraContext() ? 1L : 0L);
+        h = h * 31L + (HologramIsometricCamera.INSTANCE.blocksWorldInput() ? 1L : 0L);
+        h = h * 31L + (HologramIsometricCamera.INSTANCE.blocksVanillaTarget() ? 1L : 0L);
+        h = h * 31L + (isometric && areaProjectorWorld() && !HologramCutClient.INSTANCE.cameraContext() ? 1L : 0L);
+        h = h * 31L + (isometric && cameraPositioning() ? 1L : 0L);
         h = h * 31L + (localPlacementActive ? 1L : 0L);
         h = h * 31L + (bgBusy ? 1L : 0L);
         h = h * 31L + stage.ordinal();
+        h = h * 31L + (areaSelection != null ? areaSelection.getLong("areaSelectionSequence") : Long.MIN_VALUE);
         h = h * 31L + (stockCtx != null && HologramClientStockNative.OWNER.pendingHere(stockCtx) ? 1L : 0L);
         h = h * 31L + (HologramBackgroundTasks.ownedPlacementTask() ? 1L : 0L);
         h = h * 31L + (areaWorldContext() ? 1L : 0L);
@@ -989,14 +1001,15 @@ public final class HologramClient {
         HologramWorldGuide.clearRenderWitness();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || mc.theWorld == null || mc.gameSettings.hideGUI) return;
-        if (!hasActiveClientWork(mc)) {
-            invalidateHudCache();
-            return;
-        }
         long now = System.nanoTime();
         var stockContext = stockContext(mc);
         var stock = HologramClientStockNative.OWNER;
         String placement = stockContext == null ? "" : stock.worldStatus(stockContext, now);
+        boolean stockActive = (stockContext != null && stock.pendingHere(stockContext)) || !placement.isEmpty();
+        if (!hasActiveClientWork(mc, stockActive)) {
+            invalidateHudCache();
+            return;
+        }
         if (placement.isEmpty() && HologramBackgroundTasks.ownedPlacementVisible())
             placement = HologramBackgroundTasks.ownedPlacementStatus();
         if (placement.isEmpty() && mc.currentScreen != null) {
@@ -1051,6 +1064,7 @@ public final class HologramClient {
                 localPlacementActive,
                 bgBusy,
                 stage,
+                areaSelection,
                 targetAnchor)
             : 0L;
         if (cacheable && hudCacheValid
@@ -1382,9 +1396,16 @@ public final class HologramClient {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void progressFrame(TickEvent.RenderTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        boolean screenOpen = mc != null && mc.currentScreen instanceof HologramScreen;
+        boolean libraryFrameActive = HologramLibraryClient.INSTANCE.hasActiveDisplayFrame();
+        boolean active = screenOpen || libraryFrameActive || hasActiveClientWork(mc);
+        if (!active && !progressFrameWasActive) return;
+        progressFrameWasActive = active;
         HologramProgressView.beginFrame();
-        HologramLibraryClient.INSTANCE.advanceFrame();
-        if (Minecraft.getMinecraft().currentScreen instanceof HologramScreen workbench) {
+        if (libraryFrameActive) HologramLibraryClient.INSTANCE.advanceFrame();
+        if (screenOpen) {
+            HologramScreen workbench = (HologramScreen) mc.currentScreen;
             workbench.ui.library.advanceLocalWorkspaceFrame();
             workbench.advanceLocalController();
         }

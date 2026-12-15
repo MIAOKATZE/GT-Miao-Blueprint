@@ -44,6 +44,13 @@ import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintPairStore;
 final class HologramLibraryClient {
 
     static final HologramLibraryClient INSTANCE = new HologramLibraryClient();
+    private static final java.lang.reflect.Field NATIVE_PLACEMENT_ACTIVE = lookupStaticField(
+        HologramClientNativePlacement.class,
+        "active");
+    private static final java.lang.reflect.Field REMOTE_NATIVE_PLACEMENT_ACTIVE = lookupStaticField(
+        HologramClientRemoteNativePlacement.class,
+        "active");
+    private int libraryDimension = Integer.MIN_VALUE;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(
         1,
         1,
@@ -679,6 +686,58 @@ final class HologramLibraryClient {
         });
     }
 
+    private static java.lang.reflect.Field lookupStaticField(Class<?> owner, String name) {
+        try {
+            java.lang.reflect.Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return field;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private static boolean staticFieldNonNull(java.lang.reflect.Field field) {
+        if (field == null) return false;
+        try {
+            return field.get(null) != null;
+        } catch (IllegalAccessException ignored) {
+            return false;
+        }
+    }
+
+    public boolean hasActiveBackgroundWork(Minecraft mc) {
+        if (mc == null) return hasActiveBackgroundWork(null, null, null, null, Integer.MIN_VALUE, false);
+        String current = mc.theWorld == null ? ""
+            : mc.func_147104_D() == null ? "integrated" : mc.func_147104_D().serverIP;
+        UUID currentActor = mc.thePlayer == null ? null : mc.thePlayer.getUniqueID();
+        Object currentConnection = mc.getNetHandler();
+        int currentDimension = mc.thePlayer == null ? Integer.MIN_VALUE : mc.thePlayer.dimension;
+        return hasActiveBackgroundWork(mc.theWorld, currentConnection, current, currentActor, currentDimension, true);
+    }
+
+    boolean hasActiveBackgroundWork(Object currentWorld, Object currentConnection, String currentServer,
+        UUID currentActor, int currentDimension, boolean checkContext) {
+        if (staticFieldNonNull(NATIVE_PLACEMENT_ACTIVE) || staticFieldNonNull(REMOTE_NATIVE_PLACEMENT_ACTIVE))
+            return true;
+        if (pendingDiskSave != null) return true;
+        if (publicUpload != null && (!publicUpload.expiryReported || publicUpload.committedId != null)) return true;
+        if (busy() || quickInProgress()
+            || displayPreparing != null
+            || previewCapture != null
+            || pendingPreviewStart != null
+            || downloadExpected
+            || backgroundTaskToken > 0
+            || upgradeTask != null) return true;
+        if (checkContext) {
+            String current = currentServer == null ? "" : currentServer;
+            if (libraryWorld != currentWorld || libraryConnection != currentConnection
+                || !current.equals(connection)
+                || !java.util.Objects.equals(libraryActor, currentActor)
+                || libraryDimension != currentDimension) return true;
+        }
+        return false;
+    }
+
     void tick() {
         Minecraft mc = Minecraft.getMinecraft();
         HologramClientStockNative.OWNER.tick(null, HologramClientStockNative.context(mc), System.nanoTime());
@@ -688,9 +747,11 @@ final class HologramLibraryClient {
             : mc.func_147104_D() == null ? "integrated" : mc.func_147104_D().serverIP;
         UUID currentActor = mc.thePlayer == null ? null : mc.thePlayer.getUniqueID();
         Object currentConnection = mc.getNetHandler();
+        int currentDimension = mc.thePlayer == null ? Integer.MIN_VALUE : mc.thePlayer.dimension;
         if (libraryWorld != mc.theWorld || libraryConnection != currentConnection
             || !current.equals(connection)
-            || !java.util.Objects.equals(libraryActor, currentActor)) {
+            || !java.util.Objects.equals(libraryActor, currentActor)
+            || libraryDimension != currentDimension) {
             boolean disconnected = mc.theWorld == null || libraryConnection != currentConnection
                 || !current.equals(connection)
                 || !java.util.Objects.equals(libraryActor, currentActor);
@@ -719,6 +780,7 @@ final class HologramLibraryClient {
             libraryWorld = mc.theWorld;
             libraryConnection = currentConnection;
             libraryActor = currentActor;
+            libraryDimension = currentDimension;
             connection = current;
             advanceGeneration();
             server = new NBTTagList();
@@ -2841,6 +2903,10 @@ final class HologramLibraryClient {
         byte[] compact = com.miaokatze.gtmb.hologram.HologramBlueprintCompactCodec
             .recompress(source, HologramBlueprintArtifact.MAX_JSON_BYTES, current);
         return compact.length < source.length ? compact : source;
+    }
+
+    boolean hasActiveDisplayFrame() {
+        return displayPreparing != null;
     }
 
     void advanceFrame() {

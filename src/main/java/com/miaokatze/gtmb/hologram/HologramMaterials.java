@@ -97,12 +97,17 @@ public final class HologramMaterials {
     private static final String ESSENTIA_SOURCE = "gtmbEssentiaSourceKey";
     private static final String ESSENTIA_UNCERTAIN = "gtmbEssentiaRefundUncertain";
     static final long CATALOG_TICK_BUDGET_NANOS = 2_000_000L;
+    static final long CATALOG_SYNC_BUDGET_NANOS = 500_000_000L;
     static final long NATIVE_CALL_BUDGET_NANOS = 2_000_000L;
     private static final java.util.concurrent.atomic.AtomicLong nativeCallOverruns = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong maxNativeCallNanos = new java.util.concurrent.atomic.AtomicLong();
     private static final Logger LOG = LogManager.getLogger("gtmb");
 
     private HologramMaterials() {}
+
+    static int clampInt(long value) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, value));
+    }
 
     static long nativeCallOverruns() {
         return nativeCallOverruns.get();
@@ -692,15 +697,16 @@ public final class HologramMaterials {
                 if (returned < 0 || returned > offered)
                     throw new IllegalStateException("Invalid native AE prepayment amount");
                 Map<ItemStack, Integer> actual = new LinkedHashMap<>();
-                if (returned > 0) add(actual, extracted.getItemStack(), (int) returned);
+                int returnedClamped = clampInt(returned);
+                if (returnedClamped > 0) add(actual, extracted.getItemStack(), returnedClamped);
                 confirmed(actual);
                 if (returned == 0) return;
                 if (!HologramValues.stackKey(requested)
                     .matches(extracted.getItemStack()))
                     throw new IllegalStateException("Native AE returned a different material identity");
-                record(demand, (int) returned);
+                record(demand, returnedClamped);
                 charge(returned, extracted.getAmountPerUnit(), null);
-                Stats.ItemsExtracted.addToPlayer(player, (int) returned);
+                Stats.ItemsExtracted.addToPlayer(player, returnedClamped);
             }
 
             private void confirmed(Map<ItemStack, Integer> actual) {
@@ -1229,7 +1235,7 @@ public final class HologramMaterials {
         }
 
         List<ItemStack> catalog(int limit, boolean browseMe) {
-            return catalog(limit, browseMe, CATALOG_TICK_BUDGET_NANOS);
+            return catalog(limit, browseMe, CATALOG_SYNC_BUDGET_NANOS);
         }
 
         List<ItemStack> catalog(int limit, boolean browseMe, long budgetNanos) {
@@ -1272,6 +1278,10 @@ public final class HologramMaterials {
                 return result.size() >= maximum || phase >= order.length;
             }
 
+            boolean isDone() {
+                return done();
+            }
+
             List<ItemStack> items() {
                 return result;
             }
@@ -1281,8 +1291,12 @@ public final class HologramMaterials {
             }
 
             boolean advance(long budgetNanos) {
-                long deadline = System.nanoTime() + Math.max(0L, budgetNanos);
-                while (!done() && System.nanoTime() <= deadline) {
+                if (done()) return true;
+                long clampedBudget = Math.min(Long.MAX_VALUE / 4L, Math.max(0L, budgetNanos));
+                long deadline = System.nanoTime() + clampedBudget;
+                boolean stepped = false;
+                while (!done() && (!stepped || System.nanoTime() - deadline <= 0L)) {
+                    stepped = true;
                     int type = order[phase];
                     if (type == 0) {
                         if (advanceMain(deadline)) phase++;
@@ -1298,8 +1312,10 @@ public final class HologramMaterials {
             private boolean advanceMain(long deadline) {
                 if (!settings.main || nativeSources && !HologramMaterialSources.mainInventoryEnabled(player))
                     return true;
+                boolean stepped = false;
                 while (mainSlot < player.inventory.mainInventory.length && result.size() < maximum
-                    && System.nanoTime() <= deadline) {
+                    && (!stepped || System.nanoTime() - deadline <= 0L)) {
+                    stepped = true;
                     int slot = mainSlot++;
                     if (slot != protectedSlot) addChoice(result, seen, player.inventory.mainInventory[slot]);
                 }
@@ -1309,7 +1325,10 @@ public final class HologramMaterials {
             private boolean advanceContainers(long deadline) {
                 if (!settings.containers) return true;
                 if (inventories == null) inventories = discoverContainers(null);
-                while (!directDone && result.size() < maximum && System.nanoTime() <= deadline) {
+                boolean steppedDirect = false;
+                while (!directDone && result.size() < maximum
+                    && (!steppedDirect || System.nanoTime() - deadline <= 0L)) {
+                    steppedDirect = true;
                     if (directStacks == null) {
                         if (directGroup >= inventories.size()) {
                             directDone = true;
@@ -1327,8 +1346,10 @@ public final class HologramMaterials {
                     }
                 }
                 if (!directDone) return result.size() >= maximum;
+                boolean steppedContainers = false;
                 while (containerGroup < inventories.size() && result.size() < maximum
-                    && System.nanoTime() <= deadline) {
+                    && (!steppedContainers || System.nanoTime() - deadline <= 0L)) {
+                    steppedContainers = true;
                     InventoryContainers group = inventories.get(containerGroup);
                     if (containerIndex >= group.candidates.size()) {
                         containerGroup++;
@@ -1368,7 +1389,10 @@ public final class HologramMaterials {
                             .toArray(new IAEItemStack[0]))
                         .iterator();
                 }
-                while (meEntries.hasNext() && result.size() < maximum && System.nanoTime() <= deadline) {
+                boolean stepped = false;
+                while (meEntries.hasNext() && result.size() < maximum
+                    && (!stepped || System.nanoTime() - deadline <= 0L)) {
+                    stepped = true;
                     IAEItemStack entry = meEntries.next();
                     if (entry == null || entry.getStackSize() <= 0) continue;
                     ItemStack sample = entry.getItemStack();
@@ -1830,7 +1854,7 @@ public final class HologramMaterials {
                                 transaction.extractedItem(extracted);
                             }
                             charge(extracted.getStackSize(), extracted.getAmountPerUnit(), transaction);
-                            Stats.ItemsExtracted.addToPlayer(player, (int) extracted.getStackSize());
+                            Stats.ItemsExtracted.addToPlayer(player, clampInt(extracted.getStackSize()));
                         }
                     }
                 } finally {
@@ -1844,7 +1868,7 @@ public final class HologramMaterials {
                     if (!simulate && transaction != null) transaction.acknowledged();
                     continue;
                 }
-                int taken = (int) extracted.getStackSize();
+                int taken = clampInt(extracted.getStackSize());
                 add(result, extracted.getItemStack(), taken);
                 if (allocation != null) allocation.extracted(extracted.getItemStack(), taken);
                 count -= taken;

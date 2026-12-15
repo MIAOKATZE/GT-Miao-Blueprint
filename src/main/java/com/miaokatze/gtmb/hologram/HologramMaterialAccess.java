@@ -113,13 +113,56 @@ final class HologramMaterialAccess {
     }
 
     static void refreshMaterialChoices(HologramSession s) {
-        s.materialChoices.clear();
-        s.materialChoices.addAll(materialSource(s).catalog(96, false));
+        beginMaterialChoicesRefresh(s, materialSource(s), false);
     }
 
     static void refreshMaterialChoices(HologramSession s, HologramMaterials.Context source) {
+        beginMaterialChoicesRefresh(s, source, true);
+    }
+
+    static boolean beginMaterialChoicesRefresh(HologramSession s, HologramMaterials.Context source, boolean browseMe) {
+        HologramMaterials.Context.CatalogCursor cursor = source.beginCatalog(96, browseMe);
+        if (cursor.advance(HologramMaterials.CATALOG_TICK_BUDGET_NANOS)) {
+            s.materialCatalogCursor = null;
+            s.materialCatalogNotifyClient = false;
+            s.materialChoices.clear();
+            s.materialChoices.addAll(cursor.items());
+            return true;
+        }
         s.materialChoices.clear();
-        s.materialChoices.addAll(source.catalog(96));
+        s.materialChoices.addAll(cursor.items());
+        s.materialCatalogCursor = cursor;
+        s.materialCatalogNotifyClient = true;
+        return false;
+    }
+
+    static boolean hasPendingMaterialChoices(HologramSession s) {
+        return s != null && s.materialCatalogCursor != null;
+    }
+
+    static void clearPendingMaterialChoices(HologramSession s) {
+        if (s == null) return;
+        s.materialCatalogCursor = null;
+        s.materialCatalogNotifyClient = false;
+    }
+
+    static boolean tickMaterialChoices(HologramSession s) {
+        return tickMaterialChoices(s, HologramMaterials.CATALOG_TICK_BUDGET_NANOS);
+    }
+
+    static boolean tickMaterialChoices(HologramSession s, long budgetNanos) {
+        HologramMaterials.Context.CatalogCursor cursor = s.materialCatalogCursor;
+        if (cursor == null) return false;
+        if (!cursor.advance(budgetNanos)) return false;
+        s.materialCatalogCursor = null;
+        s.materialChoices.clear();
+        s.materialChoices.addAll(cursor.items());
+        boolean notify = s.materialCatalogNotifyClient;
+        s.materialCatalogNotifyClient = false;
+        if (notify && !s.cancelled && s.player != null && HologramWorkspace.find(s.player.getUniqueID()) == s) {
+            HologramSnapshots.sendMaterialChoices(s);
+        }
+        return true;
     }
 
     static HologramMaterials.Context materialSource(HologramSession s) {

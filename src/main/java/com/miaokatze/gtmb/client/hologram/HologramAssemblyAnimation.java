@@ -68,7 +68,70 @@ public final class HologramAssemblyAnimation {
     @Desugar
     private record PartId(int chunkX, int chunkZ, int part) {}
 
+    @Desugar
+    public record PrepareTimingSnapshot(long meshNanos, long geometryNanos, long linkRimNanos, long casingSelectNanos,
+        long terrainWaitNanos, long ackNanos, long meshCalls, long geometryCalls, long linkRimCalls,
+        long casingSelectCalls, long terrainWaitCalls, long ackCalls) {}
+
+    private static final class PrepareTiming {
+
+        long meshNanos, geometryNanos, linkRimNanos, casingSelectNanos, terrainWaitNanos, ackNanos;
+        long meshCalls, geometryCalls, linkRimCalls, casingSelectCalls, terrainWaitCalls, ackCalls;
+
+        void recordMesh(long nanos) {
+            meshNanos += nanos;
+            meshCalls++;
+        }
+
+        void recordField(long geometry, long linkRim, long casingSelect) {
+            if (geometry > 0L) {
+                geometryNanos += geometry;
+                geometryCalls++;
+            }
+            if (linkRim > 0L) {
+                linkRimNanos += linkRim;
+                linkRimCalls++;
+            }
+            if (casingSelect > 0L) {
+                casingSelectNanos += casingSelect;
+                casingSelectCalls++;
+            }
+        }
+
+        void recordTerrainWait(long nanos) {
+            terrainWaitNanos += nanos;
+            terrainWaitCalls++;
+        }
+
+        void recordAck(long nanos) {
+            ackNanos += nanos;
+            ackCalls++;
+        }
+
+        void reset() {
+            meshNanos = geometryNanos = linkRimNanos = casingSelectNanos = terrainWaitNanos = ackNanos = 0L;
+            meshCalls = geometryCalls = linkRimCalls = casingSelectCalls = terrainWaitCalls = ackCalls = 0L;
+        }
+
+        PrepareTimingSnapshot snapshot() {
+            return new PrepareTimingSnapshot(
+                meshNanos,
+                geometryNanos,
+                linkRimNanos,
+                casingSelectNanos,
+                terrainWaitNanos,
+                ackNanos,
+                meshCalls,
+                geometryCalls,
+                linkRimCalls,
+                casingSelectCalls,
+                terrainWaitCalls,
+                ackCalls);
+        }
+    }
+
     private static final HologramAssemblyAnimation INSTANCE = new HologramAssemblyAnimation();
+    private final PrepareTiming prepareTiming = new PrepareTiming();
     private final Map<ChunkJob, Hold> holds = new LinkedHashMap<>();
     private final Claims<ChunkJob> claimed = new Claims<>();
     private final Map<UUID, Warmup> warmups = new HashMap<>();
@@ -257,6 +320,38 @@ public final class HologramAssemblyAnimation {
 
     public static View lastDraw() {
         return INSTANCE.view;
+    }
+
+    public static PrepareTimingSnapshot prepareTimingSnapshot() {
+        return INSTANCE.prepareTiming.snapshot();
+    }
+
+    public static void resetPrepareTiming() {
+        INSTANCE.prepareTiming.reset();
+    }
+
+    public static long prepareMeshNanos() {
+        return INSTANCE.prepareTiming.meshNanos;
+    }
+
+    public static long prepareGeometryNanos() {
+        return INSTANCE.prepareTiming.geometryNanos;
+    }
+
+    public static long prepareLinkRimNanos() {
+        return INSTANCE.prepareTiming.linkRimNanos;
+    }
+
+    public static long prepareCasingSelectNanos() {
+        return INSTANCE.prepareTiming.casingSelectNanos;
+    }
+
+    public static long prepareTerrainWaitNanos() {
+        return INSTANCE.prepareTiming.terrainWaitNanos;
+    }
+
+    public static long prepareAckNanos() {
+        return INSTANCE.prepareTiming.ackNanos;
     }
 
     /** Apply the workbench recoil to the current render pass without moving the player's aim. */
@@ -497,6 +592,7 @@ public final class HologramAssemblyAnimation {
     }
 
     private void prepare(long deadline, Frustrum frustum) {
+        if (warmups.isEmpty()) return;
         for (var entry : warmups.entrySet()) {
             Warmup warm = entry.getValue();
             if (warm.acknowledged || warm.sealed < 0) continue;
@@ -504,12 +600,19 @@ public final class HologramAssemblyAnimation {
                 for (Group group : warm.groups) {
                     for (Piece part : group.parts.values()) {
                         if (part.mesh.complete()) continue;
+                        long t0 = System.nanoTime();
                         part.mesh.prepare(deadline);
+                        prepareTiming.recordMesh(System.nanoTime() - t0);
                         if (!part.mesh.complete()) return;
                     }
                     if (!group.field.ready()) {
                         if (System.nanoTime() >= deadline) return;
-                        if (!group.field.prepare(deadline)) return;
+                        boolean prepared = group.field.prepare(deadline);
+                        prepareTiming.recordField(
+                            group.field.lastPrepareGeometryNanos(),
+                            group.field.lastPrepareLinkRimNanos(),
+                            group.field.lastPrepareCasingSelectNanos());
+                        if (!prepared) return;
                         if (!group.field.ready()) return;
                     }
                 }
@@ -517,6 +620,7 @@ public final class HologramAssemblyAnimation {
             }
             // Off-camera terrain can remain uncompiled indefinitely. Wait for currently visible sections.
             // Landing separately requires actual upload receipts even when the camera turns.
+            long tTerrain = System.nanoTime();
             warm.terrain.keySet()
                 .removeIf(receipt -> receipt.pending() == 0);
             Clip sectionVisible = (x, y, z, mx, my, mz) -> frustum.isBoxInFrustum(x, y, z, mx, my, mz)
@@ -530,12 +634,16 @@ public final class HologramAssemblyAnimation {
                     }
                     warm.lastTerrainRequest = now;
                 }
+                prepareTiming.recordTerrainWait(System.nanoTime() - tTerrain);
                 continue;
             }
+            prepareTiming.recordTerrainWait(System.nanoTime() - tTerrain);
+            long tAck = System.nanoTime();
             warm.maskReady = world.getTotalWorldTime();
             warm.acknowledged = true;
             HologramAssemblyWire
                 .ready(new Clock(entry.getKey(), world.provider.dimensionId, world.getTotalWorldTime()));
+            prepareTiming.recordAck(System.nanoTime() - tAck);
         }
     }
 
@@ -618,17 +726,23 @@ public final class HologramAssemblyAnimation {
             });
         soundCues.values()
             .removeIf(cue -> now >= cue.until);
+        List<Group> orphanSiblings = null;
         Iterator<Group> iterator = groups.values()
             .iterator();
         while (iterator.hasNext()) {
             Group group = iterator.next();
+            if (orphanSiblings != null && orphanSiblings.contains(group)) continue;
             if (group.warming) {
                 if (now < group.firstPartTick + 1200) continue;
                 group.close(false);
                 iterator.remove();
+                projectionRevision++;
                 Warmup warm = warmups.remove(group.header.job());
                 if (warm != null) {
-                    for (Group sibling : warm.groups) if (sibling != group) sibling.field.invalidate();
+                    for (Group sibling : warm.groups) if (sibling != group) {
+                        if (orphanSiblings == null) orphanSiblings = new ArrayList<>();
+                        orphanSiblings.add(sibling);
+                    }
                     warm.close();
                 }
             } else if (now >= group.header.endTick()) {
@@ -649,6 +763,15 @@ public final class HologramAssemblyAnimation {
                     else projectionRevision++;
                 }
                 group.sounds(now);
+            }
+        }
+        if (orphanSiblings != null) {
+            for (Group sibling : orphanSiblings) {
+                GroupId siblingId = new GroupId(sibling.header.job(), sibling.header.group(), sibling.header.motion());
+                if (groups.remove(siblingId, sibling)) {
+                    sibling.close(false);
+                    projectionRevision++;
+                }
             }
         }
         discardFinishedShapes();
@@ -776,6 +899,7 @@ public final class HologramAssemblyAnimation {
         HologramAssemblyLanding.worldClosed();
         view = null;
         received = duplicates = 0;
+        prepareTiming.reset();
         world = next;
         projectionRevision++;
     }
@@ -861,7 +985,7 @@ public final class HologramAssemblyAnimation {
                 Frame f = g.header;
                 if (now < f.startTick() || now >= f.endTick()) continue;
                 double age = g.flightAge(now);
-                g.fieldFaces = g.field.draw(age, lift(age, f.motion()), remaining(age, f.motion()), x, y, z);
+                g.fieldFaces = g.field.draw(age, lift(age, f.motion()), remaining(age, f.motion()), x, y, z, deadline);
             }
             boolean post = shock != null && HologramAssemblyPost.draw(
                 (now - shock.header.contactTick()) * (shock.header.motion() == Motion.CRUSH ? 1.62 : 1) / 20,

@@ -184,6 +184,8 @@ final class HologramSession {
     HologramMaterials.Settings materialSettings;
     HologramMaterials.Context materialContext;
     final List<ItemStack> materialChoices = new ArrayList<>();
+    HologramMaterials.Context.CatalogCursor materialCatalogCursor;
+    boolean materialCatalogNotifyClient;
     final Map<Integer, ItemStack> pins = new HashMap<>();
     ItemStack editClipboard;
     int editClipboardFacing = -1;
@@ -239,8 +241,12 @@ final class HologramSession {
     static final int CONTROLLER_CHECK_MATCHES = 2;
     static final int CONTROLLER_CHECK_REPLACED = 3;
 
-    // Server-thread-only per-tick cache for (libraryWorld, x, y, z, target) probe; invalidated on world writes/resets.
+    // Server-thread-only per-tick cache keyed by (tick, x, y, z, libraryWorld, target); invalidated on world
+    // writes/resets.
     long controllerCheckTick = Long.MIN_VALUE;
+    int controllerCheckX, controllerCheckY, controllerCheckZ;
+    World controllerCheckWorld;
+    TileEntity controllerCheckTarget;
     int controllerCheckState;
 
     long actionTick = -1;
@@ -313,6 +319,8 @@ final class HologramSession {
 
     void invalidateControllerCheck() {
         controllerCheckTick = Long.MIN_VALUE;
+        controllerCheckWorld = null;
+        controllerCheckTarget = null;
         controllerCheckState = CONTROLLER_CHECK_UNSET;
     }
 

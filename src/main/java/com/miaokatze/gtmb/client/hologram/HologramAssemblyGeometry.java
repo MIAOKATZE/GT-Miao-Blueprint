@@ -143,6 +143,38 @@ final class HologramAssemblyGeometry {
         CANCELLED
     }
 
+    private static final class RegionBuildState {
+
+        final List<BlockPos> region;
+        final int index, available;
+        final List<BlockPos> roofs = new ArrayList<>();
+        final List<P> chosen = new ArrayList<>();
+        final Set<Integer> sides = new HashSet<>();
+        final List<Electrode> contacts = new ArrayList<>();
+        int scanIndex;
+        int x0 = Integer.MAX_VALUE, z0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE;
+        int x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE, z1 = Integer.MIN_VALUE;
+        boolean initialized;
+        int budget;
+        double reach;
+        int electrodeStep;
+        int phase;
+        int roofCursor;
+        int footCursor;
+        BlockPos tile;
+        int side;
+        double rank;
+        Electrode contact;
+        P pole, top, foot;
+        double bestFoot;
+
+        RegionBuildState(List<BlockPos> region, int index, int available) {
+            this.region = region;
+            this.index = index;
+            this.available = available;
+        }
+    }
+
     final List<Electrode> electrodes = new ArrayList<>();
     final int seed, roof, volume;
     private Frame frame;
@@ -152,11 +184,24 @@ final class HologramAssemblyGeometry {
     private Stage stage = Stage.SORT_AND_SKY;
     private List<Electrode> shared;
     private List<BlockPos> ordered;
+    private int sortCapsIndex, skyIndex;
     private Set<Long> sky;
+    private List<Wall> wakeInteriors;
+    private int wakeIndex;
+    private boolean wakeBuilt;
+    private Set<BlockPos> componentLeft;
+    private ArrayDeque<BlockPos> componentQueue;
+    private List<BlockPos> currentComponent;
+    private int componentScanIndex;
     private List<List<BlockPos>> components;
     private int componentIndex;
     private int builtElectrodes;
     private int electrodeLimit;
+    private RegionBuildState regionState;
+    private int runoffStep;
+    private Set<P> litShoes;
+    private int receiverElectrodeIndex;
+    private int floorPlateIndex, runoffPlateIndex;
 
     HologramAssemblyGeometry(Frame frame, Set<BlockPos> cells, HologramAssemblyField.Occupied scene) {
         this(frame, cells, scene, null);
@@ -176,6 +221,10 @@ final class HologramAssemblyGeometry {
         volume = cells.size();
     }
 
+    private static boolean expired(long deadline) {
+        return deadline != Long.MAX_VALUE && System.nanoTime() >= deadline;
+    }
+
     boolean isComplete() {
         return stage == Stage.DONE;
     }
@@ -186,24 +235,27 @@ final class HologramAssemblyGeometry {
         while (stage != Stage.DONE) {
             switch (stage) {
                 case SORT_AND_SKY:
-                    stepSortAndSky();
+                    if (!stepSortAndSky(deadline)) return false;
                     stage = Stage.WAKE_AND_COMPONENTS;
                     break;
                 case WAKE_AND_COMPONENTS:
-                    stepWakeAndComponents();
+                    if (!stepWakeAndComponents(deadline)) return false;
                     stage = Stage.REGIONS;
                     break;
                 case REGIONS:
-                    if (componentIndex < components.size() && builtElectrodes < electrodeLimit) {
-                        List<BlockPos> region = components.get(componentIndex++);
-                        builtElectrodes += buildRegion(
-                            region,
-                            sky,
+                    if (regionState == null && componentIndex < components.size() && builtElectrodes < electrodeLimit) {
+                        regionState = new RegionBuildState(
+                            components.get(componentIndex++),
                             builtElectrodes,
-                            electrodeLimit - builtElectrodes,
-                            shared);
+                            electrodeLimit - builtElectrodes);
                     }
-                    if (componentIndex >= components.size() || builtElectrodes >= electrodeLimit) {
+                    if (regionState != null) {
+                        if (!buildRegion(regionState, sky, shared, deadline)) return false;
+                        builtElectrodes += regionState.chosen.size();
+                        regionState = null;
+                    }
+                    if (regionState == null
+                        && (componentIndex >= components.size() || builtElectrodes >= electrodeLimit)) {
                         components = null;
                         sky = null;
                         shared = null;
@@ -211,13 +263,13 @@ final class HologramAssemblyGeometry {
                     }
                     break;
                 case RUNOFF_AND_RECEIVERS:
-                    stepRunoffAndReceivers();
+                    if (!stepRunoffAndReceivers(deadline)) return false;
                     stage = Stage.DONE;
                     return true;
                 default:
                     return false;
             }
-            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+            if (expired(deadline)) return false;
         }
         return true;
     }
@@ -227,7 +279,13 @@ final class HologramAssemblyGeometry {
         shared = null;
         ordered = null;
         sky = null;
+        wakeInteriors = null;
+        componentLeft = null;
+        componentQueue = null;
+        currentComponent = null;
         components = null;
+        regionState = null;
+        litShoes = null;
         frame = null;
         scene = null;
         solids = null;
@@ -248,55 +306,105 @@ final class HologramAssemblyGeometry {
         cancel();
     }
 
-    private void stepSortAndSky() {
-        ordered = new ArrayList<>(solids);
-        ordered.sort(ORDER);
-        for (BlockPos p : ordered) caps.merge(column(p.x, p.z), p.y + 1, Math::max);
-        sky = new HashSet<>();
-        for (BlockPos p : ordered) {
+    private boolean stepSortAndSky(long deadline) {
+        if (ordered == null) {
+            ordered = new ArrayList<>(solids);
+            ordered.sort(ORDER);
+            sortCapsIndex = 0;
+            skyIndex = 0;
+            sky = new HashSet<>();
+            if (expired(deadline)) return false;
+        }
+        int total = ordered.size();
+        while (sortCapsIndex < total) {
+            BlockPos p = ordered.get(sortCapsIndex++);
+            caps.merge(column(p.x, p.z), p.y + 1, Math::max);
+            if ((sortCapsIndex & 511) == 0 && expired(deadline)) return false;
+        }
+        while (skyIndex < total) {
+            BlockPos p = ordered.get(skyIndex++);
             long key = column(p.x, p.z);
-            if (caps.get(key) != p.y + 1) continue;
+            if (caps.get(key) != p.y + 1) {
+                if ((skyIndex & 255) == 0 && expired(deadline)) return false;
+                continue;
+            }
             boolean exposed = true;
             for (int y = p.y + 1; y < roof; y++) if (occupied(p.x, y, p.z)) {
                 exposed = false;
                 break;
             }
             if (exposed) sky.add(key);
+            if ((skyIndex & 255) == 0 && expired(deadline)) return false;
         }
+        return true;
     }
 
-    private void stepWakeAndComponents() {
-        buildWake(ordered, sky);
-        components = new ArrayList<>();
-        Set<BlockPos> left = new HashSet<>(solids);
-        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-        for (BlockPos start : ordered) if (left.remove(start)) {
-            List<BlockPos> region = new ArrayList<>();
-            queue.add(start);
-            while (!queue.isEmpty()) {
-                BlockPos p = queue.remove();
-                region.add(p);
+    private boolean stepWakeAndComponents(long deadline) {
+        if (!wakeBuilt) {
+            if (!buildWake(ordered, sky, deadline)) return false;
+            wakeBuilt = true;
+            if (expired(deadline)) return false;
+        }
+        if (components == null) {
+            components = new ArrayList<>();
+            componentLeft = new HashSet<>(solids);
+            componentQueue = new ArrayDeque<>();
+            currentComponent = null;
+            componentScanIndex = 0;
+        }
+        int ops = 0;
+        while (true) {
+            while (currentComponent != null && !componentQueue.isEmpty()) {
+                BlockPos p = componentQueue.remove();
+                currentComponent.add(p);
                 for (int s = 0; s < 6; s++) {
                     BlockPos q = p.next(s);
-                    if (left.remove(q)) queue.add(q);
+                    if (componentLeft.remove(q)) componentQueue.add(q);
                 }
+                if ((++ops & 255) == 0 && expired(deadline)) return false;
             }
-            components.add(region);
+            if (currentComponent != null) {
+                components.add(currentComponent);
+                currentComponent = null;
+            }
+            if (componentScanIndex >= ordered.size()) break;
+            BlockPos start = ordered.get(componentScanIndex++);
+            if (componentLeft.remove(start)) {
+                currentComponent = new ArrayList<>();
+                componentQueue.add(start);
+            } else if ((++ops & 511) == 0 && expired(deadline)) {
+                return false;
+            }
         }
         components.sort(
             Comparator.<List<BlockPos>>comparingInt(List::size)
                 .reversed());
         ordered = null;
+        componentLeft = null;
+        componentQueue = null;
+        currentComponent = null;
         componentIndex = 0;
         builtElectrodes = 0;
         electrodeLimit = shared == null ? 8 : Math.max(8, shared.size());
+        return true;
     }
 
-    private void stepRunoffAndReceivers() {
-        buildRunoff();
+    private boolean stepRunoffAndReceivers(long deadline) {
+        while (runoffStep < 5) {
+            if (electrodes.isEmpty() || (runoffStep >= 2 && electrodes.size() < 2)) {
+                runoffStep = 5;
+                break;
+            }
+            buildRunoffStep(runoffStep++);
+            if (expired(deadline)) return false;
+        }
+        if (litShoes == null) {
+            litShoes = new HashSet<>();
+            receiverElectrodeIndex = 0;
+        }
         double radius = Math.min(4.6, 1.45 + Math.cbrt(volume) * .17);
-        Set<P> litShoes = new HashSet<>();
-        for (int i = 0; i < electrodes.size(); i++) {
+        while (receiverElectrodeIndex < electrodes.size()) {
+            int i = receiverElectrodeIndex++;
             P shoe = electrodes.get(i).foot;
             if (!grounded.contains(shoe) || !litShoes.add(shoe)) continue;
             int y = (int) Math.floor(shoe.y);
@@ -306,9 +414,18 @@ final class HologramAssemblyGeometry {
                         continue;
                     receivers.add(new Receiver(new P(x, y + .008, z), shoe, i, radius));
                 }
+            if (expired(deadline)) return false;
         }
-        for (Path p : floor) cachePlateSides(p);
-        for (Path p : runoff) cachePlateSides(p);
+        while (floorPlateIndex < floor.size()) {
+            cachePlateSides(floor.get(floorPlateIndex++));
+            if (expired(deadline)) return false;
+        }
+        while (runoffPlateIndex < runoff.size()) {
+            cachePlateSides(runoff.get(runoffPlateIndex++));
+            if (expired(deadline)) return false;
+        }
+        litShoes = null;
+        return true;
     }
 
     private static long column(int x, int z) {
@@ -326,12 +443,20 @@ final class HologramAssemblyGeometry {
         return solids.contains(new BlockPos(x, y, z)) || scene.at(x + frame.minX(), y + frame.minY(), z + frame.minZ());
     }
 
-    private void buildWake(List<BlockPos> ordered, Set<Long> sky) {
+    private boolean buildWake(List<BlockPos> ordered, Set<Long> sky, long deadline) {
         // The native fragments are unit cubes. Equal neighbouring column tops merge into one interior slit strip.
-        List<Wall> interiors = new ArrayList<>();
-        for (BlockPos p : ordered) {
+        if (wakeInteriors == null) {
+            wakeInteriors = new ArrayList<>();
+            wakeIndex = 0;
+        }
+        int total = ordered.size();
+        while (wakeIndex < total) {
+            BlockPos p = ordered.get(wakeIndex++);
             long key = column(p.x, p.z);
-            if (!sky.contains(key) || p.y + 1 != caps.get(key)) continue;
+            if (!sky.contains(key) || p.y + 1 != caps.get(key)) {
+                if ((wakeIndex & 255) == 0 && expired(deadline)) return false;
+                continue;
+            }
             for (int s = 0; s < 4; s++) {
                 int x = p.x + DX[s], z = p.z + DZ[s];
                 int neighbor = caps.getOrDefault(column(x, z), AIR);
@@ -341,13 +466,14 @@ final class HologramAssemblyGeometry {
                 walls.add(w);
                 if (neighbor == AIR) rim.add(w);
             }
-            interiors.add(new Wall(3, p.z + .5, p.x, p.x + 1, p.y + 1, AIR, 2048 + wallSeed(p.z, p.x, 3)));
+            wakeInteriors.add(new Wall(3, p.z + .5, p.x, p.x + 1, p.y + 1, AIR, 2048 + wallSeed(p.z, p.x, 3)));
+            if ((wakeIndex & 255) == 0 && expired(deadline)) return false;
         }
-        interiors.sort(
+        wakeInteriors.sort(
             Comparator.comparingDouble(Wall::plane)
                 .thenComparingDouble(Wall::lo));
         Wall run = null;
-        for (Wall w : interiors) {
+        for (Wall w : wakeInteriors) {
             if (run != null && run.plane == w.plane && run.hi == w.lo && run.cap == w.cap)
                 run = new Wall(3, run.plane, run.lo, w.hi, run.cap, AIR, run.seed);
             else {
@@ -356,6 +482,8 @@ final class HologramAssemblyGeometry {
             }
         }
         if (run != null) walls.add(run);
+        wakeInteriors = null;
+        return true;
     }
 
     private int wallSeed(int plane, int along, int side) {
@@ -382,154 +510,209 @@ final class HologramAssemblyGeometry {
         return p.add(DX[s] * radial + DZ[s] * along, dy, DZ[s] * radial - DX[s] * along);
     }
 
-    private int buildRegion(List<BlockPos> region, Set<Long> sky, int index, int available, List<Electrode> shared) {
-        int x0 = Integer.MAX_VALUE, z0 = x0, y0 = x0, x1 = Integer.MIN_VALUE, y1 = x1, z1 = x1;
-        List<BlockPos> roofs = new ArrayList<>();
-        for (BlockPos p : region) {
-            x0 = Math.min(x0, p.x);
-            z0 = Math.min(z0, p.z);
-            y0 = Math.min(y0, p.y);
-            x1 = Math.max(x1, p.x + 1);
-            z1 = Math.max(z1, p.z + 1);
-            y1 = Math.max(y1, p.y + 1);
-            if (sky.contains(column(p.x, p.z)) && caps.get(column(p.x, p.z)) == p.y + 1) roofs.add(p);
+    private static double minDistance(List<P> chosen, P target) {
+        double min = 1e9;
+        for (int i = 0; i < chosen.size(); i++) {
+            double d = target.distance(chosen.get(i));
+            if (d < min) min = d;
         }
-        if (roofs.isEmpty()) return 0;
-        double bulk = Math.cbrt(region.size()), longAxis = Math.max(x1 - x0, z1 - z0),
-            shortAxis = Math.min(x1 - x0, z1 - z0);
-        double slender = Math.max(0, Math.log(longAxis / Math.max(shortAxis, bulk)) / Math.log(2));
-        int budget = Math
-            .min(available, Math.max(1, (int) Math.ceil(Math.pow(bulk / 5.3, 1.15) + .74 * slender - .29)));
-        double reach = Math
-            .min(6, Math.max(.20, .15 * Math.min(longAxis, 2 * bulk) + .09 * Math.min(y1 - y0, longAxis * 1.8)));
-        List<P> chosen = new ArrayList<>();
-        Set<Integer> sides = new HashSet<>();
-        List<Electrode> contacts = new ArrayList<>();
-        if (shared != null) {
-            Set<BlockPos> candidates = new HashSet<>(roofs);
-            for (Electrode e : shared) if (candidates.contains(owner(e))) contacts.add(e);
-            budget = Math.min(available, contacts.isEmpty() ? 1 : contacts.size());
+        return min;
+    }
+
+    private boolean buildRegion(RegionBuildState st, Set<Long> sky, List<Electrode> shared, long deadline) {
+        int regionSize = st.region.size();
+        while (st.scanIndex < regionSize) {
+            BlockPos p = st.region.get(st.scanIndex++);
+            st.x0 = Math.min(st.x0, p.x);
+            st.z0 = Math.min(st.z0, p.z);
+            st.y0 = Math.min(st.y0, p.y);
+            st.x1 = Math.max(st.x1, p.x + 1);
+            st.z1 = Math.max(st.z1, p.z + 1);
+            st.y1 = Math.max(st.y1, p.y + 1);
+            if (sky.contains(column(p.x, p.z)) && caps.get(column(p.x, p.z)) == p.y + 1) st.roofs.add(p);
+            if ((st.scanIndex & 511) == 0 && expired(deadline)) return false;
         }
-        for (int i = 0; i < budget; i++) {
-            int id = index + i, salt = seed + 97 * id;
-            BlockPos tile = null;
-            int side = 0;
-            double rank = -Double.MAX_VALUE;
-            Electrode contact = i < contacts.size() ? contacts.get(i) : null;
-            if (contact == null) for (BlockPos p : roofs) for (int s = 0; s < 4; s++) {
-                if (occupied(p.x + DX[s], p.y, p.z + DZ[s])) continue;
-                P pole = port(p, s, p.y + .78);
-                double space = chosen.stream()
-                    .mapToDouble(pole::distance)
-                    .min()
-                    .orElse(1e9);
-                if (space < reach * 1.10) continue;
-                double edge = s == 0 ? p.x - x0 : s == 1 ? x1 - 1 - p.x : s == 2 ? p.z - z0 : z1 - 1 - p.z;
-                double score = (pole.y - y0) / (y1 - y0) - edge / Math.max(1, reach)
-                    + Math.min(1.8, space / reach)
-                    - (sides.contains(s) ? 1.55 : 0)
-                    + .03 * noise(salt, p.hashCode() * 4 + s);
-                if (score > rank) {
-                    rank = score;
-                    tile = p;
-                    side = s;
+        if (!st.initialized) {
+            if (st.roofs.isEmpty()) return true;
+            double bulk = Math.cbrt(regionSize), longAxis = Math.max(st.x1 - st.x0, st.z1 - st.z0),
+                shortAxis = Math.min(st.x1 - st.x0, st.z1 - st.z0);
+            double slender = Math.max(0, Math.log(longAxis / Math.max(shortAxis, bulk)) / Math.log(2));
+            st.budget = Math
+                .min(st.available, Math.max(1, (int) Math.ceil(Math.pow(bulk / 5.3, 1.15) + .74 * slender - .29)));
+            st.reach = Math.min(
+                6,
+                Math.max(.20, .15 * Math.min(longAxis, 2 * bulk) + .09 * Math.min(st.y1 - st.y0, longAxis * 1.8)));
+            if (shared != null) {
+                Set<BlockPos> candidates = new HashSet<>(st.roofs);
+                for (Electrode e : shared) if (candidates.contains(owner(e))) st.contacts.add(e);
+                st.budget = Math.min(st.available, st.contacts.isEmpty() ? 1 : st.contacts.size());
+            }
+            st.initialized = true;
+            st.electrodeStep = 0;
+            st.phase = 0;
+            st.roofCursor = 0;
+        }
+        while (st.electrodeStep < st.budget) {
+            int id = st.index + st.electrodeStep, salt = seed + 97 * id;
+            if (st.phase == 0) {
+                if (st.roofCursor == 0) {
+                    st.tile = null;
+                    st.side = 0;
+                    st.rank = -Double.MAX_VALUE;
+                    st.contact = st.electrodeStep < st.contacts.size() ? st.contacts.get(st.electrodeStep) : null;
                 }
-            }
-            if (contact != null) {
-                tile = owner(contact);
-                side = contact.side;
-            }
-            if (tile == null) {
-                // A deck surrounded by taller adjacent groups can have only a sky-visible top.
-                for (BlockPos p : roofs) {
-                    P top = new P(p.x + .5, p.y + 1, p.z + .5);
-                    double d = chosen.stream()
-                        .mapToDouble(top::distance)
-                        .min()
-                        .orElse(1e9);
-                    if (d > rank && d >= reach * 1.2) {
-                        tile = p;
-                        rank = d;
-                    }
-                }
-                if (tile == null) break;
-            }
-            P pole = port(tile, side, tile.y + .78), top = new P(tile.x + .5, tile.y + 1 + EPS, tile.z + .5);
-            P foot = null;
-            double best = Double.MAX_VALUE;
-            if (shared == null && y0 + frame.minY() == frame.overallMinY()) for (BlockPos p : region) {
-                if (p.y != y0 || occupied(p.x + DX[side], p.y, p.z + DZ[side])) continue;
-                P f = out(port(p, side, y0 + .013), side, .12, 0, 0);
-                double distance = f.distance(pole);
-                if (distance < best) {
-                    best = distance;
-                    foot = f;
-                }
-            }
-            if (contact != null) {
-                pole = contact.pole;
-                foot = contact.foot;
-            }
-            int shoeSide = contact == null ? side : contact.shoeSide;
-            double turn = noise(salt, 2) < .5 ? -1 : 1;
-            int before = arcs.size();
-            if (foot != null) {
-                double high = pole.y - foot.y;
-                P rimPoint = out(pole, side, .72 * reach, 0, 0);
-                P wing = out(pole, side, 1.42 * reach, .62 * turn * reach, -.35 * high);
-                P knee = out(pole.mix(foot, .52), side, .53 * reach, .24 * turn * reach, -.08 * high);
-                P ankle = out(foot, shoeSide, 1.06 * reach, -.41 * turn * reach, .20 * high);
-                P toe = out(foot, shoeSide, .31 * reach, 0, .042);
-                boolean main = addArc(reach, salt, id, 0, false, pole, rimPoint, wing, knee, ankle, toe, foot);
-                if (main) addArc(
-                    reach * .72,
-                    salt + 311,
-                    id,
-                    1,
-                    false,
-                    wing,
-                    out(wing, side, .06 * reach, .96 * turn * reach, -.08 * high),
-                    out(wing, side, .46 * reach, .96 * turn * reach, -.25 * high));
-                if (!main && shared != null) {
-                    // An overhanging shoulder may hide the direct descent. Keep both terminals and try the outer edge.
-                    for (int extra = 1; extra <= 3 && !main; extra++) {
-                        double distance = reach * extra;
-                        P upper = out(pole, side, distance, 0, .18 * reach);
-                        P lower = out(foot, shoeSide, distance, 0, .08);
-                        P middle = new P(lower.x, upper.y + .3 * reach, lower.z);
-                        main = addArc(reach, salt, id, 0, false, pole, upper, middle, lower, toe, foot);
-                    }
-                }
-                if (main || shared != null) {
-                    roofBridge(top, rimPoint, side, reach, salt + 653, id);
-                    if (!feet.contains(foot)) {
-                        if (onFloor(foot)) {
-                            grounded.add(foot);
-                            buildFloor(foot, shoeSide, reach, turn, salt, id, x1 - x0, z1 - z0);
+                if (st.contact == null) {
+                    int roofCount = st.roofs.size();
+                    while (st.roofCursor < roofCount) {
+                        BlockPos p = st.roofs.get(st.roofCursor++);
+                        for (int s = 0; s < 4; s++) {
+                            if (occupied(p.x + DX[s], p.y, p.z + DZ[s])) continue;
+                            P pole = port(p, s, p.y + .78);
+                            double space = minDistance(st.chosen, pole);
+                            if (space < st.reach * 1.10) continue;
+                            double edge = s == 0 ? p.x - st.x0
+                                : s == 1 ? st.x1 - 1 - p.x : s == 2 ? p.z - st.z0 : st.z1 - 1 - p.z;
+                            double score = (pole.y - st.y0) / (st.y1 - st.y0) - edge / Math.max(1, st.reach)
+                                + Math.min(1.8, space / st.reach)
+                                - (st.sides.contains(s) ? 1.55 : 0)
+                                + .03 * noise(salt, p.hashCode() * 4 + s);
+                            if (score > st.rank) {
+                                st.rank = score;
+                                st.tile = p;
+                                st.side = s;
+                            }
                         }
-                        feet.add(foot);
+                        if ((st.roofCursor & 127) == 0 && expired(deadline)) return false;
                     }
-                    electrodes.add(new Electrode(pole, foot, side, shoeSide));
+                } else {
+                    st.tile = owner(st.contact);
+                    st.side = st.contact.side;
+                }
+                if (st.tile == null) {
+                    st.phase = 1;
+                    st.roofCursor = 0;
+                } else {
+                    st.phase = 2;
+                    st.footCursor = 0;
+                    st.pole = port(st.tile, st.side, st.tile.y + .78);
+                    st.top = new P(st.tile.x + .5, st.tile.y + 1 + EPS, st.tile.z + .5);
+                    st.foot = null;
+                    st.bestFoot = Double.MAX_VALUE;
                 }
             }
-            if (before == arcs.size()) {
-                // Stay on a real tile when the group has a roof and no grounded shoe.
-                P end = top.add(.37 * DZ[side], 0, .37 * DX[side]);
-                double span = 0;
-                for (BlockPos p : roofs) {
-                    P q = new P(p.x + .5, p.y + 1 + EPS, p.z + .5);
-                    double d = q.distance(top);
-                    if (d < 2.6 * reach && d > span) {
-                        end = q;
-                        span = d;
+            if (st.phase == 1) {
+                // A deck surrounded by taller adjacent groups can have only a sky-visible top.
+                int roofCount = st.roofs.size();
+                while (st.roofCursor < roofCount) {
+                    BlockPos p = st.roofs.get(st.roofCursor++);
+                    P top = new P(p.x + .5, p.y + 1, p.z + .5);
+                    double d = minDistance(st.chosen, top);
+                    if (d > st.rank && d >= st.reach * 1.2) {
+                        st.tile = p;
+                        st.rank = d;
+                    }
+                    if ((st.roofCursor & 255) == 0 && expired(deadline)) return false;
+                }
+                if (st.tile == null) break;
+                st.phase = 2;
+                st.footCursor = 0;
+                st.pole = port(st.tile, st.side, st.tile.y + .78);
+                st.top = new P(st.tile.x + .5, st.tile.y + 1 + EPS, st.tile.z + .5);
+                st.foot = null;
+                st.bestFoot = Double.MAX_VALUE;
+            }
+            if (st.phase == 2) {
+                if (shared == null && st.y0 + frame.minY() == frame.overallMinY()) {
+                    while (st.footCursor < regionSize) {
+                        BlockPos p = st.region.get(st.footCursor++);
+                        if (p.y == st.y0 && !occupied(p.x + DX[st.side], p.y, p.z + DZ[st.side])) {
+                            P f = out(port(p, st.side, st.y0 + .013), st.side, .12, 0, 0);
+                            double distance = f.distance(st.pole);
+                            if (distance < st.bestFoot) {
+                                st.bestFoot = distance;
+                                st.foot = f;
+                            }
+                        }
+                        if ((st.footCursor & 511) == 0 && expired(deadline)) return false;
                     }
                 }
-                roofBridge(top, end, side, reach, salt, id);
+                st.phase = 3;
             }
-            chosen.add(pole);
-            sides.add(side);
+            if (st.phase == 3) {
+                P pole = st.pole, top = st.top, foot = st.foot;
+                int side = st.side;
+                double reach = st.reach;
+                Electrode contact = st.contact;
+                if (contact != null) {
+                    pole = contact.pole;
+                    foot = contact.foot;
+                }
+                int shoeSide = contact == null ? side : contact.shoeSide;
+                double turn = noise(salt, 2) < .5 ? -1 : 1;
+                int before = arcs.size();
+                if (foot != null) {
+                    double high = pole.y - foot.y;
+                    P rimPoint = out(pole, side, .72 * reach, 0, 0);
+                    P wing = out(pole, side, 1.42 * reach, .62 * turn * reach, -.35 * high);
+                    P knee = out(pole.mix(foot, .52), side, .53 * reach, .24 * turn * reach, -.08 * high);
+                    P ankle = out(foot, shoeSide, 1.06 * reach, -.41 * turn * reach, .20 * high);
+                    P toe = out(foot, shoeSide, .31 * reach, 0, .042);
+                    boolean main = addArc(reach, salt, id, 0, false, pole, rimPoint, wing, knee, ankle, toe, foot);
+                    if (main) addArc(
+                        reach * .72,
+                        salt + 311,
+                        id,
+                        1,
+                        false,
+                        wing,
+                        out(wing, side, .06 * reach, .96 * turn * reach, -.08 * high),
+                        out(wing, side, .46 * reach, .96 * turn * reach, -.25 * high));
+                    if (!main && shared != null) {
+                        // An overhanging shoulder may hide the direct descent. Keep both terminals and try the outer
+                        // edge.
+                        for (int extra = 1; extra <= 3 && !main; extra++) {
+                            double distance = reach * extra;
+                            P upper = out(pole, side, distance, 0, .18 * reach);
+                            P lower = out(foot, shoeSide, distance, 0, .08);
+                            P middle = new P(lower.x, upper.y + .3 * reach, lower.z);
+                            main = addArc(reach, salt, id, 0, false, pole, upper, middle, lower, toe, foot);
+                        }
+                    }
+                    if (main || shared != null) {
+                        roofBridge(top, rimPoint, side, reach, salt + 653, id);
+                        if (!feet.contains(foot)) {
+                            if (onFloor(foot)) {
+                                grounded.add(foot);
+                                buildFloor(foot, shoeSide, reach, turn, salt, id, st.x1 - st.x0, st.z1 - st.z0);
+                            }
+                            feet.add(foot);
+                        }
+                        electrodes.add(new Electrode(pole, foot, side, shoeSide));
+                    }
+                }
+                if (before == arcs.size()) {
+                    // Stay on a real tile when the group has a roof and no grounded shoe.
+                    P end = top.add(.37 * DZ[side], 0, .37 * DX[side]);
+                    double span = 0;
+                    for (BlockPos p : st.roofs) {
+                        P q = new P(p.x + .5, p.y + 1 + EPS, p.z + .5);
+                        double d = q.distance(top);
+                        if (d < 2.6 * reach && d > span) {
+                            end = q;
+                            span = d;
+                        }
+                    }
+                    roofBridge(top, end, side, reach, salt, id);
+                }
+                st.chosen.add(pole);
+                st.sides.add(side);
+                st.electrodeStep++;
+                st.phase = 0;
+                st.roofCursor = 0;
+                if (st.electrodeStep < st.budget && expired(deadline)) return false;
+            }
         }
-        return chosen.size();
+        return true;
     }
 
     private static BlockPos owner(Electrode e) {
@@ -697,64 +880,76 @@ final class HologramAssemblyGeometry {
         }
     }
 
-    private void buildRunoff() {
-        if (electrodes.isEmpty()) return;
+    private void buildRunoffStep(int step) {
         // Original dev10 etched floor channels, in block units along the genuine shoe's tangent and normal.
         double size = Math.min(1.14, Math.cbrt(volume / 1230.));
         Electrode first = electrodes.get(0);
-        runoff(
-            first,
-            size,
-            0,
-            8,
-            1,
-            seed,
-            new double[][] { { 0, 0 }, { -.0625, .625 }, { .0625, 1 }, { .1875, 1.3125 }, { 0, 1.9375 },
-                { .0625, 2.75 }, { -.0625, 3.0625 }, { .125, 3.6875 }, { 0, 4.5625 }, { .125, 4.9375 },
-                { .4375, 5.0625 }, { .125, 5.5625 }, { 0, 6 }, { .3125, 6.0625 }, { .1875, 6.5 }, { .125, 7.0625 },
-                { .0625, 7.5 }, { .4375, 7.9375 }, { .125, 8.0625 }, { .3125, 8.625 }, { .3125, 9.0625 },
-                { .5625, 9.5625 } });
-        runoff(
-            first,
-            size,
-            7.7,
-            27,
-            .93,
-            seed + 401,
-            new double[][] { { .5625, 9.5625 }, { .52, 10.5 }, { .95, 11.03 }, { .91, 12.8 }, { .07, 13.94 },
-                { -.12, 15.07 }, { -.96, 16.01 }, { -1.09, 18.8 }, { -2.01, 19.84 }, { -2.03, 21.9 },
-                { -3.76, 23.90 } });
-        if (electrodes.size() < 2) return;
-        Electrode west = electrodes.get(1), east = electrodes.get(electrodes.size() / 2);
-        runoff(
-            west,
-            size,
-            4.4,
-            32,
-            1.06,
-            seed + 489,
-            new double[][] { { 0, 0 }, { -.80, .08 }, { -1.03, .93 }, { -2.15, .98 }, { -3.45, 1.06 }, { -4.18, 1.91 },
-                { -6.04, 2.02 }, { -7.61, 1.94 }, { -8.16, 2.89 }, { -10.94, 3.02 }, { -12.05, 3.95 }, { -14.79, 4.05 },
-                { -16.08, 3.93 }, { -17.03, 4.91 }, { -19.80, 5.03 }, { -21.28, 4.76 } });
-        runoff(
-            east,
-            size,
-            7.3,
-            28,
-            .98,
-            seed + 713,
-            new double[][] { { 0, 0 }, { .76, .08 }, { .98, .76 }, { 1.85, 1.01 }, { 1.98, 2.98 }, { 2.44, 3.39 },
-                { 2.57, 4.90 }, { 2.92, 5.13 }, { 2.86, 6.01 }, { 2.08, 6.99 }, { 2.17, 7.61 }, { 2.73, 8.05 },
-                { 2.55, 8.39 }, { 2.86, 8.89 } });
-        runoff(
-            first,
-            size,
-            10.4,
-            16.8,
-            .87,
-            seed + 611,
-            new double[][] { { .125, 7.0625 }, { -.63, 7.11 }, { -1.01, 7.48 }, { -1.96, 7.29 }, { -2.29, 7.86 },
-                { -3.94, 7.75 }, { -4.18, 8.31 }, { -6.47, 8.56 } });
+        switch (step) {
+            case 0:
+                runoff(
+                    first,
+                    size,
+                    0,
+                    8,
+                    1,
+                    seed,
+                    new double[][] { { 0, 0 }, { -.0625, .625 }, { .0625, 1 }, { .1875, 1.3125 }, { 0, 1.9375 },
+                        { .0625, 2.75 }, { -.0625, 3.0625 }, { .125, 3.6875 }, { 0, 4.5625 }, { .125, 4.9375 },
+                        { .4375, 5.0625 }, { .125, 5.5625 }, { 0, 6 }, { .3125, 6.0625 }, { .1875, 6.5 },
+                        { .125, 7.0625 }, { .0625, 7.5 }, { .4375, 7.9375 }, { .125, 8.0625 }, { .3125, 8.625 },
+                        { .3125, 9.0625 }, { .5625, 9.5625 } });
+                break;
+            case 1:
+                runoff(
+                    first,
+                    size,
+                    7.7,
+                    27,
+                    .93,
+                    seed + 401,
+                    new double[][] { { .5625, 9.5625 }, { .52, 10.5 }, { .95, 11.03 }, { .91, 12.8 }, { .07, 13.94 },
+                        { -.12, 15.07 }, { -.96, 16.01 }, { -1.09, 18.8 }, { -2.01, 19.84 }, { -2.03, 21.9 },
+                        { -3.76, 23.90 } });
+                break;
+            case 2:
+                runoff(
+                    electrodes.get(1),
+                    size,
+                    4.4,
+                    32,
+                    1.06,
+                    seed + 489,
+                    new double[][] { { 0, 0 }, { -.80, .08 }, { -1.03, .93 }, { -2.15, .98 }, { -3.45, 1.06 },
+                        { -4.18, 1.91 }, { -6.04, 2.02 }, { -7.61, 1.94 }, { -8.16, 2.89 }, { -10.94, 3.02 },
+                        { -12.05, 3.95 }, { -14.79, 4.05 }, { -16.08, 3.93 }, { -17.03, 4.91 }, { -19.80, 5.03 },
+                        { -21.28, 4.76 } });
+                break;
+            case 3:
+                runoff(
+                    electrodes.get(electrodes.size() / 2),
+                    size,
+                    7.3,
+                    28,
+                    .98,
+                    seed + 713,
+                    new double[][] { { 0, 0 }, { .76, .08 }, { .98, .76 }, { 1.85, 1.01 }, { 1.98, 2.98 },
+                        { 2.44, 3.39 }, { 2.57, 4.90 }, { 2.92, 5.13 }, { 2.86, 6.01 }, { 2.08, 6.99 }, { 2.17, 7.61 },
+                        { 2.73, 8.05 }, { 2.55, 8.39 }, { 2.86, 8.89 } });
+                break;
+            case 4:
+                runoff(
+                    first,
+                    size,
+                    10.4,
+                    16.8,
+                    .87,
+                    seed + 611,
+                    new double[][] { { .125, 7.0625 }, { -.63, 7.11 }, { -1.01, 7.48 }, { -1.96, 7.29 },
+                        { -2.29, 7.86 }, { -3.94, 7.75 }, { -4.18, 8.31 }, { -6.47, 8.56 } });
+                break;
+            default:
+                break;
+        }
     }
 
     private void runoff(Electrode shoe, double size, double delay, double transit, double gauge, int salt,

@@ -263,6 +263,7 @@ final class HologramAssemblyFieldDraw {
                 GL15.glBufferData(GL15.GL_ARRAY_BUFFER, upload, GL15.GL_STREAM_DRAW);
                 vboCapacityBytes = vboBytes;
             } else {
+                GL15.glBufferData(GL15.GL_ARRAY_BUFFER, (long) vboCapacityBytes, GL15.GL_STREAM_DRAW);
                 GL15.glBufferSubData(GL15.GL_ARRAY_BUFFER, 0L, upload);
             }
             int iboBytes = count * 6 * Integer.BYTES;
@@ -271,20 +272,22 @@ final class HologramAssemblyFieldDraw {
                 GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_STREAM_DRAW);
                 iboCapacityBytes = iboBytes;
             } else {
+                GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, (long) iboCapacityBytes, GL15.GL_STREAM_DRAW);
                 GL15.glBufferSubData(GL15.GL_ELEMENT_ARRAY_BUFFER, 0L, indices);
             }
-            attribute(p.pos, 3, 0);
-            attribute(p.uv, 2, 3);
-            attribute(p.fx, 4, 5);
-            attribute(p.shape, 3, 9);
-            attribute(p.surface, 3, 12);
+            attribute(saved, p.pos, 3, 0);
+            attribute(saved, p.uv, 2, 3);
+            attribute(saved, p.fx, 4, 5);
+            attribute(saved, p.shape, 3, 9);
+            attribute(saved, p.surface, 3, 12);
             GL11.glDrawElements(GL11.GL_TRIANGLES, count * 6, GL11.GL_UNSIGNED_INT, 0L);
             return count;
         }
     }
 
-    private static void attribute(int location, int components, int offset) {
-        GL20.glEnableVertexAttribArray(location);
+    private static void attribute(HologramAssemblyPost.DrawState saved, int location, int components, int offset) {
+        if (location < 0) return;
+        saved.enableVertexAttribArray(location);
         GL20.glVertexAttribPointer(location, components, GL11.GL_FLOAT, false, STRIDE * 4, (long) offset * 4);
     }
 }

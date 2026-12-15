@@ -118,6 +118,7 @@ final class HologramWorkspaceScheduler {
         return s.capturePending || s.voucherCoverageTask != null
             || s.attachmentTask != null
             || s.localPlanPending
+            || HologramMaterialAccess.hasPendingMaterialChoices(s)
             || (area != null && area.importing)
             || HologramSnapshotPreparation.pending(s);
     }
@@ -134,6 +135,7 @@ final class HologramWorkspaceScheduler {
         if (area != null && area.importing) return canAdvanceImport(area) || HologramSnapshotPreparation.canAdvance(s);
         return s.voucherCoverageTask != null || s.attachmentTask != null && s.attachmentTask.ready()
             || s.localPlanPending && s.localPlanError.isEmpty()
+            || HologramMaterialAccess.hasPendingMaterialChoices(s)
             || HologramSnapshotPreparation.canAdvance(s);
     }
 
@@ -167,6 +169,8 @@ final class HologramWorkspaceScheduler {
         } else if (s.localPlanPending && s.localPlanError.isEmpty()) {
             HologramDeferredPlanRefresh.tick(s);
             s.invalidateControllerCheck();
+        } else if (HologramMaterialAccess.hasPendingMaterialChoices(s)) {
+            HologramMaterialAccess.tickMaterialChoices(s);
         } else HologramSnapshotPreparation.tick(s);
     }
 
@@ -186,6 +190,7 @@ final class HologramWorkspaceScheduler {
         }
         if (!HologramSessionPolicy.tickValid(s) || s.libraryWorld != s.player.worldObj) {
             HologramDeferredPlanRefresh.suspend(s);
+            HologramMaterialAccess.clearPendingMaterialChoices(s);
             HologramProjectorWorkflow.libraryCloseUi(s);
             if (!HologramWorkspace.areaSessionOwned(s)) HologramWorkspace.clearAreaSelection(s);
         }
@@ -217,6 +222,9 @@ final class HologramWorkspaceScheduler {
             HologramDeferredPlanRefresh.tick(s);
             s.invalidateControllerCheck();
             return;
+        }
+        if (HologramMaterialAccess.hasPendingMaterialChoices(s)) {
+            HologramMaterialAccess.tickMaterialChoices(s);
         }
         HologramSnapshotPreparation.tick(s);
     }

@@ -42,6 +42,7 @@ final class HologramAssemblyField {
         }
     }
 
+    private static final long DRAW_PREPARE_BUDGET_NANOS = 4_000_000L;
     private final Frame frame;
     private final Occupied scene;
     private final Standby network;
@@ -49,6 +50,9 @@ final class HologramAssemblyField {
     private final Set<BlockPos> cells = new HashSet<>();
     private HologramAssemblyGeometry geometry;
     private boolean rimLinked;
+    private Map<Long, List<Wall>> rimStarts, rimEnds;
+    private int rimBuildIndex, rimLinkIndex;
+    private long lastPrepareGeometryNanos, lastPrepareLinkRimNanos, lastPrepareCasingSelectNanos;
     private final Map<Integer, List<FlightPiece>> flightBands = new HashMap<>();
     private final List<List<Wall>> rims = new ArrayList<>();
     private final Map<Wall, Wall> next = new HashMap<>(), previous = new HashMap<>();
@@ -108,6 +112,10 @@ final class HologramAssemblyField {
             geometry = null;
         }
         rimLinked = false;
+        rimStarts = null;
+        rimEnds = null;
+        rimBuildIndex = 0;
+        rimLinkIndex = 0;
         casing.resetSelection();
         flightBands.clear();
         next.clear();
@@ -125,35 +133,79 @@ final class HologramAssemblyField {
         return geometry != null && geometry.isComplete() && rimLinked && casing.isSelected(geometry);
     }
 
+    long lastPrepareGeometryNanos() {
+        return lastPrepareGeometryNanos;
+    }
+
+    long lastPrepareLinkRimNanos() {
+        return lastPrepareLinkRimNanos;
+    }
+
+    long lastPrepareCasingSelectNanos() {
+        return lastPrepareCasingSelectNanos;
+    }
+
     void prepare() {
         prepare(Long.MAX_VALUE);
     }
 
     boolean prepare(long deadline) {
+        lastPrepareGeometryNanos = 0L;
+        lastPrepareLinkRimNanos = 0L;
+        lastPrepareCasingSelectNanos = 0L;
         if (geometry == null) {
+            long t0 = System.nanoTime();
             geometry = new HologramAssemblyGeometry(
                 frame,
                 cells,
                 scene,
                 network == null ? null : network.contacts(frame));
             rimLinked = false;
+            rimStarts = null;
+            rimEnds = null;
+            rimBuildIndex = 0;
+            rimLinkIndex = 0;
+            lastPrepareGeometryNanos += System.nanoTime() - t0;
         }
         if (!geometry.isComplete()) {
-            if (!geometry.advance(deadline)) return false;
-            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+            long t0 = System.nanoTime();
+            boolean done = geometry.advance(deadline);
+            long now = System.nanoTime();
+            lastPrepareGeometryNanos += now - t0;
+            if (!done) return false;
+            if (deadline != Long.MAX_VALUE && now >= deadline) return false;
         }
         if (!rimLinked) {
-            linkRim();
-            rimLinked = true;
-            if (deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
+            long t0 = System.nanoTime();
+            boolean done = linkRim(deadline);
+            long now = System.nanoTime();
+            lastPrepareLinkRimNanos += now - t0;
+            if (!done) return false;
+            if (deadline != Long.MAX_VALUE && now >= deadline) return false;
         }
-        return casing.select(frame, geometry, deadline);
+        long t0 = System.nanoTime();
+        boolean selected = casing.select(frame, geometry, deadline);
+        lastPrepareCasingSelectNanos += System.nanoTime() - t0;
+        return selected;
     }
 
     int draw(double ageTicks, double lift, double remaining, double cameraX, double cameraY, double cameraZ) {
+        return draw(
+            ageTicks,
+            lift,
+            remaining,
+            cameraX,
+            cameraY,
+            cameraZ,
+            System.nanoTime() + DRAW_PREPARE_BUDGET_NANOS);
+    }
+
+    int draw(double ageTicks, double lift, double remaining, double cameraX, double cameraY, double cameraZ,
+        long deadline) {
         wakeFaces = floorFaces = arcFaces = casingFaces = receiverFaces = 0;
         if (cells.isEmpty() || ageTicks < (crush ? -41 : -28) || ageTicks >= (crush ? 40 : 48)) return 0;
-        prepare();
+        if (!ready() && !prepare(deadline)) return 0;
+        if (!ready()) return 0;
         eye = new P(cameraX - frame.minX(), cameraY - frame.minY(), cameraZ - frame.minZ());
         draw.begin();
         double age = ageTicks / 20, rate = crush ? 3.5 : 1, seconds = age + 1.40 / rate;
@@ -299,20 +351,36 @@ final class HologramAssemblyField {
         return edge.point(t, edge.cap());
     }
 
-    private void linkRim() {
-        Map<Long, List<Wall>> starts = new HashMap<>(), ends = new HashMap<>();
-        for (Wall w : geometry.rim) {
+    private boolean linkRim(long deadline) {
+        if (rimStarts == null) {
+            rimStarts = new HashMap<>();
+            rimEnds = new HashMap<>();
+            rimBuildIndex = 0;
+            rimLinkIndex = 0;
+        }
+        int total = geometry.rim.size();
+        while (rimBuildIndex < total) {
+            Wall w = geometry.rim.get(rimBuildIndex++);
             rims.get(w.side())
                 .add(w);
-            starts.computeIfAbsent(rimKey(rimPoint(w, 0)), k -> new ArrayList<>())
+            rimStarts.computeIfAbsent(rimKey(rimPoint(w, 0)), k -> new ArrayList<>())
                 .add(w);
-            ends.computeIfAbsent(rimKey(rimPoint(w, 1)), k -> new ArrayList<>())
+            rimEnds.computeIfAbsent(rimKey(rimPoint(w, 1)), k -> new ArrayList<>())
                 .add(w);
+            if ((rimBuildIndex & 255) == 0 && deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
         }
-        for (Wall w : geometry.rim) {
-            link(next, w, starts.get(rimKey(rimPoint(w, 1))));
-            link(previous, w, ends.get(rimKey(rimPoint(w, 0))));
+        while (rimLinkIndex < total) {
+            Wall w = geometry.rim.get(rimLinkIndex++);
+            link(next, w, rimStarts.get(rimKey(rimPoint(w, 1))));
+            link(previous, w, rimEnds.get(rimKey(rimPoint(w, 0))));
+            if ((rimLinkIndex & 255) == 0 && deadline != Long.MAX_VALUE && System.nanoTime() >= deadline) return false;
         }
+        rimStarts = null;
+        rimEnds = null;
+        rimBuildIndex = 0;
+        rimLinkIndex = 0;
+        rimLinked = true;
+        return true;
     }
 
     private static long rimKey(P p) {
