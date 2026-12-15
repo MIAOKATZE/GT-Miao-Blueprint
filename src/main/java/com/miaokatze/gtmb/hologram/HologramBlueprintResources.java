@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.hologram;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -24,6 +25,36 @@ import com.miaokatze.gtmb.api.ResourceContainers;
 public final class HologramBlueprintResources {
 
     private HologramBlueprintResources() {}
+
+    private static final class CoverReflection {
+
+        static final Method BUILD_COVER_FROM_NBT;
+        static final Class<?> COVER_FACADE_BASE;
+        static final Throwable FAILURE;
+
+        static {
+            Method buildCoverFromNbt = null;
+            Class<?> coverFacadeBase = null;
+            Throwable failure = null;
+            try {
+                Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
+                Class<?> owner = Class.forName("gregtech.api.interfaces.tileentity.ICoverable");
+                buildCoverFromNbt = registry.getMethod(
+                    "buildCoverFromNbt",
+                    NBTTagCompound.class,
+                    net.minecraftforge.common.util.ForgeDirection.class,
+                    owner);
+                coverFacadeBase = Class.forName("gregtech.common.covers.CoverFacadeBase");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                failure = ex;
+            }
+            BUILD_COVER_FROM_NBT = buildCoverFromNbt;
+            COVER_FACADE_BASE = coverFacadeBase;
+            FAILURE = failure;
+        }
+
+        private CoverReflection() {}
+    }
 
     public static final class FluidCost {
 
@@ -1131,23 +1162,16 @@ public final class HologramBlueprintResources {
             for (int i = 0; i < covers.tagCount(); i++) {
                 NBTTagCompound row = covers.getCompoundTagAt(i);
                 if (!row.hasKey("d", 10)) continue;
+                if (CoverReflection.FAILURE != null)
+                    throw new IOException("无法审阅原生覆盖板资源配置 gt.covers/" + i, CoverReflection.FAILURE);
                 try {
-                    Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
-                    Class<?> owner = Class.forName("gregtech.api.interfaces.tileentity.ICoverable");
-                    Object cover = registry
-                        .getMethod(
-                            "buildCoverFromNbt",
-                            NBTTagCompound.class,
-                            net.minecraftforge.common.util.ForgeDirection.class,
-                            owner)
-                        .invoke(
-                            null,
-                            row.copy(),
-                            net.minecraftforge.common.util.ForgeDirection.getOrientation(row.getByte("s")),
-                            null);
+                    Object cover = CoverReflection.BUILD_COVER_FROM_NBT.invoke(
+                        null,
+                        row.copy(),
+                        net.minecraftforge.common.util.ForgeDirection.getOrientation(row.getByte("s")),
+                        null);
                     String prefix = "gt.covers/" + i + "/d/";
-                    if (cover != null && Class.forName("gregtech.common.covers.CoverFacadeBase")
-                        .isInstance(cover)) {
+                    if (cover != null && CoverReflection.COVER_FACADE_BASE.isInstance(cover)) {
                         NBTTagCompound body = row.getCompoundTag("d");
                         if (body.hasKey("mStack", 10) && body.getCompoundTag("mStack")
                             .getInteger("Count") != 1) throw unsupported("gt.covers", "原生外观覆盖板物品凭据必须为一件，不能增加其内部Count");

@@ -12,9 +12,11 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IllegalFormatException;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -32,6 +34,8 @@ public final class HologramProjectorLocalizationRegression {
     private static final Pattern FORMAT_PLACEHOLDER = Pattern
         .compile("%(?:([1-9][0-9]*)\\$)?([-+# 0,(<]*)([0-9]+)?(?:\\.([0-9]+))?([bBhHsScCdoxXeEfgGaAtT%n])");
     private static final Set<String> ZH_CN_ONLY_KEYS = Collections.singleton("gtmb.tooltip.authored_locale");
+    private static final Set<String> LITERAL_PERCENT_KEYS = Collections
+        .singleton("gtmb.hologram.text_editor.shape.shear");
 
     private HologramProjectorLocalizationRegression() {}
 
@@ -410,8 +414,14 @@ public final class HologramProjectorLocalizationRegression {
 
     private static Map<String, String> verifyAllLocaleResources() throws IOException {
         Map<String, String> english = readAll("en_US");
+        for (Map.Entry<String, String> entry : english.entrySet()) {
+            verifyFormatTemplate("en_US", entry.getKey(), entry.getValue());
+        }
         for (String locale : new String[] { "zh_CN", "zh_TW" }) {
             Map<String, String> other = readAll(locale);
+            for (Map.Entry<String, String> entry : other.entrySet()) {
+                verifyFormatTemplate(locale, entry.getKey(), entry.getValue());
+            }
             Set<String> comparableKeys = new LinkedHashSet<>(other.keySet());
             if ("zh_CN".equals(locale)) {
                 comparableKeys.removeAll(ZH_CN_ONLY_KEYS);
@@ -463,6 +473,68 @@ public final class HologramProjectorLocalizationRegression {
         }
         SimpleAssert.that(!entries.isEmpty(), "empty language resource: " + locale);
         return entries;
+    }
+
+    private static void verifyFormatTemplate(String locale, String key, String value) {
+        if (LITERAL_PERCENT_KEYS.contains(key) || value.indexOf('%') < 0) return;
+        String stripped = FORMAT_PLACEHOLDER.matcher(value)
+            .replaceAll("");
+        SimpleAssert.that(
+            stripped.indexOf('%') < 0,
+            "illegal or isolated '%' in language resource (" + locale + "): " + key + " = " + value);
+        Matcher matcher = FORMAT_PLACEHOLDER.matcher(value);
+        Map<Integer, Object> byIndex = new LinkedHashMap<>();
+        int implicitIndex = 0;
+        int lastIndex = 0;
+        int maxIndex = 0;
+        while (matcher.find()) {
+            String conversion = matcher.group(5);
+            if ("%".equals(conversion) || "n".equals(conversion)) continue;
+            String explicitIndex = matcher.group(1);
+            String flags = matcher.group(2);
+            int index;
+            if (explicitIndex != null) {
+                index = Integer.parseInt(explicitIndex);
+            } else if (flags != null && flags.indexOf('<') >= 0) {
+                index = lastIndex > 0 ? lastIndex : 1;
+            } else {
+                index = ++implicitIndex;
+            }
+            lastIndex = index;
+            if (index > maxIndex) maxIndex = index;
+            Object sample = sampleFormatArgument(conversion.charAt(0));
+            Object previous = byIndex.get(index);
+            if (previous == null || previous instanceof String) byIndex.put(index, sample);
+        }
+        Object[] args = new Object[maxIndex];
+        for (int i = 0; i < maxIndex; i++) args[i] = byIndex.getOrDefault(i + 1, "sample");
+        try {
+            String.format(Locale.ROOT, value, args);
+        } catch (IllegalFormatException failure) {
+            throw new AssertionError("String.format probe failed (" + locale + "): " + key + " = " + value, failure);
+        }
+    }
+
+    private static Object sampleFormatArgument(char conversion) {
+        switch (Character.toLowerCase(conversion)) {
+            case 'd':
+            case 'o':
+            case 'x':
+                return Integer.valueOf(1);
+            case 'e':
+            case 'f':
+            case 'g':
+            case 'a':
+                return Double.valueOf(1.5d);
+            case 'c':
+                return Character.valueOf('A');
+            case 'b':
+                return Boolean.TRUE;
+            case 't':
+                return Long.valueOf(0L);
+            default:
+                return "sample";
+        }
     }
 
     private static List<String> formatPlaceholders(String value) {

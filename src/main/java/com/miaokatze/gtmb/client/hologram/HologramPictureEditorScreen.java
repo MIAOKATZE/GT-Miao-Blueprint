@@ -334,7 +334,9 @@ final class HologramPictureEditorScreen extends HologramAttachmentEditor {
                 .setStringValue(Integer.toString(current.width));
             values.get("height")
                 .setStringValue(Integer.toString(current.height));
-        } catch (Exception ignored) {}
+        } catch (java.io.IOException | IllegalArgumentException invalidInput) {
+            // Expected degradation: mid-edit numeric fields may be blank or out of range while toggling aspect lock.
+        }
         keepAspect = !keepAspect;
     }
 

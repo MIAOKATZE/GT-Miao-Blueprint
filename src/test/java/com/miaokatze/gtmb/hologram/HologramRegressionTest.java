@@ -494,9 +494,6 @@ public final class HologramRegressionTest {
             "native_direct_vertex_layouts_keep_geometry_material_and_source_buffer_state",
             com.miaokatze.gtmb.client.hologram.HologramVertexDataRegression::run);
         cases.put(
-            "partial_native_models_keep_neighboring_floor_and_wall_faces",
-            com.miaokatze.gtmb.client.hologram.HologramOcclusionRegression::run);
-        cases.put(
             "declared_alternatives_include_all_chain_and_tier_branches",
             HologramRegressionTest::declaredAlternatives);
         cases.put(

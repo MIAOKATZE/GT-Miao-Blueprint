@@ -73,29 +73,60 @@ final class HologramBlueprintCovers {
         return materials;
     }
 
+    private static final class CoverReflection {
+
+        static final Method IS_COVER;
+        static final Method BUILD_COVER_FROM_NBT;
+        static final Method COVER_IS_VALID;
+        static final Method COVER_AS_ITEM_STACK;
+        static final Throwable FAILURE;
+
+        static {
+            Method isCover = null;
+            Method buildCoverFromNbt = null;
+            Method isValid = null;
+            Method asItemStack = null;
+            Throwable failure = null;
+            try {
+                // All supported 2.9 beta/RC baselines use these methods. Reflection avoids linking their Cover classes.
+                Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
+                Class<?> coverable = Class.forName("gregtech.api.interfaces.tileentity.ICoverable");
+                Class<?> coverType = Class.forName("gregtech.common.covers.Cover");
+                isCover = registry.getMethod("isCover", ItemStack.class);
+                buildCoverFromNbt = registry
+                    .getMethod("buildCoverFromNbt", NBTTagCompound.class, ForgeDirection.class, coverable);
+                isValid = coverType.getMethod("isValid");
+                asItemStack = coverType.getMethod("asItemStack");
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ex) {
+                failure = ex;
+            }
+            IS_COVER = isCover;
+            BUILD_COVER_FROM_NBT = buildCoverFromNbt;
+            COVER_IS_VALID = isValid;
+            COVER_AS_ITEM_STACK = asItemStack;
+            FAILURE = failure;
+        }
+
+        private CoverReflection() {}
+    }
+
     private static ItemStack resolveRegisteredCover(NBTTagCompound row, int side, int id) throws IOException {
         ItemStack identity = GTUtility.intToStack(id);
         if (identity == null || identity.getItem() == null) throw new IOException("蓝图覆盖板ID不存在：" + id);
+        if (CoverReflection.FAILURE != null) throw new IOException("当前GT无法解析蓝图覆盖板：" + id, CoverReflection.FAILURE);
         try {
-            // All supported 2.9 beta/RC baselines use these methods. Reflection avoids linking their Cover classes.
-            Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
-            Method isCover = registry.getMethod("isCover", ItemStack.class);
-            if (!Boolean.TRUE.equals(isCover.invoke(null, identity))) throw new IOException("蓝图覆盖板尚未注册：" + id);
-            Class<?> coverable = Class.forName("gregtech.api.interfaces.tileentity.ICoverable");
-            Object cover = registry
-                .getMethod("buildCoverFromNbt", NBTTagCompound.class, ForgeDirection.class, coverable)
+            if (!Boolean.TRUE.equals(CoverReflection.IS_COVER.invoke(null, identity)))
+                throw new IOException("蓝图覆盖板尚未注册：" + id);
+            Object cover = CoverReflection.BUILD_COVER_FROM_NBT
                 .invoke(null, row, ForgeDirection.getOrientation(side), null);
-            Class<?> coverType = Class.forName("gregtech.common.covers.Cover");
-            if (cover == null || !Boolean.TRUE.equals(
-                coverType.getMethod("isValid")
-                    .invoke(cover)))
+            if (cover == null || !Boolean.TRUE.equals(CoverReflection.COVER_IS_VALID.invoke(cover)))
                 throw new IOException("蓝图覆盖板NBT无效：" + id);
-            ItemStack material = (ItemStack) coverType.getMethod("asItemStack")
-                .invoke(cover);
+            ItemStack material = (ItemStack) CoverReflection.COVER_AS_ITEM_STACK.invoke(cover);
             if (material == null || material.getItem() == null
                 || material.stackSize <= 0
                 || GTUtility.stackToInt(material) != id
-                || !Boolean.TRUE.equals(isCover.invoke(null, material))) throw new IOException("蓝图覆盖板材料与ID不匹配：" + id);
+                || !Boolean.TRUE.equals(CoverReflection.IS_COVER.invoke(null, material)))
+                throw new IOException("蓝图覆盖板材料与ID不匹配：" + id);
             return material;
         } catch (InvocationTargetException failure) {
             throw new IOException("蓝图覆盖板解析失败：" + id, failure.getCause());

@@ -235,30 +235,56 @@ final class HologramGtswnCacheAdapter {
         return kindForCover(registeredCover(row, 0, id));
     }
 
+    private static final class CoverReflection {
+
+        static final Method IS_COVER;
+        static final Method BUILD_COVER_FROM_NBT;
+        static final Method COVER_IS_VALID;
+        static final Method COVER_AS_ITEM_STACK;
+        static final Throwable FAILURE;
+
+        static {
+            Method isCover = null;
+            Method buildCoverFromNbt = null;
+            Method isValid = null;
+            Method asItemStack = null;
+            Throwable failure = null;
+            try {
+                Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
+                Class<?> coverable = Class.forName("gregtech.api.interfaces.tileentity.ICoverable");
+                Class<?> nativeCover = Class.forName("gregtech.common.covers.Cover");
+                isCover = registry.getMethod("isCover", ItemStack.class);
+                buildCoverFromNbt = registry
+                    .getMethod("buildCoverFromNbt", NBTTagCompound.class, ForgeDirection.class, coverable);
+                isValid = nativeCover.getMethod("isValid");
+                asItemStack = nativeCover.getMethod("asItemStack");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                failure = ex;
+            }
+            IS_COVER = isCover;
+            BUILD_COVER_FROM_NBT = buildCoverFromNbt;
+            COVER_IS_VALID = isValid;
+            COVER_AS_ITEM_STACK = asItemStack;
+            FAILURE = failure;
+        }
+
+        private CoverReflection() {}
+    }
+
     private static Object registeredCover(NBTTagCompound row, int side, int id) throws IOException {
+        if (CoverReflection.FAILURE != null)
+            throw new IOException("Native GTSWN cover identity is unavailable", CoverReflection.FAILURE);
         try {
-            Class<?> registry = Class.forName("gregtech.api.covers.CoverRegistry");
             ItemStack identity = GTUtility.intToStack(id);
             if (identity == null || identity.getItem() == null
-                || !Boolean.TRUE.equals(
-                    registry.getMethod("isCover", ItemStack.class)
-                        .invoke(null, identity)))
+                || !Boolean.TRUE.equals(CoverReflection.IS_COVER.invoke(null, identity)))
                 throw new IOException("GTSWN buffer cover is not registered");
-            Object cover = registry
-                .getMethod(
-                    "buildCoverFromNbt",
-                    NBTTagCompound.class,
-                    ForgeDirection.class,
-                    Class.forName("gregtech.api.interfaces.tileentity.ICoverable"))
+            Object cover = CoverReflection.BUILD_COVER_FROM_NBT
                 .invoke(null, row, ForgeDirection.getOrientation(side), null);
             if (kindForCover(cover) < 0) return cover;
-            Class<?> nativeCover = Class.forName("gregtech.common.covers.Cover");
-            if (!Boolean.TRUE.equals(
-                nativeCover.getMethod("isValid")
-                    .invoke(cover)))
+            if (!Boolean.TRUE.equals(CoverReflection.COVER_IS_VALID.invoke(cover)))
                 throw new IOException("Invalid registered GTSWN cover");
-            ItemStack material = (ItemStack) nativeCover.getMethod("asItemStack")
-                .invoke(cover);
+            ItemStack material = (ItemStack) CoverReflection.COVER_AS_ITEM_STACK.invoke(cover);
             if (material == null || material.getItem() == null || GTUtility.stackToInt(material) != id)
                 throw new IOException("GTSWN cover factory changed the registered identity");
             return cover;

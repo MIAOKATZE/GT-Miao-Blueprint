@@ -496,6 +496,8 @@ def run(args):
                 raise TimeoutError("Server startup deadline expired")
             time.sleep(0.5)
         client = launch("client")
+        if psutil is None:
+            raise RuntimeError("psutil is required for live client process monitoring")
         monitor = psutil.Process(client.pid)
         created = monitor.create_time()
         last_limit_check = 0.0

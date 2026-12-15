@@ -22,6 +22,7 @@ def load(name, path):
 
 composite = load('run_composite', HERE / 'followup/v0111/run_composite.py')
 loaded = load('gtmb_loaded_runtime', HERE / 'followup/v0110/run_loaded_latency.py')
+native_v0110 = load('gtmb_v0110_native_runtime', HERE / 'followup/v0110/run_native.py')
 contracts = load('gtmb_native_contracts_runtime', HERE / 'followup/v0111/run_native_contracts.py')
 
 
@@ -154,10 +155,22 @@ class InstanceOccupancy(unittest.TestCase):
                 composite.assert_idle(targets=(composite.FIXTURE / 'server',))
 
     def test_missing_psutil_fails_closed(self):
-        for runner in (loaded, composite):
+        for runner in (loaded, native_v0110, composite):
             with self.subTest(runner=runner.__name__), patch.object(runner, 'psutil', None):
                 with self.assertRaisesRegex(RuntimeError, 'psutil'):
                     runner.assert_idle()
+        with self.subTest(runner=contracts.__name__), patch.object(contracts.common, 'psutil', None):
+            with self.assertRaisesRegex(RuntimeError, 'psutil'):
+                contracts.common.assert_idle(targets=(contracts.FIXTURE / 'server',))
+        for runner in (loaded, native_v0110, composite):
+            with self.subTest(runner=runner.__name__, check='in_place_process_guard'):
+                source = Path(runner.__file__).read_text(encoding='utf-8')
+                self.assertIn(
+                    'if psutil is None:\n'
+                    '            raise RuntimeError("psutil is required for live client process monitoring")\n'
+                    '        monitor = psutil.Process(client.pid)',
+                    source,
+                )
 
     def test_native_contracts_checks_only_its_server(self):
         tree = ast.parse(Path(contracts.__file__).read_text(encoding='utf-8'))

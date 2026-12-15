@@ -498,7 +498,10 @@ final class HologramLocalPlacement {
             try {
                 Files.deleteIfExists(dying.nativeReceipt.source);
                 Files.deleteIfExists(dying.nativeReceipt.png);
-            } catch (Exception ignored) {}
+            } catch (java.io.IOException | SecurityException failure) {
+                com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                    .warn("Could not delete temporary native placement receipt files", failure);
+            }
         }
         world = connection = player = null;
         dimension = 0;
