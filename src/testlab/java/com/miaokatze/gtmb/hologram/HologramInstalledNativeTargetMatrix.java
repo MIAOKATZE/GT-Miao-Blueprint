@@ -22,11 +22,14 @@ import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
+import gregtech.common.tileentities.machines.multi.beamcrafting.MTELargeHadronCollider;
 
 /** Explicit candidate-only installed native geometry checks; not world placement, GUI or TCP acceptance. */
 public final class HologramInstalledNativeTargetMatrix {
 
     private static final String CENTER = "com.miaokatze.gtsr.common.machine.orecenter.MTEMineralIntegrationCenter";
+    private static final String COLLIDER = MTELargeHadronCollider.class.getName();
+    private int colliderBlocks;
     private final List<Case> cases = new ArrayList<>();
     private final NBTTagList results = new NBTTagList();
     private final Map<String, Integer> centerCounts = new HashMap<>();
@@ -35,6 +38,8 @@ public final class HologramInstalledNativeTargetMatrix {
     private int cursor;
 
     public HologramInstalledNativeTargetMatrix() {
+        for (int modules = 1; modules <= 4; modules++)
+            cases.add(new Case(COLLIDER, ExtendedFacing.NORTH_NORMAL_NONE, modules, 0));
         for (HologramFourMachineSpec spec : HologramFourMachineSpec.values())
             for (ExtendedFacing facing : spec.orientations()) cases.add(new Case(spec.className, facing, 1, 0));
         for (ExtendedFacing facing : new ExtendedFacing[] { ExtendedFacing.NORTH_NORMAL_NONE,
@@ -89,6 +94,10 @@ public final class HologramInstalledNativeTargetMatrix {
             blocks > 0 && footprint.footprint()
                 .equals(positions),
             "default target and independent destruction footprint must cover exactly the same cells");
+        if (COLLIDER.equals(input.type)) {
+            require(blocks > colliderBlocks, "each additional collider module must expand the native target");
+            colliderBlocks = blocks;
+        }
         if (CENTER.equals(input.type)) {
             require(withoutElement > 0, "installed integration center must exercise direct custom writes");
             String key = input.tier + ":" + input.facing;

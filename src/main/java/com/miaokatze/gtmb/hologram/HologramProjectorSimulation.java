@@ -46,6 +46,7 @@ import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.api.threads.RunnableMachineUpdate;
+import gregtech.common.tileentities.machines.multi.beamcrafting.MTELargeHadronCollider;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
 
@@ -408,6 +409,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
     }
 
     boolean useDirectConstruct() {
+        // The collider sums one -1 per completed piece. Only construct declares all selected modules unambiguously.
+        if (context instanceof MTELargeHadronCollider) return true;
         // The Forge's survival return counts its rings but ignores the shaft. Its construct declares the full target.
         return nativePreset != null || construction && context instanceof MTEForgeOfGods;
     }
@@ -431,7 +434,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
         boolean done = false;
         try {
             if (++replayRounds > 2000) throw new IOException("LOCAL_NATIVE_PREVIEW_UNSTABLE");
-            if (constructable instanceof ISurvivalConstructable survival && !creative) {
+            if (constructable instanceof ISurvivalConstructable survival && !creative
+                && !(context instanceof MTELargeHadronCollider)) {
                 world.takeChanged();
                 replayCalls++;
                 int result = survival.survivalConstruct(trigger.copy(), 4096, environment());
