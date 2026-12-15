@@ -140,10 +140,10 @@ public final class HologramAssemblyAnimation {
     // may never produce a mesh. It cannot hold the operator's start, but it still cannot acknowledge landing.
     private static final class NativeSections {
 
-        static boolean request(Cell c) {
+        static boolean request(Cell c, boolean important) {
             var renderer = com.gtnewhorizons.angelica.rendering.celeritas.CeleritasWorldRenderer.getInstanceOrNull();
             if (renderer == null || renderer.getRenderSectionManager() == null) return false;
-            renderer.scheduleRebuildForChunk(c.x() >> 4, c.y() >> 4, c.z() >> 4, false);
+            renderer.scheduleRebuildForChunk(c.x() >> 4, c.y() >> 4, c.z() >> 4, important);
             return true;
         }
 
@@ -169,20 +169,21 @@ public final class HologramAssemblyAnimation {
             if (sealed >= 0) return;
             sealed = world.getTotalWorldTime();
             lastTerrainRequest = sealed;
-            publishMask(world);
             var sections = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
             for (Group g : groups) for (Piece p : g.parts.values()) for (Cell c : p.cells) {
+                if (world.isAirBlock(c.x(), c.y(), c.z())) continue;
                 long section = HologramAssemblyMask.section(c.x(), c.y(), c.z());
                 if (!sections.add(section)) continue;
                 terrain.put(new HologramAssemblyLanding(Collections.singletonList(c)), c);
                 sectionCount++;
-                requestTerrain(c);
             }
+            publishMask(world);
+            for (Cell c : terrain.values()) requestTerrain(c, false);
         }
 
-        void requestTerrain(Cell c) {
+        void requestTerrain(Cell c, boolean important) {
             int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
-            if (!angelica || !NativeSections.request(c))
+            if (!angelica || !NativeSections.request(c, important))
                 world.markBlockRangeForRenderUpdate(x, y, z, x + 15, y + 15, z + 15);
         }
 
@@ -630,7 +631,7 @@ public final class HologramAssemblyAnimation {
                 if (now - warm.lastTerrainRequest >= 10L) {
                     for (Cell c : warm.terrain.values()) {
                         int x = c.x() & ~15, y = c.y() & ~15, z = c.z() & ~15;
-                        if (sectionVisible.intersects(x, y, z, x + 16, y + 16, z + 16)) warm.requestTerrain(c);
+                        if (sectionVisible.intersects(x, y, z, x + 16, y + 16, z + 16)) warm.requestTerrain(c, true);
                     }
                     warm.lastTerrainRequest = now;
                 }
