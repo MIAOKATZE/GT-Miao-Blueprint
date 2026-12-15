@@ -27,9 +27,6 @@ import net.jqwik.api.Provide;
 import net.jqwik.api.constraints.LongRange;
 import net.jqwik.api.lifecycle.BeforeContainer;
 import net.minecraft.block.Block;
-import net.minecraft.block.BlockAir;
-import net.minecraft.block.BlockColored;
-import net.minecraft.block.BlockStone;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -54,24 +51,13 @@ class BlueprintMaterialQuotePropertyTest {
     private static Block woolBlock;
 
     @BeforeContainer
-    @SuppressWarnings("unchecked")
     static void initMinimalRegistries() throws Exception {
         Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
 
-        Field mapField = TestSupport.field(RegistrySimple.class, "registryObjects");
-        Map<Object, Object> blockMap = (Map<Object, Object>) mapField.get(Block.blockRegistry);
-        Object[][] blockStubs = { { "minecraft:air", BlockAir.class }, { "minecraft:stone", BlockStone.class },
-            { "minecraft:wool", BlockColored.class } };
-        for (Object[] entry : blockStubs) {
-            if (!blockMap.containsKey(entry[0])) {
-                blockMap.put(entry[0], unsafe.allocateInstance((Class<?>) entry[1]));
-            }
-        }
         stoneBlock = (Block) Block.blockRegistry.getObject("minecraft:stone");
         woolBlock = (Block) Block.blockRegistry.getObject("minecraft:wool");
 
-        ensureItem(unsafe, "minecraft:feather", 288, Item.class);
         testItem = ensureItem(unsafe, "gtmb:prop_quote_item_a", 29100, Item.class);
         secondItem = ensureItem(unsafe, "gtmb:prop_quote_item_b", 29101, Item.class);
         sensorItem = ensureItem(unsafe, "gtmb:prop_quote_sensor_card", 29102, loadOrStubSensorCardClass());
@@ -102,7 +88,7 @@ class BlueprintMaterialQuotePropertyTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Item ensureItem(sun.misc.Unsafe unsafe, String registryName, int preferredId, Class<?> itemClass)
+    static Item ensureItem(sun.misc.Unsafe unsafe, String registryName, int preferredId, Class<?> itemClass)
         throws Exception {
         Object existing = Item.itemRegistry.getObject(registryName);
         if (existing instanceof Item) return (Item) existing;
