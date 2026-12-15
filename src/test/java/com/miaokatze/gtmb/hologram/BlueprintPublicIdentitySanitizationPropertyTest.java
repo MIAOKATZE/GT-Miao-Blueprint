@@ -624,6 +624,49 @@ class BlueprintPublicIdentitySanitizationPropertyTest {
         }
     }
 
+    @Property(tries = 30)
+    void declaredPublicLevelDoesNotExemptOwnerWithoutProxy(@ForAll @IntRange(min = 6, max = 10) int level,
+        @ForAll boolean paletteOnly, @ForAll @IntRange(min = 1, max = 100000) int playerId) throws Exception {
+        IMetaTileEntity prev = installMetaTile(14101, ConcreteProxyableMetaTile.class);
+        try {
+            String block = ensureRegisteredMachinesBlockName();
+            NBTTagCompound raw = makeLma14101Tag(playerId, 123L, 456L, false);
+            raw.removeTag("proxy");
+            raw.removeTag("ownerId");
+            raw.removeTag("ownerID");
+            HologramPresets.Cell cell = makeMachineCell(block, 14101, 0, raw);
+            HologramPresets.Cell palette = makeMachineCell(block, 14101, 1, raw);
+            raw.setString("ownerName", "legacy_" + playerId);
+            (paletteOnly ? palette : cell).tileNbt = HologramBlueprintNbt.encodeCanonical(raw);
+            HologramPresets.Preset legacy = makeCanonicalPreset(cell, palette);
+            legacy.id = "public_11111111-2222-3333-4444-555555555555";
+            legacy.deidentificationLevel = level;
+            legacy.deidentificationVersion = HologramDeidentification.VERSION;
+            HologramBlueprintVersions.stampSaved(legacy);
+            byte[] stored = HologramBlueprintCompactCodec
+                .encodeEnvelope(legacy, "11111111-2222-3333-4444-555555555555", "uploader");
+            HologramPresets.Preset before = HologramBlueprintSharing
+                .decodeStored(HologramBlueprintCompactCodec.publicShare(stored));
+            NBTTagCompound original = HologramBlueprintNbt
+                .decode((paletteOnly ? before.palette : before.cells).get(0).tileNbt);
+            assertEquals("legacy_" + playerId, original.getString("ownerName"));
+            byte[] downloaded = HologramServerLibrary.sanitizePublicDownloadJson(stored);
+            HologramPresets.Preset result = HologramBlueprintSharing.decodeStored(downloaded);
+            NBTTagCompound clean = HologramBlueprintNbt
+                .decode((paletteOnly ? result.palette : result.cells).get(0).tileNbt);
+            assertEquals("", clean.getString("ownerName"));
+            // The portable codec may normalize numeric registry IDs. Recipe-owned NBT must remain intact.
+            assertEquals(
+                original.getCompoundTag("encodedRecipe")
+                    .getTag("tag"),
+                clean.getCompoundTag("encodedRecipe")
+                    .getTag("tag"));
+            assertFalse(HologramServerLibrary.needsPublicResanitization(result));
+        } finally {
+            GregTechAPI.METATILEENTITIES[14101] = prev;
+        }
+    }
+
     @Property(tries = 200)
     void legacyPublicDownloadAndUpgradeResanitizeLowLevelBlueprints(@ForAll @IntRange(min = 0, max = 5) int legacyLevel,
         @ForAll @IntRange(min = 1, max = 100000) int playerId,

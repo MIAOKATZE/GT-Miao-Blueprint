@@ -97,6 +97,19 @@ final class HologramDeidentification {
         if (encoded == null || encoded.isEmpty()) return encoded;
         if (level == 0) return HologramCarpentersCompatibility.normalize(block, encoded);
         NBTTagCompound tag = HologramBlueprintNbt.decode(encoded);
+        projectDevice(block, tag, level);
+        return HologramBlueprintNbt.encodeCanonical(tag);
+    }
+
+    /** Check the same projection as upload, without re-encoding or trusting a stored level. */
+    static boolean needsProjection(Block block, NBTTagCompound tag, int level) throws IOException {
+        if (tag == null) return false;
+        NBTTagCompound projected = (NBTTagCompound) tag.copy();
+        projectDevice(block, projected, level);
+        return !projected.equals(tag);
+    }
+
+    private static void projectDevice(Block block, NBTTagCompound tag, int level) throws IOException {
         HologramEnderStoragePlacement.rejectPrivatePublicShare(block, tag, level);
         HologramCarpentersCompatibility.stripOwner(block, tag);
         boolean proxyableHost = HologramNetworkSchemas.isGridProxyableHost(block, -1, tag);
@@ -110,7 +123,6 @@ final class HologramDeidentification {
             HologramNetworkSchemas.removeExternalReferences(block, -1, tag);
         }
         project(tag, level, registered, false, proxyableHost);
-        return HologramBlueprintNbt.encodeCanonical(tag);
     }
 
     /** Exact allowlists on device roots and registered cover/part wrappers, never arbitrary recursive keys. */

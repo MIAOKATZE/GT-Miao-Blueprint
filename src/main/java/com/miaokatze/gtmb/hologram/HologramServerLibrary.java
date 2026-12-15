@@ -1186,23 +1186,28 @@ final class HologramServerLibrary {
 
     static boolean needsPublicResanitization(HologramPresets.Preset preset) throws IOException {
         if (preset == null) return true;
-        if (HologramDeidentification.level(preset) < HologramDeidentification.PUBLIC_SHARE_FLOOR) return true;
+        int level = HologramDeidentification.level(preset);
+        if (level < HologramDeidentification.PUBLIC_SHARE_FLOOR) return true;
         for (List<HologramPresets.Cell> cells : java.util.Arrays.asList(preset.cells, preset.palette)) {
             if (cells == null) continue;
             for (HologramPresets.Cell cell : cells) {
                 NBTTagCompound tile = HologramBlueprintNbt.decode(cell.tileNbt);
                 NBTTagCompound item = HologramBlueprintNbt.decode(cell.itemNbt);
+                rejectDropPayload(tile);
+                rejectDropPayload(item);
                 if (HologramNetworkSchemas.hasExternalReferences(cell.block(), cell.damage, tile)
                     || HologramNetworkSchemas.hasExternalReferences(cell.block(), cell.damage, item)) return true;
                 if (tile != null && (tile.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR)
                     || tile.hasKey("GTSWN_IncorporationIdentity")
                     || HologramNetworkBindings.node(cell.block()) && (tile.hasKey("anchorDim") || tile.hasKey("proxy")
                         || tile.hasKey("linked")
+                        || tile.hasKey("anchorGeneration")
+                        || tile.hasKey("lastAppliedMigration")
                         || tile.hasKey("placerUUID")
                         || tile.hasKey("placerName"))))
                     return true;
-                if (HologramCarpentersCompatibility.stripOwner(cell.block(), tile)
-                    || HologramCarpentersCompatibility.stripOwner(cell.block(), item)) return true;
+                if (HologramDeidentification.needsProjection(cell.block(), tile, level)
+                    || HologramDeidentification.needsProjection(cell.block(), item, level)) return true;
             }
         }
         return false;
