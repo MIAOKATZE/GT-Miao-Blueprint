@@ -25,6 +25,10 @@ import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 final class HologramAssemblyFieldDraw {
 
     static final HologramAssemblyFieldDraw INSTANCE = new HologramAssemblyFieldDraw();
+    // Bound both the retained upload slab and the sorted transparent pass, independent of job size.
+    // Reserve the final 16 faces for the full-width pressure plate and its twelve collar segments.
+    private static final int MAX_QUADS = 1 << 17;
+
     private static final int STRIDE = 15, QUAD = 4 * STRIDE;
     private final FloatBuffer view = BufferUtils.createFloatBuffer(16), projection = BufferUtils.createFloatBuffer(16),
         matrix = BufferUtils.createFloatBuffer(16);
@@ -142,7 +146,7 @@ final class HologramAssemblyFieldDraw {
     }
 
     void quad(P a, P b, P c, P d, double kind, int seed, double alpha, double age, double light) {
-        if (alpha <= .018) return;
+        if (alpha <= .018 || count >= MAX_QUADS || count >= MAX_QUADS - 16 && kind != 15 && kind != 16) return;
         if (count == order.length) {
             order = Arrays.copyOf(order, order.length * 2);
             vertices = Arrays.copyOf(vertices, order.length * QUAD);

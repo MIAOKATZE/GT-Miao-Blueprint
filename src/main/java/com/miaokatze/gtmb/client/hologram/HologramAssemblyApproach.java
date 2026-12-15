@@ -148,17 +148,17 @@ final class HologramAssemblyApproach implements AutoCloseable {
         if (withdrawing == 0) withdrawing = now;
     }
 
-    // Limit the prefix to 12/28 ticks, always strictly above contact. The authority owns the last 16 or more.
+    // Fly at normal speed immediately. Ease out strictly above the ground when the reply stalls.
     static double prefix(long elapsed) {
         double ticks = Math.max(0, elapsed) / 50_000_000.0;
-        return 12 * ticks / (12 + ticks);
+        return ticks <= 20 ? ticks : 24 - 16 / (ticks - 16);
     }
 
-    // At group start this is exactly the last submitted pose. Slope >= 1 - 2*12/28; value and slope match at contact.
-    static double reconnect(double age, double advanced) {
-        if (age >= 0 || age < -28 || advanced <= 0) return age;
-        double left = age / 28;
-        return age + Math.min(12, advanced) * left * left;
+    // A small job can already be in flight on the server. Blend from the last preview position
+    // using only the remaining time, never replay the launch or preempt authoritative contact.
+    static double reconnect(double age, double advanced, double handoffAge) {
+        if (age >= 0 || age < handoffAge || handoffAge >= 0 || advanced <= 0) return age;
+        return age * Math.min(1, (28 - Math.min(24, advanced)) / -handoffAge);
     }
 
     double advance() {
@@ -193,7 +193,7 @@ final class HologramAssemblyApproach implements AutoCloseable {
         }
         // Start the existing ground pickup already charged: the hull starts outside a level camera.
         // This only biases the reversible field. Never change the hull, contact clock or the handoff pose.
-        if (field != null) field.draw(-28 + (7.0 + progress * (5.0 / 12)) * fade, dy, 1, x, y, z);
+        if (field != null) field.draw(-28 + (7.0 + progress * (17.0 / 24)) * fade, dy, 1, x, y, z);
     }
 
     @Override

@@ -914,7 +914,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
         private int actorPackets, secondPackets;
         private final boolean traceTower, measurePayload;
         private final JsonArray removed = new JsonArray(), installed = new JsonArray();
-        private long lastCrushContact, firstDropContact = Long.MAX_VALUE;
+        private long lastCrushContact, firstDropContact = Long.MAX_VALUE, firstContact = Long.MAX_VALUE;
 
         Delivery(Operation operation, boolean replay, int groups, boolean measurePayload) {
             this.operation = operation;
@@ -931,6 +931,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             if (actor) {
                 actorChunks.add(chunk);
                 actorParts.add(part);
+                firstContact = Math.min(firstContact, frame.contactTick());
                 actorPackets++;
                 cells += frame.cells()
                     .size();
@@ -965,6 +966,7 @@ public final class HologramDedicatedAssemblyProbe implements AutoCloseable {
             result.addProperty("operation", operation.name());
             result.addProperty("replay", replay);
             result.addProperty("groups", groups);
+            result.addProperty("firstContact", firstContact);
             result.addProperty("actorPackets", actorPackets);
             result.addProperty("actorUniqueParts", actorParts.size());
             result.addProperty("actorBytes", bytes);

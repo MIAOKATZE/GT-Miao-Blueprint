@@ -14,8 +14,6 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 
-import net.minecraftforge.common.util.ForgeDirection;
-
 import com.miaokatze.gtmb.hologram.HologramAssemblyLayout.Change;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Cell;
 import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Frame;
@@ -66,19 +64,21 @@ public final class HologramAssemblyWireRegression {
             JOB.equals(HologramAssemblyWire.visualJob(JOB, JOB, 7, 1, Operation.REPLACE)),
             "replacement remains authoritative");
         System.out.println("ASSEMBLY_VISUAL_KEYS " + visual.size());
-        for (int count : new int[] { 1, 4612, 4613, 7441, 160544 }) {
+        for (int count : new int[] { 1, 4612, 4613, 7441, 16384, 16385, 160544 }) {
             List<Change> changes = shape(count, false);
-            List<Frame> frames = build(changes, ForgeDirection.SOUTH);
-            int groups = (count + 4611) / 4612;
+            List<Frame> frames = build(changes);
             var contacts = frames.get(0)
                 .contacts();
             check(!contacts.isEmpty() && contacts.size() <= 12, "physical terminals");
-            int[] sizes = new int[groups];
             Set<Cell> unique = new HashSet<>();
             Set<String> parts = new HashSet<>();
             for (Frame f : frames) {
                 check(
-                    f.groups() == groups && f.motion() == Motion.DROP && f.operation() == Operation.BLUEPRINT,
+                    f.groups() == 1 && f.group() == 0
+                        && f.bounds()
+                            .equals(f.overall())
+                        && f.motion() == Motion.DROP
+                        && f.operation() == Operation.BLUEPRINT,
                     "identity");
                 check(
                     f.cells()
@@ -87,8 +87,7 @@ public final class HologramAssemblyWireRegression {
                             .isEmpty(),
                     "bounded pages");
                 check(
-                    f.startTick() == f.group() * 33L && f.contactTick() - f.startTick() == 28
-                        && f.endTick() - f.contactTick() == 56,
+                    f.startTick() == 0 && f.contactTick() - f.startTick() == 28 && f.endTick() - f.contactTick() == 56,
                     "drop clock");
                 check(parts.add(f.group() + "/" + f.chunkX() + "/" + f.chunkZ() + "/" + f.part()), "unique page");
                 check(
@@ -104,31 +103,44 @@ public final class HologramAssemblyWireRegression {
                         f.bounds()
                             .contains(c.x(), c.y(), c.z()) && unique.add(c),
                         "spatial bounds and no duplicate cells");
-                    sizes[f.group()]++;
                 }
             }
-            for (int i = 0; i < groups; i++)
-                check(sizes[i] == count / groups + (i < count % groups ? 1 : 0), "balanced modules");
             check(unique.size() == count, "all changes covered");
             if (count == 7441) {
                 Map<Integer, Integer> original = membership(frames, false);
                 Collections.shuffle(changes, new Random(191));
-                var shuffled = build(changes, ForgeDirection.SOUTH);
+                var shuffled = build(changes);
                 check(original.equals(membership(shuffled, false)), "input order");
                 check(
                     contacts.equals(
                         shuffled.get(0)
                             .contacts()),
                     "terminal order");
-                check(
-                    original.equals(membership(build(shape(count, true), ForgeDirection.EAST), true)),
-                    "local facing");
+                check(original.equals(membership(build(shape(count, true)), true)), "local facing");
             }
-            System.out.println(count + " cells, " + groups + " modules, " + frames.size() + " network pages");
+            System.out.println(count + " cells, one impact, " + frames.size() + " network pages");
+        }
+        var dense = new ArrayList<Change>(65536);
+        for (int n = 0; n < 65536; n++) {
+            var c = new Cell(n & 15, n >>> 8, n >>> 4 & 15, 5, 0, 0, -1, -1, -1);
+            dense.add(new Change(c, c.air()));
+        }
+        var pages = HologramAssemblyLayout.build(JOB, -1, Operation.AREA_DEMOLISH, dense);
+        check(pages.size() == 128, "whole column");
+        for (int i = 0; i < pages.size(); i++) {
+            Frame f = pages.get(i);
+            check(
+                f.part() == i && f.groups() == 1
+                    && f.group() == 0
+                    && f.motion() == Motion.CRUSH
+                    && f.startTick() == 0
+                    && f.contactTick() == 47,
+                "one simultaneous demolition");
+            roundTrip(f);
         }
         Cell old = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63), added = new Cell(-1, 42, 31, 8, 10, 0, -1, -1, -1);
         List<Frame> replaced = HologramAssemblyLayout
-            .build(JOB, -9, Operation.REPLACE, ForgeDirection.SOUTH, Collections.singleton(new Change(old, added)));
+            .build(JOB, -9, Operation.REPLACE, Collections.singleton(new Change(old, added)));
         check(
             replaced.size() == 2 && replaced.get(0)
                 .motion() == Motion.CRUSH
@@ -151,12 +163,12 @@ public final class HologramAssemblyWireRegression {
                     .equals(added),
             "both appearances");
         var partial = HologramAssemblyLayout
-            .build(JOB, -9, Operation.REPLACE, ForgeDirection.SOUTH, Collections.singleton(new Change(old, old.air())));
+            .build(JOB, -9, Operation.REPLACE, Collections.singleton(new Change(old, old.air())));
         check(
             partial.size() == 1 && partial.get(0)
                 .motion() == Motion.CRUSH,
             "removed only");
-        check(build(Collections.emptyList(), ForgeDirection.SOUTH).isEmpty(), "empty");
+        check(build(Collections.emptyList()).isEmpty(), "empty");
         roundTrip(removed);
         var preview = new HologramAssemblyWire.FramePacket(removed);
         preview.preview = true;
@@ -184,12 +196,8 @@ public final class HologramAssemblyWireRegression {
         var oldSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 187);
         var newSkin = new Cell(-1, 42, 31, 5, 7, 123, 4, 15, 63, 14763);
         check(!oldSkin.equals(newSkin), "skin-only change survives net-change coalescing");
-        var skinChange = HologramAssemblyLayout.build(
-            JOB,
-            0,
-            Operation.REPLACE,
-            ForgeDirection.SOUTH,
-            Collections.singleton(new Change(oldSkin, newSkin)));
+        var skinChange = HologramAssemblyLayout
+            .build(JOB, 0, Operation.REPLACE, Collections.singleton(new Change(oldSkin, newSkin)));
         roundTrip(skinChange.get(0));
         roundTrip(skinChange.get(1));
         ByteBuf maskBuf = Unpooled.buffer();
@@ -232,8 +240,8 @@ public final class HologramAssemblyWireRegression {
         return cells;
     }
 
-    private static List<Frame> build(List<Change> rows, ForgeDirection front) {
-        return HologramAssemblyLayout.build(JOB, -1, Operation.BLUEPRINT, front, rows);
+    private static List<Frame> build(List<Change> rows) {
+        return HologramAssemblyLayout.build(JOB, -1, Operation.BLUEPRINT, rows);
     }
 
     private static Map<Integer, Integer> membership(List<Frame> frames, boolean east) {

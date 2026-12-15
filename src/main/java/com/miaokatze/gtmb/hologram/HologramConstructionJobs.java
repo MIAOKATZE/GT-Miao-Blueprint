@@ -423,16 +423,12 @@ final class HologramConstructionJobs {
                     : HologramAssemblyWire.Operation.AREA_DEMOLISH;
                 case REPLACE -> HologramAssemblyWire.Operation.REPLACE;
             };
-            var facings = com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing.VALUES;
-            var front = session.facing >= 0 && session.facing < facings.length ? facings[session.facing].getDirection()
-                : net.minecraftforge.common.util.ForgeDirection.SOUTH;
             timing = HologramPlacementTiming.open(visualOperation.name(), request);
             animation = HologramAssemblyEffects.begin(
                 initialWorld,
                 player.getUniqueID(),
                 request,
                 visualOperation,
-                front,
                 sequence > 0 ? sequence : source.visualSequence());
             if (timing != null && animation != null) timing.site(animation.id);
             placementScratch.animation = animation;
@@ -541,6 +537,7 @@ final class HologramConstructionJobs {
                         if (diagnostics) prepareCpuNanos += System.nanoTime() - prepareAt;
                     }
                     if (!source.readyToWrite(deadline)) return;
+                    if (animation != null) animation.estimate(source.total() - source.alreadySatisfied());
                     ready = true;
                     if (diagnostics) HologramStockActionTrace.checkpoint(
                         "construction.prepared",

@@ -2,7 +2,6 @@
 // Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
 package com.miaokatze.gtmb.client.hologram;
 
-import java.nio.DoubleBuffer;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
@@ -26,7 +25,6 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.ChunkEvent;
 import net.minecraftforge.event.world.WorldEvent;
 
-import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 import com.github.bsideup.jabel.Desugar;
@@ -198,7 +196,6 @@ public final class HologramAssemblyAnimation {
     private final Map<UUID, Shape> shapes = new HashMap<>();
     private final List<Piece> finishing = new ArrayList<>();
     private long nextRelease = Long.MAX_VALUE, checkedUpload = -1;
-    private final DoubleBuffer clip = BufferUtils.createDoubleBuffer(4);
     private volatile World world;
     private boolean maskDirty;
     private HologramAssemblyApproach approach;
@@ -281,6 +278,7 @@ public final class HologramAssemblyAnimation {
                 && group.header.operation() == approach.operation
                 && now >= group.header.startTick()) {
                 group.advance = approach.advance();
+                group.handoffAge = now - group.header.contactTick();
                 approach.mark("authoritative_handoff");
                 releaseApproach();
                 return;
@@ -911,9 +909,7 @@ public final class HologramAssemblyAnimation {
     }
 
     static double remaining(double age, Motion motion) {
-        if (motion == Motion.DROP) return 1;
-        double u = Math.max(0, Math.min(1, (age + 1) / 3));
-        return Math.pow(1 - u * u * (3 - 2 * u), 1.4);
+        return motion == Motion.CRUSH && age >= 0 ? 0 : 1;
     }
 
     static int fallbackPieces() {
@@ -1051,10 +1047,10 @@ public final class HologramAssemblyAnimation {
         final long firstPartTick = world.getTotalWorldTime();
         long partsSealedTick = -1, nativeReadyTick = -1, clockReceivedTick = -1, maskReadyTick = -1;
         boolean warming;
-        double advance;
+        double advance, handoffAge;
 
         double flightAge(double now) {
-            return HologramAssemblyApproach.reconnect(now - header.contactTick(), advance);
+            return HologramAssemblyApproach.reconnect(now - header.contactTick(), advance, handoffAge);
         }
 
         int readyParts() {
@@ -1108,14 +1104,17 @@ public final class HologramAssemblyAnimation {
         }
 
         long releaseTick() {
-            return header.contactTick() + (header.motion() == Motion.CRUSH ? 2 : 0);
+            return header.contactTick();
         }
 
         void sounds(long now) {
             long charge = header.contactTick() - HologramAssemblyAudio.chargeTicks(header.group());
             if (!sound.charged && now >= charge) {
                 sound.charged = true;
-                if (now < charge + 2 || listeningSince <= charge && now < header.contactTick())
+                // An early flight can already be charged at ACK. Catch up only for prepared viewers,
+                // never restart the sound for players entering a watched chunk in midair.
+                if (now < charge + 2
+                    || (clockReceivedTick >= 0 || listeningSince <= charge) && now < header.contactTick())
                     HologramAssemblyAudio.charge(world, cx(), header.minY(), cz(), header.group());
             }
             if (!sound.impacted && now >= header.contactTick()) {
@@ -1140,40 +1139,14 @@ public final class HologramAssemblyAnimation {
                 }
                 return landedBatches;
             }
-            if (!drop && age >= 2) return 0;
-            // All queued withdrawals keep their original shell until their own pressure wave reaches them.
-            if (drop && age < -28) {
-                for (Piece p : parts.values()) p.mesh.prepare(deadline);
-                return 0;
-            }
-            double amount = remaining(age, header.motion());
-            if (amount <= 0) return 0;
-            boolean clipped = !drop && amount < 1;
+            if (remaining(age, header.motion()) == 0 || drop && age < -28) return 0;
             double dy = drop ? lift(age, Motion.DROP) : 0;
-            GL11.glPushMatrix();
-            try {
-                if (clipped) {
-                    GL11.glPushAttrib(GL11.GL_TRANSFORM_BIT | GL11.GL_ENABLE_BIT);
-                    double plane = header.minY() + (header.maxY() - header.minY() + 1) * amount;
-                    clip.clear();
-                    clip.put(0)
-                        .put(-1)
-                        .put(0)
-                        .put(plane - y)
-                        .flip();
-                    GL11.glClipPlane(GL11.GL_CLIP_PLANE5, clip);
-                    GL11.glEnable(GL11.GL_CLIP_PLANE5);
-                }
-                int count = 0;
-                for (Piece p : parts.values()) {
-                    p.mesh.prepare(deadline);
-                    if (p.mesh.visible(frustum, dy)) count += p.mesh.draw(x, y - dy, z, pt);
-                }
-                return count;
-            } finally {
-                if (clipped) GL11.glPopAttrib();
-                GL11.glPopMatrix();
+            int count = 0;
+            for (Piece p : parts.values()) {
+                p.mesh.prepare(deadline);
+                if (p.mesh.visible(frustum, dy)) count += p.mesh.draw(x, y - dy, z, pt);
             }
+            return count;
         }
 
         void members(Piece p, boolean next) {

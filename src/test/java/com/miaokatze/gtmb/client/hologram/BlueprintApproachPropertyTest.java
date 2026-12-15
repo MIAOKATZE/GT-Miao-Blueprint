@@ -65,16 +65,21 @@ class BlueprintApproachPropertyTest {
 
     @Property(tries = 300)
     void handoffNeverReversesOrTakesTheContactTick(@ForAll @LongRange(min = 0, max = 35000000000L) long delay,
-        @ForAll @IntRange(min = 0, max = 28000) int step) {
+        @ForAll @IntRange(min = 1, max = 28000) int left, @ForAll @IntRange(min = 0, max = 28000) int step) {
         double advanced = HologramAssemblyApproach.prefix(delay);
-        assertTrue(advanced >= 0 && advanced < 12);
-        assertEquals(-28 + advanced, HologramAssemblyApproach.reconnect(-28, advanced));
-        double age = -step / 1000.;
-        double actual = HologramAssemblyApproach.reconnect(age, advanced);
+        assertTrue(advanced >= 0 && advanced < 24);
+        if (delay <= 1000000000L) assertEquals(delay / 50000000., advanced);
+        double start = -left / 1000.;
+        assertEquals(
+            Math.max(start, -28 + advanced),
+            HologramAssemblyApproach.reconnect(start, advanced, start),
+            1e-10);
+        double age = -Math.min(left, step) / 1000.;
+        double actual = HologramAssemblyApproach.reconnect(age, advanced, start);
         if (step > 0) assertTrue(actual < 0);
         assertTrue(actual >= age);
-        assertTrue(actual < HologramAssemblyApproach.reconnect(age + .001, advanced));
-        assertEquals(0.0, HologramAssemblyApproach.reconnect(0, advanced));
+        assertTrue(actual < HologramAssemblyApproach.reconnect(age + .001, advanced, start));
+        assertEquals(0.0, HologramAssemblyApproach.reconnect(0, advanced, start));
     }
 
     @Property(tries = 256)

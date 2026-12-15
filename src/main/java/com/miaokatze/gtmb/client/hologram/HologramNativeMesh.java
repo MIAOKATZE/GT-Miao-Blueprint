@@ -30,6 +30,7 @@ import net.minecraftforge.client.MinecraftForgeClient;
 import org.lwjgl.opengl.GL11;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.gtmb.hologram.HologramBlueprintOwnership;
 import com.miaokatze.gtmb.hologram.HologramStockActionTrace;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteDisplayList;
@@ -588,21 +589,20 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     /**
-     * Retain only already compiled opaque lists. Never build, sample tiles, sort alpha or walk a large preview on
+     * Retain only already compiled lists. Never build, sample tiles, sort alpha or walk a large preview on
      * click.
      */
     Flight retainFlight() {
         requireOwner();
-        if (current || residentBatches == 0) return null;
+        // Never drop a handful of sections from a larger blueprint. Unfinished or oversized views
+        // use the server's complete net change set once it is ready.
+        if (current || residentBatches == 0 || !complete() || !HologramAnimationConfig.direct(compiledVisibleCells))
+            return null;
         Flight flight = new Flight();
-        int visited = 0;
         for (Section section : sections.values()) {
-            if (++visited > 32) break;
             for (Batch batch : section.batches) {
-                if (batch.pass != 0) continue;
                 batch.owners++;
                 flight.batches.add(batch);
-                if (flight.batches.size() == 8) return flight;
             }
         }
         return flight.batches.isEmpty() ? null : flight;
@@ -618,7 +618,7 @@ final class HologramNativeMesh implements AutoCloseable {
 
         int draw() {
             prepareTexture();
-            for (Batch batch : batches) batch.draw();
+            for (int pass = 0; pass <= 1; pass++) for (Batch batch : batches) if (batch.pass == pass) batch.draw();
             return batches.size();
         }
 

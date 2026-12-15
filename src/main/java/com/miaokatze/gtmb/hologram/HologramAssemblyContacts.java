@@ -14,7 +14,7 @@ import com.miaokatze.gtmb.hologram.HologramAssemblyWire.Contact;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
-/** Freeze the whole job's roof and sole samples before its spatial groups or network pages are split. */
+/** Freeze the whole job's roof and sole samples before paging by watched chunk. */
 public final class HologramAssemblyContacts {
 
     private static final int[] DX = { -1, 1, 0, 0 }, DZ = { 0, 0, -1, 1 };

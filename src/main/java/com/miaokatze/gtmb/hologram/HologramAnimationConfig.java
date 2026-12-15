@@ -13,6 +13,10 @@ public final class HologramAnimationConfig {
 
     private static boolean enabled = true;
 
+    public static boolean direct(long changes) {
+        return changes > 0 && changes <= 16_384;
+    }
+
     private HologramAnimationConfig() {}
 
     public static void configure(File directory) {

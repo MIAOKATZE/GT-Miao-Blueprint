@@ -51,7 +51,8 @@ final class HologramAssemblyCasing {
     }
 
     void add(int[] v, int count, int ox, int oz) {
-        for (int i = 0; i + 3 < count; i += 4) {
+        // The optional sheen must never retain a second unbounded copy of the native hull.
+        for (int i = 0; i + 3 < count && captured.size() < 1 << 16; i += 4) {
             int a = i * 8, b = a + 8, c = a + 16, d = a + 24;
             double x = value(v, a), y = value(v, a + 1), z = value(v, a + 2);
             double ax = value(v, b) - x, ay = value(v, b + 1) - y, az = value(v, b + 2) - z;

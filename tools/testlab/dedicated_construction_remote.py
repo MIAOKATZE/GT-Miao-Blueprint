@@ -364,9 +364,15 @@ def verify_assembly(receipt, client, mode, output=None):
             raise ValueError('Dev10 native viewers did not witness preparation for every job')
         for job, events in preparation.items():
             ticks = [event['worldTick'] for event in events]
+            # The clock is the shared flight origin. Only a live small job may consume preparation time.
+            row = jobs[job]
+            lead = 28 if row['operation'] == 'BLUEPRINT' else 47
             if ([event['phase'] for event in events] != ['layout','firstPage','pagesSealed','ready','clock']
-                    or sorted(ticks) != ticks or ticks[-1] <= ticks[-2]):
-                raise ValueError('Missing ready acknowledgement or out-of-order dev10 start clock for ' + job)
+                    or sorted(ticks[:-1]) != ticks[:-1] or row['firstContact'] != ticks[-1] + lead
+                    or row['firstContact'] < ticks[-2] + 8
+                    or (row['replay'] and ticks[-1] < ticks[-2] + 8)
+                    or (not row['replay'] and ticks[-1] > ticks[-2])):
+                raise ValueError('Missing dev10 acknowledgement, flight overlap or contact fence for ' + job)
         for operation, count in (('BLUEPRINT',4612),('AREA_DEMOLISH',4612),('REPLACE',9216)):
             for role in ('operator','observer-replay'):
                 replay = role=='observer-replay'

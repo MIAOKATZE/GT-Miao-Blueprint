@@ -78,23 +78,25 @@ public final class HologramAssemblyClientRegression {
             field.prepare();
             check(field.electrodes() >= 3, "near-camera launch must use the layout's multi-port field");
         }
+        check(HologramAssemblyApproach.prefix(1_000_000_000L) == 20, "full speed first second");
+        check(HologramAssemblyApproach.prefix(2_000_000_000L) < 24, "stalled order waits above ground");
         double previousPrefix = -1;
         for (long elapsed : new long[] { 0, 16_666_667L, 33_333_333L, 66_666_667L, 1_400_000_000L, 12_000_000_000L,
             35_000_000_000L }) {
             double prefix = HologramAssemblyApproach.prefix(elapsed);
-            check(prefix > previousPrefix && prefix < 12, "slow confirmation cannot reach contact");
+            check(prefix > previousPrefix && prefix < 24, "slow confirmation cannot reach contact");
             double height = HologramAssemblyAnimation.lift(-28 + prefix, Motion.DROP);
             if (elapsed > 0) check(height < 108.625, "first active render must move");
             for (int frame = 0; frame <= 28 * 16; frame++) {
                 double age = -28 + frame / 16.;
-                double shown = HologramAssemblyApproach.reconnect(age, prefix);
+                double shown = HologramAssemblyApproach.reconnect(age, prefix, -28);
                 double current = HologramAssemblyAnimation.lift(shown, Motion.DROP);
                 check(current <= height && (frame != 0 || current == height), "authority never replays launch");
                 check((shown >= 0) == (age >= 0), "never advance contact");
                 if (elapsed == 0) check(shown == age, "spectator remains on authority clock");
                 height = current;
             }
-            check(height == 0 && HologramAssemblyApproach.reconnect(3, prefix) == 3, "unaltered landing and wake");
+            check(height == 0 && HologramAssemblyApproach.reconnect(3, prefix, -28) == 3, "unaltered landing and wake");
             previousPrefix = prefix;
         }
         System.out.println("ASSEMBLY_APPROACH prefix=7 poses=3143 renderEvidence=false");
@@ -121,8 +123,8 @@ public final class HologramAssemblyClientRegression {
             check(previous == 0 && HologramAssemblyAnimation.lift(12, motion) == 0, "contact");
         }
         check(HologramAssemblyAnimation.remaining(-1, Motion.CRUSH) == 1, "pre-pressure");
-        check(HologramAssemblyAnimation.remaining(1, Motion.CRUSH) > 0, "second tick retains a base");
-        check(HologramAssemblyAnimation.remaining(2, Motion.CRUSH) == 0, "clear at second tick");
+        check(HologramAssemblyAnimation.remaining(-.001, Motion.CRUSH) == 1, "intact until contact");
+        check(HologramAssemblyAnimation.remaining(0, Motion.CRUSH) == 0, "clear entire shell at contact");
         check(HologramAssemblyAnimation.remaining(8, Motion.DROP) == 1, "dropped machine remains whole");
 
         HologramAssemblyMask.clear();

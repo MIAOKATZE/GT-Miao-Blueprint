@@ -69,12 +69,7 @@ public final class HologramAssemblyEffects {
         return thread;
     });
 
-    static Site begin(World world, UUID actor, UUID id, Operation operation, ForgeDirection front) {
-        return begin(world, actor, id, operation, front, 0);
-    }
-
-    static Site begin(World world, UUID actor, UUID request, Operation operation, ForgeDirection front,
-        long generation) {
+    static Site begin(World world, UUID actor, UUID request, Operation operation, long generation) {
         if (!(world instanceof WorldServer ws) || world.provider == null
             || !HologramAnimationConfig.enabled()
             || !HologramAssemblyWire.registered()
@@ -84,7 +79,7 @@ public final class HologramAssemblyEffects {
         // Client request IDs belong to individual players. A concurrent or repeated nonce must not replace a live show.
         UUID id = HologramAssemblyWire.visualJob(actor, request, generation, world.provider.dimensionId, operation);
         UUID key = sites.containsKey(id) ? UUID.randomUUID() : id;
-        Site site = new Site(ws, actor, request, key, operation, front);
+        Site site = new Site(ws, actor, request, key, operation);
         sites.put(key, site);
         return site;
     }
@@ -150,7 +145,7 @@ public final class HologramAssemblyEffects {
             UUID.fromString(authorization.getString("actor")),
             UUID.fromString(authorization.getString("requestId")),
             cut ? Operation.CUT : Operation.PASTE,
-            ForgeDirection.SOUTH);
+            0);
         if (site == null) return null;
         try {
             collectClipboard(site, before, changed, x, y, z, cut);
@@ -188,7 +183,6 @@ public final class HologramAssemblyEffects {
         final WorldServer world;
         final UUID actor, request, id;
         final Operation operation;
-        final ForgeDirection front;
         final int dimension;
         private HologramAssemblyLayout.Changes changes = new HologramAssemblyLayout.Changes(this::hold);
         private final Long2ObjectOpenHashMap<List<Cell>> dirty = new Long2ObjectOpenHashMap<>(),
@@ -205,18 +199,17 @@ public final class HologramAssemblyEffects {
         private Map<EntityPlayerMP, Long> replies;
         private int warmCursor;
         private EntityPlayerMP operator;
-        private long sealedAt;
-        private int previousGroup = -1;
-        private long groupStart;
+        private long sealedAt, firstChange;
+        private long expectedChanges = -1;
+        private int changedCells;
         private boolean disposed;
 
-        Site(WorldServer world, UUID actor, UUID request, UUID id, Operation operation, ForgeDirection front) {
+        Site(WorldServer world, UUID actor, UUID request, UUID id, Operation operation) {
             this.world = world;
             this.actor = actor;
             this.request = request;
             this.id = id;
             this.operation = operation;
-            this.front = front;
             dimension = world.provider.dimensionId;
             nextHeartbeat = world.getTotalWorldTime() + 500;
             if (!request.equals(id) && world.playerEntities != null) {
@@ -230,6 +223,10 @@ public final class HologramAssemblyEffects {
             }
         }
 
+        void estimate(long changes) {
+            expectedChanges = Math.max(0, changes);
+        }
+
         void changed(Cell before, Cell after) {
             if (changes != null) changes.changed(before, after);
         }
@@ -239,6 +236,7 @@ public final class HologramAssemblyEffects {
                 abort();
                 return false;
             }
+            if (admittedCells == 0) firstChange = world.getTotalWorldTime();
             admittedCells++;
             retained++;
             dirty.computeIfAbsent(HologramAssemblyLayout.chunk(before), ignored -> new ArrayList<>())
@@ -294,14 +292,15 @@ public final class HologramAssemblyEffects {
                 dispose();
                 return;
             }
+            // Clipboard changes are known in full before the durable caller starts playback.
+            changedCells = expectedChanges < 0 || HologramAnimationConfig.direct(expectedChanges) ? frozen.size() : 0;
             int dim = dimension;
             UUID job = id;
             Operation op = operation;
-            ForgeDirection direction = front;
             if (frozen.size() > HologramAssemblyWire.PAGE) {
                 layout = CompletableFuture
-                    .supplyAsync(() -> HologramAssemblyLayout.build(job, dim, op, direction, frozen), worker);
-            } else start(HologramAssemblyLayout.build(job, dim, op, direction, frozen));
+                    .supplyAsync(() -> HologramAssemblyLayout.build(job, dim, op, frozen), worker);
+            } else start(HologramAssemblyLayout.build(job, dim, op, frozen));
         }
 
         private void start(List<Frame> relative) {
@@ -311,8 +310,7 @@ public final class HologramAssemblyEffects {
 
         private boolean warm(long now, long deadline) {
             int from = warmCursor;
-            while (warmCursor < frames.size() && frames.get(warmCursor)
-                .group() == 0 && (warmCursor == from || System.nanoTime() < deadline)) {
+            while (warmCursor < frames.size() && (warmCursor == from || System.nanoTime() < deadline)) {
                 Frame frame = frames.get(warmCursor++);
                 if (warmCursor == 1) HologramAssemblyWire.timing(id, "firstPage", now);
                 var peers = Collections.newSetFromMap(new IdentityHashMap<EntityPlayerMP, Boolean>());
@@ -323,8 +321,7 @@ public final class HologramAssemblyEffects {
                     warmPeers.add(peer);
                 });
             }
-            if (warmCursor < frames.size() && frames.get(warmCursor)
-                .group() == 0) return false;
+            if (warmCursor < frames.size()) return false;
             if (replies == null) {
                 replies = new ConcurrentHashMap<>();
                 for (var peer : warmPeers) if (!(peer instanceof FakePlayer)) replies.put(peer, -1L);
@@ -338,6 +335,12 @@ public final class HologramAssemblyEffects {
             Long ownerTick = operator == null ? null : replies.get(operator);
             origin = HologramAssemblyLayout.origin(now, sealedAt, ownerTick, replies.values());
             if (origin == 0) return false;
+            origin = HologramAssemblyLayout.launch(
+                origin,
+                firstChange,
+                changedCells,
+                frames.get(0)
+                    .motion());
             if (ownerTick != null && ownerTick > 0) HologramAssemblyWire.timing(id, "operatorReady", now);
             if (!replies.containsValue(-1L)) HologramAssemblyWire.timing(id, "ready", now);
             expires = origin;
@@ -389,11 +392,6 @@ public final class HologramAssemblyEffects {
             int sliceStart = cursor;
             while (cursor < frames.size() && (cursor == sliceStart || System.nanoTime() < deadline)) {
                 Frame relative = frames.get(cursor);
-                if (relative.group() != previousGroup) {
-                    groupStart = origin + relative.startTick();
-                    if (now + 84 < groupStart) break;
-                    previousGroup = relative.group();
-                }
                 Frame frame = at(relative, id, dimension, origin);
                 long chunk = ChunkCoordIntPair.chunkXZ2Int(frame.chunkX(), frame.chunkZ());
                 showing.computeIfAbsent(chunk, ignored -> new ArrayList<>())
@@ -522,7 +520,7 @@ public final class HologramAssemblyEffects {
     static void replay(WorldServer world, UUID actor, List<Frame> recorded) {
         if (recorded.isEmpty()) return;
         Frame first = recorded.get(0);
-        Site site = begin(world, actor, UUID.randomUUID(), first.operation(), ForgeDirection.SOUTH);
+        Site site = begin(world, actor, UUID.randomUUID(), first.operation(), 0);
         if (site == null) return;
         long start = recorded.stream()
             .mapToLong(Frame::startTick)

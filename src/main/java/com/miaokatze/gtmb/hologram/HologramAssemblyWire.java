@@ -25,7 +25,8 @@ import io.netty.buffer.ByteBuf;
 /** Server-authoritative visible block shapes. The connection's Forge block registry supplies the block IDs. */
 public final class HologramAssemblyWire {
 
-    static final int VERSION = 1, PAGE = 512, CAPACITY = 4612;
+    static final int VERSION = 1, PAGE = 512;
+    private static final int CHUNK_PAGES = 16 * 16 * 256 / PAGE;
 
     /** A presentation key, not an authorization token. Keep the business nonce off observer packets. */
     public static UUID visualJob(UUID actor, UUID request, long sequence, int dimension, Operation operation) {
@@ -415,7 +416,7 @@ public final class HologramAssemblyWire {
             if (operation >= Operation.values().length || motion >= Motion.values().length
                 || group >= groups
                 || groups > 1024
-                || part >= (CAPACITY + PAGE - 1) / PAGE
+                || part >= CHUNK_PAGES
                 || start < 0
                 || contact < start
                 || end < contact
