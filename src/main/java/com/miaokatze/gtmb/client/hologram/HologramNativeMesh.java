@@ -30,6 +30,7 @@ import net.minecraftforge.client.MinecraftForgeClient;
 import org.lwjgl.opengl.GL11;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.TessellatorManager;
+import com.miaokatze.gtmb.hologram.HologramBlueprintOwnership;
 import com.miaokatze.gtmb.hologram.HologramStockActionTrace;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteDisplayList;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
@@ -289,7 +290,8 @@ final class HologramNativeMesh implements AutoCloseable {
                 || entry.cell.role.contains("interface")
                 || hatch(entry.cell.actualStack)
                 || hatch(entry.cell.targetStack))) section.markers.add(new Marker(entry));
-            if (block.hasTileEntity(entry.metadata) || block.getRenderType() >= 42) {
+            if (HologramBlueprintOwnership.hasEffectiveTileEntity(block, entry.metadata)
+                || block.getRenderType() >= 42) {
                 section.nativeCells++;
                 compiledNativeCells++;
             }
@@ -354,7 +356,9 @@ final class HologramNativeMesh implements AutoCloseable {
                 Block block = entry.block;
                 if (block == null || pass == 1 && entry.opaqueOnly) continue;
                 if (!entry.adapterResolved) {
-                    entry.adapter = HologramNativeRenderRegistry.adapter(block);
+                    entry.adapter = HologramEnderStoragePreviewAdapter.isEnderStorageBlock(block)
+                        ? HologramEnderStoragePreviewAdapter.INSTANCE
+                        : HologramNativeRenderRegistry.adapter(block);
                     entry.adapterResolved = true;
                 }
                 var adapter = entry.adapter;
@@ -497,10 +501,13 @@ final class HologramNativeMesh implements AutoCloseable {
             maxY = (float) block.getBlockBoundsMaxY(), maxZ = (float) block.getBlockBoundsMaxZ();
         HologramNativeRenderRegistry.RenderScope scope = null;
         HologramAeNativeRender.CableContext cable = null;
+        boolean boundEnderSpec = false;
+        HologramEnderStoragePreviewAdapter.PreviewSpec previousEnderSpec = null;
         access.bindBlock(entry.x, entry.y, entry.z, block, meta);
         try {
             IBlockAccess view = access;
-            boolean needsTile = adapter == null ? block.hasTileEntity(meta) : adapter.requiresTile(block, meta);
+            boolean needsTile = adapter == null ? HologramBlueprintOwnership.hasEffectiveTileEntity(block, meta)
+                : adapter.requiresTile(block, meta);
             TileEntity tile = needsTile ? access.getTileEntity(entry.x, entry.y, entry.z) : null;
             if (needsTile && tile == null) throw new IllegalStateException(
                 "Native tile unavailable: " + access.failure(entry.x, entry.y, entry.z));
@@ -511,6 +518,11 @@ final class HologramNativeMesh implements AutoCloseable {
             }
             ISimpleBlockRenderingHandler registered = null;
             if (adapter != null) {
+                if (adapter == HologramEnderStoragePreviewAdapter.INSTANCE) {
+                    previousEnderSpec = HologramEnderStoragePreviewAdapter
+                        .bind(HologramEnderStoragePreviewAdapter.fromCell(entry.cell, actual(entry.cell)));
+                    boundEnderSpec = true;
+                }
                 registered = adapter.renderer(block, handler(block));
                 scope = adapter.renderScope(block, tile, registered);
                 if (scope != null) {
@@ -531,16 +543,20 @@ final class HologramNativeMesh implements AutoCloseable {
                 throw new IllegalStateException("Native renderer has no static geometry");
         } finally {
             try {
-                if (cable != null) cable.close();
+                if (boundEnderSpec) HologramEnderStoragePreviewAdapter.restore(previousEnderSpec);
             } finally {
                 try {
-                    if (scope != null) scope.close();
+                    if (cable != null) cable.close();
                 } finally {
                     try {
-                        MiaoVisonLiteRenderScope.releaseNativeContext(block);
-                        block.setBlockBounds(minX, minY, minZ, maxX, maxY, maxZ);
+                        if (scope != null) scope.close();
                     } finally {
-                        access.releaseBlock();
+                        try {
+                            MiaoVisonLiteRenderScope.releaseNativeContext(block);
+                            block.setBlockBounds(minX, minY, minZ, maxX, maxY, maxZ);
+                        } finally {
+                            access.releaseBlock();
+                        }
                     }
                 }
             }

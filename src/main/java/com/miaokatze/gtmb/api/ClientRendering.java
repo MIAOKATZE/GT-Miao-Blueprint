@@ -13,6 +13,8 @@ import com.miaokatze.gtmb.client.compat.botania.BotaniaClientCompatibility;
 import com.miaokatze.gtmb.client.compat.cookingforblockheads.CookingForBlockheadsClientCompatibility;
 import com.miaokatze.gtmb.client.compat.floodlights.FloodLightsClientCompatibility;
 import com.miaokatze.gtmb.client.hologram.HologramNativeRenderRegistry;
+import com.miaokatze.gtmb.hologram.HologramBlueprintOwnership;
+import com.miaokatze.gtmb.hologram.HologramEnderStoragePlacement;
 
 import cpw.mods.fml.client.registry.ISimpleBlockRenderingHandler;
 import cpw.mods.fml.relauncher.Side;
@@ -37,7 +39,8 @@ public final class ClientRendering {
         }
 
         default boolean requiresTile(Block block, int metadata) {
-            return block.hasTileEntity(metadata);
+            return HologramBlueprintOwnership.hasEffectiveTileEntity(block, metadata)
+                && !HologramEnderStoragePlacement.isEnderStorageBlock(block);
         }
 
         default TileEntity createTile(Block block, int metadata, World isolatedWorld) {

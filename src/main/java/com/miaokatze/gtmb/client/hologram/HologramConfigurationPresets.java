@@ -3,9 +3,10 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -16,15 +17,18 @@ import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramHatchPreferences;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
 
 /** A player's client-local hatch presets, shared across worlds and servers in this instance. */
 final class HologramConfigurationPresets {
 
-    private static final int MAX_FILE_BYTES = 1024 * 1024, MAX_PRESETS = 64, MAX_NAME = 32;
+    private static final int MAX_FILE_BYTES = 1024 * 1024, MAX_EXPANDED_BYTES = 16 * 1024 * 1024, MAX_PRESETS = 64,
+        MAX_NAME = 32;
     private final Path file;
     private final Path legacy;
     private NBTTagCompound data = new NBTTagCompound();
@@ -55,8 +59,13 @@ final class HologramConfigurationPresets {
 
     private static NBTTagCompound read(Path path) throws IOException {
         if (Files.size(path) > MAX_FILE_BYTES) throw invalid("file_size", "预设文件过大。");
-        try (InputStream input = Files.newInputStream(path)) {
-            return CompressedStreamTools.readCompressed(input);
+        byte[] compressed = Files.readAllBytes(path);
+        if (compressed.length > MAX_FILE_BYTES) throw invalid("file_size", "预设文件过大。");
+        byte[] raw = NativeBlueprintNbt.gunzip(compressed, MAX_FILE_BYTES, MAX_EXPANDED_BYTES, -1);
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(raw))) {
+            NBTTagCompound root = CompressedStreamTools.func_152456_a(input, new NBTSizeTracker(MAX_EXPANDED_BYTES));
+            if (input.read() != -1) throw new IOException("Preset NBT has trailing bytes");
+            return root;
         }
     }
 

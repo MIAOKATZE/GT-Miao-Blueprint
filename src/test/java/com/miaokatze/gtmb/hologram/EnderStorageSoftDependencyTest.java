@@ -13,16 +13,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import net.jqwik.api.Arbitraries;
+import net.jqwik.api.Arbitrary;
+import net.jqwik.api.ForAll;
+import net.jqwik.api.Property;
+import net.jqwik.api.Provide;
+import net.jqwik.api.constraints.IntRange;
+import net.jqwik.api.lifecycle.BeforeContainer;
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -40,7 +50,10 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
+import com.miaokatze.gtmb.api.ClientRendering;
 import com.miaokatze.gtmb.api.CutTransforms;
+import com.miaokatze.gtmb.client.hologram.HologramEnderStoragePreviewAdapter;
+import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 import com.mojang.authlib.GameProfile;
 
 import cpw.mods.fml.relauncher.ReflectionHelper;
@@ -161,7 +174,9 @@ class EnderStorageSoftDependencyTest {
     }
 
     @BeforeAll
+    @BeforeContainer
     static void setUpStubs() throws Exception {
+        if (stubBlock != null) return;
         stubTileClass = defineStubSubclass(HologramEnderStoragePlacement.TILE_FREQUENCY_OWNER, StubTileBase.class);
         stubBlockClass = defineStubSubclass(HologramEnderStoragePlacement.BLOCK_ENDER_STORAGE, StubBlockBase.class);
         stubItemClass = defineStubSubclass(HologramEnderStoragePlacement.ITEM_ENDER_STORAGE, StubItemBase.class);
@@ -219,10 +234,17 @@ class EnderStorageSoftDependencyTest {
     }
 
     private static EntityPlayerMP fakePlayer(String name) throws Exception {
+        return fakePlayer(name, false);
+    }
+
+    private static EntityPlayerMP fakePlayer(String name, boolean creative) throws Exception {
         EntityPlayerMP player = (EntityPlayerMP) UNSAFE.allocateInstance(EntityPlayerMP.class);
         Field profileField = ReflectionHelper.findField(EntityPlayer.class, "gameProfile", "field_146106_i");
         profileField.setAccessible(true);
         profileField.set(player, new GameProfile(UUID.nameUUIDFromBytes(("gtmb:" + name).getBytes()), name));
+        PlayerCapabilities caps = new PlayerCapabilities();
+        caps.isCreativeMode = creative;
+        player.capabilities = caps;
         return player;
     }
 
@@ -451,8 +473,10 @@ class EnderStorageSoftDependencyTest {
 
     @Test
     void privateLockProtectionAndOwnershipRebindingNeverSilentlyDowngrade() throws Exception {
-        EntityPlayerMP bob = fakePlayer("Bob");
-        EntityPlayerMP invalidGlobalActor = fakePlayer("global");
+        EntityPlayerMP alice = fakePlayer("Alice", false);
+        EntityPlayerMP bob = fakePlayer("Bob", false);
+        EntityPlayerMP creativeBob = fakePlayer("Bob", true);
+        EntityPlayerMP invalidGlobalActor = fakePlayer("global", true);
 
         NBTTagCompound publicTag = new NBTTagCompound();
         publicTag.setString("id", "Ender Chest");
@@ -480,7 +504,7 @@ class EnderStorageSoftDependencyTest {
         HologramEnderStoragePlacement adapter = new HologramEnderStoragePlacement();
         HologramResourceWorld world = HologramResourceWorld.create(stubBlock, 0);
 
-        // Public lock stays "global" even when prepared for actor Bob or null actor.
+        // Public lock stays "global" even when prepared for survival actor Bob or null actor.
         StubTileBase publicTile = (StubTileBase) adapter.create(stubBlock, 0, publicTag, world);
         adapter.prepareActor(stubBlock, publicTile, bob);
         assertEquals("global", publicTile.owner);
@@ -488,8 +512,16 @@ class EnderStorageSoftDependencyTest {
         assertEquals("global", publicTile.owner);
         assertFalse(publicTile.setOwnerCalled);
 
-        // Private lock refuses unauthorized rebind, null actor, or "global" actor without downgrading.
+        // Same-owner survival actor Alice is allowed without rebinding.
+        StubTileBase aliceTile = (StubTileBase) adapter.create(stubBlock, 0, privateTag, world);
+        adapter.prepareActor(stubBlock, aliceTile, alice);
+        assertEquals("Alice", aliceTile.owner);
+        assertFalse(aliceTile.setOwnerCalled);
+
+        // Private lock refuses unauthorized survival Bob, null actor, or "global" actor without downgrading.
         StubTileBase privateTile = (StubTileBase) adapter.create(stubBlock, 0, privateTag, world);
+        assertThrows(IOException.class, () -> adapter.prepareActor(stubBlock, privateTile, bob));
+        assertEquals("Alice", privateTile.owner, "unauthorized survival rebind must be rejected in production path");
         assertThrows(IOException.class, () -> HologramEnderStoragePlacement.prepareActor(privateTile, bob, false));
         assertEquals("Alice", privateTile.owner, "unauthorized rebind must never downgrade to global");
         assertThrows(IOException.class, () -> adapter.prepareActor(stubBlock, privateTile, null));
@@ -497,19 +529,195 @@ class EnderStorageSoftDependencyTest {
         assertThrows(IOException.class, () -> adapter.prepareActor(stubBlock, privateTile, invalidGlobalActor));
         assertEquals("Alice", privateTile.owner, "global actor name must be rejected");
 
-        // Authorized rebind updates private lock to Bob via detached readFromNBT, never setOwner().
-        adapter.prepareActor(stubBlock, privateTile, bob);
+        // Authorized rebind (creative Bob) updates private lock to Bob via detached readFromNBT, never setOwner().
+        adapter.prepareActor(stubBlock, privateTile, creativeBob);
         assertEquals("Bob", privateTile.owner);
         assertFalse(privateTile.setOwnerCalled, "rebind must never call setOwner() on detached tile");
 
-        // HologramBlueprintOwnership soft check: public stays "global", private rebinds only when authorized.
+        // HologramBlueprintOwnership soft check: public stays "global", survival Bob rejected, creative Bob rebinds.
         NBTTagCompound ownedPublic = HologramBlueprintOwnership.prepare(publicTile, publicTag, bob);
         assertEquals("global", ownedPublic.getString("owner"));
+        assertThrows(IOException.class, () -> HologramBlueprintOwnership.prepare(privateTile, privateTag, bob));
         assertThrows(IOException.class, () -> HologramBlueprintOwnership.prepare(privateTile, privateTag, bob, false));
         assertThrows(IOException.class, () -> HologramBlueprintOwnership.prepare(privateTile, privateTag, null, true));
-        NBTTagCompound ownedPrivate = HologramBlueprintOwnership.prepare(privateTile, privateTag, bob);
+        NBTTagCompound ownedAlice = HologramBlueprintOwnership.prepare(aliceTile, privateTag, alice);
+        assertEquals("Alice", ownedAlice.getString("owner"));
+        NBTTagCompound ownedPrivate = HologramBlueprintOwnership.prepare(privateTile, privateTag, creativeBob);
         assertEquals("Bob", ownedPrivate.getString("owner"));
         assertEquals("Alice", privateTag.getString("owner"), "source NBT must remain unmodified");
+    }
+
+    @Property(tries = 200)
+    void enderStoragePropertyRoundTripPrivateRebindGuardAndBillingClosedLoop(
+        @ForAll @IntRange(min = 0, max = 1) int meta, @ForAll @IntRange(min = 0, max = 4095) int freq,
+        @ForAll @IntRange(min = 0, max = 3) int rot, @ForAll @IntRange(min = 0, max = 1) int ir,
+        @ForAll("playerNames") String ownerName, @ForAll("playerNames") String actorName) throws Exception {
+        // 1. Damage encode/decode & payload sanitize round-trip.
+        int damage = HologramEnderStoragePlacement.encodeDamage(meta, freq);
+        assertEquals(meta, HologramEnderStoragePlacement.decodeMeta(damage));
+        assertEquals(freq, HologramEnderStoragePlacement.decodeFreq(damage));
+
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("id", meta == 1 ? "Ender Tank" : "Ender Chest");
+        tag.setInteger("freq", freq);
+        tag.setString("owner", ownerName);
+        tag.setByte("rot", (byte) rot);
+        if (meta == 1) tag.setByte("ir", (byte) ir);
+
+        HologramEnderStoragePlacement adapter = new HologramEnderStoragePlacement();
+        HologramResourceWorld world = HologramResourceWorld.create(stubBlock, meta);
+        StubTileBase tile = (StubTileBase) adapter.create(stubBlock, meta, tag, world);
+        assertEquals(freq, tile.freq);
+        assertEquals(ownerName, tile.owner);
+        assertEquals((byte) rot, tile.rot);
+        assertFalse(tile.validateCalled);
+        assertFalse(tile.setFreqCalled);
+        assertFalse(tile.setOwnerCalled);
+
+        EntityPlayerMP survivalActor = fakePlayer(actorName, false);
+        EntityPlayerMP creativeActor = fakePlayer(actorName, true);
+
+        ItemStack publicStack = new ItemStack(stubItem, 1, damage);
+        ItemStack ownerStack = new ItemStack(stubItem, 1, damage);
+        NBTTagCompound ownerNbt = new NBTTagCompound();
+        ownerNbt.setString("owner", ownerName);
+        ownerStack.setTagCompound(ownerNbt);
+
+        ItemStack actorStack = new ItemStack(stubItem, 1, damage);
+        NBTTagCompound actorNbt = new NBTTagCompound();
+        actorNbt.setString("owner", actorName);
+        actorStack.setTagCompound(actorNbt);
+
+        // 2. Public channel billing: no owner NBT, rejects private stacks.
+        NBTTagCompound publicTag = (NBTTagCompound) tag.copy();
+        publicTag.setString("owner", "global");
+        StubTileBase publicTile = (StubTileBase) adapter.create(stubBlock, meta, publicTag, world);
+        List<ItemStack> publicBill = adapter.materials(stubBlock, meta, publicTile, survivalActor);
+        assertEquals(1, publicBill.size());
+        assertNull(
+            publicBill.get(0)
+                .getTagCompound());
+        assertTrue(adapter.matchesMaterial(stubBlock, publicBill.get(0), publicStack));
+        assertFalse(adapter.matchesMaterial(stubBlock, publicBill.get(0), ownerStack));
+
+        if (ownerName.equals(actorName)) {
+            // 3a. Same-owner private lock: survival actor allowed, bills with own owner, rejects public stack.
+            List<ItemStack> ownBill = adapter.materials(stubBlock, meta, tile, survivalActor);
+            assertEquals(1, ownBill.size());
+            assertTrue(adapter.matchesMaterial(stubBlock, ownBill.get(0), actorStack));
+            assertFalse(adapter.matchesMaterial(stubBlock, ownBill.get(0), publicStack));
+            adapter.prepareActor(stubBlock, tile, survivalActor);
+            assertEquals(actorName, tile.owner);
+        } else {
+            // 3b. Third-party private lock: survival actor rejected at both billing and prepareActor without mutation.
+            assertThrows(IOException.class, () -> adapter.materials(stubBlock, meta, tile, survivalActor));
+            assertThrows(IOException.class, () -> adapter.prepareActor(stubBlock, tile, survivalActor));
+            assertThrows(IOException.class, () -> HologramBlueprintOwnership.prepare(tile, tag, survivalActor));
+            assertEquals(ownerName, tile.owner, "Rejected survival rebind must leave tile owner intact");
+
+            // 3c. Authorized rebind (creative actor): billing owner aligns with post-rebind owner (actorName),
+            // rejecting original owner's stack so Alice's locked chest cannot pay for Bob's rebound chest.
+            List<ItemStack> reboundBill = adapter.materials(stubBlock, meta, tile, creativeActor);
+            assertEquals(1, reboundBill.size());
+            assertNotNull(
+                reboundBill.get(0)
+                    .getTagCompound());
+            assertEquals(
+                actorName,
+                reboundBill.get(0)
+                    .getTagCompound()
+                    .getString("owner"));
+            assertTrue(adapter.matchesMaterial(stubBlock, reboundBill.get(0), actorStack));
+            assertFalse(adapter.matchesMaterial(stubBlock, reboundBill.get(0), ownerStack));
+            assertFalse(adapter.matchesMaterial(stubBlock, reboundBill.get(0), publicStack));
+
+            adapter.prepareActor(stubBlock, tile, creativeActor);
+            assertEquals(actorName, tile.owner);
+            assertFalse(tile.setOwnerCalled);
+
+            // 3d. Refund/rollback closed loop: failed commit leaves prepaid reservation balance intact.
+            ExactKey actorKey = HologramValues.stackKey(actorStack);
+            ExactKey ownerKey = HologramValues.stackKey(ownerStack);
+            Map<ExactKey, Long> pending = new LinkedHashMap<>();
+            pending.put(actorKey, 1L);
+            pending.put(ownerKey, 1L);
+            HologramMaterialReservations reservations = new HologramMaterialReservations(pending, (s, strict) -> 5L);
+            long beforeAllowance = reservations.selection(Collections.emptyMap(), actorStack, false)
+                .allowance(actorStack, 5L);
+            Map<ExactKey, Long> badCommit = new LinkedHashMap<>();
+            badCommit.put(actorKey, 1L);
+            badCommit.put(ownerKey, 9L);
+            assertThrows(IllegalStateException.class, () -> reservations.committed(badCommit));
+            assertEquals(
+                beforeAllowance,
+                reservations.selection(Collections.emptyMap(), actorStack, false)
+                    .allowance(actorStack, 5L),
+                "Failed EnderStorage commit must roll back reservation budget cleanly");
+        }
+    }
+
+    @Property(tries = 200)
+    void clientPreviewAdapterIsolatesDetachedEnderStorageAndIsModlessSafe(@ForAll @IntRange(min = 0, max = 1) int meta,
+        @ForAll @IntRange(min = 0, max = 4095) int freq, @ForAll @IntRange(min = 0, max = 3) int rot,
+        @ForAll boolean privateLock) throws Exception {
+        HologramEnderStoragePreviewAdapter preview = HologramEnderStoragePreviewAdapter.INSTANCE;
+        assertTrue(preview.supports(stubBlock));
+        assertFalse(
+            preview.requiresTile(stubBlock, meta),
+            "Client preview must never instantiate detached TileFrequencyOwner with null storage");
+        ClientRendering.Adapter defaultClient = b -> true;
+        assertFalse(
+            defaultClient.requiresTile(stubBlock, meta),
+            "Default ClientRendering.Adapter must also exempt BlockEnderStorage from detached tile creation");
+        assertNotNull(preview.renderer(stubBlock, null));
+
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("id", meta == 1 ? "Ender Tank" : "Ender Chest");
+        tag.setInteger("freq", freq);
+        tag.setByte("rot", (byte) rot);
+        tag.setString("owner", privateLock ? "Alice" : "global");
+
+        HologramEnderStoragePreviewAdapter.PreviewSpec spec = HologramEnderStoragePreviewAdapter.PreviewSpec
+            .fromPayload(meta, tag, null);
+        assertEquals(meta, spec.meta);
+        assertEquals(freq, spec.freq);
+        assertEquals(rot, spec.rot);
+        assertEquals(privateLock, spec.locked);
+        assertEquals(privateLock ? "Alice" : "global", spec.owner);
+        assertEquals((freq >>> 8) & 0xF, spec.colorLeft);
+        assertEquals((freq >>> 4) & 0xF, spec.colorMiddle);
+        assertEquals(freq & 0xF, spec.colorRight);
+        assertTrue(HologramEnderStoragePreviewAdapter.dyeRgb(spec.colorLeft) > 0);
+        assertTrue(HologramEnderStoragePreviewAdapter.dyeRgb(spec.colorMiddle) > 0);
+        assertTrue(HologramEnderStoragePreviewAdapter.dyeRgb(spec.colorRight) > 0);
+
+        // Fallback stack parsing when tile NBT is absent.
+        ItemStack stack = new ItemStack(stubItem, 1, HologramEnderStoragePlacement.encodeDamage(meta, freq));
+        if (privateLock) {
+            NBTTagCompound itemTag = new NBTTagCompound();
+            itemTag.setString("owner", "Alice");
+            stack.setTagCompound(itemTag);
+        }
+        HologramEnderStoragePreviewAdapter.PreviewSpec fromStack = HologramEnderStoragePreviewAdapter.PreviewSpec
+            .fromPayload(meta, null, stack);
+        assertEquals(meta, fromStack.meta);
+        assertEquals(freq, fromStack.freq);
+        assertEquals(privateLock, fromStack.locked);
+
+        // Modless / null / malformed payload safety.
+        assertFalse(preview.supports(null));
+        assertFalse(preview.supports(new Block(Material.rock) {}));
+        HologramEnderStoragePreviewAdapter.PreviewSpec fallback = HologramEnderStoragePreviewAdapter.PreviewSpec
+            .fromPayload(99, null, null);
+        assertEquals(0, fallback.meta);
+        assertEquals(0, fallback.freq);
+        assertEquals("global", fallback.owner);
+        assertFalse(fallback.locked);
+    }
+
+    @Provide
+    Arbitrary<String> playerNames() {
+        return Arbitraries.of("Alice", "Bob", "Charlie", "Miao");
     }
 
     @Test

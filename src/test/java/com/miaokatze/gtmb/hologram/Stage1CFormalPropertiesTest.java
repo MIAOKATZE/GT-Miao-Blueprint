@@ -11,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
@@ -24,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
 import net.jqwik.api.Arbitraries;
@@ -44,6 +48,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
@@ -53,6 +58,7 @@ import net.minecraft.util.RegistryNamespaced;
 import net.minecraft.util.RegistrySimple;
 import net.minecraft.world.World;
 
+import com.miaokatze.gtmb.api.ClientRendering;
 import com.miaokatze.gtmb.api.CutTransforms;
 import com.miaokatze.gtmb.hologram.HologramBlueprintResources.ExactKey;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
@@ -113,6 +119,7 @@ class Stage1CFormalPropertiesTest {
 
         ensureItem("minecraft:feather", 288, Item.class);
         testItem = ensureItem("gtmb:stage1c_test_item", 29200, Item.class);
+        testItem.setMaxStackSize(64);
         sensorItem = ensureItem("gtmb:stage1c_sensor_card", 29201, loadOrStubSensorCardClass());
 
         chestItem = ensureBlockItem(chestBlock, "minecraft:chest", 54);
@@ -254,6 +261,46 @@ class Stage1CFormalPropertiesTest {
         assertTrue(
             HologramFrameSupport.hasEffectiveTileEntity(subclass, 0),
             "Subclass of BlockBaseModular must keep effective TileEntity protection");
+    }
+
+    @Property(tries = 200)
+    void gtppInertFrameDecisionAndMultiChainConsistency(@ForAll @IntRange(min = 0, max = 15) int meta,
+        @ForAll("blockTypes") BasicBlock.BlockTypes blockType, @ForAll boolean tileProvider,
+        @ForAll boolean useSubclass) throws Exception {
+        Field provider = TestSupport.field(Block.class, "isTileProvider");
+        BlockBaseModular block = useSubclass ? (TileFrameSubclass) unsafe.allocateInstance(TileFrameSubclass.class)
+            : (BlockBaseModular) unsafe.allocateInstance(BlockBaseModular.class);
+        block.blockType = blockType;
+        provider.setBoolean(block, tileProvider);
+
+        boolean expectedInert = !useSubclass && meta == 0 && blockType == BasicBlock.BlockTypes.FRAME;
+        boolean rawHasTile = block.hasTileEntity(meta);
+        boolean expectedEffective = rawHasTile && !expectedInert;
+
+        assertEquals(expectedInert, HologramFrameSupport.inertFrameBlock(block, meta));
+        assertEquals(expectedEffective, HologramFrameSupport.hasEffectiveTileEntity(block, meta));
+        assertEquals(
+            expectedEffective,
+            HologramBlueprintOwnership.hasEffectiveTileEntity(block, meta),
+            "Client/API bridge must match HologramFrameSupport.hasEffectiveTileEntity");
+
+        ClientRendering.Adapter defaultClientAdapter = candidate -> true;
+        assertEquals(
+            expectedEffective,
+            defaultClientAdapter.requiresTile(block, meta),
+            "ClientRendering.Adapter.requiresTile must agree with HologramFrameSupport.hasEffectiveTileEntity");
+        if (expectedInert) {
+            assertFalse(
+                defaultClientAdapter.requiresTile(block, meta),
+                "GT++ inert frame meta 0 must never require a TileEntity on client preview");
+        }
+        assertFalse(HologramBlueprintOwnership.hasEffectiveTileEntity(null, meta));
+        assertFalse(HologramBlueprintOwnership.hasEffectiveTileEntity(Blocks.stone, meta));
+    }
+
+    @Provide
+    Arbitrary<BasicBlock.BlockTypes> blockTypes() {
+        return Arbitraries.of(BasicBlock.BlockTypes.values());
     }
 
     private static final class TileFrameSubclass extends BlockBaseModular {
@@ -589,6 +636,125 @@ class Stage1CFormalPropertiesTest {
         return out;
     }
 
+    @Property(tries = 200)
+    void snapshotCodecRejectsTrailingBytesAfterValidNbtRoot(@ForAll("smallPayloads") byte[] payload,
+        @ForAll("nonEmptyGarbage") byte[] trailingBytes) throws IOException {
+        NBTTagCompound root = new NBTTagCompound();
+        root.setByteArray("payload", payload);
+        root.setInteger("len", payload.length);
+
+        ByteArrayOutputStream rawOut = new ByteArrayOutputStream();
+        try (DataOutputStream dos = new DataOutputStream(rawOut)) {
+            CompressedStreamTools.write(root, dos);
+        }
+        byte[] validRaw = rawOut.toByteArray();
+        assertEquals(root, HologramSnapshotCodec.decode(gzip(validRaw)));
+
+        byte[] pollutedRaw = concat(validRaw, trailingBytes);
+        byte[] pollutedGzip = gzip(pollutedRaw);
+        assertThrows(
+            IOException.class,
+            () -> HologramSnapshotCodec.decode(pollutedGzip),
+            "HologramSnapshotCodec must reject trailing bytes after decompressed NBT root");
+    }
+
+    @Property(tries = 200)
+    void strictGunzipSupportsLegacyRfc1952HeaderFlagsAndRejectsBadHeaderCrcOrReservedFlags(
+        @ForAll("smallPayloads") byte[] payload, @ForAll @IntRange(min = 0, max = 15) int flagMask,
+        @ForAll("nonEmptyGarbage") byte[] extraField, @ForAll @IntRange(min = 1, max = 7) int reservedBits)
+        throws IOException {
+        boolean hasExtra = (flagMask & 1) != 0;
+        boolean hasName = (flagMask & 2) != 0;
+        boolean hasComment = (flagMask & 4) != 0;
+        boolean hasHcrc = (flagMask & 8) != 0;
+
+        byte[] legacy = buildLegacyGzip(payload, hasExtra ? extraField : null, hasName, hasComment, hasHcrc);
+        byte[] decoded = NativeBlueprintNbt.gunzip(legacy, legacy.length, payload.length, payload.length);
+        assertArrayEquals(payload, decoded, "Valid RFC 1952 legacy GZIP headers must decode cleanly");
+
+        if (hasHcrc) {
+            int hcrcOffset = legacyHeaderLengthBeforeHcrc(hasExtra ? extraField.length : -1, hasName, hasComment);
+            byte[] badHcrc = legacy.clone();
+            badHcrc[hcrcOffset] ^= 0x01;
+            assertThrows(
+                IOException.class,
+                () -> NativeBlueprintNbt.gunzip(badHcrc, badHcrc.length, payload.length, payload.length),
+                "Corrupted FHCRC must be rejected");
+        }
+
+        byte[] reservedFlagged = legacy.clone();
+        reservedFlagged[3] = (byte) ((reservedFlagged[3] & 0xFF) | (reservedBits << 5));
+        assertThrows(
+            IOException.class,
+            () -> NativeBlueprintNbt.gunzip(reservedFlagged, reservedFlagged.length, payload.length, payload.length),
+            "Reserved GZIP header flag bits must be rejected");
+    }
+
+    private static int legacyHeaderLengthBeforeHcrc(int extraLen, boolean hasName, boolean hasComment) {
+        int len = 10;
+        if (extraLen >= 0) len += 2 + extraLen;
+        if (hasName) len += "legacy.nbt".length() + 1;
+        if (hasComment) len += "stage1c".length() + 1;
+        return len;
+    }
+
+    private static byte[] buildLegacyGzip(byte[] payload, byte[] extra, boolean hasName, boolean hasComment,
+        boolean hasHcrc) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        int flags = 0;
+        if (hasHcrc) flags |= 2;
+        if (extra != null) flags |= 4;
+        if (hasName) flags |= 8;
+        if (hasComment) flags |= 16;
+
+        out.write(31);
+        out.write(139);
+        out.write(8);
+        out.write(flags);
+        out.write(new byte[] { 0, 0, 0, 0, 0, (byte) 255 });
+        if (extra != null) {
+            out.write(extra.length & 0xFF);
+            out.write((extra.length >>> 8) & 0xFF);
+            out.write(extra);
+        }
+        if (hasName) {
+            out.write("legacy.nbt".getBytes(StandardCharsets.US_ASCII));
+            out.write(0);
+        }
+        if (hasComment) {
+            out.write("stage1c".getBytes(StandardCharsets.US_ASCII));
+            out.write(0);
+        }
+        if (hasHcrc) {
+            CRC32 hcrc = new CRC32();
+            byte[] header = out.toByteArray();
+            hcrc.update(header, 0, header.length);
+            int v = (int) hcrc.getValue() & 0xFFFF;
+            out.write(v & 0xFF);
+            out.write((v >>> 8) & 0xFF);
+        }
+
+        Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
+        try {
+            deflater.setInput(payload);
+            deflater.finish();
+            byte[] buf = new byte[1024];
+            while (!deflater.finished()) {
+                int n = deflater.deflate(buf);
+                if (n > 0) out.write(buf, 0, n);
+            }
+        } finally {
+            deflater.end();
+        }
+        CRC32 crc = new CRC32();
+        crc.update(payload);
+        long c = crc.getValue();
+        long size = payload.length & 0xFFFFFFFFL;
+        for (int i = 0; i < 4; i++) out.write((int) ((c >>> (8 * i)) & 0xFF));
+        for (int i = 0; i < 4; i++) out.write((int) ((size >>> (8 * i)) & 0xFF));
+        return out.toByteArray();
+    }
+
     // =========================================================================
     // ⑦ Chest vs. Trapped Chest parity (no cross-payment)
     // =========================================================================
@@ -635,6 +801,113 @@ class Stage1CFormalPropertiesTest {
                 IOException.class,
                 () -> invokeChecked(requireSavedChest, trappedChestBlock, badMeta, trappedShell, chestTag));
         }
+    }
+
+    @Property(tries = 200)
+    void chestAndTrappedChestFormalPropertiesCoverDoubleChestInventoryOverstackCrossPaymentAndRollback(
+        @ForAll boolean trapped, @ForAll @IntRange(min = 2, max = 5) int validMeta,
+        @ForAll @IntRange(min = 0, max = 15) int anyMeta, @ForAll @IntRange(min = 0, max = 4) int slotCount,
+        @ForAll @IntRange(min = 1, max = 64) int validStackSize,
+        @ForAll @IntRange(min = 65, max = 127) int overStackSize, @ForAll boolean withCustomName) throws Exception {
+        Method requireSavedChest = TestSupport.method(
+            HologramExecutionEligibility.class,
+            "requireSavedChest",
+            Block.class,
+            int.class,
+            ItemStack.class,
+            NBTTagCompound.class);
+
+        Block targetBlock = trapped ? trappedChestBlock : chestBlock;
+        ItemStack matchingShell = new ItemStack(trapped ? trappedChestItem : chestItem, 1, 0);
+        ItemStack wrongShell = new ItemStack(trapped ? chestItem : trappedChestItem, 1, 0);
+
+        // 1. Double-chest parity: two adjacent halves of the same chest kind with valid non-empty inventories pass.
+        NBTTagCompound leftHalf = buildChestTag(slotCount, validStackSize, withCustomName ? "LeftHalf" : null);
+        NBTTagCompound rightHalf = buildChestTag(slotCount, validStackSize, withCustomName ? "RightHalf" : null);
+        assertDoesNotThrow(() -> invokeChecked(requireSavedChest, targetBlock, validMeta, matchingShell, leftHalf));
+        assertDoesNotThrow(() -> invokeChecked(requireSavedChest, targetBlock, validMeta, matchingShell, rightHalf));
+
+        // 2. Cross-kind payment rejection (chest <-> trapped_chest) never mutates inputs.
+        NBTTagCompound leftSnapshot = (NBTTagCompound) leftHalf.copy();
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, wrongShell, leftHalf));
+        assertEquals(leftSnapshot, leftHalf, "Failed cross-payment check must leave chest NBT untouched");
+
+        // 3. Over-stacked (>64) and zero/negative stack entries must be rejected.
+        NBTTagCompound overStacked = buildChestTag(1, 1, null);
+        overStacked.getTagList("Items", 10)
+            .getCompoundTagAt(0)
+            .setByte("Count", (byte) overStackSize);
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, matchingShell, overStacked));
+
+        NBTTagCompound nonPositiveStack = buildChestTag(1, 1, null);
+        nonPositiveStack.getTagList("Items", 10)
+            .getCompoundTagAt(0)
+            .setByte("Count", (byte) 0);
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, matchingShell, nonPositiveStack));
+
+        // 4. Unauthorized/unadapted NBT keys and tagged/damaged shells must be rejected.
+        NBTTagCompound unauthorizedState = (NBTTagCompound) leftHalf.copy();
+        unauthorizedState.setString("Lock", "AdminOnly");
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, matchingShell, unauthorizedState));
+
+        ItemStack taggedShell = matchingShell.copy();
+        NBTTagCompound shellTag = new NBTTagCompound();
+        shellTag.setString("owner", "Alice");
+        taggedShell.setTagCompound(shellTag);
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, taggedShell, leftHalf));
+
+        ItemStack damagedShell = new ItemStack(matchingShell.getItem(), 1, 1);
+        assertThrows(
+            IOException.class,
+            () -> invokeChecked(requireSavedChest, targetBlock, validMeta, damagedShell, leftHalf));
+
+        // 5. Invalid orientation rejected for anyMeta outside [2, 5].
+        if (anyMeta < 2 || anyMeta > 5) {
+            assertThrows(
+                IOException.class,
+                () -> invokeChecked(requireSavedChest, targetBlock, anyMeta, matchingShell, leftHalf));
+        }
+
+        // 6. Failure rollback on chest reservation budget: failed commit batch leaves reservations intact.
+        ExactKey matchingKey = HologramValues.stackKey(matchingShell);
+        ExactKey wrongKey = HologramValues.stackKey(wrongShell);
+        Map<ExactKey, Long> pending = new LinkedHashMap<>();
+        pending.put(matchingKey, 2L);
+        pending.put(wrongKey, 1L);
+        HologramMaterialReservations reservations = new HologramMaterialReservations(pending, (s, strict) -> 10L);
+        long before = reservations.selection(Collections.emptyMap(), matchingShell, false)
+            .allowance(matchingShell, 10L);
+        Map<ExactKey, Long> failedCommit = new LinkedHashMap<>();
+        failedCommit.put(matchingKey, 2L);
+        failedCommit.put(wrongKey, 5L); // exceeds budget -> must roll back whole commit
+        assertThrows(IllegalStateException.class, () -> reservations.committed(failedCommit));
+        assertEquals(
+            before,
+            reservations.selection(Collections.emptyMap(), matchingShell, false)
+                .allowance(matchingShell, 10L),
+            "Failed chest reservation commit must roll back without deducting matching chest budget");
+    }
+
+    private static NBTTagCompound buildChestTag(int slotCount, int stackSize, String customName) {
+        TileEntityChest tile = new TileEntityChest();
+        if (customName != null) tile.func_145976_a(customName);
+        for (int slot = 0; slot < slotCount; slot++) {
+            tile.setInventorySlotContents(slot, new ItemStack(testItem, stackSize, 0));
+        }
+        NBTTagCompound tag = new NBTTagCompound();
+        tile.writeToNBT(tag);
+        if (!tag.hasKey("Items", 9)) tag.setTag("Items", new NBTTagList());
+        return tag;
     }
 
     private static void invokeChecked(Method method, Object... args) throws Exception {

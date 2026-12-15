@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -22,10 +23,15 @@ public final class HologramBlueprintOwnership {
 
     private HologramBlueprintOwnership() {}
 
+    /** Public bridge to {@link HologramFrameSupport#hasEffectiveTileEntity(Block, int)} for client/API packages. */
+    public static boolean hasEffectiveTileEntity(Block block, int meta) {
+        return HologramFrameSupport.hasEffectiveTileEntity(block, meta);
+    }
+
     /** Return a detached payload. Other AE node fields, including security/storage IDs, stay unchanged. */
     public static NBTTagCompound prepare(TileEntity target, NBTTagCompound data, EntityPlayerMP actor)
         throws IOException {
-        return prepare(target, data, actor, true);
+        return prepare(target, data, actor, HologramEnderStoragePlacement.isAuthorizedRebind(actor));
     }
 
     static NBTTagCompound prepare(TileEntity target, NBTTagCompound data, EntityPlayerMP actor,

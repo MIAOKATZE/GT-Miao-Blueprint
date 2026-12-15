@@ -14,6 +14,7 @@ import net.minecraft.world.biome.BiomeGenBase;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
+import com.miaokatze.gtmb.hologram.HologramBlueprintOwnership;
 
 import gregtech.api.GregTechAPI;
 
@@ -88,12 +89,14 @@ final class HologramCutRawPreviewWorld extends HologramDetachedClientWorld {
         if (loadingTile) return cell == null || cell.loading ? null : cell.tile;
         if (released || cell == null || cell.attempted || cell.loading) return cell == null ? null : cell.tile;
         if (cell.block == null || cell.block == Blocks.air) return null;
+        if (HologramEnderStoragePreviewAdapter.isEnderStorageBlock(cell.block)) return null;
         if (cell.appearance != null) {
             int id = cell.appearance.machineId();
             if (id <= 0 || cell.block != GregTechAPI.sBlockMachines
                 || id >= GregTechAPI.METATILEENTITIES.length
                 || GregTechAPI.METATILEENTITIES[id] == null) return null;
-        } else if (!cell.raw.hasKey("tile", 10) && !cell.block.hasTileEntity(cell.meta)) return null;
+        } else if (!cell.raw.hasKey("tile", 10)
+            && !HologramBlueprintOwnership.hasEffectiveTileEntity(cell.block, cell.meta)) return null;
         cell.loading = true;
         loadingTile = true;
         try {

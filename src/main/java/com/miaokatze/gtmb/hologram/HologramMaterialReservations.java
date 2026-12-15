@@ -33,7 +33,7 @@ final class HologramMaterialReservations {
         this.stock = stock;
         for (Map.Entry<ExactKey, Long> entry : pending.entrySet()) {
             long amount = requireNonNegative(entry.getValue(), "pending reservation amount");
-            budget.addExact(sample(entry.getKey()), amount);
+            budget.addExact(entry.getKey(), sample(entry.getKey()), amount);
         }
     }
 
@@ -50,7 +50,7 @@ final class HologramMaterialReservations {
         Budget staged = budget.copy();
         for (Map.Entry<ExactKey, Long> entry : paid.entrySet()) {
             long amount = requireNonNegative(entry.getValue(), "committed amount");
-            staged.subtractExact(sample(entry.getKey()), amount);
+            staged.subtractExact(entry.getKey(), sample(entry.getKey()), amount);
         }
         budget.replaceWith(staged);
     }
@@ -105,7 +105,7 @@ final class HologramMaterialReservations {
             guarded = fuzzy || priority > 0;
             if (priority > 0) for (Map.Entry<ExactKey, Long> entry : current.entrySet()) {
                 long amount = requireNonNegative(entry.getValue(), "current reservation amount");
-                currentBudget.addExact(sample(entry.getKey()), amount);
+                currentBudget.addExact(entry.getKey(), sample(entry.getKey()), amount);
             }
         }
 
@@ -179,10 +179,12 @@ final class HologramMaterialReservations {
 
     private static final class Budget {
 
-        final Map<ExactKey, Long> strict = new HashMap<>(), absolute = new HashMap<>(), broad = new HashMap<>();
+        final Map<ExactKey, Long> exact = new HashMap<>(), strict = new HashMap<>(), absolute = new HashMap<>(),
+            broad = new HashMap<>();
 
         Budget copy() {
             Budget clone = new Budget();
+            clone.exact.putAll(exact);
             clone.strict.putAll(strict);
             clone.absolute.putAll(absolute);
             clone.broad.putAll(broad);
@@ -190,6 +192,8 @@ final class HologramMaterialReservations {
         }
 
         void replaceWith(Budget other) {
+            exact.clear();
+            exact.putAll(other.exact);
             strict.clear();
             strict.putAll(other.strict);
             absolute.clear();
@@ -198,35 +202,46 @@ final class HologramMaterialReservations {
             broad.putAll(other.broad);
         }
 
-        void addExact(ItemStack item, long amount) {
+        void addExact(ExactKey exactKey, ItemStack item, long amount) {
             requireNonNegative(amount, "budget add amount");
-            if (item == null || !coordinate(item) || amount == 0L) return;
-            int priority = priority(item);
-            ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
-            ExactKey k1 = priority <= 1 ? key(item, 1) : null;
-            ExactKey k2 = key(item, 2);
-            long v0 = k0 == null ? 0L : Math.addExact(strict.getOrDefault(k0, 0L), amount);
-            long v1 = k1 == null ? 0L : Math.addExact(absolute.getOrDefault(k1, 0L), amount);
-            long v2 = Math.addExact(broad.getOrDefault(k2, 0L), amount);
-            if (k0 != null) strict.put(k0, v0);
-            if (k1 != null) absolute.put(k1, v1);
-            broad.put(k2, v2);
+            if (amount == 0L) return;
+            long nextExact = exactKey == null ? 0L : Math.addExact(exact.getOrDefault(exactKey, 0L), amount);
+            if (item != null && coordinate(item)) {
+                int priority = priority(item);
+                ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
+                ExactKey k1 = priority <= 1 ? key(item, 1) : null;
+                ExactKey k2 = key(item, 2);
+                long v0 = k0 == null ? 0L : Math.addExact(strict.getOrDefault(k0, 0L), amount);
+                long v1 = k1 == null ? 0L : Math.addExact(absolute.getOrDefault(k1, 0L), amount);
+                long v2 = Math.addExact(broad.getOrDefault(k2, 0L), amount);
+                if (k0 != null) strict.put(k0, v0);
+                if (k1 != null) absolute.put(k1, v1);
+                broad.put(k2, v2);
+            }
+            if (exactKey != null) exact.put(exactKey, nextExact);
         }
 
-        void subtractExact(ItemStack item, long amount) {
+        void subtractExact(ExactKey exactKey, ItemStack item, long amount) {
             requireNonNegative(amount, "budget subtract amount");
-            if (item == null || !coordinate(item) || amount == 0L) return;
-            int priority = priority(item);
-            ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
-            ExactKey k1 = priority <= 1 ? key(item, 1) : null;
-            ExactKey k2 = key(item, 2);
-            long v0 = k0 == null ? 0L : Math.subtractExact(strict.getOrDefault(k0, 0L), amount);
-            long v1 = k1 == null ? 0L : Math.subtractExact(absolute.getOrDefault(k1, 0L), amount);
-            long v2 = Math.subtractExact(broad.getOrDefault(k2, 0L), amount);
-            if (v0 < 0L || v1 < 0L || v2 < 0L) throw new IllegalStateException("Material reservation budget underflow");
-            if (k0 != null) strict.put(k0, v0);
-            if (k1 != null) absolute.put(k1, v1);
-            broad.put(k2, v2);
+            if (amount == 0L) return;
+            long nextExact = exactKey == null ? 0L : Math.subtractExact(exact.getOrDefault(exactKey, 0L), amount);
+            if (exactKey != null && nextExact < 0L)
+                throw new IllegalStateException("Material reservation budget underflow");
+            if (item != null && coordinate(item)) {
+                int priority = priority(item);
+                ExactKey k0 = priority == 0 ? HologramValues.stackKey(item) : null;
+                ExactKey k1 = priority <= 1 ? key(item, 1) : null;
+                ExactKey k2 = key(item, 2);
+                long v0 = k0 == null ? 0L : Math.subtractExact(strict.getOrDefault(k0, 0L), amount);
+                long v1 = k1 == null ? 0L : Math.subtractExact(absolute.getOrDefault(k1, 0L), amount);
+                long v2 = Math.subtractExact(broad.getOrDefault(k2, 0L), amount);
+                if (v0 < 0L || v1 < 0L || v2 < 0L)
+                    throw new IllegalStateException("Material reservation budget underflow");
+                if (k0 != null) strict.put(k0, v0);
+                if (k1 != null) absolute.put(k1, v1);
+                broad.put(k2, v2);
+            }
+            if (exactKey != null) exact.put(exactKey, nextExact);
         }
     }
 

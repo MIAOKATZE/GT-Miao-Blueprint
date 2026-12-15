@@ -359,15 +359,20 @@ final class HologramCutRawPreviewSession {
             RenderBlocks renderer = new RenderBlocks(world);
             renderer.enableAO = false;
             renderer.renderAllFaces = false;
-            boolean simpleShell = cell.appearance != null && tile == null
-                && (block.hasTileEntity(cell.meta) || block.getRenderType() < 0 || handler(block) != null);
+            boolean enderStorageProxy = HologramEnderStoragePreviewAdapter.isEnderStorageBlock(block);
+            boolean simpleShell = !enderStorageProxy && cell.appearance != null
+                && tile == null
+                && (com.miaokatze.gtmb.hologram.HologramBlueprintOwnership.hasEffectiveTileEntity(block, cell.meta)
+                    || block.getRenderType() < 0
+                    || handler(block) != null);
             if (simpleShell) {
                 renderer.setRenderBounds(0, 0, 0, 1, 1, 1);
                 var icon = block.getIcon(0, cell.meta);
                 renderer.setOverrideBlockTexture(icon == null ? Blocks.stone.getIcon(0, 0) : icon);
             }
             for (int pass = 0; pass < 2; pass++) {
-                if (simpleShell ? pass != block.getRenderBlockPass() : !block.canRenderInPass(pass)) continue;
+                if (enderStorageProxy ? pass != 0
+                    : simpleShell ? pass != block.getRenderBlockPass() : !block.canRenderInPass(pass)) continue;
                 WORLD_PASS.setInt(null, pass);
                 ForgeHooksClient.setRenderPass(pass);
                 Tessellator tess = Tessellator.instance;
@@ -376,7 +381,14 @@ final class HologramCutRawPreviewSession {
                 tess.setBrightness(0xf000f0);
                 tess.setColorOpaque_F(1, 1, 1);
                 staticAttempts++;
-                if (simpleShell) renderer.renderStandardBlock(block, cell.x, cell.y, cell.z);
+                if (enderStorageProxy) HologramEnderStoragePreviewAdapter.renderProxy(
+                    renderer,
+                    block,
+                    cell.x,
+                    cell.y,
+                    cell.z,
+                    HologramEnderStoragePreviewAdapter.fromRawCell(cell));
+                else if (simpleShell) renderer.renderStandardBlock(block, cell.x, cell.y, cell.z);
                 else {
                     ISimpleBlockRenderingHandler handler = handler(block);
                     if (handler == null) renderer.renderBlockByRenderType(block, cell.x, cell.y, cell.z);

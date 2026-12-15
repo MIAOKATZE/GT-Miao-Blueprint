@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -21,12 +22,14 @@ import java.util.Set;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.CompressedStreamTools;
+import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.nbt.NBTTagString;
 
 import com.miaokatze.gtmb.hologram.HologramMaterialQuote;
 import com.miaokatze.gtmb.hologram.HologramObservedItemBindings;
+import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
 
 import gregtech.api.enums.ItemList;
 
@@ -598,7 +601,8 @@ final class HologramEditorTutorialSamples {
             "Tutorial expanded payload provenance differs");
         NBTTagCompound data;
         try {
-            data = CompressedStreamTools.readCompressed(new ByteArrayInputStream(encoded));
+            byte[] raw = NativeBlueprintNbt.gunzip(encoded, bytes, expandedBytes, expandedBytes);
+            data = readUncompressedNbt(raw, expandedBytes);
         } catch (Exception failure) {
             throw new IOException("Cannot decode the recorded tutorial observation", failure);
         }
@@ -674,10 +678,20 @@ final class HologramEditorTutorialSamples {
         require(
             required(bindings, portableFile + ".sha256").equals(sha256(portable)),
             "Portable observation digest changed");
-        NBTTagCompound rebound = CompressedStreamTools.readCompressed(new ByteArrayInputStream(portable));
+        int portableLimit = 16 * 1024 * 1024;
+        byte[] portableRaw = NativeBlueprintNbt.gunzip(portable, portable.length, portableLimit, -1);
+        NBTTagCompound rebound = readUncompressedNbt(portableRaw, portableLimit);
         Sample loaded = new Sample(rebound, primary);
         CACHE.put(kind, loaded);
         return loaded;
+    }
+
+    private static NBTTagCompound readUncompressedNbt(byte[] raw, long nbtLimit) throws IOException {
+        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(raw))) {
+            NBTTagCompound root = CompressedStreamTools.func_152456_a(input, NBTSizeTracker.field_152451_a);
+            if (input.read() != -1) throw new IOException("Tutorial observation NBT has trailing bytes");
+            return root;
+        }
     }
 
     private static void validateStructureLinks(NBTTagCompound data, String primary, int primaryCells)

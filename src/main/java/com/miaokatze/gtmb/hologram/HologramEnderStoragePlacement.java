@@ -153,9 +153,30 @@ public final class HologramEnderStoragePlacement implements HologramNativePlacem
     }
 
     /**
+     * Production authorization check for rebinding another player's private EnderStorage lock.
+     * Creative-mode players and server operators are explicitly authorized; regular survival players are not.
+     */
+    public static boolean isAuthorizedRebind(EntityPlayerMP actor) {
+        if (actor == null) return false;
+        if (actor.capabilities != null && actor.capabilities.isCreativeMode) return true;
+        try {
+            if (actor.mcServer != null && actor.mcServer.getConfigurationManager() != null
+                && actor.getGameProfile() != null
+                && actor.mcServer.getConfigurationManager()
+                    .func_152596_g(actor.getGameProfile())) {
+                return true;
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            // Plain-JVM stubs or partial server instances default to unauthorized.
+        }
+        return false;
+    }
+
+    /**
      * Detached ownership preparation shared with {@link HologramBlueprintOwnership}.
-     * Public locks always remain {@code "global"}. Private locks are rebound to the actor's name only when
-     * {@code authorizedRebind} is true and a valid actor is supplied; they are never silently downgraded.
+     * Public locks always remain {@code "global"}. Same-owner private locks stay bound to that owner.
+     * Another player's private lock is rebound to the actor's name only when {@code authorizedRebind} is true
+     * and a valid actor is supplied; unauthorized third-party locks are rejected and never silently downgraded.
      */
     static NBTTagCompound prepareOwnership(TileEntity target, NBTTagCompound data, EntityPlayerMP actor,
         boolean authorizedRebind) throws IOException {
@@ -173,16 +194,20 @@ public final class HologramEnderStoragePlacement implements HologramNativePlacem
         }
         if (!prepared.hasKey("owner", 8)) throw unsupported("EnderStorage owner must be a string");
         String owner = prepared.getString("owner");
-        if (PUBLIC_OWNER.equals(owner)) return prepared;
+        if (owner.isEmpty() || PUBLIC_OWNER.equals(owner)) {
+            prepared.setString("owner", PUBLIC_OWNER);
+            return prepared;
+        }
         if (owner.trim()
             .isEmpty()) throw unsupported("EnderStorage owner cannot be empty");
-        if (!authorizedRebind) throw new IOException("EnderStorage 私有锁未授权重绑，禁止静默降级为公共频道");
-        if (actor == null) throw new IOException("EnderStorage 私有锁重绑需要有效的当前玩家身份");
+        if (actor == null) throw new IOException("EnderStorage 私有锁需要有效的当前玩家身份");
         String actorName = actor.getCommandSenderName();
         if (actorName == null || actorName.trim()
             .isEmpty() || PUBLIC_OWNER.equals(actorName)) {
             throw new IOException("EnderStorage 当前玩家名称无效，禁止降级为公共频道");
         }
+        if (owner.equals(actorName)) return prepared;
+        if (!authorizedRebind) throw new IOException("EnderStorage 私有锁未授权重绑，禁止静默降级为公共频道");
         prepared.setString("owner", actorName);
         return prepared;
     }
@@ -239,6 +264,23 @@ public final class HologramEnderStoragePlacement implements HologramNativePlacem
         return stack;
     }
 
+    /**
+     * Actor-aligned material stack: public/unlocked bills with no owner NBT; own private lock bills with actor's
+     * owner; unauthorized third-party private lock throws; authorized rebind bills with the actor's post-rebind owner.
+     */
+    static ItemStack sampleStackForActor(Block block, int metadata, NBTTagCompound payload, EntityPlayerMP actor,
+        boolean authorizedRebind) throws IOException {
+        if (!isEnderStorageBlock(block)) throw unsupported("block is not BlockEnderStorage");
+        NBTTagCompound clean = sanitizePayload(metadata, payload);
+        NBTTagCompound effective = prepareOwnership(null, clean, actor, authorizedRebind);
+        return sampleStack(block, metadata, effective);
+    }
+
+    static ItemStack sampleStackForActor(Block block, int metadata, NBTTagCompound payload, EntityPlayerMP actor)
+        throws IOException {
+        return sampleStackForActor(block, metadata, payload, actor, isAuthorizedRebind(actor));
+    }
+
     @Override
     public List<ItemStack> materials(Block block, int metadata, TileEntity detachedTile) throws Exception {
         if (!supports(block)) throw unsupported("block is not BlockEnderStorage");
@@ -248,17 +290,46 @@ public final class HologramEnderStoragePlacement implements HologramNativePlacem
         return Collections.singletonList(sampleStack(block, metadata, tag));
     }
 
+    List<ItemStack> materials(Block block, int metadata, TileEntity detachedTile, EntityPlayerMP actor,
+        boolean authorizedRebind) throws Exception {
+        if (!supports(block)) throw unsupported("block is not BlockEnderStorage");
+        if (!isEnderStorageTile(detachedTile)) throw unsupported("tile is not TileFrequencyOwner");
+        NBTTagCompound tag = new NBTTagCompound();
+        detachedTile.writeToNBT(tag);
+        return Collections.singletonList(sampleStackForActor(block, metadata, tag, actor, authorizedRebind));
+    }
+
+    List<ItemStack> materials(Block block, int metadata, TileEntity detachedTile, EntityPlayerMP actor)
+        throws Exception {
+        return materials(block, metadata, detachedTile, actor, isAuthorizedRebind(actor));
+    }
+
     @Override
     public void prepareActor(Block block, TileEntity detachedTile, EntityPlayerMP actor) throws Exception {
         if (!supports(block)) throw unsupported("block is not BlockEnderStorage");
-        prepareActor(detachedTile, actor, true);
+        prepareActor(detachedTile, actor, isAuthorizedRebind(actor));
     }
 
     @Override
     public boolean matchesMaterial(Block block, ItemStack cost, ItemStack sample) {
-        return cost != null && sample != null
-            && cost.isItemEqual(sample)
-            && ItemStack.areItemStackTagsEqual(cost, sample);
+        if (cost == null || sample == null || !cost.isItemEqual(sample)) return false;
+        String costOwner = normalizedStackOwner(cost);
+        String sampleOwner = normalizedStackOwner(sample);
+        return costOwner != null && costOwner.equals(sampleOwner);
+    }
+
+    private static String normalizedStackOwner(ItemStack stack) {
+        NBTTagCompound tag = stack.getTagCompound();
+        if (tag == null || tag.hasNoTags()) return PUBLIC_OWNER;
+        for (Object key : tag.func_150296_c()) {
+            if (!"owner".equals(key)) return null;
+        }
+        if (!tag.hasKey("owner", 8)) return null;
+        String owner = tag.getString("owner");
+        if (owner.isEmpty() || PUBLIC_OWNER.equals(owner)) return PUBLIC_OWNER;
+        if (owner.trim()
+            .isEmpty()) return null;
+        return owner;
     }
 
     private static void validateMetadata(int metadata) throws IOException {
