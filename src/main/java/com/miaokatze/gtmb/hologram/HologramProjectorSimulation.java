@@ -375,6 +375,7 @@ final class HologramProjectorSimulation implements AutoCloseable {
                 ((INEIPreviewModifier) context).onPreviewStructureComplete(trigger.copy());
                 return true;
             }
+            if (context instanceof MTELargeHadronCollider && nativeResult < 0) return colliderComplete(nativeResult);
             if (nativeResult == -1) return true;
             if (nativeResult == -2) {
                 if (factory == null || facing == null) throw new IOException("LOCAL_NATIVE_PREVIEW_INCOMPLETE");
@@ -408,9 +409,12 @@ final class HologramProjectorSimulation implements AutoCloseable {
         return true;
     }
 
+    // GT5u sums -1 for the body and each completed module. Creative construction omits the beam ports.
+    private boolean colliderComplete(int result) {
+        return result == -1 - Math.max(1, Math.min(4, trigger.stackSize));
+    }
+
     boolean useDirectConstruct() {
-        // The collider sums one -1 per completed piece. Only construct declares all selected modules unambiguously.
-        if (context instanceof MTELargeHadronCollider) return true;
         // The Forge's survival return counts its rings but ignores the shaft. Its construct declares the full target.
         return nativePreset != null || construction && context instanceof MTEForgeOfGods;
     }
@@ -434,13 +438,13 @@ final class HologramProjectorSimulation implements AutoCloseable {
         boolean done = false;
         try {
             if (++replayRounds > 2000) throw new IOException("LOCAL_NATIVE_PREVIEW_UNSTABLE");
-            if (constructable instanceof ISurvivalConstructable survival && !creative
-                && !(context instanceof MTELargeHadronCollider)) {
+            if (constructable instanceof ISurvivalConstructable survival && !creative) {
                 world.takeChanged();
                 replayCalls++;
                 int result = survival.survivalConstruct(trigger.copy(), 4096, environment());
                 replayNativeResult = result;
                 boolean changed = world.takeChanged();
+                if (context instanceof MTELargeHadronCollider && result < 0) return done = colliderComplete(result);
                 if (result == -1) return done = true;
                 if (result == 0 && !changed && items.selectingHatches()) return done = true;
                 if (result == -2) {
