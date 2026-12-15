@@ -21,11 +21,6 @@ public final class TestLabWorldProvider extends TestLabWorldProviderBase {
     }
 
     @Override
-    protected boolean initializeVoidBiomes() {
-        return true;
-    }
-
-    @Override
     protected String chunkProviderLabel() {
         return "GTMB owned testlab void canvas";
     }

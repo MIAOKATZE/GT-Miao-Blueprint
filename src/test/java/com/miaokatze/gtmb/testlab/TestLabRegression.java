@@ -206,6 +206,10 @@ public final class TestLabRegression {
             SimpleAssert.that(
                 new TestLabWorldProvider().getEntrancePortalLocation() == null,
                 "unadmitted disabled provider entrance is inert and does not require server configuration");
+            var generator = (TestLabWorldProvider.VoidChunkProvider) new TestLabWorldProvider().createChunkGenerator();
+            SimpleAssert.that(
+                !generator.initializesBiomes(),
+                "fresh GTNH chunks must use the native biome provider; EndlessIDs rejects vanilla byte arrays");
         } finally {
             if (net.minecraftforge.common.DimensionManager.isDimensionRegistered(dimension))
                 net.minecraftforge.common.DimensionManager.unregisterDimension(dimension);
