@@ -210,8 +210,9 @@ final class HologramCutWorld {
                 int metadata = bound.chunk.getBlockMetadata(px & 15, py, pz & 15);
                 TileEntity tile = bound.tiles.get(new ChunkPosition(px & 15, py, pz & 15));
                 originalBlocks.add(block);
-                if (block.hasTileEntity(metadata) && !HologramFrameSupport.inertFrameBlock(block, metadata)
-                    && tile == null) throw new IOException("原方块实体尚未完整加载，原方块与暂存已保留");
+                boolean expectsTile = HologramFrameSupport.hasEffectiveTileEntity(block, metadata);
+                if (expectsTile != (tile != null))
+                    throw new IOException(expectsTile ? "原方块实体尚未完整加载，原方块与暂存已保留" : "原方块不应携带方块实体，原方块与暂存已保留");
                 NBTTagCompound data = null;
                 if (tile != null) {
                     data = new NBTTagCompound();
@@ -301,15 +302,20 @@ final class HologramCutWorld {
                 Block block = Block.getBlockFromName(cell.getString("block"));
                 if (block == null) throw new IOException("原方块模组未加载");
                 blocks[i] = block;
+                int meta = cell.getInteger("meta");
+                boolean hasTileTag = cell.hasKey("tile", 10);
+                boolean expectsTile = HologramFrameSupport.hasEffectiveTileEntity(block, meta);
+                if (expectsTile != hasTileTag)
+                    throw new IOException(expectsTile ? "剪切记录缺少原始方块实体，原方块与暂存已保留" : "剪切记录为无方块实体方块携带了多余方块实体载荷，原方块与暂存已保留");
                 TileEntity candidate = null;
-                if (cell.hasKey("tile", 10)) {
+                if (hasTileTag) {
                     NBTTagCompound payload = HologramCutEntry.relocatedTile(
                         cell,
                         x + cell.getInteger("x"),
                         y + cell.getInteger("y"),
                         z + cell.getInteger("z"));
                     candidate = "savedMultipart".equals(payload.getString("id")) ? createTile(world, payload)
-                        : HologramCutTiles.create(world, block, cell.getInteger("meta"), payload);
+                        : HologramCutTiles.create(world, block, meta, payload);
                     if (candidate == null || originalIdentities.contains(candidate)
                         || world.loadedTileEntityList.contains(candidate)
                         || !unique.add(candidate)
@@ -319,9 +325,7 @@ final class HologramCutWorld {
                         || candidate.yCoord != payload.getInteger("y")
                         || candidate.zCoord != payload.getInteger("z"))
                         throw new IOException("原生方块实体不能安全地准备可撤销放置，原方块与暂存已保留");
-                } else if (block.hasTileEntity(cell.getInteger("meta"))
-                    && !HologramFrameSupport.inertFrameBlock(block, cell.getInteger("meta")))
-                    throw new IOException("剪切记录缺少原始方块实体，原方块与暂存已保留");
+                }
                 fence.require();
                 candidates.add(candidate);
             }
@@ -699,6 +703,11 @@ final class HologramCutWorld {
     }
 
     private static void detectCellSideEffects(List<OwnedCell> ownedCells, List<String> externalSideEffects) {
+        detectCellSideEffects(ownedCells, externalSideEffects, false);
+    }
+
+    private static void detectCellSideEffects(List<OwnedCell> ownedCells, List<String> externalSideEffects,
+        boolean allowRemovedTile) {
         for (OwnedCell owned : ownedCells) {
             ExtendedBlockStorage section = owned.chunk.getBlockStorageArray()[owned.y >> 4];
             Block actualBlock = owned.chunk.getBlock(owned.x & 15, owned.y, owned.z & 15);
@@ -707,7 +716,8 @@ final class HologramCutWorld {
             boolean sectionMismatch = section != owned.expectedSection;
             boolean blockMismatch = actualBlock != owned.expectedBlock;
             boolean metaMismatch = !owned.metadataMutable && actualMeta != owned.expectedMeta;
-            boolean tileMismatch = owned.tileOptional ? (actualTile != null && actualTile != owned.expectedTile)
+            boolean tileMismatch = (owned.tileOptional || allowRemovedTile)
+                ? (actualTile != null && actualTile != owned.expectedTile)
                 : (actualTile != owned.expectedTile);
             if (sectionMismatch || blockMismatch || metaMismatch || tileMismatch) {
                 recordExternalSideEffect(
@@ -842,20 +852,24 @@ final class HologramCutWorld {
         // Read every original NBT before touching the destination. Only root xyz are relocated.
         for (int i = 0; i < cells.tagCount(); i++) {
             NBTTagCompound cell = cells.getCompoundTagAt(i);
-            if (Block.getBlockFromName(cell.getString("block")) == null) throw new IOException("原方块模组未加载");
+            Block block = Block.getBlockFromName(cell.getString("block"));
+            if (block == null) throw new IOException("原方块模组未加载");
+            int meta = cell.getInteger("meta");
+            boolean hasTileTag = cell.hasKey("tile", 10);
+            if (!air) {
+                boolean expectsTile = HologramFrameSupport.hasEffectiveTileEntity(block, meta);
+                if (expectsTile != hasTileTag)
+                    throw new IOException(expectsTile ? "剪切记录缺少原始方块实体，记录已保留" : "剪切记录为无方块实体方块携带了多余方块实体载荷，记录已保留");
+            }
             TileEntity tile = null;
-            if (!air && cell.hasKey("tile", 10)) {
+            if (!air && hasTileTag) {
                 NBTTagCompound payload = HologramCutEntry.relocatedTile(
                     cell,
                     ox + cell.getInteger("x"),
                     oy + cell.getInteger("y"),
                     oz + cell.getInteger("z"));
                 tile = "savedMultipart".equals(payload.getString("id")) ? createTile(world, payload)
-                    : HologramCutTiles.create(
-                        world,
-                        Block.getBlockFromName(cell.getString("block")),
-                        cell.getInteger("meta"),
-                        payload);
+                    : HologramCutTiles.create(world, block, meta, payload);
                 if (tile == null) throw new IOException("原方块实体无法读取，记录已保留");
             }
             tiles.add(tile);
@@ -912,17 +926,22 @@ final class HologramCutWorld {
             detachTilesFromWorld(world, previousTiles);
         }
         if (!teardownSideEffects.isEmpty()) {
-            lighting.complete();
+            finishLightingAndSync(world, ownedCells, lighting, "Post-teardown-freeze");
             throw freezeException("原生方块实体拆卸期间检测到外部副作用，已冻结并保留对账日志", teardownSideEffects, teardownFailure);
         }
         if (teardownFailure != null) {
-            lighting.complete();
+            if (!air && rollbackCellsByPos != null) {
+                rollbackOwnedCells(world, ownedCells, rollbackCellsByPos, lighting, teardownFailure);
+            } else {
+                finishLightingAndSync(world, ownedCells, lighting, "Post-teardown-failure");
+            }
             throw teardownFailure;
         }
         // Old callbacks have finished before any replacement tile is attached; teardown cannot remove a new host.
         Set<TileEntity> loadedBeforeMount = snapshotWorldTiles(world);
         List<MountedTile> mountedTiles = new ArrayList<>();
         Set<TileEntity> mountedTileSet = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<String> mountSideEffects = new ArrayList<>();
         try {
             if (!air) for (int i = 0; i < cells.tagCount(); i++) {
                 NBTTagCompound cell = cells.getCompoundTagAt(i);
@@ -931,8 +950,17 @@ final class HologramCutWorld {
                 Block replacement = Block.getBlockFromName(cell.getString("block"));
                 int meta = cell.getInteger("meta");
                 if (sections[owned.y >> 4] == null && replacement != Blocks.air) {
-                    sections[owned.y >> 4] = new ExtendedBlockStorage((owned.y >> 4) << 4, !world.provider.hasNoSky);
+                    ExtendedBlockStorage created = new ExtendedBlockStorage(
+                        (owned.y >> 4) << 4,
+                        !world.provider.hasNoSky);
+                    sections[owned.y >> 4] = created;
                     lighting.sectionCreated(owned.chunk, owned.y >> 4);
+                    for (OwnedCell peer : ownedCells) {
+                        if (peer.chunk == owned.chunk && (peer.y >> 4) == (owned.y >> 4)
+                            && peer.expectedSection == null) {
+                            peer.expectedSection = created;
+                        }
+                    }
                 }
                 if (sections[owned.y >> 4] != null) {
                     sections[owned.y >> 4].func_150818_a(owned.x & 15, owned.y & 15, owned.z & 15, replacement);
@@ -951,6 +979,14 @@ final class HologramCutWorld {
                     tile.setWorldObj(world);
                     owned.chunk.addTileEntity(tile);
                     owned.tileOptional = false;
+                    detectCellSideEffects(ownedCells, mountSideEffects, true);
+                    detectUnexpectedWorldTiles(world, loadedBeforeMount, mountedTileSet, mountSideEffects);
+                    if (!mountSideEffects.isEmpty()) {
+                        IOException frozen = freezeException("剪切写入挂接期间检测到外部副作用，已冻结并保留对账日志", mountSideEffects, null);
+                        detachAndInvalidateMounted(world, mountedTiles, mountedTileSet, ownedCells, frozen);
+                        finishLightingAndSync(world, ownedCells, lighting, "Post-mount-freeze");
+                        throw frozen;
+                    }
                 }
             }
             // Native loading must finish before serialization: AE defers its saved node NBT until onReady.
@@ -964,6 +1000,14 @@ final class HologramCutWorld {
                         .getString("id")))
                     loadMultipart(tile);
                 else HologramCutTiles.ready(tile);
+                detectCellSideEffects(ownedCells, mountSideEffects, true);
+                detectUnexpectedWorldTiles(world, loadedBeforeMount, mountedTileSet, mountSideEffects);
+                if (!mountSideEffects.isEmpty()) {
+                    IOException frozen = freezeException("剪切写入初始化期间检测到外部副作用，已冻结并保留对账日志", mountSideEffects, null);
+                    detachAndInvalidateMounted(world, mountedTiles, mountedTileSet, ownedCells, frozen);
+                    finishLightingAndSync(world, ownedCells, lighting, "Post-ready-freeze");
+                    throw frozen;
+                }
             }
             // Native initialization can rewrite metadata (for example an AE host's transient powered bit).
             // Commit the captured raw state first; ordinary native updates resume after the durable commit.
@@ -985,36 +1029,45 @@ final class HologramCutWorld {
             detectCellSideEffects(ownedCells, externalSideEffects);
             detectUnexpectedWorldTiles(world, loadedBeforeMount, null, externalSideEffects);
             if (!externalSideEffects.isEmpty()) {
-                lighting.complete();
+                finishLightingAndSync(world, ownedCells, lighting, "Post-mount-freeze");
                 throw freezeException("剪切写入初始化失败且检测到外部副作用，已冻结并保留对账日志", externalSideEffects, primary);
             }
             if (rollbackCellsByPos != null) {
                 rollbackOwnedCells(world, ownedCells, rollbackCellsByPos, lighting, primary);
             } else {
-                lighting.complete();
+                finishLightingAndSync(world, ownedCells, lighting, "Post-mount-failure");
             }
             throw primary;
         }
+        finishLightingAndSync(world, ownedCells, lighting, "Post-cut");
+    }
+
+    private static void finishLightingAndSync(WorldServer world, List<OwnedCell> ownedCells,
+        HologramCutLighting lighting, String phase) {
         try {
-            lighting.finish(world);
-            for (int i = 0; i < cells.tagCount(); i++) {
-                NBTTagCompound cell = cells.getCompoundTagAt(i);
-                int x = ox + cell.getInteger("x"), y = oy + cell.getInteger("y"), z = oz + cell.getInteger("z");
+            if (world != null && world.provider != null) {
                 try {
-                    world.func_147451_t(x, y, z);
+                    lighting.finish(world);
                 } catch (RuntimeException | LinkageError failure) {
-                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
-                        .warn("Post-cut light update failed at [{},{},{}]", x, y, z, failure);
-                }
-                try {
-                    world.markBlockForUpdate(x, y, z);
-                } catch (RuntimeException | LinkageError failure) {
-                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
-                        .warn("Post-cut block update failed at [{},{},{}]", x, y, z, failure);
+                    com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("{} lighting finish failed", phase, failure);
                 }
             }
-        } catch (RuntimeException | LinkageError failure) {
-            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Post-cut lighting finish failed", failure);
+            if (world != null) {
+                for (OwnedCell owned : ownedCells) {
+                    try {
+                        world.func_147451_t(owned.x, owned.y, owned.z);
+                    } catch (RuntimeException | LinkageError failure) {
+                        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                            .warn("{} light update failed at [{},{},{}]", phase, owned.x, owned.y, owned.z, failure);
+                    }
+                    try {
+                        world.markBlockForUpdate(owned.x, owned.y, owned.z);
+                    } catch (RuntimeException | LinkageError failure) {
+                        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG
+                            .warn("{} block update failed at [{},{},{}]", phase, owned.x, owned.y, owned.z, failure);
+                    }
+                }
+            }
         } finally {
             lighting.complete();
         }
@@ -1034,11 +1087,17 @@ final class HologramCutWorld {
                     throw new IOException("回滚快照缺少坐标 [" + owned.x + "," + owned.y + "," + owned.z + "]");
                 Block beforeBlock = Block.getBlockFromName(beforeCell.getString("block"));
                 if (beforeBlock == null) throw new IOException("回滚原方块模组未加载: " + beforeCell.getString("block"));
+                int beforeMeta = beforeCell.getInteger("meta");
+                boolean hasTileTag = beforeCell.hasKey("tile", 10);
+                boolean expectsTile = HologramFrameSupport.hasEffectiveTileEntity(beforeBlock, beforeMeta);
+                if (expectsTile != hasTileTag) throw new IOException(
+                    expectsTile ? "回滚原方块缺少方块实体载荷 at [" + owned.x + "," + owned.y + "," + owned.z + "]"
+                        : "回滚无方块实体方块携带了多余方块实体载荷 at [" + owned.x + "," + owned.y + "," + owned.z + "]");
                 TileEntity beforeTile = null;
-                if (beforeCell.hasKey("tile", 10)) {
+                if (hasTileTag) {
                     NBTTagCompound payload = HologramCutEntry.relocatedTile(beforeCell, owned.x, owned.y, owned.z);
                     beforeTile = "savedMultipart".equals(payload.getString("id")) ? createTile(world, payload)
-                        : HologramCutTiles.create(world, beforeBlock, beforeCell.getInteger("meta"), payload);
+                        : HologramCutTiles.create(world, beforeBlock, beforeMeta, payload);
                     if (beforeTile == null)
                         throw new IOException("回滚原方块实体无法读取 at [" + owned.x + "," + owned.y + "," + owned.z + "]");
                 }
@@ -1047,7 +1106,7 @@ final class HologramCutWorld {
                 beforeTiles.add(beforeTile);
             }
         } catch (IOException | RuntimeException | LinkageError prepFailure) {
-            lighting.complete();
+            finishLightingAndSync(world, ownedCells, lighting, "Post-rollback-prep-failure");
             addSuppressedBounded(primary, prepFailure);
             throw new IOException("剪切写入失败且无法准备回滚补偿，已冻结并保留对账日志", primary);
         }
@@ -1065,8 +1124,17 @@ final class HologramCutWorld {
                 int beforeMeta = beforeCell.getInteger("meta");
                 ExtendedBlockStorage[] sections = owned.chunk.getBlockStorageArray();
                 if (sections[owned.y >> 4] == null && beforeBlock != Blocks.air) {
-                    sections[owned.y >> 4] = new ExtendedBlockStorage((owned.y >> 4) << 4, !world.provider.hasNoSky);
+                    ExtendedBlockStorage created = new ExtendedBlockStorage(
+                        (owned.y >> 4) << 4,
+                        !world.provider.hasNoSky);
+                    sections[owned.y >> 4] = created;
                     lighting.sectionCreated(owned.chunk, owned.y >> 4);
+                    for (OwnedCell peer : ownedCells) {
+                        if (peer.chunk == owned.chunk && (peer.y >> 4) == (owned.y >> 4)
+                            && peer.expectedSection == null) {
+                            peer.expectedSection = created;
+                        }
+                    }
                 }
                 if (sections[owned.y >> 4] != null) {
                     sections[owned.y >> 4].func_150818_a(owned.x & 15, owned.y & 15, owned.z & 15, beforeBlock);
@@ -1101,6 +1169,7 @@ final class HologramCutWorld {
                     beforeCells.get(i)
                         .getInteger("meta"));
             }
+            finishLightingAndSync(world, ownedCells, lighting, "Post-rollback");
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError rollbackFailure) {
             detachAndInvalidateMounted(world, rollbackMounted, rollbackMountedSet, null, primary);
             addSuppressedBounded(primary, rollbackFailure);

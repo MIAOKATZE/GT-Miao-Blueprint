@@ -133,8 +133,9 @@ final class HologramCutTransformMetadata {
                 int next = pose.direction(m == 3 ? 5 : m == 4 ? 3 : UP) >> 1;
                 return next == 2 ? 3 : next == 1 ? 4 : 2;
             }
-            if (!strict) return LEGACY;
-            return m == 0 ? (up == UP ? 0 : UNREPRESENTABLE) : m == 1 && verticalAxis ? 1 : UNREPRESENTABLE;
+            if (m == 0 && up == UP) return 0;
+            if (m == 1 && verticalAxis) return 1;
+            return strict ? UNREPRESENTABLE : LEGACY;
         }
         if (strict ? b == Blocks.air || b.getClass() == Block.class
             : b.getClass() == Block.class || b.getClass() == BlockAir.class)

@@ -872,7 +872,7 @@ public final class HologramCutService {
             : null;
         boolean durable = false;
         try {
-            if (changes != null) HologramCutWorld.apply(world, changes, x, y, z, air, approved ? before : null);
+            if (changes != null) HologramCutWorld.apply(world, changes, x, y, z, air, approved ? before : candidate);
             HologramCutWorld.saveAndVerify(world, entry, x, y, z, air);
             NBTTagCompound completed = (NBTTagCompound) state.copy();
             String consumeId = approved ? pending.getString("consumeId") : "";

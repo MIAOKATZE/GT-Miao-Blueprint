@@ -65,7 +65,9 @@ final class HologramCutTiles {
         if (tile == null || tile.isInvalid()) return;
         java.util.function.Consumer<TileEntity> hook = readyHook;
         if (hook != null) hook.accept(tile);
+        if (tile.isInvalid()) return;
         if (tile instanceof appeng.tile.AEBaseTile) ((appeng.tile.AEBaseTile) tile).onReady();
+        if (tile.isInvalid()) return;
         if (tile instanceof IGridProxyable) {
             AENetworkProxy proxy = ((IGridProxyable) tile).getProxy();
             // onReady creates a node only once. GT's later native first tick can safely call it again.

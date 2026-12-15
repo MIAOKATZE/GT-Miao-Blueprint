@@ -161,6 +161,8 @@ public final class HologramRecovery {
             if (placed && restorePlaced(world, x, y, z, stack)) return true;
         } catch (RuntimeException failure) {
             // Bad/obsolete payloads must not escape item placement or leave both a loaded TE and an unspent item.
+            System.err.println("[GTMB] Sealed placement restore failed at " + x + "," + y + "," + z + "; rolling back");
+            failure.printStackTrace(System.err);
         }
         try {
             restore(world, x, y, z, backup.block, backup.meta, backup.tile);

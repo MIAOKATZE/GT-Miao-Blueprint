@@ -6,6 +6,7 @@ package com.miaokatze.gtmb.hologram;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -739,5 +740,138 @@ class BlueprintGeometryPropertyTest {
         assertArrayEquals(new int[] { x, y, z }, v, "4 virtual turns must restore coordinates");
         assertEquals(face, f, "4 virtual front() turns must restore face");
         assertEquals(facing, ef, "4 virtual alignment() turns must restore ExtendedFacing");
+    }
+
+    // ==================== P5: Horizontal Mirror D4 & Non-Full-3D Composition/Inverse Laws ====================
+
+    @Provide
+    Arbitrary<CutTransforms.Transform> horizontalD4Transforms() {
+        return Combinators.combine(
+            Arbitraries.integers()
+                .between(0, 3),
+            Arbitraries.of(0, 1, 4, 5))
+            .as((rot, mirror) -> new CutTransforms.Transform(rot, 0, 0, mirror));
+    }
+
+    @Provide
+    Arbitrary<Integer> hopperMetas() {
+        return Arbitraries.of(0, 2, 3, 4, 5, 8, 10, 11, 12, 13);
+    }
+
+    @Property(tries = 200)
+    void p5HorizontalMirrorCompositionAndInverseAcrossVanillaCases(@ForAll("allVanillaCases") VanillaCase vc,
+        @ForAll("horizontalD4Transforms") CutTransforms.Transform t1,
+        @ForAll("horizontalD4Transforms") CutTransforms.Transform t2) {
+        CutTransforms.Transform composed = compose(t2, t1);
+        CutTransforms.Transform inv1 = inverseOf(t1);
+
+        int m1 = HologramCutTransformMetadata.placementMetadata(vc.block, vc.id, vc.meta, t1);
+        assertTrue(m1 >= 0, "Horizontal D4 transform must stay representable for " + vc);
+        int m21 = HologramCutTransformMetadata.placementMetadata(vc.block, vc.id, m1, t2);
+        assertTrue(m21 >= 0, "Second horizontal D4 transform must stay representable for " + vc);
+        int mComposed = HologramCutTransformMetadata.placementMetadata(vc.block, vc.id, vc.meta, composed);
+        assertEquals(
+            mComposed,
+            m21,
+            "Horizontal mirror/rotation composition must match sequential application for " + vc);
+
+        int mBack = HologramCutTransformMetadata.placementMetadata(vc.block, vc.id, m1, inv1);
+        assertEquals(vc.meta, mBack, "Horizontal D4 inverse must restore metadata for " + vc);
+
+        // Verify apply() track agrees on sequential, composed, and inverse transforms.
+        CutTransforms.State seqState = new CutTransforms.State(vc.block, vc.meta, null, 0, 0, 0, 0, 0, 0);
+        assertTrue(HologramCutTransformMetadata.apply(seqState, t1));
+        assertEquals(m1, seqState.metadata);
+        assertTrue(HologramCutTransformMetadata.apply(seqState, t2));
+        assertEquals(m21, seqState.metadata);
+
+        CutTransforms.State invState = new CutTransforms.State(vc.block, m1, null, 0, 0, 0, 0, 0, 0);
+        assertTrue(HologramCutTransformMetadata.apply(invState, inv1));
+        assertEquals(vc.meta, invState.metadata);
+    }
+
+    @Property(tries = 200)
+    void p5HopperNonFull3dCompositionAndInverseWhenIntermediateAndFinalLegal(@ForAll("hopperMetas") int meta,
+        @ForAll("transforms") CutTransforms.Transform t1, @ForAll("transforms") CutTransforms.Transform t2) {
+        int m1 = HologramCutTransformMetadata.placementMetadata(Blocks.hopper, "minecraft:hopper", meta, t1);
+        if (m1 < 0) return;
+
+        assertTrue((m1 & 7) != 1, "Legal intermediate hopper state must never point UP");
+        CutTransforms.Transform inv1 = inverseOf(t1);
+        int mBack = HologramCutTransformMetadata.placementMetadata(Blocks.hopper, "minecraft:hopper", m1, inv1);
+        assertEquals(meta, mBack, "Inverse of legal hopper transform must restore original metadata");
+
+        int m21 = HologramCutTransformMetadata.placementMetadata(Blocks.hopper, "minecraft:hopper", m1, t2);
+        CutTransforms.Transform composed = compose(t2, t1);
+        int mComposed = HologramCutTransformMetadata
+            .placementMetadata(Blocks.hopper, "minecraft:hopper", meta, composed);
+        if (m21 >= 0 || mComposed >= 0) {
+            assertEquals(
+                mComposed,
+                m21,
+                "When intermediate and final hopper states are legal, T2(T1(meta)) must equal (T2*T1)(meta)");
+            assertTrue((m21 & 7) != 1, "Legal final hopper state must never point UP");
+        }
+    }
+
+    @Property(tries = 200)
+    void p5EnderStorageNonFull3dCompositionAndInverseOnHorizontalD4(@ForAll @IntRange(min = 0, max = 3) int rot,
+        @ForAll @IntRange(min = 0, max = 4095) int freq, @ForAll @IntRange(min = 0, max = 1) int ir,
+        @ForAll("horizontalD4Transforms") CutTransforms.Transform t1,
+        @ForAll("horizontalD4Transforms") CutTransforms.Transform t2) throws IOException {
+        NBTTagCompound original = new NBTTagCompound();
+        original.setString("id", "Ender Tank");
+        original.setInteger("freq", freq);
+        original.setString("owner", "global");
+        original.setByte("rot", (byte) rot);
+        original.setByte("ir", (byte) ir);
+
+        NBTTagCompound sequential = (NBTTagCompound) original.copy();
+        HologramBlockTransformAdapters.enderStorage(sequential, t1);
+        HologramBlockTransformAdapters.enderStorage(sequential, t2);
+
+        NBTTagCompound direct = (NBTTagCompound) original.copy();
+        HologramBlockTransformAdapters.enderStorage(direct, compose(t2, t1));
+        assertEquals(direct, sequential, "EnderStorage horizontal D4 composition must match sequential application");
+
+        NBTTagCompound roundTrip = (NBTTagCompound) original.copy();
+        HologramBlockTransformAdapters.enderStorage(roundTrip, t1);
+        HologramBlockTransformAdapters.enderStorage(roundTrip, inverseOf(t1));
+        assertEquals(original, roundTrip, "EnderStorage horizontal D4 inverse must restore exact NBT");
+    }
+
+    @Property(tries = 200)
+    void p5EnderStorageGeneral3dCompositionWhenLegalAndVerticalRejectWithoutMutation(
+        @ForAll @IntRange(min = 0, max = 3) int rot, @ForAll("transforms") CutTransforms.Transform t1,
+        @ForAll("transforms") CutTransforms.Transform t2) throws IOException {
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("id", "Ender Chest");
+        tag.setByte("rot", (byte) rot);
+
+        if (t1.direction(1) != 1) {
+            assertThrows(IOException.class, () -> HologramBlockTransformAdapters.enderStorage(tag, t1));
+            assertEquals(
+                rot,
+                tag.getByte("rot") & 0xFF,
+                "Rejected vertical EnderStorage transform must not mutate rot");
+            return;
+        }
+
+        NBTTagCompound mid = (NBTTagCompound) tag.copy();
+        HologramBlockTransformAdapters.enderStorage(mid, t1);
+        NBTTagCompound restored = (NBTTagCompound) mid.copy();
+        HologramBlockTransformAdapters.enderStorage(restored, inverseOf(t1));
+        assertEquals(rot, restored.getByte("rot") & 0xFF, "Inverse of legal EnderStorage transform must restore rot");
+
+        if (t2.direction(1) == 1) {
+            NBTTagCompound seq = (NBTTagCompound) mid.copy();
+            HologramBlockTransformAdapters.enderStorage(seq, t2);
+            NBTTagCompound composed = (NBTTagCompound) tag.copy();
+            HologramBlockTransformAdapters.enderStorage(composed, compose(t2, t1));
+            assertEquals(
+                composed.getByte("rot") & 0xFF,
+                seq.getByte("rot") & 0xFF,
+                "Legal EnderStorage sequential transform must equal composed transform");
+        }
     }
 }

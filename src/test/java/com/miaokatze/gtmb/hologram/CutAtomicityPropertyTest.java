@@ -24,6 +24,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import net.jqwik.api.ForAll;
+import net.jqwik.api.GenerationMode;
 import net.jqwik.api.Property;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.lifecycle.BeforeContainer;
@@ -47,13 +48,23 @@ import net.minecraft.world.chunk.storage.AnvilChunkLoader;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.gen.ChunkProviderServer;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.util.ForgeDirection;
 
+import appeng.api.networking.IGridNode;
+import appeng.api.util.AECableType;
+import appeng.api.util.DimensionalCoord;
+import appeng.me.helpers.AENetworkProxy;
+import appeng.me.helpers.IGridProxyable;
+import appeng.tile.AEBaseTile;
 import cpw.mods.fml.relauncher.ReflectionHelper;
+import gtPlusPlus.core.block.base.BasicBlock;
+import gtPlusPlus.core.block.base.BlockBaseModular;
 
 /**
  * Property-based atomicity guardrails (Phase 1B) covering X/Y reentrant teardown, mount / loadMultipart /
- * k-th ready / metadata-restore / lighting failure injection, zero half-initialized live tiles,
- * external-mutation freezing, and non-consumption of consumeId on failure.
+ * k-th ready / metadata-restore / lighting failure injection, bidirectional TE/NBT validation,
+ * normal-return mount/ready side-effect freezing, rollback lighting & client sync, paste teardown rollback,
+ * AEBaseTile.onReady() post-invalidation guard, unapproved recovery rollback, and non-consumption of consumeId.
  */
 class CutAtomicityPropertyTest {
 
@@ -61,12 +72,18 @@ class CutAtomicityPropertyTest {
     private static final String BLOCK_B_NAME = "gtmb_test:atomicity_block_b";
     private static final String BLOCK_C_NAME = "gtmb_test:atomicity_block_c";
     private static final String BLOCK_TARGET_NAME = "gtmb_test:atomicity_block_target";
+    private static final String BLOCK_SOLID_NAME = "gtmb_test:atomicity_block_solid";
+    private static final String BLOCK_INERT_FRAME_NAME = "gtmb_test:atomicity_inert_frame";
     private static final String TILE_ID_TRACKED = "gtmb_test_atomicity_tracked_tile";
 
     private static Block blockA;
     private static Block blockB;
     private static Block blockC;
     private static Block blockTarget;
+    private static Block blockSolid;
+    private static Block blockInertFrame;
+    private static Path sharedAnvilDir;
+    private static Path sharedStorageRoot;
     private static sun.misc.Unsafe unsafe;
 
     @BeforeContainer
@@ -74,12 +91,16 @@ class CutAtomicityPropertyTest {
     static void initRegistries() throws Exception {
         Field unsafeField = TestSupport.field(sun.misc.Unsafe.class, "theUnsafe");
         unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+        sharedAnvilDir = Files.createTempDirectory("gtmb-anvil-shared-");
+        sharedStorageRoot = Files.createTempDirectory("gtmb-cut-atomicity-shared-");
 
         ensureBlockRegistered(0, "minecraft:air", BlockAir.class);
         blockA = ensureCustomBlock(2041, BLOCK_A_NAME, true);
         blockB = ensureCustomBlock(2042, BLOCK_B_NAME, true);
         blockC = ensureCustomBlock(2043, BLOCK_C_NAME, true);
         blockTarget = ensureCustomBlock(2044, BLOCK_TARGET_NAME, true);
+        blockSolid = ensureCustomBlock(2045, BLOCK_SOLID_NAME, false);
+        blockInertFrame = ensureInertFrameBlock(2046, BLOCK_INERT_FRAME_NAME);
 
         Map<String, Class<?>> nameToClass = (Map<String, Class<?>>) ReflectionHelper
             .findField(TileEntity.class, "nameToClassMap", "field_145855_i")
@@ -90,6 +111,20 @@ class CutAtomicityPropertyTest {
         nameToClass.put(TILE_ID_TRACKED, TrackedTile.class);
         classToName.put(TrackedTile.class, TILE_ID_TRACKED);
         classToName.put(ReentrantTile.class, TILE_ID_TRACKED);
+    }
+
+    private static Block ensureInertFrameBlock(int id, String name) throws Exception {
+        Block existing = (Block) Block.blockRegistry.getObject(name);
+        if (existing != null) {
+            ensureBlockIdAndInverse(id, name, existing);
+            return existing;
+        }
+        BlockBaseModular frame = (BlockBaseModular) unsafe.allocateInstance(BlockBaseModular.class);
+        frame.blockType = BasicBlock.BlockTypes.FRAME;
+        TestSupport.field(Block.class, "isTileProvider")
+            .setBoolean(frame, true);
+        ensureBlockIdAndInverse(id, name, frame);
+        return frame;
     }
 
     @SuppressWarnings("unchecked")
@@ -136,10 +171,10 @@ class CutAtomicityPropertyTest {
     }
 
     // -------------------------------------------------------------------------
-    // 1. X/Y Reentrancy: normal return, throw, and delete C back to air
+    // 1. X/Y Reentrancy: normal return, throw, and delete C back to air (exhaustive over small finite domains)
     // -------------------------------------------------------------------------
 
-    @Property(tries = 12)
+    @Property(generation = GenerationMode.EXHAUSTIVE)
     void reentrantTeardownWritingExternalCAndReturningNormallyFreezes(@ForAll @IntRange(min = 0, max = 3) int metaC)
         throws Exception {
         TestWorld world = TestWorld.create();
@@ -194,7 +229,7 @@ class CutAtomicityPropertyTest {
                 .contains(teY));
     }
 
-    @Property(tries = 12)
+    @Property(generation = GenerationMode.EXHAUSTIVE)
     void reentrantTeardownWritingExternalCAndThrowingFreezes(@ForAll @IntRange(min = 0, max = 3) int metaC)
         throws Exception {
         TestWorld world = TestWorld.create();
@@ -226,7 +261,7 @@ class CutAtomicityPropertyTest {
         assertFalse(externalC.isInvalid());
     }
 
-    @Property(tries = 12)
+    @Property(generation = GenerationMode.EXHAUSTIVE)
     void reentrantTeardownWritingCThenDeletingCToAirFreezes(@ForAll boolean deleteInSecondTe) throws Exception {
         TestWorld world = TestWorld.create();
         int ox = 48, oy = 64, oz = 48;
@@ -268,21 +303,22 @@ class CutAtomicityPropertyTest {
     // 2. Mount failure injection
     // -------------------------------------------------------------------------
 
-    @Property(tries = 20)
-    void mountFailureDetachesAllMountedTilesAndRollsBackInReverseOrder(@ForAll @IntRange(min = 2, max = 5) int count,
-        @ForAll @IntRange(min = 0, max = 4) int rawFailIdx) throws Exception {
+    @Property(tries = 200)
+    void mountFailureDetachesAllMountedTilesAndRollsBackInReverseOrder(@ForAll @IntRange(min = 2, max = 6) int count,
+        @ForAll @IntRange(min = 0, max = 5) int rawFailIdx, @ForAll @IntRange(min = 0, max = 15) int beforeMeta,
+        @ForAll @IntRange(min = 0, max = 15) int targetMeta) throws Exception {
         int failIdx = rawFailIdx % count;
         TestWorld world = TestWorld.create();
         int ox = 64, oy = 64, oz = 64;
 
-        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "before-");
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, beforeMeta, "before-");
         for (int i = 0; i < count; i++) {
             TrackedTile oldTile = new TrackedTile();
             oldTile.label = "before-" + i;
-            world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
+            world.place(ox + i, oy, oz, blockA, beforeMeta, oldTile, true);
         }
 
-        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "target-");
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, targetMeta, "target-");
         target.getTagList("cells", 10)
             .getCompoundTagAt(failIdx)
             .getCompoundTag("tile")
@@ -317,10 +353,10 @@ class CutAtomicityPropertyTest {
                     .contains(mounted));
         }
 
-        // All cells rolled back to rollbackBefore (blockA, meta 1, live before-* tile).
+        // All cells rolled back to rollbackBefore (blockA, beforeMeta, live before-* tile).
         for (int i = 0; i < count; i++) {
             assertSame(blockA, world.getBlock(ox + i, oy, oz));
-            assertEquals(1, world.getBlockMetadata(ox + i, oy, oz));
+            assertEquals(beforeMeta, world.getBlockMetadata(ox + i, oy, oz));
             TileEntity restored = world.attachedTile(ox + i, oy, oz);
             assertTrue(restored instanceof TrackedTile);
             assertEquals("before-" + i, ((TrackedTile) restored).label);
@@ -333,20 +369,21 @@ class CutAtomicityPropertyTest {
     // 3. loadMultipart failure injection
     // -------------------------------------------------------------------------
 
-    @Property(tries = 10)
-    void loadMultipartFailureDetachesAllMountedAndRollsBack(@ForAll @IntRange(min = 2, max = 4) int count)
+    @Property(tries = 200)
+    void loadMultipartFailureDetachesAllMountedAndRollsBack(@ForAll @IntRange(min = 2, max = 6) int count,
+        @ForAll @IntRange(min = 0, max = 5) int rawMpIdx, @ForAll @IntRange(min = 0, max = 15) int beforeMeta)
         throws Exception {
+        int mpIdx = rawMpIdx % count;
         TestWorld world = TestWorld.create();
         int ox = 80, oy = 64, oz = 80;
-        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "before-mp-");
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, beforeMeta, "before-mp-");
         for (int i = 0; i < count; i++) {
             TrackedTile oldTile = new TrackedTile();
             oldTile.label = "before-mp-" + i;
-            world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
+            world.place(ox + i, oy, oz, blockA, beforeMeta, oldTile, true);
         }
 
         NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "target-mp-");
-        int mpIdx = count - 1;
         target.getTagList("cells", 10)
             .getCompoundTagAt(mpIdx)
             .getCompoundTag("tile")
@@ -380,6 +417,7 @@ class CutAtomicityPropertyTest {
         }
         for (int i = 0; i < count; i++) {
             assertSame(blockA, world.getBlock(ox + i, oy, oz));
+            assertEquals(beforeMeta, world.getBlockMetadata(ox + i, oy, oz));
             TileEntity restored = world.attachedTile(ox + i, oy, oz);
             assertTrue(restored instanceof TrackedTile);
             assertEquals("before-mp-" + i, ((TrackedTile) restored).label);
@@ -391,10 +429,11 @@ class CutAtomicityPropertyTest {
     // 4. k-th HologramCutTiles.ready failure injection (rollback & external freeze)
     // -------------------------------------------------------------------------
 
-    @Property(tries = 24)
+    @Property(tries = 200)
     void kthReadyFailureDetachesAllIncludingKthNoDoubleInitAndRollsBackOrFreezes(
-        @ForAll @IntRange(min = 2, max = 5) int count, @ForAll @IntRange(min = 0, max = 4) int rawK,
-        @ForAll boolean injectExternalSideEffect) throws Exception {
+        @ForAll @IntRange(min = 2, max = 6) int count, @ForAll @IntRange(min = 0, max = 5) int rawK,
+        @ForAll boolean injectExternalSideEffect, @ForAll @IntRange(min = 0, max = 15) int targetMeta)
+        throws Exception {
         int k = rawK % count;
         TestWorld world = TestWorld.create();
         int ox = 96, oy = 64, oz = 96;
@@ -407,7 +446,7 @@ class CutAtomicityPropertyTest {
             world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
         }
 
-        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "target-r-");
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, targetMeta, "target-r-");
         List<TrackedTile> targetTiles = new ArrayList<>();
         Map<TileEntity, AtomicInteger> readyCounts = new IdentityHashMap<>();
 
@@ -466,21 +505,22 @@ class CutAtomicityPropertyTest {
     // 5. restoreMetadata failure injection
     // -------------------------------------------------------------------------
 
-    @Property(tries = 16)
-    void restoreMetadataFailureDetachesAllMountedAndRollsBack(@ForAll @IntRange(min = 2, max = 4) int count,
-        @ForAll @IntRange(min = 0, max = 3) int rawFailIdx) throws Exception {
+    @Property(tries = 200)
+    void restoreMetadataFailureDetachesAllMountedAndRollsBack(@ForAll @IntRange(min = 2, max = 6) int count,
+        @ForAll @IntRange(min = 0, max = 5) int rawFailIdx, @ForAll @IntRange(min = 0, max = 15) int beforeMeta,
+        @ForAll @IntRange(min = 0, max = 15) int targetMeta) throws Exception {
         int failIdx = rawFailIdx % count;
         TestWorld world = TestWorld.create();
         int ox = 112, oy = 64, oz = 112;
 
-        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "before-m-");
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, beforeMeta, "before-m-");
         for (int i = 0; i < count; i++) {
             TrackedTile oldTile = new TrackedTile();
             oldTile.label = "before-m-" + i;
-            world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
+            world.place(ox + i, oy, oz, blockA, beforeMeta, oldTile, true);
         }
 
-        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "target-m-");
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, targetMeta, "target-m-");
         target.getTagList("cells", 10)
             .getCompoundTagAt(failIdx)
             .getCompoundTag("tile")
@@ -504,7 +544,7 @@ class CutAtomicityPropertyTest {
         }
         for (int i = 0; i < count; i++) {
             assertSame(blockA, world.getBlock(ox + i, oy, oz));
-            assertEquals(1, world.getBlockMetadata(ox + i, oy, oz));
+            assertEquals(beforeMeta, world.getBlockMetadata(ox + i, oy, oz));
             TileEntity restored = world.attachedTile(ox + i, oy, oz);
             assertTrue(restored instanceof TrackedTile);
             assertEquals("before-m-" + i, ((TrackedTile) restored).label);
@@ -513,10 +553,10 @@ class CutAtomicityPropertyTest {
     }
 
     // -------------------------------------------------------------------------
-    // 6. Lighting failure injection (must warn, complete lighting, and keep write)
+    // 6. Lighting failure injection (exhaustive over 2^3 boolean combinations)
     // -------------------------------------------------------------------------
 
-    @Property(tries = 12)
+    @Property(generation = GenerationMode.EXHAUSTIVE)
     void lightingFailureDoesNotAbortLandedWriteAndCompletesLighting(@ForAll boolean failLightUpdate,
         @ForAll boolean failBlockUpdate, @ForAll boolean failVerticalDirty) throws Exception {
         TestWorld world = TestWorld.create();
@@ -549,10 +589,10 @@ class CutAtomicityPropertyTest {
     }
 
     // -------------------------------------------------------------------------
-    // 7. End-to-end consumeId protection on failure via HologramCutService.recover
+    // 7. End-to-end consumeId protection on failure via HologramCutService.recover (exhaustive over boolean)
     // -------------------------------------------------------------------------
 
-    @Property(tries = 8)
+    @Property(generation = GenerationMode.EXHAUSTIVE)
     @SuppressWarnings("unchecked")
     void failedApplyNeverConsumesEntryIdInDurableJournal(@ForAll boolean failInTeardownReentrancy) throws Exception {
         TestWorld world = TestWorld.create();
@@ -634,6 +674,371 @@ class CutAtomicityPropertyTest {
     }
 
     // -------------------------------------------------------------------------
+    // 8. Bidirectional effective-TE / tile-NBT validation
+    // -------------------------------------------------------------------------
+
+    @Property(tries = 200)
+    void bidirectionalTileNbtValidationRejectsMismatchedPayloadsBeforeWrite(
+        @ForAll @IntRange(min = 1, max = 5) int count, @ForAll @IntRange(min = 0, max = 4) int rawBadIdx,
+        @ForAll @IntRange(min = 0, max = 2) int mismatchKind, @ForAll @IntRange(min = 0, max = 15) int meta)
+        throws Exception {
+        int badIdx = rawBadIdx % count;
+        TestWorld world = TestWorld.create();
+        int ox = 160, oy = 64, oz = 160;
+
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "bi-before-");
+        List<TrackedTile> originals = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            TrackedTile oldTile = new TrackedTile("bi-before-" + i);
+            originals.add(oldTile);
+            world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
+        }
+
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, meta, "bi-target-");
+        NBTTagCompound badCell = target.getTagList("cells", 10)
+            .getCompoundTagAt(badIdx);
+        if (mismatchKind == 0) {
+            // Effective-TE block missing required tile NBT payload.
+            badCell.removeTag("tile");
+        } else if (mismatchKind == 1) {
+            // Non-TE block carrying stray tile NBT payload.
+            badCell.setString("block", BLOCK_SOLID_NAME);
+        } else {
+            // GT++ inert frame (hasTileEntity(0) == true, hasEffectiveTileEntity(0) == false) carrying stray tile NBT.
+            badCell.setString("block", BLOCK_INERT_FRAME_NAME);
+            badCell.setInteger("meta", 0);
+        }
+
+        assertThrows(IOException.class, () -> HologramCutWorld.apply(world, target, ox, oy, oz, false, before));
+
+        // Rejected before touching the world: all original blocks and TEs remain completely intact.
+        for (int i = 0; i < count; i++) {
+            assertSame(blockA, world.getBlock(ox + i, oy, oz));
+            assertEquals(1, world.getBlockMetadata(ox + i, oy, oz));
+            assertSame(originals.get(i), world.attachedTile(ox + i, oy, oz));
+            assertFalse(
+                originals.get(i)
+                    .isInvalid());
+            assertTrue(world.loadedTileEntityList.contains(originals.get(i)));
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. Normal-return reentrant side-effect detection during mount / loadMultipart / ready
+    // -------------------------------------------------------------------------
+
+    @Property(tries = 200)
+    void normalReturnMountAndReadySideEffectsFreezeWithoutRestoreMetadata(@ForAll @IntRange(min = 2, max = 5) int count,
+        @ForAll @IntRange(min = 0, max = 4) int rawTriggerIdx, @ForAll @IntRange(min = 0, max = 2) int phase,
+        @ForAll boolean silentWorldTileOnly) throws Exception {
+        int triggerIdx = rawTriggerIdx % count;
+        int victimIdx = (triggerIdx + 1) % count;
+        TestWorld world = TestWorld.create();
+        int ox = 176, oy = 64, oz = 176;
+        ExternalTile externalC = new ExternalTile("silent-ext");
+
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "sr-before-");
+        for (int i = 0; i < count; i++) {
+            world.place(ox + i, oy, oz, blockA, 1, new TrackedTile("sr-before-" + i), true);
+        }
+
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "sr-target-");
+        if (phase == 2) {
+            target.getTagList("cells", 10)
+                .getCompoundTagAt(triggerIdx)
+                .getCompoundTag("tile")
+                .setString("id", "savedMultipart");
+        }
+
+        Runnable injectSideEffect = () -> {
+            if (silentWorldTileOnly) {
+                externalC.setWorldObj(world);
+                externalC.xCoord = ox + victimIdx;
+                externalC.yCoord = oy;
+                externalC.zCoord = oz;
+                world.loadedTileEntityList.add(externalC);
+            } else {
+                world.place(ox + victimIdx, oy, oz, blockC, 3, externalC, false);
+            }
+        };
+
+        List<TileEntity> mountedTargets = new ArrayList<>();
+        TrackedTile.creationObserver = tile -> { if (tile.label.startsWith("sr-target-")) mountedTargets.add(tile); };
+        if (phase == 0) {
+            TrackedTile.validateHook = tile -> {
+                if (("sr-target-" + triggerIdx).equals(tile.label)) injectSideEffect.run();
+            };
+        } else if (phase == 1) {
+            HologramCutTiles.readyHook = tile -> {
+                if (tile instanceof TrackedTile && ("sr-target-" + triggerIdx).equals(((TrackedTile) tile).label)) {
+                    injectSideEffect.run();
+                }
+            };
+        } else {
+            HologramCutWorld.multipartFactoryOverride = (w, tag) -> {
+                SilentSideEffectMultipartTile mp = new SilentSideEffectMultipartTile(injectSideEffect);
+                mp.setWorldObj(w);
+                mp.xCoord = tag.getInteger("x");
+                mp.yCoord = tag.getInteger("y");
+                mp.zCoord = tag.getInteger("z");
+                mountedTargets.add(mp);
+                return mp;
+            };
+        }
+
+        try {
+            IOException frozen = assertThrows(
+                IOException.class,
+                () -> HologramCutWorld.apply(world, target, ox, oy, oz, false, before));
+            assertTrue(
+                frozen.getMessage()
+                    .contains("外部副作用")
+                    || frozen.getMessage()
+                        .contains("冻结"));
+        } finally {
+            TrackedTile.validateHook = null;
+            HologramCutTiles.readyHook = null;
+            HologramCutWorld.multipartFactoryOverride = null;
+            TrackedTile.creationObserver = null;
+        }
+
+        // Every mounted target tile must be invalidated, detached, and must NOT have reached restoreMetadata.
+        int expectedMounted = phase == 0 ? triggerIdx + 1 : count;
+        assertEquals(count, mountedTargets.size());
+        for (int i = 0; i < expectedMounted; i++) {
+            TileEntity t = mountedTargets.get(i);
+            assertTrue(t.isInvalid(), "mounted tile " + i + " must be invalidated on silent side-effect freeze");
+            assertFalse(world.loadedTileEntityList.contains(t));
+            assertFalse(
+                world.extraTileList()
+                    .contains(t));
+            if (t instanceof TrackedTile) {
+                assertFalse(
+                    ((TrackedTile) t).updateContainingBlockInfoCalled,
+                    "restoreMetadata must not run after silent side-effect freeze");
+            }
+        }
+        if (!silentWorldTileOnly) {
+            assertSame(blockC, world.getBlock(ox + victimIdx, oy, oz));
+            assertEquals(3, world.getBlockMetadata(ox + victimIdx, oy, oz));
+            assertSame(externalC, world.attachedTile(ox + victimIdx, oy, oz));
+            assertFalse(externalC.isInvalid());
+        } else {
+            assertTrue(world.loadedTileEntityList.contains(externalC));
+            assertFalse(externalC.isInvalid());
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Rollback lighting & client block update sync
+    // -------------------------------------------------------------------------
+
+    @Property(tries = 200)
+    void rollbackAndTeardownFailureRefreshLightingAndClientUpdates(@ForAll @IntRange(min = 1, max = 5) int count,
+        @ForAll @IntRange(min = 0, max = 4) int rawFailIdx, @ForAll boolean failInTeardown,
+        @ForAll boolean failLightingHook) throws Exception {
+        int failIdx = rawFailIdx % count;
+        TestWorld world = TestWorld.create();
+        world.provider.hasNoSky = false;
+        world.failVerticalDirty = failLightingHook;
+        int ox = 192, oy = 64, oz = 192;
+
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, 1, "rl-before-");
+        for (int i = 0; i < count; i++) {
+            ReentrantTile oldTile = new ReentrantTile("rl-before-" + i);
+            if (failInTeardown && i == failIdx) {
+                oldTile.onInvalidate = () -> { throw new IllegalStateException("pure teardown failure"); };
+            }
+            world.place(ox + i, oy, oz, blockA, 1, oldTile, true);
+        }
+
+        Chunk chunk = world.getChunkFromChunkCoords(ox >> 4, oz >> 4);
+        chunk.heightMapMinimum = 999;
+        world.blockUpdates.clear();
+
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 2, "rl-target-");
+        if (!failInTeardown) {
+            HologramCutTiles.readyHook = tile -> {
+                if (tile instanceof TrackedTile && ("rl-target-" + failIdx).equals(((TrackedTile) tile).label)) {
+                    throw new IllegalStateException("pure ready failure");
+                }
+            };
+        }
+        try {
+            assertThrows(IOException.class, () -> HologramCutWorld.apply(world, target, ox, oy, oz, false, before));
+        } finally {
+            HologramCutTiles.readyHook = null;
+        }
+
+        // Lighting normalized and every rolled-back cell received markBlockForUpdate.
+        assertTrue(chunk.heightMapMinimum <= 256, "rollback must finish and complete lighting");
+        for (int i = 0; i < count; i++) {
+            assertTrue(
+                world.blockUpdates.contains(new ChunkPosition(ox + i, oy, oz)),
+                "rollback must call markBlockForUpdate for cell " + i);
+            assertSame(blockA, world.getBlock(ox + i, oy, oz));
+            TileEntity restored = world.attachedTile(ox + i, oy, oz);
+            assertTrue(restored instanceof TrackedTile);
+            assertEquals("rl-before-" + i, ((TrackedTile) restored).label);
+            assertFalse(restored.isInvalid());
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. Paste teardown pure-exception rollback (prevents recoveryChanges deadlock)
+    // -------------------------------------------------------------------------
+
+    @Property(tries = 200)
+    void pasteTeardownPureExceptionRollsBackToBeforeForRecovery(@ForAll @IntRange(min = 1, max = 5) int count,
+        @ForAll @IntRange(min = 0, max = 4) int rawFailIdx, @ForAll @IntRange(min = 0, max = 15) int beforeMeta)
+        throws Exception {
+        int failIdx = rawFailIdx % count;
+        TestWorld world = TestWorld.create();
+        int ox = 208, oy = 64, oz = 208;
+
+        NBTTagCompound before = multiCellEntry(count, BLOCK_A_NAME, beforeMeta, "td-before-");
+        for (int i = 0; i < count; i++) {
+            ReentrantTile oldTile = new ReentrantTile("td-before-" + i);
+            if (i == failIdx) {
+                oldTile.onInvalidate = () -> { throw new IllegalStateException("pure paste teardown exception"); };
+            }
+            world.place(ox + i, oy, oz, blockA, beforeMeta, oldTile, true);
+        }
+
+        NBTTagCompound target = multiCellEntry(count, BLOCK_TARGET_NAME, 3, "td-target-");
+        assertThrows(IOException.class, () -> HologramCutWorld.apply(world, target, ox, oy, oz, false, before));
+
+        // Rolled back to before (never left as air), and recoveryChanges() stays unblocked.
+        for (int i = 0; i < count; i++) {
+            assertSame(blockA, world.getBlock(ox + i, oy, oz));
+            assertEquals(beforeMeta, world.getBlockMetadata(ox + i, oy, oz));
+            TileEntity restored = world.attachedTile(ox + i, oy, oz);
+            assertTrue(restored instanceof TrackedTile);
+            assertEquals("td-before-" + i, ((TrackedTile) restored).label);
+            assertFalse(restored.isInvalid());
+            assertTrue(world.loadedTileEntityList.contains(restored));
+        }
+        NBTTagCompound changes = HologramCutWorld.recoveryChanges(world, before, target, ox, oy, oz, false, false);
+        assertNotNull(changes);
+        assertEquals(
+            count,
+            changes.getTagList("cells", 10)
+                .tagCount());
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. HologramCutTiles.ready() post-hook and post-AEBaseTile.onReady() invalidation guard (exhaustive)
+    // -------------------------------------------------------------------------
+
+    @Property(generation = GenerationMode.EXHAUSTIVE)
+    void readyGuardsProxyAfterHookAndAeOnReadyInvalidation(@ForAll boolean preInvalid, @ForAll boolean invalidateInHook,
+        @ForAll boolean invalidateInAeOnReady) {
+        SelfInvalidatingAeTile tile = new SelfInvalidatingAeTile(invalidateInAeOnReady);
+        if (preInvalid) tile.invalidate();
+        AtomicInteger hookCalls = new AtomicInteger();
+        HologramCutTiles.readyHook = t -> {
+            hookCalls.incrementAndGet();
+            if (invalidateInHook) t.invalidate();
+        };
+        try {
+            HologramCutTiles.ready(tile);
+        } finally {
+            HologramCutTiles.readyHook = null;
+        }
+
+        if (preInvalid) {
+            assertEquals(0, hookCalls.get());
+            assertFalse(tile.onReadyCalled);
+            assertFalse(tile.getProxyCalled);
+        } else if (invalidateInHook) {
+            assertEquals(1, hookCalls.get());
+            assertFalse(tile.onReadyCalled, "AEBaseTile.onReady() must be skipped if readyHook invalidated the tile");
+            assertFalse(tile.getProxyCalled, "getProxy() must be skipped if readyHook invalidated the tile");
+        } else if (invalidateInAeOnReady) {
+            assertEquals(1, hookCalls.get());
+            assertTrue(tile.onReadyCalled);
+            assertFalse(tile.getProxyCalled, "getProxy() must be skipped if AEBaseTile.onReady() invalidated the tile");
+        } else {
+            assertEquals(1, hookCalls.get());
+            assertTrue(tile.onReadyCalled);
+            assertTrue(tile.getProxyCalled);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. Unapproved recovery (approved == false) rollback prevents bare replacement blocks
+    // -------------------------------------------------------------------------
+
+    @Property(tries = 200)
+    @SuppressWarnings("unchecked")
+    void unapprovedRecoveryFailureRollsBackToCandidateWithoutBareBlocks(@ForAll @IntRange(min = 1, max = 4) int count,
+        @ForAll @IntRange(min = 0, max = 3) int rawFailIdx, @ForAll @IntRange(min = 0, max = 15) int candMeta,
+        @ForAll @IntRange(min = 0, max = 15) int origMeta) throws Exception {
+        int failIdx = rawFailIdx % count;
+        TestWorld world = TestWorld.create();
+        int dim = 7772;
+        world.provider.dimensionId = dim;
+        int ox = 224, oy = 64, oz = 224;
+
+        UUID owner = UUID.randomUUID();
+        String requestId = UUID.randomUUID()
+            .toString();
+
+        NBTTagCompound orig = multiCellEntry(count, BLOCK_A_NAME, origMeta, "unapp-orig-");
+        NBTTagCompound candidate = multiCellEntry(count, BLOCK_TARGET_NAME, candMeta, "unapp-cand-");
+        for (int i = 0; i < count; i++) {
+            world.place(ox + i, oy, oz, blockTarget, candMeta, new TrackedTile("unapp-cand-" + i), true);
+        }
+
+        HologramCutStorage storage = new HologramCutStorage(sharedStorageRoot, owner);
+        NBTTagCompound state = storage.load();
+        NBTTagCompound pending = new NBTTagCompound();
+        pending.setTag("entry", orig.copy());
+        pending.setTag("candidate", candidate.copy());
+        pending.setInteger("dimension", dim);
+        pending.setInteger("x", ox);
+        pending.setInteger("y", oy);
+        pending.setInteger("z", oz);
+        pending.setBoolean("air", false);
+        storage.markPending(pending, "paste", requestId, false);
+        state.setTag("pending", pending);
+        storage.save(state);
+
+        Field worldsField = TestSupport.field(DimensionManager.class, "worlds");
+        Map<Integer, WorldServer> worlds = (Map<Integer, WorldServer>) worldsField.get(null);
+        WorldServer previousWorld = worlds.put(dim, world);
+        HologramCutTiles.readyHook = tile -> {
+            if (tile instanceof TrackedTile && ("unapp-orig-" + failIdx).equals(((TrackedTile) tile).label)) {
+                throw new IllegalStateException("injected unapproved recovery ready failure");
+            }
+        };
+        try {
+            assertThrows(IOException.class, () -> HologramCutService.recover(storage, state));
+        } finally {
+            HologramCutTiles.readyHook = null;
+            if (previousWorld == null) worlds.remove(dim);
+            else worlds.put(dim, previousWorld);
+        }
+
+        // World must roll back to candidate (zero bare blockA without TEs), and recoveryChanges remains unblocked.
+        for (int i = 0; i < count; i++) {
+            assertSame(blockTarget, world.getBlock(ox + i, oy, oz));
+            assertEquals(candMeta, world.getBlockMetadata(ox + i, oy, oz));
+            TileEntity restored = world.attachedTile(ox + i, oy, oz);
+            assertTrue(restored instanceof TrackedTile);
+            assertEquals("unapp-cand-" + i, ((TrackedTile) restored).label);
+            assertFalse(restored.isInvalid());
+            assertTrue(world.loadedTileEntityList.contains(restored));
+        }
+        NBTTagCompound retryChanges = HologramCutWorld.recoveryChanges(world, orig, candidate, ox, oy, oz, false, true);
+        assertNotNull(retryChanges);
+        assertEquals(
+            count,
+            retryChanges.getTagList("cells", 10)
+                .tagCount());
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers & Test Fixtures
     // -------------------------------------------------------------------------
 
@@ -701,11 +1106,13 @@ class CutAtomicityPropertyTest {
     public static class TrackedTile extends TileEntity {
 
         static volatile java.util.function.Consumer<TrackedTile> creationObserver;
+        static volatile java.util.function.Consumer<TrackedTile> validateHook;
 
         String label = "";
         boolean failOnValidate;
         boolean failOnInvalidate;
         boolean failOnUpdateContainingBlockInfo;
+        boolean updateContainingBlockInfoCalled;
 
         public TrackedTile() {}
 
@@ -734,6 +1141,8 @@ class CutAtomicityPropertyTest {
         @Override
         public void validate() {
             super.validate();
+            java.util.function.Consumer<TrackedTile> hook = validateHook;
+            if (hook != null) hook.accept(this);
             if (failOnValidate) throw new IllegalStateException("injected validate failure for " + label);
         }
 
@@ -745,6 +1154,7 @@ class CutAtomicityPropertyTest {
 
         @Override
         public void updateContainingBlockInfo() {
+            updateContainingBlockInfoCalled = true;
             super.updateContainingBlockInfo();
             if (failOnUpdateContainingBlockInfo)
                 throw new IllegalStateException("injected restoreMetadata failure for " + label);
@@ -782,11 +1192,69 @@ class CutAtomicityPropertyTest {
         }
     }
 
+    public static final class SilentSideEffectMultipartTile extends TileEntity {
+
+        private final Runnable sideEffect;
+
+        SilentSideEffectMultipartTile(Runnable sideEffect) {
+            this.sideEffect = sideEffect;
+        }
+
+        public void onChunkLoad() {
+            if (sideEffect != null) sideEffect.run();
+        }
+    }
+
+    public static final class SelfInvalidatingAeTile extends AEBaseTile implements IGridProxyable {
+
+        private final boolean invalidateInOnReady;
+        boolean onReadyCalled;
+        boolean getProxyCalled;
+
+        SelfInvalidatingAeTile(boolean invalidateInOnReady) {
+            this.invalidateInOnReady = invalidateInOnReady;
+        }
+
+        @Override
+        public void onReady() {
+            onReadyCalled = true;
+            if (invalidateInOnReady) invalidate();
+        }
+
+        @Override
+        public AENetworkProxy getProxy() {
+            getProxyCalled = true;
+            return null;
+        }
+
+        @Override
+        public DimensionalCoord getLocation() {
+            return null;
+        }
+
+        @Override
+        public void gridChanged() {}
+
+        @Override
+        public IGridNode getGridNode(ForgeDirection dir) {
+            return null;
+        }
+
+        @Override
+        public AECableType getCableConnectionType(ForgeDirection dir) {
+            return AECableType.NONE;
+        }
+
+        @Override
+        public void securityBreak() {}
+    }
+
     private static final class TestWorld extends WorldServer {
 
         boolean failLightUpdate;
         boolean failBlockUpdate;
         boolean failVerticalDirty;
+        List<ChunkPosition> blockUpdates;
 
         private TestWorld() {
             super(null, null, "cut atomicity fixture", 0, null, null);
@@ -798,10 +1266,9 @@ class CutAtomicityPropertyTest {
             TestSupport.set(World.class, world, "provider", new WorldProviderSurface());
             world.provider.hasNoSky = true;
             world.loadedTileEntityList = new ArrayList<>();
+            world.blockUpdates = new ArrayList<>();
             setExtraTileList(world, new ArrayList<>());
-            AnvilChunkLoader loader = new AnvilChunkLoader(
-                Files.createTempDirectory("gtmb-anvil-")
-                    .toFile());
+            AnvilChunkLoader loader = new AnvilChunkLoader(sharedAnvilDir.toFile());
             world.theChunkProviderServer = new ChunkProviderServer(world, loader, null) {
 
                 @Override
@@ -918,6 +1385,7 @@ class CutAtomicityPropertyTest {
 
         @Override
         public void markBlockForUpdate(int x, int y, int z) {
+            if (blockUpdates != null) blockUpdates.add(new ChunkPosition(x, y, z));
             if (failBlockUpdate) throw new IllegalStateException("injected markBlockForUpdate failure");
         }
     }
