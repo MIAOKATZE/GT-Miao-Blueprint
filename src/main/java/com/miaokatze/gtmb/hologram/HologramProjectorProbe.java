@@ -39,6 +39,7 @@ import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
 import gregtech.common.blocks.ItemMachines;
+import gregtech.common.tileentities.machines.multi.beamcrafting.MTELargeHadronCollider;
 
 /** Per-position native query, place/check, default casing restoration and requested-choice application. */
 final class HologramProjectorProbe {
@@ -188,6 +189,8 @@ final class HologramProjectorProbe {
             var p = discovery.next();
             IStructureElement<?> element = simulation.elements.get(p);
             Block block = simulation.world.getBlock(p.x(), p.y(), p.z());
+            // The collider also checks unselected modules. Their first failed checks are not free hatch slots.
+            if (block == Blocks.air && simulation.context instanceof MTELargeHadronCollider) continue;
             if (block.getMaterial() == net.minecraft.block.material.Material.water
                 && HologramNativeSourceWater.optionalWater(block)
                 && acceptsAir(element, p)) {
