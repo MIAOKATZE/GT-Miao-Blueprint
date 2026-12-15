@@ -99,34 +99,37 @@ final class HologramDeidentification {
         NBTTagCompound tag = HologramBlueprintNbt.decode(encoded);
         HologramEnderStoragePlacement.rejectPrivatePublicShare(block, tag, level);
         HologramCarpentersCompatibility.stripOwner(block, tag);
+        boolean proxyableHost = HologramNetworkSchemas.isGridProxyableHost(block, -1, tag);
         boolean registered = block != null && block == GregTechAPI.sBlockMachines
             || HologramAeBlueprint.supports(block, tag)
             || HologramNetworkBindings.node(block)
-            || HologramNetworkSchemas.isGridProxyableHost(block, -1, tag)
+            || proxyableHost
             || tag.getString("id")
                 .startsWith("gtswn.");
-        if (level >= 5 && HologramNetworkSchemas.isGridProxyableHost(block, -1, tag)) {
+        if (level >= 5 && proxyableHost) {
             HologramNetworkSchemas.removeExternalReferences(block, -1, tag);
         }
-        project(tag, level, registered, false);
+        project(tag, level, registered, false, proxyableHost);
         return HologramBlueprintNbt.encodeCanonical(tag);
     }
 
     /** Exact allowlists on device roots and registered cover/part wrappers, never arbitrary recursive keys. */
     static void project(NBTTagCompound tag, int level) throws IOException {
-        project(tag, level, false, false);
+        project(tag, level, false, false, false);
     }
 
-    private static void project(NBTTagCompound tag, int level, boolean registered, boolean cover) throws IOException {
+    private static void project(NBTTagCompound tag, int level, boolean registered, boolean cover, boolean proxyableHost)
+        throws IOException {
         checked(level);
         if (tag == null || level == 0) return;
         // A recipe input/output ItemStack owns its entire tag subtree, even when names resemble identity fields.
         if (tag.hasKey("id", 99) && tag.hasKey("Count", 99) && tag.hasKey("Damage", 99)) return;
-        if (level >= 5 && !cover
-            && tag.hasKey("mID", 99)
-            && HologramNetworkSchemas.isGridProxyableMetaTileId(tag.getInteger("mID"))) {
+        boolean gtProxyable = !cover && tag.hasKey("mID", 99)
+            && HologramNetworkSchemas.isGridProxyableMetaTileId(tag.getInteger("mID"));
+        if (level >= 5 && gtProxyable) {
             HologramNetworkSchemas.removeExternalReferences(GregTechAPI.sBlockMachines, tag.getInteger("mID"), tag);
         }
+        boolean protectUnknownProxy = !cover && (proxyableHost || gtProxyable || tag.hasKey("mID", 99));
         if (!cover) HologramEnderStoragePlacement.rejectPrivatePublicShare(null, tag, level);
         if (!cover && carpenterOwner(tag)) tag.setString("cbOwner", "");
         for (Object raw : new ArrayList<>(tag.func_150296_c())) {
@@ -139,7 +142,7 @@ final class HologramDeidentification {
                         && "owner".equalsIgnoreCase(key)
                         && HologramEnderStoragePlacement.isEnderStorageTag(tag)) continue;
                     if (index == 1) clearActorField(tag, key);
-                    else if (!("proxy".equals(field) && tag.hasKey("mID", 99))) tag.removeTag(key);
+                    else if (!("proxy".equals(field) && protectUnknownProxy)) tag.removeTag(key);
                 }
         }
         for (Object raw : new ArrayList<>(tag.func_150296_c())) {
@@ -148,11 +151,11 @@ final class HologramDeidentification {
                 && !(registered && key.matches("mCoverData[0-5]"))
                 && !(cover && ("d".equals(key) || "data".equals(key) || "coverData".equals(key)))) continue;
             NBTBase child = tag.getTag(key);
-            if (child instanceof NBTTagCompound) project((NBTTagCompound) child, level, registered, true);
+            if (child instanceof NBTTagCompound) project((NBTTagCompound) child, level, registered, true, false);
             else if (child instanceof NBTTagList) {
                 NBTTagList list = (NBTTagList) child;
                 if (list.func_150303_d() == 10) for (int i = 0; i < list.tagCount(); i++)
-                    project(list.getCompoundTagAt(i), level, registered, true);
+                    project(list.getCompoundTagAt(i), level, registered, true, false);
             }
         }
     }

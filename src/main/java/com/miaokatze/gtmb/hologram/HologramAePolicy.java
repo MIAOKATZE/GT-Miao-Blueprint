@@ -153,6 +153,34 @@ final class HologramAePolicy {
                 originalItem,
                 new Identity(cell.tileNbt, cell.itemNbt, levelOne));
         }
+        if (result.palette != null) {
+            for (HologramPresets.Cell cell : result.palette) {
+                Block block = cell.block();
+                String originalTile = cell.tileNbt, originalItem = cell.itemNbt;
+                Identity known = cache.identity(block, cell.damage, originalTile, originalItem);
+                if (known != null) {
+                    cell.tileNbt = known.tile;
+                    cell.itemNbt = known.item;
+                    if (known.levelOne) result.deidentificationLevel = Math.max(1, result.deidentificationLevel);
+                    continue;
+                }
+                NBTTagCompound payload = HologramBlueprintNbt.decode(cell.tileNbt);
+                if (HologramCarpentersCompatibility.stripOwner(block, payload))
+                    cell.tileNbt = HologramBlueprintNbt.encodeCanonical(payload);
+                cell.itemNbt = HologramCarpentersCompatibility.normalize(block, cell.itemNbt);
+                boolean levelOne = HologramAeBlueprint.supports(block, payload) || HologramNetworkBindings.node(block)
+                    || HologramNetworkSchemas.hasExternalReferences(block, cell.damage, payload)
+                    || payload != null && (payload.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR)
+                        || payload.hasKey(HologramNetworkBindings.GROUP));
+                if (levelOne) result.deidentificationLevel = Math.max(1, result.deidentificationLevel);
+                cache.identity(
+                    block,
+                    cell.damage,
+                    originalTile,
+                    originalItem,
+                    new Identity(cell.tileNbt, cell.itemNbt, levelOne));
+            }
+        }
         progress.update("identity", completed, result.cells.size());
         result = HologramDeidentification.applyOwned(result, result.deidentificationLevel, networks, progress);
         List<Issue> networkChanges = result.deidentificationLevel > 0
@@ -303,6 +331,28 @@ final class HologramAePolicy {
                         cell.x,
                         cell.y,
                         cell.z));
+        }
+        if (result.palette != null) {
+            for (HologramPresets.Cell cell : result.palette) {
+                Block block = cell.block();
+                NBTTagCompound payload = HologramBlueprintNbt.decode(cell.tileNbt);
+                NBTTagCompound itemPayload = HologramBlueprintNbt.decode(cell.itemNbt);
+                boolean removedTileProxy = HologramNetworkSchemas.removeExternalReferences(block, cell.damage, payload);
+                boolean removedItemProxy = HologramNetworkSchemas
+                    .removeExternalReferences(block, cell.damage, itemPayload);
+                if (removedItemProxy && itemPayload != null)
+                    cell.itemNbt = HologramBlueprintNbt.encodeCanonical(itemPayload);
+                if (HologramAeBlueprint.supports(block, payload)) {
+                    ae = true;
+                    HologramAeBlueprint.Analysis analysis = HologramAeBlueprint.analyze(block, cell.metadata, payload);
+                    cell.tileNbt = HologramAeBlueprint.staticBlockShell(block, cell.metadata)
+                        ? cache.aeShell(block, cell.metadata, cell.tileNbt, analysis)
+                        : HologramBlueprintNbt.encodeCanonical(block, analysis.payload());
+                    if (cell.itemNbt != null && !cell.itemNbt.isEmpty()) cell.itemNbt = null;
+                } else if (removedTileProxy && payload != null) {
+                    cell.tileNbt = HologramBlueprintNbt.encodeCanonical(payload);
+                }
+            }
         }
         progress.update("ae", completed, result.cells.size());
         if (ae) {

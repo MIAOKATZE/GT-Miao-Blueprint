@@ -841,7 +841,7 @@ public final class HologramBlueprintNbt {
         }
     }
 
-    private static void rewrite(NBTBase tag, UUID uuid, String name, boolean stripCovers, boolean ownerContext) {
+    static void rewrite(NBTBase tag, UUID uuid, String name, boolean stripCovers, boolean ownerContext) {
         rewrite(tag, uuid, name, stripCovers, ownerContext, false);
     }
 
@@ -852,8 +852,8 @@ public final class HologramBlueprintNbt {
             if (itemCompound(compound)) return;
             for (Object raw : new ArrayList<>(compound.func_150296_c())) {
                 String key = (String) raw;
-                if (HologramFullPreservation.TAG.equals(key) || HologramFullPreservation.preserves(compound, key))
-                    continue;
+                if (HologramFullPreservation.TAG.equals(key) || HologramFullPreservation.preserves(compound, key)
+                    || HologramAeBlueprint.UNRESOLVED.equals(key)) continue;
                 if (!ownerContext && !coverContext
                     && "owner".equalsIgnoreCase(key)
                     && HologramEnderStoragePlacement.isEnderStorageTag(compound)) continue;
@@ -865,22 +865,27 @@ public final class HologramBlueprintNbt {
                     boolean actor = ownerContext || nameKey(normalized) || uuidKey(normalized);
                     boolean cover = coverKey(normalized) || coverContext
                         && (normalized.equals("d") || normalized.equals("data") || normalized.equals("coverdata"));
-                    if (actor || cover) rewrite(original, uuid, name, stripCovers, actor, cover);
+                    if (actor || cover || (uuid == null && (name == null || name.isEmpty())))
+                        rewrite(original, uuid, name, stripCovers, actor, cover);
                 } else if (nameKey(normalized) || (ownerContext && normalized.equals("name"))) {
-                    compound.setString(key, name);
+                    if (original.getId() == 8) compound.setString(key, name);
+                    else rewriteTypedPrimitive(compound, key, original, uuid);
                 } else if (uuidKey(normalized) || (ownerContext && (normalized.equals("id") || normalized.equals("uuid")
                     || normalized.equals("uuidmost")
                     || normalized.equals("uuidleast")))) {
                         if (normalized.endsWith("most"))
-                            compound.setLong(key, uuid == null ? 0 : uuid.getMostSignificantBits());
+                            compound.setLong(key, uuid == null ? 0L : uuid.getMostSignificantBits());
                         else if (normalized.endsWith("least"))
-                            compound.setLong(key, uuid == null ? 0 : uuid.getLeastSignificantBits());
+                            compound.setLong(key, uuid == null ? 0L : uuid.getLeastSignificantBits());
                         else if (original.getId() == 11) compound.setIntArray(
                             key,
-                            uuid == null ? new int[4]
+                            uuid == null ? new int[compound.getIntArray(key).length]
                                 : new int[] { (int) (uuid.getMostSignificantBits() >>> 32),
                                     (int) uuid.getMostSignificantBits(), (int) (uuid.getLeastSignificantBits() >>> 32),
                                     (int) uuid.getLeastSignificantBits() });
+                        else if (original.getId() == 4 || original.getId() == 3
+                            || original.getId() == 2
+                            || original.getId() == 1) rewriteTypedPrimitive(compound, key, original, uuid);
                         else compound.setString(key, uuid == null ? "" : uuid.toString());
                     }
             }
@@ -888,6 +893,20 @@ public final class HologramBlueprintNbt {
             NBTTagList list = (NBTTagList) tag;
             for (NBTBase entry : listEntries(list)) rewrite(entry, uuid, name, stripCovers, ownerContext, coverContext);
         }
+    }
+
+    private static void rewriteTypedPrimitive(NBTTagCompound compound, String key, NBTBase original, UUID uuid) {
+        if (original.getId() == 11) {
+            compound.setIntArray(
+                key,
+                uuid == null ? new int[compound.getIntArray(key).length]
+                    : new int[] { (int) (uuid.getMostSignificantBits() >>> 32), (int) uuid.getMostSignificantBits(),
+                        (int) (uuid.getLeastSignificantBits() >>> 32), (int) uuid.getLeastSignificantBits() });
+        } else if (original.getId() == 4) compound.setLong(key, 0L);
+        else if (original.getId() == 3) compound.setInteger(key, 0);
+        else if (original.getId() == 2) compound.setShort(key, (short) 0);
+        else if (original.getId() == 1) compound.setByte(key, (byte) 0);
+        else compound.setString(key, uuid == null ? "" : uuid.toString());
     }
 
     /** Local MCP has no generic list getter; the sole List field is stable across its mapped/SRG names. */

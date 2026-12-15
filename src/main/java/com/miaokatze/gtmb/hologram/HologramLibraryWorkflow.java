@@ -328,10 +328,13 @@ final class HologramLibraryWorkflow {
         if (request.hasKey("retainCovers")) preset.retainCovers = request.getBoolean("retainCovers");
         if (request.hasKey("retainAllNbt")) preset.retainedNbtKeys = request.getBoolean("retainAllNbt") ? null
             : HologramAuthoringQueries.selectedNbtKeys(request.getTagList("retainedNbtKeys", 8));
-        if (request.hasKey("deidentificationLevel", 3)) {
-            if (!request.hasKey("planRevision", 4) || request.getLong("planRevision") != s.planRevision)
+        boolean publicShare = isPublicShareExport(request, preset);
+        if (request.hasKey("deidentificationLevel", 3) || publicShare) {
+            if (request.hasKey("deidentificationLevel", 3)
+                && (!request.hasKey("planRevision", 4) || request.getLong("planRevision") != s.planRevision))
                 throw new java.io.IOException("保存计划已变化，请重新核对去标识等级");
-            preset = HologramDeidentification.apply(preset, request.getInteger("deidentificationLevel"));
+            int effectiveLevel = effectiveExportDeidentificationLevel(request, preset);
+            preset = HologramDeidentification.apply(preset, effectiveLevel);
             preset.deidentificationChosen = true;
             s.deidentificationChosen = true;
         }
@@ -343,6 +346,24 @@ final class HologramLibraryWorkflow {
             current ? "saveBlueprint" : "exportDraft",
             !s.libraryReplaceLocalId.isEmpty());
         HologramSnapshots.send(s);
+    }
+
+    static boolean isPublicShareExport(NBTTagCompound request, HologramPresets.Preset preset)
+        throws java.io.IOException {
+        if (request != null && (request.getBoolean("publicShare") || request.getBoolean("share")
+            || "share".equals(request.getString("tendency"))
+            || "public".equals(request.getString("purpose")))) return true;
+        return preset != null && preset.processingNbt != null
+            && "share".equals(HologramBlueprintProcessing.policy(preset).tendency);
+    }
+
+    static int effectiveExportDeidentificationLevel(NBTTagCompound request, HologramPresets.Preset preset)
+        throws java.io.IOException {
+        int requested = request != null && request.hasKey("deidentificationLevel", 3)
+            ? HologramDeidentification.checked(request.getInteger("deidentificationLevel"))
+            : HologramDeidentification.level(preset);
+        return isPublicShareExport(request, preset) ? Math.max(HologramDeidentification.PUBLIC_SHARE_FLOOR, requested)
+            : requested;
     }
 
     /** A current save can replace only the loaded editor source, never a tool/list selection. */

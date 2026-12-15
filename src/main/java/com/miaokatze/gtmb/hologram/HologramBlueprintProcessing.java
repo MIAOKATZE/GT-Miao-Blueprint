@@ -791,11 +791,7 @@ final class HologramBlueprintProcessing {
             if (HologramAeBlueprint.supports(cell.block(), tag) || HologramNetworkBindings.node(cell.block())
                 || tag != null
                     && (tag.hasKey(HologramNetworkBindings.GROUP) || tag.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR))
-                || HologramNetworkSchemas.removeExternalReferences(
-                    cell.block(),
-                    cell.damage,
-                    tag == null ? null : (NBTTagCompound) tag.copy()))
-                return 1;
+                || HologramNetworkSchemas.hasExternalReferences(cell.block(), cell.damage, tag)) return 1;
         }
         return minimum;
     }

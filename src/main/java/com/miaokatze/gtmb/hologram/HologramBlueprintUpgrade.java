@@ -33,6 +33,12 @@ public final class HologramBlueprintUpgrade {
 
     /** Caller must explicitly opt into disk migration. Ordinary reads never enter this path. */
     public static byte[] migrate(byte[] original, int limit, BooleanSupplier current) throws IOException {
+        return migrate(original, limit, current, false);
+    }
+
+    /** Public library migration enforces canonical() deidentification (level >= PUBLIC_SHARE_FLOOR). */
+    public static byte[] migrate(byte[] original, int limit, BooleanSupplier current, boolean publicShare)
+        throws IOException {
         requireCurrent(current);
         JsonObject document = HologramBlueprintCompactCodec.storageDocument(original, limit);
         if (document.has("encoding")) {
@@ -40,10 +46,19 @@ public final class HologramBlueprintUpgrade {
             if (document.has("presets")) {
                 for (JsonElement row : document.getAsJsonArray("presets"))
                     refresh |= refreshCatalogMember(row.getAsJsonObject());
-            } else refresh = status(document.getAsJsonObject("blueprint")) > 0;
+            } else {
+                refresh = status(document.getAsJsonObject("blueprint")) > 0;
+                if (!refresh && publicShare) {
+                    JsonObject expanded = HologramBlueprintCompactCodec.parse(original, limit);
+                    HologramPresets.Preset decoded = new com.google.gson.Gson()
+                        .fromJson(expanded.getAsJsonObject("blueprint"), HologramPresets.Preset.class);
+                    refresh = HologramServerLibrary.needsPublicResanitization(decoded);
+                    if (refresh) document = expanded;
+                }
+            }
             requireCurrent(current);
             if (!refresh) return original; // preserve bytes, including whitespace and dictionary order
-            document = HologramBlueprintCompactCodec.parse(original, limit);
+            if (document.has("encoding")) document = HologramBlueprintCompactCodec.parse(original, limit);
         } else {
             HologramBlueprintCompactCodec.requireRecompressibleEnvelope(document);
             if (!document.has("blueprint") && !document.has("presets")) {
@@ -59,7 +74,23 @@ public final class HologramBlueprintUpgrade {
                 requireCurrent(current);
                 if (refreshCatalogMember(row.getAsJsonObject())) migrate(row.getAsJsonObject());
             }
-        } else migrate(document.getAsJsonObject("blueprint"));
+        } else {
+            JsonObject blueprintJson = document.getAsJsonObject("blueprint");
+            migrate(blueprintJson);
+            if (publicShare) {
+                requireCurrent(current);
+                HologramPresets.Preset preset = new com.google.gson.Gson()
+                    .fromJson(blueprintJson, HologramPresets.Preset.class);
+                if (HologramServerLibrary.needsPublicResanitization(preset)) {
+                    HologramPresets.Preset sanitized = HologramServerLibrary.canonical(preset);
+                    sanitized.deidentificationLevel = Math
+                        .max(HologramDeidentification.PUBLIC_SHARE_FLOOR, HologramDeidentification.level(sanitized));
+                    sanitized.fullyVoucherCovered = HologramVoucherCoverage.compute(sanitized);
+                    requireCurrent(current);
+                    document.add("blueprint", new com.google.gson.Gson().toJsonTree(sanitized));
+                }
+            }
+        }
         return HologramBlueprintCompactCodec.recompressExpanded(document, limit, current);
     }
 

@@ -282,12 +282,57 @@ final class HologramNetworkBindings {
         }
         if (preset.palette != null) {
             for (HologramPresets.Cell cell : preset.palette) {
+                next = Math.max(next, cache.networkGroup(cell.tileNbt) + 1);
+            }
+            for (HologramPresets.Cell cell : preset.palette) {
                 NBTTagCompound tag = HologramBlueprintNbt.decode(cell.tileNbt);
                 NBTTagCompound item = HologramBlueprintNbt.decode(cell.itemNbt);
-                boolean removed = HologramNetworkSchemas.removeExternalReferences(cell.block(), cell.damage, tag);
                 boolean removedItem = HologramNetworkSchemas.removeExternalReferences(cell.block(), cell.damage, item);
-                if (removed && tag != null) cell.tileNbt = HologramBlueprintNbt.encodeCaptured(tag);
                 if (removedItem && item != null) cell.itemNbt = HologramBlueprintNbt.encodeCaptured(item);
+                if (tag == null) continue;
+                HologramNetworkSchemas.removeExternalReferences(cell.block(), cell.damage, tag);
+                boolean node = node(cell.block());
+                NBTTagCompound anchor = node && tag.hasKey("anchorDim") ? tag
+                    : tag.hasKey(CAPTURE_ANCHOR, 10) ? tag.getCompoundTag(CAPTURE_ANCHOR) : null;
+                if (anchor != null && !tag.hasKey(GROUP)) {
+                    String coordinate = anchorKey(anchor, NODE_ANCHOR);
+                    Object key = networks == null ? capturedNetworkKey(anchor)
+                        : networks.getOrDefault(coordinate, "coordinates:" + coordinate);
+                    String local = groups.get(key);
+                    if (local == null) {
+                        local = "q" + next++;
+                        groups.put(key, local);
+                    }
+                    tag.setString(GROUP, local);
+                    tag.setString(ROLE, node ? "node" : "join");
+                }
+                if (node && !tag.hasKey(GROUP)) {
+                    tag.setString(GROUP, "q" + next++);
+                    tag.setString(ROLE, "node");
+                }
+                tag.removeTag(CAPTURE_ANCHOR);
+                tag.removeTag("GTSWN_IncorporationIdentity");
+                if (node) {
+                    for (String key : NODE_ANCHOR) tag.removeTag(key);
+                    tag.removeTag("proxy");
+                    tag.removeTag("linked");
+                    for (String key : new String[] { "placerUUID", "placerName" })
+                        if (validOwnerField(tag, key, "placerUUID".equals(key))) tag.removeTag(key);
+                    if (HologramAeBlueprint.validQuantumMigrationCursor(tag)) tag.removeTag("lastAppliedMigration");
+                    if (validOwnerField(tag, "anchorGeneration", true)) tag.removeTag("anchorGeneration");
+                }
+                String tileId = tag.getString("id");
+                if (tileId.equals("gtswn.network_info_panel")) {
+                    tag.removeTag("proxy");
+                    tag.removeTag("lastAESampleTick");
+                }
+                if (tileId.equals("gtswn.network_info_panel_extender")) {
+                    for (String key : new String[] { "coreX", "coreY", "coreZ", "partOfScreen" }) tag.removeTag(key);
+                }
+                if (tag.hasKey(GROUP)) group(tag);
+                cell.tileNbt = HologramAeBlueprint.supports(cell.block(), tag)
+                    ? HologramBlueprintNbt.encodeCanonical(cell.block(), tag)
+                    : HologramBlueprintNbt.encodeCaptured(tag);
             }
         }
         for (HologramPresets.Cell cell : preset.cells) {

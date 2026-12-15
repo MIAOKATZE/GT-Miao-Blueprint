@@ -10,14 +10,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.Map;
 
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
+import net.jqwik.api.constraints.AlphaChars;
 import net.jqwik.api.constraints.IntRange;
 import net.jqwik.api.constraints.LongRange;
+import net.jqwik.api.constraints.StringLength;
 import net.minecraft.block.Block;
+import net.minecraft.block.ITileEntityProvider;
 import net.minecraft.block.material.Material;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.jupiter.api.Test;
@@ -27,6 +34,7 @@ import appeng.api.util.AECableType;
 import appeng.api.util.DimensionalCoord;
 import appeng.me.helpers.AENetworkProxy;
 import appeng.me.helpers.IGridProxyable;
+import cpw.mods.fml.relauncher.ReflectionHelper;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
@@ -93,6 +101,55 @@ class BlueprintPublicIdentitySanitizationPropertyTest {
         public AENetworkProxy getProxy() {
             return null;
         }
+    }
+
+    /** Standalone 1.7.10 TileEntity implementing IGridProxyable (never instantiated by detection). */
+    static final class StandaloneProxyableTile extends TileEntity implements IGridProxyable {
+
+        @Override
+        public AENetworkProxy getProxy() {
+            return null;
+        }
+
+        @Override
+        public DimensionalCoord getLocation() {
+            return null;
+        }
+
+        @Override
+        public void gridChanged() {}
+
+        @Override
+        public IGridNode getGridNode(ForgeDirection dir) {
+            return null;
+        }
+
+        @Override
+        public AECableType getCableConnectionType(ForgeDirection dir) {
+            return AECableType.NONE;
+        }
+
+        @Override
+        public void securityBreak() {}
+    }
+
+    /** Standalone ITileEntityProvider Block whose TileEntity implements IGridProxyable. */
+    static final class StandaloneProxyableBlock extends Block implements ITileEntityProvider {
+
+        StandaloneProxyableBlock() {
+            super(Material.iron);
+        }
+
+        @Override
+        public TileEntity createNewTileEntity(World world, int meta) {
+            throw new AssertionError("Static detection must never instantiate TileEntity on worker thread");
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Class<?>> tileEntityNameToClassMap() throws Exception {
+        Field field = ReflectionHelper.findField(TileEntity.class, "nameToClassMap", "field_145855_i");
+        return (Map<String, Class<?>>) field.get(null);
     }
 
     private static Block ensureMachinesBlock() {
@@ -418,8 +475,364 @@ class BlueprintPublicIdentitySanitizationPropertyTest {
                 .sanitizeExternalReferencesStrict(GregTechAPI.sBlockMachines, 14101, tag);
             assertFalse(secondChanged, "second sanitization pass must be a no-op");
             assertEquals(afterFirst, tag, "sanitization must be idempotent");
+
+            NBTTagCompound deidTag = makeLma14101Tag(playerId, secKey, gridId, connected);
+            HologramDeidentification.project(deidTag, 6);
+            assertFalse(deidTag.hasKey("proxy"), "Deidentification L6 must strip 14101 proxy");
+            assertEquals(
+                3,
+                deidTag.getTag("ownerId")
+                    .getId(),
+                "Int ownerId type must be preserved");
+            assertEquals(0, deidTag.getInteger("ownerId"));
+            assertEquals(
+                4,
+                deidTag.getTag("ownerID")
+                    .getId(),
+                "Long ownerID type must be preserved");
+            assertEquals(0L, deidTag.getLong("ownerID"));
+            assertEquals(
+                "keep-in-recipe",
+                deidTag.getCompoundTag("encodedRecipe")
+                    .getCompoundTag("tag")
+                    .getString("proxy"));
         } finally {
             GregTechAPI.METATILEENTITIES[14101] = prev;
+        }
+    }
+
+    @Property(tries = 200)
+    void serverLibraryCanonicalEnforcesPublicFloorAcrossRandomLowLevels(
+        @ForAll @IntRange(min = 0, max = 5) int selfReportedLevel,
+        @ForAll @IntRange(min = 1, max = 100000) int playerId,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long secKey,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long gridId, @ForAll boolean connected) throws Exception {
+        IMetaTileEntity prev14101 = installMetaTile(14101, ConcreteProxyableMetaTile.class);
+        IMetaTileEntity prev32015 = installMetaTile(32015, ConcreteProxyableMetaTile.class);
+        try {
+            String blockName = ensureRegisteredMachinesBlockName();
+
+            NBTTagCompound lmaTag = makeLma14101Tag(playerId, secKey, gridId, connected);
+            lmaTag.setString("ownerName", "player_" + playerId);
+            lmaTag.setString("mOwnerName", "player_" + playerId);
+
+            NBTTagCompound yottaTag = makeFlatProxyTag(32015, playerId, secKey, gridId);
+            yottaTag.setString("owner", "bob_" + playerId);
+            yottaTag.setString("ownerUUID", "11111111-2222-3333-4444-555555555555");
+
+            HologramPresets.Preset source = makeCanonicalPreset(
+                makeMachineCell(blockName, 14101, 0, lmaTag),
+                makeMachineCell(blockName, 32015, 1, yottaTag));
+            source.deidentificationLevel = selfReportedLevel;
+
+            HologramPresets.Preset canonical = HologramServerLibrary.canonical(source);
+            assertTrue(
+                canonical.deidentificationLevel >= HologramDeidentification.PUBLIC_SHARE_FLOOR,
+                "canonical must enforce public floor 6 even when uploader reports " + selfReportedLevel);
+
+            NBTTagCompound sanitizedCell = HologramBlueprintNbt.decode(canonical.cells.get(0).tileNbt);
+            assertFalse(sanitizedCell.hasKey("proxy"));
+            assertEquals(0, sanitizedCell.getInteger("ownerId"));
+            assertEquals(0L, sanitizedCell.getLong("ownerID"));
+            assertEquals("", sanitizedCell.getString("ownerName"));
+            assertEquals("", sanitizedCell.getString("mOwnerName"));
+            assertEquals(
+                "keep-in-recipe",
+                sanitizedCell.getCompoundTag("encodedRecipe")
+                    .getCompoundTag("tag")
+                    .getString("proxy"));
+
+            NBTTagCompound sanitizedPalette = HologramBlueprintNbt.decode(canonical.palette.get(0).tileNbt);
+            assertFalse(sanitizedPalette.hasKey("proxy"));
+            assertEquals("", sanitizedPalette.getString("owner"));
+            assertEquals("", sanitizedPalette.getString("ownerUUID"));
+            assertEquals("fluid-mode-1", sanitizedPalette.getString("keptConfig"));
+        } finally {
+            GregTechAPI.METATILEENTITIES[14101] = prev14101;
+            GregTechAPI.METATILEENTITIES[32015] = prev32015;
+        }
+    }
+
+    @Property(tries = 200)
+    void paletteNetworkBindingsAndAePolicySanitizeAllSensitiveFields(@ForAll @IntRange(min = -10, max = 10) int dim,
+        @ForAll @IntRange(min = -1000, max = 1000) int ax, @ForAll @IntRange(min = 1, max = 250) int ay,
+        @ForAll @IntRange(min = -1000, max = 1000) int az, @ForAll @IntRange(min = 1, max = 100000) int playerId,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long secKey) throws Exception {
+        IMetaTileEntity prev32015 = installMetaTile(32015, ConcreteProxyableMetaTile.class);
+        try {
+            String blockName = ensureRegisteredMachinesBlockName();
+
+            NBTTagCompound plainCell = new NBTTagCompound();
+            plainCell.setInteger("mID", 1);
+
+            NBTTagCompound paletteAnchorTag = makeFlatProxyTag(32015, playerId, secKey, secKey + 1L);
+            NBTTagCompound captureAnchor = new NBTTagCompound();
+            captureAnchor.setInteger("anchorDim", dim);
+            captureAnchor.setInteger("anchorX", ax);
+            captureAnchor.setInteger("anchorY", ay);
+            captureAnchor.setInteger("anchorZ", az);
+            paletteAnchorTag.setTag(HologramNetworkBindings.CAPTURE_ANCHOR, captureAnchor);
+            paletteAnchorTag.setString("GTSWN_IncorporationIdentity", "inc-" + playerId);
+
+            NBTTagCompound panelTag = new NBTTagCompound();
+            panelTag.setString("id", "gtswn.network_info_panel");
+            NBTTagCompound panelProxy = new NBTTagCompound();
+            panelProxy.setInteger("p", playerId);
+            panelTag.setTag("proxy", panelProxy);
+            panelTag.setLong("lastAESampleTick", secKey);
+
+            NBTTagCompound extenderTag = new NBTTagCompound();
+            extenderTag.setString("id", "gtswn.network_info_panel_extender");
+            extenderTag.setInteger("coreX", ax);
+            extenderTag.setInteger("coreY", ay);
+            extenderTag.setInteger("coreZ", az);
+            extenderTag.setBoolean("partOfScreen", true);
+
+            HologramPresets.Preset preset = makeCanonicalPreset(
+                makeMachineCell(blockName, 1, 0, plainCell),
+                makeMachineCell(blockName, 32015, 0, paletteAnchorTag));
+            preset.palette.add(makeMachineCell(blockName, 1, 1, panelTag));
+            preset.palette.add(makeMachineCell(blockName, 1, 2, extenderTag));
+
+            HologramAePolicy.Draft draft = HologramAePolicy.sanitizeOwned(
+                preset,
+                Collections.emptyMap(),
+                Collections.emptyMap(),
+                HologramAePolicy.PreparationProgress.NONE);
+            assertTrue(
+                draft.preset.deidentificationLevel >= 1,
+                "palette identity boundary must elevate deidentificationLevel >= 1");
+
+            NBTTagCompound p0 = HologramBlueprintNbt.decode(draft.preset.palette.get(0).tileNbt);
+            assertFalse(p0.hasKey("proxy"), "palette proxy must be stripped");
+            assertFalse(p0.hasKey(HologramNetworkBindings.CAPTURE_ANCHOR), "palette CAPTURE_ANCHOR must be stripped");
+            assertFalse(
+                p0.hasKey("GTSWN_IncorporationIdentity"),
+                "palette GTSWN_IncorporationIdentity must be stripped");
+
+            NBTTagCompound p1 = HologramBlueprintNbt.decode(draft.preset.palette.get(1).tileNbt);
+            assertFalse(p1.hasKey("proxy"), "palette info panel proxy must be stripped");
+            assertFalse(p1.hasKey("lastAESampleTick"), "palette info panel lastAESampleTick must be stripped");
+
+            NBTTagCompound p2 = HologramBlueprintNbt.decode(draft.preset.palette.get(2).tileNbt);
+            assertFalse(p2.hasKey("coreX"), "palette extender coreX must be stripped");
+            assertFalse(p2.hasKey("coreY"), "palette extender coreY must be stripped");
+            assertFalse(p2.hasKey("coreZ"), "palette extender coreZ must be stripped");
+            assertFalse(p2.hasKey("partOfScreen"), "palette extender partOfScreen must be stripped");
+        } finally {
+            GregTechAPI.METATILEENTITIES[32015] = prev32015;
+        }
+    }
+
+    @Property(tries = 200)
+    void legacyPublicDownloadAndUpgradeResanitizeLowLevelBlueprints(@ForAll @IntRange(min = 0, max = 5) int legacyLevel,
+        @ForAll @IntRange(min = 1, max = 100000) int playerId,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long secKey,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long gridId) throws Exception {
+        IMetaTileEntity prev14101 = installMetaTile(14101, ConcreteProxyableMetaTile.class);
+        IMetaTileEntity prev32015 = installMetaTile(32015, ConcreteProxyableMetaTile.class);
+        try {
+            String blockName = ensureRegisteredMachinesBlockName();
+
+            NBTTagCompound lmaTag = makeLma14101Tag(playerId, secKey, gridId, true);
+            lmaTag.setString("ownerName", "legacy_" + playerId);
+            NBTTagCompound yottaTag = makeFlatProxyTag(32015, playerId, secKey, gridId);
+            yottaTag.setString("owner", "legacy_pal_" + playerId);
+
+            HologramPresets.Preset legacy = makeCanonicalPreset(
+                makeMachineCell(blockName, 14101, 0, lmaTag),
+                makeMachineCell(blockName, 32015, 1, yottaTag));
+            legacy.id = "public_11111111-2222-3333-4444-555555555555";
+            legacy.deidentificationLevel = legacyLevel;
+            legacy.deidentificationVersion = HologramDeidentification.VERSION;
+            HologramBlueprintVersions.stampSaved(legacy);
+
+            byte[] storedBytes = HologramBlueprintCompactCodec
+                .encodeEnvelope(legacy, "11111111-2222-3333-4444-555555555555", "uploader");
+
+            // 1. Public download path must re-sanitize legacy low-level / dirty disk bytes.
+            byte[] downloadedJson = HologramServerLibrary.sanitizePublicDownloadJson(storedBytes);
+            HologramPresets.Preset downloaded = HologramBlueprintSharing.decodeStored(downloadedJson);
+            assertTrue(
+                downloaded.deidentificationLevel >= HologramDeidentification.PUBLIC_SHARE_FLOOR,
+                "downloaded legacy public blueprint must enforce floor 6");
+            NBTTagCompound dlCell = HologramBlueprintNbt.decode(downloaded.cells.get(0).tileNbt);
+            NBTTagCompound dlPalette = HologramBlueprintNbt.decode(downloaded.palette.get(0).tileNbt);
+            assertFalse(dlCell.hasKey("proxy"), "downloaded cell proxy must be stripped");
+            assertEquals("", dlCell.getString("ownerName"), "downloaded cell ownerName must be cleared");
+            assertFalse(dlPalette.hasKey("proxy"), "downloaded palette proxy must be stripped");
+            assertEquals("", dlPalette.getString("owner"), "downloaded palette owner must be cleared");
+
+            // 2. Public upgrade path must re-run canonical() and never stamp unsanitized bytes as current.
+            byte[] upgradedBytes = HologramBlueprintUpgrade
+                .migrate(storedBytes, HologramBlueprintArtifact.MAX_JSON_BYTES, () -> true, true);
+            assertFalse(upgradedBytes == storedBytes, "unsanitized public blueprint must be rewritten during upgrade");
+            HologramPresets.Preset upgraded = HologramBlueprintSharing
+                .decodeStored(HologramBlueprintCompactCodec.publicShare(upgradedBytes));
+            assertTrue(
+                upgraded.deidentificationLevel >= HologramDeidentification.PUBLIC_SHARE_FLOOR,
+                "upgraded public blueprint must enforce floor 6");
+            assertFalse(
+                HologramBlueprintNbt.decode(upgraded.cells.get(0).tileNbt)
+                    .hasKey("proxy"),
+                "upgraded cell proxy must be stripped");
+            assertFalse(
+                HologramBlueprintNbt.decode(upgraded.palette.get(0).tileNbt)
+                    .hasKey("proxy"),
+                "upgraded palette proxy must be stripped");
+
+            // 3. Public share export workflow must ignore low client-supplied deidentificationLevel.
+            NBTTagCompound shareRequest = new NBTTagCompound();
+            shareRequest.setBoolean("publicShare", true);
+            shareRequest.setInteger("deidentificationLevel", legacyLevel);
+            assertTrue(
+                HologramLibraryWorkflow.effectiveExportDeidentificationLevel(shareRequest, legacy)
+                    >= HologramDeidentification.PUBLIC_SHARE_FLOOR,
+                "public share export must enforce floor 6");
+        } finally {
+            GregTechAPI.METATILEENTITIES[14101] = prev14101;
+            GregTechAPI.METATILEENTITIES[32015] = prev32015;
+        }
+    }
+
+    @Property(tries = 200)
+    void blueprintNbtRewritePreservesNumericOwnerTypesAndCleansNestedNonRecipeSubtrees(
+        @ForAll @IntRange(min = 1, max = 100000) int intOwner,
+        @ForAll @LongRange(min = 1L, max = 1000000000L) long longOwner,
+        @ForAll @IntRange(min = 1, max = 30000) int shortOwner, @ForAll @IntRange(min = 1, max = 120) int byteOwner) {
+        NBTTagCompound root = new NBTTagCompound();
+        root.setInteger("ownerId", intOwner);
+        root.setLong("ownerID", longOwner);
+        root.setShort("owner_id", (short) shortOwner);
+        root.setString("ownerName", "alice_" + intOwner);
+
+        NBTTagCompound nested = new NBTTagCompound();
+        nested.setByte("ownerId", (byte) byteOwner);
+        nested.setIntArray("ownerUUID", new int[] { intOwner, shortOwner, byteOwner, 7 });
+        nested.setString("mOwnerName", "nested_" + intOwner);
+        root.setTag("subModule", nested);
+
+        NBTTagCompound recipeItem = new NBTTagCompound();
+        recipeItem.setShort("id", (short) 1);
+        recipeItem.setByte("Count", (byte) 4);
+        recipeItem.setShort("Damage", (short) 0);
+        NBTTagCompound recipeTag = new NBTTagCompound();
+        recipeTag.setString("ownerName", "keep-in-recipe");
+        recipeTag.setInteger("ownerId", intOwner);
+        recipeItem.setTag("tag", recipeTag);
+        root.setTag("encodedRecipe", recipeItem);
+
+        HologramBlueprintNbt.rewrite(root, null, "", false, false);
+
+        assertEquals(
+            3,
+            root.getTag("ownerId")
+                .getId(),
+            "int ownerId tag type must stay NBTTagInt");
+        assertEquals(0, root.getInteger("ownerId"));
+        assertEquals(
+            4,
+            root.getTag("ownerID")
+                .getId(),
+            "long ownerID tag type must stay NBTTagLong");
+        assertEquals(0L, root.getLong("ownerID"));
+        assertEquals(
+            2,
+            root.getTag("owner_id")
+                .getId(),
+            "short owner_id tag type must stay NBTTagShort");
+        assertEquals((short) 0, root.getShort("owner_id"));
+        assertEquals("", root.getString("ownerName"));
+
+        NBTTagCompound nestedAfter = root.getCompoundTag("subModule");
+        assertEquals(
+            1,
+            nestedAfter.getTag("ownerId")
+                .getId(),
+            "nested byte ownerId tag type must stay NBTTagByte");
+        assertEquals((byte) 0, nestedAfter.getByte("ownerId"));
+        assertEquals(
+            11,
+            nestedAfter.getTag("ownerUUID")
+                .getId(),
+            "nested int[] ownerUUID tag type must stay NBTTagIntArray");
+        assertTrue(java.util.Arrays.equals(new int[] { 0, 0, 0, 0 }, nestedAfter.getIntArray("ownerUUID")));
+        assertEquals("", nestedAfter.getString("mOwnerName"));
+
+        NBTTagCompound recipeAfter = root.getCompoundTag("encodedRecipe")
+            .getCompoundTag("tag");
+        assertEquals("keep-in-recipe", recipeAfter.getString("ownerName"), "recipe ItemStack must remain untouched");
+        assertEquals(intOwner, recipeAfter.getInteger("ownerId"), "recipe ItemStack ownerId must remain untouched");
+    }
+
+    @Property(tries = 200)
+    void unknownProxyFormatIsRejectedWithoutMutationAcrossGtAndStandaloneHosts(
+        @ForAll @AlphaChars @StringLength(min = 3, max = 20) String keySuffix,
+        @ForAll @AlphaChars @StringLength(min = 3, max = 20) String secretValue) throws Exception {
+        String unknownKey = "x_" + keySuffix;
+        IMetaTileEntity prev14101 = installMetaTile(14101, ConcreteProxyableMetaTile.class);
+        Map<String, Class<?>> tileMap = tileEntityNameToClassMap();
+        String standaloneTileId = "gtmb.stage1a.standalone_proxyable";
+        Class<?> prevTile = tileMap.put(standaloneTileId, StandaloneProxyableTile.class);
+        try {
+            String blockName = ensureRegisteredMachinesBlockName();
+
+            // 1. GT mID host with unknown proxy format
+            NBTTagCompound gtMalformed = new NBTTagCompound();
+            gtMalformed.setInteger("mID", 14101);
+            NBTTagCompound unknownProxy = new NBTTagCompound();
+            unknownProxy.setString(unknownKey, secretValue);
+            gtMalformed.setTag("proxy", unknownProxy);
+
+            HologramPresets.Preset source = makeCanonicalPreset(
+                makeMachineCell(blockName, 14101, 0, gtMalformed),
+                null);
+            String originalEncoded = source.cells.get(0).tileNbt;
+
+            assertEquals(
+                1,
+                HologramBlueprintProcessing.minimumLevel(source),
+                "minimumLevel must detect unknown proxy format on IGridProxyable host as >= 1");
+            assertThrows(
+                IOException.class,
+                () -> HologramServerLibrary.canonical(source),
+                "canonical must reject unknown proxy format");
+            assertEquals(originalEncoded, source.cells.get(0).tileNbt, "rejected input must remain unmutated");
+
+            // 2. Standalone IGridProxyable TileEntity host (no mID) with unknown proxy format
+            Block standaloneBlock = new StandaloneProxyableBlock();
+            NBTTagCompound standaloneTag = new NBTTagCompound();
+            standaloneTag.setString("id", standaloneTileId);
+            standaloneTag.setTag("proxy", unknownProxy.copy());
+            NBTTagCompound standaloneSnapshot = (NBTTagCompound) standaloneTag.copy();
+
+            assertTrue(
+                HologramNetworkSchemas.isGridProxyableHost(standaloneBlock, 0, standaloneTag),
+                "standalone ITileEntityProvider with IGridProxyable TileEntity must be detected");
+            assertThrows(
+                IOException.class,
+                () -> HologramNetworkSchemas.sanitizeExternalReferencesStrict(standaloneBlock, 0, standaloneTag),
+                "standalone host unknown proxy must be rejected in strict mode");
+            assertEquals(standaloneSnapshot, standaloneTag, "standalone rejected payload must remain unmutated");
+
+            String projectedStandalone = HologramDeidentification
+                .project(standaloneBlock, HologramBlueprintNbt.encodeCanonical(standaloneTag), 6);
+            assertTrue(
+                HologramBlueprintNbt.decode(projectedStandalone)
+                    .hasKey("proxy"),
+                "Deidentification must not silently delete unknown proxy on mID-less IGridProxyable host");
+
+            // 3. Ordinary non-TE block with forged standaloneTileId must NOT be classified as IGridProxyable
+            Block ordinary = new Block(Material.rock) {};
+            NBTTagCompound forged = makeFlatProxyTag(0, 11, 22L, 33L);
+            forged.setString("id", standaloneTileId);
+            assertFalse(
+                HologramNetworkSchemas.isGridProxyableHost(ordinary, 0, forged),
+                "ordinary block with forged TileEntity id must never be trusted");
+        } finally {
+            GregTechAPI.METATILEENTITIES[14101] = prev14101;
+            if (prevTile == null) tileMap.remove(standaloneTileId);
+            else tileMap.put(standaloneTileId, prevTile);
         }
     }
 }
