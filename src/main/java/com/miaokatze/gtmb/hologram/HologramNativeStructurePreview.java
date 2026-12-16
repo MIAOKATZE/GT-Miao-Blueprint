@@ -147,16 +147,16 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
     boolean inheritTopologyMember(int x, int y, int z, HologramFormedMember member) throws IOException {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
             simulation.controller.setWorldObj(simulation.world);
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             return simulation.probe.inheritTopologyMember(new HologramProjectorSimulation.Position(x, y, z), member);
         } finally {
             simulation.world.edit(recording);
             simulation.controller.setWorldObj(previous);
-            if (gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
-                gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            if (HologramGtMachineUpdates.isCurrentThreadEnabled() != updates)
+                HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 
@@ -198,15 +198,15 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         throws IOException {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
             simulation.controller.setWorldObj(simulation.world);
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             simulation.probe.reviseNativePreset(configuration, patch);
         } finally {
             simulation.world.edit(recording);
             simulation.controller.setWorldObj(previous);
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(true);
         }
     }
 
@@ -250,14 +250,14 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
         simulation.controller.setWorldObj(simulation.world);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             return simulation.probe.facingMask(new HologramProjectorSimulation.Position(x, y, z), sample);
         } finally {
             simulation.world.edit(recording);
             simulation.controller.setWorldObj(previous);
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(true);
         }
     }
 
@@ -324,14 +324,14 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
     private <T> T inspectDeclaration(java.util.function.Supplier<T> inspect) {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         simulation.controller.setWorldObj(simulation.world);
         try {
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             return inspect.get();
         } finally {
             simulation.world.edit(recording);
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(true);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(true);
             simulation.controller.setWorldObj(previous);
         }
     }

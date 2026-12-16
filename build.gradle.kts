@@ -58,15 +58,15 @@ tasks.withType<Test>().configureEach {
 val hologramTestClasspath = sourceSets.getByName("test").runtimeClasspath +
     configurations.detachedConfiguration(
         dependencies.create("com.github.GTNewHorizons:NotEnoughItems:${packVersion("NotEnoughItems")}:dev"),
-        dependencies.create("com.github.GTNewHorizons:CodeChickenCore:1.4.22:dev"),
+        dependencies.create("com.github.GTNewHorizons:CodeChickenCore:1.4.24:dev"),
         dependencies.create("com.github.GTNewHorizons:ForgeMultipart:${packVersion("ForgeMultipart")}:dev"),
         dependencies.create("org.lwjgl.lwjgl:lwjgl:2.9.4-nightly-20150209"),
         dependencies.create("org.lwjgl.lwjgl:lwjgl_util:2.9.4-nightly-20150209"),
-        dependencies.create("com.github.GTNewHorizons:waila:1.19.34:dev"),
+        dependencies.create("com.github.GTNewHorizons:waila:1.19.37:dev"),
         dependencies.create("curse.maven:ic2-242638:2353971"),
         dependencies.create("org.joml:joml:1.10.8"),
         dependencies.create("xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api:1.3.5:downgraded-8"),
-        dependencies.create("com.github.GTNewHorizons:ForestryMC:4.11.40:dev"),
+        dependencies.create("com.github.GTNewHorizons:ForestryMC:4.11.42:dev"),
         dependencies.create("com.github.GTNewHorizons:Nuclear-Control:2.7.17:dev"),
         dependencies.create("curse.maven:minefactory-reloaded-66672:2366150")
     ).apply { isTransitive = false }

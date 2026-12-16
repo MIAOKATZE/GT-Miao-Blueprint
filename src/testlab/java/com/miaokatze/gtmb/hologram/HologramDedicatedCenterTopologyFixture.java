@@ -26,7 +26,6 @@ import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchInput;
 import gregtech.api.metatileentity.implementations.MTEHatchOutput;
-import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -239,8 +238,8 @@ final class HologramDedicatedCenterTopologyFixture implements AutoCloseable {
 
     @Override
     public void close() {
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             if (sentinelOwned) {
                 require(
@@ -268,7 +267,7 @@ final class HologramDedicatedCenterTopologyFixture implements AutoCloseable {
                 modified = false;
             }
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 

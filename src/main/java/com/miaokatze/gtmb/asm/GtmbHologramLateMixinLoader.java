@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import com.gtnewhorizon.gtnhmixins.ILateMixinLoader;
 import com.gtnewhorizon.gtnhmixins.LateMixin;
@@ -16,6 +17,10 @@ import cpw.mods.fml.relauncher.FMLLaunchHandler;
 @LateMixin
 public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
 
+    public static final String UPDATE_MANAGER_RESOURCE = "gregtech/api/threads/RunnableUpdateManager.class";
+    public static final String LEGACY_UPDATE_MIXIN = "hologram.MixinHologramMachineUpdateBatch";
+    public static final String MANAGER_UPDATE_MIXIN = "hologram.MixinHologramMachineUpdateManager";
+
     public String getMixinConfig() {
         return "mixins.gtmb.hologram.json";
     }
@@ -24,10 +29,20 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
         return forEnvironment(
             FMLLaunchHandler.side()
                 .isClient(),
-            mods);
+            mods,
+            GtmbHologramLateMixinLoader::hasClassResource);
+    }
+
+    private static boolean hasClassResource(String resource) {
+        ClassLoader loader = GtmbHologramLateMixinLoader.class.getClassLoader();
+        return loader != null && loader.getResource(resource) != null;
     }
 
     public static List<String> forEnvironment(boolean client, Set<String> mods) {
+        return forEnvironment(client, mods, GtmbHologramLateMixinLoader::hasClassResource);
+    }
+
+    public static List<String> forEnvironment(boolean client, Set<String> mods, Predicate<String> classResourceExists) {
         var mixins = new ArrayList<>(
             Arrays.asList(
                 "hologram.MixinHologramBuildPiece",
@@ -42,7 +57,7 @@ public final class GtmbHologramLateMixinLoader implements ILateMixinLoader {
                 "hologram.MixinHologramRecoveryMachines",
                 "hologram.MixinHologramDemolitionCover",
                 "hologram.MixinHologramRecoveryFrames",
-                "hologram.MixinHologramMachineUpdateBatch",
+                classResourceExists.test(UPDATE_MANAGER_RESOURCE) ? MANAGER_UPDATE_MIXIN : LEGACY_UPDATE_MIXIN,
                 "hologram.MixinHologramHatchPolicy"));
         if (client) mixins.add("hologram.MixinHologramGtTextureFacing");
         if (client && mods.contains("chisel")) mixins.add("hologram.MixinHologramChiselRender");

@@ -43,7 +43,6 @@ import com.miaokatze.gtmb.register.ProjectorRegistry;
 import gregtech.api.GregTechAPI;
 import gregtech.api.enums.ItemList;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.tileentities.machines.multi.MTEElectricBlastFurnace;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
@@ -701,8 +700,8 @@ public final class HologramCenterFirstFrameRecovery {
         detached.setWorldObj(preview);
         var channels = new NBTTagCompound();
         channels.setInteger("ore_center_sectors", 5);
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             ((IConstructable) machine).construct(HologramNativeTargetPlan.canonicalTrigger(1, channels), false);
             Long2ObjectOpenHashMap<HologramNativePreviewWorld.Placement> body = new Long2ObjectOpenHashMap<>();
@@ -772,7 +771,7 @@ public final class HologramCenterFirstFrameRecovery {
             return remove.size();
         } finally {
             detached.setWorldObj(declarations);
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 

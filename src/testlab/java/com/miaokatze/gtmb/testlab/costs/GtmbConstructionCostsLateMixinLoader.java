@@ -99,8 +99,14 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
                 "MixinEbfDemolitionDeliveryAudit"));
         if (Boolean.getBoolean("gtmb.testlab.paidConstruction") && System.getProperty("gtmb.testlab.formedAction", "")
             .startsWith("cold")) mixins.add("MixinDedicatedColdObservation");
-        if (Boolean.getBoolean("gtmb.testlab.constructionCosts"))
-            mixins.addAll(Arrays.asList("MixinSavedJobCosts", "MixinGtEndTickCosts", "MixinJournalPersistCosts"));
+        if (Boolean.getBoolean("gtmb.testlab.constructionCosts")) mixins.addAll(
+            Arrays.asList(
+                "MixinSavedJobCosts",
+                getClass().getClassLoader()
+                    .getResource("gregtech/api/threads/RunnableUpdateManager.class") != null
+                        ? "MixinGtUpdateManagerEndTickCosts"
+                        : "MixinGtEndTickCosts",
+                "MixinJournalPersistCosts"));
         if (("ebf-actions".equals(System.getProperty("miaotest.host.profile"))
             || "preview-performance".equals(System.getProperty("miaotest.host.profile")))
             && Boolean.getBoolean("gtmb.testlab.survivalPreflight")) mixins.add("MixinStructureFundingAudit");

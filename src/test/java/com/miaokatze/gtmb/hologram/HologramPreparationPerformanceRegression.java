@@ -31,7 +31,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.ITexture;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchOutput;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 
 /** Counts the expensive native operations that previously scaled with unrelated registered items. */
@@ -172,7 +171,7 @@ final class HologramPreparationPerformanceRegression {
         base.tile = tile;
         NativePasses fixture = new NativePasses(tile);
         boolean instrument = StructureLibAPI.isInstrumentEnabled();
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try (HologramProjectorSimulation simulation = new HologramProjectorSimulation(
             tile,
             fixture,
@@ -194,8 +193,10 @@ final class HologramPreparationPerformanceRegression {
                 .that(!HologramProjectorSimulation.consumesHint(simulation.world), "native active scope is released");
         }
         SimpleAssert.eq(instrument, StructureLibAPI.isInstrumentEnabled(), "preparation restores instrument state");
-        SimpleAssert
-            .eq(updates, RunnableMachineUpdate.isCurrentThreadEnabled(), "preparation restores machine-update state");
+        SimpleAssert.eq(
+            updates,
+            HologramGtMachineUpdates.isCurrentThreadEnabled(),
+            "preparation restores machine-update state");
         SimpleAssert.eq(base, tile.getWorldObj(), "closing preparation preserves the original world");
     }
 

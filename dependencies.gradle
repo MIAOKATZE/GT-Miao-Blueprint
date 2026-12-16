@@ -1,6 +1,6 @@
 // Each invocation selects one complete pack graph; never layer another GT/AE version onto it.
 def gtmbPackMatrix = new groovy.json.JsonSlurper().parse(file("gradle/gtnh-compatibility.json"))
-def gtmbTarget = providers.gradleProperty("gtmbTargetGtnh").getOrElse("2.9.2")
+def gtmbTarget = providers.gradleProperty("gtmbTargetGtnh").getOrElse("2.9.3")
 if (!gtmbPackMatrix.containsKey(gtmbTarget)) throw new GradleException("Unsupported GTNH target: " + gtmbTarget)
 project.ext.gtmbTargetGtnh = gtmbTarget
 project.ext.gtmbPackVersions = gtmbPackMatrix[gtmbTarget]
@@ -11,7 +11,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testImplementation("net.jqwik:jqwik:1.9.2")
     testImplementation("org.junit.platform:junit-platform-launcher:1.11.4")
-    // Default GTNH 2.9.2; -PgtmbTargetGtnh=2.9.0/2.9.1 selects an independent graph.
+    // Default GTNH 2.9.3; -PgtmbTargetGtnh=2.9.0/2.9.1/2.9.2 selects an independent graph.
     // 仅保留投影仪及 GregTech 签名的实际依赖。
     api("com.github.GTNewHorizons:GT5-Unofficial:${packVersion("GT5-Unofficial")}") { transitive = false }
     compileOnly("com.github.GTNewHorizons:Baubles-Expanded:${packVersion("Baubles-Expanded")}:dev") { transitive = false }
@@ -24,18 +24,18 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     testImplementation("com.github.GTNewHorizons:lwjgl3ify:${packVersion("lwjgl3ify")}:api") { transitive = false }
     // The optional client Mixin uses the mapped Chisel renderer.
-    compileOnly("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
+    compileOnly("com.github.GTNewHorizons:Chisel:2.17.39-GTNH:dev") { transitive = false }
     // Empty terrain builds use renderer types in the optional client mixin only.
     compileOnly("com.github.GTNewHorizons:Angelica:${packVersion("Angelica")}:dev") { transitive = false }
     // GT's native BlockMachines also links the Chisel interface during the demolition regression.
-    testImplementation("com.github.GTNewHorizons:Chisel:2.17.34-GTNH:dev") { transitive = false }
+    testImplementation("com.github.GTNewHorizons:Chisel:2.17.39-GTNH:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:CookingForBlockheads:${packVersion("CookingForBlockheads")}:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:Botania:${packVersion("Botania")}:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:FloodLights:${packVersion("FloodLights")}:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:Jabba:${packVersion("Jabba")}:dev") { transitive = false }
     testImplementation("com.github.GTNewHorizons:StorageDrawers:${packVersion("StorageDrawers")}:dev") { transitive = false }
     // Full native GT tile NBT links these APIs. These are the installed 2.9.2 versions and test-only.
-    if (gtmbTarget == "2.9.2") {
+    if (gtmbTarget == "2.9.2" || gtmbTarget == "2.9.3") {
         testRuntimeOnly("com.falsepattern:chunkapi-mc1.7.10:0.8.4:dev") { transitive = false }
         testRuntimeOnly("com.falsepattern:endlessids-mc1.7.10:1.7.4:dev") { transitive = false }
         testRuntimeOnly("com.falsepattern:falsepatternlib-mc1.7.10:1.12.2:dev") { transitive = false }
@@ -65,7 +65,7 @@ dependencies {
         runtimeOnlyNonPublishable("com.github.GTNewHorizons:ArchitectureCraft:${packVersion("ArchitectureCraft")}:dev") { transitive = false }
         runtimeOnlyNonPublishable("com.github.GTNewHorizons:EnderIO:${packVersion("EnderIO")}:dev") { transitive = false }
         // FMP requires CCC >= 1.4.3; 1.4.22 matches GTNH 2.9.0. CreativeCore is embedded in LittleTiles.
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:CodeChickenCore:1.4.22:dev") { transitive = false }
+        runtimeOnlyNonPublishable("com.github.GTNewHorizons:CodeChickenCore:1.4.24:dev") { transitive = false }
         // Exact dependencies from EnderIO 2.10.51/dependencies.gradle; GTNHLib and ModularUI2 are above.
         runtimeOnlyNonPublishable("com.github.GTNewHorizons:EnderCore:${packVersion("EnderCore")}:dev") { transitive = false }
         runtimeOnlyNonPublishable("curse.maven:cofh-lib-220333:2388748") { transitive = false }
@@ -75,7 +75,7 @@ dependencies {
     // UniMixins/MixinExtras 由 usesMixins=true 的 GTNH convention 提供。
     if (providers.gradleProperty("hologramEssentiaSmoke").isPresent()) {
         runtimeOnlyNonPublishable("thaumcraft:Thaumcraft:1.7.10-4.2.3.5:dev") { transitive = false }
-        runtimeOnlyNonPublishable("com.github.GTNewHorizons:ThaumicEnergistics:1.7.68-GTNH:dev") { transitive = false }
+        runtimeOnlyNonPublishable("com.github.GTNewHorizons:ThaumicEnergistics:1.8.2-GTNH:dev") { transitive = false }
     }
     if (providers.gradleProperty("hologramCoordinateSmoke").isPresent()) {
         runtimeOnlyNonPublishable("com.github.GTNewHorizons:Nuclear-Control:2.7.17:dev") { transitive = false }

@@ -20,7 +20,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gtPlusPlus.xmod.gregtech.common.tileentities.machines.multi.processing.MTEIndustrialWashPlantLegacy;
 
 /** Uses GT5U's actual legacy washer construction and water/air chain; no substitute shape or build callback. */
@@ -61,7 +60,7 @@ final class HologramWasherPreparationRegression {
         Field definition = TestSupport.field(MTEIndustrialWashPlantLegacy.class, "STRUCTURE_DEFINITION");
         Object oldDefinition = definition.get(null);
         boolean instrument = StructureLibAPI.isInstrumentEnabled();
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         // The detached loader has no Forge event-class transformer (the normal game does).
         // Register the real consumer on the untransformed event's inherited listener list so the
         // washer's actual StructureLib walker/fireEvent reaches production capture. No visits are invented.
@@ -179,8 +178,10 @@ final class HologramWasherPreparationRegression {
     private static void restored(boolean instrument, boolean updates) {
         SimpleAssert
             .eq(instrument, StructureLibAPI.isInstrumentEnabled(), "washer advancement restores instrumentation");
-        SimpleAssert
-            .eq(updates, RunnableMachineUpdate.isCurrentThreadEnabled(), "washer advancement restores machine updates");
+        SimpleAssert.eq(
+            updates,
+            HologramGtMachineUpdates.isCurrentThreadEnabled(),
+            "washer advancement restores machine updates");
     }
 
     /** Only replaces unavailable GT++ casing registration; native construction and machine checks stay inherited. */

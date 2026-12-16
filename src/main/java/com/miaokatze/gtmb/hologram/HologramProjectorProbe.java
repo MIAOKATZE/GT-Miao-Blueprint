@@ -1171,10 +1171,10 @@ final class HologramProjectorProbe {
         ForgeDirection original = null;
         World previousWorld = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         int mask = 0;
         try {
-            if (updates) gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             simulation.controller.setWorldObj(simulation.world);
             if (candidate && !place(sample, p)) return 0;
             if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)) return 0;
@@ -1190,8 +1190,8 @@ final class HologramProjectorProbe {
             } finally {
                 simulation.world.edit(recording);
                 simulation.controller.setWorldObj(previousWorld);
-                if (gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
-                    gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+                if (HologramGtMachineUpdates.isCurrentThreadEnabled() != updates)
+                    HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             }
         }
     }

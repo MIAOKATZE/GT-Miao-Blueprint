@@ -1298,17 +1298,9 @@ public final class HologramConstructionJobsRegression {
         return session;
     }
 
-    @SuppressWarnings("unchecked")
     private static void updates(HologramSession session) throws Exception {
-        Field handlers = TestSupport.field(RunnableMachineUpdate.class, "perWorldHandler");
-        Map<net.minecraft.world.World, RunnableMachineUpdate> nativeQueue = (Map<net.minecraft.world.World, RunnableMachineUpdate>) handlers
-            .get(null);
-        var saved = new java.util.HashMap<>(nativeQueue);
-        boolean global = RunnableMachineUpdate.isEnabled(), thread = RunnableMachineUpdate.isCurrentThreadEnabled();
-        try {
-            nativeQueue.clear();
-            RunnableMachineUpdate.setEnabled(true);
-            RunnableMachineUpdate.setCurrentThreadEnabled(true);
+        try (var queue = GtMachineUpdateTestSupport.open()) {
+            Map<net.minecraft.world.World, RunnableMachineUpdate> nativeQueue = queue.handlers;
             var source = new Source(session, Collections.emptyList());
             source.waiting = true;
             var job = HologramConstructionJobs.start(UUID.randomUUID(), 4, source);
@@ -1323,7 +1315,7 @@ public final class HologramConstructionJobsRegression {
             SimpleAssert
                 .that(nativeQueue.isEmpty(), "native requests from multiple slices remain job-local until termination");
             SimpleAssert.that(
-                RunnableMachineUpdate.isCurrentThreadEnabled(),
+                HologramGtMachineUpdates.isCurrentThreadEnabled(),
                 "every yielded slice restores the original thread switch");
             HologramConstructionJobs.cancel(session.player, job.request);
             SimpleAssert.that(
@@ -1341,20 +1333,20 @@ public final class HologramConstructionJobsRegression {
                 failed.end == HologramConstructionJobs.End.FAILED && nativeQueue.containsKey(session.player.worldObj),
                 "exceptions flush actual native requests through the same terminal boundary");
             SimpleAssert.that(
-                RunnableMachineUpdate.isCurrentThreadEnabled(),
+                HologramGtMachineUpdates.isCurrentThreadEnabled(),
                 "exception cleanup restores the native thread switch");
             nativeQueue.clear();
-            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             var disabled = new HologramMachineUpdateBatch.Updates();
             try (var scope = disabled.open()) {
                 HologramMachineUpdateBatch.suppressDuplicate(session.player.worldObj, 8, 64, 0);
                 disabled.finish();
             }
             SimpleAssert.that(
-                !RunnableMachineUpdate.isCurrentThreadEnabled() && nativeQueue.isEmpty(),
+                !HologramGtMachineUpdates.isCurrentThreadEnabled() && nativeQueue.isEmpty(),
                 "an originally disabled caller is never forced on");
-            RunnableMachineUpdate.setCurrentThreadEnabled(true);
-            RunnableMachineUpdate.setMachineUpdateValues(session.player.worldObj, 9, 64, 0);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(true);
+            HologramGtMachineUpdates.setMachineUpdateValues(session.player.worldObj, 9, 64, 0);
             SimpleAssert.that(
                 nativeQueue.containsKey(session.player.worldObj),
                 "unrelated native updates outside the scope remain immediate");
@@ -1371,11 +1363,6 @@ public final class HologramConstructionJobsRegression {
             HologramConstructionJobs.cancel(session.player, preparing.request);
             SimpleAssert
                 .that(nativeQueue.isEmpty(), "preparation requests were not captured and re-flushed at terminal");
-        } finally {
-            nativeQueue.clear();
-            nativeQueue.putAll(saved);
-            RunnableMachineUpdate.setEnabled(global);
-            RunnableMachineUpdate.setCurrentThreadEnabled(thread);
         }
     }
 
@@ -1431,7 +1418,7 @@ public final class HologramConstructionJobsRegression {
         public boolean prepare(long deadline) throws IOException {
             prepares++;
             if (emitUpdates && !HologramMachineUpdateBatch.suppressDuplicate(session.player.worldObj, prepares, 64, 0))
-                RunnableMachineUpdate.setMachineUpdateValues(session.player.worldObj, prepares, 64, 0);
+                HologramGtMachineUpdates.setMachineUpdateValues(session.player.worldObj, prepares, 64, 0);
             if (fail) throw new IOException("fixture preparation failed");
             return !waiting;
         }

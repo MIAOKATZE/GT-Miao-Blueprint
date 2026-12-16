@@ -53,7 +53,6 @@ import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.CommonBaseMetaTileEntity;
 import gregtech.api.metatileentity.CommonMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchInputBus;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.BlockMachines;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.tileentities.machines.multi.MTEVacuumFreezer;
@@ -835,150 +834,153 @@ public final class HologramDemolitionRegression {
         Object previousTemporary = temporary.get();
         Block previousMachines = GregTechAPI.sBlockMachines;
         ItemStack previousHeld = player.getHeldItem();
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        GregTechAPI.sBlockMachines = machines;
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
-        player.inventory.mainInventory[0] = new ItemStack(new ItemNekoHologramProjector());
-        try {
-            BaseMetaTileEntity first = nativeHatch(unsafe, world, 0, null);
-            world.block = machines;
-            world.metadata = 0;
-            world.tile = first;
-            HologramDemolition.Removal firstResult = HologramDemolition.removeBlock(player, world, 0, 64, 0);
-            ItemStack empty = nativeMachineDrop(firstResult);
-            BaseMetaTileEntity second = nativeHatch(unsafe, world, 193, null);
-            world.block = machines;
-            world.metadata = 0;
-            world.tile = second;
-            HologramDemolition.Removal secondResult = HologramDemolition.removeBlock(player, world, 193, 64, -21);
-            ItemStack elsewhere = nativeMachineDrop(secondResult);
-            SimpleAssert.that(
-                ItemStack.areItemStackTagsEqual(empty, elsewhere),
-                "two real empty GT input buses at different coordinates have equal native item NBT");
-            ItemStack[] recovered = new ItemStack[3];
-            recovered[1] = empty.copy();
-            ItemStack additional = elsewhere.copy();
-            HologramMaterials.insertRecovery(recovered, 0, 64, additional);
-            SimpleAssert.eq(
-                2,
-                recovered[1].stackSize,
-                "real native GT input bus drops stack through ordinary inventory insertion");
-            SimpleAssert.eq(0, additional.stackSize, "the second native bus needs no extra slot");
-
-            ItemStack cargo = new ItemStack(Items.diamond, 57);
-            NBTTagCompound cargoNbt = new NBTTagCompound();
-            cargoNbt.setString("native-cargo", "原生 GT 仓室内容物完整 NBT");
-            cargo.setTagCompound(cargoNbt);
-            BaseMetaTileEntity loaded = nativeHatch(unsafe, world, -51, cargo);
-            world.block = machines;
-            world.metadata = 0;
-            world.tile = loaded;
-            HologramDemolition.Removal loadedResult = HologramDemolition.removeBlock(player, world, -51, 64, -21);
-            ItemStack loadedShell = nativeMachineDrop(loadedResult);
-            int diamonds = 0;
-            for (ItemStack drop : loadedResult.drops) if (drop.getItem() == Items.diamond) {
-                diamonds += drop.stackSize;
-                SimpleAssert
-                    .eq(cargoNbt, drop.getTagCompound(), "real GT native inventory drops preserve exact item NBT");
-            }
-            SimpleAssert.eq(57, diamonds, "real GT block break drops every cargo item exactly once");
-            SimpleAssert.eq(2, loadedResult.drops.size(), "real GT cargo is independent of its single machine shell");
-            SimpleAssert.that(
-                loaded.getStackInSlot(0) == null && world.tile == null,
-                "real GT breakBlock clears the delivered inventory and removes its tile");
-            SimpleAssert.that(
-                ItemStack.areItemStackTagsEqual(empty, loadedShell),
-                "ordinary GT bus contents are native independent drops rather than sealed full-TE payload");
-
-            BaseMetaTileEntity configured = nativeHatch(unsafe, world, 71, null);
-            Field color = TestSupport.field(CommonBaseMetaTileEntity.class, "mColor");
-            color.setByte(configured, (byte) 5);
-            world.block = machines;
-            world.metadata = 0;
-            world.tile = configured;
-            ItemStack colored = nativeMachineDrop(HologramDemolition.removeBlock(player, world, 71, 64, -21));
-            SimpleAssert.eq(
-                (byte) 5,
-                colored.getTagCompound()
-                    .getByte("mColor"),
-                "GT native retained configuration survives");
-            SimpleAssert.that(
-                !ItemStack.areItemStackTagsEqual(empty, colored),
-                "different legitimate native item NBT never force-merges");
-            BaseMetaTileEntity creative = nativeHatch(unsafe, world, 92, new ItemStack(Items.diamond, 57));
-            world.block = machines;
-            world.metadata = 0;
-            world.tile = creative;
-            player.capabilities.isCreativeMode = true;
+        try (GtMachineUpdateTestSupport.Scope ignored = GtMachineUpdateTestSupport.open()) {
+            boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+            GregTechAPI.sBlockMachines = machines;
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
+            player.inventory.mainInventory[0] = new ItemStack(new ItemNekoHologramProjector());
             try {
-                var result = HologramDemolition.removeBlock(player, world, 92, 64, -21);
-                SimpleAssert.that(
-                    result.removed && result.failure == null && world.tile == null,
-                    "creative preserves real GT delayed harvestBlock removal");
-                SimpleAssert.that(
-                    result.drops.isEmpty() && world.liveItems == 0 && creative.getStackInSlot(0) == null,
-                    "real GT creative shell and cargo are consumed without delivery or source entities");
-
-                BaseMetaTileEntity wholeHatch = nativeHatch(unsafe, world, 93, new ItemStack(Items.diamond, 57));
+                BaseMetaTileEntity first = nativeHatch(unsafe, world, 0, null);
                 world.block = machines;
                 world.metadata = 0;
-                world.tile = wholeHatch;
-                result = HologramDemolition.removeBlock(
-                    player,
-                    world,
-                    93,
-                    64,
-                    -21,
-                    () -> true,
-                    () -> true,
-                    (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == wholeHatch,
-                    true);
-                SimpleAssert.that(
-                    result.removed && result.failure == null
-                        && result.drops.isEmpty()
-                        && world.liveItems == 0
-                        && world.block == Blocks.air
-                        && world.tile == null
-                        && wholeHatch.getStackInSlot(0) == null,
-                    "native creative removal clears the exact GT hatch and its contents without spawning drops");
-
-                BaseMetaTileEntity controller = new BaseMetaTileEntity();
-                // The native freezer builds its casing definition on demand.
-                new MTEVacuumFreezer("demolition_regression_freezer").setBaseMetaTileEntity(controller);
-                controller.setMetaTileID((short) 1000);
-                controller.setWorldObj(world);
-                controller.xCoord = 94;
-                controller.yCoord = 64;
-                controller.zCoord = -21;
+                world.tile = first;
+                HologramDemolition.Removal firstResult = HologramDemolition.removeBlock(player, world, 0, 64, 0);
+                ItemStack empty = nativeMachineDrop(firstResult);
+                BaseMetaTileEntity second = nativeHatch(unsafe, world, 193, null);
                 world.block = machines;
                 world.metadata = 0;
-                world.tile = controller;
-                result = HologramDemolition.removeBlock(
-                    player,
-                    world,
-                    94,
-                    64,
-                    -21,
-                    () -> true,
-                    () -> true,
-                    (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == controller,
-                    true);
+                world.tile = second;
+                HologramDemolition.Removal secondResult = HologramDemolition.removeBlock(player, world, 193, 64, -21);
+                ItemStack elsewhere = nativeMachineDrop(secondResult);
                 SimpleAssert.that(
-                    result.removed && result.failure == null
-                        && result.drops.isEmpty()
-                        && world.liveItems == 0
-                        && world.block == Blocks.air
-                        && world.tile == null,
-                    "native creative removal fully clears the exact GT controller without spawning drops");
+                    ItemStack.areItemStackTagsEqual(empty, elsewhere),
+                    "two real empty GT input buses at different coordinates have equal native item NBT");
+                ItemStack[] recovered = new ItemStack[3];
+                recovered[1] = empty.copy();
+                ItemStack additional = elsewhere.copy();
+                HologramMaterials.insertRecovery(recovered, 0, 64, additional);
+                SimpleAssert.eq(
+                    2,
+                    recovered[1].stackSize,
+                    "real native GT input bus drops stack through ordinary inventory insertion");
+                SimpleAssert.eq(0, additional.stackSize, "the second native bus needs no extra slot");
+
+                ItemStack cargo = new ItemStack(Items.diamond, 57);
+                NBTTagCompound cargoNbt = new NBTTagCompound();
+                cargoNbt.setString("native-cargo", "原生 GT 仓室内容物完整 NBT");
+                cargo.setTagCompound(cargoNbt);
+                BaseMetaTileEntity loaded = nativeHatch(unsafe, world, -51, cargo);
+                world.block = machines;
+                world.metadata = 0;
+                world.tile = loaded;
+                HologramDemolition.Removal loadedResult = HologramDemolition.removeBlock(player, world, -51, 64, -21);
+                ItemStack loadedShell = nativeMachineDrop(loadedResult);
+                int diamonds = 0;
+                for (ItemStack drop : loadedResult.drops) if (drop.getItem() == Items.diamond) {
+                    diamonds += drop.stackSize;
+                    SimpleAssert
+                        .eq(cargoNbt, drop.getTagCompound(), "real GT native inventory drops preserve exact item NBT");
+                }
+                SimpleAssert.eq(57, diamonds, "real GT block break drops every cargo item exactly once");
+                SimpleAssert
+                    .eq(2, loadedResult.drops.size(), "real GT cargo is independent of its single machine shell");
+                SimpleAssert.that(
+                    loaded.getStackInSlot(0) == null && world.tile == null,
+                    "real GT breakBlock clears the delivered inventory and removes its tile");
+                SimpleAssert.that(
+                    ItemStack.areItemStackTagsEqual(empty, loadedShell),
+                    "ordinary GT bus contents are native independent drops rather than sealed full-TE payload");
+
+                BaseMetaTileEntity configured = nativeHatch(unsafe, world, 71, null);
+                Field color = TestSupport.field(CommonBaseMetaTileEntity.class, "mColor");
+                color.setByte(configured, (byte) 5);
+                world.block = machines;
+                world.metadata = 0;
+                world.tile = configured;
+                ItemStack colored = nativeMachineDrop(HologramDemolition.removeBlock(player, world, 71, 64, -21));
+                SimpleAssert.eq(
+                    (byte) 5,
+                    colored.getTagCompound()
+                        .getByte("mColor"),
+                    "GT native retained configuration survives");
+                SimpleAssert.that(
+                    !ItemStack.areItemStackTagsEqual(empty, colored),
+                    "different legitimate native item NBT never force-merges");
+                BaseMetaTileEntity creative = nativeHatch(unsafe, world, 92, new ItemStack(Items.diamond, 57));
+                world.block = machines;
+                world.metadata = 0;
+                world.tile = creative;
+                player.capabilities.isCreativeMode = true;
+                try {
+                    var result = HologramDemolition.removeBlock(player, world, 92, 64, -21);
+                    SimpleAssert.that(
+                        result.removed && result.failure == null && world.tile == null,
+                        "creative preserves real GT delayed harvestBlock removal");
+                    SimpleAssert.that(
+                        result.drops.isEmpty() && world.liveItems == 0 && creative.getStackInSlot(0) == null,
+                        "real GT creative shell and cargo are consumed without delivery or source entities");
+
+                    BaseMetaTileEntity wholeHatch = nativeHatch(unsafe, world, 93, new ItemStack(Items.diamond, 57));
+                    world.block = machines;
+                    world.metadata = 0;
+                    world.tile = wholeHatch;
+                    result = HologramDemolition.removeBlock(
+                        player,
+                        world,
+                        93,
+                        64,
+                        -21,
+                        () -> true,
+                        () -> true,
+                        (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == wholeHatch,
+                        true);
+                    SimpleAssert.that(
+                        result.removed && result.failure == null
+                            && result.drops.isEmpty()
+                            && world.liveItems == 0
+                            && world.block == Blocks.air
+                            && world.tile == null
+                            && wholeHatch.getStackInSlot(0) == null,
+                        "native creative removal clears the exact GT hatch and its contents without spawning drops");
+
+                    BaseMetaTileEntity controller = new BaseMetaTileEntity();
+                    // The native freezer builds its casing definition on demand.
+                    new MTEVacuumFreezer("demolition_regression_freezer").setBaseMetaTileEntity(controller);
+                    controller.setMetaTileID((short) 1000);
+                    controller.setWorldObj(world);
+                    controller.xCoord = 94;
+                    controller.yCoord = 64;
+                    controller.zCoord = -21;
+                    world.block = machines;
+                    world.metadata = 0;
+                    world.tile = controller;
+                    result = HologramDemolition.removeBlock(
+                        player,
+                        world,
+                        94,
+                        64,
+                        -21,
+                        () -> true,
+                        () -> true,
+                        (source, meta, tile) -> source == GregTechAPI.sBlockMachines && meta == 0 && tile == controller,
+                        true);
+                    SimpleAssert.that(
+                        result.removed && result.failure == null
+                            && result.drops.isEmpty()
+                            && world.liveItems == 0
+                            && world.block == Blocks.air
+                            && world.tile == null,
+                        "native creative removal fully clears the exact GT controller without spawning drops");
+                } finally {
+                    player.capabilities.isCreativeMode = false;
+                }
             } finally {
-                player.capabilities.isCreativeMode = false;
+                player.inventory.mainInventory[0] = previousHeld;
+                GregTechAPI.sBlockMachines = previousMachines;
+                HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
+                if (previousTemporary == null) temporary.remove();
+                else temporary.set(previousTemporary);
             }
-        } finally {
-            player.inventory.mainInventory[0] = previousHeld;
-            GregTechAPI.sBlockMachines = previousMachines;
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
-            if (previousTemporary == null) temporary.remove();
-            else temporary.set(previousTemporary);
         }
     }
 

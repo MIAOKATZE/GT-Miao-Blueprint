@@ -45,7 +45,6 @@ import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.tileentities.machines.multi.beamcrafting.MTELargeHadronCollider;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import tectech.thing.metaTileEntity.multi.godforge.MTEForgeOfGods;
@@ -231,14 +230,14 @@ final class HologramProjectorSimulation implements AutoCloseable {
         if (owner != Thread.currentThread() || stage == Stage.DONE)
             throw new IllegalStateException("LOCAL_NATIVE_PREVIEW_SCOPE");
         if (System.nanoTime() >= deadline) return false;
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled(),
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled(),
             instrument = !StructureLibAPI.isInstrumentEnabled();
         HologramProjectorSimulation previous = ACTIVE.get();
         HologramChannelTrace.Scope trace = HologramChannelTrace.begin(context);
         boolean details = HologramStockActionTrace.detailed();
         if (details && firstStepNanos == 0L) firstStepNanos = System.nanoTime();
         try {
-            if (updates) RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             if (instrument) StructureLibAPI.enableInstrument(this);
             instrumented = instrument;
             ACTIVE.set(this);
@@ -308,8 +307,8 @@ final class HologramProjectorSimulation implements AutoCloseable {
             if (previous == null) ACTIVE.remove();
             else ACTIVE.set(previous);
             if (instrument) StructureLibAPI.disableInstrument();
-            if (RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
-                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            if (HologramGtMachineUpdates.isCurrentThreadEnabled() != updates)
+                HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             controller.setWorldObj(baseWorld);
         }
     }
@@ -490,14 +489,14 @@ final class HologramProjectorSimulation implements AutoCloseable {
             return false;
         World old = controller.getWorldObj();
         controller.setWorldObj(world);
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
-            if (updates) RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             machine.clearHatches();
             return machine.checkStructure(true, tile);
         } finally {
-            if (RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
-                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            if (HologramGtMachineUpdates.isCurrentThreadEnabled() != updates)
+                HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             controller.setWorldObj(old);
         }
     }

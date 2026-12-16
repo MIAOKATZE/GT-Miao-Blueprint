@@ -30,7 +30,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.enums.ItemList;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatchOutput;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.tileentities.machines.multi.MTEDistillationTower;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -369,15 +368,15 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
     void prepareObstruction(HologramDedicatedTopologyAudit audit) {
         audit.stageObstruction(replacementCap, () -> {
             require(!obstruction && empty(replacementCap), "The new cap coordinate was not originally empty");
-            boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             try {
                 require(
                     world.setBlock(x(replacementCap), y(replacementCap), z(replacementCap), Blocks.diamond_block, 0, 2),
                     "The independent actor could not obstruct the new cap");
                 obstruction = true;
             } finally {
-                RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+                HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             }
         });
     }
@@ -511,8 +510,8 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
 
     @Override
     public void close() {
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             for (long key : owned) {
                 if (empty(key)) continue;
@@ -529,7 +528,7 @@ final class HologramDedicatedDistillationFixture implements AutoCloseable {
             }
             owned.clear();
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 }

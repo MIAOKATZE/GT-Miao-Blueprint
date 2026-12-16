@@ -32,17 +32,8 @@ public final class HologramMachineUpdateBatchRegression {
         var unsafe = (sun.misc.Unsafe) field.get(null);
         var world = world(unsafe);
         var peer = world(unsafe);
-        boolean global = RunnableMachineUpdate.isEnabled();
-        boolean thread = RunnableMachineUpdate.isCurrentThreadEnabled();
-        // Isolate existing suite events. Private queue reflection is test evidence only, never production ABI.
-        Field handlersField = TestSupport.field(RunnableMachineUpdate.class, "perWorldHandler");
-        @SuppressWarnings("unchecked")
-        var handlers = (Map<World, RunnableMachineUpdate>) handlersField.get(null);
-        var previousHandlers = new HashMap<>(handlers);
-        handlers.clear();
-        try {
-            RunnableMachineUpdate.setEnabled(true);
-            RunnableMachineUpdate.setCurrentThreadEnabled(true);
+        try (var queue = GtMachineUpdateTestSupport.open()) {
+            var handlers = queue.handlers;
             passThrough(world, handlers);
             threadIsolation(world);
             handlers.clear(); // thread-isolation terminal flush is a separate fixture, not the next test's work.
@@ -50,11 +41,27 @@ public final class HologramMachineUpdateBatchRegression {
             drainWithinSlice(world, handlers);
             drainFailureAndNesting(world, handlers);
             disconnectedNeighbors(world, peer, handlers);
+            preservesCableQueue(world, queue.cables, handlers);
+        }
+    }
+
+    private static void preservesCableQueue(World world, Map<World, Object> cables,
+        Map<World, RunnableMachineUpdate> handlers) {
+        Object sentinel = new Object();
+        cables.put(world, sentinel);
+        try {
+            var updates = new HologramMachineUpdateBatch.Updates();
+            try (var ignored = updates.open()) {
+                seed(world, 0, 64, 0);
+                drain();
+            }
+            updates.finish();
+            HologramGtMachineUpdates.endTick();
+            SimpleAssert
+                .that(cables.get(world) == sentinel, "machine update batching and drain never clear cable queue");
         } finally {
+            cables.remove(world);
             handlers.clear();
-            handlers.putAll(previousHandlers);
-            RunnableMachineUpdate.setEnabled(global);
-            RunnableMachineUpdate.setCurrentThreadEnabled(thread);
         }
     }
 
@@ -96,18 +103,18 @@ public final class HologramMachineUpdateBatchRegression {
         }
         SimpleAssert.eq(1, queued(handlers, world), "exception terminal flush retains the original world's seed");
         SimpleAssert.eq(1, queued(handlers, peer), "other callback worlds retain independent seeds");
-        SimpleAssert.that(RunnableMachineUpdate.isCurrentThreadEnabled(), "scope finally restores enabled thread");
+        SimpleAssert.that(HologramGtMachineUpdates.isCurrentThreadEnabled(), "scope finally restores enabled thread");
         handlers.clear();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         var disabled = new HologramMachineUpdateBatch.Updates();
         try (var ignored = disabled.open()) {
             seed(world, 0, 64, 0);
         }
         disabled.finish();
         SimpleAssert.that(
-            !RunnableMachineUpdate.isCurrentThreadEnabled() && handlers.isEmpty(),
+            !HologramGtMachineUpdates.isCurrentThreadEnabled() && handlers.isEmpty(),
             "originally disabled updates remain disabled with no invented requests");
-        RunnableMachineUpdate.setCurrentThreadEnabled(true);
+        HologramGtMachineUpdates.setCurrentThreadEnabled(true);
     }
 
     private static void threadIsolation(World world) throws InterruptedException {
@@ -148,7 +155,7 @@ public final class HologramMachineUpdateBatchRegression {
             seed(peer, 0, 64, 0);
         }
         updates.finish();
-        RunnableMachineUpdate.endTick();
+        HologramGtMachineUpdates.endTick();
         SimpleAssert.eq(1, left.updates, "first broken component receives native propagation");
         SimpleAssert.eq(1, right.updates, "disconnected second component receives native propagation");
         SimpleAssert.eq(1, otherWorld.updates, "all callback worlds are flushed");
@@ -176,12 +183,13 @@ public final class HologramMachineUpdateBatchRegression {
                 drain();
                 SimpleAssert
                     .eq(2, duringDrain.updates, "explicit native drains keep callback updates outside suppression");
-                SimpleAssert
-                    .that(!RunnableMachineUpdate.isCurrentThreadEnabled(), "drain restores the enclosing slice switch");
+                SimpleAssert.that(
+                    !HologramGtMachineUpdates.isCurrentThreadEnabled(),
+                    "drain restores the enclosing slice switch");
                 seed(world, 0, 64, 0);
             }
             updates.finish();
-            RunnableMachineUpdate.endTick();
+            HologramGtMachineUpdates.endTick();
             SimpleAssert.eq(2, trigger.updates, "post-drain construction requests remain deliverable at terminal");
         } finally {
             world.occupants.clear();
@@ -198,25 +206,26 @@ public final class HologramMachineUpdateBatchRegression {
                 try (var paused = HologramMachineUpdateBatch.pauseForDrain();
                     var nested = HologramMachineUpdateBatch.pauseForDrain()) {
                     SimpleAssert.that(
-                        RunnableMachineUpdate.isCurrentThreadEnabled(),
+                        HologramGtMachineUpdates.isCurrentThreadEnabled(),
                         "nested drain preserves native callback execution");
                     handlers.clear();
                     throw new IllegalStateException("failed native drain");
                 }
             } catch (IllegalStateException expected) {}
-            SimpleAssert.that(!RunnableMachineUpdate.isCurrentThreadEnabled(), "failed drain restores enclosing scope");
+            SimpleAssert
+                .that(!HologramGtMachineUpdates.isCurrentThreadEnabled(), "failed drain restores enclosing scope");
             seed(world, 100, 64, 0);
         }
         updates.finish();
         SimpleAssert.eq(1, queued(handlers, world), "failure does not discard later native requests");
-        SimpleAssert.that(RunnableMachineUpdate.isCurrentThreadEnabled(), "outer finally restores native switch");
+        SimpleAssert.that(HologramGtMachineUpdates.isCurrentThreadEnabled(), "outer finally restores native switch");
         handlers.clear();
     }
 
     /** Detached bootstrap has no Mixin transformer; execute its exact wrap boundary around real GT endTick. */
     private static void drain() {
         try (var paused = HologramMachineUpdateBatch.pauseForDrain()) {
-            RunnableMachineUpdate.endTick();
+            HologramGtMachineUpdates.endTick();
         }
     }
 
@@ -238,7 +247,7 @@ public final class HologramMachineUpdateBatchRegression {
 
     private static void seed(World world, int x, int y, int z) {
         if (!HologramMachineUpdateBatch.suppressDuplicate(world, x, y, z))
-            RunnableMachineUpdate.setMachineUpdateValues(world, x, y, z);
+            HologramGtMachineUpdates.setMachineUpdateValues(world, x, y, z);
     }
 
     private static final class Updateable extends TileEntity implements IMachineBlockUpdateable {

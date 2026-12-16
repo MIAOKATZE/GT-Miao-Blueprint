@@ -53,7 +53,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.api.metatileentity.implementations.MTEMultiBlockBase;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 
 /** Owned-save fixture preparation, natural formation, then three explicit readonly center observations. */
@@ -549,15 +548,15 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             constructionBenchmarkCreative = true;
             world.setBlockToAir(x, y, z);
         }
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
-            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             while (resetForConstruction.hasNext() && System.nanoTime() < deadline) {
                 var at = resetForConstruction.next();
                 world.setBlockToAir(x + at.x(), y + at.y(), z + at.z());
             }
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
         if (resetForConstruction.hasNext()) return false;
         resetForConstruction = null;
@@ -955,7 +954,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
 
     private void prepareNativeCenter() throws Exception {
         long start = System.nanoTime();
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         net.minecraft.world.IWorldAccess writes = (net.minecraft.world.IWorldAccess) java.lang.reflect.Proxy
             .newProxyInstance(
                 net.minecraft.world.IWorldAccess.class.getClassLoader(),
@@ -980,7 +979,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
                 });
         world.addWorldAccess(writes);
         try {
-            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             assertNativeChunks("before-native-preparation");
             mutationStarted = true;
             report.setBoolean("cleanupPending", true);
@@ -1027,7 +1026,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             report.setDouble("nativeFixturePreparationMs", (System.nanoTime() - start) / 1_000_000.0);
         } finally {
             world.removeWorldAccess(writes);
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 
@@ -1443,9 +1442,9 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             geometry.close();
             geometry = null;
         }
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
-            RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             if (mutationStarted) {
                 assertNativeChunks("before-cleanup");
                 // Disable empty fixture machines before removal; no real business inventory is seeded by this probe.
@@ -1485,7 +1484,7 @@ public final class HologramCenterNeighborRuntimeProbe implements AutoCloseable {
             report.setBoolean("foreignControllerRetainedForClientUi", false);
             done = true;
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 

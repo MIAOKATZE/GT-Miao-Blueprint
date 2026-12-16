@@ -9,7 +9,6 @@ import net.minecraft.world.World;
 
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 
-import gregtech.api.threads.RunnableMachineUpdate;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /** Native updates are suppressed per slice and published from the owning job's terminal boundary. */
@@ -33,7 +32,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         }
 
         void changed(World world, int x, int y, int z) {
-            if (!RunnableMachineUpdate.isEnabled()) return;
+            if (!HologramGtMachineUpdates.isEnabled()) return;
             var scope = CURRENT.get();
             if (scope != null && !scope.enabled) return;
             var recorded = seeds.get(world);
@@ -43,7 +42,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         }
 
         void removed(World world, int x, int y, int z, boolean wasMachine) {
-            if (!wasMachine || !RunnableMachineUpdate.isEnabled()) return;
+            if (!wasMachine || !HologramGtMachineUpdates.isEnabled()) return;
             var scope = CURRENT.get();
             if (scope != null && !scope.enabled) return;
             var recorded = seeds.get(world);
@@ -67,7 +66,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         }
 
         private void flush() {
-            if (!RunnableMachineUpdate.isEnabled() || !RunnableMachineUpdate.isCurrentThreadEnabled()) return;
+            if (!HologramGtMachineUpdates.isEnabled() || !HologramGtMachineUpdates.isCurrentThreadEnabled()) return;
             for (var entry : seeds.entrySet()) {
                 var positions = entry.getValue()
                     .iterator();
@@ -76,7 +75,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
                     int x = CoordinatePacker.unpackX(p), y = CoordinatePacker.unpackY(p),
                         z = CoordinatePacker.unpackZ(p);
                     if (entry.getKey()
-                        .blockExists(x, y, z)) RunnableMachineUpdate.setMachineUpdateValues(entry.getKey(), x, y, z);
+                        .blockExists(x, y, z)) HologramGtMachineUpdates.setMachineUpdateValues(entry.getKey(), x, y, z);
                 }
             }
             seeds.clear();
@@ -93,9 +92,9 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         previous = CURRENT.get();
         this.updates = previous == null ? updates : previous.updates;
         this.temporary = temporary && previous == null;
-        enabled = previous == null ? RunnableMachineUpdate.isCurrentThreadEnabled() : previous.enabled;
+        enabled = previous == null ? HologramGtMachineUpdates.isCurrentThreadEnabled() : previous.enabled;
         CURRENT.set(this);
-        if (DRAIN.get() == null) RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        if (DRAIN.get() == null) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
     }
 
     static HologramMachineUpdateBatch open() {
@@ -105,7 +104,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
     public static boolean suppressDuplicate(World world, int x, int y, int z) {
         var scope = CURRENT.get();
         if (scope == null || DRAIN.get() != null) return false;
-        if (scope.enabled && RunnableMachineUpdate.isEnabled()) scope.updates.add(world, x, y, z);
+        if (scope.enabled && HologramGtMachineUpdates.isEnabled()) scope.updates.add(world, x, y, z);
         return true;
     }
 
@@ -116,14 +115,14 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
     public static final class Drain implements AutoCloseable {
 
         private final Drain previous = DRAIN.get();
-        private final boolean enabled = RunnableMachineUpdate.isCurrentThreadEnabled();
+        private final boolean enabled = HologramGtMachineUpdates.isCurrentThreadEnabled();
         private boolean closed;
 
         private Drain() {
             DRAIN.set(this);
             var scope = CURRENT.get();
             if (scope != null && scope.enabled) {
-                RunnableMachineUpdate.setCurrentThreadEnabled(true);
+                HologramGtMachineUpdates.setCurrentThreadEnabled(true);
                 scope.updates.flush();
             }
         }
@@ -131,7 +130,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         public void close() {
             if (closed) return;
             closed = true;
-            RunnableMachineUpdate.setCurrentThreadEnabled(enabled);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(enabled);
             if (previous == null) DRAIN.remove();
             else DRAIN.set(previous);
         }
@@ -143,7 +142,7 @@ public final class HologramMachineUpdateBatch implements AutoCloseable {
         closed = true;
         if (previous == null) {
             CURRENT.remove();
-            RunnableMachineUpdate.setCurrentThreadEnabled(enabled);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(enabled);
             if (temporary || updates.finishing) updates.flush();
         } else CURRENT.set(previous);
     }

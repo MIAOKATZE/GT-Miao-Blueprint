@@ -29,7 +29,6 @@ import com.mojang.authlib.GameProfile;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.INEIPreviewModifier;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.threads.RunnableMachineUpdate;
 
 /** Testlab oracle using the real pinned BlockRenderer world, item source, and preview actor. */
 public final class HologramNativeControllerBrowserReference {
@@ -62,8 +61,8 @@ public final class HologramNativeControllerBrowserReference {
         }
         ChannelDataAccessor.setChannelData(trigger, "gt_hatch", 1);
 
-        boolean update = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean update = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             ItemStack stack = item.copy();
             stack.getItem()
@@ -91,7 +90,7 @@ public final class HologramNativeControllerBrowserReference {
             }
             if (modifier != null) modifier.onPreviewStructureComplete(trigger);
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(update);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(update);
         }
 
         Map<?, ?> blocks = (Map<?, ?>) tracked.getField("blockMap")

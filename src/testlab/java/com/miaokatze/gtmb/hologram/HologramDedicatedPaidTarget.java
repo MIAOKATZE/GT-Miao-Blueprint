@@ -33,7 +33,6 @@ import gregtech.api.enums.ItemList;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import tectech.thing.metaTileEntity.multi.godforge.structure.ForgeOfGodsStructureString;
@@ -283,8 +282,8 @@ final class HologramDedicatedPaidTarget {
     }
 
     void clear() throws IOException {
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             for (var port : ports) {
                 if (empty(port.x, port.y, port.z)) continue;
@@ -307,7 +306,7 @@ final class HologramDedicatedPaidTarget {
             bodyOwned = false;
             controllerOwned = false;
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             for (var ticket : tickets) ForgeChunkManager.releaseTicket(ticket);
             tickets.clear();
         }

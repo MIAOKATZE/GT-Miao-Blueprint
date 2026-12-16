@@ -11,23 +11,28 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
 
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -37,6 +42,7 @@ import com.miaokatze.gtmb.asm.GtmbHologramLateMixinLoader;
 public final class PlatformLinkageContracts {
 
     private final Map<String, ClassNode> platform = new HashMap<>();
+    private final Map<String, ClassNode> production = new LinkedHashMap<>();
     private final List<String> failures = new ArrayList<>();
     private final Set<String> compiledMixins = new HashSet<>();
     private final Set<Set<?>> terrainSelectors = new HashSet<>();
@@ -52,6 +58,12 @@ public final class PlatformLinkageContracts {
     private static final String BLOCK_SRG = "func_147439_a";
     private static final String LIGHT_MCP = "getLightBrightnessForSkyBlocks";
     private static final String LIGHT_SRG = "func_72802_i";
+    private static final String UPDATE_MANAGER = "gregtech/api/threads/RunnableUpdateManager";
+    private static final String MIXIN_PREFIX = "com/miaokatze/gtmb/mixin/";
+    private static final String LEGACY_UPDATE_INTERNAL = MIXIN_PREFIX
+        + GtmbHologramLateMixinLoader.LEGACY_UPDATE_MIXIN.replace('.', '/');
+    private static final String MANAGER_UPDATE_INTERNAL = MIXIN_PREFIX
+        + GtmbHologramLateMixinLoader.MANAGER_UPDATE_MIXIN.replace('.', '/');
     private static final List<String> TERRAIN_HOOKS = Arrays.asList(
         "hologram.MixinAssemblyWorldSlice",
         "hologram.MixinAssemblyMeshingTask",
@@ -60,6 +72,18 @@ public final class PlatformLinkageContracts {
         "hologram.MixinAssemblyEmptySectionUpload");
     private static final String CELERITAS = "com/gtnewhorizons/angelica/rendering/celeritas/";
     private static final String CHUNKS = "org/embeddedt/embeddium/impl/render/chunk/";
+    private static final Set<String> INJECTOR_ANNOTATIONS = new HashSet<>(
+        Arrays.asList(
+            "Lorg/spongepowered/asm/mixin/injection/Inject;",
+            "Lorg/spongepowered/asm/mixin/injection/Redirect;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",
+            "Lorg/spongepowered/asm/mixin/Overwrite;",
+            "Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;",
+            "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;",
+            "Lcom/llamalad7/mixinextras/injector/wrapmethod/WrapMethod;"));
 
     public static void main(String[] args) throws Exception {
         PlatformLinkageContracts contract = new PlatformLinkageContracts();
@@ -91,24 +115,32 @@ public final class PlatformLinkageContracts {
                     p -> p.toString()
                         .endsWith(".class"))::iterator) {
                     try (InputStream in = Files.newInputStream(path)) {
-                        contract.check(read(in, 0));
+                        ClassNode node = read(in, 0);
+                        contract.production.put(node.name, node);
+                        if (isMixinClass(node)) contract.compiledMixins.add(node.name);
                     }
                 }
             }
         }
-        contract.checkRegistrations();
+        Set<String> selectedMixins = contract.checkRegistrations(args[0]);
+        Set<String> unselectedMixins = new HashSet<>(contract.compiledMixins);
+        unselectedMixins.removeAll(selectedMixins);
+        contract.verifyBytecode(selectedMixins, unselectedMixins);
         contract.checkTerrainRenderer(new File(args[3]));
         if (!contract.failures.isEmpty()) throw new AssertionError(String.join("\n", contract.failures));
-        // The original 16 hooks plus all seven client assembly hooks must survive packaging.
+        // The original 16 hooks plus all seven client assembly hooks plus the 293 update manager hook must survive.
         if (contract.references < 100 || contract.selectors < 25
-            || contract.compiledMixins.size() < 23
+            || contract.compiledMixins.size() < 24
+            || selectedMixins.size() < 23
             || contract.targets < 3)
             throw new AssertionError(
                 "Incomplete platform coverage: references=" + contract.references
                     + ", selectors="
                     + contract.selectors
-                    + ", mixins="
+                    + ", compiledMixins="
                     + contract.compiledMixins.size()
+                    + ", selectedMixins="
+                    + selectedMixins.size()
                     + ", targets="
                     + contract.targets);
         System.out.println(
@@ -118,10 +150,37 @@ public final class PlatformLinkageContracts {
                 + " external member links and "
                 + contract.selectors
                 + " Mixin selectors, "
+                + selectedMixins.size()
+                + "/"
                 + contract.compiledMixins.size()
-                + " Mixin classes and "
+                + " selected/compiled Mixin classes and "
                 + contract.targets
                 + " injection target members verified; no game/GL execution");
+    }
+
+    /** In-memory verification entry point for deterministic unit/negative tests. */
+    static List<String> verifySynthetic(Map<String, ClassNode> platformTypes, Map<String, ClassNode> productionTypes,
+        Set<String> registeredAll, Set<String> selectedMixins, boolean expectManagerUpdate) {
+        PlatformLinkageContracts contract = new PlatformLinkageContracts();
+        contract.platform.putAll(platformTypes);
+        contract.production.putAll(productionTypes);
+        for (ClassNode node : productionTypes.values()) if (isMixinClass(node)) contract.compiledMixins.add(node.name);
+        contract.checkRegistrationSets(registeredAll, selectedMixins, expectManagerUpdate);
+        Set<String> unselected = new HashSet<>(contract.compiledMixins);
+        unselected.removeAll(selectedMixins);
+        contract.verifyBytecode(selectedMixins, unselected);
+        return Collections.unmodifiableList(contract.failures);
+    }
+
+    private static boolean isMixinClass(ClassNode node) {
+        return hasAnnotation(node.visibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;")
+            || hasAnnotation(node.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/Mixin;");
+    }
+
+    private static boolean hasAnnotation(List<AnnotationNode> annotations, String desc) {
+        if (annotations == null) return false;
+        for (AnnotationNode annotation : annotations) if (desc.equals(annotation.desc)) return true;
+        return false;
     }
 
     private static ClassNode read(InputStream in, int flags) throws Exception {
@@ -130,9 +189,21 @@ public final class PlatformLinkageContracts {
         return node;
     }
 
-    private void checkRegistrations() throws Exception {
-        Set<String> registered = new HashSet<>();
+    private boolean hasPlatformClassResource(String resource) {
+        return resource != null && resource.endsWith(".class")
+            && platform.containsKey(resource.substring(0, resource.length() - 6));
+    }
+
+    private static boolean expectedUpdateManagerForPack(String label) {
+        if ("2.9.0".equals(label) || "2.9.1".equals(label) || "2.9.2".equals(label)) return false;
+        if ("2.9.3".equals(label)) return true;
+        throw new AssertionError("Unmapped GTNH pack label in expected conditional-mixin matrix: " + label);
+    }
+
+    private Set<String> checkRegistrations(String packLabel) throws Exception {
+        Set<String> staticMixins = new HashSet<>();
         Set<String> optional = new HashSet<>(Arrays.asList("chisel", "angelica"));
+        String hologramPrefix = null;
         for (String name : Arrays.asList("mixins.gtmb.json", "mixins.gtmb.hologram.json")) {
             try (InputStream in = getClass().getClassLoader()
                 .getResourceAsStream(name)) {
@@ -142,30 +213,91 @@ public final class PlatformLinkageContracts {
                 String prefix = config.get("package")
                     .getAsString()
                     .replace('.', '/') + "/";
+                if (name.equals("mixins.gtmb.hologram.json")) hologramPrefix = prefix;
                 for (String side : Arrays.asList("mixins", "client", "server")) if (config.has(side)) {
                     for (var mixin : config.getAsJsonArray(side)) {
                         String relative = mixin.getAsString();
                         if (TERRAIN_HOOKS.contains(relative))
                             failures.add("Optional Angelica hook must be selected by the late loader");
-                        registered.add(prefix + relative.replace('.', '/'));
+                        staticMixins.add(prefix + relative.replace('.', '/'));
                     }
                 }
-                if (name.equals("mixins.gtmb.hologram.json"))
-                    for (String relative : GtmbHologramLateMixinLoader.forEnvironment(true, optional))
-                        registered.add(prefix + relative.replace('.', '/'));
             }
         }
-        for (String hook : TERRAIN_HOOKS) if (!GtmbHologramLateMixinLoader.forEnvironment(true, optional)
-            .contains(hook) || GtmbHologramLateMixinLoader.forEnvironment(false, optional)
-                .contains(hook)
-            || GtmbHologramLateMixinLoader.forEnvironment(true, Collections.emptySet())
-                .contains(hook))
-            failures.add(hook + " was not gated by both client side and installed mod");
+        Predicate<String> probe = this::hasPlatformClassResource;
+        boolean expectManager = expectedUpdateManagerForPack(packLabel);
+        if (probe.test(GtmbHologramLateMixinLoader.UPDATE_MANAGER_RESOURCE) != expectManager) failures.add(
+            "Tested graph " + packLabel
+                + " RunnableUpdateManager presence="
+                + !expectManager
+                + " disagrees with expected matrix="
+                + expectManager);
+        List<String> selectedClient = GtmbHologramLateMixinLoader.forEnvironment(true, optional, probe);
+        List<String> selectedServer = GtmbHologramLateMixinLoader.forEnvironment(false, optional, probe);
+        List<String> selectedNoOptional = GtmbHologramLateMixinLoader
+            .forEnvironment(true, Collections.emptySet(), probe);
+        for (String hook : TERRAIN_HOOKS)
+            if (!selectedClient.contains(hook) || selectedServer.contains(hook) || selectedNoOptional.contains(hook))
+                failures.add(hook + " was not gated by both client side and installed mod");
+        assertSingleUpdateChoice(packLabel + " client", selectedClient, expectManager);
+        assertSingleUpdateChoice(packLabel + " server", selectedServer, expectManager);
+        assertSingleUpdateChoice(packLabel + " no-optional", selectedNoOptional, expectManager);
+
+        Set<String> registeredAll = new HashSet<>(staticMixins);
+        for (boolean hasManager : new boolean[] { false, true }) {
+            Predicate<String> envProbe = r -> hasManager
+                && GtmbHologramLateMixinLoader.UPDATE_MANAGER_RESOURCE.equals(r);
+            for (String relative : GtmbHologramLateMixinLoader.forEnvironment(true, optional, envProbe))
+                registeredAll.add(hologramPrefix + relative.replace('.', '/'));
+        }
+        Set<String> selectedFull = new HashSet<>(staticMixins);
+        for (String relative : selectedClient) selectedFull.add(hologramPrefix + relative.replace('.', '/'));
+        checkRegistrationSets(registeredAll, selectedFull, expectManager);
+        return selectedFull;
+    }
+
+    private void assertSingleUpdateChoice(String label, List<String> selected, boolean expectManager) {
+        boolean hasLegacy = selected.contains(GtmbHologramLateMixinLoader.LEGACY_UPDATE_MIXIN);
+        boolean hasManager = selected.contains(GtmbHologramLateMixinLoader.MANAGER_UPDATE_MIXIN);
+        if (hasLegacy == hasManager) failures.add(
+            label + " must select exactly one GT machine update mixin (legacy="
+                + hasLegacy
+                + ", manager="
+                + hasManager
+                + ")");
+        if (expectManager && !hasManager)
+            failures.add(label + " must select " + GtmbHologramLateMixinLoader.MANAGER_UPDATE_MIXIN);
+        if (!expectManager && !hasLegacy)
+            failures.add(label + " must select " + GtmbHologramLateMixinLoader.LEGACY_UPDATE_MIXIN);
+    }
+
+    private void checkRegistrationSets(Set<String> registeredAll, Set<String> selected, boolean expectManager) {
+        boolean hasLegacy = selected.contains(LEGACY_UPDATE_INTERNAL);
+        boolean hasManager = selected.contains(MANAGER_UPDATE_INTERNAL);
+        if (hasLegacy && hasManager) failures.add("Both legacy and 2.9.3 machine update mixins are selected together");
+        if (!hasLegacy && !hasManager) failures.add("Neither legacy nor 2.9.3 machine update mixin is selected");
+        if (expectManager && !hasManager) failures.add("Expected 2.9.3 machine update mixin to be selected");
+        if (!expectManager && !hasLegacy) failures.add("Expected legacy machine update mixin to be selected");
         Set<String> unregistered = new HashSet<>(compiledMixins);
-        unregistered.removeAll(registered);
-        registered.removeAll(compiledMixins);
-        if (!registered.isEmpty() || !unregistered.isEmpty()) failures.add(
-            "Mixin registration differs from compiled bytecode: missing=" + registered + ", unused=" + unregistered);
+        unregistered.removeAll(registeredAll);
+        Set<String> missingCompiled = new HashSet<>(registeredAll);
+        missingCompiled.removeAll(compiledMixins);
+        if (!missingCompiled.isEmpty() || !unregistered.isEmpty()) failures.add(
+            "Mixin registration differs from compiled bytecode: missing=" + missingCompiled
+                + ", unused="
+                + unregistered);
+        Set<String> unknownSelected = new HashSet<>(selected);
+        unknownSelected.removeAll(compiledMixins);
+        if (!unknownSelected.isEmpty())
+            failures.add("Selected mixins missing from compiled bytecode: " + unknownSelected);
+    }
+
+    private void verifyBytecode(Set<String> selectedMixins, Set<String> unselectedMixins) {
+        for (ClassNode source : production.values()) {
+            boolean isMixin = compiledMixins.contains(source.name);
+            if (isMixin && unselectedMixins.contains(source.name)) continue;
+            check(source, isMixin, unselectedMixins);
+        }
     }
 
     /** Check the actual declaring override in each namespace and the worker call that reaches it. */
@@ -331,9 +463,39 @@ public final class PlatformLinkageContracts {
         return null;
     }
 
-    private void link(String source, String owner, String name, String desc, boolean field, boolean isStatic) {
+    private void checkForbiddenTypeRef(String source, String referencedInternal, boolean isMixin,
+        Set<String> unselectedMixins) {
+        if (referencedInternal == null) return;
+        if (!isMixin && UPDATE_MANAGER.equals(referencedInternal))
+            failures.add(source + " shared path hard-links 2.9.3-only type " + UPDATE_MANAGER);
+        if (unselectedMixins.contains(referencedInternal))
+            failures.add(source + " reaches unselected conditional mixin " + referencedInternal);
+        if (owned(referencedInternal) && type(referencedInternal) == null)
+            failures.add(source + " references missing platform type " + referencedInternal);
+    }
+
+    private void checkDescriptor(String source, String desc, boolean isMixin, Set<String> unselectedMixins) {
+        if (desc == null) return;
+        if (desc.startsWith("(")) {
+            for (Type arg : Type.getArgumentTypes(desc)) checkType(source, arg, isMixin, unselectedMixins);
+            checkType(source, Type.getReturnType(desc), isMixin, unselectedMixins);
+        } else {
+            checkType(source, Type.getType(desc), isMixin, unselectedMixins);
+        }
+    }
+
+    private void checkType(String source, Type type, boolean isMixin, Set<String> unselectedMixins) {
+        if (type.getSort() == Type.ARRAY) type = type.getElementType();
+        if (type.getSort() == Type.OBJECT)
+            checkForbiddenTypeRef(source, type.getInternalName(), isMixin, unselectedMixins);
+    }
+
+    private void link(String source, String owner, String name, String desc, boolean field, boolean isStatic,
+        boolean isMixin, Set<String> unselectedMixins) {
         if (owner.equals("codechicken/nei/ClientHandler") && name.equals("loadSettingsFile"))
             failures.add(source + " must use the compatible bundled-default helper, not " + owner + "." + name + desc);
+        checkForbiddenTypeRef(source, owner, isMixin, unselectedMixins);
+        checkDescriptor(source, desc, isMixin, unselectedMixins);
         if (!owned(owner)) return;
         references++;
         Integer access = member(owner, name, desc, field, new HashSet<>());
@@ -341,11 +503,17 @@ public final class PlatformLinkageContracts {
             failures.add(source + " -> " + owner + "." + name + desc + " missing or staticness changed");
     }
 
-    private void check(ClassNode source) {
+    private void check(ClassNode source, boolean isMixin, Set<String> unselectedMixins) {
+        if (!isMixin) {
+            checkForbiddenTypeRef(source.name, source.superName, false, unselectedMixins);
+            if (source.interfaces != null)
+                for (String itf : source.interfaces) checkForbiddenTypeRef(source.name, itf, false, unselectedMixins);
+            for (FieldNode field : source.fields) checkDescriptor(source.name, field.desc, false, unselectedMixins);
+        }
         for (MethodNode method : source.methods) {
+            if (!isMixin) checkDescriptor(source.name, method.desc, false, unselectedMixins);
             for (AbstractInsnNode instruction : method.instructions.toArray()) {
-                if (instruction instanceof MethodInsnNode) {
-                    MethodInsnNode call = (MethodInsnNode) instruction;
+                if (instruction instanceof MethodInsnNode call) {
                     // Forge strips the S35 NBT getter on a dedicated server. Only the receiving hook may use it.
                     if (source.name.endsWith("/MixinHologramControllerFormation")
                         && call.owner.equals("net/minecraft/network/play/server/S35PacketUpdateTileEntity")
@@ -359,19 +527,30 @@ public final class PlatformLinkageContracts {
                         call.name,
                         call.desc,
                         false,
-                        call.getOpcode() == Opcodes.INVOKESTATIC);
-                } else if (instruction instanceof FieldInsnNode) {
-                    FieldInsnNode call = (FieldInsnNode) instruction;
+                        call.getOpcode() == Opcodes.INVOKESTATIC,
+                        isMixin,
+                        unselectedMixins);
+                } else if (instruction instanceof FieldInsnNode call) {
                     link(
                         source.name,
                         call.owner,
                         call.name,
                         call.desc,
                         true,
-                        call.getOpcode() == Opcodes.GETSTATIC || call.getOpcode() == Opcodes.PUTSTATIC);
-                } else if (instruction instanceof InvokeDynamicInsnNode) {
-                    for (Object argument : ((InvokeDynamicInsnNode) instruction).bsmArgs) {
-                        if (argument instanceof Handle) checkHandle(source.name, (Handle) argument);
+                        call.getOpcode() == Opcodes.GETSTATIC || call.getOpcode() == Opcodes.PUTSTATIC,
+                        isMixin,
+                        unselectedMixins);
+                } else if (instruction instanceof TypeInsnNode typeInsn) {
+                    String internal = typeInsn.desc.startsWith("[") ? Type.getType(typeInsn.desc)
+                        .getElementType()
+                        .getInternalName() : typeInsn.desc;
+                    checkForbiddenTypeRef(source.name, internal, isMixin, unselectedMixins);
+                } else if (instruction instanceof LdcInsnNode ldc && ldc.cst instanceof Type type) {
+                    checkType(source.name, type, isMixin, unselectedMixins);
+                } else if (instruction instanceof InvokeDynamicInsnNode indy) {
+                    for (Object argument : indy.bsmArgs) {
+                        if (argument instanceof Handle handle)
+                            checkHandle(source.name, handle, isMixin, unselectedMixins);
                     }
                 }
             }
@@ -385,42 +564,54 @@ public final class PlatformLinkageContracts {
                 String key = (String) annotation.values.get(i);
                 if (!key.equals("targets") && !key.equals("value")) continue;
                 for (Object value : (List<?>) annotation.values.get(i + 1)) {
-                    String owner = value instanceof org.objectweb.asm.Type
-                        ? ((org.objectweb.asm.Type) value).getInternalName()
+                    String owner = value instanceof Type ? ((Type) value).getInternalName()
                         : value.toString()
                             .replace('.', '/');
-                    compiledMixins.add(source.name);
                     if (type(owner) == null) failures.add(source.name + " Mixin class missing: " + owner);
                     for (MethodNode method : source.methods) {
-                        checkSelectors(source.name, owner, method.visibleAnnotations);
-                        checkSelectors(source.name, owner, method.invisibleAnnotations);
-                        checkShadow(source.name, owner, method.name, method.desc, false, method.visibleAnnotations);
+                        checkSelectors(source.name, owner, method, method.visibleAnnotations);
+                        checkSelectors(source.name, owner, method, method.invisibleAnnotations);
+                        checkShadow(
+                            source.name,
+                            owner,
+                            method.name,
+                            method.desc,
+                            false,
+                            (method.access & Opcodes.ACC_STATIC) != 0,
+                            method.visibleAnnotations);
                     }
-                    for (FieldNode field : source.fields)
-                        checkShadow(source.name, owner, field.name, field.desc, true, field.visibleAnnotations);
+                    for (FieldNode field : source.fields) checkShadow(
+                        source.name,
+                        owner,
+                        field.name,
+                        field.desc,
+                        true,
+                        (field.access & Opcodes.ACC_STATIC) != 0,
+                        field.visibleAnnotations);
                 }
             }
         }
     }
 
-    private void checkHandle(String source, Handle handle) {
+    private void checkHandle(String source, Handle handle, boolean isMixin, Set<String> unselectedMixins) {
         int tag = handle.getTag();
         boolean field = tag >= Opcodes.H_GETFIELD && tag <= Opcodes.H_PUTSTATIC;
         boolean isStatic = tag == Opcodes.H_GETSTATIC || tag == Opcodes.H_PUTSTATIC || tag == Opcodes.H_INVOKESTATIC;
-        link(source, handle.getOwner(), handle.getName(), handle.getDesc(), field, isStatic);
+        link(source, handle.getOwner(), handle.getName(), handle.getDesc(), field, isStatic, isMixin, unselectedMixins);
     }
 
-    private void checkSelectors(String source, String owner, List<AnnotationNode> annotations) {
+    private void checkSelectors(String source, String owner, MethodNode handler, List<AnnotationNode> annotations) {
         if (annotations == null) return;
+        boolean handlerStatic = (handler.access & Opcodes.ACC_STATIC) != 0;
         for (AnnotationNode annotation : annotations) {
             if (annotation.values == null) continue;
             checkTargets(source, annotation);
+            boolean checkStaticness = INJECTOR_ANNOTATIONS.contains(annotation.desc);
             for (int i = 0; i < annotation.values.size(); i += 2) {
                 if (!annotation.values.get(i)
                     .equals("method")) continue;
                 Object values = annotation.values.get(i + 1);
-                List<?> alternatives = values instanceof List<?> ? (List<?>) values
-                    : java.util.Collections.singletonList(values);
+                List<?> alternatives = values instanceof List<?> ? (List<?>) values : Collections.singletonList(values);
                 if (owner.equals(SLICE)
                     && annotation.desc.equals("Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;"))
                     terrainSelectors.add(new HashSet<>(alternatives));
@@ -443,21 +634,40 @@ public final class PlatformLinkageContracts {
                             && alternatives.contains(LIGHT_MCP + PACKED_LIGHT)) name = LIGHT_MCP;
                     }
                     selectors++;
-                    if (member(owner, name, desc, false, new HashSet<>()) == null)
+                    Integer targetAccess = member(owner, name, desc, false, new HashSet<>());
+                    if (targetAccess == null) {
                         failures.add(source + " Mixin selector missing: " + owner + "." + selector);
+                    } else if (checkStaticness && !"<init>".equals(name) && !"<clinit>".equals(name)) {
+                        boolean targetStatic = (targetAccess & Opcodes.ACC_STATIC) != 0;
+                        if (targetStatic != handlerStatic) failures.add(
+                            source + "."
+                                + handler.name
+                                + " staticness mismatch (handlerStatic="
+                                + handlerStatic
+                                + ", targetStatic="
+                                + targetStatic
+                                + ") for "
+                                + owner
+                                + "."
+                                + selector);
+                    }
                 }
             }
         }
     }
 
-    private void checkShadow(String source, String owner, String name, String desc, boolean field,
+    private void checkShadow(String source, String owner, String name, String desc, boolean field, boolean isStatic,
         List<AnnotationNode> annotations) {
         if (annotations == null) return;
         for (AnnotationNode annotation : annotations) {
             if (!annotation.desc.equals("Lorg/spongepowered/asm/mixin/Shadow;")) continue;
             targets++;
-            if (member(owner, name, desc, field, new HashSet<>()) == null)
+            Integer access = member(owner, name, desc, field, new HashSet<>());
+            if (access == null) {
                 failures.add(source + " Mixin shadow missing: " + owner + "." + name + desc);
+            } else if (((access & Opcodes.ACC_STATIC) != 0) != isStatic) {
+                failures.add(source + " Mixin shadow staticness mismatch: " + owner + "." + name + desc);
+            }
         }
     }
 
@@ -498,5 +708,4 @@ public final class PlatformLinkageContracts {
                 == null) failures.add(source + " Mixin injection target missing: " + target);
         }
     }
-
 }

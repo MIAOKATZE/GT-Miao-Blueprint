@@ -74,7 +74,7 @@ def linkageAsm = configurations.create('gtnhLinkageAsm') {
 }
 dependencies.add(linkageAsm.name, 'org.ow2.asm:asm-tree:9.9')
 def linkageTasks = []
-def primaryPack = providers.gradleProperty('gtmbTargetGtnh').getOrElse('2.9.2')
+def primaryPack = providers.gradleProperty('gtmbTargetGtnh').getOrElse('2.9.3')
 def coreArtifact = project.ext.gtmbCoreArtifact
 def profiles = compatibilityMatrix.collectEntries { pack, versions ->
     def profile = [version: pack, dependencies: versions]
@@ -161,7 +161,7 @@ tasks.register('verifyGTNHPlatformLinkage') {
 
 tasks.register('resolveGTNHCompatibilityFixtures') {
     group = 'verification'
-    description = 'Resolve and fingerprint isolated GTNH 2.9.0/2.9.1/2.9.2 fixture graphs (no game launch).'
+    description = 'Resolve and fingerprint isolated GTNH 2.9.0/2.9.1/2.9.2/2.9.3 fixture graphs (no game launch).'
     dependsOn(profiles.values())
 }
 

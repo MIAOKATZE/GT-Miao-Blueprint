@@ -456,8 +456,8 @@ def recover_gtmb_world(registry, evidence_root, run_id, execute, case=None, bund
     else:
         receipt.update(originalChecksStatus=checks.get('status'), checksSHA256=host.sha(checks_path))
     if reopen:
-        if item.get('pack') != 'GTNH 2.9.2':
-            raise RuntimeError('Native recovery requires the registered GTNH 2.9.2 client')
+        if item.get('pack') != 'GTNH 2.9.3':
+            raise RuntimeError('Native recovery requires the registered GTNH 2.9.3 client')
         profile, identify_witness = native_cases[case]
         native_witness = identify_witness(plan, report, result, evidence, world, run_id)
         artifacts = native_recovery_bundle(bundle, plan)

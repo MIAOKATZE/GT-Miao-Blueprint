@@ -38,7 +38,6 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 import gregtech.api.metatileentity.BaseMetaTileEntity;
 import gregtech.api.metatileentity.implementations.MTEEnhancedMultiBlockBase;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.misc.GTStructureChannels;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -193,8 +192,8 @@ final class HologramFormedActionPreparation implements AutoCloseable {
         if (detached == null && stage == Stage.READ) initialize();
         var source = detached;
         var previousWorld = source == null ? null : source.controller.getWorldObj();
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        if (updates) RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         if (source != null) source.controller.setWorldObj(source.world);
         try {
             while (stage != Stage.DONE && System.nanoTime() < deadline) {
@@ -281,8 +280,8 @@ final class HologramFormedActionPreparation implements AutoCloseable {
                     }
                 }
             } finally {
-                if (RunnableMachineUpdate.isCurrentThreadEnabled() != updates)
-                    RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+                if (HologramGtMachineUpdates.isCurrentThreadEnabled() != updates)
+                    HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             }
         }
         return stage == Stage.DONE;

@@ -23,7 +23,6 @@ import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.modularui.IControllerWithOptionalFeatures;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
-import gregtech.api.threads.RunnableMachineUpdate;
 import gregtech.common.blocks.ItemMachines;
 
 /** Native item state is paid as part of the exact material, never pasted as free machine configuration. */
@@ -103,8 +102,8 @@ final class HologramGtNativeItemState {
             new IOException(String.join("; ", energy.warnings)));
         IMetaTileEntity prototype = ItemMachines.getMetaTileEntity(paid);
         if (prototype == null) throw new IOException("GT native item is unregistered");
-        boolean updates = RunnableMachineUpdate.isCurrentThreadEnabled();
-        RunnableMachineUpdate.setCurrentThreadEnabled(false);
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
+        HologramGtMachineUpdates.setCurrentThreadEnabled(false);
         try {
             GregTechAPI.addDummyWorld(PlacementWorld.class);
             PlacementWorld world = HologramResourceWorld.create(PlacementWorld::new);
@@ -152,7 +151,7 @@ final class HologramGtNativeItemState {
         } catch (RuntimeException | LinkageError invalid) {
             throw new IOException("GT native item state cannot be verified", invalid);
         } finally {
-            RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
         }
     }
 

@@ -683,9 +683,9 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         var inherited = configuration.getTagList("siteActualBlocks", 10);
         if (configuration.getBoolean("footprintOnly")) return true;
         boolean recording = world.edit(true);
-        boolean updates = gregtech.api.threads.RunnableMachineUpdate.isCurrentThreadEnabled();
+        boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
-            gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(false);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             while (siteBlockCursor < inherited.tagCount() && System.nanoTime() < deadline) {
                 var row = inherited.getCompoundTagAt(siteBlockCursor++);
                 int x = Math.addExact(controller.xCoord, row.getInteger("x"));
@@ -733,7 +733,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             inheritedSite = Collections.emptyList();
             return true;
         } finally {
-            gregtech.api.threads.RunnableMachineUpdate.setCurrentThreadEnabled(updates);
+            HologramGtMachineUpdates.setCurrentThreadEnabled(updates);
             world.edit(recording);
         }
     }
