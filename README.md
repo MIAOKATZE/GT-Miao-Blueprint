@@ -10,16 +10,18 @@
   <img alt="Minecraft 1.7.10" src="https://img.shields.io/badge/Minecraft-1.7.10-blue.svg">
   <img alt="Forge 10.13.4.1614" src="https://img.shields.io/badge/Forge-10.13.4.1614-blue.svg">
   <img alt="GTMB latest release" src="https://img.shields.io/github/v/release/MIAOKATZE/GT-Miao-Blueprint?label=GTMB&amp;color=green">
-  <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH 2.9.2" src="https://img.shields.io/badge/GTNH-2.9.2-blue.svg"></a>
+  <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH 2.9.0-2.9.3" src="https://img.shields.io/badge/GTNH-2.9.0--2.9.3-orange.svg"></a>
   <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases"><img alt="Releases" src="https://img.shields.io/badge/Downloads-Releases-green.svg"></a>
 </p>
 
 | 前置 / Requirement | 版本 / Version |
 | --- | --- |
-| GTNH | 2.9.2 |
-| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 1.0.4 或更新版本 / 1.0.4 or later |
+| GTNH | 2.9.0–2.9.3（主测 2.9.3；2.9.0–2.9.2 经静态兼容核对） / 2.9.0–2.9.3 (tested on 2.9.3; 2.9.0–2.9.2 statically verified) |
+| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 最低 1.0.4，随附推荐 1.0.7 / Minimum 1.0.4, bundled recommended 1.0.7 |
 
-客户端和服务端均须手动安装 Core 1.0.4 或更新版本的普通 JAR。
+**安装与第一步：** 在 [Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v*.jar` 与 `miaokatzecore-v1.0.7.jar`（勿装 `-dev.jar` / `-sources.jar`），**客户端与服务端均须放入 `mods/`**；进服后用 1 个 StructureLib 全息投影仪无序合成**猫猫蓝图全息投影仪**，手持右键即可打开工作台。
+
+*Download the ordinary runtime JARs `gtmb-v*.jar` and `miaokatzecore-v1.0.7.jar` (not `-dev.jar` or `-sources.jar`) and install both on **client and server**. Craft one StructureLib Hologram Projector into a **Neko Blueprint Hologram Projector**, then right-click to open the workspace.*
 
 <p align="center">
   <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases">下载 / Download</a> ·
@@ -34,20 +36,27 @@
 
 ## 三档投影仪模式 / Three projector modes
 
-手持投影仪，**按住 Shift 连续右键切换，松开 Shift 进入所选模式，Esc 取消选择**。
+手持**猫猫蓝图全息投影仪**，**按住 Shift 连续右键切换，松开 Shift 进入所选模式，Esc 取消选择**。
 
-背包里悬停投影仪或装饰抵用券时，按 **[Alt+V]** 轮换常规、详细和简略。投影仪显示蓝图站地址，详细档附可扫码的二维码；抵用券的管理说明也在详细档。这是物品悬停操作，与世界中的框选快捷键分开。固定注解按内容调整高度；仅 AE 注解显示“AE 全部详情”，仅资源阻塞注解显示“处理阻塞”。
+*Hold the **Neko Blueprint Hologram Projector**, press and hold Shift while right-clicking to cycle modes, release Shift to enter the selected mode, or press Esc to cancel.*
+
+背包里悬停**猫猫蓝图全息投影仪**或**猫猫装饰抵用券**时，按 **[Alt+V]** 轮换常规、详细和简略提示。投影仪显示蓝图站地址，详细档附可扫码的二维码；抵用券的管理说明也在详细档。这是物品悬停操作，与世界中的框选快捷键分开。固定注解按内容调整高度；仅 AE 注解显示“AE 全部详情”，仅资源阻塞注解显示“处理阻塞”。
+
+*While hovering over the **Neko Blueprint Hologram Projector** or **Miao Decoration Voucher** in your inventory, press **[Alt+V]** to cycle Normal, Detailed, and Brief tooltips (separate from world selection hotkeys). Detailed view shows the blueprint site QR code on the projector and admin notes on the voucher.*
 
 区域蓝图按机器自己的存档记录库存。GT 机器保留大堆叠的实际数量，IC2 反应堆按槽位记录元件；连在主机上的反应仓不重复计料。原版物品展示框属于实体：区域导入会记录原选区内最多 1024 个展示框的相对位置、朝向、旋转、展示物注册名与损伤值，作为来源清单保存，不复制实体、展示物或其内部 NBT。
 
+*Region blueprints record machine inventories from native data (preserving large GT stacks and IC2 reactor slots without double-counting attached chambers). Up to 1,024 vanilla Item Frames are recorded as a reference list (position, facing, rotation, item ID/damage) without copying entities or inner NBT.*
+
 抽取 ME 材料时优先查饰品栏，再查背包，跳过未配对、没电、无提取权限或不在范围内的无线终端。社区终端通过 AE 的无线终端注册接口识别。AE 缺料订单由 AE 原生服务计算并分配 CPU；已接受的订单固定使用原网络，产物回网还需要存入权限。
 
+*ME material extraction checks Baubles first, then inventory, skipping unlinked, unpowered, unauthorized, or out-of-range wireless terminals. AE crafting orders use native AE CPU allocation on the original network and require deposit permission to return outputs.*
 
-| 模式 / Mode | 用途 |
+| 模式 / Mode | 用途 / Purpose |
 | --- | --- |
-| **蓝图 / Blueprint** | 采集、编辑和保存结构，预览后按材料施工。 |
-| **剪切 / Cut** | 框选并暂存设备，确认后搬运、放置或原位撤销。 |
-| **拆除 / Demolition** | 框选后核对坐标范围、选择背包或 AE，确认后自上而下按原生掉落规则拆除。所选位置容量不足时，余量才掉到脚下。 |
+| **蓝图 / Blueprint** | 采集、编辑和保存结构，预览后按材料施工。 / Capture, edit and save structures, then preview and build with your materials. |
+| **剪切 / Cut** | 框选并暂存现有设备（确认即从世界移除），再搬运、放置或原位撤销。 / Select and queue existing builds (immediately removed on confirm) to move, place, or undo in place. |
+| **拆除 / Demolition** | 框选后核对坐标范围、选择背包或 AE，确认后自上而下按原生掉落规则拆除。所选位置容量不足时，余量才掉到脚下。 / Confirm coordinates and recovery target (inventory or AE) to dismantle top-down with native drops; overflow drops at your feet. |
 
 <p align="center"><img src="README/projector-modes.png" alt="投影仪三档模式：蓝图、剪切、拆除 / Blueprint, Cut and Demolition modes" width="942"></p>
 
@@ -74,12 +83,12 @@
 | **规划整片工厂 / Plan a factory** | [框选区域并识别成员结构](#regions)，在三维预览中编辑方块与结构参数。 / Capture a region, recognize its structures and edit the plan. |
 | **保存自己的设计 / Save a design** | [进入蓝图工作区](#editing)，用属性侧栏调整结构，在蓝图设置中处理，再到蓝图库命名保存。 / Edit with the Properties sidebar, process in Blueprint Settings, then save in the library. |
 | **搬走已经建好的东西 / Move a build** | [切换剪切模式](#cut)，连续暂存多份结构，分别预览、转向与粘贴。 / Queue cuts, preview each entry and place it elsewhere. |
-| **准备施工物资 / Prepare supplies** | [查看精确材料与 NBT 需求](#materials)，按需提交 ME 补料订单或使用装饰抵用券。 / Inspect exact costs, request AE crafting or select a decoration voucher. |
+| **准备施工物资 / Prepare supplies** | [查看精确材料与 NBT 需求](#materials)，按需提交 ME 补料订单或使用猫猫装饰抵用券。 / Inspect exact costs, request AE crafting or select a Miao Decoration Voucher. |
 | **交流与复用设计 / Share and reuse** | [打开蓝图站](#sharing)浏览、下载与分享，或转交同名 JSON + PNG 文件对。 / Browse the blueprint site or share a JSON + PNG pair. |
 
 <a id="preview"></a>
 
-## 01 · 从控制器开始，看清后再施工 / Project & inspect
+## 01 · 从控制器开始，看清后再施工 / Preview & inspect
 
 **在空地建第一台机器。** 手持投影仪打开「结构」栏，点中央的「选择结构」。搜索机器名称，选中后点「载入投影」。列表里的件数是物品栏、已启用的背包容器和已连接 ME 网络中合计能取出的控制器数量。瞄准空地，调好朝向，右击锁定位置，再右击查看整机用料。确认施工时才动用材料。
 
@@ -93,15 +102,15 @@
 
 **拆除整机**时，点「拆除」直接打开清单，核对机器名称、控制器坐标和机身格数，选回收位置后确认。控制器最后拆。共用部件也会拆掉，相邻机器可能失去成型。按住 Shift 右击可中途停止。拆完、停止或受阻时统一送出实际掉落。等聊天显示「拆除完成」再离开，物品此时已经交付。若有方块拆不动，聊天会给出坐标。已成型机器的预览只在工作台中显示。若机器尚未提供完整的原生结构范围，工作台会显示原因。
 
-**改变机器尺寸**时，在「替换 → 结构等级／信道」选择新值。例如，把已成型的矿物加工集成中心从六扇区改为五扇区，或把蒸馏塔从四层改为三层。工作台先显示目标整机，可筛选将拆下、新增或换掉的格子。点一格查看原件与目标，需要保留现场值时选「继承现场」。核对材料后确认，施工会保留未改的仓室、朝向和库存。新增位置被挡住时，按提示坐标腾出空间再试。
+**改变机器尺寸与多模块结构**时，在「替换 → 结构等级／信道」选择新值。例如，把已成型的矿物加工集成中心从六扇区改为五扇区，或把蒸馏塔从四层改为三层；像**大型强子对撞机**这类多模块结构也支持 1–4 档模块完整投影与拆除，保留束流仓口并跳过未选模块空位。工作台先显示目标整机，可筛选将拆下、新增或换掉的格子。点一格查看原件与目标，需要保留现场值时选「继承现场」。核对材料后确认，施工会保留未改的仓室、朝向和库存。新增位置被挡住时，按提示坐标腾出空间再试。
 
 GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选用大型蒸汽输入舱、无线蒸汽输入舱或普通蒸汽输入舱，也能识别兼容的蒸汽输入、输出总线。手动选择不会自动补齐这些专用舱；机器是否成型仍以原控制器的结构和仓数检查为准。
 
 *Right-click a controller and open **Structure configuration → Source and channels**. Below the scope, choose **Build** for an incomplete machine, or **Replace** or **Demolish** for a formed machine. Click a casing in the model to choose a block or hatch supported at that position. To replace a material tier, open the structure channels. Review the cost and recovered materials before confirming. If demolition stops at a block, its coordinates appear in chat. When you first load a world, leave the workbench open while the controller checks its structure. The model appears with the confirmed sectors and installed hatches.*
 
-*Choose **Demolish** to open the checklist. Check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. Wait for the completion message before leaving. It confirms delivery. The workbench shows a reason if the controller cannot identify its complete structure.*
+*Choose **Demolish** to open the checklist. Check the controller coordinates and body count, choose a recovery destination and confirm. Shared parts are included and adjacent machines may lose formation. The controller comes out last. Shift-right-click to stop early. Drops are sent together when work finishes or stops. Wait for the completion message before leaving. It confirms delivery. The workbench shows a reason if the controller cannot identify its complete structure.*
 
-*To resize a formed machine, choose **Replace** and edit its structure channels. You can change the sector count on the Mineral Processing Integration Center or the height of a distillation tower. Inspect the full target or filter the parts being removed, added or changed. Select a cell to see its old and new parts. Review the materials and confirm. Hatches that stay in place keep their facing and contents. If a new position is occupied, clear the indicated coordinates and preview again.*
+*To resize a formed machine or configure multi-module structures, choose **Replace** and edit its structure channels. You can change the sector count on the Mineral Processing Integration Center, the height of a distillation tower, or 1–4 module tiers on the Large Hadron Collider (preserving beam ports and skipping unselected module slots). Inspect the full target or filter the parts being removed, added or changed. Select a cell to see its old and new parts. Review the materials and confirm. Hatches that stay in place keep their facing and contents. If a new position is occupied, clear the indicated coordinates and preview again. On GTNL 0.2.7-rc2.1 Steam Tree Farms, bronze reinforced wood slots allow manual selection of compatible steam hatches/buses; final formation still follows the controller's own structure checks.*
 
 <p align="center">
   <a href="README/screenshots/20261025/projection-workspace.png"><img src="README/screenshots/20261025/projection-workspace.png" alt="固定控制器的投影工作区与属性工具栏 / Controller-anchored Projection workspace and property tools" width="800"></a><br>
@@ -115,7 +124,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 <a id="regions"></a>
 
-## 02 · 从一台机器到整片区域 / Capture a larger plan
+## 02 · 从一台机器到整片区域 / Capture regions
 
 使用「框选区域」把世界中的一片建设区域导入工作台，**识别其中的成员结构，再在同一张蓝图内查看与编辑**。机器之间的布局、建筑外壳与公共空间可以放在一起规划；识别结果和待处理问题也会在预览中给出提示。
 
@@ -154,7 +163,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 <a id="editing"></a>
 
-## 03 · 在蓝图库直接切换，在蓝图工作区调整与保存 / Switch designs, edit & save
+## 03 · 在蓝图库直接切换，在蓝图工作区调整与保存 / Blueprint editing & save
 
 **库行直接切换当前蓝图并更新中央预览。** 有未保存修改时，在切换前只提示一次是否放弃；取消会保留当前草稿。外层工作区分为投影、蓝图与剪切。右侧「属性」用于编辑方块、结构参数与仓室，「蓝图设置」用于处理身份、坐标和资源，「蓝图库」用于文件管理与保存；三页共用中央画布。规划修改不会立刻改动世界。
 
@@ -220,7 +229,7 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 确认内容后，在已有蓝图中点击选位，再用 **R / Alt+R、方向键或共用的轴线与平面手柄**整体调整；空工作区会直接创建新蓝图。点击高亮「确认放置」后校验冲突，失败保留预览供移动重试。附加对象随蓝图保存，整体选中后可再次编辑；实际建造仍按材料体积核算。详见[文字操作](README/text-blueprints.md)与[图片操作](README/picture-blueprints.md)。
 
-*Pick a position and move or rotate the whole attachment before confirming. Saved attachments remain editable; construction still charges their actual material volume. An empty workspace creates a new blueprint directly.*
+*Pick a position and move or rotate the whole attachment before confirming. Saved attachments remain editable; construction still charges their actual material volume. An empty workspace creates a new blueprint directly. See [Text blueprints](README/text-blueprints.md) and [Picture blueprints](README/picture-blueprints.md).*
 
 ### 私用还是分享，由你逐步确认 / Review for private use or sharing
 
@@ -240,11 +249,15 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 ## 04 · 把蓝图带回世界，锁定后再确认 / Position in the world
 
-施工时，操作者和附近玩家都能看到机器从高处落位。剪切和拆除会在原位置蓄压，随后方块消散。替换时，每段先压掉旧件，再落入新件。临界纠缠奇点稳定装置大小的施工一次完成。超过 4612 个实际变更格时，按格数均分，依次施工。
+施工时，操作者和附近玩家都能看到整座结构从高处同步落位。剪切和拆除会在原位置蓄压，随后方块整批消散。替换时，先压掉旧件，再整批同步落入新件。16,384 格以内的施工可在点击确认后借用已就绪的预览提前起飞进场，触地与实际写入仍由服务端控制。
+
+**动画出现 ≠ 工程完成：** 看到落位或进场动画开始，并不代表服务端已经完成扣料、落块或结算——若服务端因缺料、无权限或现场受阻而拒单或取消，本机进场动画会撤回且不改动世界。实际结果一律以服务端聊天或状态回执为准；即便施工全部完成，也不代表多方块机器已经成型。
 
 如需关闭动画，在 `config/gtmb-animation.cfg` 的 `construction` 区把 `B:enabled` 改为 `false`，重启后生效。只改客户端会关闭自己看到和听到的效果。服主也可以在服务端关闭全服效果。
 
-*You and nearby players can see construction, removal and replacement. Up to 4,612 changed blocks move as one module. Larger jobs split into equally sized modules. During replacement, each original is crushed before its replacement drops into place. Set `B:enabled=false` under `construction` in `config/gtmb-animation.cfg` and restart to disable the effects locally or across the server.*
+*You and nearby players see the whole build drop synchronously in one motion; cut and demolition crush in place and clear together; replacement crushes old blocks first, then drops new blocks synchronously. Jobs up to 16,384 changed blocks may borrow the ready preview for a reversible early approach right after clicking Confirm, while actual placement stays server-controlled.*
+
+***Animation starting ≠ job completed:** Seeing the approach or drop animation start does not mean the server has accepted payment or finished placing blocks—if rejected or cancelled, the early approach withdraws without modifying the world. Always verify actual completion from the server chat/status receipt, and note that completed placement does not certify multiblock formation. Set `B:enabled=false` under `construction` in `config/gtmb-animation.cfg` and restart to disable the effects locally or across the server.*
 
 从蓝图库点击「放置所选蓝图」，在真实环境中检查占地与高度。预览可贴合命中表面，也可悬空；**普通视角下右键立即固定当前位置，边框由绿色切为青色；等距视角改用左键**。调整位置与姿态后，普通视角再右键打开材料确认，等距视角用左键；Esc 取消。
 
@@ -278,9 +291,11 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 ## 05 · 看清每一笔材料，再开工 / Review exact costs
 
-锁定世界预览后，再次右键打开**材料确认窗口**，按窗口内的核算进度与**需求 / 已有 / 缺失**清单，核对放置位置、NBT 保留选项和当前库存，再确认施工。AE 缺料下单、刷新材料与装饰抵用券也在这个窗口操作；服务器按当前放置者核对真实材料、权限与现场条件。
+锁定世界预览后，再次右键打开**材料确认窗口**，按窗口内的核算进度与**需求 / 已有 / 缺失**清单，核对放置位置、NBT 保留选项和当前库存，再确认施工。AE 缺料下单、刷新材料与**猫猫装饰抵用券**也在这个窗口操作；服务器按当前放置者核对真实材料、建筑权限与现场条件。
 
-*After locking the world preview, right-click again to open the material confirmation dialog. Follow its calculation progress and review required, available and missing quantities, placement, retained NBT and current stock before confirming construction. AE ordering, stock refresh and decoration vouchers use this dialog; the server checks actual materials, permissions and site conditions for the current placing player.*
+**权限与失败退款：** 付费施工会校验玩家的建筑权限与 Forge 方块放置/破坏事件。若施工在中途停止、被拒绝或部分失败，未落块的预付材料、流体、源质与能量会按原来源退回；无法立即退回时进入玩家持久回收暂存（若出现待核定的异常凭据，OP4 管理员可用 `/gtmb recovery <player>` 核查与处理）。
+
+*After locking the world preview, right-click again to open the material confirmation dialog. Follow its calculation progress and review required, available and missing quantities, placement, retained NBT and current stock before confirming construction. AE ordering, stock refresh and **Miao Decoration Vouchers** use this dialog; the server checks actual materials, edit permissions, Forge block events and site conditions for the current placing player. If a paid job stops or fails partway, unplaced prepaid items, fluids, essentia and energy are refunded to source or queued in the player's persistent recovery queue (OP4 admins can inspect suspended journals with `/gtmb recovery <player>`).*
 
 蓝图使用无损字典压缩，重复方块描述与 NBT 内容只保存一份，旧格式仍可读取。服务端为每位玩家缓存最多 **10 份、合计 100 MB** 的可信内容，并可直接复用服务器蓝图库中相同哈希的原件；压缩不改变材料、配置与归属信息，实际施工仍绑定当前放置者。
 
@@ -312,13 +327,13 @@ GTNL 0.2.7-rc2.1 蒸汽树场的青铜加固木位置可按原机声明手动选
 
 ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继续，重新打开可查看总进度和结果。按实际产物交付确认完成，材料进入 ME 网络后，**刷新材料，再确认施工**。取消只取消本次订单；已接管未交付的产物在退出或运行时重置时进入玩家回收暂存。退出游戏结束活动订单。
 
-*Submit missing materials through an independent AE crafting request. Closing the window keeps it running; after delivery to ME storage, refresh and confirm construction. Leaving the game ends the active order, with received but undelivered outputs retained for recovery.*
+*Bind a wireless terminal to your target ME network in the usual AE2 way and keep it in range with crafting, extraction, and deposit permissions. **Do not bind the projector to a quantum network**—the quantum binding dialog is only for GTSWN groups inside a blueprint, not AE crafting. Submit missing materials through an independent AE crafting request. Closing the window keeps it running; after delivery to ME storage, refresh and confirm construction. Leaving the game ends the active order, with received but undelivered outputs retained for recovery.*
 
-### 建筑装饰可选抵用券 / Optional Decoration Voucher
+### 建筑装饰可选猫猫装饰抵用券 / Optional Miao Decoration Voucher
 
-无序合成 **2 个原生 StructureLib 全息投影仪 → 1 张装饰抵用券**。在材料确认中主动选用，主背包中的一张券可抵扣**本次施工**允许的建筑 Mod 材料；**GT、AE、工业部件、库存、流体与能量仍按实际需求支付**。有可抵扣方块时即可勾选查看方案，不要求其他材料或券已备齐；生存施工仍须主背包备券，只有成功放置抵扣材料后才消耗券。创造模式无需持券即可核对覆盖范围，施工不消耗券。
+无序合成 **2 个原生 StructureLib 全息投影仪 → 1 张猫猫装饰抵用券**。在材料确认中主动选用，主背包中的一张券可抵扣**本次施工**允许的建筑 Mod 材料；**GT、AE、工业部件、库存、流体与能量仍按实际需求支付**。有可抵扣方块时即可勾选查看方案，不要求其他材料或券已备齐；生存施工仍须主背包备券，只有成功放置抵扣材料后才消耗券。创造模式无需持券即可核对覆盖范围，施工不消耗券。
 
-*Craft a voucher from two native StructureLib projectors and select it for one construction job. It covers eligible decoration only, is consumed when covered material is placed, and is not consumed in creative mode.*
+*Craft a **Miao Decoration Voucher** from two native StructureLib projectors and select it for one construction job. It covers eligible decoration only, is consumed when covered material is placed, and is not consumed in creative mode.*
 
 服务器可在 `config/gtmb-decoration-voucher.cfg` 的 `decorationVoucher.enabled` 与 `allowedModIds` 调整启用状态和建筑 Mod，修改后重启生效。
 
@@ -332,9 +347,16 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 
 ## 06 · 连续剪切，排队搬家 / Queue cuts & move builds
 
-想移动已经建好的机器或建筑，切换到**剪切模式**。它使用当前存档中每位玩家独立的暂存队列，通过原生快照携带方块、机器数据与库存，**与蓝图库、私用／分享处理独立**。先连续剪切需要搬走的内容，再逐项预览并决定放在哪里。
+想移动已经建好的机器或建筑，切换到**剪切模式**。它使用当前存档中每位玩家独立的暂存队列（最多 **64** 条），通过原生快照携带方块、机器数据与库存，**与蓝图库、私用／分享处理独立**。先连续剪切需要搬走的内容，再逐项预览并决定放在哪里。
 
-*Cut stores existing builds in a persistent queue for each player and save, carrying native block, machine and inventory data separately from blueprint sharing.*
+**操作前须知风险与权限：**
+- 确认剪切会**立刻从世界移除**选区内的方块、机器与库存；若包含相邻多方块的共用外壳，相邻机器会失去成型。
+- 剪切暂存**仅绑定当前存档与当前玩家**，不能导出为蓝图文件；删除存档或丢失玩家数据会永久丢失尚未粘贴的设备。
+- 剪切、粘贴与撤销均会校验建筑权限（含领地/Forge 事件）与目标空间，且只有在成功粘贴或原位撤销后才消费该条目。
+
+*Cut stores existing builds in a persistent queue (up to **64** entries per player and save), carrying native block, machine and inventory data separately from blueprint sharing.*
+
+***Risks & permissions before cutting:** Confirming a cut **immediately removes** the selected blocks, machines and inventories from the world (shared casings with adjacent multiblocks will break their formation). Queued cuts are **bound to this player and save only** and cannot be exported as blueprints—deleting the save or player data permanently loses unpasted builds. Cutting, pasting and undoing all enforce edit permissions, Forge block events and target-space checks; only a successful paste or undo consumes an entry.*
 
 **进入与暂存：**蓝图模式下 Shift + 右键打开模式切换器，按住 Shift 继续右键切换，松开 Shift 进入；非框选时 Ctrl + Shift + 右键直接打开剪切列表。选择「剪切」开始框选：普通视角用左、右键设置两角；等距视角用 Ctrl+左键固定点1、Ctrl+右键固定点2，并用 Shift + 左键确认。保存条目后可继续框选；Ctrl + Shift + 右键打开暂存列表。
 
@@ -388,12 +410,12 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 
 | 项目 / Requirement | 版本或说明 / Version or notes |
 | --- | --- |
-| **目标整包 / Target pack** | **GTNH 2.9.2**；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
+| **目标整包 / Target pack** | **GTNH 2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 经静态兼容核对）；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
 | **游戏与加载器 / Game & loader** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装位置 / Install on** | **客户端与服务端均需安装 / Both client and server** |
-| **必需依赖 / Required mods** | **MIAOKATZE Core 1.0.4 或更新版本**；另需目标整包中的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 **2.3.97-1.7.10**。 |
+| **必需依赖 / Required mods** | 最低 **MIAOKATZE Core 1.0.4**（随附推荐 **1.0.7**）；另需目标整包自带的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI 与 ModularUI2（如 2.9.3 自带 `2.3.99-1.7.10`）。 / Minimum **MIAOKATZE Core 1.0.4** (bundled recommended **1.0.7**), plus pack-included GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI and ModularUI2 (e.g. `2.3.99-1.7.10` in 2.9.3). |
 | **可选模组 / Optional mod** | **GTIT**；兼容版本可提供猫猫机兑换。 / Compatible versions add the vending-machine exchange. |
-| **下载 / Download** | [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) |
+| **下载与选包 / Download** | 在 [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v<版本>.jar` 与 `miaokatzecore-v1.0.7.jar`（切勿安装 `-dev.jar` 或 `-sources.jar`）。 / Download the ordinary runtime JARs `gtmb-v<version>.jar` and `miaokatzecore-v1.0.7.jar` (never `-dev.jar` or `-sources.jar`). |
 
 **获取投影仪：**无序合成 **1 个 StructureLib 多方块结构全息投影仪 → 1 个猫猫蓝图全息投影仪**。同装兼容版本 GTIT 时，也可在猫猫机用 **1 枚普通猫猫币**兑换。
 
@@ -404,7 +426,11 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 | **1 · 导入 / Import** | 手持投影仪右键打开工作台，对准控制器导入结构，或框选区域。 / Open the workspace and import a controller structure or region. |
 | **2 · 编辑 / Edit** | 在「属性」修改结构，「蓝图设置」核对自用／分享处理，再从「蓝图库」保存。 / Adjust properties, review processing and save in the library. |
 | **3 · 定位 / Position** | 从蓝图库选择蓝图并放置预览，调整朝向；普通视角右键锁定位置，等距视角用左键。 / Select a blueprint, preview it in the world and adjust its pose; right-click to lock in ordinary view, or left-click in isometric view. |
-| **4 · 施工 / Build** | 普通视角再右键核对材料，等距视角用左键；处理缺料或绑定要求后确认，Esc 取消。 / In ordinary view, right-click again to review materials; use left-click in isometric view. Resolve missing materials or binding requirements, then confirm; Esc cancels. |
+| **4 · 施工 / Build** | 普通视角再右键核对材料，等距视角用左键；处理缺料或绑定要求后确认，Esc 取消。实际完成以服务端聊天回执为准。 / In ordinary view, right-click again to review materials; use left-click in isometric view. Resolve missing materials or binding requirements, then confirm; Esc cancels. Verify actual completion from the server chat receipt. |
+
+**遇阻查错 / Troubleshooting：** 无法施工或拆不动时，先看聊天提示（坐标、权限或领地拦截）与材料确认页的阻塞说明；ME 无法取料/下单时检查无线终端配对、电量、范围及提取/合成/存入权限。OP4 管理员可用 `/gtmb restart` 安全重置运行时队列（保留已施工方块、回收暂存与剪切记录）、`/gtmb recovery <player>` 核查待核定施工凭据，或 `/gtmblibrary` 调整服务器蓝图库限速与配额。
+
+*If construction or demolition is blocked, check chat messages (coordinates, permissions, or claim protection) and the material dialog blockers; for ME issues, verify wireless terminal linking, power, range, and extract/craft/deposit permissions. OP4 admins can run `/gtmb restart` (resets runtime queues while preserving placed blocks, recovery queues and cuts), `/gtmb recovery <player>` (inspects suspended construction journals), or `/gtmblibrary` (server library bandwidth/quota).*
 
 感谢玩家提供功能展示截图；点击图片可查看原尺寸。工作台、框选、图文编辑与材料审核采用与 Release、Web Wiki 同源的[新版界面素材](README/screenshots/20261025/manifest.json)，世界投影与图文成品展示见[投影素材](README/screenshots/manifest.json)和[图文素材](README/screenshots/attachments-manifest.json)，三档模式见[素材来源](README/projector-modes-source.json)。截图中的旧快捷键提示以本文当前操作说明为准。
 
@@ -437,6 +463,6 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 
 This arrangement applies from **v0.3.21**. The two licenses cover different material; they are not alternative choices for the same material.
 
-源自 / Origin: GT-Interesting-Thing · 现独立维护为 / Independently maintained as GTMB · 开发记录 / Development notes: [GT-Miao-Blueprint-plan](https://github.com/MIAOKATZE/GT-Miao-Blueprint-plan).
+源自 / Origin: GT-Interesting-Thing · 现独立维护为 / Independently maintained as GTMB · 版本记录 / Changelog: [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases).
 
-本版在 GTNH 2.9.2 实测。GTNH 2.9.0 和 2.9.1 已通过静态兼容检查。
+本版在 GTNH 2.9.3 实测；GTNH 2.9.0–2.9.2 已通过静态兼容检查。 / Tested on GTNH 2.9.3; GTNH 2.9.0–2.9.2 statically verified.
