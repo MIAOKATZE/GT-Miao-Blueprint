@@ -1,0 +1,517 @@
+{
+  "items": [
+    {
+      "id": "gtmb:neko_hologram_projector@0",
+      "tiers": {
+        "common": [
+          {
+            "type": "line",
+            "text": "§7Project controller structures and blueprints to §bedit and build§7, §dcut and move§7, or §cdemolish regions§7."
+          },
+          {
+            "type": "channels"
+          },
+          {
+            "type": "link",
+            "qr": false,
+            "ref": "blueprint"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§bBlueprint mode §8· Normal view"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "State",
+              "Input",
+              "Result"
+            ],
+            "rows": [
+              [
+                "§7Idle",
+                "§e[right:Right-click] air or an ordinary block",
+                "§fBlueprint workspace"
+              ],
+              [
+                "§7Idle",
+                "§e[right:Right-click] an importable controller",
+                "§fController structure page"
+              ],
+              [
+                "§7Blueprint library",
+                "§e[left:Left-click] a blueprint → [left:Left-click] Place",
+                "§fPlacement preview"
+              ],
+              [
+                "§aMoving preview",
+                "§e[right:Right-click]",
+                "§fLock position"
+              ],
+              [
+                "§bLocked preview",
+                "§e[right:Right-click]",
+                "§fMaterial confirmation page"
+              ],
+              [
+                "§bLocked preview",
+                "§e[key-right:Shift+Right-click]",
+                "§fUnlock and reposition"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§dRegion selection"
+          },
+          {
+            "type": "line",
+            "text": "§7While Blueprint mode is idle, hold §e[key:Shift]§7 and keep §e[right:Right-clicking]§7 to cycle modes; release to begin selection."
+          },
+          {
+            "type": "table",
+            "columns": [
+              "Mode",
+              "After submitting a valid region"
+            ],
+            "rows": [
+              [
+                "§bBlueprint",
+                "§fImport the region and open the blueprint editor"
+              ],
+              [
+                "§dCut",
+                "§fCut naming or confirmation page"
+              ],
+              [
+                "§cDemolish",
+                "§fOpen demolition confirmation and select a recovery destination"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§dCut storage"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "State",
+              "Entry",
+              "Opens"
+            ],
+            "rows": [
+              [
+                "§dCut mode idle",
+                "§e[right:Right-click]",
+                "§fOpen storage"
+              ],
+              [
+                "§dStorage screen",
+                "§e[left:Left-click] an entry → [left:Left-click] Place",
+                "§fPlacement preview"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§6Background task §8· §7[right:Right-click] returns to the current task screen."
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ],
+        "quick": [
+          {
+            "type": "line",
+            "text": "§7Project controller structures and blueprints to §bedit and build§7, §dcut and move§7, or §cdemolish regions§7."
+          },
+          {
+            "type": "channels"
+          },
+          {
+            "type": "link",
+            "qr": false,
+            "ref": "blueprint"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§7While Blueprint mode is idle, §e[right:Right-click]§7 opens the workspace; §e[key-right:Shift+Right-click]§7 selects a region mode."
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ],
+        "detail": [
+          {
+            "type": "line",
+            "text": "§7Project controller structures and blueprints to §bedit and build§7, §dcut and move§7, or §cdemolish regions§7."
+          },
+          {
+            "type": "channels"
+          },
+          {
+            "type": "link",
+            "qr": true,
+            "ref": "blueprint"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§bBlueprint mode §8· Normal view"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "State",
+              "Input",
+              "Result"
+            ],
+            "rows": [
+              [
+                "§7Idle",
+                "§e[right:Right-click] air or an ordinary block",
+                "§fBlueprint workspace"
+              ],
+              [
+                "§7Idle",
+                "§e[right:Right-click] an importable controller",
+                "§fController structure page"
+              ],
+              [
+                "§7Idle · Previous blueprint available",
+                "§e[key-right:Alt+Right-click]",
+                "§fPreview the previous blueprint"
+              ],
+              [
+                "§7Blueprint library",
+                "§e[left:Left-click] a blueprint → [left:Left-click] Place",
+                "§fPlacement preview"
+              ],
+              [
+                "§aMoving preview",
+                "§e[right:Right-click]",
+                "§fLock position"
+              ],
+              [
+                "§aMoving preview",
+                "§e[key:R] / [key:Ctrl+R]",
+                "§fRotate horizontally / vertically"
+              ],
+              [
+                "§bLocked preview",
+                "§e[right:Right-click]",
+                "§fMaterial confirmation page"
+              ],
+              [
+                "§bLocked preview",
+                "§e[key-right:Shift+Right-click]",
+                "§fUnlock and reposition"
+              ],
+              [
+                "§bLocked preview",
+                "§e[key:Arrow keys] / [key:Alt+Up/Down]",
+                "§fNudge horizontally / vertically by one block"
+              ]
+            ]
+          },
+          {
+            "type": "line",
+            "text": "§7Confirm before switching controller sources if the current blueprint has unsaved changes."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§dRegion selection"
+          },
+          {
+            "type": "line",
+            "text": "§7While Blueprint mode is idle, hold §e[key:Shift]§7 and keep §e[right:Right-clicking]§7 to cycle modes; release to begin selection."
+          },
+          {
+            "type": "table",
+            "columns": [
+              "Mode",
+              "After submitting a valid region"
+            ],
+            "rows": [
+              [
+                "§bBlueprint",
+                "§fImport the region and open the blueprint editor"
+              ],
+              [
+                "§dCut",
+                "§fName the cut; skipping naming opens confirmation"
+              ],
+              [
+                "§cDemolish",
+                "§fOpen demolition confirmation and select a recovery destination"
+              ]
+            ]
+          },
+          {
+            "type": "line",
+            "text": "§7Press §e[key:Esc]§7 in the world to exit Cut or Demolish mode; active demolition cancels its remaining work."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§bBlueprint selection §8· Default keys"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "State",
+              "Input",
+              "Result"
+            ],
+            "rows": [
+              [
+                "§7Ordinary region selection",
+                "§e[key-right:Shift+Right-click]",
+                "§fSubmit a valid region"
+              ],
+              [
+                "§7Selecting a region",
+                "§e[key:B]",
+                "§fBegin continuous vertex selection"
+              ],
+              [
+                "§7Region already selected",
+                "§e[key:Shift+B]",
+                "§fBegin continuous subtraction"
+              ],
+              [
+                "§7Outline closed",
+                "§e[key:B]",
+                "§fFinish this continuous region"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§dCut storage"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "State",
+              "Input",
+              "Result"
+            ],
+            "rows": [
+              [
+                "§dCut mode idle",
+                "§e[right:Right-click]",
+                "§fOpen storage"
+              ],
+              [
+                "§bBlueprint mode idle",
+                "§e[key-right:Ctrl+Shift+Right-click]",
+                "§fOpen storage"
+              ],
+              [
+                "§dStorage screen",
+                "§e[left:Left-click] an entry → [left:Left-click] Place",
+                "§fPlacement preview"
+              ],
+              [
+                "§dCut mode idle · Entry selected",
+                "§e[key-right:Alt+Right-click]",
+                "§fOpen undo confirmation"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§6Background task §8· §7[right:Right-click] returns to the current task screen."
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ]
+      },
+      "links": {
+        "blueprints": {
+          "prefix": "§7蓝图站：§b",
+          "value": "https://miaokatze.com/blueprints"
+        }
+      }
+    },
+    {
+      "id": "gtmb:decoration_voucher@0",
+      "tiers": {
+        "common": [
+          {
+            "type": "line",
+            "text": "§7Covers §6building decoration materials§7 during blueprint construction."
+          },
+          {
+            "type": "line",
+            "text": "§7Survival: keep the voucher in your §fmain inventory§7 and enable coverage on the projector's §ematerial confirmation page§7."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "Payment",
+              "Material scope"
+            ],
+            "rows": [
+              [
+                "§aCovered",
+                "§fDecoration blocks and materials permitted by the server"
+              ],
+              [
+                "§6Bring your own",
+                "§fIndustrial materials, inventory items, fluids and EU"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§7Consumes §e1 voucher§7 when the first covered block is placed successfully; no further voucher is charged for that job."
+          },
+          {
+            "type": "line",
+            "text": "§7Creative mode consumes no vouchers."
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ],
+        "quick": [
+          {
+            "type": "line",
+            "text": "§7Covers §6building decoration materials§7 during blueprint construction."
+          },
+          {
+            "type": "line",
+            "text": "§7Survival: keep the voucher in your §fmain inventory§7 and enable coverage on the projector's §ematerial confirmation page§7."
+          },
+          {
+            "type": "line",
+            "text": "§7Consumes §e1 voucher§7 when the first covered block is placed successfully; no further voucher is charged for that job."
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ],
+        "detail": [
+          {
+            "type": "line",
+            "text": "§7Covers §6building decoration materials§7 during blueprint construction."
+          },
+          {
+            "type": "line",
+            "text": "§7Survival: keep the voucher in your §fmain inventory§7 and enable coverage on the projector's §ematerial confirmation page§7."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "Payment",
+              "Material scope"
+            ],
+            "rows": [
+              [
+                "§aCovered",
+                "§fAllowlisted decoration blocks and materials; the denylist takes priority"
+              ],
+              [
+                "§aDecoration exceptions",
+                "§fPermitted AE quartz glass, quartz fixtures and specified Ender IO glass"
+              ],
+              [
+                "§6Bring your own",
+                "§fIndustrial materials (including embedded parts), inventory items, fluids and EU"
+              ]
+            ]
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§7Consumes §e1 voucher§7 when the first covered block is placed successfully; no further voucher is charged for that job."
+          },
+          {
+            "type": "line",
+            "text": "§7Creative mode consumes no vouchers."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§6Administrator notes §8· §7Decoration material allowlist and denylist"
+          },
+          {
+            "type": "table",
+            "columns": [
+              "Rule editor",
+              "When changes apply"
+            ],
+            "rows": [
+              [
+                "§e/gtmb voucher §7(permission level 4)",
+                "Immediately after saving or restoring defaults"
+              ],
+              [
+                "§fManually edit the configuration file",
+                "After restarting the server"
+              ]
+            ]
+          },
+          {
+            "type": "line",
+            "text": "§7Configuration file: §fconfig/gtmb-decoration-voucher.cfg"
+          },
+          {
+            "type": "line",
+            "text": "§fAdded by: §bGT§a-§6Miao§d-§bBlueprint§r"
+          }
+        ]
+      }
+    }
+  ]
+}

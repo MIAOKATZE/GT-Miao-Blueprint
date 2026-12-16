@@ -17,11 +17,11 @@
 | 前置 / Requirement | 版本 / Version |
 | --- | --- |
 | GTNH | 2.9.0–2.9.3（主测 2.9.3；2.9.0–2.9.2 经静态兼容核对） / 2.9.0–2.9.3 (tested on 2.9.3; 2.9.0–2.9.2 statically verified) |
-| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 最低 1.0.8 / Minimum 1.0.8 |
+| [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) | 最低 1.0.9 / Minimum 1.0.9 |
 
-**安装与第一步：** 在 [Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v*.jar` 与 `miaokatzecore-v1.0.8.jar`（勿装 `-dev.jar` / `-sources.jar`），**客户端与服务端均须放入 `mods/`**；进服后用 1 个 StructureLib 全息投影仪无序合成**猫猫蓝图全息投影仪**，手持右键即可打开工作台。
+**安装与第一步：** 在 [Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v*.jar` 与 `miaokatzecore-v1.0.9.jar`（勿装 `-dev.jar` / `-sources.jar`），**客户端与服务端均须放入 `mods/`**；进服后用 1 个 StructureLib 全息投影仪无序合成**猫猫蓝图全息投影仪**，手持右键即可打开工作台。
 
-*Download the ordinary runtime JARs `gtmb-v*.jar` and `miaokatzecore-v1.0.8.jar` (not `-dev.jar` or `-sources.jar`) and install both on **client and server**. Craft one StructureLib Hologram Projector into a **Neko Blueprint Hologram Projector**, then right-click to open the workspace.*
+*Download the ordinary runtime JARs `gtmb-v*.jar` and `miaokatzecore-v1.0.9.jar` (not `-dev.jar` or `-sources.jar`) and install both on **client and server**. Craft one StructureLib Hologram Projector into a **Neko Blueprint Hologram Projector**, then right-click to open the workspace.*
 
 <p align="center">
   <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases">下载 / Download</a> ·
@@ -40,9 +40,9 @@
 
 *Hold the **Neko Blueprint Hologram Projector**, press and hold Shift while right-clicking to cycle modes, release Shift to enter the selected mode, or press Esc to cancel.*
 
-背包里悬停**猫猫蓝图全息投影仪**或**猫猫装饰抵用券**时，按 **[Alt+V]** 轮换常规、详细和简略提示。投影仪显示蓝图站地址，详细档附可扫码的二维码；抵用券的管理说明也在详细档。这是物品悬停操作，与世界中的框选快捷键分开。固定注解按内容调整高度；仅 AE 注解显示“AE 全部详情”，仅资源阻塞注解显示“处理阻塞”。
+背包里悬停**猫猫蓝图全息投影仪**或**猫猫装饰抵用券**时，按 **[Z]** 轮换常规、详细和简略提示。投影仪显示蓝图站地址，详细档附可扫码的二维码；抵用券的管理说明也在详细档。这是物品悬停操作，与世界中的框选快捷键分开。固定注解按内容调整高度；仅 AE 注解显示“AE 全部详情”，仅资源阻塞注解显示“处理阻塞”。
 
-*While hovering over the **Neko Blueprint Hologram Projector** or **Miao Decoration Voucher** in your inventory, press **[Alt+V]** to cycle Normal, Detailed, and Brief tooltips (separate from world selection hotkeys). Detailed view shows the blueprint site QR code on the projector and admin notes on the voucher.*
+*While hovering over the **Neko Blueprint Hologram Projector** or **Miao Decoration Voucher** in your inventory, press **[Z]** to cycle Normal, Detailed, and Brief tooltips (separate from world selection hotkeys). Detailed view shows the blueprint site QR code on the projector and admin notes on the voucher.*
 
 区域蓝图按机器自己的存档记录库存。GT 机器保留大堆叠的实际数量，IC2 反应堆按槽位记录元件；连在主机上的反应仓不重复计料。原版物品展示框属于实体：区域导入会记录原选区内最多 1024 个展示框的相对位置、朝向、旋转、展示物注册名与损伤值，作为来源清单保存，不复制实体、展示物或其内部 NBT。
 
@@ -413,9 +413,9 @@ ME 缺料可明确提交**独立的真实 AE 合成订单**；关闭窗口后继
 | **目标整包 / Target pack** | **GTNH 2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 经静态兼容核对）；版本见[最新发布版 / Latest release](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) |
 | **游戏与加载器 / Game & loader** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装位置 / Install on** | **客户端与服务端均需安装 / Both client and server** |
-| **必需依赖 / Required mods** | 最低 **MIAOKATZE Core 1.0.8**；另需目标整包自带的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI 与 ModularUI2（如 2.9.3 自带 `2.3.99-1.7.10`）。 / Minimum **MIAOKATZE Core 1.0.8**, plus pack-included GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI and ModularUI2 (e.g. `2.3.99-1.7.10` in 2.9.3). |
+| **必需依赖 / Required mods** | 最低 **MIAOKATZE Core 1.0.9**；另需目标整包自带的 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI 与 ModularUI2（如 2.9.3 自带 `2.3.99-1.7.10`）。 / Minimum **MIAOKATZE Core 1.0.9**, plus pack-included GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI and ModularUI2 (e.g. `2.3.99-1.7.10` in 2.9.3). |
 | **可选模组 / Optional mod** | **GTIT**；兼容版本可提供猫猫机兑换。 / Compatible versions add the vending-machine exchange. |
-| **下载与选包 / Download** | 在 [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v<版本>.jar` 与 `miaokatzecore-v1.0.8.jar`（切勿安装 `-dev.jar` 或 `-sources.jar`）。 / Download the ordinary runtime JARs `gtmb-v<version>.jar` and `miaokatzecore-v1.0.8.jar` (never `-dev.jar` or `-sources.jar`). |
+| **下载与选包 / Download** | 在 [GitHub Releases](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases) 下载普通运行包 `gtmb-v<版本>.jar` 与 `miaokatzecore-v1.0.9.jar`（切勿安装 `-dev.jar` 或 `-sources.jar`）。 / Download the ordinary runtime JARs `gtmb-v<version>.jar` and `miaokatzecore-v1.0.9.jar` (never `-dev.jar` or `-sources.jar`). |
 
 **获取投影仪：**无序合成 **1 个 StructureLib 多方块结构全息投影仪 → 1 个猫猫蓝图全息投影仪**。同装兼容版本 GTIT 时，也可在猫猫机用 **1 枚普通猫猫币**兑换。
 
