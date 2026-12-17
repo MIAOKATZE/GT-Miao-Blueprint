@@ -16,12 +16,15 @@ EBF_DEMOLITION_DISCONNECT_CASE = 'ebf-demolition-disconnect'
 NATIVE_STRUCTURE_ACTIONS_CASE = 'native-structure-actions'
 TEXT_EDITOR_CASE = 'text-editor-v8'
 GIANT_CASE = 'giant-native-edit'
-CLIENT_CASES = ('client-ui', 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
+VIADUCT_CASE = 'viaduct-showcase'
+CLIENT_CASES = ('client-ui', VIADUCT_CASE, 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
                 NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE, GIANT_CASE,
                 'preview-performance',
                 'center-construction-timing')
-CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbGiantEditController.java',
+CLIENT_SOURCES = ('tools/testlab/client_qa/GtmbViaductGallery.java',
+                  'tools/testlab/client_qa/GtmbViaductSite.java',
+                  'tools/testlab/client_qa/GtmbGiantEditController.java',
                   'tools/testlab/client_qa/GtmbClientObservations.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionController.java',
                   'tools/testlab/client_qa/GtmbWorldProjectionProbe.java',
@@ -56,6 +59,13 @@ def giant_fixture():
 
 
 def client_mode(args, config, preparing, blockers):
+    if args.case == VIADUCT_CASE:
+        import host
+        if (not preparing or not args.bundle or args.module != 'gtmb' or args.lane != 'client'
+                or args.registry.resolve() != host.REGISTRY.resolve() or getattr(args, 'heap_mib', 4096) != 4096
+                or any(getattr(args, p, False) for p in
+                       ('remote_linux', 'client_plan', 'client_resource_packs', 'spark', 'opis', 'flamegraph'))):
+            blockers.append('Viaduct projection requires the registered prepared local client, fixed scene and bundle')
     if args.case == GIANT_CASE:
         try:
             giant_fixture()
@@ -71,6 +81,9 @@ def client_details(mode):
     global CLIENT_JVM
     # The shared launcher reads the profile tuple immediately after selecting the concrete mode.
     CLIENT_JVM = BASE_CLIENT_JVM
+    if mode == VIADUCT_CASE:
+        return {'topology': 'native-integrated-world-viaduct', 'ownedIntegrated': True,
+                'controller': 'miaotest.host.GtmbViaductGallery'}
     if mode == GIANT_CASE:
         CLIENT_JVM += giant_fixture()
         return {'topology': 'native-integrated-giant-blueprint-edit', 'ownedIntegrated': True,
