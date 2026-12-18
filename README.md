@@ -30,7 +30,7 @@
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
-| **必需前置** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.9+**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.9+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
 | **详细教程** | 按键、施工步骤与管理员命令请查看 [中文 Wiki](https://miaokatze.com/guide/gtmb) |
 
