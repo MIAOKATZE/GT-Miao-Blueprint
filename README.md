@@ -5,7 +5,7 @@
 </p>
 
 <h1 align="center">GT-Miao-Blueprint</h1>
-<p align="center"><strong><em>猫猫蓝图 · GTNH 结构预览、等距编辑、蓝图共享与材料施工模组</em></strong></p>
+<p align="center"><strong><em>猫猫蓝图 · GTNH 等距视角编辑、多方块结构预览、图文蓝图与生存施工模组</em></strong></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="代码许可 AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg"></a>
@@ -13,155 +13,161 @@
   <img alt="Forge 10.13.4.1614" src="https://img.shields.io/badge/Forge-10.13.4.1614-blue.svg">
   <img alt="GTMB 最新版本" src="https://img.shields.io/github/v/release/MIAOKATZE/GT-Miao-Blueprint?label=GTMB&amp;color=green">
   <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH 2.9.0-2.9.3" src="https://img.shields.io/badge/GTNH-2.9.0--2.9.3-orange.svg"></a>
-  <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases"><img alt="版本下载" src="https://img.shields.io/badge/Downloads-Releases-green.svg"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/tag/v1.0.25">下载 v1.0.25</a> ·
-  <a href="https://miaokatze.com/guide/gtmb">中文 Wiki</a> ·
-  <a href="https://miaokatze.com/blueprints">蓝图站</a> ·
+  <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest">下载最新版</a> ·
+  <a href="https://miaokatze.com/guide/gtmb">中文 Wiki（完整用法）</a> ·
+  <a href="https://miaokatze.com/blueprints">喵猫蓝图站</a> ·
   <a href="API.md">公开 API</a>
 </p>
 
-## 模组简介
+## 基本信息
 
-**GT-Miao-Blueprint (GTMB)** 将 GTNH 多方块结构投影、区域蓝图导入、**等距视角三维编辑与框选**、图文蓝图、材料核对/AE 自动下单与连续剪切搬迁整合进同一把**猫猫蓝图全息投影仪**。
+| 项目 | 说明 |
+| --- | --- |
+| **当前版本** | `v1.0.25` |
+| **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
+| **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
+| **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
+| **必需前置** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.9+**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
+| **详细教程** | 按键、施工步骤与管理员命令请查看 [中文 Wiki](https://miaokatze.com/guide/gtmb) |
 
-| 投影仪档位 | 核心能力 | 常见用途 |
-| --- | --- | --- |
-| **蓝图模式** | 导入多方块控制器或框选区域、等距视角选区/落位、三维编辑、材料审查与生存施工 | 预览产线、照蓝图建造、分享设计 |
-| **剪切模式** | 保留机器数据与库存连续剪切，进入独立暂存队列（每玩家/存档最多 **64 项**） | 整机或整片厂区搬家 |
-| **拆除模式** | 框选后按规则安全拆除并回收物品 | 清理旧产线与腾出场地 |
+---
 
-**获取方式**：无序合成 `1 个 StructureLib 多方块结构全息投影仪` → `1 个猫猫蓝图全息投影仪`；同装兼容版本 GTIT 时，也可在猫猫售货机用 **1 枚普通猫猫币**兑换。
+## 核心道具与三档投影模式
 
-## 等距视角：选区、切片与落位
-
-GTMB 的核心特色是**等距视角**操作：不需要搭脚手架或反复切换视角，即可在清晰的正交等距视图中完成多边形选区、透视切片、落位对齐与材料审查。
-
-<table>
-  <tr>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="100%" alt="等距视角选区"></a><br><sub><b>等距视角选区</b> · `Ctrl+左/右` 固定两点，`Shift+左` 确认</sub></td>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/isometric-placement.png"><img src="README/screenshots/20261025/isometric-placement.png" width="100%" alt="等距视角落位"></a><br><sub><b>等距视角落位</b> · 俯视对齐朝向与高度，左键锁定并确认</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/polygon-selection.png"><img src="README/screenshots/20261025/polygon-selection.png" width="100%" alt="多边形选区"></a><br><sub><b>连续多边形选区</b> · 沿外墙转弯、绕开中庭</sub></td>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/xray-slicing.png"><img src="README/screenshots/20261025/xray-slicing.png" width="100%" alt="透视切片"></a><br><sub><b>透视切片</b> · 分层查看内部机器与管道结构</sub></td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/selection-guidance.png"><img src="README/screenshots/20261025/selection-guidance.png" width="100%" alt="选区引导"></a><br><sub><b>选区引导</b> · 实时提示加选、减选与合并操作</sub></td>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/material-review.png"><img src="README/screenshots/20261025/material-review.png" width="100%" alt="材料审查"></a><br><sub><b>材料审查</b> · 自动核对背包、容器与 ME 库存，缺料一键下单</sub></td>
-  </tr>
-</table>
-
-## 真实蓝图展示
-
-以下为玩家实造并导入 GTMB 蓝图库的真实作品，左侧为游戏实拍图，右侧为对应的等距预览图：
-
-<table>
-  <tr>
-    <td align="center" width="60%"><a href="README/blueprints/tech-base.png"><img src="README/blueprints/tech-base.png" width="100%" alt="简约科技风主基地实拍"></a><br><sub><b>简约科技风主基地（四分之一单层）</b> · Nxer 制作</sub></td>
-    <td align="center" width="40%"><a href="README/blueprints/tech-base-iso.png"><img src="README/blueprints/tech-base-iso.png" width="220" alt="简约科技风主基地等距预览"></a><br><sub>等距预览图</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="60%"><a href="README/blueprints/tech-living-room.png"><img src="README/blueprints/tech-living-room.png" width="100%" alt="简约科技风客厅实拍"></a><br><sub><b>简约科技风客厅</b> · Nxer 制作</sub></td>
-    <td align="center" width="40%"><a href="README/blueprints/tech-living-room-iso.png"><img src="README/blueprints/tech-living-room-iso.png" width="220" alt="简约科技风客厅等距预览"></a><br><sub>等距预览图</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="60%"><a href="README/blueprints/cherry-tree.png"><img src="README/blueprints/cherry-tree.png" width="100%" alt="樱花树实拍"></a><br><sub><b>樱花树</b> · Nxer 团建服</sub></td>
-    <td align="center" width="40%"><a href="README/blueprints/cherry-tree-iso.png"><img src="README/blueprints/cherry-tree-iso.png" width="220" alt="樱花树等距预览"></a><br><sub>等距预览图</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="60%"><a href="README/blueprints/mini-forge.png"><img src="README/blueprints/mini-forge.png" width="100%" alt="超维度迷你锻炉实拍"></a><br><sub><b>超维度迷你锻炉</b> · Nxer 团建服</sub></td>
-    <td align="center" width="40%"><a href="README/blueprints/mini-forge-iso.png"><img src="README/blueprints/mini-forge-iso.png" width="220" alt="超维度迷你锻炉等距预览"></a><br><sub>等距预览图</sub></td>
-  </tr>
-</table>
+**GT-Miao-Blueprint (GTMB)** 将 GTNH 多方块结构预览、区域蓝图采集、**等距视角三维编辑**、图文蓝图、材料核对与 AE 下单、以及带数据搬家整合进同一把**猫猫蓝图全息投影仪**，并配套**猫猫装饰抵用券**减轻大型建筑的装饰用料负担。
 
 <p align="center">
-  更多社区蓝图可前往 <a href="https://miaokatze.com/blueprints">喵猫蓝图站</a> 浏览、收藏与分享。
+  <a href="README/items/neko_hologram_projector.webp"><img src="README/items/neko_hologram_projector.webp" height="68" alt="猫猫蓝图全息投影仪"></a>&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" height="68" alt="猫猫装饰抵用券"></a><br>
+  <em>猫猫蓝图全息投影仪 · 猫猫装饰抵用券</em>
 </p>
 
-## 工作区、图文蓝图与施工规则
+- **蓝图模式**：导入任意多方块控制器结构或框选已有建筑，在普通视角或等距视角下自由预览、旋转、编辑、材料核对与生存施工。
+- **剪切模式**：完整保留机器 NBT 数据、配置与库存进行连续剪切，进入每玩家/每存档最多 **64 项**的独立暂存队列，专为整机或整片厂区搬家设计。
+- **拆除模式**：按选区规则安全拆除旧结构并自动回收全部掉落物品。
+- **猫猫装饰抵用券**：施工时可抵扣建筑装饰类方块用料；工业机器、管道、流体与能量仍严格按实扣料。
 
-手持投影仪右键打开工作台，可在**蓝图、剪切、投影**三个工作区之间切换。工具栏支持折叠，并提供内置图文教学。
+---
 
-<table>
-  <tr>
-    <td align="center" width="33%"><a href="README/screenshots/20261025/blueprint-workspace.png"><img src="README/screenshots/20261025/blueprint-workspace.png" width="100%" alt="蓝图工作区"></a><br><sub><b>蓝图工作区</b><br>管理蓝图库、属性与导出</sub></td>
-    <td align="center" width="33%"><a href="README/screenshots/20261025/cut-workspace.png"><img src="README/screenshots/20261025/cut-workspace.png" width="100%" alt="剪切工作区"></a><br><sub><b>剪切工作区</b><br>最多 64 项独立暂存队列</sub></td>
-    <td align="center" width="33%"><a href="README/screenshots/20261025/projection-workspace.png"><img src="README/screenshots/20261025/projection-workspace.png" width="100%" alt="投影工作区"></a><br><sub><b>投影工作区</b><br>多方块结构预览与定位</sub></td>
-  </tr>
-</table>
+## 等距视角：选区、落位、多边形与透视切片
+
+GTMB 的核心亮点是原生**等距正交视角**：无需搭脚手架或反复飞来飞去，像使用建筑 CAD 一样俯视整片厂区，精准完成框选、多边形勾勒、分层透视切片与落位对齐。
+
+<p align="center">
+  <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="760" alt="等距视角选区"></a><br>
+  <em>等距视角选区 · 正交俯视定位两点，大范围厂区一眼看清</em>
+</p>
+
+<p align="center">
+  <a href="README/screenshots/20261025/isometric-placement.png"><img src="README/screenshots/20261025/isometric-placement.png" width="760" alt="等距视角落位"></a><br>
+  <em>等距视角落位 · 精准对齐朝向、高度与相邻产线位置</em>
+</p>
+
+<p align="center">
+  <a href="README/screenshots/20261025/polygon-selection.png"><img src="README/screenshots/20261025/polygon-selection.png" width="760" alt="连续多边形选区"></a><br>
+  <em>连续多边形选区 · 沿外墙转弯、精准绕开中庭与无关区域</em>
+</p>
+
+<p align="center">
+  <a href="README/screenshots/20261025/xray-slicing.png"><img src="README/screenshots/20261025/xray-slicing.png" width="760" alt="透视切片"></a><br>
+  <em>透视切片 · 按层剥离外墙，直接检视内部机器、管道与线缆布局</em>
+</p>
+
+---
+
+## 真实玩家蓝图展示
+
+以下均为玩家实造并导入 GTMB 蓝图库的真实工程蓝图，每组同时展示**游戏内实拍图**与 **GTMB 自动生成的等距预览图**：
+
+### 简约科技风主基地（四分之一单层） · Nxer 制作
+
+<p align="center">
+  <a href="README/blueprints/tech-base.png"><img src="README/blueprints/tech-base.png" height="270" alt="简约科技风主基地实拍"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/tech-base-iso.png"><img src="README/blueprints/tech-base-iso.png" height="270" alt="简约科技风主基地等距预览"></a>
+</p>
+
+### 简约科技风客厅 · Nxer 制作
+
+<p align="center">
+  <a href="README/blueprints/tech-living-room.png"><img src="README/blueprints/tech-living-room.png" height="270" alt="简约科技风客厅实拍"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/tech-living-room-iso.png"><img src="README/blueprints/tech-living-room-iso.png" height="270" alt="简约科技风客厅等距预览"></a>
+</p>
+
+### 樱花树 · Nxer 团建服
+
+<p align="center">
+  <a href="README/blueprints/cherry-tree.png"><img src="README/blueprints/cherry-tree.png" height="270" alt="樱花树实拍"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/cherry-tree-iso.png"><img src="README/blueprints/cherry-tree-iso.png" height="270" alt="樱花树等距预览"></a>
+</p>
+
+### 超维度迷你锻炉 · Nxer 团建服
+
+<p align="center">
+  <a href="README/blueprints/mini-forge.png"><img src="README/blueprints/mini-forge.png" height="270" alt="超维度迷你锻炉实拍"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/mini-forge-iso.png"><img src="README/blueprints/mini-forge-iso.png" height="270" alt="超维度迷你锻炉等距预览"></a>
+</p>
+
+<p align="center">
+  更多社区精选蓝图可前往 <a href="https://miaokatze.com/blueprints">喵猫蓝图站</a> 浏览、收藏与分享。
+</p>
+
+---
+
+## 新版 MUI2 工作台与蓝图编辑器
+
+GTMB 全面采用新版 **ModularUI2** 界面体系，覆盖多方块控制器检索、桥体与三维结构编辑、剪切暂存管理以及文字/图片转小瓷砖蓝图。
+
+### 多方块控制器检索与结构导入
+
+直接检索全整合包的多方块机器控制器，按材质档位与通道自动生成标准结构投影。
+
+<p align="center">
+  <a href="README/ui/controller-picker-zh.png"><img src="README/ui/controller-picker-zh.png" width="760" alt="多方块控制器选择界面"></a><br>
+  <em>新版 MUI2 控制器选择面板 · 分类筛选、搜索与一键结构导入</em>
+</p>
+
+### 三维蓝图编辑器与剪切暂存队列
+
+支持在工作台内直接微调蓝图结构、替换方块材质与调整属性，并在独立的剪切暂存列表中随时预览、切换或恢复已剪切的建筑与产线。
+
+<p align="center">
+  <a href="README/ui/bridge-editor-zh.png"><img src="README/ui/bridge-editor-zh.png" width="760" alt="蓝图三维编辑器"></a><br>
+  <em>新版 MUI2 蓝图编辑器 · 实时预览、属性配置与保存入库</em>
+</p>
+
+<p align="center">
+  <a href="README/ui/stored-cuts-zh.png"><img src="README/ui/stored-cuts-zh.png" width="760" alt="剪切暂存队列"></a><br>
+  <em>剪切暂存列表 · 最多保留 64 项带数据的建筑与机器搬家记录</em>
+</p>
 
 ### 文字转蓝图与图片转蓝图
 
-支持将**文字标牌**与**像素图片**转为 LittleTiles 小瓷砖蓝图，直接随厂房保存与搬迁。
+内置 **LittleTiles 小瓷砖图文引擎**，将自定义文字标牌与像素图片直接转化为高精度三维装饰蓝图，可随厂房一起保存、分享与搬迁。
 
-<table>
-  <tr>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/text-editor.png"><img src="README/screenshots/20261025/text-editor.png" width="100%" alt="文字转蓝图编辑器"></a><br><sub><b>文字转蓝图</b> · 自定义字体、字号与排版</sub></td>
-    <td align="center" width="50%"><a href="README/screenshots/20261025/picture-editor.png"><img src="README/screenshots/20261025/picture-editor.png" width="100%" alt="图片转蓝图编辑器"></a><br><sub><b>图片转蓝图</b> · 像素画与招牌直接入库</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="README/ui/lettering-zh.png"><img src="README/ui/lettering-zh.png" width="760" alt="文字转蓝图编辑器"></a><br>
+  <em>文字转蓝图 · 自定义字体、字号、配色与立体排版</em>
+</p>
 
-### 材料供料与装饰抵用券
+<p align="center">
+  <a href="README/ui/picture-zh.png"><img src="README/ui/picture-zh.png" width="760" alt="图片转蓝图编辑器"></a><br>
+  <em>图片转蓝图 · 本地像素画、厂区招牌与图标直接生成蓝图</em>
+</p>
 
-<table>
-  <tr>
-    <td align="center" width="25%"><a href="README/items/neko_hologram_projector.webp"><img src="README/items/neko_hologram_projector.webp" width="72" alt="猫猫蓝图全息投影仪"></a><br><sub><b>全息投影仪</b><br>蓝图 / 剪切 / 拆除</sub></td>
-    <td align="center" width="25%"><a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" width="72" alt="猫猫装饰抵用券"></a><br><sub><b>猫猫装饰抵用券</b><br>抵扣部分建筑装饰用料</sub></td>
-    <td align="center" width="50%" align="left">
-      <sub>
-        • <b>生存供料</b>：自动读取背包、容器与已绑定 ME 网络。<br>
-        • <b>AE 自动合成</b>：缺料时可在材料确认页一键下单，等待期间可返回世界继续操作。<br>
-        • <b>计价原则</b>：装饰抵用券仅抵扣建筑装饰方块；工业部件、库存、流体与能量仍按实计。<br>
-        • <b>隐私与分享</b>：私用蓝图与分享蓝图分别核对身份、坐标和网络设置；剪切暂存绑定原存档，不会上传。
-      </sub>
-    </td>
-  </tr>
-</table>
+---
 
-## 快速上手
+## 材料核对、AE 自动下单与蓝图共享
 
-| 步骤 | 操作 |
-| --- | --- |
-| **1. 导入** | 手持投影仪右键打开工作台，对准控制器导入结构，或直接框选区域 |
-| **2. 编辑** | 在「属性」修改结构，「蓝图设置」核对自用/分享处理，保存到「蓝图库」 |
-| **3. 定位** | 从蓝图库选中蓝图进入世界预览，调整朝向；普通视角右键锁定，等距视角左键锁定 |
-| **4. 施工** | 普通视角再右键 / 等距视角左键打开材料审查；处理缺料后确认，`Esc` 取消 |
+- **多源生存供料**：施工前自动清点背包、相邻容器与已绑定的 Applied Energistics 2 ME 网络库存，逐项标明缺料与可替代项。
+- **AE 自动合成下单**：材料审查页内置一键下单接口，对缺失部件直接发起 ME 自动合成，等待期间可自由返回世界继续操作。
+- **隐私与分享安全**：区分私用蓝图与公开分享蓝图，导出分享时自动核查并剥离敏感坐标、玩家身份与私有网络配置；剪切暂存严格绑定原存档，不会上传泄露。
+- **领地权限与安全回收**：支持领地保护与服务端施工回执核验，异常中断时可安全回收已扣材料与暂存状态。
 
-> 施工完成以服务端聊天回执为准。遇到无法施工/拆除时，先查看聊天坐标、领地权限提示与材料确认页阻塞说明。
-
-## 常用快捷键与管理员命令
-
-| 操作 | 普通视角 | 等距视角 |
-| --- | --- | --- |
-| **设置选区两点** | 左键点 1，右键点 2（`Alt+右键` 悬空定第二点） | `Ctrl+左键` 点 1，`Ctrl+右键` 点 2 |
-| **确认选区 / 剪切** | 选区完整时 `Shift+右键` | `Shift+左键` |
-| **加选 / 减选 / 合并** | 完成后 `Z` 加选，`Alt+Z` 减选，`Shift+Z` 合并 | 同左 |
-| **连续多边形选区** | 在控制设置绑定 `C`：左键绘点、点首点闭合、再点调高、`V` 完成 | 同左 |
-| **撤销 / 重做 / 平移** | `Ctrl+Z` / `Ctrl+Y` / `Delete` / 方向键平移 / `Alt+上下` 调高 | 同左 |
-| **姿态与旋转** | `R` 绕 Y 轴、`Ctrl+R` 绕 X 轴、`Alt+R` 姿态面板 | `R` 用于镜头控制 |
-| **暂存列表与切换** | 非框选时 `Ctrl+Shift+右键` 打开列表；`Alt+A/D` 切换；`Esc` 退出 | 同左 |
-
-**OP 4 管理员命令**：`/gtmb restart`（安全重置运行时队列，保留已施工方块、回收暂存与剪切记录）、`/gtmb recovery <player>`（核查待核定施工凭据）、`/gtmblibrary`（调整服务器蓝图库限速与配额）。
-
-## 下载与依赖
-
-[GTMB v1.0.25](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/tag/v1.0.25) · [最新发布版](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest) · [中文 Wiki](https://miaokatze.com/guide/gtmb)
-
-| 项目 | 要求 |
-| --- | --- |
-| **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 经静态兼容核对） |
-| **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
-| **安装位置** | **客户端与服务端均需安装** |
-| **必需前置** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.9**（最低），以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
-| **可选联动** | **GTIT**（兼容版本提供猫猫售货机兑换投影仪） |
-
-> 安装时请使用普通运行包 `gtmb-v1.0.25.jar` 与 `miaokatzecore-v1.0.9.jar`（切勿放入 `-dev.jar` 或 `-sources.jar`）。
+---
 
 ## 许可与来源
 
