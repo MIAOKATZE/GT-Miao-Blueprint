@@ -38,16 +38,16 @@
 
 ## Core Items &amp; Three Projector Modes
 
-**GT-Miao-Blueprint (GTMB)** combines GTNH multiblock structure projection, region capture, **isometric 3D editing**, text &amp; image blueprints, material review with AE autocrafting, and NBT-preserving relocation into a single **Neko Blueprint Hologram Projector**, paired with **Neko Decoration Vouchers** for large architectural builds.
-
 <p align="center">
   <a href="README/items/neko_hologram_projector.webp"><img src="README/items/neko_hologram_projector.webp" height="68" alt="Neko Blueprint Hologram Projector"></a>&nbsp;&nbsp;&nbsp;&nbsp;
   <a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" height="68" alt="Neko Decoration Voucher"></a><br>
   <em>Neko Blueprint Hologram Projector · Neko Decoration Voucher</em>
 </p>
 
-- **Blueprint Mode**: Import any multiblock controller or capture existing structures, then preview, rotate, edit, verify materials, and construct in survival from either normal or isometric view.
-- **Cut Mode**: Relocate entire machines or factory sections while preserving NBT data, configurations, and inventories inside a dedicated per-player, per-world queue of up to **64 entries**.
+**GT-Miao-Blueprint (GTMB)** combines GTNH multiblock structure projection, region capture, **isometric 3D editing**, text &amp; image blueprints, material review with AE autocrafting, and NBT-preserving relocation into a single **Neko Blueprint Hologram Projector**:
+
+- **Blueprint Mode**: Import any multiblock controller or capture existing structures, then preview, rotate, edit, verify materials, and construct in survival from normal or isometric view.
+- **Cut Mode**: Relocate entire machines or factory sections while preserving NBT data, configurations, and inventories inside a per-player, per-world queue of up to **64 entries**.
 - **Demolition Mode**: Safely dismantle selected regions and return all recovered blocks and items.
 - **Neko Decoration Voucher**: Covers decorative architectural blocks during survival construction while keeping industrial machines, pipes, fluids, and energy strictly accounted for.
 
@@ -55,60 +55,62 @@
 
 ## Isometric View: Selection, Placement, Polygons &amp; X-Ray Slicing
 
-GTMB's signature feature is its native **orthographic isometric view**—inspect and manipulate large bases like architectural CAD without scaffolding or awkward camera angles.
-
 <p align="center">
-  <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="760" alt="Isometric Selection"></a><br>
+  <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="720" alt="Isometric Selection"></a><br>
   <em>Isometric Selection · Pin corners from an unobstructed top-down orthographic perspective</em>
 </p>
 
+Native **orthographic isometric view** lets you select large factory zones like architectural CAD without scaffolding or awkward camera angles.
+
 <p align="center">
-  <a href="README/screenshots/20261025/isometric-placement.png"><img src="README/screenshots/20261025/isometric-placement.png" width="760" alt="Isometric Placement"></a><br>
+  <a href="README/screenshots/20261025/isometric-placement.png"><img src="README/screenshots/20261025/isometric-placement.png" width="720" alt="Isometric Placement"></a><br>
   <em>Isometric Placement · Align orientation, elevation, and adjacent production lines precisely</em>
 </p>
 
+Fine-tune orientation, elevation, and spacing against neighboring production lines directly in orthographic view.
+
 <p align="center">
-  <a href="README/screenshots/20261025/polygon-selection.png"><img src="README/screenshots/20261025/polygon-selection.png" width="760" alt="Polygon Selection"></a><br>
+  <a href="README/screenshots/20261025/polygon-selection.png"><img src="README/screenshots/20261025/polygon-selection.png" width="640" alt="Polygon Selection"></a><br>
   <em>Continuous Polygon Selection · Follow outer walls and route cleanly around courtyards</em>
 </p>
 
+Trace non-rectangular polygonal boundaries to follow irregular walls while cleanly excluding courtyards and neighboring builds.
+
 <p align="center">
-  <a href="README/screenshots/20261025/xray-slicing.png"><img src="README/screenshots/20261025/xray-slicing.png" width="760" alt="X-Ray Slicing"></a><br>
+  <a href="README/screenshots/20261025/xray-slicing.png"><img src="README/screenshots/20261025/xray-slicing.png" width="720" alt="X-Ray Slicing"></a><br>
   <em>X-Ray Slicing · Peel back outer layers to inspect interior machines, pipes, and cabling</em>
 </p>
+
+Slice away exterior shells layer-by-layer to inspect interior machinery, pipes, and ME cabling.
 
 ---
 
 ## Community Blueprint Showcase
 
-Real player builds imported into the GTMB blueprint library, pairing each **in-game screenshot** with its **auto-generated isometric preview**:
-
-### Minimalist Tech Base (Quarter Floor) · by Nxer
+Real player builds imported into the GTMB blueprint library, pairing each **in-game screenshot** (left) with its **auto-generated isometric preview** (right):
 
 <p align="center">
-  <a href="README/blueprints/tech-base.png"><img src="README/blueprints/tech-base.png" height="270" alt="Minimalist Tech Base"></a>&nbsp;&nbsp;&nbsp;
-  <a href="README/blueprints/tech-base-iso.png"><img src="README/blueprints/tech-base-iso.png" height="270" alt="Minimalist Tech Base Isometric Preview"></a>
+  <a href="README/blueprints/tech-base.png"><img src="README/blueprints/tech-base.png" height="260" alt="Minimalist Tech Base"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/tech-base-iso.png"><img src="README/blueprints/tech-base-iso.png" height="260" alt="Minimalist Tech Base Isometric Preview"></a><br>
+  <em>Minimalist Tech Base (Quarter Floor) · by Nxer</em>
 </p>
 
-### Minimalist Tech Living Room · by Nxer
-
 <p align="center">
-  <a href="README/blueprints/tech-living-room.png"><img src="README/blueprints/tech-living-room.png" height="270" alt="Minimalist Tech Living Room"></a>&nbsp;&nbsp;&nbsp;
-  <a href="README/blueprints/tech-living-room-iso.png"><img src="README/blueprints/tech-living-room-iso.png" height="270" alt="Minimalist Tech Living Room Isometric Preview"></a>
+  <a href="README/blueprints/tech-living-room.png"><img src="README/blueprints/tech-living-room.png" height="260" alt="Minimalist Tech Living Room"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/tech-living-room-iso.png"><img src="README/blueprints/tech-living-room-iso.png" height="260" alt="Minimalist Tech Living Room Isometric Preview"></a><br>
+  <em>Minimalist Tech Living Room · by Nxer</em>
 </p>
 
-### Cherry Blossom Tree · Nxer Community Server
-
 <p align="center">
-  <a href="README/blueprints/cherry-tree.png"><img src="README/blueprints/cherry-tree.png" height="270" alt="Cherry Blossom Tree"></a>&nbsp;&nbsp;&nbsp;
-  <a href="README/blueprints/cherry-tree-iso.png"><img src="README/blueprints/cherry-tree-iso.png" height="270" alt="Cherry Blossom Tree Isometric Preview"></a>
+  <a href="README/blueprints/cherry-tree.png"><img src="README/blueprints/cherry-tree.png" height="260" alt="Cherry Blossom Tree"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/cherry-tree-iso.png"><img src="README/blueprints/cherry-tree-iso.png" height="260" alt="Cherry Blossom Tree Isometric Preview"></a><br>
+  <em>Cherry Blossom Tree · Nxer Community Server</em>
 </p>
 
-### Hyper-Dimensional Mini Forge · Nxer Community Server
-
 <p align="center">
-  <a href="README/blueprints/mini-forge.png"><img src="README/blueprints/mini-forge.png" height="270" alt="Hyper-Dimensional Mini Forge"></a>&nbsp;&nbsp;&nbsp;
-  <a href="README/blueprints/mini-forge-iso.png"><img src="README/blueprints/mini-forge-iso.png" height="270" alt="Hyper-Dimensional Mini Forge Isometric Preview"></a>
+  <a href="README/blueprints/mini-forge.png"><img src="README/blueprints/mini-forge.png" height="260" alt="Hyper-Dimensional Mini Forge"></a>&nbsp;&nbsp;&nbsp;
+  <a href="README/blueprints/mini-forge-iso.png"><img src="README/blueprints/mini-forge-iso.png" height="260" alt="Hyper-Dimensional Mini Forge Isometric Preview"></a><br>
+  <em>Hyper-Dimensional Mini Forge · Nxer Community Server</em>
 </p>
 
 <p align="center">
@@ -119,34 +121,26 @@ Real player builds imported into the GTMB blueprint library, pairing each **in-g
 
 ## New ModularUI2 Workbench &amp; Blueprint Editors
 
-GTMB features a modernized **ModularUI2** interface suite covering multiblock controller lookup, 3D blueprint editing, stored cut management, and LittleTiles text/image generation.
-
-### Multiblock Controller Picker &amp; Structure Import
-
-Search every multiblock controller in the pack and generate accurate structure projections with tier and channel presets.
-
 <p align="center">
   <a href="README/ui/controller-picker-en.png"><img src="README/ui/controller-picker-en.png" width="760" alt="Controller Picker UI"></a><br>
   <em>ModularUI2 Controller Picker · Category filtering, instant search, and structure import</em>
 </p>
 
-### 3D Blueprint Editor &amp; Stored Cut Queue
-
-Inspect and adjust blueprint properties, swap materials, and manage up to 64 saved relocation cuts inside dedicated MUI2 panels.
+Search every multiblock controller in the pack and generate accurate structure projections with tier and channel presets.
 
 <p align="center">
   <a href="README/ui/bridge-editor-en.png"><img src="README/ui/bridge-editor-en.png" width="760" alt="Blueprint Editor UI"></a><br>
   <em>ModularUI2 Blueprint Editor · Live preview, metadata settings, and library saving</em>
 </p>
 
+Inspect and edit blueprint structures, swap materials, verify sharing privacy rules, and save directly into your library.
+
 <p align="center">
   <a href="README/ui/stored-cuts-en.png"><img src="README/ui/stored-cuts-en.png" width="760" alt="Stored Cuts Queue UI"></a><br>
   <em>Stored Cuts Queue · Manage up to 64 NBT-preserved machine and building relocations</em>
 </p>
 
-### Text-to-Blueprint &amp; Picture-to-Blueprint
-
-Built-in **LittleTiles** lettering and pixel-art engines convert custom signage and local images into high-precision 3D decorative blueprints that move and save right alongside your factory.
+Dedicated stored-cut queue preserving machine data and inventories for up to 64 saved relocations.
 
 <p align="center">
   <a href="README/ui/lettering-en.png"><img src="README/ui/lettering-en.png" width="760" alt="Text-to-Blueprint Editor"></a><br>
@@ -157,6 +151,8 @@ Built-in **LittleTiles** lettering and pixel-art engines convert custom signage 
   <a href="README/ui/picture-en.png"><img src="README/ui/picture-en.png" width="760" alt="Picture-to-Blueprint Editor"></a><br>
   <em>Picture-to-Blueprint · Turn pixel art, logos, and factory signage directly into blueprints</em>
 </p>
+
+Built-in **LittleTiles** lettering and pixel-art engines convert custom signage and local images into high-precision 3D decorative blueprints that move and save right alongside your factory.
 
 ---
 
