@@ -12,6 +12,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 
 /** Disposable local display intent. Unified across saved blueprints and carried-controller native blueprints. */
 final class HologramLocalPlacement {
@@ -31,11 +32,8 @@ final class HologramLocalPlacement {
     private int[] anchor;
     private int[] lastAim;
     private HologramPreviewPose pose = new HologramPreviewPose();
-    private final com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat[] nudgeKeys = {
-        new com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat(),
-        new com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat(),
-        new com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat(),
-        new com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat() };
+    private final HologramWorldFlow.KeyRepeat[] nudgeKeys = { new HologramWorldFlow.KeyRepeat(),
+        new HologramWorldFlow.KeyRepeat(), new HologramWorldFlow.KeyRepeat(), new HologramWorldFlow.KeyRepeat() };
 
     void input(boolean inWorld, boolean contextChanged) {
         Minecraft mc = Minecraft.getMinecraft();
@@ -51,20 +49,12 @@ final class HologramLocalPlacement {
                 fired = i;
         }
         if (!enabled || fired < 0 || pressed != 1) return;
-        boolean alt = HologramClient.altHeld();
-        com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge direction = fired == 0
-            ? alt ? com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.UP
-                : com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.FORWARD
-            : fired == 1
-                ? alt ? com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.DOWN
-                    : com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.BACKWARD
-                : fired == 2 ? com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.LEFT
-                    : com.miaokatze.gtmb.hologram.HologramWorldFlow.Nudge.RIGHT;
-        var camera = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
-        int[] step = com.miaokatze.gtmb.hologram.HologramWorldFlow.nudgeOffset(camera.rotationYaw, direction);
+        double yaw = HologramClient.nudgeYaw(mc);
+        if (!Double.isFinite(yaw)) return;
+        int[] step = HologramWorldFlow
+            .nudgeOffset(yaw, HologramCutInput.nudgeDirection(fired, HologramClient.altHeld()));
         int x = anchor[0] + step[0], y = anchor[1] + step[1], z = anchor[2] + step[2];
-        if (com.miaokatze.gtmb.hologram.HologramWorldFlow
-            .worldPosition(x, y, z, Minecraft.getMinecraft().theWorld.getHeight())) {
+        if (HologramWorldFlow.worldPosition(x, y, z, mc.theWorld.getHeight())) {
             anchor = new int[] { x, y, z };
             lockGeneration++;
         }
@@ -111,7 +101,8 @@ final class HologramLocalPlacement {
         if (locked) return anchor == null ? null : anchor.clone();
         Minecraft client = Minecraft.getMinecraft();
         if (!currentContext(client)) return null;
-        if (client.currentScreen != null || !holdsStartingTool(client)) return lastAim == null ? null : lastAim.clone();
+        if (client.currentScreen != null || !holdsStartingTool(client) || HologramIsometricCamera.INSTANCE.entering())
+            return lastAim == null ? null : lastAim.clone();
         int[] aim = HologramClient.localPlacementAnchor();
         if (aim != null) lastAim = aim;
         return aim;
@@ -510,6 +501,6 @@ final class HologramLocalPlacement {
         anchor = null;
         lastAim = null;
         pose = new HologramPreviewPose();
-        for (com.miaokatze.gtmb.hologram.HologramWorldFlow.KeyRepeat key : nudgeKeys) key.sample(false, false, true, 0);
+        for (HologramWorldFlow.KeyRepeat key : nudgeKeys) key.sample(false, false, true, 0);
     }
 }

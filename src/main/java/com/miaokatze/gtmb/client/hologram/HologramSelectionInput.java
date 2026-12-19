@@ -124,14 +124,13 @@ final class HologramSelectionInput {
         for (int i = 0; i < keys.length; i++) pressed[i] = key(keys[i]);
         int[] points = selection == null ? new int[0] : selection.points();
         int[] anchor = points.length == 6 ? new int[] { points[0], points[1], points[2] } : null;
-        net.minecraft.entity.EntityLivingBase camera = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
         int[] moved = movement.sample(
             anchor,
             active && selection.complete() && !selection.continuousActive() && !altered,
             selection == null ? 0 : (long) System.identityHashCode(selection) * 129 + selection.currentRegion(),
             pressed,
             alt,
-            camera == null ? 0 : camera.rotationYaw,
+            anchor == null ? Double.NaN : HologramClient.nudgeYaw(mc),
             mc.theWorld == null ? 0 : mc.theWorld.getTotalWorldTime(),
             mc.theWorld == null ? 256 : mc.theWorld.getHeight());
         if (anchor != null && moved != anchor) {

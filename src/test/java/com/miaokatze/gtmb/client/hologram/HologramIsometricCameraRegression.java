@@ -5,7 +5,9 @@ package com.miaokatze.gtmb.client.hologram;
 
 import org.lwjgl.input.Keyboard;
 
+import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
+import com.miaokatze.miaokatzecore.api.camera.CameraBasis;
 import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.client.camera.CameraControl;
@@ -20,13 +22,15 @@ public final class HologramIsometricCameraRegression {
 
     public static void main(String[] args) {
         placementPointer();
+        nudgeProjection();
         selectionGestures();
         HologramSelectionOutlineRegression.run();
         HologramWorldTargetRegression.run();
         HologramLoadedRayTraceRegression.run();
         HologramIsometricCamera camera = HologramIsometricCamera.INSTANCE;
         SimpleAssert.that(!camera.active(), "loading the blueprint client does not acquire a world camera");
-        SimpleAssert.eq(WorldCameras.GuiPolicy.RELEASE, camera.guiPolicy(), "any GUI releases the blueprint camera");
+        SimpleAssert
+            .eq(WorldCameras.GuiPolicy.RELEASE, camera.guiPolicy(), "inactive camera does not retain GUI control");
         CameraSettings settings = camera.settings();
         SimpleAssert.that(
             settings.navigation()
@@ -71,23 +75,28 @@ public final class HologramIsometricCameraRegression {
                     .sliceLabelVisible(),
             "the X-ray strip includes a hide-above/below switch and its Y value");
         SimpleAssert.eq(
-            1,
+            2,
             settings.navigation()
                 .panButton(),
-            "right drag pans without selecting points");
+            "middle drag pans without selecting points");
+        SimpleAssert.eq(
+            1,
+            settings.navigation()
+                .rotateButton(),
+            "right drag orbits without consuming left clicks");
         SimpleAssert.that(
             settings.navigation()
                 .panExcludesControl(),
-            "Ctrl+right reaches selection instead of panning");
+            "Ctrl reserves the pointer for selection");
         SimpleAssert.that(
             settings.navigation()
                 .rotateExcludesControl(),
-            "Ctrl+left reaches selection even when R is held");
+            "Ctrl+right sets the opposite corner instead of rotating");
         SimpleAssert.eq(
             0,
             settings.navigation()
                 .rotateKey(),
-            "left drag rotates without a keyboard modifier");
+            "right drag rotates without a keyboard modifier");
         SimpleAssert.that(
             settings.navigation()
                 .rotationClickThreshold() >= 4,
@@ -173,6 +182,39 @@ public final class HologramIsometricCameraRegression {
         System.out.println("HologramIsometricCameraRegression passed");
     }
 
+    private static void nudgeProjection() {
+        for (int pitch : new int[] { 15, 35, 85 }) for (int yaw = -720; yaw <= 720; yaw++) {
+            var pose = new CameraPose(0, 0, 0, yaw, pitch);
+            var basis = new CameraBasis(pose);
+            double angle = HologramPlacementPointer.nudgeYaw(pose);
+            int[] forward = HologramWorldFlow.nudgeOffset(angle, HologramWorldFlow.Nudge.FORWARD);
+            int[] right = HologramWorldFlow.nudgeOffset(angle, HologramWorldFlow.Nudge.RIGHT);
+            SimpleAssert.that(
+                Math.abs(forward[0]) + Math.abs(forward[2]) == 1 && forward[1] == 0
+                    && right[0] == -forward[2]
+                    && right[2] == forward[0]
+                    && right[1] == 0,
+                "screen arrows form two perpendicular single-block steps");
+            SimpleAssert.that(
+                forward[0] * basis.upX() + forward[2] * basis.upZ()
+                    >= Math.max(Math.abs(basis.upX()), Math.abs(basis.upZ())) - 1e-10
+                    && right[0] * basis.rightX() + right[2] * basis.rightZ()
+                        >= Math.max(Math.abs(basis.rightX()), Math.abs(basis.rightZ())) - 1e-10,
+                "horizontal arrows follow the displayed camera even after a full turn");
+            if (Math.floorMod(yaw, 90) == 45) {
+                int[] clockwise = HologramWorldFlow.nudgeOffset(angle + .01, HologramWorldFlow.Nudge.FORWARD);
+                SimpleAssert.that(java.util.Arrays.equals(forward, clockwise), "exact diagonals break ties clockwise");
+            }
+        }
+        var nudge = new HologramCutNudge();
+        int[] anchor = { 0, 64, 0 };
+        boolean[] held = { true, false, false, false };
+        SimpleAssert.that(
+            nudge.sample(anchor, true, 0, held, false, Double.NaN, 1, 256) == anchor
+                && nudge.sample(anchor, true, 0, held, false, 180, 2, 256) == anchor,
+            "an unavailable camera frame cannot move the anchor or leak a held arrow into the next frame");
+    }
+
     private static void placementPointer() {
         HologramPlacementPointer pointer = new HologramPlacementPointer();
         java.util.function.Supplier<int[]> navigation = () -> {
@@ -228,7 +270,7 @@ public final class HologramIsometricCameraRegression {
         SimpleAssert.eq(
             HologramSelectionInput.CameraAction.NONE,
             HologramSelectionInput.cameraAction(1, false, false, false, false, false),
-            "plain right belongs to camera panning");
+            "plain right belongs to camera rotation");
         SimpleAssert.eq(
             HologramSelectionInput.CameraAction.CORNER_ONE,
             HologramSelectionInput.cameraAction(0, true, false, false, true, false),
@@ -236,7 +278,7 @@ public final class HologramIsometricCameraRegression {
         SimpleAssert.eq(
             HologramSelectionInput.CameraAction.NONE,
             HologramSelectionInput.cameraAction(0, false, false, false, true, false),
-            "R+left rotates without selecting a corner");
+            "R+left cannot select a corner");
         SimpleAssert.eq(
             HologramSelectionInput.CameraAction.SUBMIT,
             HologramSelectionInput.cameraAction(0, false, true, false, false, false),

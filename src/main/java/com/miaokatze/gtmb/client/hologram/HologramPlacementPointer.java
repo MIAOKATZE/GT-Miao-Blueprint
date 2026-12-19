@@ -5,6 +5,8 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.function.Supplier;
 
+import com.miaokatze.miaokatzecore.api.camera.CameraPose;
+
 /** Passive placement preview updates independently of the modifier required to commit a placement click. */
 final class HologramPlacementPointer {
 
@@ -20,6 +22,11 @@ final class HologramPlacementPointer {
 
     void clear() {
         anchor = null;
+    }
+
+    /** Core faces -Z at yaw zero, while vanilla faces +Z. Keep the same clockwise 45° tie for all arrows. */
+    static double nudgeYaw(CameraPose pose) {
+        return pose.yawDegrees() % 360 + 180;
     }
 
     static boolean allowsClick(boolean cameraActive, boolean placement, boolean control) {

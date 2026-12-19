@@ -68,6 +68,13 @@
           },
           {
             "type": "line",
+            "text": "§bISO §8· §e[key:V]§7 · §e[middle:Middle drag]§7 pan · §e[right:Right drag]§7 orbit · Scroll to zoom"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
             "text": "§dRegion selection"
           },
           {
@@ -237,6 +244,21 @@
           {
             "type": "line",
             "text": "§7Confirm before switching controller sources if the current blueprint has unsaved changes."
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§bISO §8· §e[key:V]§7 · §e[middle:Middle drag]§7 pan · §e[right:Right drag]§7 orbit · Scroll to zoom"
+          },
+          {
+            "type": "line",
+            "text": "§7In isometric view, §e[key:R]§7 turns the projection and §e[key:Ctrl+R]§7 tilts it."
+          },
+          {
+            "type": "line",
+            "text": "§e[key-left:Ctrl+LMB]§7 locks, then opens materials. §e[key-left:Ctrl+Shift+LMB]§7 unlocks."
           },
           {
             "type": "divider"

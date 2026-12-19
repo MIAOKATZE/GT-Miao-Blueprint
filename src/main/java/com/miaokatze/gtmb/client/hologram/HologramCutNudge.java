@@ -15,6 +15,7 @@ final class HologramCutNudge {
 
     int[] sample(int[] anchor, boolean active, long currentContext, boolean[] pressed, boolean alt, double yaw,
         long tick, int height) {
+        active &= Double.isFinite(yaw);
         boolean changed = context != currentContext || enabled != active;
         context = currentContext;
         enabled = active;

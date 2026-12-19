@@ -12,6 +12,11 @@ import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 public final class HologramAnimationConfig {
 
     private static boolean enabled = true;
+    private static boolean isometricEntry = true;
+
+    public static boolean isometricEntry() {
+        return isometricEntry;
+    }
 
     public static boolean direct(long changes) {
         return changes > 0 && changes <= 16_384;
@@ -29,6 +34,13 @@ public final class HologramAnimationConfig {
                     "enabled",
                     true,
                     "Show construction, dismantling and replacement animations. Restart to apply.")
+                .getBoolean(true);
+            isometricEntry = config
+                .get(
+                    "camera",
+                    "isometricEntry",
+                    true,
+                    "Rise from the player view into isometric mode. Restart to apply.")
                 .getBoolean(true);
             if (config.hasChanged()) config.save();
         } catch (RuntimeException failure) {

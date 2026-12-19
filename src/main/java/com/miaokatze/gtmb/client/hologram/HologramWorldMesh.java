@@ -58,17 +58,9 @@ final class HologramWorldMesh implements AutoCloseable {
         else if (world != client.theWorld || !sameGeometry(state, next) || !state.session.equals(next.session))
             anchor = null;
         if (moving && anchor == null) return;
-        int ox = anchor == null ? 0 : anchor[0] - next.data.getInteger("x");
-        int oy = anchor == null ? 0 : anchor[1] - next.data.getInteger("y");
-        int oz = anchor == null ? 0 : anchor[2] - next.data.getInteger("z");
-        HologramLocalPlacement local = next.data.getBoolean("localPreview") ? HologramLocalPlacement.INSTANCE : null;
-        HologramPreviewPose pose = local == null ? null : local.previewPose();
-        MiaoVisonLiteRenderer.WorldTransform position = new MiaoVisonLiteRenderer.WorldTransform(
-            ox,
-            oy,
-            oz,
-            pose,
-            local == null ? new int[3] : local.pivot());
+        var position = position(next, anchor);
+        int ox = position.x, oy = position.y, oz = position.z;
+        HologramPreviewPose pose = position.pose;
         prepare(next, client.theWorld, nextLayer, position);
         updateAssemblyVisibility();
         if (!dirty.isEmpty()) {
@@ -108,7 +100,7 @@ final class HologramWorldMesh implements AutoCloseable {
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glTranslated(-px, -py, -pz);
             GL11.glTranslated(ox, oy, oz);
-            if (local != null) local.rotateGl();
+            if (pose != null) HologramLocalPlacement.INSTANCE.rotateGl();
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glEnable(GL11.GL_CULL_FACE);
             GL11.glCullFace(GL11.GL_BACK);
@@ -199,12 +191,33 @@ final class HologramWorldMesh implements AutoCloseable {
         return true;
     }
 
+    private static MiaoVisonLiteRenderer.WorldTransform position(HologramState next, int[] anchor) {
+        HologramLocalPlacement local = next.data.getBoolean("localPreview") ? HologramLocalPlacement.INSTANCE : null;
+        return new MiaoVisonLiteRenderer.WorldTransform(
+            anchor == null ? 0 : anchor[0] - next.data.getInteger("x"),
+            anchor == null ? 0 : anchor[1] - next.data.getInteger("y"),
+            anchor == null ? 0 : anchor[2] - next.data.getInteger("z"),
+            local == null ? null : local.previewPose(),
+            local == null ? new int[3] : local.pivot());
+    }
+
+    static double[] projectionBounds(HologramState state, int[] anchor) {
+        int[] b = state.worldBounds();
+        return bounds(position(state, anchor), b[0], b[1], b[2], b[3], b[4], b[5]);
+    }
+
     private double[] bounds(HologramRegionCache.Key section) {
+        int x = section.x << 4, y = section.y << 4, z = section.z << 4;
+        return bounds(transform, x, y, z, x + 16, y + 16, z + 16);
+    }
+
+    private static double[] bounds(MiaoVisonLiteRenderer.WorldTransform transform, int x0, int y0, int z0, int x1,
+        int y1, int z1) {
         double[] bounds = { Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
             Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY };
-        for (int dx = 0; dx <= 16; dx += 16) for (int dy = 0; dy <= 16; dy += 16) for (int dz = 0; dz <= 16; dz += 16) {
+        for (int corner = 0; corner < 8; corner++) {
             double[] point;
-            int x = (section.x << 4) + dx, y = (section.y << 4) + dy, z = (section.z << 4) + dz;
+            int x = (corner & 1) == 0 ? x0 : x1, y = (corner & 2) == 0 ? y0 : y1, z = (corner & 4) == 0 ? z0 : z1;
             if (transform.pose == null) point = new double[] { x + transform.x, y + transform.y, z + transform.z };
             else {
                 int[] turned = transform.pose.apply(

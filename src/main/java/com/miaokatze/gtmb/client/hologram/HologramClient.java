@@ -331,10 +331,11 @@ public final class HologramClient {
         if (!projectorWorld(automaticPause) || HologramBackgroundTasks.busy()
             || localAreaFinishing
             || state != null && state.data.getBoolean("areaImporting")) return false;
+        HologramWorldFlow.Stage stage = worldStage();
         return areaProjectorWorld(automaticPause) || HologramCutClient.INSTANCE.cameraContext()
-            || HologramLocalPlacement.INSTANCE.activeHeld()
-            || worldStage() == HologramWorldFlow.Stage.MOVING
-            || worldStage() == HologramWorldFlow.Stage.LOCKED;
+            || stage == HologramWorldFlow.Stage.MOVING
+            || stage == HologramWorldFlow.Stage.LOCKED
+            || stage == HologramWorldFlow.Stage.WORKSPACE;
     }
 
     static boolean cameraContext() {
@@ -368,6 +369,14 @@ public final class HologramClient {
     static void selectionNotice(String message) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) mc.thePlayer.addChatMessage(new net.minecraft.util.ChatComponentText(message));
+    }
+
+    static double[] lockedProjectionBounds() {
+        if (worldStage() != HologramWorldFlow.Stage.LOCKED) return null;
+        HologramLocalPlacement local = HologramLocalPlacement.INSTANCE;
+        if (local.activeHeld()) return HologramWorldMesh.projectionBounds(local.display(), local.anchor());
+        return HologramWorldMesh
+            .projectionBounds(state, positionLockPending(state) ? pendingPositionLock.anchor() : null);
     }
 
     private static HologramWorldFlow.Stage worldStage() {
@@ -436,6 +445,9 @@ public final class HologramClient {
     private static void use(NBTTagCompound input) {
         Minecraft mc = Minecraft.getMinecraft();
         if (!projectorWorld() || !worldInputFocused()) return;
+        // In the idle camera only an explicit Ctrl+left opens the workspace, never a vanilla use.
+        if (HologramIsometricCamera.INSTANCE.active() && (worldStage() == HologramWorldFlow.Stage.WORKSPACE
+            || HologramIsometricCamera.INSTANCE.blocksWorldInput())) return;
         if (handlePlacementUse(mc)) return;
         if (!cameraPlacementClickAllowed()) return;
         if (HologramIsometricCamera.INSTANCE.blocksWorldInput()) {
@@ -589,10 +601,11 @@ public final class HologramClient {
         cameraRotationClick(event.button);
     }
 
-    /** Core invokes this only for a short click after releasing its optional rotation capture. */
+    /** Only left presses own world actions. Core consumes navigation before Forge sees the event. */
     static void cameraRotationClick(int button) {
         if (button != 0 || !HologramIsometricCamera.INSTANCE.active() || HologramBackgroundTasks.busy()) return;
-        if (!worldInputFocused() || !cameraPlacementClickAllowed()) return;
+        if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()
+            || !cameraPlacementClickAllowed()) return;
         usePressFence.observe(false, false);
         if (HologramCutClient.INSTANCE.cameraClick(button)) return;
         if (!projectorWorld()) return;
@@ -606,6 +619,18 @@ public final class HologramClient {
         }
         if (worldStage() == HologramWorldFlow.Stage.LOCKED) {
             HologramNetwork.clientUse(0, 0, 0, ForgeDirection.UP.ordinal(), true);
+            return;
+        }
+        if (worldStage() != HologramWorldFlow.Stage.MOVING) {
+            if (worldStage() == HologramWorldFlow.Stage.WORKSPACE
+                && HologramCutClient.INSTANCE.mode() == HologramCutInput.Mode.BLUEPRINT
+                && controlHeld()
+                && !shiftHeld()
+                && !altHeld()
+                && usePressFence.consume()) {
+                controllerOpen.forgetTarget();
+                openCachedWorkspace();
+            }
             return;
         }
         HologramWorldTarget.Target target = worldTarget(false);
@@ -683,6 +708,7 @@ public final class HologramClient {
         }
         if (event.button == 1 && event.buttonstate
             && projectorWorld()
+            && !HologramIsometricCamera.INSTANCE.active()
             && altHeld()
             && !shiftHeld()
             && HologramLocalPlacement.INSTANCE.activeHeld()
@@ -692,18 +718,15 @@ public final class HologramClient {
             event.setCanceled(true);
             return;
         }
-        if (HologramIsometricCamera.INSTANCE.active() && (event.button == 1
-            && !(controlHeld() && (areaProjectorWorld() || HologramCutClient.INSTANCE.selecting()))
-            || event.button == 0 && !controlHeld()
-                && !(areaProjectorWorld() && !HologramCutClient.INSTANCE.cameraContext())
-                && Keyboard.isCreated()
-                && Keyboard.isKeyDown(Keyboard.KEY_R))) {
+        // Core has already consumed drags. A stray Ctrl+middle must not replace the projector via pick-block.
+        if (HologramIsometricCamera.INSTANCE.active() && (event.button == 2 || event.button == 1
+            && !(controlHeld() && (areaProjectorWorld() || HologramCutClient.INSTANCE.selecting())))) {
             event.setCanceled(true);
             return;
         }
         if ((event.button == 0 || event.button == 1) && HologramIsometricCamera.INSTANCE.blocksWorldInput()) {
             event.setCanceled(true);
-            if (event.buttonstate) invalidCameraTarget();
+            if (event.buttonstate && !HologramIsometricCamera.INSTANCE.active()) invalidCameraTarget();
             return;
         }
         if (projectorWorld() && event.buttonstate
@@ -731,7 +754,7 @@ public final class HologramClient {
         }
         if (HologramBackgroundTasks.busy()) return;
         if (event.dwheel != 0 && projectorWorld() && HologramIsometricCamera.INSTANCE.active() && altHeld()) {
-            if (!cameraPositioning() || controlHeld())
+            if (cameraPositioning() || areaProjectorWorld() || HologramCutClient.INSTANCE.selecting())
                 cameraOffset = Math.max(-64, Math.min(64, cameraOffset + Integer.signum(event.dwheel)));
             event.setCanceled(true);
             return;
@@ -909,7 +932,8 @@ public final class HologramClient {
         h = h * 31L + (cameraContext() ? 1L : 0L);
         h = h * 31L + (HologramIsometricCamera.INSTANCE.blocksWorldInput() ? 1L : 0L);
         h = h * 31L + (HologramIsometricCamera.INSTANCE.blocksVanillaTarget() ? 1L : 0L);
-        h = h * 31L + (isometric && areaProjectorWorld() && !HologramCutClient.INSTANCE.cameraContext() ? 1L : 0L);
+        h = h * 31L + HologramCutClient.INSTANCE.mode()
+            .ordinal();
         h = h * 31L + (isometric && cameraPositioning() ? 1L : 0L);
         h = h * 31L + (localPlacementActive ? 1L : 0L);
         h = h * 31L + (bgBusy ? 1L : 0L);
@@ -972,7 +996,7 @@ public final class HologramClient {
             }
         }
         if (isometric || stage == HologramWorldFlow.Stage.MOVING || stage == HologramWorldFlow.Stage.AREA) {
-            h = h * 31L + (isometric ? cameraOffset : previewDistance.distance());
+            h = h * 31L + (isometric ? displayedDepth() : previewDistance.distance());
             if (targetAnchor != null) {
                 h = h * 31L + targetAnchor[0];
                 h = h * 31L + targetAnchor[1];
@@ -1012,7 +1036,7 @@ public final class HologramClient {
         }
         if (placement.isEmpty() && HologramBackgroundTasks.ownedPlacementVisible())
             placement = HologramBackgroundTasks.ownedPlacementStatus();
-        if (placement.isEmpty() && mc.currentScreen != null) {
+        if (placement.isEmpty() && (mc.currentScreen != null || HologramIsometricCamera.INSTANCE.entering())) {
             invalidateHudCache();
             return;
         }
@@ -1032,7 +1056,9 @@ public final class HologramClient {
         HologramProgress snapshotProgress = projector ? HologramClientProgress.view("snapshot", "") : null;
         HologramProgress libraryProgress = projector ? HologramLibraryClient.INSTANCE.progress() : null;
         int[] targetAnchor = null;
-        if (placement.isEmpty() && !localPlacementActive && !bgBusy) {
+        if (isometric && localPlacementActive && placement.isEmpty() && !bgBusy) {
+            targetAnchor = HologramLocalPlacement.INSTANCE.anchor();
+        } else if (placement.isEmpty() && !localPlacementActive && !bgBusy) {
             if (isometric && !HologramCutClient.INSTANCE.cameraContext()
                 && areaSelection == null
                 && !areaProjectorWorld()
@@ -1263,19 +1289,28 @@ public final class HologramClient {
             return;
         } else if (HologramCutClient.INSTANCE.cameraContext()) {
             HologramCutClient.INSTANCE.guide(lines);
-        } else {
-            boolean locked = HologramLocalPlacement.INSTANCE.activeHeld() ? HologramLocalPlacement.INSTANCE.locked()
-                : worldStage() == HologramWorldFlow.Stage.LOCKED;
-            lines.add(
-                text(locked ? "camera.placementLocked" : "camera.placementMoving", "Left: lock / confirm placement"));
+        } else if (worldStage() == HologramWorldFlow.Stage.WORKSPACE) {
+            if (HologramCutClient.INSTANCE.mode() == HologramCutInput.Mode.BLUEPRINT)
+                lines.add(text("camera.workspace", "Ctrl+left: open workspace"));
+            return;
+        } else if (worldStage() == HologramWorldFlow.Stage.LOCKED) {
+            lines.add(text("camera.placementLocked", "Ctrl+left: review materials · Ctrl+Shift+left: unlock"));
+            if (cachedTarget != null) lines.add(
+                String.format(
+                    java.util.Locale.ROOT,
+                    text("worldGuideLockedTarget", "Locked target %d, %d, %d"),
+                    cachedTarget[0],
+                    cachedTarget[1],
+                    cachedTarget[2]));
+        } else if (worldStage() == HologramWorldFlow.Stage.MOVING) {
+            lines.add(text("camera.placementMoving", "Ctrl+left: lock · R: turn · Ctrl+R: tilt · Alt+scroll: depth"));
         }
         HologramProgress progress = HologramClientProgress.view("server", "");
         String status = HologramCutClient.INSTANCE.cameraContext() ? HologramCutClient.INSTANCE.cameraStatus()
             : progress == null ? "" : HologramProgressView.summary(progress, now);
         if (!status.isEmpty()) lines.add(status);
-        else if (selection != null || worldStage() == HologramWorldFlow.Stage.MOVING) {
-            int[] target = cachedTarget != null ? cachedTarget
-                : cameraPositioning() ? movingAnchor(state) : worldTarget(false).anchor;
+        else if (cameraPositioning()) {
+            int[] target = HologramCutClient.INSTANCE.cameraContext() ? cutAnchor(true) : cachedTarget;
             lines.add(
                 target == null ? text("camera.noTarget", "No visible loaded target / camera updating")
                     : String.format(
@@ -1284,8 +1319,12 @@ public final class HologramClient {
                         target[0],
                         target[1],
                         target[2],
-                        cameraOffset));
+                        displayedDepth()));
         }
+    }
+
+    private static int displayedDepth() {
+        return altHeld() ? cameraOffset : 0;
     }
 
     /** Only observed local metadata: no catalog requests, file access, or snapshot/preview preparation. */
@@ -1370,14 +1409,13 @@ public final class HologramClient {
         }
         if (HologramLocalPlacement.INSTANCE.activeHeld()) {
             HologramLocalPlacement.INSTANCE.input(projectorWorld(), changed);
-            if (projectorWorld() && rotate && !HologramIsometricCamera.INSTANCE.active())
-                HologramLocalPlacement.INSTANCE.turn(controlHeld());
+            if (projectorWorld() && rotate) HologramLocalPlacement.INSTANCE.turn(controlHeld());
             return;
         }
         lockedNudge(mc, changed);
         if (areaSelectionInput.tick(localArea, areaProjectorWorld() && !localAreaFinishing)) localAreaView = null;
         if (!projectorWorld() || state == null || mc.theWorld != snapshotWorld) return;
-        if (!rotate || HologramIsometricCamera.INSTANCE.active()
+        if (!rotate
             || HologramWorldFlow.intent(worldStage(), HologramWorldFlow.Gesture.ROTATE)
                 != HologramWorldFlow.Intent.ROTATE
             || state.data.getBoolean("capturePending")
@@ -1409,6 +1447,15 @@ public final class HologramClient {
             workbench.ui.library.advanceLocalWorkspaceFrame();
             workbench.advanceLocalController();
         }
+    }
+
+    static double nudgeYaw(Minecraft mc) {
+        if (HologramIsometricCamera.INSTANCE.active()) {
+            var frame = HologramIsometricCamera.INSTANCE.pickFrame();
+            return frame == null ? Double.NaN : HologramPlacementPointer.nudgeYaw(frame.pose());
+        }
+        var entity = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
+        return entity == null ? Double.NaN : entity.rotationYaw;
     }
 
     private void lockedNudge(Minecraft mc, boolean contextChanged) {
@@ -1443,14 +1490,10 @@ public final class HologramClient {
         if (pressed == 0 || !repeatHeld) nudgeDispatch.releaseRepeats();
         if (!enabled) return;
         if (fired >= 0 && pressed == 1) {
-            boolean alt = Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU);
-            HologramWorldFlow.Nudge direction = fired == 0
-                ? alt ? HologramWorldFlow.Nudge.UP : HologramWorldFlow.Nudge.FORWARD
-                : fired == 1 ? alt ? HologramWorldFlow.Nudge.DOWN : HologramWorldFlow.Nudge.BACKWARD
-                    : fired == 2 ? HologramWorldFlow.Nudge.LEFT : HologramWorldFlow.Nudge.RIGHT;
-            net.minecraft.entity.EntityLivingBase camera = mc.renderViewEntity == null ? mc.thePlayer
-                : mc.renderViewEntity;
-            nudgeDispatch.queue(HologramWorldFlow.nudgeOffset(camera.rotationYaw, direction), repeat);
+            double yaw = nudgeYaw(mc);
+            if (!Double.isFinite(yaw)) return;
+            HologramWorldFlow.Nudge direction = HologramCutInput.nudgeDirection(fired, altHeld());
+            nudgeDispatch.queue(HologramWorldFlow.nudgeOffset(yaw, direction), repeat);
             queuedRepeatKey = repeat ? fired : -1;
         }
         int[] offset = nudgeDispatch.poll(state.data.getLong("planRevision"), tick);

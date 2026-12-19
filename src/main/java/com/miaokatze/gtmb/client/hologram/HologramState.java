@@ -1337,6 +1337,10 @@ final class HologramState {
         }
     }
 
+    int[] worldBounds() {
+        return new int[] { minWorldX, minWorldY, minWorldZ, maxWorldX + 1, maxWorldY + 1, maxWorldZ + 1 };
+    }
+
     /** Visibility follows the full structure bounds, allowing viewers near remote ends of megastructures. */
     double distanceSquared(double x, double y, double z) {
         double dx = Math.max(Math.max(minWorldX - x, x - (maxWorldX + 1.0)), 0);

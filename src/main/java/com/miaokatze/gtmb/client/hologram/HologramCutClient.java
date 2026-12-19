@@ -227,8 +227,7 @@ final class HologramCutClient {
         boolean previous = previousKey.sample(alt() && key(Keyboard.KEY_A), !enabled);
         boolean next = nextKey.sample(alt() && key(Keyboard.KEY_D), !enabled);
         if (enabled && (previous || next)) cycle(previous ? -1 : 1);
-        boolean poseEnabled = cameraReady && !HologramIsometricCamera.INSTANCE.active()
-            && mc.currentScreen == null
+        boolean poseEnabled = cameraReady && mc.currentScreen == null
             && (stage == HologramCutInput.Stage.MOVING || stage == HologramCutInput.Stage.LOCKED)
             && !busy();
         if (rotateKey.sample(key(Keyboard.KEY_R), !poseEnabled)) {
@@ -258,14 +257,13 @@ final class HologramCutClient {
         int[] keys = { Keyboard.KEY_UP, Keyboard.KEY_DOWN, Keyboard.KEY_LEFT, Keyboard.KEY_RIGHT };
         boolean[] pressed = new boolean[keys.length];
         for (int i = 0; i < keys.length; i++) pressed[i] = key(keys[i]);
-        net.minecraft.entity.EntityLivingBase camera = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
         locked = nudge.sample(
             locked,
             enabled,
             nudgeContext,
             pressed,
             alt(),
-            camera == null ? 0 : camera.rotationYaw,
+            enabled ? HologramClient.nudgeYaw(mc) : Double.NaN,
             mc.theWorld == null ? 0 : mc.theWorld.getTotalWorldTime(),
             mc.theWorld == null ? 256 : mc.theWorld.getHeight());
     }
@@ -1299,7 +1297,10 @@ final class HologramCutClient {
         }
         if (HologramIsometricCamera.INSTANCE.active()) {
             if (selecting()) HologramWorldGuide.selectionGuide(lines, selection.snapshot());
-            else lines.add(text(stage == HologramCutInput.Stage.MOVING ? "moving.camera" : "locked.camera"));
+            else {
+                lines.add(text(stage == HologramCutInput.Stage.MOVING ? "moving.camera" : "locked.camera"));
+                lines.add(text("pose.camera"));
+            }
             return true;
         }
         if (cutMode) lines.add(text("cutModeHint"));

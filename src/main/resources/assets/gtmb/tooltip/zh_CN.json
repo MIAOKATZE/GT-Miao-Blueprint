@@ -97,6 +97,13 @@
           },
           {
             "type": "line",
+            "text": "§b等距镜头 §8· §e[key:V]§7 切换，§e[middle:中键拖动]§7平移，§e[right:右键拖动]§7旋转，滚轮缩放。"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
             "text": "§d区域框选"
           },
           {
@@ -243,6 +250,21 @@
           {
             "type": "line",
             "text": "§7当前蓝图有未保存改动时，切换控制器来源需先确认。"
+          },
+          {
+            "type": "divider"
+          },
+          {
+            "type": "line",
+            "text": "§b等距镜头 §8· §e[key:V]§7 切换，§e[middle:中键拖动]§7平移，§e[right:右键拖动]§7旋转，滚轮缩放。"
+          },
+          {
+            "type": "line",
+            "text": "§7等距投影用 §e[key:R]§7 水平旋转，§e[key:Ctrl+R]§7 垂直旋转。"
+          },
+          {
+            "type": "line",
+            "text": "§e[key-left:Ctrl+左击]§7锁定，再按一次核对材料。§e[key-left:Ctrl+Shift+左击]§7解锁。"
           },
           {
             "type": "divider"
