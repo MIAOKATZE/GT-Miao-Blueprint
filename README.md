@@ -26,7 +26,7 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **当前版本** | `v1.0.25` |
+| **当前版本** | `v1.0.26` |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
@@ -54,6 +54,12 @@
 ---
 
 ## 等距视角：选区、落位、多边形与透视切片
+
+手持投影仪按 **V** 进入等距视角。中键拖动平移，右键拖动旋转，滚轮缩放。用 **R** 水平旋转投影，**Ctrl + R** 垂直旋转。**Ctrl + 左键** 锁定，再按一次核对材料。锁定后用方向键微调，**Alt + 上下键** 调整高度。
+
+先锁定投影再按 **V**，镜头会对准投影中心。建筑较大时会自动拉远。未锁定投影时，镜头以玩家为中心。
+
+如需跳过第一人称进入等距视角的拉升动画，请在客户端 `config/gtmb-animation.cfg` 的 `camera` 分组中将 `B:isometricEntry` 设为 `false`，然后重启游戏。
 
 <p align="center">
   <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="720" alt="等距视角选区"></a><br>
@@ -84,6 +90,14 @@
 逐层透视切片可直接剥离外部装饰层，检视复杂厂房内部的机器、管道与 ME 线缆排布。
 
 ---
+
+### 示例蓝图 · 潮汐之眼
+
+这座 33 × 24 × 13 格的跨水能源站用 Chisel 拼出分段涡轮，用工匠方块搭出斜翼，用 LittleTiles 做出双层灯带护栏。锁定投影后按 **V**，镜头会拉远到能看清整座建筑的位置。
+
+[蓝图文件](examples/Tidal-Eye/Tidal-Eye.json) 和 [预览图](examples/Tidal-Eye/Tidal-Eye.png) 需要一起放入客户端的 `.minecraft/MiaoBlueprints/`。在本地蓝图库中选中 **Tidal Eye**，点击「转换为原生蓝图」。
+
+<p align="center"><img src="examples/Tidal-Eye/Tidal-Eye.png" width="460" alt="Tidal Eye"></p>
 
 ## 真实玩家蓝图展示
 

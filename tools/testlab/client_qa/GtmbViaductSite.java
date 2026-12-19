@@ -205,7 +205,8 @@ final class GtmbViaductSite {
             else scenery(x,-1,z,(x==1||x==25||z%9==0)?"stonebrick":"stone");
         }
         for(int x=2;x<25;x++)for(int z=-59;z<32;z++)scenery(x,-1,z,"water");
-        scenery(28,16,32,"stone");scenery(13,9,34,"stone");
+        if("iso-projection".equals(host.profile))scenery(28,16,36,"stone");
+        else {scenery(28,16,32,"stone");scenery(13,9,34,"stone");}
         camera(false);
         session=ctor(COMMON+"HologramSession",type("net.minecraft.entity.player.EntityPlayerMP"),player,
             int.class,X,int.class,Y,int.class,Z,boolean.class,false,int.class,1,boolean.class,true);
@@ -224,6 +225,11 @@ final class GtmbViaductSite {
     private void camera(boolean front) throws Exception {
         double x=X+(front?13.5:28.5), y=Y+(front?10:17), z=Z+(front?34.5:32.5);
         float yaw=front?180f:152.65f,pitch=front?8.8f:19.8f;
+        if("iso-projection".equals(host.profile)) {
+            z=Z+36.5;
+            yaw=180f-(float)Math.toDegrees(Math.atan2(15,33));
+            pitch=(float)Math.toDegrees(Math.atan2(5.12,Math.hypot(15,33)));
+        }
         call(field(player,"playerNetServerHandler|field_71135_a"),"setPlayerLocation|func_147364_a",x,y,z,yaw,pitch);
         moved=true;
     }

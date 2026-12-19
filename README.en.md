@@ -26,7 +26,7 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.25` |
+| **Current Version** | `v1.0.26` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
@@ -54,6 +54,12 @@
 ---
 
 ## Isometric View: Selection, Placement, Polygons &amp; X-Ray Slicing
+
+Hold the projector and press **V** for isometric view. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
+
+If you lock the projection before entering isometric view, the camera centers on it and zooms out for large builds. Otherwise it starts over your character.
+
+To skip the camera rise from first person, set `B:isometricEntry=false` under `camera` in your client configuration file `config/gtmb-animation.cfg` and restart the game.
 
 <p align="center">
   <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="720" alt="Isometric Selection"></a><br>
@@ -84,6 +90,14 @@ Trace non-rectangular polygonal boundaries to follow irregular walls while clean
 Slice away exterior shells layer-by-layer to inspect interior machinery, pipes, and ME cabling.
 
 ---
+
+### Example blueprint · Tidal Eye
+
+This 33 × 24 × 13 canal crossing combines a segmented Chisel turbine with sloping Carpenter’s Blocks fins and illuminated LittleTiles rails. Lock the projection and press **V** to frame the station.
+
+Save both the [blueprint](examples/Tidal-Eye/Tidal-Eye.json) and its [preview](examples/Tidal-Eye/Tidal-Eye.png) in your client’s `.minecraft/MiaoBlueprints/` folder. Select **Tidal Eye** in the local library and convert it to a native blueprint.
+
+<p align="center"><img src="examples/Tidal-Eye/Tidal-Eye.png" width="460" alt="Tidal Eye"></p>
 
 ## Community Blueprint Showcase
 

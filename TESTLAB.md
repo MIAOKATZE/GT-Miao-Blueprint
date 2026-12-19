@@ -2,6 +2,14 @@
 
 共享宿主（CodeGT 工作区 `../tools/testlab/README.md`）管登记、预检、租约和恢复；本仓客户端场景清单见 [profile.py](tools/testlab/profile.py)。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
 
+## 等距镜头与平炉投影
+
+共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包需含 Core 1.0.9 和 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，复用廊桥场地。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
+
+镜头测试使用「潮汐之眼」的锁定投影，核对取景中心以及转向前后的微调方向。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。场景结束时导出 `showcase/portable` 下的 JSON 和 PNG，在隔离的蓝图库转换并逐格回读。
+
+私有桌面由测试包模拟渲染焦点，微调使用测试按键。截图和相机数据只证明游戏内的渲染与处理结果，不覆盖系统窗口焦点或实体鼠标输入。
+
 ## 巨图夹具
 
 仅用登记隔离客户端。将自备的 `local_<uuid>.json` 与同名 PNG **副本**放在空闲实例的 `MiaoBlueprints`，禁止使用日用实例或原件。记录原件与副本 SHA-256，恢复时只移走本轮创建且散列仍一致的副本。样本不进包。

@@ -474,7 +474,7 @@ final class HologramDecorationPreviewSmoke {
             cell.role + " must emit original atlas skin " + expected.getIconName());
     }
 
-    private static NBTTagCompound attribute(ItemStack stack, int id) {
+    static NBTTagCompound attribute(ItemStack stack, int id) {
         NBTTagCompound row = stack.writeToNBT(new NBTTagCompound());
         row.setByte("cbAttribute", (byte) id);
         row.setString(
@@ -496,7 +496,7 @@ final class HologramDecorationPreviewSmoke {
         return tag;
     }
 
-    private static NBTTagCompound little(String block, int meta, int x0, int y0, int z0, int x1, int y1, int z1) {
+    static NBTTagCompound little(String block, int meta, int x0, int y0, int z0, int x1, int y1, int z1) {
         NBTTagCompound row = new NBTTagCompound();
         row.setString("tID", "BlockTileBlock");
         row.setString("block", block);
@@ -532,7 +532,21 @@ final class HologramDecorationPreviewSmoke {
         cells.appendTag(cell);
     }
 
-    private static Block find(String type) {
+    static NBTTagCompound nativeDisplay(Block block, int meta, NBTTagCompound tile)
+        throws ReflectiveOperationException {
+        NBTTagCompound data = new NBTTagCompound();
+        NBTTagList cells = new NBTTagList();
+        add(cells, block, meta, tile, "native-decoration");
+        data.setTag("cells", cells);
+        HologramState state = new HologramState(data);
+        ReferenceAccess reference = new ReferenceAccess(state, false);
+        HologramState.Cell cell = state.cells.get(0);
+        NBTTagCompound display = capture(reference.getTileEntity(cell.x, cell.y, cell.z));
+        require(display.hasKey("nativeTile", 10), "capture must retain original decoration NBT");
+        return display;
+    }
+
+    static Block find(String type) {
         for (Object entry : Block.blockRegistry) if (entry != null && entry.getClass()
             .getName()
             .equals(type)) return (Block) entry;

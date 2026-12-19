@@ -4,10 +4,21 @@ import static miaotest.host.ClientAccess.call;
 import static miaotest.host.ClientAccess.field;
 import static miaotest.host.GtmbViaductSite.*;
 
+import java.awt.image.BufferedImage;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
+import org.lwjgl.opengl.GL11;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -21,6 +32,14 @@ import net.minecraftforge.common.MinecraftForge;
 public final class GtmbViaductGallery {
     private final HostClientQa host;
     private final GtmbViaductSite site;
+    private final boolean iso;
+    private Object isoProbe;
+    private final List<Long> framesNs=new ArrayList<Long>();
+    private final JsonObject clip=new JsonObject();
+    private FileChannel recording;
+    private ByteBuffer pixels;
+    private int width,height,texture;
+    private long nextFrame,openAfter;
     private final JsonArray photos = new JsonArray();
     private Object preview, oldHud, oldFov, oldClouds;
     private int index, settle, renders;
@@ -28,7 +47,8 @@ public final class GtmbViaductGallery {
 
     public GtmbViaductGallery(HostClientQa qa) {
         host=qa;
-        require("gtmb".equals(host.module) && "viaduct-showcase".equals(host.profile) && host.ownedIntegrated(),
+        iso="iso-projection".equals(host.profile);
+        require("gtmb".equals(host.module) && (iso || "viaduct-showcase".equals(host.profile)) && host.ownedIntegrated(),
             "Only the registered integrated viaduct gallery may enter this driver");
         site=new GtmbViaductSite(host);
     }
@@ -60,7 +80,7 @@ public final class GtmbViaductGallery {
             Object settings=field(mc,"gameSettings|field_71474_y");
             oldHud=field(settings,"hideGUI|field_74319_N");oldFov=field(settings,"fovSetting|field_74334_X");
             oldClouds=field(settings,"clouds|field_74345_l");
-            set(settings,"hideGUI|field_74319_N",true);set(settings,"fovSetting|field_74334_X",46f);
+            set(settings,"hideGUI|field_74319_N",!iso);set(settings,"fovSetting|field_74334_X",iso ? 70f : 46f);
             set(settings,"clouds|field_74345_l",false);
             MinecraftForge.EVENT_BUS.register(this);
             FMLCommonHandler.instance().bus().register(this);attached=true;return;
@@ -70,13 +90,16 @@ public final class GtmbViaductGallery {
             host.result.add("bridgeBill",host.gson.toJsonTree(site.bill));
             host.result.add("placementLedger",site.ledger);
             host.result.add("frames",photos);
-            if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
+            if(error==null && iso)host.check("gallery.iso",photos.size()==4 && site.ledger.size()==1,
+                "Preview-only furnace and ISO showcase in the empty canal; no placement requested");
+            else if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
         }
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
             if(field(mc,"currentScreen|field_71462_r")!=null)return;
+            if(iso) { isoTick(); return; }
             if(++settle==1 && index==0) preview=projection();
             // Let the vanilla first-inventory notification leave before capturing either language.
             if(settle<(index==0?450:index==5?50:45))return;
@@ -96,6 +119,126 @@ public final class GtmbViaductGallery {
             if(++index==SHOTS.length)site.stop=true;
             else site.requested=index;
         }catch(Throwable t){fail(t);}
+    }
+
+    private void isoTick() throws Exception {
+        if(++settle<260)return;
+        if(isoProbe==null) {
+            // Dismiss vanilla's persistent first-inventory tutorial on this disposable actor.
+            call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
+            JsonObject observations=new JsonObject();
+            host.result.add("iso",observations);
+            isoProbe=ctor(CLIENT+"HologramIsoProjectionProbe",JsonObject.class,observations);
+            call(isoProbe,"start",host.out,X-3,Y,Z-3);
+        }
+        if(recording!=null && System.nanoTime()<openAfter)return;
+        String shot=(String)call(isoProbe,"advance");
+        if(shot==null)return;
+        if("recorded".equals(shot)) {
+            recording.close();
+            recording=null;
+            clip.add("framesNs",host.gson.toJsonTree(framesNs));
+            host.writeAtomic("iso.json",clip);
+            still("rise");
+            still("settled");
+            pixels=null;
+            return;
+        }
+        if("done".equals(shot)) {
+            call(isoProbe,"close");
+            isoProbe=null;
+            archiveNativePair();
+            site.stop=true;
+            return;
+        }
+        if("rise".equals(shot) || "settled".equals(shot)) {
+            require(!framesNs.isEmpty(),"No recorded frames");
+            clip.addProperty(shot,framesNs.size()-1);
+            return;
+        }
+        String file="iso-"+shot+".png";
+        host.captureFramebuffer(file);
+        photo(file);
+        if("before".equals(shot)) {
+            Object frame=call(host.mc,"getFramebuffer|func_147110_a");
+            width=n(field(frame,"framebufferTextureWidth|field_147622_a"));
+            height=n(field(frame,"framebufferTextureHeight|field_147620_b"));
+            texture=n(field(frame,"framebufferTexture|field_147617_g"));
+            require(texture>0 && width==n(field(host.mc,"displayWidth|field_71443_c"))
+                && height==n(field(host.mc,"displayHeight|field_71440_d")),"Expected an unscaled client framebuffer");
+            clip.addProperty("width",width);clip.addProperty("height",height);
+            pixels=ByteBuffer.allocateDirect(width*height*4);
+            recording=FileChannel.open(host.out.resolve("iso.rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+            openAfter=System.nanoTime()+900000000L;
+        }
+    }
+
+    // The Windows host copies this evidence with MAX_PATH limits. Preserve the original hashed names inside ZIP.
+    private void archiveNativePair() throws Exception {
+        Path dir=host.out.resolve("showcase/native");
+        Path[] paths;
+        try(Stream<Path> tree=Files.walk(dir)) {
+            paths=tree.sorted(Comparator.reverseOrder()).toArray(Path[]::new);
+        }
+        try(ZipOutputStream zip=new ZipOutputStream(Files.newOutputStream(dir.resolveSibling("native.zip"),
+            StandardOpenOption.CREATE_NEW))) {
+            for(Path path:paths) {
+                require(!Files.isSymbolicLink(path),"Unexpected link in generated native showcase");
+                if(!Files.isRegularFile(path))continue;
+                zip.putNextEntry(new ZipEntry(dir.relativize(path).toString().replace('\\','/')));
+                Files.copy(path,zip);
+                zip.closeEntry();
+            }
+        }
+        for(Path path:paths)Files.delete(path);
+    }
+    private void photo(String file) {
+        require(Files.isRegularFile(host.out.resolve("screenshots").resolve(file)),"Missing "+file);
+        JsonObject row=new JsonObject();row.addProperty("id",file);photos.add(row);
+        System.out.println("GTMB_ISO_FRAME "+file);
+    }
+
+    // Match HologramMaterialVisualSmoke's main color attachment readback. Defer PNG work until after the flight.
+    @SubscribeEvent(priority=EventPriority.LOWEST)
+    public void record(TickEvent.RenderTickEvent event) {
+        if(recording==null || event.phase!=TickEvent.Phase.END || site.stop)return;
+        long now=System.nanoTime();
+        if(!framesNs.isEmpty() && now<nextFrame)return;
+        try {
+            require(framesNs.size()<180,"Unexpected ISO recording duration");
+            int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+            GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
+            try {
+                GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,1);
+                GL11.glPixelStorei(GL11.GL_PACK_ROW_LENGTH,0);
+                GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
+                GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D,texture);
+                pixels.clear();
+                GL11.glGetTexImage(GL11.GL_TEXTURE_2D,0,GL11.GL_RGBA,GL11.GL_UNSIGNED_BYTE,pixels);
+            } finally {
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D,previous);
+                GL11.glPopClientAttrib();
+            }
+            while(pixels.hasRemaining())recording.write(pixels);
+            framesNs.add(now);
+            nextFrame=framesNs.size()==1?now+27777778L:Math.max(now,nextFrame+27777778L);
+        } catch(Throwable t){fail(t);}
+    }
+
+    private void still(String name) throws Exception {
+        int index=clip.get(name).getAsInt();
+        try(FileChannel raw=FileChannel.open(host.out.resolve("iso.rgba"),StandardOpenOption.READ)) {
+            raw.position((long)index*pixels.capacity());
+            pixels.clear();
+            while(pixels.hasRemaining())require(raw.read(pixels)>0,"Incomplete video frame");
+        }
+        BufferedImage image=new BufferedImage(width,height,BufferedImage.TYPE_INT_RGB);
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++)
+            image.setRGB(x,height-1-y,pixels.getInt((y*width+x)*4)>>>8);
+        String file="iso-"+name+".png";
+        ImageIO.write(image,"png",host.out.resolve("screenshots").resolve(file).toFile());
+        photo(file);
     }
 
     private void capture(int seen) throws Exception {
@@ -158,5 +301,7 @@ public final class GtmbViaductGallery {
         Object settings=field(host.mc,"gameSettings|field_71474_y");
         set(settings,"hideGUI|field_74319_N",oldHud);set(settings,"fovSetting|field_74334_X",oldFov);
         set(settings,"clouds|field_74345_l",oldClouds);
+        if(isoProbe!=null)call(isoProbe,"close");
+        if(recording!=null)recording.close();
     }
 }

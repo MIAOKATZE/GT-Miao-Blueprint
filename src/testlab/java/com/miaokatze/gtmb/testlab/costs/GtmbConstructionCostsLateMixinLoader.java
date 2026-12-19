@@ -36,6 +36,11 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
         boolean dedicatedPreview = Boolean.getBoolean("gtmb.testlab.dedicatedConstruction")
             && Boolean.getBoolean("gtmb.testlab.previewOnly");
         String profile = System.getProperty("miaotest.host.profile", "");
+        if (profile.equals("iso-projection") && Boolean.getBoolean("miaotest.host.environment")
+            && System.getProperty("miaotest.host.runId") != null
+            && FMLLaunchHandler.side()
+                .isClient())
+            mixins.add("MixinIsoRenderFocus");
         boolean formedEbfReopen = Boolean.getBoolean("miaotest.host.environment")
             && (profile.equals("ebf-formed-cold-timing") || profile.equals("ebf-formed-reopen-timing")
                 || profile.equals("native-structure-actions")

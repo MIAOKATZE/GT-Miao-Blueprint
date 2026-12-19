@@ -17,7 +17,8 @@ NATIVE_STRUCTURE_ACTIONS_CASE = 'native-structure-actions'
 TEXT_EDITOR_CASE = 'text-editor-v8'
 GIANT_CASE = 'giant-native-edit'
 VIADUCT_CASE = 'viaduct-showcase'
-CLIENT_CASES = ('client-ui', VIADUCT_CASE, 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
+ISO_CASE = 'iso-projection'
+CLIENT_CASES = ('client-ui', VIADUCT_CASE, ISO_CASE, 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
                 NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE, GIANT_CASE,
                 'preview-performance',
@@ -59,7 +60,7 @@ def giant_fixture():
 
 
 def client_mode(args, config, preparing, blockers):
-    if args.case == VIADUCT_CASE:
+    if args.case in (VIADUCT_CASE, ISO_CASE):
         import host
         if (not preparing or not args.bundle or args.module != 'gtmb' or args.lane != 'client'
                 or args.registry.resolve() != host.REGISTRY.resolve() or getattr(args, 'heap_mib', 4096) != 4096
@@ -81,8 +82,8 @@ def client_details(mode):
     global CLIENT_JVM
     # The shared launcher reads the profile tuple immediately after selecting the concrete mode.
     CLIENT_JVM = BASE_CLIENT_JVM
-    if mode == VIADUCT_CASE:
-        return {'topology': 'native-integrated-world-viaduct', 'ownedIntegrated': True,
+    if mode in (VIADUCT_CASE, ISO_CASE):
+        return {'topology': 'native-integrated-world-' + ('iso' if mode == ISO_CASE else 'viaduct'), 'ownedIntegrated': True,
                 'controller': 'miaotest.host.GtmbViaductGallery'}
     if mode == GIANT_CASE:
         CLIENT_JVM += giant_fixture()
@@ -139,7 +140,7 @@ def extra_changes(root, client, physical):
          'reason': 'Preserve diagnostics preferences and allow explicit per-run timing checkpoints'},
         *[{'path': str(Path(root) / 'config' / name), 'kind': 'gtmb-runtime-protected', 'fixture': 'gtmb/ebf-actions',
            'reason': 'Back up original UI preferences and native presets; restore original bytes and existence after the client exits'}
-          for name in ('gtmb-hologram-ui.properties', 'gtmb-hologram-presets.nbt',
+          for name in ('gtmb-hologram-ui.properties', 'gtmb-hologram-presets.nbt', 'gtmb-animation.cfg',
                        'gtsr/gtsr.cfg', 'gtsr.cfg')]]
 
 

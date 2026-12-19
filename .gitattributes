@@ -1,3 +1,5 @@
 # These captured observations are bound to SHA-256 values in the tutorial manifest.
 src/main/resources/assets/gtmb/tutorial/*.nbt.gz binary
 src/main/resources/assets/gtmb/tutorial/*.provenance.properties binary
+# Portable blueprints and their covers authenticate each other's exact bytes.
+examples/*/*.json binary
