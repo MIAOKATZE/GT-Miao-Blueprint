@@ -29,6 +29,7 @@ final class HologramNativeUiText {
         String raw = capability.getString("label"), id = capability.getString("id");
         if (gregtech.common.misc.GTStructureChannels.HEATING_COIL.get()
             .equals(id)) return projectorOr("native.channel.heating_coil", "线圈档位");
+        if ("gt_hatch".equals(id) && raw.equals(id + "（原始整数）")) return projectorOr("native.channel.hatch", "仓室信道");
         if ("main".equals(id) && "主信号（未设子信道时回退）".equals(raw))
             return projectorOr("native.channel.main", "主信号（未设子信道时回退）");
         if (raw.equals(id + "（原始整数）")) return projectorOr("native.channel.raw_integer", "%1$s（原始整数）", id);
@@ -48,7 +49,7 @@ final class HologramNativeUiText {
 
     static String unit(String raw) {
         return switch (raw) {
-            case "个" -> projectorOr("native.unit.items", "个");
+            case "个", "件" -> projectorOr("native.unit.items", raw);
             case "点" -> projectorOr("native.unit.points", "点");
             default -> raw;
         };

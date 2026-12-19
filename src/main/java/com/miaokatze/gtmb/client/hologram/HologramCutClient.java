@@ -61,6 +61,9 @@ final class HologramCutClient {
     private Transform pose = new Transform(0, 0, 0, 0);
     private ClipBounds lockedBounds;
     private int[] locked;
+    private int[] displayedBox;
+    private Transform displayedPose;
+    private boolean displayedPolygonReady;
     private com.miaokatze.gtmb.hologram.HologramAreaSelection selection;
     private HologramCutConfirmScreen demolitionConfirmation;
     private int demolitionDestination;
@@ -362,25 +365,7 @@ final class HologramCutClient {
                 mark(false);
                 break;
             case LOCK:
-                ClipBounds bounds = clipboardBounds(selected);
-                if (bounds == null) {
-                    status.show(UNAVAILABLE_BOUNDS);
-                    break;
-                }
-                int[] target = HologramClient.cutAnchor(true);
-                if (target == null) {
-                    HologramClient.invalidCameraTarget();
-                    break;
-                }
-                if (bounds.boxAt(pose, target) == null) {
-                    status.show(INVALID_BOUNDS);
-                    break;
-                }
-                locked = target;
-                lockedBounds = bounds;
-                nudgeContext++;
-                stage = HologramCutInput.Stage.LOCKED;
-                status.show(text("locked"));
+                lockAt(HologramClient.cutAnchor(true));
                 break;
             case CONFIRM:
                 confirmPaste();
@@ -388,6 +373,63 @@ final class HologramCutClient {
             default:
                 break;
         }
+    }
+
+    private boolean lockAt(int[] target) {
+        ClipBounds bounds = clipboardBounds(selected);
+        if (bounds == null) {
+            status.show(UNAVAILABLE_BOUNDS);
+            return false;
+        }
+        if (target == null) {
+            HologramClient.invalidCameraTarget();
+            return false;
+        }
+        if (bounds.boxAt(pose, target) == null) {
+            status.show(INVALID_BOUNDS);
+            return false;
+        }
+        locked = target;
+        lockedBounds = bounds;
+        nudgeContext++;
+        stage = HologramCutInput.Stage.LOCKED;
+        status.show(text("locked"));
+        return true;
+    }
+
+    Object dockIdentity() {
+        return selecting() ? selection : lockedBounds == null ? pose : lockedBounds;
+    }
+
+    int[] dockAnchor() {
+        if (stage == HologramCutInput.Stage.LOCKED && locked != null) return locked.clone();
+        return stage == HologramCutInput.Stage.MOVING && displayedPose == pose && displayedBox != null
+            ? new int[] { displayedBox[0], displayedBox[1], displayedBox[2] }
+            : null;
+    }
+
+    boolean dockSelectionReady() {
+        return selecting() && selection != null && (continuousActive() ? displayedPolygonReady : selection.complete());
+    }
+
+    boolean dockPrimary(int[] at) {
+        if (!cameraContext() || !currentPeer() || blueprintBusy() || busy() || mc().currentScreen != null) return false;
+        if (dockSelectionReady() && !continuousActive()) confirmSelection();
+        else if (stage == HologramCutInput.Stage.MOVING) return lockAt(at);
+        else if (stage == HologramCutInput.Stage.LOCKED) confirmPaste();
+        else return false;
+        return true;
+    }
+
+    boolean dockUnlock() {
+        if (stage != HologramCutInput.Stage.LOCKED || !currentPeer()
+            || busy()
+            || !held()
+            || lockedBounds == null
+            || !lockedBounds.sameEntry(clipboardBounds(selected))) return false;
+        releasePosition();
+        status.show(text("moving"));
+        return true;
     }
 
     boolean cameraClick(int button) {
@@ -425,6 +467,7 @@ final class HologramCutClient {
     }
 
     private void resetSelection() {
+        displayedPolygonReady = false;
         requests.exitActivity();
         operationProgress.clear();
         pose = new Transform(0, 0, 0, 0);
@@ -695,11 +738,17 @@ final class HologramCutClient {
         if (selected.equals(id)) return;
         selected = id;
         pose = new Transform(0, 0, 0, 0);
+        releasePosition();
+        if (placingModel()) requestModel(id);
+    }
+
+    private void releasePosition() {
+        displayedBox = null;
+        displayedPose = null;
         lockedBounds = null;
         locked = null;
         nudgeContext++;
         if (stage == HologramCutInput.Stage.LOCKED) stage = HologramCutInput.Stage.MOVING;
-        if (placingModel()) requestModel(id);
     }
 
     void cycle(int delta) {
@@ -1348,9 +1397,12 @@ final class HologramCutClient {
         if (!active() || !held()) return false;
         if (selecting()) {
             NBTTagCompound data = selection.snapshot();
+            displayedPolygonReady = data.getBoolean("areaPolygonClosed") && data.getBoolean("areaPolygonHeightChosen");
             HologramAreaOverlay.render(new HologramState(data), ticks, HologramClient.cutAnchor(false));
         } else {
             int[] box = previewBox();
+            displayedBox = box;
+            displayedPose = pose;
             if (box != null) {
                 HologramCutModel model = model(selected);
                 if (model != null) {

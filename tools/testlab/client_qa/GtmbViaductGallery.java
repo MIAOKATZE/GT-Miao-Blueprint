@@ -33,10 +33,12 @@ public final class GtmbViaductGallery {
     private final HostClientQa host;
     private final GtmbViaductSite site;
     private final boolean iso;
-    private Object isoProbe;
+    private Object isoProbe, editorProbe;
     private final List<Long> framesNs=new ArrayList<Long>();
     private static final String[] FLIGHT={"rise","settled","descent","exit"};
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
+    private static final String[] PANEL={"expanded","collapsed","docked","top","unlocked","raised","hover","locked","materials","back"};
+    private static final String[] EDITOR={"rail","channels","coil","channel-list","workbench","lessons","lesson-intro","lesson-next","editor-return"};
     private JsonObject clip;
     private String film;
     private FileChannel recording;
@@ -97,15 +99,14 @@ public final class GtmbViaductGallery {
             host.result.add("bridgeBill",host.gson.toJsonTree(site.bill));
             host.result.add("placementLedger",site.ledger);
             host.result.add("frames",photos);
-            if(error==null && iso)host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length && site.ledger.size()==1,
-                "Empty plot, furnace, round-trip ISO cathedral showcase and navigation. No placement requested.");
-            else if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
+            if(error==null && !iso)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
         }
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
-            if(field(mc,"currentScreen|field_71462_r")!=null)return;
+            if(editorProbe!=null) { editorTick(); return; }
+            if(field(mc,"currentScreen|field_71462_r")!=null && !"iso-panel".equals(film))return;
             if(iso) { isoTick(); return; }
             if(++settle==1 && index==0) preview=projection();
             // Let the vanilla first-inventory notification leave before capturing either language.
@@ -168,6 +169,15 @@ public final class GtmbViaductGallery {
         if(recording!=null && System.nanoTime()<openAfter)return;
         String shot=(String)call(isoProbe,"advance");
         if(shot==null)return;
+        if("panel".equals(shot)) {
+            beginFilm("iso-panel");
+            return;
+        }
+        if("panelDone".equals(shot)) {
+            clip.add("pointer",host.result.getAsJsonObject("iso").getAsJsonObject("panel").get("pointer"));
+            finishFilm(PANEL);
+            return;
+        }
         if("navigation".equals(shot)) {
             beginFilm("iso-navigation");
             return;
@@ -187,7 +197,11 @@ public final class GtmbViaductGallery {
             call(isoProbe,"close");
             isoProbe=null;
             archiveNativePair();
-            site.stop=true;
+            host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length+PANEL.length && site.ledger.size()==1,
+                "Empty plot, furnace, round-trip ISO cathedral showcase, navigation, dock and material review. No placement requested.");
+            JsonObject editor=new JsonObject();
+            host.result.add("editor",editor);
+            editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
             return;
         }
         if(recording!=null) {
@@ -200,6 +214,26 @@ public final class GtmbViaductGallery {
         photo("iso-before.png");
         beginFilm("iso");
         openAfter=System.nanoTime()+900000000L;
+    }
+
+    private void editorTick() throws Exception {
+        String shot=(String)call(editorProbe,"advance");
+        if(shot==null)return;
+        if("editor".equals(shot)) {
+            beginFilm("iso-editor");
+            clip.add("pointer",host.result.getAsJsonObject("editor").get("pointer"));
+        } else if("editorDone".equals(shot)) {
+            int before=photos.size();
+            finishFilm(EDITOR);
+            call(editorProbe,"close");
+            editorProbe=null;
+            host.check("gallery.editor",photos.size()==before+EDITOR.length && site.ledger.size()==1,
+                "Carried EBF channel list, coil choices, back, ISO lesson and Escape. No edit or placement requested.");
+            site.stop=true;
+        } else {
+            require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
+            clip.addProperty(shot,framesNs.size()-1);
+        }
     }
 
     private void beginFilm(String name) throws Exception {
@@ -357,6 +391,12 @@ public final class GtmbViaductGallery {
         set(settings,"clouds|field_74345_l",oldClouds);
         if(oldDistance!=null)set(settings,"renderDistanceChunks|field_151451_c",oldDistance);
         if(isoProbe!=null)call(isoProbe,"close");
-        if(recording!=null)recording.close();
+        if(recording!=null) {
+            if(editorProbe!=null)finishFilm(new String[0]); // Keep timestamps even when an editor assertion fails.
+            else recording.close();
+        }
+        if(editorProbe!=null)call(editorProbe,"close");
+        if(iso && Files.isDirectory(host.out.resolve("showcase/native"))
+            && !Files.exists(host.out.resolve("showcase/native.zip")))archiveNativePair();
     }
 }

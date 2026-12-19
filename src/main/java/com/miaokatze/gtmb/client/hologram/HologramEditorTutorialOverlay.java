@@ -3,6 +3,10 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.List;
+
+import net.minecraft.client.gui.Gui;
+
 import com.cleanroommc.modularui.api.UpOrDown;
 import com.cleanroommc.modularui.api.drawable.IDrawable;
 import com.cleanroommc.modularui.api.widget.Interactable;
@@ -45,6 +49,9 @@ final class HologramEditorTutorialOverlay {
     private final ButtonWidget<?>[] navigation = new ButtonWidget<?>[4];
     private ModularPanel panel;
     private Flow navigationRow;
+    private String caption;
+    private int captionLimit, captionWidth;
+    private List<String> captionLines;
 
     HologramEditorTutorialOverlay(HologramUiModules ui, View view) {
         this.ui = ui;
@@ -131,8 +138,37 @@ final class HologramEditorTutorialOverlay {
         return navigationBounds();
     }
 
+    /** Draw short instructions above the existing controls without resizing the scene or taking input. */
+    void caption(String text, int width, int height, int[] footer, int pointerY) {
+        int limit = Math.min(420, Math.max(1, width - 32));
+        var font = host.font();
+        if (captionLimit != limit || !text.equals(caption)) {
+            caption = text;
+            captionLimit = limit;
+            captionLines = font.listFormattedStringToWidth(text, limit);
+            captionWidth = 0;
+            for (String line : captionLines) captionWidth = Math.max(captionWidth, font.getStringWidth(line));
+        }
+        int lineHeight = font.FONT_HEIGHT + 2;
+        int boxHeight = lineHeight * captionLines.size() + 6;
+        int bottom = footer == null ? height - NAVIGATION_HEIGHT - BOTTOM_GAP : footer[1];
+        int y = bottom - boxHeight - 4;
+        if (pointerY + 28 >= y && pointerY > 40 + boxHeight) y = 34;
+        int x = (width - captionWidth) / 2;
+        Gui.drawRect(x - 6, y, x + captionWidth + 6, y + boxHeight, 0xf034302a);
+        for (String line : captionLines) {
+            font.drawString(line, x, y + 4, 0xffffe7b4);
+            y += lineHeight;
+        }
+    }
+
     private String label(int index) {
-        return index == 0 ? "上一步" : index == 1 ? view.nextLabel() : index == 2 ? "跳过" : "从头开始";
+        return switch (index) {
+            case 0 -> HologramUiText.projectorOr("native.lesson.nav.previous", "上一步");
+            case 1 -> view.nextLabel();
+            case 2 -> HologramUiText.projectorOr("native.lesson.nav.skip", "跳过");
+            default -> HologramUiText.projectorOr("native.lesson.nav.restart", "从头开始");
+        };
     }
 
     private void drawClickCue(int x, int y, int width, int height) {

@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.28` |
+| **Current Version** | `v1.0.29` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.11+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.12+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -56,6 +56,8 @@
 ## Isometric View: Selection, Placement, Polygons &amp; X-Ray Slicing
 
 Hold the projector and press **V** for isometric view. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
+
+Drag the floating panel by its title bar. Click the arrow to fold it or the status strip to reopen it. Narrow screens start folded. Moving the pointer onto the panel holds the last preview position. Lock the projection, review materials, then return to the same view. Fix the height and scroll over the height control to move one layer at a time. Hold **Ctrl** while clicking the rotation button to tilt the projection.
 
 Scroll over a detail to keep it under the pointer. **F** frames the projection or selection, or returns to the player if neither is active. **Home** restores the standard isometric angle. **End** looks straight down. Press **G** to fix the target height, use **Alt + scroll** to move one layer at a time, then press **G** again to adjust depth along the sightline.
 
@@ -152,6 +154,12 @@ Real player builds imported into the GTMB blueprint library, pairing each **in-g
 </p>
 
 Search every multiblock controller in the pack and generate accurate structure projections with tier and channel presets.
+
+**Change the structure tier.** Open the structure and press **O** or use **Structure tier / Channels** on the left toolbar. Use **− / +** to step between available choices, or click the row to see all options. A channel affects all linked parts of that structure. Choose the inherited setting to follow the main value. In replacement mode you can restore the value found on site.
+
+**Change one block.** Select a casing and press **B** to change its target. To switch to channel settings, use the button in that window or the selection toolbar. A single material that matches exactly one channel opens its options directly. Multiple selections or ambiguous matches open the list. In hatch presets, drag from a compatible casing along a highlighted direction and release to set the facing. Drag back to cancel.
+
+Open **Tutorial** in the workbench for **ISO basics** and **Channels & hatches**.
 
 <p align="center">
   <a href="README/ui/bridge-editor-en.png"><img src="README/ui/bridge-editor-en.png" width="760" alt="Blueprint Editor UI"></a><br>

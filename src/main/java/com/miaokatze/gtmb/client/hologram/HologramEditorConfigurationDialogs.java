@@ -48,8 +48,7 @@ final class HologramEditorConfigurationDialogs {
     void prepare() {
         if (!initialized) {
             initialized = true;
-            window("channels", () -> ui.config.drawer, this::channels);
-            window("options", () -> !ui.config.optionChannel.isEmpty(), this::options);
+            window("channels", () -> ui.config.drawer || !ui.config.optionChannel.isEmpty(), this::channels);
             window("candidates", () -> ui.config.hatchDrawer(), this::candidates);
             window("roles", () -> ui.config.roleDropdown, this::roles);
             window(
@@ -91,10 +90,30 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private ModularPanel dialog(String name, Supplier<String> title, Flow content, Runnable close, int height) {
+        return dialog(name, title, viewport(name, content, height).expanded(), close, height);
+    }
+
+    private ListWidget<IWidget, ?> viewport(String name, Flow content, int height) {
+        // Scroll each page independently on short screens.
+        ListWidget<IWidget, ?> viewport = new ListWidget<>().sizeRel(1f)
+            .name("config." + name + ".viewport");
+        viewport.child(
+            content.widthRel(1f)
+                .height(height - 48));
+        return viewport;
+    }
+
+    private ModularPanel dialog(String name, Supplier<String> title, IWidget body, Runnable close, int height) {
         Dialog<?> panel = new Dialog<Object>(ui.panelName("gtmb_editor_configuration_" + name)) {
 
             @Override
             public boolean onKeyPressed(char character, int key) {
+                if ("channels".equals(name) && key == Keyboard.KEY_ESCAPE
+                    && ui.config.drawer
+                    && !ui.config.optionChannel.isEmpty()) {
+                    ui.router.activate(63);
+                    return true;
+                }
                 if ("inventory".equals(name)
                     && (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E && !ui.shell.fieldFocused())
                     && (ui.preview.inventoryDragging || ui.preview.inventorySlot() >= 0
@@ -149,18 +168,17 @@ final class HologramEditorConfigurationDialogs {
         ui.shell.registerTarget("modal.close", closeButton);
         ui.shell.registerTarget("config." + name, panel);
         ui.shell.registerTarget("config." + name + ".close", closeButton);
-        // The entire form can scroll on short screens; its inner bounded row list keeps its normal allocation.
-        ListWidget<IWidget, ?> viewport = list().name("config." + name + ".viewport");
-        viewport.child(
-            content.widthRel(1f)
-                .height(height - 48));
+        if ("channels".equals(name)) {
+            ui.shell.registerTarget("config.options", panel);
+            ui.shell.registerTarget("config.options.close", closeButton);
+        }
         panel.child(
             Flow.col()
                 .sizeRel(1f)
                 .padding(10)
                 .childPadding(6)
                 .child(heading)
-                .child(viewport));
+                .child(body));
         return panel;
     }
 
@@ -187,7 +205,7 @@ final class HologramEditorConfigurationDialogs {
             .expanded();
     }
 
-    private IWidget visibleRow(IWidget widget, int height, BooleanSupplier visible) {
+    private Flow visibleRow(IWidget widget, int height, BooleanSupplier visible) {
         return Flow.col()
             .widthRel(1f)
             .height(height)
@@ -286,6 +304,25 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private ModularPanel channels() {
+        boolean semantics = ui.session.state().data.getCompoundTag("structureSemantics")
+            .getBoolean("sourcePolicy");
+        int height = semantics ? 478 : 330;
+        PagedWidget<?> pages = new PagedWidget<>().sizeRel(1f)
+            .expanded();
+        pages.addPage(viewport("channels", channelList(), height))
+            .addPage(viewport("options", options(), 318))
+            .onUpdateListener(w -> {
+                int page = ui.config.optionChannel.isEmpty() ? 0 : 1;
+                if (pages.getCurrentPageIndex() != page) pages.setPage(page);
+            });
+        return dialog("channels", () -> {
+            NBTTagCompound cap = optionCapability();
+            return cap == null ? projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道")
+                : channelName(cap) + " " + projectorOr("native.ui.choose_target", "· 选择目标");
+        }, pages, () -> ui.router.activate(62), height);
+    }
+
+    private Flow channelList() {
         Flow content = column().collapseDisabledChild(true);
         content.child(
             note(
@@ -331,49 +368,18 @@ final class HologramEditorConfigurationDialogs {
         ListWidget<IWidget, ?> rows = list().name("config.channels.rows");
         for (int row = 0; row < 4; row++) {
             final int slot = row;
-            rows.child(
-                visibleRow(
-                    dynamicAction("config.capability.row." + slot, () -> 2000 + ui.config.drawerOffset + slot, () -> {
-                        NBTTagCompound cap = capabilityRow(slot);
-                        if (cap == null) return "";
-                        if (ui.config.replacementEditing()) {
-                            String id = cap.getString("id");
-                            var observed = ui.session.state().data.getCompoundTag("siteChannels");
-                            String site = observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
-                                : projectorOr("native.ui.unverified_298", "未确认");
-                            String target = cap.getBoolean("explicit") ? ui.config.optionLabel(cap)
-                                : projectorOr("native.replace.inherit_site", "继承现场");
-                            return projectorOr(
-                                "native.replace.channel_target",
-                                "%1$s · 现场 %2$s · 目标 %3$s",
-                                ui.config.capabilityLabel(cap),
-                                site,
-                                target);
-                        }
-                        String source = "main".equals(cap.getString("id")) ? projectorOr("native.ui.main_value", "主值")
-                            : cap.getBoolean("explicit") ? projectorOr("native.ui.explicit", "指定")
-                                : "presence".equals(cap.getString("kind")) ? projectorOr("native.ui.default", "默认")
-                                    : projectorOr("native.ui.inherited", "继承");
-                        String planned = ui.config.optionLabel(cap) + "（" + source + projectorOr("native.ui.text", "）");
-                        if (!ui.host.parent()
-                            .localControllerStandard()) return ui.config.capabilityLabel(cap) + "：" + planned;
-                        NBTTagCompound observed = ui.session.state().data.getCompoundTag("siteChannels");
-                        String id = cap.getString("id");
-                        return ui.config.capabilityLabel(cap) + (" " + projectorOr("native.ui.world_297", "· 现场") + " ")
-                            + (observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
-                                : projectorOr("native.ui.unverified_298", "未确认"))
-                            + (" " + projectorOr("native.ui.plan", "/ 规划") + " ")
-                            + planned;
-                    }, () -> ui.config.canConfigureChannel(capabilityRow(slot)), () -> {
-                        NBTTagCompound cap = capabilityRow(slot);
-                        return cap == null ? projectorOr("native.ui.no_entry_on_this_page", "本页无此项")
-                            : cap.getString("id") + (" " + projectorOr("native.ui.raw_value", "· 原始值") + " ")
-                                + cap.getInteger("current")
-                                + "；"
-                                + ui.config.channelReason(cap);
-                    }).height(28),
-                    28,
-                    () -> capabilityRow(slot) != null));
+            Flow line = row().height(26);
+            line.child(
+                dynamicAction(
+                    "config.capability.row." + slot,
+                    () -> 2000 + ui.config.drawerOffset + slot,
+                    () -> channelSummary(capabilityRow(slot)),
+                    () -> ui.config.canConfigureChannel(capabilityRow(slot)),
+                    () -> channelTip(capabilityRow(slot))).expanded()
+                        .height(26));
+            line.child(step(slot, -1));
+            line.child(step(slot, 1));
+            rows.child(visibleRow(line, 26, () -> capabilityRow(slot) != null));
         }
         content.child(rows);
         content.child(
@@ -383,33 +389,35 @@ final class HologramEditorConfigurationDialogs {
                     .tagCount(),
                 4,
                 value -> ui.config.drawerOffset = value));
-        content.child(
-            note(
-                () -> projectorOr(
-                    "native.ui.named_channel_lowercase_name_positive_integer_value",
-                    "手填具名信道：小写 name / 正整数 value")).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
-        Flow raw = row();
-        raw.setEnabledIf(w -> ui.config.allowRawNamedChannels());
-        raw.child(configurationField(ui.config.channelNameField).expanded());
-        raw.child(configurationField(ui.config.channelValueField).width(76));
-        content.child(raw);
-        content.child(
-            action(
-                67,
-                () -> projectorOr("native.ui.add_update_named_channel", "添加 / 更新具名信道"),
-                ui.session::configurationEditable,
-                this::reason).setEnabledIf(w -> ui.config.allowRawNamedChannels()));
         Flow main = row();
         main.setEnabledIf(w -> ui.config.allowRawNamedChannels());
+        main.child(
+            note(() -> projectorOr("native.ui.main_value", "主值")).width(60)
+                .height(22));
         main.child(configurationField(ui.config.mainField).expanded());
         main.child(
             action(
                 30,
                 () -> projectorOr("native.ui.apply_main_value", "应用主值"),
                 ui.session::configurationEditable,
-                () -> projectorOr("native.ui.channels_without_an_explicit_value_inherit_the", "未独立指定的子信道按原结构规则继承主值。"))
-                    .width(100));
+                () -> projectorOr("native.channel.inherit_hint", "未指定的信道按结构规则继承主值或使用默认值。")).width(88));
         content.child(main);
+        Flow raw = row();
+        raw.setEnabledIf(w -> ui.config.allowRawNamedChannels());
+        raw.child(
+            note(() -> projectorOr("native.channel.named", "信道名")).width(60)
+                .height(22));
+        raw.child(configurationField(ui.config.channelNameField).expanded());
+        raw.child(configurationField(ui.config.channelValueField).width(68));
+        raw.child(
+            action(
+                67,
+                () -> projectorOr("native.channel.apply_named", "应用信道"),
+                ui.session::configurationEditable,
+                () -> projectorOr(
+                    "native.ui.named_channel_lowercase_name_positive_integer_value",
+                    "手填具名信道：小写 name / 正整数 value")).width(88));
+        content.child(raw);
         Flow toggles = row();
         toggles.setEnabledIf(w -> ui.config.presetEditingMode());
         toggles.child(
@@ -453,14 +461,7 @@ final class HologramEditorConfigurationDialogs {
                 84,
                 () -> ui.session.state().data.getCompoundTag("structureSemantics")
                     .getBoolean("sourcePolicy")));
-        boolean semantics = ui.session.state().data.getCompoundTag("structureSemantics")
-            .getBoolean("sourcePolicy");
-        return dialog(
-            "channels",
-            () -> projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道"),
-            content,
-            () -> ui.router.activate(62),
-            semantics ? 466 : 354);
+        return content;
     }
 
     private String semanticRule(int index) {
@@ -482,8 +483,68 @@ final class HologramEditorConfigurationDialogs {
         return index >= 0 && index < caps.tagCount() ? caps.getCompoundTagAt(index) : null;
     }
 
+    private String channelName(NBTTagCompound cap) {
+        return "main".equals(cap.getString("id")) ? projectorOr("native.ui.main_value", "主值")
+            : ui.config.capabilityLabel(cap);
+    }
+
+    private String channelSummary(NBTTagCompound cap) {
+        if (cap == null) return "";
+        String id = cap.getString("id");
+        String value = ui.config.optionLabel(cap);
+        if ("_hatch_candidate".equals(id)) return value;
+        if (!ui.config.replacementEditing() && !cap.getBoolean("explicit")
+            && !"main".equals(id)
+            && !"presence".equals(cap.getString("kind"))) value += " (" + cap.getInteger("current") + ")";
+        if (!ui.host.parent()
+            .localControllerStandard() || ui.host.parent()
+                .carriedControllerMode())
+            return channelName(cap) + " · " + value;
+        var observed = ui.session.state().data.getCompoundTag("siteChannels");
+        String site = observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
+            : projectorOr("native.ui.unverified_298", "未确认");
+        return projectorOr("native.replace.channel_target", "%1$s · 现场 %2$s · 目标 %3$s", channelName(cap), site, value);
+    }
+
+    private String channelTip(NBTTagCompound cap) {
+        if (cap == null) return "";
+        String reason = ui.config.channelReason(cap);
+        return channelSummary(cap) + "\n"
+            + cap.getString("id")
+            + " "
+            + projectorOr("native.ui.raw_value", "· 原始值")
+            + " "
+            + cap.getInteger("current")
+            + "\n"
+            + (reason.isEmpty() ? projectorOr("native.channel.jump", "打开候选列表，或输入指定值。") : reason);
+    }
+
+    private int stepIndex(int slot, int delta) {
+        NBTTagCompound cap = capabilityRow(slot);
+        if (!ui.config.drawer || !ui.config.optionChannel.isEmpty()
+            || !ui.config.canConfigureChannel(cap)
+            || HologramBackgroundTasks.busy()) return -1;
+        return ui.config.stepIndex(cap, delta);
+    }
+
+    private ButtonWidget<?> step(int slot, int delta) {
+        ButtonWidget<?> button = local(() -> delta < 0 ? "−" : "+", () -> {
+            int index = stepIndex(slot, delta);
+            if (index >= 0) ui.config.chooseOption(capabilityRow(slot), index);
+        }, () -> stepIndex(slot, delta) >= 0, () -> {
+            int index = stepIndex(slot, delta);
+            if (index < 0) return projectorOr("native.channel.no_step", "没有相邻候选，可打开列表选择。");
+            NBTTagCompound option = capabilityRow(slot).getTagList("options", 10)
+                .getCompoundTagAt(index);
+            return projectorOr("native.channel.step", "切换到 %1$s，仅更新规划。", ui.config.capabilityOptionLabel(option));
+        }).width(24)
+            .height(26);
+        ui.shell.registerTarget("config.capability." + (delta < 0 ? "previous." : "next.") + slot, button);
+        return button;
+    }
+
     private NBTTagCompound optionCapability() {
-        return ui.config.capability(ui.config.optionChannel);
+        return ui.config.optionChannel.isEmpty() ? null : ui.config.capability(ui.config.optionChannel);
     }
 
     private NBTTagCompound optionRow(int row) {
@@ -494,33 +555,54 @@ final class HologramEditorConfigurationDialogs {
         return index >= 0 && index < options.tagCount() ? options.getCompoundTagAt(index) : null;
     }
 
-    private ModularPanel options() {
-        Flow content = column();
+    private boolean optionSelected(int slot) {
+        NBTTagCompound cap = optionCapability();
+        return cap != null && ui.config.optionIndex(cap) == ui.config.drawerOffset + slot;
+    }
+
+    private String optionText(int slot) {
+        NBTTagCompound option = optionRow(slot);
+        if (option == null) return "";
+        String label = ui.config.capabilityOptionLabel(option);
+        String value = Integer.toString(option.getInteger("value"));
+        if (option.getBoolean("present") && !"_hatch_candidate".equals(ui.config.optionChannel) && !value.equals(label))
+            label = value + " · " + label;
+        return (optionSelected(slot) ? "✓ " : "") + label;
+    }
+
+    private Flow options() {
+        Flow content = column().collapseDisabledChild(true);
+        Flow header = row().collapseDisabledChild(true);
+        ButtonWidget<?> back = local(
+            () -> projectorOr("native.channel.back", "返回列表"),
+            () -> ui.router.activate(63),
+            () -> ui.config.drawer,
+            () -> projectorOr("native.channel.back_tip", "返回信道列表，放弃未应用的输入。")).width(78);
+        ui.shell.registerTarget("config.options.back", back);
+        header.child(visibleRow(back, 22, () -> ui.config.drawer).width(78));
+        header.child(
+            note(() -> projectorOr("native.channel.current", "当前 %1$s", channelSummary(optionCapability()))).expanded()
+                .height(22));
+        content.child(header);
         ListWidget<IWidget, ?> rows = list().name("config.options.rows");
         for (int row = 0; row < 7; row++) {
             final int slot = row;
-            rows.child(
-                visibleRow(
-                    dynamicAction("config.option.row." + slot, () -> 4000 + ui.config.drawerOffset + slot, () -> {
-                        NBTTagCompound option = optionRow(slot), cap = optionCapability();
-                        if (option == null || cap == null) return "";
-                        boolean selected = option.getBoolean("present")
-                            ? cap.getBoolean("explicit") && option.getInteger("value") == cap.getInteger("current")
-                            : !cap.getBoolean("explicit");
-                        return (selected ? "✓ " : "") + ui.config.capabilityOptionLabel(option);
-                    }, () -> optionRow(slot) != null && optionEditable(), () -> {
-                        NBTTagCompound option = optionRow(slot);
-                        return option == null ? projectorOr("native.ui.no_entry_on_this_page", "本页无此项")
-                            : (option.getBoolean("present")
-                                ? (projectorOr("native.ui.explicit_target_raw_value", "显式目标；原始值") + " ")
-                                    + option.getInteger("value")
-                                : ui.config.replacementEditing() ? ui.config.capabilityOptionLabel(option)
-                                    : projectorOr("native.ui.restore_default_inherit", "恢复默认 / 继承"))
-                                + "；"
-                                + reason();
-                    }),
-                    22,
-                    () -> optionRow(slot) != null));
+            ButtonWidget<?> button = HologramEditorNativeTheme
+                .rowButton(
+                    () -> optionText(slot),
+                    null,
+                    () -> ui.router.activate(4000 + ui.config.drawerOffset + slot),
+                    () -> optionRow(slot) != null && optionEditable(),
+                    () -> optionSelected(slot))
+                .widthRel(1f)
+                .height(22)
+                .tooltipBuilder(t -> {
+                    t.addLine(optionText(slot));
+                    t.addLine(reason());
+                })
+                .tooltipAutoUpdate(true);
+            ui.shell.registerTarget("config.option.row." + slot, button);
+            rows.child(visibleRow(button, 22, () -> optionRow(slot) != null));
         }
         content.child(rows);
         content.child(
@@ -531,35 +613,23 @@ final class HologramEditorConfigurationDialogs {
                         .tagCount(),
                 7,
                 value -> ui.config.drawerOffset = value));
-        Flow raw = Flow.col()
-            .widthRel(1f)
-            .height(55)
-            .childPadding(4);
-        raw.setEnabledIf(w -> optionEditable() && !"_hatch_candidate".equals(ui.config.optionChannel));
-        raw.child(note(() -> projectorOr("native.ui.raw_positive_integer_values_outside_the_list", "原始正整数（允许列表之外的值）")));
         Flow input = row();
+        input.setEnabledIf(w -> optionEditable() && !"_hatch_candidate".equals(ui.config.optionChannel));
+        input.child(
+            note(() -> projectorOr("native.channel.raw", "指定值")).width(64)
+                .height(22));
         TextFieldWidget value = configurationField(ui.config.optionValueField).expanded();
         ui.shell.registerTarget("config.option.value", value);
         input.child(value);
         input.child(
             action(
                 68,
-                () -> projectorOr("native.ui.apply_raw_value", "应用原始值"),
-                ui.session::configurationEditable,
-                this::reason).width(100));
-        raw.child(input);
-        content.child(raw);
-        return dialog(
-            "options",
-            () -> optionCapability() == null ? projectorOr("native.ui.capability_options", "能力选项")
-                : ui.config.capabilityLabel(optionCapability())
-                    + (" " + projectorOr("native.ui.choose_target", "· 选择目标")),
-            content,
-            () -> {
-                ui.router.activate(63);
-                ui.config.drawerOffset = 0;
-            },
-            316);
+                () -> projectorOr("native.channel.apply", "应用"),
+                this::optionEditable,
+                () -> projectorOr("native.channel.raw_tip", "输入正整数并应用，即可指定列表以外的值。")).width(74));
+        content.child(input);
+        content.child(note(() -> projectorOr("native.channel.choose", "点选即更新规划，施工仍需核对。")));
+        return content;
     }
 
     private Flow tierSelector() {
@@ -626,6 +696,13 @@ final class HologramEditorConfigurationDialogs {
 
     private ModularPanel candidates() {
         Flow content = column();
+        ButtonWidget<?> channels = local(
+            () -> HologramChannelShortcut.label(ui),
+            () -> HologramChannelShortcut.open(ui),
+            () -> HologramChannelShortcut.available(ui),
+            () -> HologramChannelShortcut.tip(ui));
+        ui.shell.registerTarget("config.candidates.channels", channels);
+        content.child(channels);
         content.child(
             action(
                 97,
@@ -692,7 +769,7 @@ final class HologramEditorConfigurationDialogs {
                 ui.router.activate(96);
                 ui.config.roleDropdown = false;
             },
-            ui.config.nativeController() ? 280 : 332);
+            ui.config.nativeController() ? 307 : 359);
     }
 
     private void addBlueprintCandidateActions(Flow content) {

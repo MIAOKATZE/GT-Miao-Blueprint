@@ -29,6 +29,7 @@ public final class HologramEditorTutorialLessonsRegression {
                 .portableObservation(HologramEditorTutorialSamples.Kind.PHYSICAL);
             NBTTagCompound physicalBefore = (NBTTagCompound) physicalData.copy();
             HologramState physical = new HologramState(physicalData);
+            isoCourse(physical);
             SimpleAssert.eq(36, physical.cells.size(), "the real physical EBF capture retains all 36 declared cells");
             SimpleAssert.eq(
                 0,
@@ -102,6 +103,13 @@ public final class HologramEditorTutorialLessonsRegression {
             SimpleAssert.that(
                 hasOperation(structure, Operation.SELECT_STRUCTURE) && hasControl(structure, 163),
                 "declared source teaching retains real member selection and entry");
+            List<Step> full = HologramEditorLessons.course("structure", null);
+            SimpleAssert.that(
+                hasControl(structure, 60) && hasControl(structure, 95)
+                    && hasControl(structure, 94)
+                    && operationOrdinal(full, Operation.APPLY_CAPABILITY)
+                        < operationOrdinal(full, Operation.SELECT_CANDIDATE),
+                "channels, candidates and hatch presets remain distinct editor actions");
             HologramEditorCommands commands = new HologramEditorCommands(null);
             // Headless course assertions need no physical keyboard/native library.
             for (int i = 0; i < commands.size(); i++) commands.get(i).key = 0;
@@ -270,6 +278,35 @@ public final class HologramEditorTutorialLessonsRegression {
             if (own != null) java.nio.file.Files.deleteIfExists(own);
             java.nio.file.Files.deleteIfExists(directory);
         }
+    }
+
+    private static void isoCourse(HologramState physical) {
+        List<Step> lessons = HologramEditorLessons.course("iso", null, physical);
+        StringBuilder captions = new StringBuilder();
+        for (Step step : lessons) {
+            SimpleAssert.that(!step.title.isEmpty() && !step.description.isEmpty(), "ISO steps include visible copy");
+            captions.append(step.description);
+            for (Action action : step.actions) {
+                SimpleAssert.that(
+                    action.operation == Operation.WORLD_MODE || action.operation == Operation.FIRST_CORNER
+                        || action.operation == Operation.SECOND_CORNER
+                        || action.operation == Operation.BOX_SUBMIT,
+                    "ISO help only demonstrates the isolated region selection");
+            }
+        }
+        for (String key : new String[] { "V", "F", "Home", "End", "G", "Alt", "Ctrl", "Shift" })
+            SimpleAssert.that(captions.indexOf(key) >= 0, "missing ISO shortcut " + key);
+        SimpleAssert.that(
+            operationStep(lessons, Operation.FIRST_CORNER) < operationStep(lessons, Operation.SECOND_CORNER)
+                && operationStep(lessons, Operation.SECOND_CORNER) < operationStep(lessons, Operation.BOX_SUBMIT),
+            "ISO selection records both corners before importing");
+        NBTTagCompound diagnostic = new NBTTagCompound();
+        diagnostic.setString("topic", "iso");
+        SimpleAssert.eq(
+            "iso",
+            HologramEditorTutorialFailure.redactedDiagnostic(diagnostic)
+                .getString("topic"),
+            "the standalone ISO lesson keeps its safe course identity in failure reports");
     }
 
     private static int operationStep(List<Step> steps, Operation operation) {

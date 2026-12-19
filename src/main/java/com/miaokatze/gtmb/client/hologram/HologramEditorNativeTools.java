@@ -26,11 +26,11 @@ final class HologramEditorNativeTools {
     private static final int BASE = HologramEditorControlIds.TOOLS;
     private static final int FLOAT_PANEL = BASE + 950, CONTEXT_PANEL = BASE + 951, KEYS_PANEL = BASE + 952,
         VIEW_PANEL = BASE + 953;
-    private static final String[] RAIL = { "selectAll", "moveHandles", "rotateCell", "text", "image" };
+    private static final String[] RAIL = { "selectAll", "channels", "moveHandles", "rotateCell", "text", "image" };
     private static final String[] FLOATING = { "viewWorkspace", "editCut", "editCopy", "editPaste", "restoreCell",
         "rotateCell", "hatchFacing", "candidates", "inventory", "hatchPreset", "channels", "structure", "overview" };
-    private static final String[] SELECTED = { "editCopy", "editPaste", "restoreCell", "hatchFacing", "candidates",
-        "inventory", "clearSelection" };
+    private static final String[] SELECTED = { "channels", "editCopy", "editPaste", "restoreCell", "hatchFacing",
+        "candidates", "inventory", "clearSelection" };
     private static final String[] CONTEXT = { "viewWorkspace", "editCut", "editCopy", "editPaste", "restoreCell",
         "rotateCell", "hatchFacing", "rotateTextVertical", "candidates", "inventory", "hatchPreset", "channels",
         "structure", "overview", "editUndo", "editRedo", "selectAll", "sameType", "clearSelection", "resetView",
@@ -163,6 +163,7 @@ final class HologramEditorNativeTools {
                 .child(button);
             if ("text".equals(name) || "image".equals(name) || "moveHandles".equals(name))
                 slot.setEnabledIf(w -> ui.workspaces.blueprint());
+            if ("channels".equals(name)) ui.shell.registerTarget("rail.channels", button);
             list.child(slot);
         }
         rail.child(list);
@@ -259,16 +260,21 @@ final class HologramEditorNativeTools {
     private ButtonWidget<?> command(int surface, String name, boolean iconOnly) {
         HologramEditorCommands.Command command = commands().get(name);
         int id = BASE + surface * 100 + commands().index(name);
-        BooleanSupplier enabled = () -> commands().available(name);
+        boolean shortcut = surface == 2 && "channels".equals(name);
+        BooleanSupplier enabled = () -> commands().available(name)
+            && (!shortcut || HologramChannelShortcut.available(ui));
         ButtonWidget<?> button = action(
             id,
             () -> commandLabel(name),
             command.icon,
             enabled,
             () -> "moveHandles".equals(name) && ui.preview.moveHandles,
-            () -> commandHelp(name),
+            () -> shortcut && enabled.getAsBoolean() ? HologramChannelShortcut.tip(ui) : commandHelp(name),
             iconOnly,
-            () -> execute(name));
+            () -> {
+                if (shortcut) HologramChannelShortcut.open(ui);
+                else execute(name);
+            });
         if (command.control >= 0)
             HologramEditorNativeTheme.guided(button, () -> ui.canvas.controlAccent(command.control), enabled);
         button.onUpdateListener(w -> w.setEnabled(commands().visible(name)), true);

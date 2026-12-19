@@ -185,39 +185,42 @@ final class HologramEditorShell {
                 .right(8)
                 .top(8)
                 .setEnabledIf(w -> ui.session.workbenchModelVisible()));
-        viewport.child(
-            chooseControllerButton().leftRel(.5f, 0, .5f)
-                .top(31)
-                .setEnabledIf(
-                    w -> ui.host.parent()
-                        .canChooseController() && ui.workspaces.hasProjectionContent()
-                        && !ui.host.parent()
-                            .carriedControllerMode()));
-        viewport.child(
-            chooseControllerButton().name("picker.change")
-                .leftRel(.5f, 0, .5f)
-                .top(54)
-                .setEnabledIf(
-                    w -> ui.host.parent()
-                        .canChooseController()
-                        && ui.host.parent()
-                            .carriedControllerMode()));
-        viewport.child(
-            new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.prepare")
-                .variant(com.miaokatze.miaoui.widget.MiaoButton.Variant.PRIMARY)
-                .label(() -> HologramControllerPicker.word("prepare"))
-                .action(
-                    () -> ui.host.parent()
-                        .prepareCarriedPlacement())
-                .availableIf(
-                    () -> ui.host.parent()
-                        .canPrepareCarriedPlacement())
-                .size(116, 21)
-                .leftRel(.5f, 0, .5f)
-                .top(31)
-                .setEnabledIf(
-                    w -> ui.workspaces.projection() && ui.host.parent()
-                        .carriedControllerMode() && !ui.hatchPlacement.active()));
+        // A teaching session has its own scene, even when hosted by a carried controller.
+        if (!ui.session.isTutorial()) {
+            viewport.child(
+                chooseControllerButton().leftRel(.5f, 0, .5f)
+                    .top(31)
+                    .setEnabledIf(
+                        w -> ui.host.parent()
+                            .canChooseController() && ui.workspaces.hasProjectionContent()
+                            && !ui.host.parent()
+                                .carriedControllerMode()));
+            viewport.child(
+                chooseControllerButton().name("picker.change")
+                    .leftRel(.5f, 0, .5f)
+                    .top(54)
+                    .setEnabledIf(
+                        w -> ui.host.parent()
+                            .canChooseController()
+                            && ui.host.parent()
+                                .carriedControllerMode()));
+            viewport.child(
+                new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.prepare")
+                    .variant(com.miaokatze.miaoui.widget.MiaoButton.Variant.PRIMARY)
+                    .label(() -> HologramControllerPicker.word("prepare"))
+                    .action(
+                        () -> ui.host.parent()
+                            .prepareCarriedPlacement())
+                    .availableIf(
+                        () -> ui.host.parent()
+                            .canPrepareCarriedPlacement())
+                    .size(116, 21)
+                    .leftRel(.5f, 0, .5f)
+                    .top(31)
+                    .setEnabledIf(
+                        w -> ui.workspaces.projection() && ui.host.parent()
+                            .carriedControllerMode() && !ui.hatchPlacement.active()));
+        }
         viewport.child(
             HologramEditorNativeTheme
                 .label(

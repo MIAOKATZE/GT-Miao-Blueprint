@@ -69,12 +69,12 @@ final class HologramIsoPointer implements AutoCloseable {
         boolean oldState = states[i];
         try {
             if (button >= 0) {
-                require(button == 1 || button == 2, "Only navigation buttons are permitted");
+                require(button == 0 || button == 1 || button == 2, "Unsupported pointer button");
                 held = down ? button : -1;
             }
             // LWJGL3ify refreshes the physical SDL mask every display poll. Supply the held button on
             // each synthetic motion, too, before Core reconciles the drained event queue at tick end.
-            flags.setInt(null, held == 1 ? 4 : held == 2 ? 2 : 0);
+            flags.setInt(null, held == 0 ? 1 : held == 1 ? 4 : held == 2 ? 2 : 0);
             if (held >= 0) require(Mouse.isButtonDown(held), "Unexpected SDL button mapping");
             xs[i] = Mouse.getX();
             ys[i] = Mouse.getY();

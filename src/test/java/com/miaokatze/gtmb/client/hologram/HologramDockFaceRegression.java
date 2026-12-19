@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
+import com.miaokatze.gtmb.testutil.SimpleAssert;
+
+/** Compare every HUD pixel against the rectangles used by the painter, including disabled controls. */
+public final class HologramDockFaceRegression {
+
+    private HologramDockFaceRegression() {}
+
+    public static void run() {
+        HologramDockFace face = new HologramDockFace();
+        for (int flags = 0; flags < 8; flags++) {
+            face.collapsed = (flags & 1) != 0;
+            face.canRotate = (flags & 2) != 0;
+            face.canUnlock = (flags & 4) != 0;
+            geometry(face);
+            availability(face);
+        }
+    }
+
+    private static void geometry(HologramDockFace face) {
+        int w = face.width(), h = face.height();
+        SimpleAssert.eq(face.collapsed ? 94 : 144, w, "dock width");
+        SimpleAssert.eq(face.collapsed ? 22 : 144, h, "dock height");
+        if (!face.collapsed) {
+            Action main = face.canRotate ? Action.ROTATE : Action.SLICE;
+            SimpleAssert.eq(face.canUnlock ? 85 : 130, face.width(main), "vacant unlock space reused");
+            SimpleAssert.eq(face.canUnlock ? Action.UNLOCK : main, face.hit(115, 95), "right end of the turn row");
+        }
+        Action[][] pixels = new Action[h][w];
+        for (Action action : Action.values()) {
+            int left = face.left(action), top = face.top(action);
+            int right = left + face.width(action), bottom = top + face.height(action);
+            SimpleAssert.that(left >= 0 && top >= 0 && right <= w && bottom <= h, "control within HUD");
+            for (int y = top; y < bottom; y++) {
+                for (int x = left; x < right; x++) {
+                    SimpleAssert.that(pixels[y][x] == null, "control rectangles never overlap");
+                    pixels[y][x] = action;
+                }
+            }
+        }
+        for (int y = -1; y <= h; y++) {
+            for (int x = -1; x <= w; x++) {
+                Action expected = x < 0 || y < 0 || x >= w || y >= h ? null : pixels[y][x];
+                Action hit = face.hit(x, y);
+                SimpleAssert.eq(expected == null ? Action.NONE : expected, hit, "hit follows drawn rectangle");
+                if (face.collapsed && x >= 0 && y >= 0 && x < w && y < h)
+                    SimpleAssert.eq(Action.FOLD, hit, "entire compact strip expands");
+            }
+        }
+    }
+
+    private static void availability(HologramDockFace face) {
+        for (int level = -1; level <= 255; level++) {
+            face.planeY = level;
+            for (boolean ready : new boolean[] { false, true }) {
+                face.canPrimary = ready;
+                for (Action action : Action.values()) {
+                    boolean available = switch (action) {
+                        case NONE -> false;
+                        case FOLD -> true;
+                        case LOWER -> level > 0;
+                        case RAISE -> level >= 0 && level < 255;
+                        case SLICE -> !face.canRotate;
+                        case ROTATE -> face.canRotate;
+                        case UNLOCK -> face.canUnlock;
+                        case PRIMARY -> ready;
+                        default -> true;
+                    };
+                    if (face.collapsed) available = action == Action.FOLD;
+                    SimpleAssert.eq(available, face.enabled(action), action.name());
+                }
+            }
+        }
+    }
+}

@@ -44,6 +44,7 @@ final class HologramEditorTutorialFailure {
                 "projection",
                 "blueprint",
                 "structure",
+                "iso",
                 "cut",
                 "text",
                 "picture",

@@ -26,7 +26,7 @@ final class HologramShowcaseExport {
 
     private HologramShowcaseExport() {}
 
-    static void write(NBTTagList rows, Path directory) throws Exception {
+    static void writeAndInstall(NBTTagList rows, Path directory) throws Exception {
         var options = new NBTTagCompound();
         options.setString("title", NAME);
         options.setString("name", NAME);
@@ -79,10 +79,12 @@ final class HologramShowcaseExport {
             .filter(e -> e.nativeFile && entry.id.equals(e.id) && e.cells == rows.tagCount())
             .findFirst()
             .orElseThrow(() -> new IOException("Converted showcase failed gallery readback"));
-        var source = reopened.readPrivateEditorSource(nativeEntry.id);
-        try (var definition = source.openNative()) {
-            var state = HologramLibraryClient
-                .nativeDisplayModel(definition, nativeEntry.id, source.nativePair(), () -> true);
+        // Read the exact converted pair through the gallery. The dock can now open a real material review.
+        var reader = new HologramLibraryClient();
+        var source = reader
+            .readSavedDisplaySource(nativeEntry.id, reopened.savedDisplayPath(nativeEntry.id), false, 0, 0);
+        var state = source.state;
+        try (var definition = state.nativeViewport.geometry.definition()) {
             if (state.nativeViewport.placement == null)
                 throw new IOException("Native placement unavailable: " + state.nativeViewport.placementFailure);
             for (int i = 0; i < rows.tagCount(); i++) {
@@ -99,6 +101,8 @@ final class HologramShowcaseExport {
                             .getTag("nativeTile")))
                     throw new IOException("Showcase cell changed during conversion at " + x + "," + y + "," + z);
             }
+            // The local placement obtains an independent lease before the isolated reader releases its pin.
+            HologramLocalPlacement.INSTANCE.install(reader, source);
         }
     }
 }

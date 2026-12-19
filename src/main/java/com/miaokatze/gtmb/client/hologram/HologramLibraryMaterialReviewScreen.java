@@ -3,8 +3,12 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Locale;
+import java.util.StringJoiner;
 import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
@@ -52,13 +56,16 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public String bindingGroupLabel() {
-        return group() == 0 ? "量子组：默认槽" : "量子组：q" + group();
+        return group() == 0 ? projectorOr("library.review.groupDefault", "量子组：默认槽")
+            : projectorOr("library.review.group", "量子组：q%1$s", group());
     }
 
     @Override
     public String bindingSlotLabel() {
         Integer slot = choices.get(group());
-        return slot == null ? (group() == 0 ? "终端：未选择" : "终端：沿用默认槽") : "终端：背包槽 " + (slot + 1);
+        if (slot != null) return projectorOr("library.review.terminal", "终端：背包槽 %1$s", slot + 1);
+        return group() == 0 ? projectorOr("library.review.terminalNone", "终端：未选择")
+            : projectorOr("library.review.terminalDefault", "终端：沿用默认槽");
     }
 
     private void nextTerminal(ItemStack[] inventory) {
@@ -67,7 +74,8 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             if (com.miaokatze.gtmb.hologram.HologramSavedBindingChoices.terminal(inventory[i])) {
                 if (!choices.containsKey(group)
                     && choices.size() >= com.miaokatze.gtmb.hologram.HologramSavedBindingChoices.MAX_CHOICES) {
-                    HologramClient.selectionNotice("已达到单次控制消息的单选上限，可为其余类群设置默认槽");
+                    HologramClient
+                        .selectionNotice(projectorOr("library.review.groupLimit", "单独指定的量子组已达上限，请为其余组设置默认槽。"));
                     return;
                 }
                 choices.put(group, i);
@@ -75,7 +83,8 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             }
         }
         choices.remove(group);
-        if (start < 0) HologramClient.selectionNotice("背包中没有可选量子终端；请先放入已绑定终端");
+        if (start < 0)
+            HologramClient.selectionNotice(projectorOr("library.review.terminalMissing", "请先把已绑定的量子终端放进物品栏。"));
     }
 
     private int[] bindingChoices() {
@@ -156,7 +165,8 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public String localSubmitLabel() {
-        return submitted ? HologramUiText.projectorOr("stock.cancel_construction", "取消施工") : "确认施工";
+        return submitted ? projectorOr("stock.cancel_construction", "取消施工")
+            : projectorOr("stock.confirm_build", "确认施工");
     }
 
     @Override
@@ -174,25 +184,28 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     public String localSubmitBlocker() {
         var view = ticket.frozen.display().nativeViewport;
         if (availability == PlainAvailability.VERSION && view != null && !view.placementFailure.isEmpty())
-            return view.placementFailure;
-        if (availability != PlainAvailability.READY) return availability.reason;
+            return HologramNativeUiText.reason(view.placementFailure);
+        if (availability != PlainAvailability.READY) return projectorOr(
+            "library.review." + availability.name()
+                .toLowerCase(Locale.ROOT),
+            availability.reason);
         return voucherSelected ? localVoucherBlocker() : "";
     }
 
     @Override
     public String localVoucherBlocker() {
         Minecraft client = Minecraft.getMinecraft();
-        if (!ticket.current(client)) return "投影已失效";
-        if (ticket.frozen.source().nativeReceipt == null) return "请先保存原生蓝图";
-        if (!client.thePlayer.capabilities.allowEdit) return "需要编辑权限";
+        if (!ticket.current(client)) return projectorOr("library.review.expired", "投影已失效");
+        if (ticket.frozen.source().nativeReceipt == null) return projectorOr("library.review.saveNative", "请先保存原生蓝图");
+        if (!client.thePlayer.capabilities.allowEdit) return projectorOr("library.review.mode", "需要编辑权限");
         // Selecting payment is a local preference, not a placement request or stock reservation.
         // Older compatible servers did not advertise this option; admission still checks its live policy.
         NBTTagCompound config = HologramLibraryClient.INSTANCE.config();
         boolean enabled = client.isIntegratedServerRunning() ? HologramDecorationVoucher.enabled()
             : !config.hasKey("nativeDecorationVoucher", 1) || config.getBoolean("nativeDecorationVoucher");
-        if (!enabled) return "服务器已停用装饰券";
+        if (!enabled) return projectorOr("library.review.disabled", "服务器已停用装饰券");
         return description.nativeReview != null && description.nativeReview.hasVoucherDemand() ? ""
-            : HologramUiText.projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
+            : projectorOr("native.ui.this_request_has_no_eligible_building_material", "本次没有可抵扣的建筑材料需求。");
     }
 
     @Override
@@ -202,19 +215,26 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public String localVoucherLabel() {
-        return localVoucherSelected() ? "✓ 装饰抵扣" : "装饰抵扣";
+        return localVoucherSelected() ? projectorOr("native.ui.decorative_discount_146", "✓ 装饰抵扣")
+            : projectorOr("native.ui.decorative_discount", "装饰抵扣");
     }
 
     @Override
     public String localSourcesLabel() {
         Minecraft client = Minecraft.getMinecraft();
-        if (!ticket.current(client)) return "材料来源：上下文已失效";
+        if (!ticket.current(client)) return projectorOr("library.review.expired", "投影已失效");
         var settings = HologramMaterials.read(client.thePlayer.getHeldItem());
-        return "所选料源：" + (settings.main ? "物品栏 " : "")
-            + (settings.containers ? "背包 " : "")
-            + (settings.me ? "无线 AE" : "")
-            + " · 优先"
-            + (settings.priority == 1 ? "背包" : settings.priority == 2 ? "AE" : "物品栏");
+        if (!settings.main && !settings.containers && !settings.me)
+            return projectorOr("library.review.noSources", "未选择材料来源");
+        String main = projectorOr("settings.source_name_0", "物品栏");
+        String containers = projectorOr("settings.source_name_1", "背包容器");
+        String me = projectorOr("settings.source_name_2", "AE");
+        var sources = new StringJoiner("/");
+        if (settings.main) sources.add(main);
+        if (settings.containers) sources.add(containers);
+        if (settings.me) sources.add(me);
+        String first = settings.priority == 1 ? containers : settings.priority == 2 ? me : main;
+        return projectorOr("library.review.sources", "所选料源：%1$s · 优先%2$s", sources, first);
     }
 
     /** A choice belongs to this exact confirmation, never mutates the tool or the frozen source. */
@@ -260,7 +280,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                     availability = library.plainPlacementAvailability(ticket.frozen, client);
                     String blocker = localSubmitBlocker();
                     if (!blocker.isEmpty()) {
-                        HologramClient.selectionNotice(blocker + "，未开始施工。");
+                        HologramClient.selectionNotice(projectorOr("library.review.blocked", "未开始施工：%1$s", blocker));
                     } else {
                         // Consume retires the screen ticket. Snapshot the validated choice first.
                         boolean payWithVoucher = localVoucherSelected();
@@ -268,7 +288,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                             && Arrays.stream(client.thePlayer.inventory.mainInventory)
                                 .noneMatch(HologramDecorationVoucher::isVoucher)) {
                             HologramClient.selectionNotice(
-                                HologramUiText.projectorOr(
+                                projectorOr(
                                     "native.ui.discount_shown_add_one_decorative_voucher_to",
                                     "生存施工前请在主背包补充一张猫猫装饰抵用券，或取消勾选。"));
                             return;
@@ -288,7 +308,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                                 return true;
                             })) {
                             returnToWorld(client);
-                            HologramClient.selectionNotice("施工未开始，已保留投影");
+                            HologramClient.selectionNotice(projectorOr("library.review.kept", "施工未开始，已保留投影"));
                         }
                     }
                 }
@@ -374,9 +394,9 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                 nativeReview.refresh(nativeMain ? mainInventory.get() : null, toolSlot);
                 cached = new LocalFrame(
                     nativeReview.visible(),
-                    "已锁定蓝图 · 整份范围",
-                    nativeReview.status() + " · 仅为图内用量",
-                    "图内没有可列明的材料",
+                    projectorOr("library.review.scope", "已锁定蓝图 · 整份范围"),
+                    nativeReview.status() + " · " + projectorOr("library.review.estimate", "仅为图内用量"),
+                    projectorOr("library.review.empty", "图内没有可列明的材料"),
                     nativeReview.ready(),
                     null);
                 return;
@@ -390,14 +410,16 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
             HologramLibraryMaterialDescription.Description result = HologramLibraryMaterialDescription
                 .describe(forecast, observed, toolSlot);
             String status = forecast != null && forecast.unpriced()
-                .cells() == 0 ? "图内目标用量 · 现场及所选来源待核验" : "施工用量未核算";
-            if (result == null) status += " · 本机没有可核对的来源记录";
-            else if (result.unlistedCells() > 0) status += " · " + result.unlistedCells() + " 格未列明";
+                .cells() == 0 ? projectorOr("library.review.recorded", "图内目标用量 · 现场及所选来源待核验")
+                    : projectorOr("library.review.unknown", "施工用量未核算");
+            if (result == null) status += " · " + projectorOr("library.review.noRecords", "本机没有可核对的来源记录");
+            else if (result.unlistedCells() > 0)
+                status += " · " + projectorOr("library.review.unlisted", "%1$s 格未列明", result.unlistedCells());
             cached = new LocalFrame(
                 new NBTTagCompound(),
-                "已锁定蓝图 · 整份范围",
+                projectorOr("library.review.scope", "已锁定蓝图 · 整份范围"),
                 status,
-                "本机没有可列明的蓝图材料记录",
+                projectorOr("library.review.emptyRecords", "本机没有可列明的蓝图材料记录"),
                 canObserve,
                 result == null ? Collections.emptyList() : result.rows());
         }

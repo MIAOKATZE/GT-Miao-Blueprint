@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ScaledResolution;
+
+import org.lwjgl.input.Mouse;
+import org.lwjgl.opengl.GL11;
+
+import com.miaokatze.gtmb.client.hologram.HologramDockActions.Context;
+import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
+import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
+import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
+import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
+import com.miaokatze.miaokatzecore.client.camera.hud.CameraPointerCapture;
+import com.miaokatze.miaokatzecore.client.camera.hud.FloatingDock;
+import com.miaokatze.miaokatzecore.client.camera.hud.MinimapBounds;
+
+/** Non-modal companion for the projector. Rendering and raw input use the same last-presented hit boxes. */
+final class HologramDock implements CameraOverlay {
+
+    static final HologramDock INSTANCE = new HologramDock();
+    private static final long FOLD_NS = 150_000_000L, TIP_NS = 420_000_000L;
+    private final HologramDockFace face = new HologramDockFace();
+    private final FloatingDock dock = new FloatingDock();
+    private final MinimapBounds minimap = new MinimapBounds();
+    private Context context = Context.NONE;
+    private Object identity, pressedIdentity;
+    private int screenW, screenH, left, top, startX, startY;
+    private boolean initialized, narrow, manual, grabbed, dragged, folded, animating;
+    private long hoverSince, foldStart, contextStart;
+    private int reveal = HologramDockFace.HEIGHT;
+
+    private HologramDock() {}
+
+    int x() {
+        return left;
+    }
+
+    int y() {
+        return top;
+    }
+
+    HologramDockFace face() {
+        return face;
+    }
+
+    boolean visible() {
+        Minecraft mc = Minecraft.getMinecraft();
+        return context != Context.NONE && mc.currentScreen == null
+            && !mc.gameSettings.hideGUI
+            && mc.inGameHasFocus
+            && HologramIsometricCamera.INSTANCE.active();
+    }
+
+    @Override
+    public boolean contains(int x, int y) {
+        return visible() && x >= left && x < left + face.width() && y >= top && y < top + reveal;
+    }
+
+    boolean overPointer() {
+        return visible() && (grabbed || contains(mouseX(), mouseY()));
+    }
+
+    private int mouseX() {
+        return (int) CameraPointerCapture.guiX(Mouse.getX(), Minecraft.getMinecraft().displayWidth, screenW);
+    }
+
+    private int mouseY() {
+        return (int) CameraPointerCapture.guiY(Mouse.getY(), Minecraft.getMinecraft().displayHeight, screenH);
+    }
+
+    void hide() {
+        if (context == Context.NONE) return;
+        cancel();
+        identity = null;
+        context = Context.NONE;
+        face.hover = Action.NONE;
+        face.anchor = null;
+    }
+
+    void close() {
+        hide();
+        initialized = manual = animating = false;
+    }
+
+    private void fold(boolean value, long now) {
+        folded = value;
+        foldStart = now;
+        animating = HologramAnimationConfig.enabled();
+    }
+
+    boolean draw(ScaledResolution screen, long now) {
+        Context next = HologramDockActions.context();
+        if (next == Context.NONE) {
+            hide();
+            return false;
+        }
+        int w = screen.getScaledWidth(), h = screen.getScaledHeight();
+        boolean compact = w < 460 || h < 270;
+        boolean changed = context != next;
+        if (changed || w != screenW || h != screenH) {
+            cancel();
+            if (changed) contextStart = now;
+            context = next;
+            screenW = w;
+            screenH = h;
+        }
+        if (!initialized || !manual && compact != narrow || h < HologramDockFace.HEIGHT) {
+            folded = compact;
+            animating = false;
+        }
+        narrow = compact;
+        initialized = true;
+        identity = HologramDockActions.identity(context);
+        face.context = context.name();
+        face.canUnlock = context.canUnlock();
+        face.canRotate = context.canRotate();
+        if (!grabbed) face.canPrimary = HologramDockActions.canPrimary(context);
+        face.anchor = HologramDockActions.anchor(context);
+        face.planeY = HologramClient.cameraPlaneY();
+        var camera = HologramIsometricCamera.INSTANCE;
+        face.slice = camera.sliceEnabled();
+        face.toggleKey = camera.toggleLabel();
+        face.planeKey = camera.planeLabel();
+
+        // Fold towards the title bar. The handle stays under the pointer even when docked on the right.
+        dock.layout(w, h, HologramDockFace.WIDTH, Math.min(h, HologramDockFace.HEIGHT), minimap.sample(w, h), now);
+        double eased = animating ? FloatingDock.ease(now - foldStart, FOLD_NS) : 1;
+        if (eased >= 1) animating = false;
+        face.collapsed = folded && !animating;
+        reveal = HologramDockFace.COLLAPSED_HEIGHT + (int) Math
+            .round((HologramDockFace.HEIGHT - HologramDockFace.COLLAPSED_HEIGHT) * (folded ? 1 - eased : eased));
+        left = dock.x() + (face.collapsed ? HologramDockFace.WIDTH - HologramDockFace.COLLAPSED_WIDTH : 0);
+        top = dock.y();
+        if (!grabbed && HologramAnimationConfig.enabled() && now - contextStart < FOLD_NS)
+            top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
+        Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
+        if (hovered != face.hover || changed || grabbed) hoverSince = now;
+        face.hover = hovered;
+        if (animating) {
+            Minecraft mc = Minecraft.getMinecraft();
+            var rect = new ViewportCoordinates(left, top, face.width(), reveal)
+                .framebufferRect(w, h, mc.displayWidth, mc.displayHeight);
+            GL11.glPushAttrib(GL11.GL_SCISSOR_BIT);
+            GL11.glEnable(GL11.GL_SCISSOR_TEST);
+            GL11.glScissor(rect.left(), rect.bottom(), rect.width(), rect.height());
+        }
+        try {
+            HologramDockPainter.draw(face, left, top, w, h, !grabbed && !animating && now - hoverSince >= TIP_NS);
+        } finally {
+            if (animating) GL11.glPopAttrib();
+        }
+        return true;
+    }
+
+    @Override
+    public void press(int x, int y, int button) {
+        cancel();
+        grabbed = true;
+        if (button != 0 || animating || !contains(x, y)) return;
+        Action action = face.hit(x - left, y - top);
+        if (action == Action.NONE || !face.enabled(action)) return;
+        face.pressed = action;
+        pressedIdentity = identity;
+        startX = x;
+        startY = y;
+        if (action == Action.HEADER || face.collapsed) dock.begin(x, y);
+    }
+
+    @Override
+    public void drag(int x, int y) {
+        if (face.pressed == Action.NONE) return;
+        if (Math.abs(startX - x) + Math.abs(startY - y) > 3) dragged = true;
+        if (dragged && (face.pressed == Action.HEADER || face.collapsed)) dock.drag(x, y);
+    }
+
+    @Override
+    public void release(int x, int y, int button) {
+        drag(x, y);
+        Action action = face.pressed;
+        boolean commit = button == 0 && contains(x, y)
+            && action != Action.NONE
+            && face.enabled(action)
+            && face.hit(x - left, y - top) == action
+            && pressedIdentity != null
+            && pressedIdentity == HologramDockActions.identity(context);
+        boolean moved = dragged;
+        if (moved && (action == Action.HEADER || face.collapsed)) dock.release(x, y, System.nanoTime());
+        cancel();
+        if (!commit || moved && face.collapsed) return;
+        var camera = HologramIsometricCamera.INSTANCE;
+        switch (action) {
+            case FOLD -> {
+                if (screenH >= HologramDockFace.HEIGHT) {
+                    manual = true;
+                    fold(!folded, System.nanoTime());
+                }
+            }
+            case PLANE -> HologramClient.toggleCameraPlane();
+            case LOWER -> HologramClient.scrollCameraPlane(-1);
+            case RAISE -> HologramClient.scrollCameraPlane(1);
+            case FOCUS -> camera.focusTarget();
+            case ISO -> camera.standardView();
+            case TOP -> camera.overheadView();
+            case SLICE -> camera.toggleSlice();
+            case ROTATE -> HologramDockActions.rotate(context, HologramClient.controlHeld());
+            case PRIMARY -> HologramDockActions.primary(context);
+            case UNLOCK -> HologramDockActions.unlock(context);
+            default -> {}
+        }
+    }
+
+    @Override
+    public void scroll(int x, int y, int delta) {
+        if (!animating && face.planeY >= 0 && face.hit(x - left, y - top) == Action.PLANE)
+            HologramClient.scrollCameraPlane(delta);
+    }
+
+    @Override
+    public void cancel() {
+        grabbed = dragged = false;
+        pressedIdentity = null;
+        face.pressed = Action.NONE;
+        dock.cancel();
+    }
+}

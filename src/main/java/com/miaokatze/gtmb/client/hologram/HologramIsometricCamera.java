@@ -317,6 +317,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
+        HologramDock.INSTANCE.close();
         planeHit = null;
         move = null;
         heading.reset();
@@ -331,17 +332,25 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     /** Passive preview follows the displayed target; a captured camera drag preserves its last position. */
     HologramWorldTarget.Target placementTarget(boolean floating, int distance, int[] feet) {
         Minecraft mc = Minecraft.getMinecraft();
+        boolean overPanel = HologramDock.INSTANCE.overPointer();
         boolean holding = placementPointer.held()
             && placementPointer.holding(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY(), floating);
         int[] at = placementPointer.preview(
-            holding || WorldCameraHooks.pointerCaptured(),
+            holding || overPanel || WorldCameraHooks.pointerCaptured(),
             () -> target(floating, true, distance, feet).anchor);
-        CameraFrame frame = holding ? pickFrame() : null;
+        // Never raycast through a control. A height change moves only the frozen anchor's Y.
+        int plane = HologramClient.cameraPlaneY();
+        if (overPanel && at != null && plane >= 0 && at[1] != plane) {
+            at[1] = plane;
+            int[] adjusted = at;
+            placementPointer.preview(false, () -> adjusted);
+        }
+        CameraFrame frame = holding || overPanel ? navigationFrame() : null;
         if (at == null || mc.theWorld == null
             || at[1] < 0
             || at[1] >= mc.theWorld.getHeight()
             || !mc.theWorld.blockExists(at[0], at[1], at[2])
-            || holding && (frame == null || !frame.displayedSlice()
+            || (holding || overPanel) && (frame == null || !frame.displayedSlice()
                 .containsBlockY(at[1])))
             return new HologramWorldTarget.Target(null, false);
         return new HologramWorldTarget.Target(at.clone(), false);
@@ -426,6 +435,20 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return WorldCameraHooks.transitioning(OWNER);
     }
 
+    @Override
+    public com.miaokatze.miaokatzecore.client.camera.CameraOverlay overlay() {
+        return HologramDock.INSTANCE;
+    }
+
+    boolean sliceEnabled() {
+        return slice.enabled();
+    }
+
+    void holdPlacement(int[] anchor) {
+        placementPointer.preview(false, () -> anchor);
+        placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
+    }
+
     CameraFrame pickFrame() {
         return WorldCameraHooks.pointerCaptured() ? null : navigationFrame();
     }
@@ -444,6 +467,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         Minecraft mc = Minecraft.getMinecraft();
         CameraFrame frame = pickFrame();
         if (frame == null) return new HologramWorldTarget.Target(null, false);
+        if (HologramDock.INSTANCE.overPointer()) return new HologramWorldTarget.Target(null, false);
         int pixelX = clickPosition ? clickPixelX : Mouse.getX(), pixelY = clickPosition ? clickPixelY : Mouse.getY();
         RayInterval interval = WorldCameraHooks.pixelRayInterval(OWNER, mc.theWorld, pixelX, pixelY);
         if (interval == null) return new HologramWorldTarget.Target(null, false);
@@ -543,7 +567,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     MovingObjectPosition hit() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (HologramClient.cameraPlaneY() >= 0 || pickFrame() == null) return null;
+        if (HologramDock.INSTANCE.overPointer() || HologramClient.cameraPlaneY() >= 0 || pickFrame() == null)
+            return null;
         target(false, false, 0, new int[] { 0, 0, 0 });
         return traceAvailable && mc.theWorld == world
             && hit != null

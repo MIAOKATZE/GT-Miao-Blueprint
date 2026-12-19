@@ -43,6 +43,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     private boolean originalFocus;
     private final HologramIsoOwnerProbe owners = new HologramIsoOwnerProbe();
     private HologramIsoNavigation navigation;
+    private HologramIsoPanelProbe panel;
     private Path output;
     private NBTTagList rows;
 
@@ -60,7 +61,9 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         COMMANDS,
         NORTH,
         SOUTH,
-        OWNERS
+        OWNERS,
+        PANEL,
+        FINISH
     }
 
     private Stage stage = Stage.PREVIEW;
@@ -76,6 +79,12 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     public static boolean rendering() {
         return renderOwner == Thread.currentThread();
+    }
+
+    public static boolean inputFocused() {
+        if (!rendering()) return false;
+        var mc = Minecraft.getMinecraft();
+        return mc.currentScreen == null && mc.inGameHasFocus;
     }
 
     private void focus() {
@@ -217,7 +226,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     }
 
     public String advance() throws Exception {
-        require(++ticks < 1350, "ISO timeout in stage " + stage);
+        require(++ticks < 1850, "ISO timeout in stage " + stage);
         var frame = WorldCameraHooks.frame();
         var client = Minecraft.getMinecraft();
         if (stage == Stage.PREVIEW) {
@@ -384,13 +393,32 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             stage = Stage.OWNERS;
             return null;
         }
-        if (!owners.advance(receipt)) return null;
-        require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO exit damaged the lock");
-        local.clear();
-        HologramHatchDragProbe.verify(output.getParent());
-        receipt.addProperty("hatchDrag", true);
-        if (furnaceFailure != null) throw furnaceFailure;
-        HologramShowcaseExport.write(rows, output);
+        if (stage == Stage.OWNERS) {
+            if (!owners.advance(receipt)) return null;
+            require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO exit damaged the lock");
+            local.clear();
+            HologramHatchDragProbe.verify(output.getParent());
+            receipt.addProperty("hatchDrag", true);
+            if (furnaceFailure != null) throw furnaceFailure;
+            HologramShowcaseExport.writeAndInstall(rows, output);
+            local.lock(anchor);
+            require(local.locked() && local.display().nativeViewport != null, "Missing native cathedral");
+            camera.open();
+            stage = Stage.PANEL;
+            return null;
+        }
+        if (stage == Stage.PANEL) {
+            if (panel == null) {
+                if (frame == null || !frame.pickReady() || !HologramDock.INSTANCE.visible()) return null;
+                var info = new JsonObject();
+                receipt.add("panel", info);
+                panel = new HologramIsoPanelProbe(info, anchor);
+                return null;
+            }
+            String shot = panel.advance(frame);
+            if ("panelDone".equals(shot)) stage = Stage.FINISH;
+            return shot;
+        }
         return "done";
     }
 
@@ -418,6 +446,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     @Override
     public void close() throws IllegalAccessException {
+        if (panel != null) {
+            panel.close();
+            panel = null;
+        }
         if (rendering()) {
             Minecraft.getMinecraft().inGameHasFocus = originalFocus;
             renderOwner = null;

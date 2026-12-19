@@ -66,6 +66,21 @@ final class HologramWorldGuide {
         font.drawStringWithShadow(axes, x + width - axisWidth, y, 0x7FFFFF);
     }
 
+    static void dockGuide(ScaledResolution screen, long now) {
+        // The dock carries the persistent controls. Keep only the next selection step or a running task on top.
+        var cut = HologramCutClient.INSTANCE;
+        NBTTagCompound selection = cut.selecting() ? cut.selectionSnapshot()
+            : HologramClient.localAreaRenderSelection();
+        String status = selection == null ? "" : selectionCursorText(selection);
+        if (cut.cameraContext() && status.isEmpty()) status = cut.cameraStatus();
+        if (status.isEmpty()) {
+            var progress = HologramClientProgress.view("server", "");
+            if (progress != null) status = HologramProgressView.summary(progress, now);
+        }
+        if (!status.isEmpty()) draw(java.util.Collections.singletonList(status), screen, true);
+        else drawNavigation(Minecraft.getMinecraft().fontRenderer, screen);
+    }
+
     static void clearRenderWitness() {
         lastRenderWitness = null;
     }
@@ -221,10 +236,14 @@ final class HologramWorldGuide {
     }
 
     static void draw(List<String> messages, ScaledResolution resolution) {
+        draw(messages, resolution, false);
+    }
+
+    private static void draw(List<String> messages, ScaledResolution resolution, boolean docked) {
         Minecraft mc = Minecraft.getMinecraft();
         FontRenderer font = mc.fontRenderer;
         List<String> rows = new ArrayList<>();
-        if (HologramClient.projectorWorld()) {
+        if (!docked && HologramClient.projectorWorld()) {
             HologramCutInput.Mode mode = HologramCutClient.INSTANCE.mode();
             String key = mode == HologramCutInput.Mode.CUT ? "mode"
                 : mode == HologramCutInput.Mode.DEMOLITION ? "demolition" : "blueprint";

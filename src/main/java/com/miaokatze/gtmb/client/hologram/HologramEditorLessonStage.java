@@ -36,6 +36,10 @@ final class HologramEditorLessonStage {
 
         boolean isometric();
 
+        default boolean hasCaption() {
+            return false;
+        }
+
         boolean handles();
 
         boolean cut();
@@ -379,6 +383,7 @@ final class HologramEditorLessonStage {
                 HologramEditorLessonStage.this.draw(
                     ui,
                     state.isometric(),
+                    state.hasCaption(),
                     state.corners(),
                     state.handles(),
                     state.cut(),
@@ -393,8 +398,8 @@ final class HologramEditorLessonStage {
         }
     }
 
-    private void draw(HologramUiModules ui, boolean iso, int corners, boolean handles, boolean cut, int cutStage,
-        int offsetX, int offsetZ, int[] region) {
+    private void draw(HologramUiModules ui, boolean iso, boolean hasCaption, int corners, boolean handles, boolean cut,
+        int cutStage, int offsetX, int offsetZ, int[] region) {
         isometric = iso;
         int x = region[0], y = region[1], w = region[2], h = region[3];
         viewport = new ViewportCoordinates(x, y, w, h);
@@ -496,6 +501,7 @@ final class HologramEditorLessonStage {
             Gui.drawRect(cx - 5, cy, cx + 6, cy + 1, 0xfff1dfb2);
             Gui.drawRect(cx, cy - 5, cx + 1, cy + 6, 0xfff1dfb2);
         }
+        if (hasCaption) return;
         ui.canvas.text(
             (iso ? "等距" : "透视") + (scene.hasKey("selectedCells") ? " · 教学选区（含空气） · " : " · 电力高炉采集规划 · ")
                 + scene.getTagList("cells", 10)

@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -454,7 +456,10 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
 
     @Override
     public String nextLabel() {
-        return failureState.blocked() ? "本步未完成" : queuedNext ? "已排队" : step + 1 == steps.size() ? "完成教程" : "下一步";
+        if (failureState.blocked()) return projectorOr("native.lesson.nav.blocked", "本步未完成");
+        if (queuedNext) return projectorOr("native.lesson.nav.pending", "已排队");
+        return step + 1 == steps.size() ? projectorOr("native.lesson.nav.done", "完成教程")
+            : projectorOr("native.lesson.nav.next", "下一步");
     }
 
     private void playStep() {
@@ -1759,6 +1764,9 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             }
         }
         if (failureState.blocked()) drawFailureMessage(width, height, footer);
+        else if (topic.equals("iso") || topic.equals("structure") && actionIndex >= actions.size()) {
+            overlay.caption(steps.get(step).description, width, height, footer, (int) Math.round(pointerY));
+        }
         drawPointer();
     }
 
@@ -1844,33 +1852,40 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
     }
 
     static String inputHint(Operation operation, boolean iso) {
+        String left = projectorOr("native.lesson.input.left", "左键");
+        String right = projectorOr("native.lesson.input.right", "右键");
         switch (operation) {
             case COPY_X:
-                return "Ctrl + 左键";
+                return "Ctrl + " + left;
             case FIRST_CORNER:
-                return iso ? "Ctrl + 左键" : "左键";
+                return iso ? "Ctrl + " + left : left;
             case SECOND_CORNER:
             case WORLD_ADJUST_CORNER:
-                return iso ? "Ctrl + 右键" : "右键";
+                return iso ? "Ctrl + " + right : right;
             case BOX_SUBMIT:
             case CUT_SOURCE_REVIEW:
-                return iso ? "Shift + 左键 · 松开 Ctrl" : "Shift + 右键";
+                return iso ? projectorOr("native.lesson.input.submit", "Shift + 左键 · 松开 Ctrl") : "Shift + " + right;
             case CUT_OPEN_STORAGE:
-                return "Shift + 右键";
+                return "Shift + " + right;
             case CUT_LOCK:
             case CUT_PLACE_REVIEW:
-                return iso ? "Ctrl + 左键" : "右键";
+                return iso ? "Ctrl + " + left : right;
             default:
-                return "左键";
+                return left;
         }
     }
 
     private boolean worldCourse() {
-        return topic.startsWith("cut-") || topic.startsWith("box-");
+        return topic.equals("iso") || topic.startsWith("cut-") || topic.startsWith("box-");
     }
 
     private boolean attachmentCourse() {
         return topic.equals("text") || topic.equals("picture");
+    }
+
+    @Override
+    public boolean hasCaption() {
+        return "iso".equals(topic);
     }
 
     @Override
@@ -2305,7 +2320,10 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                     String id = "tutorial-sample-" + i;
                     teachingLibrary.put(
                         id,
-                        HologramEditorTutorialSamples.blueprintDocument(id, i == 0 ? "高炉教学规划" : "同一规划 · 隔离副本"));
+                        HologramEditorTutorialSamples.blueprintDocument(
+                            id,
+                            i == 0 ? projectorOr("native.lesson.furnace", "高炉教学规划")
+                                : projectorOr("native.lesson.twin", "同一规划 · 隔离副本")));
                 }
                 data = HologramEditorTutorialSamples.emptyBlueprint(data);
             }
@@ -2319,7 +2337,8 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
                 .toString());
         data.setString(
             "title",
-            attachmentCourse() ? "文字与图片 · 隔离教学石台" : topic.equals("blueprint") ? "两台电力高炉起步 · 派生教学规划" : "电力高炉 · 原生规划教学");
+            attachmentCourse() ? "文字与图片 · 隔离教学石台"
+                : topic.equals("blueprint") ? "两台电力高炉起步 · 派生教学规划" : projectorOr("native.lesson.furnace", "高炉教学规划"));
         data.setString("status", "仅在教学会话内存中演示，不提交真实操作");
         data.setString("activeStructure", "");
         data.setString("openPurpose", "");
@@ -2338,7 +2357,10 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         for (int i = 0; !attachmentCourse() && i < 2; i++) {
             NBTTagCompound row = new NBTTagCompound();
             row.setString("id", "tutorial-sample-" + i);
-            row.setString("name", i == 0 ? "高炉教学规划" : "同一规划 · 隔离副本");
+            row.setString(
+                "name",
+                i == 0 ? projectorOr("native.lesson.furnace", "高炉教学规划")
+                    : projectorOr("native.lesson.twin", "同一规划 · 隔离副本"));
             row.setInteger(
                 "cells",
                 (topic.equals("blueprint") ? teachingLibrary.get("tutorial-sample-" + i) : data).getTagList("cells", 10)
@@ -2351,7 +2373,9 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
             presets.appendTag(row);
         }
         data.setTag("presets", presets);
-        data.setString("virtualPresetName", topic.equals("blueprint") || attachmentCourse() ? "" : "高炉教学规划");
+        data.setString(
+            "virtualPresetName",
+            topic.equals("blueprint") || attachmentCourse() ? "" : projectorOr("native.lesson.furnace", "高炉教学规划"));
         HologramEditorTutorialSamples.updateMaterials(data);
         return new HologramState(data);
     }

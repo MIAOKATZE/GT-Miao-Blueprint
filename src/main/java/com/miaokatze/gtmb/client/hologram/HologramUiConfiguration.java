@@ -1031,16 +1031,7 @@ final class HologramUiConfiguration {
     }
 
     int optionIndex(NBTTagCompound cap) {
-        NBTTagList options = cap.getTagList("options", 10);
-        if (!cap.getBoolean("explicit") && options.tagCount() > 0
-            && !options.getCompoundTagAt(0)
-                .getBoolean("present"))
-            return 0;
-        for (int i = 0; i < options.tagCount(); i++) {
-            NBTTagCompound option = options.getCompoundTagAt(i);
-            if (option.getBoolean("present") && option.getInteger("value") == cap.getInteger("current")) return i;
-        }
-        return -1;
+        return HologramChannelChoices.selected(cap);
     }
 
     String optionLabel(NBTTagCompound cap) {
@@ -1052,12 +1043,17 @@ final class HologramUiConfiguration {
     }
 
     boolean canStep(NBTTagCompound cap, int delta) {
-        int index = ui.config.optionIndex(cap) + delta;
-        return index >= 0 && index < cap.getTagList("options", 10)
-            .tagCount()
-            && cap.getTagList("options", 10)
-                .getCompoundTagAt(index)
-                .getBoolean("present");
+        return stepIndex(cap, delta) >= 0;
+    }
+
+    int stepIndex(NBTTagCompound cap, int delta) {
+        int index = HologramChannelChoices.step(cap, delta);
+        if (index >= 0 && !cap.getBoolean("explicit")
+            && replacementEditing()
+            && !ui.session.state().data.getCompoundTag("siteChannels")
+                .hasKey(cap.getString("id"), 3))
+            return -1;
+        return index;
     }
 
     void chooseOption(NBTTagCompound cap, int index) {
@@ -1068,7 +1064,7 @@ final class HologramUiConfiguration {
         if (index < 0 || index >= options.tagCount()) return;
         NBTTagCompound option = options.getCompoundTagAt(index);
         if (selectedCandidate) {
-            this.optionChannel = "";
+            closeOptions();
             pinCandidate(option.getInteger("value"));
             return;
         }
@@ -1076,14 +1072,10 @@ final class HologramUiConfiguration {
         String id = cap.getString("id");
         if (replacementEditing() && !option.getBoolean("present")) ui.host.parent()
             .inheritReplacementChannel(config, id);
-        else if (id.equals("main")) {
-            config.setInteger("main", option.getInteger("value"));
-            config.setBoolean("mainExplicit", true);
-        } else if (option.getBoolean("present")) config.getCompoundTag("channels")
-            .setInteger(id, option.getInteger("value"));
+        else if (option.getBoolean("present")) HologramChannelChoices.specify(config, id, option.getInteger("value"));
         else config.getCompoundTag("channels")
             .removeTag(id);
-        this.optionChannel = "";
+        closeOptions();
         ui.session.send("configure", config, true);
     }
 
@@ -1169,12 +1161,8 @@ final class HologramUiConfiguration {
             int value = Integer.parseInt(raw.trim());
             if (value < 1) throw new NumberFormatException();
             NBTTagCompound config = ui.config.configuration();
-            if ("main".equals(name)) {
-                config.setInteger("main", value);
-                config.setBoolean("mainExplicit", true);
-            } else config.getCompoundTag("channels")
-                .setInteger(name, value);
-            this.optionChannel = "";
+            HologramChannelChoices.specify(config, name, value);
+            closeOptions();
             ui.session.send("configure", config, true);
         } catch (NumberFormatException invalid) {
             ui.session.notice = projectorOr("native.ui.value_must_be_1_2147483647", "value须为1–2147483647");
@@ -1272,12 +1260,35 @@ final class HologramUiConfiguration {
             NBTTagCompound capability = ui.config.capabilities()
                 .getCompoundTagAt(id - 2000);
             if (!canConfigureChannel(capability)) return true;
-            this.optionChannel = capability.getString("id");
-            this.drawerOffset = 0;
-            this.optionValueField.setText(Integer.toString(capability.getInteger("current")));
+            openOptions(capability);
             return true;
         }
         return false;
+    }
+
+    private void openOptions(NBTTagCompound capability) {
+        optionChannel = capability.getString("id");
+        drawerOffset = Math.max(0, optionIndex(capability)) / 7 * 7;
+        optionValueField.setText(
+            HologramChannelChoices.inherited(capability) ? "" : Integer.toString(capability.getInteger("current")));
+    }
+
+    private void closeOptions() {
+        if (optionChannel.isEmpty()) return;
+        drawerOffset = 0;
+        if (drawer) {
+            NBTTagList caps = capabilities();
+            for (int i = 0; i < caps.tagCount(); i++) {
+                if (!optionChannel.equals(
+                    caps.getCompoundTagAt(i)
+                        .getString("id")))
+                    continue;
+                drawerOffset = i / 4 * 4;
+                break;
+            }
+        }
+        optionChannel = "";
+        if (optionValueField != null) optionValueField.setFocused(false);
     }
 
     boolean selectScopeControl(int id) {
@@ -1500,13 +1511,13 @@ final class HologramUiConfiguration {
                 return true;
             case 62:
                 this.drawer = false;
+                closeOptions();
                 this.mainField.setFocused(false);
                 this.channelNameField.setFocused(false);
                 this.channelValueField.setFocused(false);
                 return true;
             case 63:
-                this.optionChannel = "";
-                this.optionValueField.setFocused(false);
+                closeOptions();
                 return true;
             case 67:
                 ui.config.applyRawChannel(
@@ -1547,15 +1558,11 @@ final class HologramUiConfiguration {
             case 80:
             case 82:
                 NBTTagCompound cap = ui.config.primaryCapability();
-                if (cap != null) ui.config.chooseOption(cap, ui.config.optionIndex(cap) + (id == 80 ? -1 : 1));
+                if (cap != null) ui.config.chooseOption(cap, stepIndex(cap, id == 80 ? -1 : 1));
                 return true;
             case 81:
                 NBTTagCompound primary = ui.config.primaryCapability();
-                if (primary != null) {
-                    this.optionChannel = primary.getString("id");
-                    this.optionValueField.setText(Integer.toString(primary.getInteger("current")));
-                    this.drawerOffset = 0;
-                }
+                if (primary != null) openOptions(primary);
                 return true;
             case 78:
                 this.sourceDrawer = true;
@@ -1911,10 +1918,9 @@ final class HologramUiConfiguration {
         hatchOffset = Math.max(0, Math.min(hatchOffset, Math.max(0, filteredHatches().size() - 5)));
         nativeRoleOffset(roleOffset);
         presetOffset = Math.max(0, Math.min(presetOffset, Math.max(0, nativePresetCount() - 4)));
-        if (!optionChannel.isEmpty() && capability(optionChannel) == null) {
-            optionChannel = "";
-            if (optionValueField != null) optionValueField.setFocused(false);
-        }
+        if (!optionChannel.isEmpty() && capability(optionChannel) == null) closeOptions();
+        if (drawer && optionChannel.isEmpty() && drawerOffset >= capabilities().tagCount())
+            drawerOffset = Math.max(0, capabilities().tagCount() - 1) / 4 * 4;
     }
 
     void initializeFields() {

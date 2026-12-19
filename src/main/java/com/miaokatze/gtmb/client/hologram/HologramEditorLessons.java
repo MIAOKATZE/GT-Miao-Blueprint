@@ -3,6 +3,8 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -109,6 +111,7 @@ final class HologramEditorLessons {
         if (topic.equals("projection")) projection(steps);
         else if (topic.equals("blueprint")) blueprint(steps, commands);
         else if (topic.equals("structure")) structure(steps);
+        else if (topic.equals("iso")) iso(steps);
         else if (topic.equals("cut")) cut(steps);
         else if (topic.equals("text") || topic.equals("picture")) attachment(steps, topic.equals("picture"));
         else if (topic.equals("box-fps") || topic.equals("box-iso")
@@ -136,20 +139,10 @@ final class HologramEditorLessons {
                 steps.set(
                     sourceStep,
                     new Step(
-                        "当前实体来源",
-                        "本课提供一台电力高炉的采集规划，不证明机器已成型。单控制器来源直接编辑其声明参数，无需经过区域成员入口。",
+                        projectorOr("native.lesson.channels.single", "单控制器来源"),
+                        projectorOr("native.lesson.channels.single_help", "本课使用一台电力高炉的采集规划。单个控制器可以直接编辑信道。"),
                         source.focus,
                         source.actions.toArray(new Action[0])));
-                if (topic.equals("structure")) {
-                    Step back = steps.get(4);
-                    steps.set(
-                        4,
-                        new Step(
-                            "返回当前投影",
-                            "关闭参数窗口返回当前实体投影；这个样例没有区域总览切换。",
-                            back.focus,
-                            back.actions.toArray(new Action[0])));
-                }
             }
             boolean details = false;
             for (HologramState.Cell cell : observed.cells) if (!cell.candidates.isEmpty()) details = true;
@@ -162,8 +155,8 @@ final class HologramEditorLessons {
                 steps.set(
                     candidateStep,
                     new Step(
-                        "设备候选入口",
-                        "候选由真实选格详情返回；这份物理快照尚未录取该详情，只展示入口，不生成候选。",
+                        projectorOr("native.lesson.channels.missing", "查看候选入口"),
+                        projectorOr("native.lesson.channels.missing_help", "这份样例没有逐格候选详情。实际更换目标时，可从窗口打开信道。"),
                         old.focus,
                         actions.toArray(new Action[0])));
             }
@@ -550,8 +543,8 @@ final class HologramEditorLessons {
     private static void structure(List<Step> s) {
         add(
             s,
-            "来源结构",
-            "本课预先提供一台电力高炉的采集规划，不宣称现场机器已成型。控制器锚定实体来源；有区域成员时，点轮廓后进入该成员。",
+            projectorOr("native.lesson.channels.source", "选择来源结构"),
+            projectorOr("native.lesson.channels.source_help", "选结构轮廓，进入对应成员再编辑。每个来源的信道独立保存。"),
             "inspector",
             action(Operation.SELECT_CELL, "viewport"),
             action(Operation.SELECT_STRUCTURE, "viewport"),
@@ -560,8 +553,8 @@ final class HologramEditorLessons {
             control(163));
         add(
             s,
-            "机器声明参数",
-            "沿用实际能力项；未声明的能力不伪造为通用等级。",
+            projectorOr("native.lesson.channels.edit", "打开信道"),
+            projectorOr("native.lesson.channels.edit_help", "在工作区按 O，或从结构工具栏、选中格快捷栏打开信道。只调整该来源声明的参数。"),
             "modal",
             control(60),
             action(Operation.OPEN_CAPABILITY, "config.capability"),
@@ -569,8 +562,8 @@ final class HologramEditorLessons {
             action(Operation.APPLY_CAPABILITY, "control.68"));
         add(
             s,
-            "逐格设备",
-            "筛选之后仍选择具体设备，保留精确 NBT 和合法朝向。",
+            projectorOr("native.lesson.channels.choice", "更换目标"),
+            projectorOr("native.lesson.channels.choice_help", "更换目标时也能打开信道。材质只匹配一个信道时直接显示选项，匹配不唯一时从列表选择。"),
             "modal",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.SELECT_CELL, "viewport"),
@@ -580,18 +573,16 @@ final class HologramEditorLessons {
             action(Operation.SELECT_CANDIDATE, "config.candidate.row.0"));
         add(
             s,
-            "基础与命名搭配",
-            HologramUiText.projectorOr(
-                "native.lesson.structure_preset_target",
-                "基础与自定义预设更新完整目标中所有可替换外壳位置，保留声明必需仓室；手选与混搭明确指定具体设备及数量。"),
+            projectorOr("native.lesson.iso.hatch", "调整仓室"),
+            projectorOr("native.lesson.iso.hatch_help", "在实体结构的仓室预设里点「自定义应用」，选仓室后点兼容外壳。沿亮线拖动定向，拖回起点取消。"),
             "modal",
             action(Operation.CLOSE_PANEL, "modal.close"),
             control(94),
             control(1711));
         add(
             s,
-            "返回与施工",
-            "关窗不撤已接受配置；撤自动预设保留手选。施工仍须材料核验。",
+            projectorOr("native.lesson.channels.back", "返回工作区"),
+            projectorOr("native.lesson.channels.back_help", "关闭窗口后保留已应用的设置。返回工作区，先核对材料再确认施工。"),
             "inspector",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.CLOSE_TARGET, "properties.target"),
@@ -630,6 +621,64 @@ final class HologramEditorLessons {
             "点击完成回到原工作台；真实选择、滚动与预览相机保留。教学预览显示规划，不证明机器已经成型。",
             "cut.browser",
             action(Operation.HOVER, "cut.list"));
+    }
+
+    /** Only selection gestures mutate the isolated furnace. Camera and placement advice stays explanatory. */
+    private static void iso(List<Step> s) {
+        add(
+            s,
+            projectorOr("native.lesson.iso.enter", "进入等距视角"),
+            projectorOr("native.lesson.iso.enter_help", "手持投影仪，默认按 V 进入，再按 V 返回。这里用高炉样例演示，不改动世界。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.move", "移动镜头"),
+            projectorOr("native.lesson.iso.move_help", "中键拖动平移，右键拖动旋转，滚轮缩放。F 聚焦目标，Home 恢复等距，End 切到俯视。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.plane", "固定工作面"),
+            projectorOr("native.lesson.iso.plane_help", "指向目标按 G 定高。Alt+滚轮调层，也可在定高按钮上滚动。再按 G 解除定高。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.panel", "使用悬浮面板"),
+            projectorOr("native.lesson.iso.panel_help", "拖标题移位，点箭头收起，点小条展开。悬停看按键。在面板上点击不会选中后面的方块。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.first", "框选第一角"),
+            projectorOr("native.lesson.iso.first_help", "进入区域框选后，用 Ctrl+左键点第一角。这里演示选中高炉的一角。"),
+            "viewport",
+            action(Operation.FIRST_CORNER, "world.corner.first"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.second", "框选第二角"),
+            projectorOr("native.lesson.iso.second_help", "用 Ctrl+右键点对角。两端都包含在选区内。需要修正时，再用 Ctrl+右键选一次。"),
+            "viewport",
+            action(Operation.SECOND_CORNER, "world.corner.second"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.submit", "导入选区"),
+            projectorOr("native.lesson.iso.submit_help", "松开 Ctrl，再按 Shift+左键导入，也可点面板上的导入选区。教学结果只留在本课中。"),
+            "viewport",
+            action(Operation.BOX_SUBMIT, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.lock", "锁定蓝图投影"),
+            projectorOr("native.lesson.iso.lock_help", "放置蓝图时，Ctrl+左键锁定，方向键微调。再点核对材料查看清单，确认前不会施工。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.hatch", "调整仓室"),
+            projectorOr("native.lesson.iso.hatch_help", "在实体结构的仓室预设里点「自定义应用」，选仓室后点兼容外壳。沿亮线拖动定向，拖回起点取消。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
     }
 
     private static void world(List<Step> s, String topic) {

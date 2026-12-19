@@ -447,7 +447,7 @@ public final class HologramClient {
         return HologramCameraFocus.selection(area == null && state != null ? state.data : area);
     }
 
-    private static HologramWorldFlow.Stage worldStage() {
+    static HologramWorldFlow.Stage worldStage() {
         if (HologramLocalPlacement.INSTANCE.activeHeld())
             return HologramLocalPlacement.INSTANCE.locked() ? HologramWorldFlow.Stage.LOCKED
                 : HologramWorldFlow.Stage.MOVING;
@@ -1094,8 +1094,10 @@ public final class HologramClient {
         return true;
     }
 
-    @SubscribeEvent
-    public void areaGuide(RenderGameOverlayEvent.Text event) {
+    // Finish above item labels and other text HUDs, including while dragging the dock across them.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void areaGuide(RenderGameOverlayEvent.Post event) {
+        if (event.type != RenderGameOverlayEvent.ElementType.ALL) return;
         HologramWorldGuide.clearRenderWitness();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || mc.theWorld == null || mc.gameSettings.hideGUI) return;
@@ -1116,6 +1118,12 @@ public final class HologramClient {
         }
         boolean projector = projectorWorld();
         boolean isometric = HologramIsometricCamera.INSTANCE.active();
+        if (isometric && placement.isEmpty() && HologramDock.INSTANCE.draw(event.resolution, now)) {
+            if (hudCacheValid) invalidateHudCache();
+            HologramWorldGuide.dockGuide(event.resolution, now);
+            return;
+        }
+        if (isometric) HologramDock.INSTANCE.hide();
         boolean localPlacementActive = projector && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting();
         boolean bgBusy = projector && HologramBackgroundTasks.busy() && !HologramBackgroundTasks.ownedPlacementTask();
@@ -1766,7 +1774,7 @@ public final class HologramClient {
             || selection.getIntArray("areaPolygon").length > 0);
     }
 
-    private static void worldAction(String action) {
+    static void worldAction(String action) {
         if (HologramBackgroundTasks.busy()) return;
         if ("finishAreaSelection".equals(action)) {
             if (localArea == null || !localAreaContext() || localAreaFinishing || localArea.continuousActive()) return;
@@ -1870,7 +1878,7 @@ public final class HologramClient {
         return view == null ? null : (NBTTagCompound) view.copy();
     }
 
-    private static NBTTagCompound localAreaRenderSelection() {
+    static NBTTagCompound localAreaRenderSelection() {
         if (localArea == null || !localAreaContext()) return null;
         if (localAreaView == null) {
             localAreaView = localArea.snapshot();
@@ -1903,7 +1911,7 @@ public final class HologramClient {
         }
     }
 
-    private static void openCachedWorkspace() {
+    static void openCachedWorkspace() {
         rootCloseFence.clear();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer == null || mc.theWorld == null) return;

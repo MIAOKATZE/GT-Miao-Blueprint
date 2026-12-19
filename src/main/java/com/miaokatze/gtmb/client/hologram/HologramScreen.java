@@ -2905,7 +2905,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             "native.ui.collapse_expand_smart_guidance_this_preference_is",
             "收纳 / 展开智能指引；此偏好会保留到下次打开。");
         if (id == HologramEditorControlIds.GUIDE + 1)
-            return projectorOr("native.ui.full_operation_guide_and_eight_independent_tutorials", "完整操作说明与八门独立教程。");
+            return projectorOr("native.ui.full_operation_guide_and_eight_independent_tutorials", "操作说明与分步教程。");
         if (id == HologramEditorControlIds.TUTORIAL + 1)
             return projectorOr("native.ui.return_to_the_beginning_of_the_previous", "回到上一步的动画开头。");
         if (id == HologramEditorControlIds.TUTORIAL + 2)

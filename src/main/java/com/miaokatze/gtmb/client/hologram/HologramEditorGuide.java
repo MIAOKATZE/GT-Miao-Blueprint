@@ -184,9 +184,9 @@ final class HologramEditorGuide {
         String[] commands = { "sameType", "moveHandles", "channels", "candidates", "hatchPreset", "library" };
         String[] explanations = { projectorOr("native_common.guide.select_help", "点一格选择，Ctrl 增减；点结构轮廓整选。"),
             projectorOr("native_common.guide.move_help", "轴线改单轴，平面同时改两轴；Ctrl 起拖复制。"),
-            projectorOr("native_common.guide.channel_help", "每个来源结构独立保存声明参数与具名信道。"),
-            projectorOr("native_common.guide.candidate_help", "筛选后仍须选择具体设备，保留合法候选、朝向和 NBT。"),
-            projectorOr("native_common.guide.preset_help", "整机仓室配额用于实体结构，作者蓝图不支持 virtual 套用。"),
+            projectorOr("native_common.guide.channel_help", "打开结构信道。唯一匹配的材质格可直达选项。"),
+            projectorOr("native_common.guide.candidate_help", "更换目标时也能查看信道，仓室只可选用兼容设备。"),
+            projectorOr("native_common.guide.preset_help", "在仓室预设中按住兼容外壳，沿亮线拖动选朝向。"),
             projectorOr("native_common.guide.library_help", "点库行更新中央草稿，未保存时沿用原提示；世界 ghost 先定位并锁定。") };
         for (int i = 0; i < commands.length; i++) {
             final int index = i;
@@ -201,14 +201,15 @@ final class HologramEditorGuide {
                 .label(() -> projectorOr("native_common.guide.review_help", "材料核验只有一次最终确认；Esc 按面板层级返回。"))
                 .widthRel(1f)
                 .height(26));
-        String[] topics = { "blueprint", "text", "picture", "projection", "cut", "structure", "box-fps", "box-iso",
-            "cut-fps", "cut-iso" };
-        String[] labels = { projectorOr("native_common.lesson.blueprint", "蓝图教程"),
-            projectorOr("native_common.lesson.text", "文字附加教程"), projectorOr("native_common.lesson.picture", "图片附加教程"),
+        String[] topics = { "iso", "structure", "blueprint", "text", "picture", "projection", "cut", "box-fps",
+            "box-iso", "cut-fps", "cut-iso" };
+        String[] labels = { projectorOr("native_common.lesson.iso", "ISO 入门"),
+            projectorOr("native_common.lesson.structure", "信道与仓室"),
+            projectorOr("native_common.lesson.blueprint", "蓝图教程"), projectorOr("native_common.lesson.text", "文字附加教程"),
+            projectorOr("native_common.lesson.picture", "图片附加教程"),
             projectorOr("native_common.lesson.projection", "投影教程"), projectorOr("native_common.lesson.cut", "剪切教程"),
-            projectorOr("native_common.lesson.structure", "结构操作"), projectorOr("native_common.lesson.box_fps", "普通框选"),
-            projectorOr("native_common.lesson.box_iso", "等距框选"), projectorOr("native_common.lesson.cut_fps", "普通剪切"),
-            projectorOr("native_common.lesson.cut_iso", "等距剪切") };
+            projectorOr("native_common.lesson.box_fps", "普通框选"), projectorOr("native_common.lesson.box_iso", "等距框选"),
+            projectorOr("native_common.lesson.cut_fps", "普通剪切"), projectorOr("native_common.lesson.cut_iso", "等距剪切") };
         for (int row = 0; row < (topics.length + 2) / 3; row++) {
             Flow entries = Flow.row()
                 .widthRel(1f)
@@ -295,11 +296,11 @@ final class HologramEditorGuide {
             toggleReference();
             return true;
         }
-        if (id >= BASE + 2 && id <= BASE + 11) {
+        if (id >= BASE + 2 && id <= BASE + 12) {
             if (reference != null && reference.isPanelOpen()) reference.closePanel();
             ui.tutorial.start(
                 new String[] { "projection", "blueprint", "cut", "structure", "box-fps", "box-iso", "cut-fps",
-                    "cut-iso", "text", "picture" }[id - BASE - 2],
+                    "cut-iso", "text", "picture", "iso" }[id - BASE - 2],
                 true);
             return true;
         }

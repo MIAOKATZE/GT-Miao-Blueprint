@@ -115,6 +115,15 @@ public final class HologramRegressionTest {
             "tutorial_playback_empty_document_identity_and_retired_callbacks",
             com.miaokatze.gtmb.client.hologram.HologramEditorTutorialPlaybackRegression::run);
         cases.put(
+            "channel_inheritance_and_choices",
+            com.miaokatze.gtmb.client.hologram.HologramChannelChoicesRegression::run);
+        cases.put(
+            "channel_shortcut_requires_unique_material",
+            com.miaokatze.gtmb.client.hologram.HologramChannelShortcutRegression::run);
+        cases.put(
+            "dock_hit_boxes_and_available_actions",
+            com.miaokatze.gtmb.client.hologram.HologramDockFaceRegression::run);
+        cases.put(
             "isometric_fixed_plane_and_focus",
             com.miaokatze.gtmb.client.hologram.HologramWorkPlaneRegression::run);
         cases.put("hatch_drag_facing_round_trip", com.miaokatze.gtmb.client.hologram.HologramHatchDragRegression::run);

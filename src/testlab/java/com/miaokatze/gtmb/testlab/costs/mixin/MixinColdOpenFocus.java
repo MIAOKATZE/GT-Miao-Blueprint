@@ -8,13 +8,15 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.miaokatze.gtmb.client.hologram.HologramColdOpenTiming;
+import com.miaokatze.gtmb.client.hologram.HologramIsoProjectionProbe;
 
 @Mixin(targets = "com.miaokatze.gtmb.client.hologram.HologramClient", remap = false)
 public abstract class MixinColdOpenFocus {
 
     @Inject(method = "worldInputFocused", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private static void gtmbtest$privateDesktopFocus(CallbackInfoReturnable<Boolean> callback) {
-        if (HologramColdOpenTiming.ownedSyntheticFocus()) callback.setReturnValue(true);
+        if (HologramColdOpenTiming.ownedSyntheticFocus() || HologramIsoProjectionProbe.inputFocused())
+            callback.setReturnValue(true);
     }
 
     @Inject(method = "shiftHeld", at = @At("HEAD"), cancellable = true, remap = false)
