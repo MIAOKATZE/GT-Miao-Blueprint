@@ -40,7 +40,7 @@ public final class HologramAnimationConfig {
                     "camera",
                     "isometricEntry",
                     true,
-                    "Rise from the player view into isometric mode. Restart to apply.")
+                    "Animate keyboard transitions into and out of isometric mode. Restart to apply.")
                 .getBoolean(true);
             if (config.hasChanged()) config.save();
         } catch (RuntimeException failure) {

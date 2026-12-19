@@ -38,10 +38,31 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     private final HologramIsometricCamera camera = HologramIsometricCamera.INSTANCE;
     private final HologramLocalPlacement local = HologramLocalPlacement.INSTANCE;
     private final JsonObject receipt;
-    private long opened, settled;
+    private long opened, settled, returning, returned;
+    private float originalYaw, originalPitch;
+    private boolean originalFocus;
+    private final HologramIsoOwnerProbe owners = new HologramIsoOwnerProbe();
     private Path output;
     private NBTTagList rows;
-    private int stage, ticks;
+
+    private enum Stage {
+        PREVIEW,
+        OPEN,
+        RISE,
+        SETTLE,
+        HOLD,
+        DESCEND,
+        RESTORE,
+        END,
+        DIRECT,
+        NAVIGATE,
+        NORTH,
+        SOUTH,
+        OWNERS
+    }
+
+    private Stage stage = Stage.PREVIEW;
+    private int ticks;
     private int[] anchor;
     private boolean installed;
     private double targetX, settledScale;
@@ -53,6 +74,13 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     public static boolean rendering() {
         return renderOwner == Thread.currentThread();
+    }
+
+    private void focus() {
+        var client = Minecraft.getMinecraft();
+        originalFocus = client.inGameHasFocus;
+        client.inGameHasFocus = true;
+        renderOwner = Thread.currentThread();
     }
 
     /** The host owns and deletes this new flat save. Populate its scenery before moving the actor into town. */
@@ -118,7 +146,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     public void survey(int x, int y, int z) {
         var pose = new CameraPose(x + 20.5, y + 5, z + 46, 341, 48);
-        renderOwner = Thread.currentThread();
+        focus();
         survey = WorldCameras.tryAcquire(SURVEY, Minecraft.getMinecraft().theWorld, 1, new WorldCameras.Source() {
 
             @Override
@@ -183,9 +211,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     }
 
     public String advance() throws Exception {
-        require(++ticks < 500, "ISO timeout in stage " + stage);
+        require(++ticks < 800, "ISO timeout in stage " + stage);
         var frame = WorldCameraHooks.frame();
-        if (stage == 0) {
+        var client = Minecraft.getMinecraft();
+        if (stage == Stage.PREVIEW) {
             var rendered = MiaoVisonLiteRenderer.lastWorldRenderWitness();
             int distance = Minecraft.getMinecraft().gameSettings.renderDistanceChunks;
             int geometry = rendered == null || rendered.state != local.display() ? 0 : rendered.geometry;
@@ -195,28 +224,32 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             receipt.addProperty("renderDistance", distance);
             receipt.addProperty("projectedGeometry", rendered.geometry);
             require(Arrays.equals(anchor, rendered.anchor()), "Incorrect starting placement");
-            stage++;
+            stage = Stage.OPEN;
             return "before";
         }
-        if (stage == 1) {
+        if (stage == Stage.OPEN) {
             receipt.addProperty("syntheticRenderFocus", true);
-            renderOwner = Thread.currentThread();
-            camera.open();
-            require(camera.active() && camera.entering(), "Missing animated ISO entry");
+            focus();
+            originalYaw = client.thePlayer.rotationYaw;
+            originalPitch = client.thePlayer.rotationPitch;
+            camera.openFromKey();
+            require(camera.active() && camera.transitioning(), "Missing animated ISO entry");
             opened = System.nanoTime();
-            stage++;
+            stage = Stage.RISE;
             return null;
         }
-        if (stage == 2) {
-            require(camera.active() && camera.entering(), "Missed the in-flight ISO frame");
-            require(camera.pickFrame() == null, "Placement accepted during ISO entry");
+        if (stage == Stage.RISE) {
+            require(camera.active() && camera.transitioning(), "Missed the in-flight ISO frame");
+            require(
+                camera.pickFrame() == null && (frame == null || !frame.pickReady()),
+                "Placement accepted during ISO entry");
             if (frame == null || System.nanoTime() - opened < 300_000_000L) return null;
             observe(frame, "rise");
-            stage++;
+            stage = Stage.SETTLE;
             return "rise";
         }
-        if (stage == 3) {
-            if (camera.entering() || frame == null || !frame.pickReady()) return null;
+        if (stage == Stage.SETTLE) {
+            if (camera.transitioning() || frame == null || !frame.pickReady()) return null;
             var pose = frame.pose();
             if (Math.abs(pose.pitchDegrees() - 35.26439) > .001) return null;
             require(Math.abs(Math.IEEEremainder(pose.yawDegrees() - 45, 90)) < .001, "Not diagonal");
@@ -230,11 +263,60 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
                 "Locked showcase outside center of ISO frame");
             observe(frame, "settled");
             settled = System.nanoTime();
-            stage++;
+            stage = Stage.HOLD;
             return "settled";
         }
-        if (stage == 4) {
-            if (System.nanoTime() - settled < 1_500_000_000L || frame == null) return null;
+        if (stage == Stage.HOLD) {
+            if (System.nanoTime() - settled < 1_200_000_000L || frame == null) return null;
+            returning = System.nanoTime();
+            camera.closeFromKey();
+            require(
+                !camera.active() && camera.transitioning() && WorldCameraHooks.frame() == null,
+                "ISO return must immediately release the lease and pick frame");
+            stage = Stage.DESCEND;
+            return null;
+        }
+        if (stage == Stage.DESCEND) {
+            require(
+                !camera.active() && camera.transitioning() && frame == null && camera.blocksWorldInput(),
+                "Missing non-interactive ISO return");
+            if (System.nanoTime() - returning < 250_000_000L) return null;
+            receipt.addProperty("descentMs", (System.nanoTime() - opened) / 1_000_000L);
+            stage = Stage.RESTORE;
+            return "descent";
+        }
+        if (stage == Stage.RESTORE) {
+            if (camera.transitioning() || WorldCameraHooks.orthographicActive()) return null;
+            returned = System.nanoTime();
+            receipt.addProperty("returnDurationMs", (returned - returning) / 1_000_000L);
+            stage = Stage.END;
+            return null;
+        }
+        if (stage == Stage.END) {
+            if (System.nanoTime() - returned < 650_000_000L) return null;
+            require(
+                frame == null && !camera.active()
+                    && !camera.blocksWorldInput()
+                    && client.gameSettings.thirdPersonView == 0
+                    && client.renderViewEntity == client.thePlayer
+                    && Math.abs(client.thePlayer.rotationYaw - originalYaw) < .001
+                    && Math.abs(client.thePlayer.rotationPitch - originalPitch) < .001,
+                "First-person orientation was not restored");
+            require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO return damaged the lock");
+            receipt.addProperty("restoredYaw", originalYaw);
+            receipt.addProperty("restoredPitch", originalPitch);
+            stage = Stage.DIRECT;
+            return "recorded";
+        }
+        if (stage == Stage.DIRECT) {
+            camera.open();
+            require(camera.active() && !camera.transitioning(), "Programmatic camera open animated");
+            stage = Stage.NAVIGATE;
+            return null;
+        }
+        if (stage == Stage.NAVIGATE) {
+            require(!camera.transitioning(), "Delayed programmatic entry");
+            if (frame == null || !frame.pickReady()) return null;
             var pose = frame.pose();
             targetX = pose.anchorX() + 1;
             camera.controls()
@@ -243,10 +325,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
                 .zoom(1.25);
             camera.controls()
                 .rotate(-pose.yawDegrees(), 0);
-            stage++;
-            return "recorded";
+            stage = Stage.NORTH;
+            return null;
         }
-        if (stage == 5) {
+        if (stage == Stage.NORTH) {
             if (frame == null || Math.abs(
                 frame.pose()
                     .yawDegrees())
@@ -261,10 +343,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             nudge(anchor[2] - 1);
             camera.controls()
                 .rotate(180, 0);
-            stage++;
+            stage = Stage.SOUTH;
             return null;
         }
-        if (stage == 6) {
+        if (stage == Stage.SOUTH) {
             if (frame == null || Math.abs(
                 frame.pose()
                     .yawDegrees() - 180)
@@ -272,17 +354,13 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             observe(frame, "south");
             nudge(anchor[2]);
             camera.close();
-            stage++;
+            require(!camera.active() && !camera.transitioning(), "Programmatic camera close animated");
+            receipt.addProperty("directOpenCloseInstant", true);
+            stage = Stage.OWNERS;
             return null;
         }
-        if (stage == 7) {
-            if (frame != null || camera.active() || WorldCameraHooks.orthographicActive()) return null;
-            require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO exit damaged the lock");
-            stage++;
-            ticks = 0;
-        }
-        if (ticks < 10) return null;
-        if (stage++ == 8) return "exit";
+        if (!owners.advance(receipt)) return null;
+        require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO exit damaged the lock");
         HologramShowcaseExport.write(rows, output);
         if (furnaceFailure != null) throw furnaceFailure;
         return "done";
@@ -324,7 +402,11 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     @Override
     public void close() {
-        renderOwner = null;
+        if (rendering()) {
+            Minecraft.getMinecraft().inGameHasFocus = originalFocus;
+            renderOwner = null;
+        }
+        owners.close();
         if (survey != null) {
             survey.close();
             survey = null;

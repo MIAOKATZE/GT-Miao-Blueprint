@@ -40,18 +40,13 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     // GTSWN engineering uses 16 * ZoomMotion(.025..8): the same .4..128 pixels per world block.
     private static final double DEFAULT_SCALE = 12, MIN_SCALE = .4, MAX_SCALE = 128;
     private static final double MIN_PITCH = 15, MAX_PITCH = 85;
-    private static final CameraSettings.Render RENDER = render(true);
-    private static final CameraSettings.Render EYE = render(false);
-
-    private static CameraSettings.Render render(boolean body) {
-        return CameraSettings.Render.builder()
-            .renderPlayerBody(body)
-            .hideHand(true)
-            .disableFog(true)
-            .disableCull(true)
-            .disableVanillaFrustum(true)
-            .build();
-    }
+    private static final CameraSettings.Render RENDER = CameraSettings.Render.builder()
+        .renderPlayerBody(true)
+        .hideHand(true)
+        .disableFog(true)
+        .disableCull(true)
+        .disableVanillaFrustum(true)
+        .build();
 
     private static final CameraSettings.Input INPUT = CameraSettings.Input.builder()
         .consumeHotbarScroll(false)
@@ -101,11 +96,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     private final ZoomMotion zoom = new ZoomMotion(DEFAULT_SCALE, MIN_SCALE, MAX_SCALE);
     private HeightSlice slice = HeightSlice.disabled();
     private HeightSlice lastSlice;
-    private CameraSettings settings = settingsFor(slice, RENDER, WorldCameras.GuiPolicy.RELEASE);
-    private CameraSettings eyeSettings = settingsFor(slice, EYE, WorldCameras.GuiPolicy.RELEASE);
-    private HologramCameraRise rise;
+    private CameraSettings settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
     private double[] entryBounds;
-    private CameraSettings modalSettings = settingsFor(slice, RENDER, WorldCameras.GuiPolicy.KEEP);
+    private CameraSettings modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
     private boolean closing, displaced, sliceKeyDown, toggleKeyDown, escapeKeyDown, previousContext, previousFocus;
     private Object inputWorld;
     private CameraFrame tracedFrame;
@@ -121,7 +114,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
         @Override
         public boolean supports(CameraControl control) {
-            return !entering() && (!HologramClient.controlHeld()
+            return !transitioning() && (!HologramClient.controlHeld()
                 || control != CameraControl.PAN && control != CameraControl.YAW && control != CameraControl.PITCH);
         }
 
@@ -158,9 +151,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             if (requested == null || slice.equals(requested)) return;
             slice = requested;
             if (slice.enabled()) lastSlice = slice;
-            settings = settingsFor(slice, RENDER, WorldCameras.GuiPolicy.RELEASE);
-            eyeSettings = settingsFor(slice, EYE, WorldCameras.GuiPolicy.RELEASE);
-            modalSettings = settingsFor(slice, RENDER, WorldCameras.GuiPolicy.KEEP);
+            settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
+            modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
         }
     };
 
@@ -179,7 +171,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     boolean blocksVanillaTarget() {
-        return !active() && WorldCameraHooks.orthographicActive();
+        return !active() && (transitioning() || WorldCameraHooks.orthographicActive());
     }
 
     boolean blocksWorldInput() {
@@ -204,13 +196,10 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             || mc.thePlayer.isDead
             || mc.currentScreen != null && !keepsGui(mc.currentScreen) && !WorldCameraHooks.isAutomaticPauseScreen()
             || !context)) close();
-        if (active() && escapePressed) close();
-        else if (context && togglePressed && HologramClient.cameraToggleRequested()) {
-            if (active()) close();
-            else if (mc.thePlayer != null && !mc.thePlayer.isDead) open();
-        }
+        else if (active() && (escapePressed || togglePressed)) closeFromKey();
+        else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
         boolean pressed = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_X);
-        if (focused && !contextChanged && active() && !entering() && pressed && !sliceKeyDown) toggleSlice();
+        if (focused && !contextChanged && active() && !transitioning() && pressed && !sliceKeyDown) toggleSlice();
         sliceKeyDown = pressed;
     }
 
@@ -226,10 +215,16 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return GameSettings.getKeyDisplayString(toggle.getKeyCode());
     }
 
+    void openFromKey() {
+        if (active() || transitioning()) return;
+        open();
+        if (lease != null && HologramAnimationConfig.isometricEntry()) WorldCameraHooks.enterFromKey(lease);
+    }
+
     void open() {
         Minecraft mc = Minecraft.getMinecraft();
         resetCamera();
-        yaw = HologramCameraRise.nearestYaw(mc.thePlayer.rotationYaw + 180.0);
+        yaw = nearestYaw(mc.thePlayer.rotationYaw + 180.0);
         HologramClient.resetCameraOffset();
         displaced = false;
         world = mc.theWorld;
@@ -241,14 +236,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             displaced = !closing;
         });
         if (lease != null) entryBounds = HologramClient.lockedProjectionBounds();
-        if (lease != null && HologramAnimationConfig.isometricEntry()
-            && mc.renderViewEntity == mc.thePlayer
-            && mc.gameSettings.thirdPersonView == 0) {
-            rise = new HologramCameraRise(
-                new CameraPose(x, y, z, mc.thePlayer.rotationYaw + 180.0, mc.thePlayer.rotationPitch),
-                mc.gameSettings.fovSetting);
-        }
-        if (lease == null) {
+        else {
             world = null;
             displaced = true;
             HologramClient.localPlacementNotice(
@@ -257,9 +245,20 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     void close() {
+        close(false);
+    }
+
+    void closeFromKey() {
+        close(HologramAnimationConfig.isometricEntry());
+    }
+
+    private void close(boolean animate) {
         closing = true;
         try {
-            if (lease != null) lease.close();
+            if (lease != null) {
+                if (animate) WorldCameraHooks.exitFromKey(lease);
+                else lease.close();
+            }
         } finally {
             lease = null;
             world = null;
@@ -271,7 +270,6 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
-        rise = null;
         entryBounds = null;
         tracedFrame = null;
         tracedTick = Long.MIN_VALUE;
@@ -305,13 +303,13 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         zoom.snap(DEFAULT_SCALE);
     }
 
-    boolean entering() {
-        return rise != null;
+    boolean transitioning() {
+        return WorldCameraHooks.transitioning(OWNER);
     }
 
     CameraFrame pickFrame() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!active() || entering()
+        if (!active() || transitioning()
             || !Mouse.isCreated()
             || mc.currentScreen != null
             || !mc.inGameHasFocus
@@ -449,12 +447,11 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         CameraPose target = new CameraPose(x, y, z, yaw, pitch);
         OrthographicProjection projection = OrthographicProjection
             .scaled(scaledWidth, scaledHeight, zoom.actual(), 256);
-        if (rise != null) {
-            var view = rise.sample(System.nanoTime(), target, projection);
-            if (view != null) return view;
-            rise = null;
-        }
         return new WorldCameras.View(target, projection, true);
+    }
+
+    static double nearestYaw(double degrees) {
+        return 90 * Math.floor(degrees / 90) + 45;
     }
 
     static double entryScale(CameraPose pose, double[] b, int width, int height) {
@@ -466,14 +463,10 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return Math.max(MIN_SCALE, Math.min(DEFAULT_SCALE, Math.min(.82 * width / w, .60 * height / h)));
     }
 
-    void applyEntryLens() {
-        if (rise != null && active() && WorldCameraHooks.orthographicActive()) rise.applyLens();
-    }
-
     @Override
     public CameraSettings settings() {
         if (active() && keepsGui(Minecraft.getMinecraft().currentScreen)) return modalSettings;
-        return rise != null && !rise.clearOfPlayer() ? eyeSettings : settings;
+        return settings;
     }
 
     boolean keepsGui(GuiScreen screen) {
@@ -514,15 +507,14 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             && !Keyboard.isRepeatEvent()) {
             // A real new Escape must exit even on the first tick after focus returns.
             escapeKeyDown = true;
-            close();
+            closeFromKey();
         }
         return false;
     }
 
-    private static CameraSettings settingsFor(HeightSlice slice, CameraSettings.Render render,
-        WorldCameras.GuiPolicy guiPolicy) {
+    private static CameraSettings settingsFor(HeightSlice slice, WorldCameras.GuiPolicy guiPolicy) {
         return CameraSettings.builder()
-            .render(render)
+            .render(RENDER)
             .input(INPUT)
             .hud(HUD)
             .navigation(NAVIGATION)

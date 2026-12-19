@@ -101,8 +101,8 @@ final class HologramLocalPlacement {
         if (locked) return anchor == null ? null : anchor.clone();
         Minecraft client = Minecraft.getMinecraft();
         if (!currentContext(client)) return null;
-        if (client.currentScreen != null || !holdsStartingTool(client) || HologramIsometricCamera.INSTANCE.entering())
-            return lastAim == null ? null : lastAim.clone();
+        if (client.currentScreen != null || !holdsStartingTool(client)
+            || HologramIsometricCamera.INSTANCE.transitioning()) return lastAim == null ? null : lastAim.clone();
         int[] aim = HologramClient.localPlacementAnchor();
         if (aim != null) lastAim = aim;
         return aim;

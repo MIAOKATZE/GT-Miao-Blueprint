@@ -26,11 +26,11 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **当前版本** | `v1.0.26` |
+| **当前版本** | `v1.0.27` |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
-| **必需前置** | **[MIAOKATZE Core 1.0.9+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.10+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
 | **详细教程** | 按键、施工步骤与管理员命令请查看 [中文 Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -59,7 +59,7 @@
 
 先锁定投影再按 **V**，镜头会对准投影中心。建筑较大时会自动拉远。未锁定投影时，镜头以玩家为中心。
 
-如需跳过第一人称进入等距视角的拉升动画，请在客户端 `config/gtmb-animation.cfg` 的 `camera` 分组中将 `B:isometricEntry` 设为 `false`，然后重启游戏。
+第一人称下按 **V**，镜头会拉升到高空。再按 **V** 或 **Esc** 会平滑回到玩家视角，拉升途中也能提前返回。要同时关闭进出动画，请在客户端 `config/gtmb-animation.cfg` 的 `camera` 分组中将 `B:isometricEntry` 设为 `false`，然后重启游戏。
 
 <p align="center">
   <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="720" alt="等距视角选区"></a><br>

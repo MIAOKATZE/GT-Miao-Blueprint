@@ -4,21 +4,17 @@ package com.miaokatze.gtmb.testlab.costs.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.miaokatze.gtmb.client.hologram.HologramIsoProjectionProbe;
 
-/** Let Core render on the host's inactive desktop. Never grant the camera native input or change window focus. */
-@Mixin(targets = "com.miaokatze.miaokatzecore.client.camera.CameraActivity", remap = false)
+/** Scope Core's focus check to the render thread of the private ISO test, without activating the OS window. */
+@Mixin(targets = "com.miaokatze.miaokatzecore.client.camera.CameraSession", remap = false)
 public abstract class MixinIsoRenderFocus {
 
-    @ModifyVariable(method = "visible", at = @At("HEAD"), argsOnly = true, ordinal = 2, require = 1, remap = false)
-    private static boolean gtmbtest$gameFocus(boolean original) {
-        return original || HologramIsoProjectionProbe.rendering();
-    }
-
-    @ModifyVariable(method = "visible", at = @At("HEAD"), argsOnly = true, ordinal = 3, require = 1, remap = false)
-    private static boolean gtmbtest$activeWindow(boolean original) {
-        return original || HologramIsoProjectionProbe.rendering();
+    @Inject(method = "windowActive", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
+    private static void gtmbtest$privateDesktopFocus(CallbackInfoReturnable<Boolean> callback) {
+        if (HologramIsoProjectionProbe.rendering()) callback.setReturnValue(true);
     }
 }

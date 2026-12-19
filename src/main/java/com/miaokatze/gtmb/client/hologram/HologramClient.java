@@ -342,10 +342,6 @@ public final class HologramClient {
         return cameraEligible();
     }
 
-    static boolean cameraToggleRequested() {
-        return true;
-    }
-
     static boolean continuousActive() {
         return areaProjectorWorld() && localArea != null && localArea.continuousActive()
             || HologramCutClient.INSTANCE.continuousActive();
@@ -444,7 +440,7 @@ public final class HologramClient {
 
     private static void use(NBTTagCompound input) {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!projectorWorld() || !worldInputFocused()) return;
+        if (!projectorWorld() || !worldInputFocused() || HologramIsometricCamera.INSTANCE.transitioning()) return;
         // In the idle camera only an explicit Ctrl+left opens the workspace, never a vanilla use.
         if (HologramIsometricCamera.INSTANCE.active() && (worldStage() == HologramWorldFlow.Stage.WORKSPACE
             || HologramIsometricCamera.INSTANCE.blocksWorldInput())) return;
@@ -700,6 +696,10 @@ public final class HologramClient {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void cutMouse(MouseEvent event) {
         if (!worldInputFocused()) return;
+        if (HologramIsometricCamera.INSTANCE.transitioning()) {
+            if (event.button >= 0 || event.dwheel != 0) event.setCanceled(true);
+            return;
+        }
         int useButton = HologramIsometricCamera.INSTANCE.active() ? 0
             : Minecraft.getMinecraft().gameSettings.keyBindUseItem.getKeyCode() + 100;
         if (event.buttonstate && event.button == useButton) {
@@ -1036,7 +1036,7 @@ public final class HologramClient {
         }
         if (placement.isEmpty() && HologramBackgroundTasks.ownedPlacementVisible())
             placement = HologramBackgroundTasks.ownedPlacementStatus();
-        if (placement.isEmpty() && (mc.currentScreen != null || HologramIsometricCamera.INSTANCE.entering())) {
+        if (placement.isEmpty() && (mc.currentScreen != null || HologramIsometricCamera.INSTANCE.transitioning())) {
             invalidateHudCache();
             return;
         }
@@ -1513,6 +1513,14 @@ public final class HologramClient {
     @SubscribeEvent
     public void cutWorldKey(InputEvent.KeyInputEvent event) {
         if (!worldInputFocused()) return;
+        if (escapePressed()) {
+            if (cameraEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
+            if (HologramIsometricCamera.INSTANCE.active()) {
+                HologramIsometricCamera.INSTANCE.closeFromKey();
+                return;
+            }
+        }
+        if (HologramIsometricCamera.INSTANCE.transitioning()) return;
         if (Keyboard.isCreated() && Keyboard.getEventKey() == Keyboard.KEY_DELETE) {
             boolean enabled = areaProjectorWorld() && localArea != null
                 && !localAreaFinishing
@@ -1522,14 +1530,13 @@ public final class HologramClient {
             if (areaSelectionInput.deleteKey(localArea, enabled, Keyboard.getEventKeyState(), Keyboard.isRepeatEvent()))
                 localAreaView = null;
         }
-        if (Keyboard.isCreated() && Keyboard.getEventKey() == Keyboard.KEY_ESCAPE && Keyboard.getEventKeyState()) {
-            if (cameraEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
-            if (HologramIsometricCamera.INSTANCE.active()) {
-                HologramIsometricCamera.INSTANCE.close();
-                return;
-            }
-        }
         HologramCutClient.INSTANCE.keyInput();
+    }
+
+    private static boolean escapePressed() {
+        return Keyboard.isCreated() && Keyboard.getEventKey() == Keyboard.KEY_ESCAPE
+            && Keyboard.getEventKeyState()
+            && !Keyboard.isRepeatEvent();
     }
 
     /** Intercept only the world's pause menu; chat and other screens retain their own Escape behavior. */
@@ -1543,16 +1550,18 @@ public final class HologramClient {
         }
         clearCutWorkspaceOpening();
         inputScreenChanged = true;
-        if (event.gui != null && HologramIsometricCamera.INSTANCE.active()
-            && !HologramIsometricCamera.INSTANCE.keepsGui(event.gui)) {
-            HologramIsometricCamera.INSTANCE.close();
-            if (event.gui instanceof GuiIngameMenu) {
+        var camera = HologramIsometricCamera.INSTANCE;
+        if (event.gui instanceof GuiIngameMenu && (camera.active() || camera.transitioning())) {
+            if (worldInputFocused() && escapePressed()) {
                 // Forge publishes GuiOpenEvent before FML's non-cancelable KeyInputEvent for the same Escape.
-                if (Keyboard.isCreated()) cameraEscapeKeyTime = Keyboard.getEventNanoseconds();
+                cameraEscapeKeyTime = Keyboard.getEventNanoseconds();
+                if (camera.active()) camera.closeFromKey();
                 event.setCanceled(true);
-                return;
-            }
+            } else if (camera.active()) camera.close();
+            // Opening a menu from code must not also cancel a locked placement or a selection.
+            return;
         }
+        if (event.gui != null && camera.active() && !camera.keepsGui(event.gui)) camera.close();
         previewDistance.sync(false, null, "");
         if (HologramCutClient.INSTANCE.escape(event)) return;
         if (event.gui instanceof GuiIngameMenu && projectorWorld()

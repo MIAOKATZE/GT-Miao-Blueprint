@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.26` |
+| **Current Version** | `v1.0.27` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.9+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.10+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -59,7 +59,7 @@ Hold the projector and press **V** for isometric view. Drag with the middle butt
 
 If you lock the projection before entering isometric view, the camera centers on it and zooms out for large builds. Otherwise it starts over your character.
 
-To skip the camera rise from first person, set `B:isometricEntry=false` under `camera` in your client configuration file `config/gtmb-animation.cfg` and restart the game.
+Press **V** in first person to rise into the overhead view. Press **V** or **Esc** to glide back, even during the ascent. To skip both transitions, set `B:isometricEntry=false` under `camera` in your client configuration file `config/gtmb-animation.cfg` and restart the game.
 
 <p align="center">
   <a href="README/screenshots/20261025/isometric-selection.png"><img src="README/screenshots/20261025/isometric-selection.png" width="720" alt="Isometric Selection"></a><br>

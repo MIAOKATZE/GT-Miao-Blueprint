@@ -94,8 +94,8 @@ public final class GtmbViaductGallery {
             host.result.add("bridgeBill",host.gson.toJsonTree(site.bill));
             host.result.add("placementLedger",site.ledger);
             host.result.add("frames",photos);
-            if(error==null && iso)host.check("gallery.iso",photos.size()==6 && site.ledger.size()==1,
-                "Empty plot, furnace and ISO cathedral showcase. No placement requested.");
+            if(error==null && iso)host.check("gallery.iso",photos.size()==7 && site.ledger.size()==1,
+                "Empty plot, furnace and round-trip ISO cathedral showcase. No placement requested.");
             else if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
@@ -169,10 +169,13 @@ public final class GtmbViaductGallery {
             set(settings,"hideGUI|field_74319_N",false);
             recording.close();
             recording=null;
+            clip.addProperty("exit",framesNs.size()-1);
             clip.add("framesNs",host.gson.toJsonTree(framesNs));
             host.writeAtomic("iso.json",clip);
             still("rise");
             still("settled");
+            still("descent");
+            still("exit");
             pixels=null;
             return;
         }
@@ -183,7 +186,7 @@ public final class GtmbViaductGallery {
             site.stop=true;
             return;
         }
-        if("rise".equals(shot) || "settled".equals(shot)) {
+        if("rise".equals(shot) || "settled".equals(shot) || "descent".equals(shot)) {
             require(!framesNs.isEmpty(),"No recorded frames");
             clip.addProperty(shot,framesNs.size()-1);
             return;
@@ -237,7 +240,7 @@ public final class GtmbViaductGallery {
         long now=System.nanoTime();
         if(!framesNs.isEmpty() && now<nextFrame)return;
         try {
-            require(framesNs.size()<180,"Unexpected ISO recording duration");
+            require(framesNs.size()<270,"Unexpected ISO recording duration");
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
             try {

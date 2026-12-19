@@ -10,6 +10,7 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.miaokatze.miaokatzecore.api.camera.CameraBasis;
 import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
+import com.miaokatze.miaokatzecore.api.camera.OrthographicProjection;
 import com.miaokatze.miaokatzecore.client.camera.CameraControl;
 import com.miaokatze.miaokatzecore.client.camera.CameraControls;
 import com.miaokatze.miaokatzecore.client.camera.CameraSettings;
@@ -19,6 +20,29 @@ import com.miaokatze.miaokatzecore.client.camera.WorldCameras;
 public final class HologramIsometricCameraRegression {
 
     private HologramIsometricCameraRegression() {}
+
+    public static void framing() {
+        for (int yaw = -720; yaw <= 720; yaw++) {
+            double endYaw = HologramIsometricCamera.nearestYaw(yaw);
+            if (Math.abs(endYaw - yaw) > 45 || (endYaw - 45) % 90 != 0) throw new AssertionError("long turn");
+        }
+        double[] bounds = { -51, 4, -2, 150, 74, 14 };
+        for (int yaw = 45; yaw < 360; yaw += 90) {
+            var pose = new CameraPose(49.5, 39, 6, yaw, 35.26439);
+            double scale = HologramIsometricCamera.entryScale(pose, bounds, 640, 360);
+            if (scale >= 12 || scale <= .4) throw new AssertionError("large blueprint did not fit");
+            var basis = new CameraBasis(pose);
+            var end = OrthographicProjection.scaled(640, 360, scale, 256);
+            for (int i = 0; i < 8; i++) {
+                double dx = bounds[(i & 1) * 3] - pose.anchorX();
+                double dy = bounds[1 + ((i >> 1) & 1) * 3] - pose.anchorY();
+                double dz = bounds[2 + ((i >> 2) & 1) * 3] - pose.anchorZ();
+                if (Math.abs(dx * basis.rightX() + dz * basis.rightZ()) > end.halfWidth()
+                    || Math.abs(dx * basis.upX() + dy * basis.upY() + dz * basis.upZ()) > end.halfHeight())
+                    throw new AssertionError("clipped locked projection");
+            }
+        }
+    }
 
     public static void main(String[] args) {
         placementPointer();
