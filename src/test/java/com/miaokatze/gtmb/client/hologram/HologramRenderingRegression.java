@@ -12,6 +12,8 @@ import java.util.List;
 
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.init.Blocks;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
@@ -34,6 +36,7 @@ public final class HologramRenderingRegression {
 
     public static void run() {
         previewOutlineDensity();
+        anchorRenderIdentity();
         problemOutlines();
         outlineSubmissions();
         currentSiteOutlines();
@@ -130,6 +133,24 @@ public final class HologramRenderingRegression {
             .45f,
             MiaoVisonLiteRenderer.previewOutlineAlpha(false, true),
             "diagnostic models retain a visible wireframe");
+    }
+
+    private static void anchorRenderIdentity() {
+        var item = new ItemStack(Blocks.stone).writeToNBT(new NBTTagCompound());
+        for (int mask = 0; mask < 4; mask++) {
+            var row = new NBTTagCompound();
+            row.setBoolean("anchor", true);
+            row.setString("id", "minecraft:stone");
+            row.setString("wantId", "minecraft:stone");
+            row.setTag("targetStack", item);
+            if ((mask & 1) != 0) row.setTag("actualStack", item);
+            if ((mask & 2) != 0) row.setTag("actualDisplay", new NBTTagCompound());
+            var descriptor = new HologramState.DescriptorTemplate(row, true);
+            var cell = new HologramState.Cell(-1, descriptor, null, true, 0, 0, 0, 0, 0, 0);
+            for (boolean current : new boolean[] { false, true }) SimpleAssert.that(
+                HologramNativeDifference.renderActual(cell, current) == (mask != 0),
+                "An anchor needs installed visual evidence before it can hide the blueprint's target identity");
+        }
     }
 
     private static void problemOutlines() {

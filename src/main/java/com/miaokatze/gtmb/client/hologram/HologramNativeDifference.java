@@ -83,6 +83,13 @@ final class HologramNativeDifference {
     }
 
     static boolean renderActual(HologramState.Cell cell, boolean current) {
+        // A carried or saved controller anchors a blueprint but has no installed tile. Its machine ID and
+        // facing belong to the target stack/display. The blueprint only mirrors block ID and metadata.
+        if (cell.anchor && cell.actualStack == null
+            && cell.targetStack != null
+            && !cell.hasDisplay(true)
+            && cell.id.equals(cell.wantId)
+            && cell.meta == cell.wantMeta) return false;
         return current || cell.anchor
             || removedFromTarget(cell)
             || cell.status.equals("protected") && cell.actualStack != null;

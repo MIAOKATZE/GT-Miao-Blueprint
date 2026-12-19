@@ -340,12 +340,36 @@ final class HologramNativeMesh implements AutoCloseable {
         }
     }
 
-    /** The original handler emits to the shared native batch, just as it does while compiling terrain. */
+    /** Replay only a discarded pass, after closing its list and restoring all caller state. */
     private void record(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes, Tessellator tess,
+        MiaoVisonLiteRenderScope.ClientTessState caller) {
+        Throwable failure = tryRecord(section, entries, pass, nodes, tess, caller);
+        if (failure == null) return;
+        if (entries.size() == 1) {
+            fail(entries.get(0), failure);
+            return;
+        }
+        int mid = entries.size() / 2;
+        List<Entry> left = entries.subList(0, mid);
+        int split = 0;
+        // Node decorations were appended in entry order. Each belongs to exactly one retry.
+        while (split < nodes.size() && left.contains(nodes.get(split).entry)) split++;
+        replay(section, left, pass, nodes.subList(0, split));
+        replay(section, entries.subList(mid, entries.size()), pass, nodes.subList(split, nodes.size()));
+    }
+
+    private void replay(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes) {
+        Tessellator tess = Tessellator.instance;
+        var caller = captureCaller(tess, entries);
+        if (caller != null) record(section, entries, pass, nodes, tess, caller);
+    }
+
+    /** The original handler emits to the shared native batch, just as it does while compiling terrain. */
+    private Throwable tryRecord(Section section, List<Entry> entries, int pass, List<LinkNodes> nodes, Tessellator tess,
         MiaoVisonLiteRenderScope.ClientTessState caller) {
         MiaoVisonLiteDisplayList list = null;
         int oldPass = MinecraftForgeClient.getRenderPass(), oldWorldPass = ForgeHooksClient.getWorldRenderPass();
-        boolean retained = false;
+        boolean retained = false, recordingCells = false;
         MiaoVisonLiteRenderScope scope = MiaoVisonLiteRenderScope.enter();
         try {
             if (traceStart != 0) recordedPasses++;
@@ -353,6 +377,7 @@ final class HologramNativeMesh implements AutoCloseable {
             ForgeHooksClient.setRenderPass(pass);
             prepareTexture();
             RenderBlocks renderer = null;
+            recordingCells = true;
             for (Entry entry : entries) {
                 Block block = entry.block;
                 if (block == null || pass == 1 && entry.opaqueOnly) continue;
@@ -369,7 +394,9 @@ final class HologramNativeMesh implements AutoCloseable {
                 // immediately before consumption, instead of sorting entries into a second set of lists.
                 if (!block.canRenderInPass(pass)) continue;
                 if (list == null) {
+                    recordingCells = false;
                     list = beginList(section);
+                    recordingCells = true;
                     // Angelica's list recorder can supply a different Tessellator from the caller.
                     tess = Tessellator.instance;
                     renderer = renderer(access);
@@ -393,7 +420,9 @@ final class HologramNativeMesh implements AutoCloseable {
             if (list != null) finishQuads(tess);
             if (!nodes.isEmpty()) {
                 if (list == null) {
+                    recordingCells = false;
                     list = beginList(section);
+                    recordingCells = true;
                     tess = Tessellator.instance;
                 }
                 for (LinkNodes relief : nodes) {
@@ -407,6 +436,7 @@ final class HologramNativeMesh implements AutoCloseable {
                     }
                 }
             }
+            recordingCells = false;
             if (list != null) {
                 GL11.glPopMatrix();
                 list.finish();
@@ -419,9 +449,13 @@ final class HologramNativeMesh implements AutoCloseable {
                 residentBatches++;
                 retained = true;
             }
+            return null;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             TessellatorManager.discardTessellator(tess);
+            if (recordingCells) return failure;
+            // Allocation, context and list finalization failures are independent of the block renderer.
             for (Entry entry : entries) fail(entry, failure);
+            return null;
         } finally {
             try {
                 if (!retained && list != null) list.close();

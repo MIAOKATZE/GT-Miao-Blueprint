@@ -280,7 +280,8 @@ final class HologramWorldMesh implements AutoCloseable {
             String[] components = coordinate.split(":");
             int x = Integer.parseInt(components[0]), y = Integer.parseInt(components[1]),
                 z = Integer.parseInt(components[2]);
-            if (visible.visible(section(x, y, z))) new Problem(x, y, z, 0xe6747a).draw(tess);
+            // Missing client geometry says nothing about whether the server can place this block.
+            if (visible.visible(section(x, y, z))) new Problem(x, y, z, 0xeab966).draw(tess);
         }
         tess.draw();
     }
