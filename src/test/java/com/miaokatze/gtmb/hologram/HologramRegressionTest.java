@@ -115,6 +115,10 @@ public final class HologramRegressionTest {
             "tutorial_playback_empty_document_identity_and_retired_callbacks",
             com.miaokatze.gtmb.client.hologram.HologramEditorTutorialPlaybackRegression::run);
         cases.put(
+            "isometric_fixed_plane_and_focus",
+            com.miaokatze.gtmb.client.hologram.HologramWorkPlaneRegression::run);
+        cases.put("hatch_drag_facing_round_trip", com.miaokatze.gtmb.client.hologram.HologramHatchDragRegression::run);
+        cases.put(
             "isometric_locked_framing_and_nearest_yaw",
             com.miaokatze.gtmb.client.hologram.HologramIsometricCameraRegression::framing);
         cases.put(

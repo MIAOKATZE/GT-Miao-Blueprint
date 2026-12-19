@@ -31,6 +31,7 @@ public final class HologramHatchPlacementDraftRegression {
             if (i < 2) candidates.appendTag(energy.writeToNBT(new NBTTagCompound()));
             if (i == 2) candidates.appendTag(muffler.writeToNBT(new NBTTagCompound()));
             row.setTag("candidates", candidates);
+            if (i == 0) row.setByteArray("candidateFacingMasks", new byte[] { 12 });
             rows.appendTag(row);
         }
         snapshot.setTag("cells", rows);
@@ -48,6 +49,16 @@ public final class HologramHatchPlacementDraftRegression {
                 .cardinality(),
             "only two accept energy");
         draft.pick(0, energy, acceptance);
+        draft.pick(0, energy, 2, acceptance);
+        draft.pick(0, energy, 3, acceptance);
+        draft.pick(0, energy, acceptance);
+        SimpleAssert.eq(3, draft.preview().cells.get(0).targetFacing, "short click preserves the latest drag");
+        try {
+            draft.pick(0, energy, 4, acceptance);
+            throw new AssertionError("undeclared hatch facing accepted");
+        } catch (IOException expected) {
+            SimpleAssert.eq(3, draft.preview().cells.get(0).hatchFacing, "invalid direction leaves the draft alone");
+        }
         draft.pick(1, energy, acceptance);
         draft.pick(2, muffler, acceptance);
         try {
@@ -61,6 +72,11 @@ public final class HologramHatchPlacementDraftRegression {
                 "rejecting a pick preserves the previous staged changes");
         }
         var accepted = draft.checkedChoices(target, acceptance);
+        SimpleAssert.eq(
+            3,
+            HologramLocalControllerEdits.nativeChoice(accepted.get(0))
+                .getInteger("facing"),
+            "the final batch carries the manually selected face");
         SimpleAssert.eq(3, accepted.size(), "the draft produces one mixed batch");
         SimpleAssert.eq(
             energy.getItemDamage(),

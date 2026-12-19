@@ -22,10 +22,11 @@ import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
 
 /** Owns the temporary right-dock selection and the draft sent to the existing structure renderer. */
-final class HologramHatchPlacement {
+final class HologramHatchPlacement implements HologramHatchPlacementDraft.Acceptance {
 
     private final HologramUiModules ui;
     private HologramHatchPlacementDraft draft;
+    private HologramHatchDrag drag;
     private List<ItemStack> models = Collections.emptyList();
     private BitSet compatible = new BitSet();
     private int selected = -1, previousView;
@@ -94,6 +95,7 @@ final class HologramHatchPlacement {
 
     private void choose(int index) {
         if (!active() || selected == index) return;
+        cancelDrag();
         selected = index;
         error = "";
         refreshCompatibility();
@@ -103,12 +105,76 @@ final class HologramHatchPlacement {
         return ui.session.state().data.getBoolean("localStandardController");
     }
 
-    private boolean accepts(HologramState.Cell cell, ItemStack stack) throws IOException {
+    @Override
+    public boolean accepts(HologramState.Cell cell, ItemStack stack) throws IOException {
         return local() ? ui.host.parent()
             .acceptsHatchPlacement(cell, stack) : cell.candidateIndex(stack) >= 0;
     }
 
+    @Override
+    public int[] facings(HologramState.Cell cell, ItemStack model) throws IOException {
+        return local() ? ui.host.parent()
+            .hatchPlacementFacings(cell, model) : HologramHatchPlacementDraft.Acceptance.super.facings(cell, model);
+    }
+
+    boolean press(int index, int x, int y) {
+        cancelDrag();
+        if (!active() || selected < 0
+            || index < 0
+            || !draft.casings()
+                .get(index)
+            || !ui.session.editable()) return false;
+        try {
+            // The highlight is only an abbreviated offer list. A manual pick proves the exact model and slot.
+            var cell = ui.session.state().cells.get(index);
+            var model = models.get(selected);
+            if (!accepts(cell, model)) return false;
+            int[] legal = facings(cell, model);
+            if (legal.length == 0) return false;
+            drag = new HologramHatchDrag(index, x, y, ui.preview.yaw, ui.preview.pitch, legal);
+            error = "";
+            return true;
+        } catch (IOException unavailable) {
+            error = unavailable.getMessage();
+            return false;
+        }
+    }
+
+    boolean dragging() {
+        return drag != null;
+    }
+
+    void move(int x, int y) {
+        if (drag != null) drag.update(x, y);
+    }
+
+    void release(int x, int y) {
+        HologramHatchDrag pending = drag;
+        cancelDrag();
+        if (pending == null || !ui.session.editable()
+            || !ui.session.previewSelectionAvailable()
+            || !ui.canvas.inViewport(x, y)
+            || ui.preview.previewBlockedAt(x, y)) return;
+        int facing = pending.update(x, y);
+        if (facing != HologramHatchDrag.CANCEL) pick(pending.index, facing);
+    }
+
+    void cancelDrag() {
+        drag = null;
+    }
+
+    void drawDrag() {
+        if (drag == null) return;
+        drag.draw();
+        if (drag.facing() != HologramHatchDrag.CLICK)
+            ui.canvas.sceneText(status(), 8, 8, 200, drag.facing() < 0 ? 0xffaa90 : 0xffd469);
+    }
+
     void pick(int index) {
+        pick(index, -1);
+    }
+
+    private void pick(int index, int facing) {
         if (!active()) return;
         if (selected < 0) {
             error = projectorOr("native.hatch_presets.placement_select", "先在右侧选择仓室。");
@@ -116,7 +182,7 @@ final class HologramHatchPlacement {
         }
         try {
             HologramState previous = draft.preview();
-            draft.pick(index, models.get(selected), this::accepts);
+            draft.pick(index, models.get(selected), facing, this);
             HologramState updated = draft.preview();
             if (updated != previous) HologramRenderer.editor()
                 .reopenPreviewPatch(previous, updated, updated, 0);
@@ -136,9 +202,15 @@ final class HologramHatchPlacement {
     }
 
     private String status() {
+        if (drag != null && drag.facing() == HologramHatchDrag.CANCEL)
+            return projectorOr("native.hatch_presets.placement_unclear", "方向不明确，松开取消");
+        if (drag != null && drag.facing() >= 0) return projectorOr(
+            "native.hatch_presets.placement_drag",
+            "朝向 %s · 松开放置",
+            ui.config.directionName(drag.facing()));
         if (!error.isEmpty()) return error;
         if (!active() || draft.staged()
-            .isEmpty()) return projectorOr("native.hatch_presets.placement_hint", "选仓室，再点外壳");
+            .isEmpty()) return projectorOr("native.hatch_presets.placement_hint", "点外壳放置，拖动定向");
         return HologramUiText.projector(
             "native.hatch_presets.placement_count",
             draft.staged()
@@ -150,7 +222,7 @@ final class HologramHatchPlacement {
             .isEmpty()) return;
         try {
             if (!ui.session.editable()) throw new IOException(ui.session.editingReason());
-            var choices = draft.checkedChoices(ui.session.state(), this::accepts);
+            var choices = draft.checkedChoices(ui.session.state(), this);
             var settings = ui.config.configuration();
             boolean nativeController = local();
             if (nativeController) {
@@ -176,6 +248,7 @@ final class HologramHatchPlacement {
 
     boolean cancel() {
         if (!active()) return false;
+        cancelDrag();
         draft = null;
         selected = -1;
         models = Collections.emptyList();

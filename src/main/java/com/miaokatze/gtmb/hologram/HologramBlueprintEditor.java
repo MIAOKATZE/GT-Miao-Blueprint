@@ -98,6 +98,7 @@ final class HologramBlueprintEditor {
             || rows.tagCount() == 0
             || rows.tagCount() > HologramStockNativeWire.MAX_EXPLICIT_CHOICES) throw invalidHatchPlacement();
         Map<Integer, ItemStack> choices = new LinkedHashMap<>();
+        Map<String, Integer> facings = new HashMap<>();
         for (int i = 0; i < rows.tagCount(); i++) {
             NBTTagCompound row = rows.getCompoundTagAt(i);
             int index = row.getInteger("index"), id = row.getInteger("id");
@@ -122,6 +123,16 @@ final class HologramBlueprintEditor {
                 || HologramCellPolicy.hatchTier(casing) != Integer.MAX_VALUE
                 || HologramCellPolicy.hatchElement(s, cell, target, true) == null
                 || !HologramCellPolicy.acceptableSample(s, cell, target)) throw invalidHatchPlacement();
+            // Legacy clients omit facing or send -1 for an ordinary pick. Check the whole batch before any pin.
+            if (row.hasKey("facing")) {
+                int facing = row.getInteger("facing");
+                if (!row.hasKey("facing", 3) || facing < -1 || facing > 5) throw invalidHatchPlacement();
+                if (facing >= 0) {
+                    if (java.util.Arrays.stream(HologramCellPolicy.legalFacings(s, cell, target))
+                        .noneMatch(direction -> direction == facing)) throw invalidHatchPlacement();
+                    facings.put(HologramValues.position(cell), facing);
+                }
+            }
             choices.put(index, target);
         }
         HologramResourcePlanner.freezeAllocations(s);
@@ -132,6 +143,7 @@ final class HologramBlueprintEditor {
             s.pins.put(index, target);
             s.coordinatePins.put(HologramValues.position(cell), target.copy());
         });
+        s.facingPins.putAll(facings);
         refreshEdited(s, choices.keySet());
     }
 

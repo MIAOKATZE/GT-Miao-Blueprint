@@ -246,6 +246,15 @@ public final class HologramIsometricCameraRegression {
         };
         int[] target = { 4, 65, -8 };
         int[] first = pointer.preview(false, () -> target);
+        pointer.hold(22, 40, -1);
+        SimpleAssert.that(pointer.holding(22, 40, -1, false), "F keeps the passive anchor through camera motion");
+        for (int i = 0; i < 4; i++) {
+            pointer.hold(22, 40, -1);
+            SimpleAssert.that(
+                !pointer.holding(i == 0 ? 23 : 22, i == 1 ? 41 : 40, i == 2 ? 64 : -1, i == 3)
+                    && !pointer.holding(22, 40, -1, false),
+                "new aiming input permanently releases the focus hold");
+        }
         SimpleAssert.eq(4, first[0], "entering placement shows its first valid target without Ctrl");
         SimpleAssert.that(
             !HologramPlacementPointer.allowsClick(true, true, false),

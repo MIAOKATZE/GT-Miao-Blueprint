@@ -394,10 +394,19 @@ final class HologramLocalControllerEdits {
         }
     }
 
-    static NBTTagCompound hatchPlacementRow(HologramState.Cell cell, ItemStack sample) throws IOException {
+    static NBTTagCompound hatchPlacementRow(HologramState.Cell cell, ItemStack sample, int facing, int[] legal)
+        throws IOException {
         NBTTagCompound original = cell.tag();
         NBTTagCompound row = (NBTTagCompound) original.copy();
         pin(row, original, sample, cell.candidateIndex(sample), "manual");
+        if (facing != -1) {
+            if (facing < 0 || facing > 5
+                || Arrays.stream(legal)
+                    .noneMatch(direction -> direction == facing))
+                throw new IOException(projectorOr("native.ui.this_cell_has_no_valid_hatch_facing", "本格没有合法仓室朝向"));
+            row.setIntArray("hatchFacings", legal);
+            setFacing(row, original, sample, facing);
+        }
         row.setString("role", "hatch");
         row.setInteger("index", cell.index);
         return row;

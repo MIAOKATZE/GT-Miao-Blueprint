@@ -10,12 +10,39 @@ import net.minecraftforge.common.util.ForgeDirection;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
+import com.miaokatze.miaokatzecore.api.camera.RayInterval;
 import com.miaokatze.miaokatzecore.api.camera.SliceSurfaceRule;
 
 /** Area marks and moving previews share block-first aiming, with Alt forcing the floating view ray. */
 final class HologramWorldTarget {
 
     private HologramWorldTarget() {}
+
+    static int planeLevel(int requested, HeightSlice slice, int height) {
+        int bottom = slice.hasLower() ? Math.max(0, slice.minimumY()) : 0;
+        int top = slice.hasUpper() ? Math.min(height, slice.maximumY()) : height;
+        return bottom >= top ? -1 : Math.max(bottom, Math.min(top - 1, requested));
+    }
+
+    /** A fixed layer picks voxel centers in Y. Selection and placement address the exact same cell. */
+    static Target horizontal(RayInterval interval, HeightSlice slice, int y, int height,
+        HologramLoadedRayTrace.Loaded loaded) {
+        if (y < 0 || y >= height || !slice.containsBlockY(y)) return new Target(null, false);
+        RayInterval visible = interval.clip(HeightSlice.between(0, height, 0));
+        if (visible != null) visible = visible.clip(slice);
+        if (visible == null) return new Target(null, false);
+        double distance = visible.horizontalDistance(y + .5);
+        if (!Double.isFinite(distance)) return new Target(null, false);
+        CameraRay ray = visible.ray();
+        int x = (int) Math.floor(ray.originX() + distance * ray.directionX());
+        int z = (int) Math.floor(ray.originZ() + distance * ray.directionZ());
+        if (!HologramWorldFlow.worldPosition(x, y, z, height) || !loaded.test(x, y, z)) return new Target(null, false);
+        // Ignore solid occluders, but never bridge an unloaded gap behind the visible world.
+        if (distance > visible.minDistance() && !HologramLoadedRayTrace
+            .trace(ray, visible.minDistance(), distance, loaded, (bx, by, bz, from, to) -> null).available)
+            return new Target(null, false);
+        return new Target(new int[] { x, y, z }, false);
+    }
 
     interface NativeFaces {
 

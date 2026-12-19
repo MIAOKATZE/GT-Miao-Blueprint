@@ -352,6 +352,24 @@ final class HologramSemanticSafetyRegression {
         choices.appendTag(hatchPick(0, energy, 0));
         choices.appendTag(hatchPick(1, energy, 1));
         choices.appendTag(hatchPick(2, muffler, 2));
+        var first = session.capture.cells.get(0);
+        int[] legal = HologramCellPolicy.legalFacings(session, first, energy);
+        SimpleAssert.that(legal.length > 0, "energy hatch has a legal facing");
+        choices.getCompoundTagAt(0)
+            .setInteger("facing", legal[0]);
+        choices.getCompoundTagAt(1)
+            .setInteger("facing", 6);
+        try {
+            HologramBlueprintEditor.applyHatchPlacement(session, choices);
+            throw new AssertionError("out-of-range hatch facing accepted");
+        } catch (java.io.IOException expected) {
+            SimpleAssert.that(
+                session.pins.isEmpty() && session.facingPins.isEmpty(),
+                "invalid direction rejects the entire batch before any model or facing pin");
+            SimpleAssert.eq(revision, session.planRevision, "invalid direction preserves the planning revision");
+        }
+        choices.getCompoundTagAt(1)
+            .setInteger("facing", -1);
         NBTTagCompound request = new NBTTagCompound();
         request.setInteger("main", session.main);
         request.setInteger(
@@ -367,6 +385,12 @@ final class HologramSemanticSafetyRegression {
             .eq(17L, session.configurationAcceptedSequence, "the accepted batch publishes one matching receipt");
         SimpleAssert.eq(revision + 1, session.planRevision, "the accepted batch refreshes the plan once");
         SimpleAssert.eq(3, session.coordinatePins.size(), "the batch pins by coordinate");
+        SimpleAssert.eq(1, session.facingPins.size(), "unset and legacy rows do not pin a direction");
+        SimpleAssert.eq(
+            legal[0],
+            session.facingPins.get(HologramValues.position(first))
+                .intValue(),
+            "the server keeps the selected legal face");
         SimpleAssert.eq(
             energy.getItemDamage(),
             session.pins.get(0)

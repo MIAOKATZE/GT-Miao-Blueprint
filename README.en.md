@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.27` |
+| **Current Version** | `v1.0.28` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.10+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.11+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -56,6 +56,10 @@
 ## Isometric View: Selection, Placement, Polygons &amp; X-Ray Slicing
 
 Hold the projector and press **V** for isometric view. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
+
+Scroll over a detail to keep it under the pointer. **F** frames the projection or selection, or returns to the player if neither is active. **Home** restores the standard isometric angle. **End** looks straight down. Press **G** to fix the target height, use **Alt + scroll** to move one layer at a time, then press **G** again to adjust depth along the sightline.
+
+In hatch presets, select a hatch and click a casing for the default facing. To choose a facing, press on the casing, drag along a highlighted arrow and release. Drag back to the start or outside the preview before releasing to cancel.
 
 If you lock the projection before entering isometric view, the camera centers on it and zooms out for large builds. Otherwise it starts over your character.
 

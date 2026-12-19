@@ -1016,6 +1016,16 @@ final class HologramCutClient {
         return locked == null ? HologramClient.cutAnchor(true) : locked.clone();
     }
 
+    double[] focusBounds() {
+        if (!active()) return null;
+        return selecting() ? HologramCameraFocus.selection(selectionSnapshot()) : HologramCameraFocus.box(previewBox());
+    }
+
+    private int[] previewBox() {
+        ClipBounds bounds = clipboardBounds(selected);
+        return bounds == null ? null : bounds.boxAt(pose, anchor());
+    }
+
     private NBTTagCompound action(String op, String id) {
         NBTTagCompound n = new NBTTagCompound();
         n.setString("action", op);
@@ -1340,8 +1350,7 @@ final class HologramCutClient {
             NBTTagCompound data = selection.snapshot();
             HologramAreaOverlay.render(new HologramState(data), ticks, HologramClient.cutAnchor(false));
         } else {
-            ClipBounds bounds = clipboardBounds(selected);
-            int[] box = bounds == null ? null : bounds.boxAt(pose, anchor());
+            int[] box = previewBox();
             if (box != null) {
                 HologramCutModel model = model(selected);
                 if (model != null) {

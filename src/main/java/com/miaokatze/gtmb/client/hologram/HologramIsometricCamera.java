@@ -19,7 +19,9 @@ import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.miaokatzecore.api.camera.CameraBasis;
 import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
+import com.miaokatze.miaokatzecore.api.camera.CardinalHeading;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
+import com.miaokatze.miaokatzecore.api.camera.OrthographicMove;
 import com.miaokatze.miaokatzecore.api.camera.OrthographicProjection;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
 import com.miaokatze.miaokatzecore.api.camera.ZoomMotion;
@@ -39,7 +41,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     private static final double DEFAULT_YAW = 45, DEFAULT_PITCH = 35.264389682754654;
     // GTSWN engineering uses 16 * ZoomMotion(.025..8): the same .4..128 pixels per world block.
     private static final double DEFAULT_SCALE = 12, MIN_SCALE = .4, MAX_SCALE = 128;
-    private static final double MIN_PITCH = 15, MAX_PITCH = 85;
+    private static final double MIN_PITCH = 15, MAX_PITCH = 90;
     private static final CameraSettings.Render RENDER = CameraSettings.Render.builder()
         .renderPlayerBody(true)
         .hideHand(true)
@@ -80,7 +82,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             .wheelZoom(CameraSettings.Navigation.WheelZoom.DIRECT_EXCEPT_ALT)
             .wheelSensitivity(50)
             .wheelDeltaUnit(CameraSettings.Navigation.WheelDeltaUnit.AUTO)
-            .wheelZoomLimit(1.5)
+            .wheelZoomLimit(1.25)
             .pitchRange(MIN_PITCH, MAX_PITCH)
             .scaleRange(MIN_SCALE, MAX_SCALE)
             .basePixelsPerWorldUnit(DEFAULT_SCALE)
@@ -94,10 +96,16 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     private Object world;
     private double x, y, z, yaw = DEFAULT_YAW, pitch = DEFAULT_PITCH;
     private final ZoomMotion zoom = new ZoomMotion(DEFAULT_SCALE, MIN_SCALE, MAX_SCALE);
+    private final CardinalHeading heading = new CardinalHeading(7);
+    private OrthographicMove move;
+    private boolean wheelMove;
+    private int tracedPlane = -1;
+    private HologramWorldTarget.Target planeHit;
     private HeightSlice slice = HeightSlice.disabled();
     private HeightSlice lastSlice;
     private CameraSettings settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
-    private double[] entryBounds;
+    private double[] entryBounds, framedBounds;
+    private double framingLimit;
     private CameraSettings modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
     private boolean closing, displaced, sliceKeyDown, toggleKeyDown, escapeKeyDown, previousContext, previousFocus;
     private Object inputWorld;
@@ -122,6 +130,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         public void panWorld(double dx, double dy, double dz) {
             if (HologramClient.controlHeld()) return;
             if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) return;
+            move = null;
+            framedBounds = null;
+            placementPointer.resume();
             x += dx;
             y += dy;
             z += dz;
@@ -131,14 +142,40 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         public void rotate(double yawDelta, double pitchDelta) {
             if (HologramClient.controlHeld()) return;
             if (!Double.isFinite(yawDelta) || !Double.isFinite(pitchDelta)) return;
+            move = null;
+            placementPointer.resume();
             yaw += yawDelta;
             pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch + pitchDelta));
         }
 
         @Override
         public void zoom(double factor) {
+            move = null;
+            framedBounds = null;
+            placementPointer.resume();
             zoom.multiply(factor, 0);
             zoom.advance(1, 0);
+        }
+
+        @Override
+        public void zoomAt(double factor, CameraFrame frame, int pixelX, int pixelY) {
+            if (!Double.isFinite(factor) || factor <= 0) return;
+            framedBounds = null;
+            placementPointer.resume();
+            double initial = frame.scaledWidth() / (2 * frame.projection()
+                .halfWidth());
+            double base = wheelMove && move != null ? move.targetScale() : initial;
+            double target = Math.max(MIN_SCALE, Math.min(MAX_SCALE, base * factor));
+            move = OrthographicMove.zoom(
+                frame.basis(),
+                frame.projection(),
+                2 * (pixelX + .5) / frame.displayWidth() - 1,
+                2 * (pixelY + .5) / frame.displayHeight() - 1,
+                initial,
+                target,
+                System.nanoTime(),
+                140_000_000L);
+            wheelMove = true;
         }
 
         @Override
@@ -149,6 +186,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         @Override
         public void requestSlice(HeightSlice requested) {
             if (requested == null || slice.equals(requested)) return;
+            placementPointer.resume();
             slice = requested;
             if (slice.enabled()) lastSlice = slice;
             settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
@@ -182,13 +220,17 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         Minecraft mc = Minecraft.getMinecraft();
         boolean context = HologramClient.cameraContext() || keepsGui(mc.currentScreen);
         boolean focused = HologramClient.worldInputFocused();
+        if (placementPointer.held() && (!focused || !HologramClient.cameraPositioning())) placementPointer.resume();
         boolean contextChanged = inputWorld != mc.theWorld || previousContext != context || previousFocus != focused;
         inputWorld = mc.theWorld;
         previousContext = context;
         previousFocus = focused;
         boolean toggleDown = Keyboard.isCreated() && GameSettings.isKeyDown(toggle);
         boolean escapeDown = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_ESCAPE);
-        boolean togglePressed = focused && toggleDown && !toggleKeyDown && !contextChanged;
+        boolean togglePressed = focused && toggleDown
+            && HologramKeyBindings.modifiers() == 0
+            && !toggleKeyDown
+            && !contextChanged;
         boolean escapePressed = focused && escapeDown && !escapeKeyDown && !contextChanged;
         toggleKeyDown = toggleDown;
         escapeKeyDown = escapeDown;
@@ -199,7 +241,12 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         else if (active() && (escapePressed || togglePressed)) closeFromKey();
         else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
         boolean pressed = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_X);
-        if (focused && !contextChanged && active() && !transitioning() && pressed && !sliceKeyDown) toggleSlice();
+        if (focused && !contextChanged
+            && active()
+            && !transitioning()
+            && pressed
+            && !sliceKeyDown
+            && HologramKeyBindings.modifiers() == 0) toggleSlice();
         sliceKeyDown = pressed;
     }
 
@@ -270,7 +317,10 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
-        entryBounds = null;
+        planeHit = null;
+        move = null;
+        heading.reset();
+        entryBounds = framedBounds = null;
         tracedFrame = null;
         tracedTick = Long.MIN_VALUE;
         hit = null;
@@ -281,16 +331,27 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     /** Passive preview follows the displayed target; a captured camera drag preserves its last position. */
     HologramWorldTarget.Target placementTarget(boolean floating, int distance, int[] feet) {
         Minecraft mc = Minecraft.getMinecraft();
-        int[] at = placementPointer
-            .preview(WorldCameraHooks.pointerCaptured(), () -> target(floating, true, distance, feet).anchor);
+        boolean holding = placementPointer.held()
+            && placementPointer.holding(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY(), floating);
+        int[] at = placementPointer.preview(
+            holding || WorldCameraHooks.pointerCaptured(),
+            () -> target(floating, true, distance, feet).anchor);
+        CameraFrame frame = holding ? pickFrame() : null;
         if (at == null || mc.theWorld == null
             || at[1] < 0
             || at[1] >= mc.theWorld.getHeight()
-            || !mc.theWorld.blockExists(at[0], at[1], at[2])) return new HologramWorldTarget.Target(null, false);
+            || !mc.theWorld.blockExists(at[0], at[1], at[2])
+            || holding && (frame == null || !frame.displayedSlice()
+                .containsBlockY(at[1])))
+            return new HologramWorldTarget.Target(null, false);
         return new HologramWorldTarget.Target(at.clone(), false);
     }
 
     private void resetCamera() {
+        framedBounds = null;
+        placementPointer.clear();
+        move = null;
+        heading.reset();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.thePlayer != null) {
             x = mc.thePlayer.posX;
@@ -303,17 +364,76 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         zoom.snap(DEFAULT_SCALE);
     }
 
+    String planeLabel() {
+        return GameSettings.getKeyDisplayString(Keyboard.KEY_G);
+    }
+
+    double nudgeYaw(CameraFrame frame) {
+        return heading.update(HologramPlacementPointer.nudgeYaw(frame.pose()));
+    }
+
+    void focusTarget() {
+        CameraFrame frame = pickFrame();
+        if (frame == null) return;
+        double[] b = HologramClient.focusBounds();
+        framedBounds = b;
+        framingLimit = 32;
+        if (b != null && HologramClient.cameraPositioning())
+            placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
+        var player = Minecraft.getMinecraft().thePlayer;
+        CameraPose to = b == null
+            ? new CameraPose(player.posX, player.posY - (player.yOffset - 1.62F), player.posZ, yaw, pitch)
+            : new CameraPose((b[0] + b[3]) * .5, (b[1] + b[4]) * .5, (b[2] + b[5]) * .5, yaw, pitch);
+        reframe(
+            frame,
+            to,
+            b == null ? DEFAULT_SCALE : fitScale(to, b, frame.scaledWidth(), frame.scaledHeight(), framingLimit));
+    }
+
+    void standardView() {
+        preset(nearestYaw(yaw), DEFAULT_PITCH);
+    }
+
+    void overheadView() {
+        preset(90 * Math.floor((yaw + 45) / 90), MAX_PITCH);
+    }
+
+    private void preset(double nextYaw, double nextPitch) {
+        CameraFrame frame = pickFrame();
+        if (frame == null) return;
+        // A manual pan or wheel command owns the composition. Only refit the same explicitly framed subject.
+        double[] b = framedBounds;
+        if (b != null && java.util.Arrays.equals(b, HologramClient.focusBounds())) {
+            CameraPose to = new CameraPose(
+                (b[0] + b[3]) * .5,
+                (b[1] + b[4]) * .5,
+                (b[2] + b[5]) * .5,
+                nextYaw,
+                nextPitch);
+            reframe(frame, to, fitScale(to, b, frame.scaledWidth(), frame.scaledHeight(), framingLimit));
+        } else {
+            framedBounds = null;
+            reframe(frame, new CameraPose(x, y, z, nextYaw, nextPitch), zoom.actual());
+        }
+    }
+
+    private void reframe(CameraFrame frame, CameraPose to, double scale) {
+        wheelMove = false;
+        move = OrthographicMove.frame(frame.pose(), zoom.actual(), to, scale, System.nanoTime(), 220_000_000L);
+    }
+
     boolean transitioning() {
         return WorldCameraHooks.transitioning(OWNER);
     }
 
     CameraFrame pickFrame() {
+        return WorldCameraHooks.pointerCaptured() ? null : navigationFrame();
+    }
+
+    CameraFrame navigationFrame() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (!active() || transitioning()
-            || !Mouse.isCreated()
-            || mc.currentScreen != null
-            || !mc.inGameHasFocus
-            || WorldCameraHooks.pointerCaptured()) return null;
+        if (!active() || transitioning() || !Mouse.isCreated() || mc.currentScreen != null || !mc.inGameHasFocus)
+            return null;
         CameraFrame frame = WorldCameraHooks.frame(OWNER, mc.theWorld);
         return frame != null && frame.pickReady()
             && frame.requestedSlice()
@@ -329,14 +449,28 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         if (interval == null) return new HologramWorldTarget.Target(null, false);
         CameraRay ray = interval.ray();
         long tick = mc.theWorld.getTotalWorldTime();
-        if (!sameFrame(frame, tracedFrame) || pixelX != tracedPixelX || pixelY != tracedPixelY || tick != tracedTick) {
+        int workY = HologramClient.cameraPlaneY();
+        if (workY != tracedPlane || !sameFrame(frame, tracedFrame)
+            || pixelX != tracedPixelX
+            || pixelY != tracedPixelY
+            || tick != tracedTick) {
             tracedFrame = frame;
             tracedPixelX = pixelX;
             tracedPixelY = pixelY;
             tracedTick = tick;
             hit = null;
-            traceAvailable = trace(interval, frame.displayedSlice(), pixelX, pixelY);
+            tracedPlane = workY;
+            planeHit = workY < 0 ? null
+                : HologramWorldTarget.horizontal(
+                    interval,
+                    frame.displayedSlice(),
+                    workY,
+                    mc.theWorld.getHeight(),
+                    mc.theWorld::blockExists);
+            traceAvailable = workY < 0 && trace(interval, frame.displayedSlice(), pixelX, pixelY);
         }
+        if (planeHit != null)
+            return new HologramWorldTarget.Target(planeHit.anchor == null ? null : planeHit.anchor.clone(), false);
         if (!traceAvailable || hit == null) return new HologramWorldTarget.Target(null, false);
         HologramWorldTarget.Target target = HologramWorldTarget.orthographic(
             hit,
@@ -409,7 +543,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     MovingObjectPosition hit() {
         Minecraft mc = Minecraft.getMinecraft();
-        if (pickFrame() == null) return null;
+        if (HologramClient.cameraPlaneY() >= 0 || pickFrame() == null) return null;
         target(false, false, 0, new int[] { 0, 0, 0 });
         return traceAvailable && mc.theWorld == world
             && hit != null
@@ -438,11 +572,24 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     public WorldCameras.View sample(float partialTicks, int scaledWidth, int scaledHeight) {
         if (entryBounds != null) {
             double[] b = entryBounds;
+            framedBounds = b;
+            framingLimit = DEFAULT_SCALE;
             entryBounds = null;
             x = (b[0] + b[3]) * .5;
             y = (b[1] + b[4]) * .5;
             z = (b[2] + b[5]) * .5;
             zoom.snap(entryScale(new CameraPose(x, y, z, yaw, pitch), b, scaledWidth, scaledHeight));
+        }
+        if (move != null) {
+            long now = System.nanoTime();
+            CameraPose pose = move.pose(now);
+            x = pose.anchorX();
+            y = pose.anchorY();
+            z = pose.anchorZ();
+            yaw = pose.yawDegrees();
+            pitch = pose.pitchDegrees();
+            zoom.snap(move.scale(now));
+            if (move.complete(now)) move = null;
         }
         CameraPose target = new CameraPose(x, y, z, yaw, pitch);
         OrthographicProjection projection = OrthographicProjection
@@ -455,12 +602,16 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     static double entryScale(CameraPose pose, double[] b, int width, int height) {
+        return fitScale(pose, b, width, height, DEFAULT_SCALE);
+    }
+
+    private static double fitScale(CameraPose pose, double[] b, int width, int height, double limit) {
         CameraBasis basis = new CameraBasis(pose);
         double dx = b[3] - b[0], dy = b[4] - b[1], dz = b[5] - b[2];
         double w = Math.abs(basis.rightX()) * dx + Math.abs(basis.rightZ()) * dz;
         double h = Math.abs(basis.upX()) * dx + Math.abs(basis.upY()) * dy + Math.abs(basis.upZ()) * dz;
         // Keep room for the top guide and hotbar. Never magnify a small machine on entry.
-        return Math.max(MIN_SCALE, Math.min(DEFAULT_SCALE, Math.min(.82 * width / w, .60 * height / h)));
+        return Math.max(MIN_SCALE, Math.min(limit, Math.min(.82 * width / w, .60 * height / h)));
     }
 
     @Override
@@ -500,14 +651,22 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     @Override
     public boolean allowRawKey(int keyCode) {
-        if (keyCode == Keyboard.KEY_ESCAPE && active()
-            && HologramClient.worldInputFocused()
+        if (active() && HologramClient.worldInputFocused()
             && Keyboard.isCreated()
             && Keyboard.getEventKeyState()
             && !Keyboard.isRepeatEvent()) {
-            // A real new Escape must exit even on the first tick after focus returns.
-            escapeKeyDown = true;
-            closeFromKey();
+            if (keyCode == Keyboard.KEY_ESCAPE) {
+                escapeKeyDown = true;
+                closeFromKey();
+            } else if (!transitioning() && !WorldCameraHooks.pointerCaptured()
+                && keyCode != toggle.getKeyCode()
+                && HologramKeyBindings.modifiers() == 0) {
+                    // Local to the exclusive camera. Registering global bindings would steal keys from other tools.
+                    if (keyCode == Keyboard.KEY_F) focusTarget();
+                    else if (keyCode == Keyboard.KEY_G) HologramClient.toggleCameraPlane();
+                    else if (keyCode == Keyboard.KEY_HOME) standardView();
+                    else if (keyCode == Keyboard.KEY_END) overheadView();
+                }
         }
         return false;
     }

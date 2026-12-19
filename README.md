@@ -26,11 +26,11 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **当前版本** | `v1.0.27` |
+| **当前版本** | `v1.0.28` |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
-| **必需前置** | **[MIAOKATZE Core 1.0.10+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.11+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
 | **详细教程** | 按键、施工步骤与管理员命令请查看 [中文 Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -56,6 +56,10 @@
 ## 等距视角：选区、落位、多边形与透视切片
 
 手持投影仪按 **V** 进入等距视角。中键拖动平移，右键拖动旋转，滚轮缩放。用 **R** 水平旋转投影，**Ctrl + R** 垂直旋转。**Ctrl + 左键** 锁定，再按一次核对材料。锁定后用方向键微调，**Alt + 上下键** 调整高度。
+
+把鼠标移到想看的细节上，滚轮会围绕该点缩放。**F** 聚焦当前投影或选区，没有目标时回到玩家。**Home** 恢复标准等距角度，**End** 切到正俯视。按 **G** 固定当前落点的高度，**Alt + 滚轮** 逐层升降，再按 **G** 恢复沿视线调整深度。
+
+在仓室预设里先选仓室，单击外壳沿用默认朝向。也可以按住外壳，沿高亮箭头拖动，松开确认朝向。拖回起点或移出预览再松开可取消。
 
 先锁定投影再按 **V**，镜头会对准投影中心。建筑较大时会自动拉远。未锁定投影时，镜头以玩家为中心。
 

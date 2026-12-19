@@ -2351,6 +2351,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             : java.util.Collections.emptySet();
     }
 
+    int[] hatchPlacementFacings(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
+        return nativeCandidatesReady() && localMaterialOwnerCurrent(ui)
+            ? localController.hatchPlacementFacings(cell.dx, cell.dy, cell.dz, model)
+            : new int[0];
+    }
+
     HologramState.Cell nativeDeclarationRow(HologramState.Cell cell) throws java.io.IOException {
         if (nativeControllerState().formedReadOnly() || localController == null
             || localControllerTarget == null

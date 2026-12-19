@@ -42,6 +42,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     private float originalYaw, originalPitch;
     private boolean originalFocus;
     private final HologramIsoOwnerProbe owners = new HologramIsoOwnerProbe();
+    private HologramIsoNavigation navigation;
     private Path output;
     private NBTTagList rows;
 
@@ -56,6 +57,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         END,
         DIRECT,
         NAVIGATE,
+        COMMANDS,
         NORTH,
         SOUTH,
         OWNERS
@@ -210,8 +212,12 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         require(local.locked() && HologramClient.cameraEligible(), "Local projection must allow ISO");
     }
 
+    public void observeZoom() {
+        if (navigation != null) navigation.observeZoom();
+    }
+
     public String advance() throws Exception {
-        require(++ticks < 800, "ISO timeout in stage " + stage);
+        require(++ticks < 1350, "ISO timeout in stage " + stage);
         var frame = WorldCameraHooks.frame();
         var client = Minecraft.getMinecraft();
         if (stage == Stage.PREVIEW) {
@@ -317,8 +323,23 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         if (stage == Stage.NAVIGATE) {
             require(!camera.transitioning(), "Delayed programmatic entry");
             if (frame == null || !frame.pickReady()) return null;
+            if (navigation == null) {
+                navigation = new HologramIsoNavigation(receipt, anchor, frame);
+                return "navigation";
+            }
+            String shot = navigation.advance(frame);
+            if ("navigated".equals(shot)) {
+                navigation.close();
+                navigation = null;
+                stage = Stage.COMMANDS;
+            }
+            return shot;
+        }
+        if (stage == Stage.COMMANDS) {
+            if (frame == null || !frame.pickReady()) return null;
             var pose = frame.pose();
             targetX = pose.anchorX() + 1;
+            settledScale = scale(frame);
             camera.controls()
                 .panWorld(1, 0, 0);
             camera.controls()
@@ -330,9 +351,11 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         }
         if (stage == Stage.NORTH) {
             if (frame == null || Math.abs(
-                frame.pose()
-                    .yawDegrees())
-                > .001) return null;
+                Math.IEEEremainder(
+                    frame.pose()
+                        .yawDegrees(),
+                    360))
+                > .001 || scale(frame) <= settledScale) return null;
             require(
                 Math.abs(
                     frame.pose()
@@ -348,8 +371,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         }
         if (stage == Stage.SOUTH) {
             if (frame == null || Math.abs(
-                frame.pose()
-                    .yawDegrees() - 180)
+                Math.IEEEremainder(
+                    frame.pose()
+                        .yawDegrees() - 180,
+                    360))
                 > .001) return null;
             observe(frame, "south");
             nudge(anchor[2]);
@@ -361,25 +386,16 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         }
         if (!owners.advance(receipt)) return null;
         require(local.locked() && Arrays.equals(anchor, local.anchor()), "ISO exit damaged the lock");
-        HologramShowcaseExport.write(rows, output);
+        local.clear();
+        HologramHatchDragProbe.verify(output.getParent());
+        receipt.addProperty("hatchDrag", true);
         if (furnaceFailure != null) throw furnaceFailure;
+        HologramShowcaseExport.write(rows, output);
         return "done";
     }
 
     private void nudge(int expectedZ) throws Exception {
-        var client = Minecraft.getMinecraft();
-        boolean original = client.inGameHasFocus;
-        try (var up = HologramTestLabKey.bind(HologramTestLabKey.Key.UP)) {
-            client.inGameHasFocus = true;
-            up.set(false);
-            local.input(true, false);
-            up.set(true);
-            local.input(true, false);
-            up.set(false);
-            local.input(true, false);
-        } finally {
-            client.inGameHasFocus = original;
-        }
+        HologramIsoNavigation.tap(HologramTestLabKey.Key.UP);
         require(Arrays.equals(local.anchor(), new int[] { anchor[0], anchor[1], expectedZ }), "ISO nudge direction");
     }
 
@@ -401,7 +417,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public void close() throws IllegalAccessException {
         if (rendering()) {
             Minecraft.getMinecraft().inGameHasFocus = originalFocus;
             renderOwner = null;
@@ -415,6 +431,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             camera.close();
             local.clear();
             installed = false;
+        }
+        if (navigation != null) {
+            navigation.close();
+            navigation = null;
         }
     }
 }

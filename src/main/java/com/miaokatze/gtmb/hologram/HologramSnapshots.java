@@ -1363,6 +1363,7 @@ final class HologramSnapshots {
             choices.appendTag(tag);
         }
         row.setTag("candidates", choices);
+        HologramPreviewHatchFacings.writeMasks(s, c, options, row);
         row.setBoolean("candidateComplete", c.candidateComplete);
         row.setString("candidateBoundary", c.candidateBoundary);
         NBTTagList candidateRoles = new NBTTagList();

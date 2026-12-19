@@ -252,6 +252,7 @@ final class HologramUiPreview {
             hovered = display.matchingIndex(snapshot, hovered);
             ui.textBoxes.draw();
             drawEmptyVoxelPreview(mx, my);
+            ui.hatchPlacement.drawDrag();
             if (!ui.hatchPlacement.active() && moveHandles && canMoveSelection() && previewInteractive())
                 drawGizmo(mx, my);
         } finally {
@@ -262,6 +263,7 @@ final class HologramUiPreview {
     }
 
     void scrollNativeScene(int wheel) {
+        if (ui.hatchPlacement.dragging()) return;
         if (ui.library.browsePreviewActive()) zoom(browseZoom * (wheel > 0 ? 1.1 : 1 / 1.1));
         else if (ui.library.openingLocalSource()) {
             HologramOpeningPreview opening = navigableOpening();
@@ -1498,7 +1500,10 @@ final class HologramUiPreview {
         if (button == 1 && ui.preview.previewInteractive()
             && ui.canvas.inViewport(mx, my)
             && !ui.preview.previewBlockedAt(mx, my)) {
-            if (ui.hatchPlacement.active()) return true;
+            if (ui.hatchPlacement.active()) {
+                ui.hatchPlacement.cancelDrag();
+                return true;
+            }
             if (this.inventoryDragging || this.inventorySlot >= 0 || this.sourceChoice >= 0) {
                 this.inventoryDragging = false;
                 this.inventorySlot = this.sourceChoice = -1;
@@ -1532,6 +1537,7 @@ final class HologramUiPreview {
     }
 
     boolean consumeViewportMiddleMouse(int mx, int my, int button) {
+        if (button == 2 && ui.hatchPlacement.dragging()) return true;
         if (button != 2 || !ui.preview.previewNavigable()
             || !ui.canvas.inViewport(mx, my)
             || ui.preview.previewNavigationBlockedAt(mx, my)) return false;
@@ -1640,6 +1646,8 @@ final class HologramUiPreview {
                     this.boxSelecting = this.boxStart >= 0;
                     return true;
                 }
+                if (ui.hatchPlacement.active() && ui.hatchPlacement.press(HologramRenderer.pick(mx, my), mx, my))
+                    return true;
                 this.dragging = true;
                 this.moved = false;
                 this.dragX = mx;
@@ -1710,6 +1718,11 @@ final class HologramUiPreview {
     }
 
     void mouseClickMove(int x, int y, int button, long elapsed) {
+        if (button == 0 && ui.hatchPlacement.dragging()) {
+            if (previewInteractive()) ui.hatchPlacement.move(ui.canvas.localX(x), ui.canvas.localY(y));
+            else ui.hatchPlacement.cancelDrag();
+            return;
+        }
         if (ui.library.openingLocalSource()) {
             HologramOpeningPreview opening = navigableOpening();
             if (opening != null) opening.drag(ui.canvas.localX(x), ui.canvas.localY(y), button);
@@ -1815,6 +1828,11 @@ final class HologramUiPreview {
     }
 
     void mouseMovedOrUp(int x, int y, int button) {
+        if (button == 0 && ui.hatchPlacement.dragging()) {
+            if (previewInteractive()) ui.hatchPlacement.release(ui.canvas.localX(x), ui.canvas.localY(y));
+            else ui.hatchPlacement.cancelDrag();
+            return;
+        }
         if (ui.library.openingLocalSource()) {
             HologramOpeningPreview opening = navigableOpening();
             if (opening != null) opening.release(ui.canvas.localX(x), ui.canvas.localY(y), button);
@@ -1954,6 +1972,7 @@ final class HologramUiPreview {
     }
 
     private void cancelGeometryDrag() {
+        ui.hatchPlacement.cancelDrag();
         dragging = boxSelecting = inventoryDragging = false;
         gizmo.cancel();
         ui.textBoxes.cancelDrag();

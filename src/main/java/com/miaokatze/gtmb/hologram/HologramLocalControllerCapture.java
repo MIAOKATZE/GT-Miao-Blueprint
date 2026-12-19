@@ -631,6 +631,18 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return nativePreview == null ? java.util.Collections.emptySet() : nativePreview.hatchPlacementCandidates(stack);
     }
 
+    /** Probe only the model under the pointer. Normal casing offers omit all other models' facing masks. */
+    public int[] hatchPlacementFacings(int dx, int dy, int dz, ItemStack stack) throws IOException {
+        checkStep(1, 1);
+        if (!targetPublished) return new int[0];
+        if (nativeTarget != null)
+            return HologramPreviewHatchFacings.directions(nativeTarget.facingMask(dx, dy, dz, stack));
+        if (nativePreview != null) return HologramPreviewHatchFacings.directions(
+            nativePreview
+                .facingMask(detachedTile.xCoord + dx, detachedTile.yCoord + dy, detachedTile.zCoord + dz, stack));
+        return new int[0];
+    }
+
     public ItemStack defaultCasingAt(HologramNativeTargetPlan.Offset offset) {
         if (!targetPublished) return null;
         if (nativeTarget != null) return nativeTarget.defaultCasingAt(offset.x(), offset.y(), offset.z());

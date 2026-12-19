@@ -35,7 +35,10 @@ public final class GtmbViaductGallery {
     private final boolean iso;
     private Object isoProbe;
     private final List<Long> framesNs=new ArrayList<Long>();
-    private final JsonObject clip=new JsonObject();
+    private static final String[] FLIGHT={"rise","settled","descent","exit"};
+    private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
+    private JsonObject clip;
+    private String film;
     private FileChannel recording;
     private ByteBuffer pixels;
     private int width,height,texture;
@@ -94,8 +97,8 @@ public final class GtmbViaductGallery {
             host.result.add("bridgeBill",host.gson.toJsonTree(site.bill));
             host.result.add("placementLedger",site.ledger);
             host.result.add("frames",photos);
-            if(error==null && iso)host.check("gallery.iso",photos.size()==7 && site.ledger.size()==1,
-                "Empty plot, furnace and round-trip ISO cathedral showcase. No placement requested.");
+            if(error==null && iso)host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length && site.ledger.size()==1,
+                "Empty plot, furnace, round-trip ISO cathedral showcase and navigation. No placement requested.");
             else if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
@@ -165,18 +168,19 @@ public final class GtmbViaductGallery {
         if(recording!=null && System.nanoTime()<openAfter)return;
         String shot=(String)call(isoProbe,"advance");
         if(shot==null)return;
+        if("navigation".equals(shot)) {
+            beginFilm("iso-navigation");
+            return;
+        }
+        if("navigated".equals(shot)) {
+            clip.add("pointer",host.result.getAsJsonObject("iso").get("pointer"));
+            finishFilm(NAVIGATION);
+            return;
+        }
         if("recorded".equals(shot)) {
             set(settings,"hideGUI|field_74319_N",false);
-            recording.close();
-            recording=null;
             clip.addProperty("exit",framesNs.size()-1);
-            clip.add("framesNs",host.gson.toJsonTree(framesNs));
-            host.writeAtomic("iso.json",clip);
-            still("rise");
-            still("settled");
-            still("descent");
-            still("exit");
-            pixels=null;
+            finishFilm(FLIGHT);
             return;
         }
         if("done".equals(shot)) {
@@ -186,26 +190,40 @@ public final class GtmbViaductGallery {
             site.stop=true;
             return;
         }
-        if("rise".equals(shot) || "settled".equals(shot) || "descent".equals(shot)) {
+        if(recording!=null) {
             require(!framesNs.isEmpty(),"No recorded frames");
             clip.addProperty(shot,framesNs.size()-1);
             return;
         }
-        String file="iso-"+shot+".png";
-        host.captureFramebuffer(file);
-        photo(file);
-        if("before".equals(shot)) {
-            Object frame=call(host.mc,"getFramebuffer|func_147110_a");
-            width=n(field(frame,"framebufferTextureWidth|field_147622_a"));
-            height=n(field(frame,"framebufferTextureHeight|field_147620_b"));
-            texture=n(field(frame,"framebufferTexture|field_147617_g"));
-            require(texture>0 && width==n(field(host.mc,"displayWidth|field_71443_c"))
-                && height==n(field(host.mc,"displayHeight|field_71440_d")),"Expected an unscaled client framebuffer");
-            clip.addProperty("width",width);clip.addProperty("height",height);
-            pixels=ByteBuffer.allocateDirect(width*height*4);
-            recording=FileChannel.open(host.out.resolve("iso.rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
-            openAfter=System.nanoTime()+900000000L;
-        }
+        require("before".equals(shot),"Unexpected ISO milestone: "+shot);
+        host.captureFramebuffer("iso-before.png");
+        photo("iso-before.png");
+        beginFilm("iso");
+        openAfter=System.nanoTime()+900000000L;
+    }
+
+    private void beginFilm(String name) throws Exception {
+        Object frame=call(host.mc,"getFramebuffer|func_147110_a");
+        width=n(field(frame,"framebufferTextureWidth|field_147622_a"));
+        height=n(field(frame,"framebufferTextureHeight|field_147620_b"));
+        texture=n(field(frame,"framebufferTexture|field_147617_g"));
+        require(texture>0 && width==n(field(host.mc,"displayWidth|field_71443_c"))
+            && height==n(field(host.mc,"displayHeight|field_71440_d")),"Expected an unscaled client framebuffer");
+        film=name;
+        clip=new JsonObject();
+        framesNs.clear();
+        clip.addProperty("width",width);clip.addProperty("height",height);
+        pixels=ByteBuffer.allocateDirect(width*height*4);
+        recording=FileChannel.open(host.out.resolve(film+".rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
+    }
+
+    private void finishFilm(String[] shots) throws Exception {
+        recording.close();
+        recording=null;
+        clip.add("framesNs",host.gson.toJsonTree(framesNs));
+        host.writeAtomic(film+".json",clip);
+        for(String shot:shots)still(shot);
+        pixels=null;
     }
 
     // The Windows host copies this evidence with MAX_PATH limits. Preserve the original hashed names inside ZIP.
@@ -238,9 +256,10 @@ public final class GtmbViaductGallery {
     public void record(TickEvent.RenderTickEvent event) {
         if(recording==null || event.phase!=TickEvent.Phase.END || site.stop)return;
         long now=System.nanoTime();
-        if(!framesNs.isEmpty() && now<nextFrame)return;
         try {
-            require(framesNs.size()<270,"Unexpected ISO recording duration");
+            if("iso-navigation".equals(film) && !clip.has("zoom"))call(isoProbe,"observeZoom");
+            if(!framesNs.isEmpty() && now<nextFrame)return;
+            require(framesNs.size()<900,"Unexpected ISO recording duration");
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
             try {
@@ -263,7 +282,7 @@ public final class GtmbViaductGallery {
 
     private void still(String name) throws Exception {
         int index=clip.get(name).getAsInt();
-        try(FileChannel raw=FileChannel.open(host.out.resolve("iso.rgba"),StandardOpenOption.READ)) {
+        try(FileChannel raw=FileChannel.open(host.out.resolve(film+".rgba"),StandardOpenOption.READ)) {
             raw.position((long)index*pixels.capacity());
             pixels.clear();
             while(pixels.hasRemaining())require(raw.read(pixels)>0,"Incomplete video frame");

@@ -45,7 +45,26 @@ final class HologramWorldGuide {
             + "|Shift(?:\\s*\\+\\s*(?:右击|右键|右鍵)|-right-click)|Alt-right-click"
             + "|Left/right|[Rr]ight-click|左键|右键|右鍵|右击|方向键|Arrows|\\b(?:Ctrl|Shift|Alt|Esc|Delete|B|V|R)\\b");
 
+    private static final String[] AXES = { "↑ +Z   → -X", "↑ -X   → -Z", "↑ -Z   → +X", "↑ +X   → +Z" };
+
     private HologramWorldGuide() {}
+
+    private static void drawNavigation(FontRenderer font, ScaledResolution screen) {
+        var camera = HologramIsometricCamera.INSTANCE;
+        if (!camera.active()) return;
+        var frame = camera.navigationFrame();
+        if (frame == null) return;
+        String label = HologramClient.text("camera.views", "F Focus · Home ISO · End Top");
+        String axes = AXES[(int) camera.nudgeYaw(frame) / 90];
+        int axisWidth = font.getStringWidth(axes);
+        int width = font.getStringWidth(label) + 14 + axisWidth;
+        int x = (screen.getScaledWidth() - width) / 2;
+        int y = screen.getScaledHeight() - 54;
+        if (x < 5 || y < 100) return;
+        Gui.drawRect(x - 5, y - 4, x + width + 5, y + 12, 0x99000000);
+        font.drawStringWithShadow(label, x, y, 0xD8E4ED);
+        font.drawStringWithShadow(axes, x + width - axisWidth, y, 0x7FFFFF);
+    }
 
     static void clearRenderWitness() {
         lastRenderWitness = null;
@@ -127,9 +146,8 @@ final class HologramWorldGuide {
                 String.format(
                     java.util.Locale.ROOT,
                     camera
-                        ? HologramClient.text(
-                            "guide.polygonCamera",
-                            "Ctrl+left: vertex / height · Alt+wheel: depth · %s / Esc: normal view")
+                        ? HologramClient
+                            .text("guide.polygonCamera", "Ctrl+left: vertex / height · %s / Esc: normal view")
                         : HologramClient.text(
                             "guide.selectionExit",
                             "Alt+wheel: depth · %s: isometric view · Esc: cancel selection"),
@@ -235,6 +253,7 @@ final class HologramWorldGuide {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushMatrix();
         try {
+            drawNavigation(font, resolution);
             GL11.glTranslatef(resolution.getScaledWidth() / 2f, top, 0);
             GL11.glScalef(scale, scale, 1);
             GL11.glDisable(GL11.GL_DEPTH_TEST);

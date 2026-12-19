@@ -294,9 +294,64 @@ public final class HologramClient {
     private static net.minecraft.world.World lastUseWorld;
     private static final HologramWorldFlow.PreviewDistance previewDistance = new HologramWorldFlow.PreviewDistance();
     private static int cameraOffset;
+    private static int planeY = -1;
+    private static HologramInputContext planeTool;
 
     static void resetCameraOffset() {
         cameraOffset = 0;
+        planeY = -1;
+        planeTool = null;
+    }
+
+    private static boolean observeInput(HologramInputContext context, Object screen, boolean screenEvent) {
+        Minecraft mc = Minecraft.getMinecraft();
+        ItemStack tool = mc.thePlayer == null ? null : mc.thePlayer.getHeldItem();
+        return context.observe(
+            mc.theWorld,
+            screen,
+            tool == null ? null : tool.getItem(),
+            tool == null ? 0 : tool.getItemDamage(),
+            mc.thePlayer == null ? -1 : mc.thePlayer.inventory.currentItem,
+            tool == null || !tool.hasTagCompound() ? ""
+                : tool.getTagCompound()
+                    .getString("gtitHologramToolId"),
+            tool,
+            screenEvent);
+    }
+
+    static int cameraPlaneY() {
+        return planeY;
+    }
+
+    static void toggleCameraPlane() {
+        var frame = HologramIsometricCamera.INSTANCE.pickFrame();
+        if (frame == null || !projectorWorld()) return;
+        if (cameraPlaneY() >= 0) {
+            planeTool = null;
+            planeY = -1;
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        int[] target = worldTarget(cameraPositioning()).anchor;
+        int requested = target == null ? playerAnchor(mc)[1] : target[1];
+        planeY = HologramWorldTarget.planeLevel(requested, frame.displayedSlice(), mc.theWorld.getHeight());
+        if (planeY < 0) {
+            invalidCameraTarget();
+            return;
+        }
+        planeTool = new HologramInputContext();
+        observeInput(planeTool, null, false);
+    }
+
+    static void scrollCameraPlane(int wheel) {
+        if (wheel == 0 || cameraPlaneY() < 0) return;
+        var frame = HologramIsometricCamera.INSTANCE.pickFrame();
+        if (frame == null) return;
+        int y = HologramWorldTarget.planeLevel(
+            planeY + Integer.signum(wheel),
+            frame.displayedSlice(),
+            Minecraft.getMinecraft().theWorld.getHeight());
+        if (y >= 0) planeY = y;
     }
 
     private static final HologramWorldFlow.UsePressFence usePressFence = new HologramWorldFlow.UsePressFence();
@@ -373,6 +428,23 @@ public final class HologramClient {
         if (local.activeHeld()) return HologramWorldMesh.projectionBounds(local.display(), local.anchor());
         return HologramWorldMesh
             .projectionBounds(state, positionLockPending(state) ? pendingPositionLock.anchor() : null);
+    }
+
+    static double[] focusBounds() {
+        var stage = worldStage();
+        if (stage == HologramWorldFlow.Stage.LOCKED) return lockedProjectionBounds();
+        if (stage == HologramWorldFlow.Stage.MOVING) {
+            var local = HologramLocalPlacement.INSTANCE;
+            boolean localPreview = local.activeHeld();
+            HologramState projection = localPreview ? local.display() : state;
+            if (projection == null) return null;
+            int[] at = localPreview ? local.anchor() : movingAnchor(projection);
+            return at == null ? null : HologramWorldMesh.projectionBounds(projection, at);
+        }
+        if (HologramCutClient.INSTANCE.cameraContext()) return HologramCutClient.INSTANCE.focusBounds();
+        if (!areaProjectorWorld()) return null;
+        var area = localAreaRenderSelection();
+        return HologramCameraFocus.selection(area == null && state != null ? state.data : area);
     }
 
     private static HologramWorldFlow.Stage worldStage() {
@@ -677,7 +749,7 @@ public final class HologramClient {
         }
     }
 
-    private static boolean cameraPositioning() {
+    static boolean cameraPositioning() {
         return HologramLocalPlacement.INSTANCE.activeHeld() ? !HologramLocalPlacement.INSTANCE.locked()
             : HologramCutClient.INSTANCE.cameraContext()
                 ? HologramCutClient.INSTANCE.aiming() && !HologramCutClient.INSTANCE.selecting()
@@ -754,7 +826,8 @@ public final class HologramClient {
         }
         if (HologramBackgroundTasks.busy()) return;
         if (event.dwheel != 0 && projectorWorld() && HologramIsometricCamera.INSTANCE.active() && altHeld()) {
-            if (cameraPositioning() || areaProjectorWorld() || HologramCutClient.INSTANCE.selecting())
+            if (cameraPlaneY() >= 0) scrollCameraPlane(event.dwheel);
+            else if (cameraPositioning() || areaProjectorWorld() || HologramCutClient.INSTANCE.selecting())
                 cameraOffset = Math.max(-64, Math.min(64, cameraOffset + Integer.signum(event.dwheel)));
             event.setCanceled(true);
             return;
@@ -935,6 +1008,7 @@ public final class HologramClient {
         h = h * 31L + HologramCutClient.INSTANCE.mode()
             .ordinal();
         h = h * 31L + (isometric && cameraPositioning() ? 1L : 0L);
+        if (isometric) h = h * 31L + cameraPlaneY();
         h = h * 31L + (localPlacementActive ? 1L : 0L);
         h = h * 31L + (bgBusy ? 1L : 0L);
         h = h * 31L + stage.ordinal();
@@ -1165,6 +1239,15 @@ public final class HologramClient {
         HologramIsometricCamera.INSTANCE.guide(lines);
         if (isometric) {
             cameraGuide(lines, targetAnchor, now);
+            String key = HologramIsometricCamera.INSTANCE.planeLabel();
+            if (cameraPlaneY() >= 0) lines.add(
+                String.format(
+                    java.util.Locale.ROOT,
+                    text("camera.planeOn", "Y %d · Alt+scroll: change Y · %s: release"),
+                    planeY,
+                    key));
+            else if (cameraPositioning() || areaProjectorWorld() || HologramCutClient.INSTANCE.selecting())
+                lines.add(String.format(text("camera.planeOff", "%s: fix Y · Alt+scroll: depth"), key));
             return;
         }
         if (localPlacementActive) {
@@ -1303,7 +1386,7 @@ public final class HologramClient {
                     cachedTarget[1],
                     cachedTarget[2]));
         } else if (worldStage() == HologramWorldFlow.Stage.MOVING) {
-            lines.add(text("camera.placementMoving", "Ctrl+left: lock · R: turn · Ctrl+R: tilt · Alt+scroll: depth"));
+            lines.add(text("camera.placementMoving", "Ctrl+left: lock · R: turn · Ctrl+R: tilt"));
         }
         HologramProgress progress = HologramClientProgress.view("server", "");
         String status = HologramCutClient.INSTANCE.cameraContext() ? HologramCutClient.INSTANCE.cameraStatus()
@@ -1315,7 +1398,8 @@ public final class HologramClient {
                 target == null ? text("camera.noTarget", "No visible loaded target / camera updating")
                     : String.format(
                         java.util.Locale.ROOT,
-                        text("camera.target", "Target %d, %d, %d | Depth %d"),
+                        cameraPlaneY() >= 0 ? text("camera.planeTarget", "Target %d, %d, %d")
+                            : text("camera.target", "Target %d, %d, %d | Depth %d"),
                         target[0],
                         target[1],
                         target[2],
@@ -1376,18 +1460,9 @@ public final class HologramClient {
         HologramCutClient.INSTANCE.tick();
         HologramLocalControllerGhost.tickHeld(mc);
         advanceLocalAreaCapture(mc);
-        ItemStack tool = mc.thePlayer == null ? null : mc.thePlayer.getHeldItem();
-        boolean changed = inputContext.observe(
-            mc.theWorld,
-            mc.currentScreen,
-            tool == null ? null : tool.getItem(),
-            tool == null ? 0 : tool.getItemDamage(),
-            mc.thePlayer == null ? -1 : mc.thePlayer.inventory.currentItem,
-            tool == null || !tool.hasTagCompound() ? ""
-                : tool.getTagCompound()
-                    .getString("gtitHologramToolId"),
-            tool,
-            inputScreenChanged);
+        boolean changed = observeInput(inputContext, mc.currentScreen, inputScreenChanged);
+        // Survive focus, screens and stack synchronization, but never carry a work plane to another projector.
+        if (changed && planeTool != null && observeInput(planeTool, null, false)) resetCameraOffset();
         changed |= inputContext.observeFocus(worldInputFocused());
         inputScreenChanged = false;
         usePressFence.observe(
@@ -1452,7 +1527,7 @@ public final class HologramClient {
     static double nudgeYaw(Minecraft mc) {
         if (HologramIsometricCamera.INSTANCE.active()) {
             var frame = HologramIsometricCamera.INSTANCE.pickFrame();
-            return frame == null ? Double.NaN : HologramPlacementPointer.nudgeYaw(frame.pose());
+            return frame == null ? Double.NaN : HologramIsometricCamera.INSTANCE.nudgeYaw(frame);
         }
         var entity = mc.renderViewEntity == null ? mc.thePlayer : mc.renderViewEntity;
         return entity == null ? Double.NaN : entity.rotationYaw;

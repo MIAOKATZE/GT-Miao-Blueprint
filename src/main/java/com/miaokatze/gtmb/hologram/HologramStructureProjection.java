@@ -579,6 +579,7 @@ final class HologramStructureProjection {
             if (HologramValues.same(target, sample)) chosen = i;
         }
         row.setTag("candidates", candidates);
+        HologramPreviewHatchFacings.writeMasks(s, cell, options, row);
         row.setTag("candidateRoles", roles);
         row.setIntArray("candidateTiers", tiers);
         row.setIntArray("candidateAvailable", available);

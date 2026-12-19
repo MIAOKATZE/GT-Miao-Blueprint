@@ -11,6 +11,29 @@ import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 final class HologramPlacementPointer {
 
     private int[] anchor;
+    private boolean held;
+    private int heldX, heldY, heldPlane;
+
+    // Reframing changes the ray under a stationary cursor. Resume passive targeting on the next aiming input.
+    void hold(int x, int y, int plane) {
+        held = anchor != null;
+        heldX = x;
+        heldY = y;
+        heldPlane = plane;
+    }
+
+    boolean held() {
+        return held;
+    }
+
+    boolean holding(int x, int y, int plane, boolean floating) {
+        if (floating || x != heldX || y != heldY || plane != heldPlane) resume();
+        return held;
+    }
+
+    void resume() {
+        held = false;
+    }
 
     int[] preview(boolean navigating, Supplier<int[]> target) {
         if (!navigating) {
@@ -21,6 +44,7 @@ final class HologramPlacementPointer {
     }
 
     void clear() {
+        resume();
         anchor = null;
     }
 

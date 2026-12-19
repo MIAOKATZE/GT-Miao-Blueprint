@@ -19,6 +19,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset;
+import com.miaokatze.gtmb.hologram.HologramPreviewHatchFacings;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 /** Sparse preview edits against one immutable structure target. */
@@ -28,6 +29,10 @@ final class HologramHatchPlacementDraft {
     interface Acceptance {
 
         boolean accepts(HologramState.Cell cell, ItemStack model) throws IOException;
+
+        default int[] facings(HologramState.Cell cell, ItemStack model) throws IOException {
+            return HologramPreviewHatchFacings.forCandidate(cell.tag(), model);
+        }
     }
 
     private final HologramState opening;
@@ -89,14 +94,19 @@ final class HologramHatchPlacementDraft {
     }
 
     void pick(int index, ItemStack model, Acceptance proof) throws IOException {
+        pick(index, model, -1, proof);
+    }
+
+    void pick(int index, ItemStack model, int facing, Acceptance proof) throws IOException {
         if (index < 0 || !casings.get(index))
             throw new IOException(projectorOr("native.hatch_presets.placement_casing", "请选择外壳。"));
         if (!choices.containsKey(index) && choices.size() >= HologramStockNativeWire.MAX_EXPLICIT_CHOICES)
             throw new IOException(projectorOr("native.selection.total_limit", "最多可以手动更改 128 格。"));
-        if (HologramLocalControllerEdits.matchesCandidate(choices.get(index), model)) return;
+        if (HologramLocalControllerEdits.matchesCandidate(choices.get(index), model)
+            && (facing == -1 || preview.cells.get(index).hatchFacing == facing)) return;
         var cell = opening.cells.get(index);
         NBTTagList rows = new NBTTagList();
-        rows.appendTag(checkedRow(cell, model, proof));
+        rows.appendTag(checkedRow(cell, model, facing, proof));
         preview = HologramLocalControllerEdits
             .applySelectedRows(preview, rows, preview.data.getLong("planRevision") + 1);
         choices.put(index, model.copy());
@@ -108,15 +118,17 @@ final class HologramHatchPlacementDraft {
         List<HologramState.Cell> result = new ArrayList<>(choices.size());
         for (var choice : choices.entrySet()) {
             var cell = current.cells.get(choice.getKey());
-            result.add(new HologramState.Cell(cell.index, checkedRow(cell, choice.getValue(), proof)));
+            int facing = preview.cells.get(cell.index).hatchFacing;
+            result.add(new HologramState.Cell(cell.index, checkedRow(cell, choice.getValue(), facing, proof)));
         }
         return result;
     }
 
-    private static NBTTagCompound checkedRow(HologramState.Cell cell, ItemStack model, Acceptance proof)
+    private static NBTTagCompound checkedRow(HologramState.Cell cell, ItemStack model, int facing, Acceptance proof)
         throws IOException {
         if (!casing(cell) || !HologramLocalControllerEdits.isNativeHatch(model) || !proof.accepts(cell, model))
             throw new IOException(projectorOr("native.hatch_presets.placement_invalid", "这个外壳不能放所选仓室。"));
-        return HologramLocalControllerEdits.hatchPlacementRow(cell, model);
+        return HologramLocalControllerEdits
+            .hatchPlacementRow(cell, model, facing, facing == -1 ? null : proof.facings(cell, model));
     }
 }

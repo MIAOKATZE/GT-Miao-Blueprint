@@ -27,6 +27,19 @@ public final class HologramPreviewHatchFacings {
         return facings;
     }
 
+    /** Legacy server snapshots only enumerate the selected cell. Bind the mask to that same candidate order. */
+    static void writeMasks(HologramSession session, HologramCapture.Cell cell, java.util.List<ItemStack> options,
+        NBTTagCompound row) {
+        if (session.virtual || session.machine == null || cell.anchor || options.isEmpty()) return;
+        byte[] masks = new byte[options.size()];
+        boolean any = false;
+        for (int i = 0; i < options.size(); i++) {
+            masks[i] = (byte) mask(HologramCellPolicy.legalFacings(session, cell, options.get(i)));
+            any |= masks[i] != 0;
+        }
+        if (any) row.setByteArray("candidateFacingMasks", masks);
+    }
+
     public static int[] forCandidate(NBTTagCompound row, ItemStack target) {
         byte[] masks = row.getByteArray("candidateFacingMasks");
         NBTTagList candidates = row.getTagList("candidates", 10);
