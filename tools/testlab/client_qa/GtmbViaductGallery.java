@@ -41,8 +41,8 @@ public final class GtmbViaductGallery {
     private int width,height,texture;
     private long nextFrame,openAfter;
     private final JsonArray photos = new JsonArray();
-    private Object preview, oldHud, oldFov, oldClouds;
-    private int index, settle, renders;
+    private Object preview, oldHud, oldFov, oldClouds, oldDistance;
+    private int index, settle, renders, surveyTicks;
     private boolean attached;
 
     public GtmbViaductGallery(HostClientQa qa) {
@@ -80,7 +80,11 @@ public final class GtmbViaductGallery {
             Object settings=field(mc,"gameSettings|field_71474_y");
             oldHud=field(settings,"hideGUI|field_74319_N");oldFov=field(settings,"fovSetting|field_74334_X");
             oldClouds=field(settings,"clouds|field_74345_l");
-            set(settings,"hideGUI|field_74319_N",!iso);set(settings,"fovSetting|field_74334_X",iso ? 70f : 46f);
+            set(settings,"hideGUI|field_74319_N",true);set(settings,"fovSetting|field_74334_X",iso ? 82f : 46f);
+            if(iso) {
+                oldDistance=field(settings,"renderDistanceChunks|field_151451_c");
+                set(settings,"renderDistanceChunks|field_151451_c",14);
+            }
             set(settings,"clouds|field_74345_l",false);
             MinecraftForge.EVENT_BUS.register(this);
             FMLCommonHandler.instance().bus().register(this);attached=true;return;
@@ -90,8 +94,8 @@ public final class GtmbViaductGallery {
             host.result.add("bridgeBill",host.gson.toJsonTree(site.bill));
             host.result.add("placementLedger",site.ledger);
             host.result.add("frames",photos);
-            if(error==null && iso)host.check("gallery.iso",photos.size()==4 && site.ledger.size()==1,
-                "Preview-only furnace and ISO showcase in the empty canal; no placement requested");
+            if(error==null && iso)host.check("gallery.iso",photos.size()==6 && site.ledger.size()==1,
+                "Empty plot, furnace and ISO cathedral showcase. No placement requested.");
             else if(error==null)host.check("gallery.native-build",photos.size()==SHOTS.length && site.ledger.size()==SHOTS.length,
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
@@ -122,19 +126,47 @@ public final class GtmbViaductGallery {
     }
 
     private void isoTick() throws Exception {
-        if(++settle<260)return;
+        Object settings=field(host.mc,"gameSettings|field_71474_y");
+        int distance=n(field(settings,"renderDistanceChunks|field_151451_c"));
+        if(distance!=14) {
+            // A delayed options reload after joining can undo the initial render distance.
+            set(settings,"renderDistanceChunks|field_151451_c",14);
+            set(settings,"fovSetting|field_74334_X",82f);
+            set(settings,"clouds|field_74345_l",false);
+            call(settings,"sendSettingsToServer|func_82879_c");
+            call(field(host.mc,"renderGlobal|field_71438_f"),"loadRenderers|func_72712_a");
+            System.out.println("GTMB_ISO render distance restored from "+distance+" to 14");
+        }
+        if(settle==220)call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
+        if(++settle<300)return;
         if(isoProbe==null) {
+            require(settle<1200,"Street chunks did not reach the client");
+            if(!Boolean.TRUE.equals(call(type(CLIENT+"HologramIsoProjectionProbe"),"streetsReady",X,Y,Z)))return;
             // Dismiss vanilla's persistent first-inventory tutorial on this disposable actor.
             call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
             JsonObject observations=new JsonObject();
             host.result.add("iso",observations);
             isoProbe=ctor(CLIENT+"HologramIsoProjectionProbe",JsonObject.class,observations);
-            call(isoProbe,"start",host.out,X-3,Y,Z-3);
+            host.captureFramebuffer("iso-empty.png");
+            photo("iso-empty.png");
+            call(isoProbe,"survey",X,Y,Z);
+            return;
         }
+        if(++surveyTicks<60)return;
+        if(surveyTicks==60) {
+            call(isoProbe,"verifySurvey");
+            host.captureFramebuffer("iso-empty-aerial.png");
+            photo("iso-empty-aerial.png");
+            call(isoProbe,"close");
+            return;
+        }
+        if(surveyTicks<80)return;
+        if(surveyTicks==80)call(isoProbe,"start",host.out,X,Y,Z);
         if(recording!=null && System.nanoTime()<openAfter)return;
         String shot=(String)call(isoProbe,"advance");
         if(shot==null)return;
         if("recorded".equals(shot)) {
+            set(settings,"hideGUI|field_74319_N",false);
             recording.close();
             recording=null;
             clip.add("framesNs",host.gson.toJsonTree(framesNs));
@@ -301,6 +333,7 @@ public final class GtmbViaductGallery {
         Object settings=field(host.mc,"gameSettings|field_71474_y");
         set(settings,"hideGUI|field_74319_N",oldHud);set(settings,"fovSetting|field_74334_X",oldFov);
         set(settings,"clouds|field_74345_l",oldClouds);
+        if(oldDistance!=null)set(settings,"renderDistanceChunks|field_151451_c",oldDistance);
         if(isoProbe!=null)call(isoProbe,"close");
         if(recording!=null)recording.close();
     }

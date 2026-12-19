@@ -16,9 +16,8 @@ import com.google.gson.JsonObject;
 import cpw.mods.fml.common.FMLCommonHandler;
 
 /**
- * Disposable, survival-mode bridge scene. The project-owned helper can only use this site's
- * fixed vanilla cells. All bridge blocks go through GTMB's production placement transaction,
- * not setBlock; setBlock is only for the empty canal, the camera perch and their teardown.
+ * Disposable survival gallery. Only the viaduct uses actual construction transactions.
+ * The ISO scene uses a separate, empty cathedral plot surrounded by temporary scenery.
  */
 final class GtmbViaductSite {
     static final String COMMON = "com.miaokatze.gtmb.hologram.";
@@ -36,6 +35,7 @@ final class GtmbViaductSite {
     }
 
     private final HostClientQa host;
+    private final boolean paris;
     final List<Cell> cells = new ArrayList<Cell>();
     final JsonArray ledger = new JsonArray();
     final Map<String, Integer> bill = new LinkedHashMap<String, Integer>();
@@ -54,6 +54,8 @@ final class GtmbViaductSite {
 
     GtmbViaductSite(HostClientQa owner) {
         host = owner;
+        paris="iso-projection".equals(host.profile);
+        if(paris)return;
         for (int y = 0; y < 14; y++) for (int x = 0; x < 27; x++) for (int z = 0; z < 7; z++) {
             String id = block(x, y, z);
             if (id != null) {
@@ -197,6 +199,13 @@ final class GtmbViaductSite {
                 stack(material(e.getKey()),Math.min(64,left),e.getKey().equals("stained_glass")?3:0));
         call(inventory,"markDirty|func_70296_d");
         call(world,"setWorldTime|func_72877_b",4200L);
+        if(paris) {
+            // The owned integrated save is discarded in its entirety after the client disconnects.
+            call(type(CLIENT+"HologramIsoProjectionProbe"),"prepareStreets",world,player,X,Y,Z);
+            scenery(52,28,123,"stone");
+            camera(false);
+            return;
+        }
         Object chunks=call(world,"getChunkProvider|func_72863_F");
         for(int i=(X-14)>>4;i<=((X+42)>>4);i++)for(int j=(Z-25)>>4;j<=((Z+36)>>4);j++)call(chunks,"loadChunk|func_73158_c",i,j);
         for(int x=-34;x<=42;x++)for(int z=-60;z<=32;z++){
@@ -205,8 +214,7 @@ final class GtmbViaductSite {
             else scenery(x,-1,z,(x==1||x==25||z%9==0)?"stonebrick":"stone");
         }
         for(int x=2;x<25;x++)for(int z=-59;z<32;z++)scenery(x,-1,z,"water");
-        if("iso-projection".equals(host.profile))scenery(28,16,36,"stone");
-        else {scenery(28,16,32,"stone");scenery(13,9,34,"stone");}
+        scenery(28,16,32,"stone");scenery(13,9,34,"stone");
         camera(false);
         session=ctor(COMMON+"HologramSession",type("net.minecraft.entity.player.EntityPlayerMP"),player,
             int.class,X,int.class,Y,int.class,Z,boolean.class,false,int.class,1,boolean.class,true);
@@ -225,10 +233,10 @@ final class GtmbViaductSite {
     private void camera(boolean front) throws Exception {
         double x=X+(front?13.5:28.5), y=Y+(front?10:17), z=Z+(front?34.5:32.5);
         float yaw=front?180f:152.65f,pitch=front?8.8f:19.8f;
-        if("iso-projection".equals(host.profile)) {
-            z=Z+36.5;
-            yaw=180f-(float)Math.toDegrees(Math.atan2(15,33));
-            pitch=(float)Math.toDegrees(Math.atan2(5.12,Math.hypot(15,33)));
+        if(paris) {
+            x=X+52.5;y=Y+29;z=Z+123.5;
+            yaw=180f-(float)Math.toDegrees(Math.atan2(32,59));
+            pitch=(float)Math.toDegrees(Math.atan2(11.62,Math.hypot(32,59)));
         }
         call(field(player,"playerNetServerHandler|field_71135_a"),"setPlayerLocation|func_147364_a",x,y,z,yaw,pitch);
         moved=true;

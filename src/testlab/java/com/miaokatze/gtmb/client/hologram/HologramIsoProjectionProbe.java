@@ -4,21 +4,37 @@ package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 
+import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.network.play.server.S21PacketChunkData;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import com.google.gson.JsonObject;
+import com.miaokatze.miaokatzecore.api.camera.CameraPose;
+import com.miaokatze.miaokatzecore.api.camera.OrthographicProjection;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
+import com.miaokatze.miaokatzecore.client.camera.WorldCameras;
+import com.miaokatze.miaokatzecore.testlab.LabWorldPolicy;
 
-/** Private integrated viaduct. Drive the production controls and observe the last presented Core frame. */
+/** Private integrated cathedral. Drive the production controls and observe the last presented Core frame. */
 public final class HologramIsoProjectionProbe implements AutoCloseable {
 
+    private static final String SURVEY = "gtmb:testlab-survey";
     private static Thread renderOwner;
+    private WorldCameras.Lease survey;
     private final HologramIsometricCamera camera = HologramIsometricCamera.INSTANCE;
     private final HologramLocalPlacement local = HologramLocalPlacement.INSTANCE;
     private final JsonObject receipt;
@@ -37,6 +53,92 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     public static boolean rendering() {
         return renderOwner == Thread.currentThread();
+    }
+
+    /** The host owns and deletes this new flat save. Populate its scenery before moving the actor into town. */
+    public static void prepareStreets(WorldServer world, EntityPlayerMP player, int x, int y, int z) throws Exception {
+        require(
+            "iso-projection".equals(System.getProperty("miaotest.host.profile")) && LabWorldPolicy.owns(world)
+                && player.worldObj == world
+                && player.getUniqueID()
+                    .toString()
+                    .equals(System.getProperty("miaotest.host.actorUuid")),
+            "Expected a private ISO test world");
+        var source = Paths.get(System.getProperty("gtmb.testlab.paris.streets"));
+        long bytes = Files.size(source);
+        require(bytes > 0 && bytes <= 7 * 600_000 && bytes % 7 == 0, "Invalid street fixture size");
+        var records = ByteBuffer.wrap(Files.readAllBytes(source));
+        var chunks = new Chunk[16][16];
+        int updated = 0;
+        while (records.hasRemaining()) {
+            int dx = records.getShort(), by = records.get() & 255, dz = records.getShort();
+            int id = records.get() & 255, meta = records.get() & 255;
+            require(dx >= -96 && dx < 160 && dz >= -80 && dz < 176 && by >= 4 && meta < 16, "Invalid street cell");
+            require(dx < 0 || dx >= 41 || dz < 0 || dz >= 79 || by < y, "Street occupies the cathedral plot");
+            Block block = Block.getBlockById(id);
+            require(
+                block != null && block != Blocks.air && !block.hasTileEntity(meta),
+                "Unexpected scenery block " + id);
+            int bx = x + dx, bz = z + dz, i = (dx + 96) >> 4, j = (dz + 80) >> 4;
+            Chunk chunk = chunks[i][j];
+            if (chunk == null) {
+                chunk = world.theChunkProviderServer.loadChunk(bx >> 4, bz >> 4);
+                require(chunk != null && chunk.isChunkLoaded, "Street chunk did not load");
+                chunks[i][j] = chunk;
+                updated++;
+            }
+            var sections = chunk.getBlockStorageArray();
+            var section = sections[by >> 4];
+            if (section == null) sections[by >> 4] = section = new ExtendedBlockStorage(by & ~15, true);
+            section.func_150818_a(bx & 15, by & 15, bz & 15, block);
+            section.setExtBlockMetadata(bx & 15, by & 15, bz & 15, meta);
+        }
+        for (var column : chunks) for (var chunk : column) {
+            if (chunk == null) continue;
+            chunk.generateSkylightMap();
+            chunk.setChunkModified();
+            if (world.getPlayerManager()
+                .isPlayerWatchingChunk(player, chunk.xPosition, chunk.zPosition))
+                player.playerNetServerHandler.sendPacket(new S21PacketChunkData(chunk, true, 65535));
+        }
+        System.out.println("GTMB_ISO streets cells=" + bytes / 7 + " chunks=" + updated);
+    }
+
+    public static boolean streetsReady(int x, int y, int z) {
+        var client = Minecraft.getMinecraft();
+        var player = client.thePlayer;
+        if (Math.abs(player.posX - (x + 52.5)) > .1 || Math.abs(player.posZ - (z + 123.5)) > .1) return false;
+        for (int dx = -76; dx <= 116; dx += 16) for (int dz = -61; dz <= 158; dz += 16) {
+            if (client.theWorld.isAirBlock(x + dx, 4, z + dz)) return false;
+        }
+        for (int dx = 0; dx < 41; dx++) for (int dz = 0; dz < 79; dz++) for (int dy = 0; dy < 57; dy++)
+            require(client.theWorld.isAirBlock(x + dx, y + dy, z + dz), "Cathedral site is not empty");
+        return true;
+    }
+
+    public void survey(int x, int y, int z) {
+        var pose = new CameraPose(x + 20.5, y + 5, z + 46, 341, 48);
+        renderOwner = Thread.currentThread();
+        survey = WorldCameras.tryAcquire(SURVEY, Minecraft.getMinecraft().theWorld, 1, new WorldCameras.Source() {
+
+            @Override
+            public WorldCameras.View sample(float partialTicks, int width, int height) {
+                double scale = Math.min(width / 173.0, height / 99.0);
+                return new WorldCameras.View(pose, OrthographicProjection.scaled(width, height, scale, 256), true);
+            }
+
+            @Override
+            public WorldCameras.Options options() {
+                return new WorldCameras.Options(true, true, true, true, false, false, WorldCameras.MovementPolicy.ALL);
+            }
+        }, () -> {});
+        require(survey != null, "Survey camera unavailable");
+    }
+
+    public void verifySurvey() {
+        var frame = WorldCameraHooks.frame(SURVEY, Minecraft.getMinecraft().theWorld);
+        require(frame != null && survey.active(), "Empty site survey not presented");
+        receipt.addProperty("surveyScale", scale(frame));
     }
 
     public void start(Path out, int x, int y, int z) throws Exception {
@@ -85,7 +187,13 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         var frame = WorldCameraHooks.frame();
         if (stage == 0) {
             var rendered = MiaoVisonLiteRenderer.lastWorldRenderWitness();
-            if (ticks < 40 || rendered == null || rendered.state != local.display() || rendered.lists == 0) return null;
+            int distance = Minecraft.getMinecraft().gameSettings.renderDistanceChunks;
+            int geometry = rendered == null || rendered.state != local.display() ? 0 : rendered.geometry;
+            if (ticks % 100 == 0) System.out
+                .println("GTMB_ISO geometry=" + geometry + "/" + rows.tagCount() + " renderDistance=" + distance);
+            if (ticks < 100 || geometry != rows.tagCount() || rendered.lists == 0 || distance < 12) return null;
+            receipt.addProperty("renderDistance", distance);
+            receipt.addProperty("projectedGeometry", rendered.geometry);
             require(Arrays.equals(anchor, rendered.anchor()), "Incorrect starting placement");
             stage++;
             return "before";
@@ -114,7 +222,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             require(Math.abs(Math.IEEEremainder(pose.yawDegrees() - 45, 90)) < .001, "Not diagonal");
             settledScale = scale(frame);
             require(settledScale > 0 && settledScale <= 12, "Invalid fit scale");
-            var center = frame.project(anchor[0] + 16.5, anchor[1] + 12, anchor[2] + 6.5);
+            var center = frame.project(anchor[0] + 20.5, anchor[1] + 28.5, anchor[2] + 39.5);
             receipt.addProperty("showcaseCenterX", center.ndcX());
             receipt.addProperty("showcaseCenterY", center.ndcY());
             require(
@@ -217,6 +325,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     @Override
     public void close() {
         renderOwner = null;
+        if (survey != null) {
+            survey.close();
+            survey = null;
+        }
         if (installed) {
             camera.close();
             local.clear();

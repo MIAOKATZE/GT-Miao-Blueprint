@@ -4,7 +4,9 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -13,6 +15,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramNativePlacement;
@@ -92,6 +95,23 @@ final class HologramShowcaseBlocks {
     }
 
     NBTTagList rows() {
+        // Require a single face-connected structure, including the lanterns, arches and spire.
+        var detached = new HashSet<>(cells.keySet());
+        var pending = new ArrayDeque<Position>();
+        Position first = detached.iterator()
+            .next();
+        detached.remove(first);
+        pending.add(first);
+        while (!pending.isEmpty()) {
+            Position p = pending.remove();
+            for (ForgeDirection d : ForgeDirection.VALID_DIRECTIONS) {
+                var adjacent = new Position(p.x + d.offsetX, p.y + d.offsetY, p.z + d.offsetZ);
+                if (detached.remove(adjacent)) pending.add(adjacent);
+            }
+        }
+        if (!detached.isEmpty()) throw new IllegalStateException(
+            "Detached detail at " + detached.iterator()
+                .next());
         NBTTagList result = new NBTTagList();
         Map<Material, NBTTagCompound> templates = new HashMap<>();
         cells.forEach((pos, material) -> {

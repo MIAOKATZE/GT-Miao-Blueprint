@@ -22,7 +22,7 @@ import com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs;
 /** Export the gallery pair and exercise the player's selected-file conversion in an isolated game directory. */
 final class HologramShowcaseExport {
 
-    private static final String NAME = "Tidal Eye", FILE = "Tidal-Eye.json";
+    private static final String NAME = "Notre-Dame de Paris", FILE = "Notre-Dame.json";
 
     private HologramShowcaseExport() {}
 

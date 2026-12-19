@@ -91,13 +91,20 @@
 
 ---
 
-### 示例蓝图 · 潮汐之眼
+### 巴黎圣母院与中世纪街区
 
-这座 33 × 24 × 13 格的跨水能源站用 Chisel 拼出分段涡轮，用工匠方块搭出斜翼，用 LittleTiles 做出双层灯带护栏。锁定投影后按 **V**，镜头会拉远到能看清整座建筑的位置。
+[圣母院蓝图](examples/Notre-Dame/Notre-Dame.json) · [配套预览图](examples/Notre-Dame/Notre-Dame.png) · [街区存档](examples/Notre-Dame/Paris-Notre-Dame-World.zip)
 
-[蓝图文件](examples/Tidal-Eye/Tidal-Eye.json) 和 [预览图](examples/Tidal-Eye/Tidal-Eye.png) 需要一起放入客户端的 `.minecraft/MiaoBlueprints/`。在本地蓝图库中选中 **Tidal Eye**，点击「转换为原生蓝图」。
+街区围绕一块空地展开。你可以沿塞纳河散步，穿过市集，再把双塔、玫瑰窗和飞扶壁一起投影到广场北面。教堂为方块比例改编，宽 41 格、高 57 格、长 79 格。
 
-<p align="center"><img src="examples/Tidal-Eye/Tidal-Eye.png" width="460" alt="Tidal Eye"></p>
+1. 将街区存档解压到 `.minecraft/saves/`，将 JSON 和 PNG 原样放入 `.minecraft/MiaoBlueprints/`。
+2. 进入 **Paris - Notre-Dame**，从创造物品栏取出投影仪。在本地蓝图库刷新目录，选中 **Notre-Dame de Paris**，点击「转换为原生蓝图」，再点「放置所选蓝图」。
+3. 找到空地西北角有青金石折线的金块。瞄准金块顶面，锁定在 **(160, 7, 176)**，保持默认朝向。按 **V** 检查双塔是否朝南正对广场。教堂使用 Chisel、工匠方块和 LittleTiles。
+
+<p align="center">
+  <img src="examples/Notre-Dame/Notre-Dame.png" width="34%" alt="巴黎圣母院蓝图">
+  <img src="examples/Notre-Dame/Paris-Empty.png" width="61%" alt="街区俯视图，左上方的蓝金色标记是投影起点">
+</p>
 
 ## 真实玩家蓝图展示
 

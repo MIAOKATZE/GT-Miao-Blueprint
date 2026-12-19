@@ -4,9 +4,11 @@
 
 ## 等距镜头与平炉投影
 
-共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包需含 Core 1.0.9 和 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，复用廊桥场地。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
+共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包需含 Core 1.0.9 和 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，生成独立的中世纪街区。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
 
-镜头测试使用「潮汐之眼」的锁定投影，核对取景中心以及转向前后的微调方向。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。场景结束时导出 `showcase/portable` 下的 JSON 和 PNG，在隔离的蓝图库转换并逐格回读。
+镜头测试使用「巴黎圣母院」的锁定投影，核对取景中心以及转向前后的微调方向。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。场景结束时导出 `showcase/portable` 下的 JSON 和 PNG，在隔离的蓝图库转换并逐格回读。
+
+运行 `python -B -X utf8 tools/testlab/paris_streets.py` 生成街区坐标，随后运行 `python -B -X utf8 tools/testlab/paris_save.py`（需要 NumPy）在 `build/Paris/` 导出独立的 1.7.10 存档。追加 `--verify-only` 可对已有存档再做回读。街区和测试场景使用同一份方块清单。教堂地块 X=160…200、Z=176…254，Y≥7 全部留空。场景额外保存 `iso-empty.png` 与 `iso-empty-aerial.png`，均在安装本地投影之前采集。
 
 私有桌面由测试包模拟渲染焦点，微调使用测试按键。截图和相机数据只证明游戏内的渲染与处理结果，不覆盖系统窗口焦点或实体鼠标输入。
 

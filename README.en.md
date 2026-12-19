@@ -91,13 +91,20 @@ Slice away exterior shells layer-by-layer to inspect interior machinery, pipes, 
 
 ---
 
-### Example blueprint · Tidal Eye
+### Notre-Dame de Paris and its medieval quarter
 
-This 33 × 24 × 13 canal crossing combines a segmented Chisel turbine with sloping Carpenter’s Blocks fins and illuminated LittleTiles rails. Lock the projection and press **V** to frame the station.
+[Cathedral blueprint](examples/Notre-Dame/Notre-Dame.json) · [Matching preview](examples/Notre-Dame/Notre-Dame.png) · [Street scene save](examples/Notre-Dame/Paris-Notre-Dame-World.zip)
 
-Save both the [blueprint](examples/Tidal-Eye/Tidal-Eye.json) and its [preview](examples/Tidal-Eye/Tidal-Eye.png) in your client’s `.minecraft/MiaoBlueprints/` folder. Select **Tidal Eye** in the local library and convert it to a native blueprint.
+Walk along the Seine and through the market to an empty site north of the square. This interpretation of Notre-Dame spans 41 blocks across, 57 high and 79 deep, with twin towers, rose windows and flying buttresses.
 
-<p align="center"><img src="examples/Tidal-Eye/Tidal-Eye.png" width="460" alt="Tidal Eye"></p>
+1. Extract the street scene into `.minecraft/saves/`. Keep the JSON and PNG together in `.minecraft/MiaoBlueprints/` with their original names.
+2. Open **Paris - Notre-Dame** and take a projector from the creative inventory. Refresh the local library, select **Notre-Dame de Paris**, convert it to a native blueprint and select it for placement.
+3. Aim at the top of the gold block marked with a lapis L at the northwest corner. Lock the projection at **(160, 7, 176)** without rotating it. Press **V** to check that the twin towers face south toward the square. The cathedral uses Chisel, Carpenter’s Blocks and LittleTiles.
+
+<p align="center">
+  <img src="examples/Notre-Dame/Notre-Dame.png" width="34%" alt="Notre-Dame de Paris">
+  <img src="examples/Notre-Dame/Paris-Empty.png" width="61%" alt="Empty plot with a blue and gold anchor at the upper left">
+</p>
 
 ## Community Blueprint Showcase
 

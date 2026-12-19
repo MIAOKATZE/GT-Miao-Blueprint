@@ -82,6 +82,16 @@ def client_details(mode):
     global CLIENT_JVM
     # The shared launcher reads the profile tuple immediately after selecting the concrete mode.
     CLIENT_JVM = BASE_CLIENT_JVM
+    if mode == ISO_CASE:
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parents[2]
+        generator = root / 'tools/testlab/paris_streets.py'
+        streets = root / 'build/Paris/streets.bin'
+        if not streets.is_file() or streets.stat().st_mtime_ns < generator.stat().st_mtime_ns:
+            subprocess.run([sys.executable, '-B', '-X', 'utf8', str(generator)], cwd=root, check=True,
+                           stdout=subprocess.DEVNULL)
+        CLIENT_JVM += ('-Dgtmb.testlab.paris.streets=' + str(streets),)
     if mode in (VIADUCT_CASE, ISO_CASE):
         return {'topology': 'native-integrated-world-' + ('iso' if mode == ISO_CASE else 'viaduct'), 'ownedIntegrated': True,
                 'controller': 'miaotest.host.GtmbViaductGallery'}
