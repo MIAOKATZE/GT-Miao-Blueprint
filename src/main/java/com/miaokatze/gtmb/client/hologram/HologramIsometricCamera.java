@@ -37,7 +37,7 @@ import cpw.mods.fml.client.registry.ClientRegistry;
 /** Blueprint display policy only; Core owns projection, camera hooks and input restoration. */
 final class HologramIsometricCamera implements WorldCameras.Source {
 
-    private static final String OWNER = "gtmb:blueprint";
+    static final String OWNER = "gtmb:blueprint";
     private static final double DEFAULT_YAW = 45, DEFAULT_PITCH = 35.264389682754654;
     // GTSWN engineering uses 16 * ZoomMotion(.025..8): the same .4..128 pixels per world block.
     private static final double DEFAULT_SCALE = 12, MIN_SCALE = .4, MAX_SCALE = 128;
@@ -220,6 +220,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         Minecraft mc = Minecraft.getMinecraft();
         boolean context = HologramClient.cameraContext() || keepsGui(mc.currentScreen);
         boolean focused = HologramClient.worldInputFocused();
+        if (mc.gameSettings.hideGUI) HologramAdjust.INSTANCE.finish();
+        else if (!focused) HologramAdjust.INSTANCE.cancel();
         if (placementPointer.held() && (!focused || !HologramClient.cameraPositioning())) placementPointer.resume();
         boolean contextChanged = inputWorld != mc.theWorld || previousContext != context || previousFocus != focused;
         inputWorld = mc.theWorld;
@@ -238,7 +240,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             || mc.thePlayer.isDead
             || mc.currentScreen != null && !keepsGui(mc.currentScreen) && !WorldCameraHooks.isAutomaticPauseScreen()
             || !context)) close();
-        else if (active() && (escapePressed || togglePressed)) closeFromKey();
+        else if (active() && escapePressed) escapeFromKey();
+        else if (active() && togglePressed) closeFromKey();
         else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
         boolean pressed = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_X);
         if (focused && !contextChanged
@@ -293,6 +296,11 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     void close() {
         close(false);
+    }
+
+    void escapeFromKey() {
+        escapeKeyDown = true;
+        if (!HologramAdjust.INSTANCE.escape()) closeFromKey();
     }
 
     void closeFromKey() {
@@ -681,17 +689,19 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             && Keyboard.getEventKeyState()
             && !Keyboard.isRepeatEvent()) {
             if (keyCode == Keyboard.KEY_ESCAPE) {
-                escapeKeyDown = true;
-                closeFromKey();
-            } else if (!transitioning() && !WorldCameraHooks.pointerCaptured()
-                && keyCode != toggle.getKeyCode()
-                && HologramKeyBindings.modifiers() == 0) {
-                    // Local to the exclusive camera. Registering global bindings would steal keys from other tools.
-                    if (keyCode == Keyboard.KEY_F) focusTarget();
-                    else if (keyCode == Keyboard.KEY_G) HologramClient.toggleCameraPlane();
-                    else if (keyCode == Keyboard.KEY_HOME) standardView();
-                    else if (keyCode == Keyboard.KEY_END) overheadView();
-                }
+                escapeFromKey();
+            } else
+                if (!transitioning() && !WorldCameraHooks.pointerCaptured() && HologramAdjust.INSTANCE.key(keyCode)) {
+                    return false;
+                } else if (!transitioning() && !WorldCameraHooks.pointerCaptured()
+                    && keyCode != toggle.getKeyCode()
+                    && HologramKeyBindings.modifiers() == 0) {
+                        // Local to the exclusive camera. Registering global bindings would steal keys from other tools.
+                        if (keyCode == Keyboard.KEY_F) focusTarget();
+                        else if (keyCode == Keyboard.KEY_G) HologramClient.toggleCameraPlane();
+                        else if (keyCode == Keyboard.KEY_HOME) standardView();
+                        else if (keyCode == Keyboard.KEY_END) overheadView();
+                    }
         }
         return false;
     }

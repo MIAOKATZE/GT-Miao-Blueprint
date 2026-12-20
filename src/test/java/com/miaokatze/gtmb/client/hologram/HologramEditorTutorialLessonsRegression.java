@@ -294,8 +294,8 @@ public final class HologramEditorTutorialLessonsRegression {
                     "ISO help only demonstrates the isolated region selection");
             }
         }
-        for (String key : new String[] { "V", "F", "Home", "End", "G", "Alt", "Ctrl", "Shift" })
-            SimpleAssert.that(captions.indexOf(key) >= 0, "missing ISO shortcut " + key);
+        for (String key : new String[] { "V", "F", "Home", "End", "G", "Alt", "Ctrl", "Shift", "Ctrl+C", "Ctrl+V",
+            "Ctrl+Z", "Ctrl+Y" }) SimpleAssert.that(captions.indexOf(key) >= 0, "missing ISO shortcut " + key);
         SimpleAssert.that(
             operationStep(lessons, Operation.FIRST_CORNER) < operationStep(lessons, Operation.SECOND_CORNER)
                 && operationStep(lessons, Operation.SECOND_CORNER) < operationStep(lessons, Operation.BOX_SUBMIT),

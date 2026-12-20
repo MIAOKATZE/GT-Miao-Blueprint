@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.29` |
+| **Current Version** | `v1.0.30` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.12+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.13+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -58,6 +58,10 @@
 Hold the projector and press **V** for isometric view. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
 
 Drag the floating panel by its title bar. Click the arrow to fold it or the status strip to reopen it. Narrow screens start folded. Moving the pointer onto the panel holds the last preview position. Lock the projection, review materials, then return to the same view. Fix the height and scroll over the height control to move one layer at a time. Hold **Ctrl** while clicking the rotation button to tilt the projection.
+
+**Adjust a locked projection.** Click **Adjust** in isometric view. Drag the body to slide it, an axis to move along it, or the gold ring to rotate. Double-click to focus. **Snap** aligns edges to chunk boundaries. Hold **Shift** for fine control. Release over the panel to cancel a drag. **Esc** cancels a gesture, clears selection, then ends adjustment on successive presses. **V** exits the camera directly.
+
+**Arrange copies.** For a verified local blueprint without seals, use **Ctrl+C** to copy the orientation and height, **Ctrl+V** to preview, then click to set the position. Up to eight previews including the original can share a session. Their bounding boxes may touch but cannot overlap. Click to select, **Delete** to remove a selected copy (one must remain), **Ctrl+Z** to undo and **Ctrl+Y** to redo. **Done** keeps positions and clears edit history. Review materials for each copy separately. Copies last only for this placement session.
 
 Scroll over a detail to keep it under the pointer. **F** frames the projection or selection, or returns to the player if neither is active. **Home** restores the standard isometric angle. **End** looks straight down. Press **G** to fix the target height, use **Alt + scroll** to move one layer at a time, then press **G** again to adjust depth along the sightline.
 
@@ -156,6 +160,8 @@ Real player builds imported into the GTMB blueprint library, pairing each **in-g
 Search every multiblock controller in the pack and generate accurate structure projections with tier and channel presets.
 
 **Change the structure tier.** Open the structure and press **O** or use **Structure tier / Channels** on the left toolbar. Use **− / +** to step between available choices, or click the row to see all options. A channel affects all linked parts of that structure. Choose the inherited setting to follow the main value. In replacement mode you can restore the value found on site.
+
+**Check coils and hatches.** Electric Blast Furnace coil options highlight affected cells and count hidden ones. Estimates indicate material matches only. Stock counts include the main inventory only. Select several hatch positions and choose a candidate to check model and facing. Click ✓ to apply if all positions are compatible. A conflict keeps the selection intact.
 
 **Change one block.** Select a casing and press **B** to change its target. To switch to channel settings, use the button in that window or the selection toolbar. A single material that matches exactly one channel opens its options directly. Multiple selections or ambiguous matches open the list. In hatch presets, drag from a compatible casing along a highlighted direction and release to set the facing. Drag back to cancel.
 

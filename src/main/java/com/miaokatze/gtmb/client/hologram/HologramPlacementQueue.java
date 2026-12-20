@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+import net.minecraft.nbt.NBTTagCompound;
+
+import com.github.bsideup.jabel.Desugar;
+import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.gtmb.hologram.HologramRecovery;
+
+/** The active placement owns the only source lease. Siblings carry no material or execution state. */
+final class HologramPlacementQueue {
+
+    static final int MAX = 8;
+
+    @Desugar
+    record Spot(int x, int y, int z, HologramPreviewPose pose) {
+
+        int[] anchor() {
+            return new int[] { x, y, z };
+        }
+    }
+
+    private final Runnable changed;
+    private List<Spot> others = Collections.emptyList();
+
+    HologramPlacementQueue(Runnable changed) {
+        this.changed = changed;
+    }
+
+    List<Spot> others() {
+        return others;
+    }
+
+    void setOthers(List<Spot> spots) {
+        if (spots.size() >= MAX) throw new IllegalArgumentException("Too many placements");
+        if (others.equals(spots)) return;
+        for (Spot spot : spots) Objects.requireNonNull(spot.pose());
+        others = Collections.unmodifiableList(new ArrayList<>(spots));
+        changed.run();
+    }
+
+    Spot advance() {
+        Spot next = others.get(0);
+        setOthers(others.subList(1, others.size()));
+        return next;
+    }
+
+    static boolean copyable(NBTTagCompound row) {
+        return !row.getBoolean("missingBlock") && !row.getBoolean("sourceMissing")
+            && !sealed(row, "previewItemTag")
+            && !sealed(row, "previewTile");
+    }
+
+    private static boolean sealed(NBTTagCompound row, String key) {
+        return row.hasKey(key) && (!row.hasKey(key, 10) || row.getCompoundTag(key)
+            .hasKey(HologramRecovery.TAG));
+    }
+}

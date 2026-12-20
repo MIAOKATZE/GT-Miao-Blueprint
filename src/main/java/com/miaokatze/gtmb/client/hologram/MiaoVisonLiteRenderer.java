@@ -83,6 +83,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     private boolean requestedMoveActive;
     private java.util.Iterator<Integer> moveCursor;
     private java.util.BitSet pendingMoveOrdinals;
+    java.util.BitSet channelCells;
     HologramHatchPlacementDraft hatchPlacement;
     java.util.BitSet hatchCompatibility;
     private Set<HologramRegionCache.Key> pendingMoveRegions, pendingMoveHalo;
@@ -919,7 +920,6 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         java.util.Set<Integer> marked = new java.util.LinkedHashSet<>();
         if (selected >= 0) marked.add(selected);
         if (selection != null) for (int index : selection.indices()) marked.add(index);
-        // Only explicit selection and proven renderer failures own outline primitives.
         for (var marker : nativeMesh.problems()) marked.add(marker.ordinal);
         for (String position : nativeMesh.failures()
             .keySet()) {
@@ -935,6 +935,18 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         Tessellator t = Tessellator.instance;
         int used = 0, limit = previewLineBatchLimit(t);
         int difference = HologramNativeDifference.filter(state);
+        if (channelCells != null && !channelCells.isEmpty()) {
+            // The far side of a coil ring is still part of the visible slice.
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            for (int i = channelCells.nextSetBit(0); i >= 0; i = channelCells.nextSetBit(i + 1)) {
+                used = reserveOutline(t, used, limit);
+                if (used == 24) t.setColorRGBA_F(.22f, 1f, .91f, .95f);
+                emitWorldOutline(t, state.cells.get(i), null);
+            }
+            if (used != 0) t.draw();
+            GL11.glEnable(GL11.GL_DEPTH_TEST);
+            used = 0;
+        }
         for (int index : marked) if (index >= 0 && index < state.cells.size()) {
             var cell = state.cells.get(index);
             if (!HologramNativeDifference.visible(difference, cell, visibleView == 1)) continue;
@@ -1354,8 +1366,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return previewVisible(c, layer, view, current, showEmptyCells);
     }
 
-    private static boolean previewVisible(HologramState.Cell c, int layer, int view, boolean current,
-        boolean showEmptyCells) {
+    static boolean previewVisible(HologramState.Cell c, int layer, int view, boolean current, boolean showEmptyCells) {
         if (c.status.equals("removed") || view == 2 && (c.completed() || c.status.equals("satisfied"))) return false;
         if (current && c.capturedNativeTarget() != null && c.localObservationMissing()) return false;
         if (HologramNativeRenderRegistry.invisible(c, current)) return false;

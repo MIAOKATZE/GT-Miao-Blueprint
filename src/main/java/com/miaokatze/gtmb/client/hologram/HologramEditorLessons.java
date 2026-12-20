@@ -588,6 +588,12 @@ final class HologramEditorLessons {
             action(Operation.CLOSE_TARGET, "properties.target"),
             action(Operation.OPEN_SOURCE, "properties.source"),
             control(165));
+        add(
+            s,
+            projectorOr("native.lesson.channels.scope", "核对线圈范围"),
+            projectorOr("native.lesson.channels.scope_help", "切换高炉线圈等级前查看描边和隐藏格数。背包数量只算主背包。标为参考时请先核对范围。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
     }
 
     private static void cut(List<Step> s) {
@@ -677,6 +683,26 @@ final class HologramEditorLessons {
             s,
             projectorOr("native.lesson.iso.hatch", "调整仓室"),
             projectorOr("native.lesson.iso.hatch_help", "在实体结构的仓室预设里点「自定义应用」，选仓室后点兼容外壳。沿亮线拖动定向，拖回起点取消。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.adjust", "拖动投影"),
+            projectorOr("native.lesson.iso.adjust_help", "锁定后点调整。拖投影平移，拖彩色轴沿单轴移动，拖金环旋转。吸附可对齐区块，按住 Shift 微调。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.copy", "复制与撤销"),
+            projectorOr(
+                "native.lesson.iso.copy_help",
+                "可复制的本地蓝图用 Ctrl+C、Ctrl+V，左键定位，Esc 取消。Ctrl+Z 撤销，Ctrl+Y 重做。完成后逐份核对。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.batch", "批量调整仓室"),
+            projectorOr("native.lesson.iso.batch_help", "多选后点仓室检查型号和朝向。全部兼容时点 ✓ 应用。若有冲突，选区会保留。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
     }

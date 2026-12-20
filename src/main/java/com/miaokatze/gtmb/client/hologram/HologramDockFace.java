@@ -22,6 +22,14 @@ final class HologramDockFace {
         ROTATE(7, 86, 85, 18),
         SLICE(7, 86, 85, 18),
         UNLOCK(95, 86, 42, 18),
+        ADJUST(7, 86, 41, 18),
+        SPIN(51, 86, 41, 18),
+        REMOVE(95, 86, 42, 18),
+        UNDO(7, 44, 41, 18),
+        REDO(51, 44, 41, 18),
+        SNAP(95, 44, 42, 18),
+        COPY(7, 119, 63, 19),
+        PASTE(73, 119, 64, 19),
         PRIMARY(7, 119, 130, 19);
 
         final int x, y, w, h;
@@ -37,6 +45,9 @@ final class HologramDockFace {
     private static final Action[] ACTIONS = Action.values();
 
     boolean collapsed, canRotate, canUnlock, canPrimary, slice;
+    boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
+    int count;
+    String message;
     int[] anchor;
     int planeY = -1;
     String context = "NONE", toggleKey = "", planeKey = "";
@@ -71,13 +82,38 @@ final class HologramDockFace {
     }
 
     private boolean visible(Action action) {
-        if (action == Action.UNLOCK) return canUnlock;
+        switch (action) {
+            case ADJUST, SPIN -> {
+                return adjustable;
+            }
+            case UNDO, REDO, SNAP, REMOVE, COPY, PASTE -> {
+                return editing;
+            }
+            case LOWER, RAISE, PLANE, PRIMARY -> {
+                return !editing;
+            }
+            case UNLOCK -> {
+                return canUnlock && !editing;
+            }
+            case ROTATE -> {
+                return canRotate && !adjustable;
+            }
+            default -> {}
+        }
         return action != (canRotate ? Action.SLICE : Action.ROTATE);
     }
 
     boolean enabled(Action action) {
         if (width(action) == 0) return false;
         return switch (action) {
+            case UNDO -> undo;
+            case REDO -> redo;
+            case SNAP -> !pending;
+            case SPIN -> !editing || selected && !pending;
+            case COPY -> copy;
+            case PASTE -> paste;
+            case REMOVE -> selected && count > 1 && !pending;
+            case UNLOCK -> count <= 1;
             case LOWER -> planeY > 0;
             case RAISE -> planeY >= 0 && planeY < 255;
             case PRIMARY -> canPrimary;

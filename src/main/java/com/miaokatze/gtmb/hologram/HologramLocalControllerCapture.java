@@ -1164,7 +1164,15 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
                 .withNativeDefinition(
                     nativePreview != null ? nativePreview.definition() : capture == null ? null : capture.definition))
                         .withSavedChannels(settings.getCompoundTag("channels"));
-        return capabilities.toNBT();
+        NBTTagList rows = capabilities.toNBT();
+        for (int i = 0; i < rows.tagCount(); i++) {
+            var row = rows.getCompoundTagAt(i);
+            if (!GTStructureChannels.HEATING_COIL.get()
+                .equals(row.getString("id"))) continue;
+            int[] offsets = HologramEbfCoilReplacement.previewOffsets(detachedContext);
+            if (offsets != null) row.setIntArray("coilOffsets", offsets);
+        }
+        return rows;
     }
 
     private NBTTagList shellCapabilities() {

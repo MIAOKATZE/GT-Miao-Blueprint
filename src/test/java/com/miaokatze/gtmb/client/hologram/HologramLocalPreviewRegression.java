@@ -19,6 +19,7 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 public final class HologramLocalPreviewRegression {
 
     public static void run() throws Exception {
+        HologramPlacementQueueRegression.run();
         heldProjectionPolicy();
         rejectStaleAuthoringOwner();
         compactDisplay();

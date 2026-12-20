@@ -38,6 +38,7 @@ public final class GtmbViaductGallery {
     private static final String[] FLIGHT={"rise","settled","descent","exit"};
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
     private static final String[] PANEL={"expanded","collapsed","docked","top","unlocked","raised","hover","locked","materials","back"};
+    private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","single","adjust-return"};
     private static final String[] EDITOR={"rail","channels","coil","channel-list","workbench","lessons","lesson-intro","lesson-next","editor-return"};
     private JsonObject clip;
     private String film;
@@ -178,6 +179,15 @@ public final class GtmbViaductGallery {
             finishFilm(PANEL);
             return;
         }
+        if("adjust".equals(shot)) {
+            beginFilm("iso-adjust");
+            return;
+        }
+        if("adjustDone".equals(shot)) {
+            clip.add("pointer",host.result.getAsJsonObject("iso").getAsJsonObject("adjust").get("pointer"));
+            finishFilm(ADJUST);
+            return;
+        }
         if("navigation".equals(shot)) {
             beginFilm("iso-navigation");
             return;
@@ -197,8 +207,8 @@ public final class GtmbViaductGallery {
             call(isoProbe,"close");
             isoProbe=null;
             archiveNativePair();
-            host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length+PANEL.length && site.ledger.size()==1,
-                "Empty plot, furnace, round-trip ISO cathedral showcase, navigation, dock and material review. No placement requested.");
+            host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length+PANEL.length+ADJUST.length && site.ledger.size()==1,
+                "Empty plot, furnace, round-trip ISO cathedral showcase, navigation, dock, material review and axis adjustments. No placement requested.");
             JsonObject editor=new JsonObject();
             host.result.add("editor",editor);
             editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);

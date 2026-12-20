@@ -44,6 +44,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     private final HologramIsoOwnerProbe owners = new HologramIsoOwnerProbe();
     private HologramIsoNavigation navigation;
     private HologramIsoPanelProbe panel;
+    private HologramIsoAdjustProbe adjust;
     private Path output;
     private NBTTagList rows;
 
@@ -63,6 +64,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         SOUTH,
         OWNERS,
         PANEL,
+        ADJUST,
         FINISH
     }
 
@@ -416,7 +418,22 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
                 return null;
             }
             String shot = panel.advance(frame);
-            if ("panelDone".equals(shot)) stage = Stage.FINISH;
+            if ("panelDone".equals(shot)) {
+                panel.close();
+                panel = null;
+                stage = Stage.ADJUST;
+            }
+            return shot;
+        }
+        if (stage == Stage.ADJUST) {
+            if (adjust == null) {
+                var info = new JsonObject();
+                receipt.add("adjust", info);
+                adjust = new HologramIsoAdjustProbe(info);
+                return "adjust";
+            }
+            String shot = adjust.advance(frame);
+            if ("adjustDone".equals(shot)) stage = Stage.FINISH;
             return shot;
         }
         return "done";
@@ -446,6 +463,10 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
 
     @Override
     public void close() throws IllegalAccessException {
+        if (adjust != null) {
+            adjust.close();
+            adjust = null;
+        }
         if (panel != null) {
             panel.close();
             panel = null;

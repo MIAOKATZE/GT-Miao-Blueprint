@@ -671,6 +671,7 @@ public final class HologramClient {
 
     /** Only left presses own world actions. Core consumes navigation before Forge sees the event. */
     static void cameraRotationClick(int button) {
+        if (HologramAdjust.INSTANCE.active()) return;
         if (button != 0 || !HologramIsometricCamera.INSTANCE.active() || HologramBackgroundTasks.busy()) return;
         if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()
             || !cameraPlacementClickAllowed()) return;
@@ -767,6 +768,10 @@ public final class HologramClient {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void cutMouse(MouseEvent event) {
+        if (event.button == 0 && HologramAdjust.INSTANCE.active()) {
+            event.setCanceled(true);
+            return;
+        }
         if (!worldInputFocused()) return;
         if (HologramIsometricCamera.INSTANCE.transitioning()) {
             if (event.button >= 0 || event.dwheel != 0) event.setCanceled(true);
@@ -1599,7 +1604,7 @@ public final class HologramClient {
         if (escapePressed()) {
             if (cameraEscapeKeyTime == Keyboard.getEventNanoseconds()) return;
             if (HologramIsometricCamera.INSTANCE.active()) {
-                HologramIsometricCamera.INSTANCE.closeFromKey();
+                HologramIsometricCamera.INSTANCE.escapeFromKey();
                 return;
             }
         }
@@ -1638,7 +1643,7 @@ public final class HologramClient {
             if (worldInputFocused() && escapePressed()) {
                 // Forge publishes GuiOpenEvent before FML's non-cancelable KeyInputEvent for the same Escape.
                 cameraEscapeKeyTime = Keyboard.getEventNanoseconds();
-                if (camera.active()) camera.closeFromKey();
+                if (camera.active()) camera.escapeFromKey();
                 event.setCanceled(true);
             } else if (camera.active()) camera.close();
             // Opening a menu from code must not also cancel a locked placement or a selection.

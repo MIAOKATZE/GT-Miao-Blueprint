@@ -48,7 +48,14 @@ final class HologramLocalControllerEdits {
 
     static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request,
         java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
-        return apply(base, initial, operation, request, cell -> cell, onEdit);
+        return apply(
+            base,
+            initial,
+            operation,
+            request,
+            cell -> cell,
+            (cell, model) -> HologramPreviewHatchFacings.forCandidate(cell.tag(), model),
+            onEdit);
     }
 
     @FunctionalInterface
@@ -58,7 +65,8 @@ final class HologramLocalControllerEdits {
     }
 
     static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request,
-        DeclarationDetails details, java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
+        DeclarationDetails details, HologramHatchBatch.Facings facings,
+        java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
         boolean reshaped = base.data.getBoolean(HologramStockNativeWire.REPLACEMENT_FULL);
         if (initial == null || !reshaped && base.cells.size() != initial.cells.size()
             || base.data.getBoolean("capturePending"))
@@ -111,7 +119,16 @@ final class HologramLocalControllerEdits {
                 if (choice < 0 || choice >= current.candidates.size()) throw changedSelection();
                 ItemStack candidate = current.candidates.get(choice);
                 if (matchSelection && !matchesCandidate(candidate, picked)) throw changedSelection();
-                pin(row, original, candidate, choice, "manual");
+                boolean same = matchesCandidate(current.targetStack, candidate);
+                if (matchSelection && same && indices.size() > 1 && isNativeHatch(candidate)) continue;
+                if (matchSelection && !same && isNativeHatch(candidate)) {
+                    if (!canPinNativeTarget(current, candidate)) throw changedSelection();
+                    int facing = HologramHatchBatch.preservedFacing(current);
+                    int[] legal = facings.read(current, candidate);
+                    if (!HologramHatchBatch.compatible(legal, facing))
+                        throw new IOException(projectorOr("native.selection.batch_facing", "新型号无法确认原朝向可用，请重新选择仓室或朝向。"));
+                    row = hatchPlacementRow(current, candidate, facing, legal);
+                } else pin(row, original, candidate, choice, "manual");
             } else {
                 pin(row, original, picked, -1, "manual");
             }

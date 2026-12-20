@@ -1332,6 +1332,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     operation,
                     request,
                     this::nativeDeclarationRow,
+                    this::candidateFacings,
                     changed::add);
                 NBTTagCompound settings = ui.config.configuration();
                 boolean restore = "restoreCell".equals(operation) || "clearPin".equals(operation);
@@ -2355,6 +2356,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         return nativeCandidatesReady() && localMaterialOwnerCurrent(ui)
             ? localController.hatchPlacementFacings(cell.dx, cell.dy, cell.dz, model)
             : new int[0];
+    }
+
+    int[] candidateFacings(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
+        if (!nativeCandidatesReady() || !localMaterialOwnerCurrent(ui)) return new int[0];
+        if (!usesPreparedReplacement()) return hatchPlacementFacings(cell, model);
+        var offers = replacementDeclaration.selectedPreparedOffers(cell.dx, cell.dy, cell.dz, model);
+        return offers == null ? new int[0] : offers.hatchFacings();
     }
 
     HologramState.Cell nativeDeclarationRow(HologramState.Cell cell) throws java.io.IOException {

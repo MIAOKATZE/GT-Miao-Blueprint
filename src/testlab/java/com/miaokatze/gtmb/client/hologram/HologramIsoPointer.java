@@ -13,6 +13,8 @@ import org.lwjgl.input.Mouse;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
+import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
 /** Substitute only the current LWJGL3ify event in the private client. Never enqueue input or move the OS cursor. */
@@ -42,6 +44,22 @@ final class HologramIsoPointer implements AutoCloseable {
         var field = shim.getDeclaredField(name);
         field.setAccessible(true);
         return field;
+    }
+
+    int[] dockPoint(CameraFrame frame, Action action) throws Exception {
+        var dock = HologramDock.INSTANCE;
+        var face = dock.face();
+        require(face.enabled(action), "Unavailable dock action " + action + " in " + face.context);
+        int fromX = dock.x() + face.left(action) + face.width(action) / 2;
+        int fromY = dock.y() + face.top(action) + face.height(action) / 2;
+        gui(frame, fromX, fromY);
+        return new int[] { fromX, fromY };
+    }
+
+    void gui(CameraFrame frame, double x, double y) throws IllegalAccessException {
+        at(
+            (int) ((x + .5) * frame.displayWidth() / frame.scaledWidth()),
+            frame.displayHeight() - 1 - (int) ((y + .5) * frame.displayHeight() / frame.scaledHeight()));
     }
 
     void at(int px, int py) throws IllegalAccessException {

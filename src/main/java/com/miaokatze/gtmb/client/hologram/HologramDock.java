@@ -72,7 +72,13 @@ final class HologramDock implements CameraOverlay {
         return (int) CameraPointerCapture.guiY(Mouse.getY(), Minecraft.getMinecraft().displayHeight, screenH);
     }
 
+    @Override
+    public CameraOverlay worldGesture(int button) {
+        return button == 0 && HologramAdjust.INSTANCE.active() ? HologramAdjust.INSTANCE : null;
+    }
+
     void hide() {
+        HologramAdjust.INSTANCE.finish();
         if (context == Context.NONE) return;
         cancel();
         identity = null;
@@ -115,6 +121,8 @@ final class HologramDock implements CameraOverlay {
         narrow = compact;
         initialized = true;
         identity = HologramDockActions.identity(context);
+        face.adjustable = next == Context.LOCKED;
+        HologramAdjust.INSTANCE.draw(face, mouseX(), mouseY(), now);
         face.context = context.name();
         face.canUnlock = context.canUnlock();
         face.canRotate = context.canRotate();
@@ -163,6 +171,7 @@ final class HologramDock implements CameraOverlay {
         if (button != 0 || animating || !contains(x, y)) return;
         Action action = face.hit(x - left, y - top);
         if (action == Action.NONE || !face.enabled(action)) return;
+        hoverSince = System.nanoTime();
         face.pressed = action;
         pressedIdentity = identity;
         startX = x;
@@ -206,7 +215,11 @@ final class HologramDock implements CameraOverlay {
             case ISO -> camera.standardView();
             case TOP -> camera.overheadView();
             case SLICE -> camera.toggleSlice();
-            case ROTATE -> HologramDockActions.rotate(context, HologramClient.controlHeld());
+            case ADJUST, SNAP, UNDO, REDO, COPY, PASTE, REMOVE -> {
+                HologramAdjust.INSTANCE.action(action);
+                hoverSince = System.nanoTime() + 600_000_000L;
+            }
+            case ROTATE, SPIN -> HologramDockActions.rotate(context, HologramClient.controlHeld());
             case PRIMARY -> HologramDockActions.primary(context);
             case UNLOCK -> HologramDockActions.unlock(context);
             default -> {}

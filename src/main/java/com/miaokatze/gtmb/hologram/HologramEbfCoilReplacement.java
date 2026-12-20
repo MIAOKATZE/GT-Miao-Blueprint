@@ -165,6 +165,23 @@ final class HologramEbfCoilReplacement {
         return new IOException("无法检查高炉周边的区块。请走近高炉后重试。");
     }
 
+    /** Optional local display evidence only. Never admits a replacement or consults live coil state. */
+    static int[] previewOffsets(Object context) {
+        if (context == null || context.getClass() != MTEElectricBlastFurnace.class) return null;
+        try {
+            int[] result = new int[COILS * 3];
+            int i = 0;
+            for (var offset : declaredPositions((MTEElectricBlastFurnace) context)) {
+                result[i++] = offset.x();
+                result[i++] = offset.y();
+                result[i++] = offset.z();
+            }
+            return result;
+        } catch (IOException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
     private static Set<HologramStructureCursor.Offset> declaredPositions(MTEElectricBlastFurnace machine)
         throws IOException {
         var elements = machine.getStructureDefinition()

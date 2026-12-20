@@ -207,6 +207,7 @@ final class HologramNativeViewport {
 
     final HologramNativeBlueprintDraft draft;
     final HologramNativeLocalConstruction.Prepared placement;
+    final boolean copyable;
     final String placementFailure;
     final Index index;
     final int[] bounds;
@@ -328,11 +329,13 @@ final class HologramNativeViewport {
             } catch (IOException invalid) {
                 reason = invalid.getMessage();
             }
+        boolean reusable = !share || previous.copyable;
         if (!share) for (var usage : geometry.counts()
             .entrySet()) {
                 if (!current.getAsBoolean()) throw new IOException("原生蓝图读取已取消");
                 long d = usage.getKey();
                 var resolved = draft.resolve(d, geometry.wrapper(d));
+                reusable &= HologramPlacementQueue.copyable(resolved.row);
                 descriptors.put(d, new Resolved(resolved, capacity));
                 if (targets != null) try {
                     targets.collect(d, resolved, usage.getValue());
@@ -347,6 +350,7 @@ final class HologramNativeViewport {
             reason = invalid.getMessage();
         }
         placement = prepared;
+        copyable = reusable && prepared != null;
         placementFailure = java.util.Objects.toString(reason, "");
         var f = draft.revision()
             .source()

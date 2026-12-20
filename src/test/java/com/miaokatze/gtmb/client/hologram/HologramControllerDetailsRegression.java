@@ -645,12 +645,17 @@ public final class HologramControllerDetailsRegression {
             .setTag("candidates", first);
         rows.getCompoundTagAt(1)
             .setTag("candidates", second);
+        rows.getCompoundTagAt(0)
+            .setByteArray("candidateFacingMasks", new byte[] { 4, 0 });
+        rows.getCompoundTagAt(1)
+            .setByteArray("candidateFacingMasks", new byte[] { 0, 8 });
         HologramState nativeTarget = new HologramState(source);
         NBTTagCompound request = new NBTTagCompound();
         request.setInteger("selected", 0);
         request.setIntArray("selectedIndices", new int[] { 0, 1 });
         request.setInteger("choiceindex", 0);
         request.setTag("expectedSample", hatchSample);
+        HologramHatchBatchRegression.run(source, request, hatch);
         List<HologramState.Cell> changed = new ArrayList<>();
         HologramLocalControllerEdits.apply(nativeTarget, nativeTarget, "pin", request, changed::add);
         SimpleAssert.that(

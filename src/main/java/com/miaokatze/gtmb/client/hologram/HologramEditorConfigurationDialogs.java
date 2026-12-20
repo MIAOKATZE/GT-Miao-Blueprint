@@ -103,6 +103,10 @@ final class HologramEditorConfigurationDialogs {
         return viewport;
     }
 
+    static int channelLeft(int width) {
+        return width >= 560 ? width - 354 : Math.max(0, (width - Math.min(346, Math.max(160, width - 24))) / 2);
+    }
+
     private ModularPanel dialog(String name, Supplier<String> title, IWidget body, Runnable close, int height) {
         Dialog<?> panel = new Dialog<Object>(ui.panelName("gtmb_editor_configuration_" + name)) {
 
@@ -139,6 +143,7 @@ final class HologramEditorConfigurationDialogs {
                         .dropDraggable(true);
                 close.run();
             });
+        if ("channels".equals(name)) panel.left(() -> channelLeft(ui.host.screenWidth()), Unit.Measure.PIXEL);
         if (ui.session.isTutorial())
             panel.top(
                 () -> Math.max(
@@ -584,6 +589,11 @@ final class HologramEditorConfigurationDialogs {
             note(() -> projectorOr("native.channel.current", "当前 %1$s", channelSummary(optionCapability()))).expanded()
                 .height(22));
         content.child(header);
+        content.child(
+            visibleRow(
+                note(() -> ui.preview.channelScope.summary(ui)).height(20),
+                20,
+                () -> ui.preview.channelScope.visible(ui) != null));
         ListWidget<IWidget, ?> rows = list().name("config.options.rows");
         for (int row = 0; row < 7; row++) {
             final int slot = row;
@@ -598,6 +608,8 @@ final class HologramEditorConfigurationDialogs {
                 .height(22)
                 .tooltipBuilder(t -> {
                     t.addLine(optionText(slot));
+                    String stock = ui.preview.channelScope.inventory(ui, optionRow(slot));
+                    if (!stock.isEmpty()) t.addLine(stock);
                     t.addLine(reason());
                 })
                 .tooltipAutoUpdate(true);
@@ -732,13 +744,14 @@ final class HologramEditorConfigurationDialogs {
                 boolean selected = ui.config.nativeController() ? ui.preview.selection()
                     .size() == 1 && HologramLocalControllerEdits.matchesCandidate(stack, cell.targetStack)
                     : cell.chosenChoice == index;
-                return (selected ? "✓ " : "") + candidateLabel(stack, cell, index)
+                return (selected ? "✓ " : ui.config.candidateMark(index)) + candidateLabel(stack, cell, index)
                     + (ui.config.nativeController() ? "" : " ×" + candidateCount(index));
             },
                 () -> ui.config.targetSelectionReason()
                     .isEmpty() && candidate(slot) != null,
                 () -> candidate(slot) == null ? projectorOr("native.ui.no_candidates_on_this_page", "本页无候选")
-                    : ui.config.nativeController() ? candidate(slot).getDisplayName()
+                    : ui.config.nativeController()
+                        ? candidate(slot).getDisplayName() + " · " + ui.config.candidateNote()
                         : candidate(slot).getDisplayName()
                             + (" " + projectorOr("native.ui.available_from_enabled_sources", "· 已启用来源可用") + " ")
                             + candidateCount(candidateIndex(slot))

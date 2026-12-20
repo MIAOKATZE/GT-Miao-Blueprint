@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import net.minecraft.init.Blocks;
+
+import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.api.camera.CameraIntersections;
+import com.miaokatze.miaokatzecore.api.camera.CameraRay;
+import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
+import com.miaokatze.miaokatzecore.api.camera.RayInterval;
+
+/** Pick the first drawn projection voxel without scanning its sections or reading the terrain. */
+final class HologramAdjustPick {
+
+    private HologramAdjustPick() {}
+
+    private static MiaoVisonLiteRenderer.WorldTransform transform(HologramState state, int[] anchor,
+        HologramPreviewPose pose) {
+        return new MiaoVisonLiteRenderer.WorldTransform(
+            anchor[0] - state.data.getInteger("x"),
+            anchor[1] - state.data.getInteger("y"),
+            anchor[2] - state.data.getInteger("z"),
+            pose,
+            HologramLocalPlacement.localPivot(state));
+    }
+
+    static double[] bounds(HologramState state, int[] anchor, HologramPreviewPose pose) {
+        int[] b = state.worldBounds();
+        return HologramWorldMesh.bounds(transform(state, anchor, pose), b[0], b[1], b[2], b[3], b[4], b[5]);
+    }
+
+    static double hit(HologramLocalPlacement placement, RayInterval interval, HeightSlice slice) {
+        if (!placement.locked()) return Double.NaN;
+        return hit(placement.display(), placement.anchor(), placement.previewPose(), interval, slice);
+    }
+
+    static double hit(HologramState state, int[] anchor, HologramPreviewPose pose, RayInterval interval,
+        HeightSlice slice) {
+        if (state == null || anchor == null || pose == null || interval == null) return Double.NaN;
+        var position = transform(state, anchor, pose);
+        var geometry = new HologramRenderGeometry(state);
+        int layer = HologramRenderer.projectionLayer;
+        boolean current = state.data.getInteger("mode") == 2;
+        HologramNativeMesh.CellFilter visible = (ordinal, x, y, z, cell) -> {
+            if (!cell.anchor && layer != Integer.MAX_VALUE && y - state.data.getInteger("y") != layer) return false;
+            if (cell.anchor && !state.data.getBoolean("virtual")) return false;
+            if (HologramJobVisuals.completed(state, ordinal, cell) || !current && cell.status.equals("removed"))
+                return false;
+            var block = cell.block(HologramNativeDifference.renderActual(cell, current));
+            if (block == null || block == Blocks.air || HologramNativeRenderRegistry.invisible(cell, current))
+                return false;
+            return HologramAssemblyAnimation.projectionRevision() == 0
+                || !HologramWorldMesh.overlaps(position, x, y, z, HologramAssemblyAnimation::previewCell);
+        };
+        return trace(
+            interval,
+            slice,
+            position,
+            state.worldBounds(),
+            (x, y, z) -> geometry.at(x, y, z, visible) != null);
+    }
+
+    /** Slice in world Y first. Inverting the rigid cell-center transform preserves ray distances. */
+    static double trace(RayInterval interval, HeightSlice slice, MiaoVisonLiteRenderer.WorldTransform position, int[] b,
+        HologramAssemblyField.Occupied occupied) {
+        RayInterval clipped = interval.clip(slice);
+        if (clipped == null) return Double.NaN;
+        CameraRay ray = clipped.ray();
+        double[] origin = position.pose
+            .inverse(ray.originX() - position.x - .5, ray.originY() - position.y - .5, ray.originZ() - position.z - .5);
+        double[] direction = position.pose.inverse(ray.directionX(), ray.directionY(), ray.directionZ());
+        CameraRay local = new CameraRay(
+            origin[0] + position.pivot[0] + .5,
+            origin[1] + position.pivot[1] + .5,
+            origin[2] + position.pivot[2] + .5,
+            direction[0],
+            direction[1],
+            direction[2]);
+        double start = CameraIntersections
+            .aabb(local, b[0], b[1], b[2], b[3], b[4], b[5], clipped.minDistance(), clipped.maxDistance());
+        if (Double.isNaN(start)) return Double.NaN;
+        Double hit = HologramLoadedRayTrace.trace(
+            local,
+            start,
+            clipped.maxDistance(),
+            (x, y, z) -> x >= b[0] && y >= b[1] && z >= b[2] && x < b[3] && y < b[4] && z < b[5],
+            (x, y, z, from, to) -> occupied.at(x, y, z) ? from : null).hit;
+        return hit == null ? Double.NaN : hit;
+    }
+}

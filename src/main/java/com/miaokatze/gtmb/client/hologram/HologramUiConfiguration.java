@@ -64,10 +64,12 @@ final class HologramUiConfiguration {
     private int hatchFilterTier = -1;
 
     private CandidateSelection nativeCandidateSelection;
+    private int checkedHatch = -1;
+    private HologramHatchBatch hatchBatch;
 
     @Desugar
     private record CandidateSelection(List<HologramState.Cell> structure, int selectionVersion, int primary,
-        HologramState.Cell cell, BitSet candidates, String issue) {}
+        HologramState.Cell cell, BitSet candidates, BitSet visible, String issue) {}
 
     private int presetTier = -1;
 
@@ -496,12 +498,17 @@ final class HologramUiConfiguration {
                 .isEmpty()) return nativeCandidateSelection.issue();
             int count = ui.preview.selection()
                 .size();
-            if (nativeCandidateSelection.candidates()
+            if (nativeCandidateSelection.visible()
                 .isEmpty())
                 return count > 1 ? projectorOr("native.selection.no_common", "所选格没有共同目标，请少选几格再试。")
                     : projectorOr("native.selection.no_candidate", "这格没有可选目标。");
-            if (filteredHatches().isEmpty())
+            List<Integer> filtered = filteredHatches();
+            if (filtered.isEmpty())
                 return projectorOr("native.ui.no_candidates_match_this_filter_change_the", "本筛选无候选，请更换类型或等级。");
+            if (hatchBatch != null && filtered.contains(checkedHatch)) return hatchBatch.note();
+            if (count > 1) for (int index : filtered)
+                if (HologramLocalControllerEdits.isNativeHatch(candidateCell().candidates.get(index)))
+                    return projectorOr("native.selection.batch_check", "已选 %s 格。点仓室检查，× 表示型号不通用。", count);
             return count > 1 ? projectorOr("native.selection.apply_to", "点选一个目标，应用到 %s 格。", count)
                 : projectorOr("native.selection.edit_tip", "为所选格更换外壳或仓室。");
         }
@@ -549,7 +556,7 @@ final class HologramUiConfiguration {
 
     private int nextCandidate(HologramState.Cell cell, int from) {
         if (nativeController() && hatchDrawer) return nativeCandidateSelection == null ? -1
-            : nativeCandidateSelection.candidates()
+            : nativeCandidateSelection.visible()
                 .nextSetBit(from);
         return from < cell.candidates.size() ? from : -1;
     }
@@ -571,6 +578,8 @@ final class HologramUiConfiguration {
         if (cached != null && cached.structure() == state.cells
             && cached.selectionVersion() == selection.version()
             && cached.primary() == primary.index) return;
+        checkedHatch = -1;
+        hatchBatch = null;
         try {
             HologramState.Cell declared = root.nativeDeclarationRow(primary);
             BitSet common = new BitSet(declared.candidates.size());
@@ -578,6 +587,7 @@ final class HologramUiConfiguration {
                 if (HologramLocalControllerEdits.canPinNativeTarget(declared, declared.candidates.get(index)))
                     common.set(index);
             }
+            BitSet visible = (BitSet) common.clone();
             var selected = selection.indexCursor();
             while (!common.isEmpty() && selected.hasNext()) {
                 HologramState.Cell cell = state.cells.get(selected.next());
@@ -593,12 +603,17 @@ final class HologramUiConfiguration {
                         || row.candidateIndex(candidate) < 0) common.clear(index);
                 }
             }
+            // Non-common hatch rows are inspection-only. The pin guard below still requires the intersection.
+            for (int i = visible.nextSetBit(0); i >= 0; i = visible.nextSetBit(i + 1))
+                if (!common.get(i) && !HologramLocalControllerEdits.isNativeHatch(declared.candidates.get(i)))
+                    visible.clear(i);
             nativeCandidateSelection = new CandidateSelection(
                 state.cells,
                 selection.version(),
                 primary.index,
                 declared,
                 common,
+                visible,
                 "");
         } catch (IOException | RuntimeException | LinkageError unavailable) {
             com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.debug("Selected structure offers unavailable", unavailable);
@@ -608,8 +623,37 @@ final class HologramUiConfiguration {
                 primary.index,
                 primary,
                 new BitSet(),
+                new BitSet(),
                 projectorOr("native.replace.candidates_unavailable", "无法读取这版目标的部件候选。"));
         }
+    }
+
+    String candidateMark(int index) {
+        if (nativeCandidateSelection == null || index < 0) return "";
+        if (checkedHatch == index && hatchBatch != null) return hatchBatch.ready() ? "✓ " : "× ";
+        return nativeCandidateSelection.candidates()
+            .get(index) ? "" : "× ";
+    }
+
+    private boolean checkHatch(int index, ItemStack model) {
+        if (checkedHatch == index && hatchBatch != null && hatchBatch.ready()) return true;
+        hatchBatch = null;
+        HologramScreen root = ui.host.parent();
+        HologramHatchBatch check = new HologramHatchBatch();
+        try {
+            for (int selected : ui.preview.selection()
+                .indices())
+                check.check(
+                    root.nativeDeclarationRow(ui.session.state().cells.get(selected)),
+                    model,
+                    root::candidateFacings);
+        } catch (IOException | RuntimeException | LinkageError unavailable) {
+            ui.session.notice = projectorOr("native.replace.candidates_unavailable", "无法读取这版目标的部件候选。");
+            return false;
+        }
+        checkedHatch = index;
+        hatchBatch = check;
+        return false;
     }
 
     boolean pinCandidate(int index) {
@@ -619,9 +663,19 @@ final class HologramUiConfiguration {
         if (cell == null || index < 0
             || index >= cell.candidates.size()
             || nativeController() && (!hatchDrawer || nativeCandidateSelection == null
-                || !nativeCandidateSelection.candidates()
+                || !nativeCandidateSelection.visible()
                     .get(index)))
             return false;
+        if (nativeController()) {
+            ItemStack model = cell.candidates.get(index);
+            if (ui.preview.selection()
+                .size() > 1 && HologramLocalControllerEdits.isNativeHatch(model) && !checkHatch(index, model))
+                return false;
+            if (!nativeCandidateSelection.candidates()
+                .get(index)) return false;
+            checkedHatch = -1;
+            hatchBatch = null;
+        }
         NBTTagCompound request = new NBTTagCompound();
         request.setInteger("selected", cell.index);
         request.setInteger("choiceindex", index);
@@ -1236,6 +1290,7 @@ final class HologramUiConfiguration {
             int index = id - 15000;
             if (index < ui.config.hatchRoles()
                 .size()) {
+                hatchBatch = null;
                 this.hatchRole = index;
                 this.hatchOffset = 0;
                 if (!ui.config.availableTiers()
@@ -1440,11 +1495,13 @@ final class HologramUiConfiguration {
                             .size() - 7));
                 return true;
             case 98:
+                hatchBatch = null;
                 this.hatchFilterTier = -1;
                 this.hatchOffset = 0;
                 return true;
             case 117:
             case 118:
+                hatchBatch = null;
                 this.hatchFilterTier = HologramTargetTiers
                     .steppedTier(ui.config.availableTiers(), this.hatchFilterTier, id == 117 ? -1 : 1);
                 this.hatchOffset = 0;

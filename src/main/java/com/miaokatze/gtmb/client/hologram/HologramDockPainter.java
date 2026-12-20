@@ -18,7 +18,8 @@ import com.miaokatze.miaoui.core.UiBehaviors;
 final class HologramDockPainter {
 
     private static final Action[] BUTTONS = { Action.FOLD, Action.PLANE, Action.LOWER, Action.RAISE, Action.FOCUS,
-        Action.ISO, Action.TOP, Action.ROTATE, Action.SLICE, Action.UNLOCK, Action.PRIMARY };
+        Action.ISO, Action.TOP, Action.ROTATE, Action.SLICE, Action.UNLOCK, Action.PRIMARY, Action.ADJUST, Action.SPIN,
+        Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP };
 
     private HologramDockPainter() {}
 
@@ -42,7 +43,8 @@ final class HologramDockPainter {
     private static void paint(HologramDockFace face, int x, int y) {
         boolean dragging = face.pressed == Action.HEADER;
         boolean header = face.hover == Action.HEADER;
-        String state = text("state." + face.context);
+        String state = text(face.editing ? "editing" : "state." + face.context);
+        if (face.count > 1) state += " ×" + face.count;
         if (face.collapsed) {
             boolean hover = face.hover == Action.FOLD, down = face.pressed == Action.FOLD;
             (hover || down ? HologramEditorTheme.button(true, down, hover) : HologramEditorTheme.PANEL)
@@ -94,14 +96,16 @@ final class HologramDockPainter {
         String hint = face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);
         if (face.canPrimary && Minecraft.getMinecraft().fontRenderer.getStringWidth(hint) > 126)
             hint = text("exitShort");
+        if (face.editing) hint = text(face.message);
         label(hint, x + 8, y + 105, 128, 13, HologramEditorTheme.MUTED);
     }
 
     private static void button(HologramDockFace face, Action action, int x, int y) {
         boolean enabled = face.enabled(action), hover = face.hover == action && enabled;
         boolean down = face.pressed == action && hover;
-        boolean active = action == Action.PLANE && face.planeY >= 0 || action == Action.SLICE && face.slice;
-        boolean primary = action == Action.PRIMARY && enabled && !down;
+        boolean active = action == Action.SNAP && face.snap || action == Action.PLANE && face.planeY >= 0
+            || action == Action.SLICE && face.slice;
+        boolean primary = (action == Action.PRIMARY || action == Action.ADJUST && face.editing) && enabled && !down;
         int w = face.width(action), h = face.height(action);
         GL11.glColor4f(1, 1, 1, 1);
         HologramEditorNativeTheme.background(enabled, active || down, hover && !down, primary)
@@ -132,7 +136,11 @@ final class HologramDockPainter {
             case FOCUS -> text("focus");
             case ISO -> text("iso");
             case TOP -> text("top");
-            case ROTATE -> text("rotate");
+            case ROTATE, SPIN -> text("rotate");
+            case ADJUST -> text(face.pending ? "cancel" : face.editing ? "done" : "adjust");
+            case REMOVE, COPY, PASTE, UNDO, REDO, SNAP -> text(
+                action.name()
+                    .toLowerCase(java.util.Locale.ROOT));
             case SLICE -> text("slice");
             case UNLOCK -> text("unlock");
             case PRIMARY -> text("primary." + face.context);
@@ -166,9 +174,15 @@ final class HologramDockPainter {
             case FOCUS -> text("tip.focus");
             case ISO -> text("tip.iso");
             case TOP -> text("tip.top");
-            case ROTATE -> text("tip.rotate");
+            case ROTATE, SPIN -> text("tip.rotate");
+            case ADJUST -> text(face.pending ? "tip.cancel" : face.editing ? "tip.done" : "tip.adjust");
+            case COPY -> text(face.copy || !face.selected ? "tip.copy" : "tip.restricted");
+            case REMOVE, PASTE, UNDO, REDO, SNAP -> text(
+                "tip." + face.hover.name()
+                    .toLowerCase(java.util.Locale.ROOT));
             case SLICE -> text("tip.slice");
-            case UNLOCK -> text("CUT_LOCKED".equals(face.context) ? "tip.move" : "tip.unlock");
+            case UNLOCK -> text(
+                face.count > 1 ? "tip.keep" : "CUT_LOCKED".equals(face.context) ? "tip.move" : "tip.unlock");
             case PRIMARY -> face.canPrimary ? text("tip." + face.context) : waiting(face, true);
             default -> "";
         };

@@ -37,6 +37,8 @@ final class HologramUiPreview {
         this.ui = ui;
     }
 
+    final HologramChannelScope channelScope = new HologramChannelScope();
+
     int selected = -1;
 
     int layer;
@@ -230,11 +232,20 @@ final class HologramUiPreview {
                 return;
             }
             HologramState display = configureControllerSiteDisplay(viewport, snapshot);
+            viewport.channelCells = display == snapshot ? channelScope.visible(ui) : null;
+            // Fit into the visible space beside the modal without changing the user's camera or selection.
+            int available = viewportWidth();
+            int screen = ui.host.screenWidth();
+            if (screen >= 560 && (ui.config.drawer || !ui.config.optionChannel.isEmpty())) {
+                var gui = ui.canvas.nativeGuiViewport();
+                double room = HologramEditorConfigurationDialogs.channelLeft(screen) - gui.x() - 6;
+                if (room >= 128 && room < gui.width()) available = (int) (available * room / gui.width());
+            }
             hovered = viewport.preview(
                 display,
                 0,
                 0,
-                viewportWidth(),
+                available,
                 previewHeight(),
                 yaw,
                 pitch,
@@ -256,6 +267,7 @@ final class HologramUiPreview {
             if (!ui.hatchPlacement.active() && moveHandles && canMoveSelection() && previewInteractive())
                 drawGizmo(mx, my);
         } finally {
+            viewport.channelCells = null;
             viewport.hatchPlacement = null;
             viewport.hatchCompatibility = null;
             GL11.glPopAttrib();

@@ -30,6 +30,57 @@ public final class HologramChannelShortcutRegression {
         rows.appendTag(material(target, "another"));
         check(rows, target, -1);
         check(rows, null, -1);
+        scope(target);
+    }
+
+    private static void scope(ItemStack target) {
+        var data = new NBTTagCompound();
+        data.setBoolean("localStandardController", true);
+        var cells = new NBTTagList();
+        var cap = material(target, "coil");
+        int[] offsets = new int[48];
+        for (int i = 0; i < 17; i++) {
+            var row = new NBTTagCompound();
+            int x = i % 8;
+            int y = i / 8 + 1;
+            row.setInteger("x", x);
+            row.setInteger("dx", x);
+            row.setInteger("y", y);
+            row.setInteger("dy", y);
+            row.setString("wantId", "minecraft:wool");
+            row.setTag("targetStack", target.writeToNBT(new NBTTagCompound()));
+            cells.appendTag(row);
+            if (i < 16) {
+                offsets[i * 3] = x;
+                offsets[i * 3 + 1] = y;
+            }
+        }
+        data.setTag("cells", cells);
+        var state = new HologramState(data);
+        var scope = new HologramChannelScope();
+        if (scope.update(state, cap, Integer.MAX_VALUE, 0)
+            .cardinality() != 17) throw new AssertionError("Unproven material reference omitted a matching target");
+        var declared = (NBTTagCompound) cap.copy();
+        declared.setIntArray("coilOffsets", offsets);
+        var all = scope.update(state, declared, Integer.MAX_VALUE, 0);
+        if (all.cardinality() != 16 || all.get(16))
+            throw new AssertionError("A matching material outside the declaration leaked into the channel");
+        for (int layer = 1; layer <= 3; layer++) {
+            var shown = scope.update(state, declared, layer, 0);
+            for (int i = 0; i < 17; i++) if (shown.get(i) != (i < 16 && i / 8 + 1 == layer))
+                throw new AssertionError("Channel slice retained a hidden cell or lost a visible one");
+        }
+        offsets[0] = 1;
+        var duplicate = (NBTTagCompound) cap.copy();
+        duplicate.setIntArray("coilOffsets", offsets);
+        if (scope.update(state, duplicate, Integer.MAX_VALUE, 0)
+            .cardinality() != 17) throw new AssertionError("Incomplete declaration accepted as proof");
+        ItemStack named = target.copy();
+        named.setStackDisplayName("other");
+        ItemStack[] inventory = { null, target, named, new ItemStack(Blocks.wool, 11, 2),
+            new ItemStack(Blocks.wool, 4, 1) };
+        if (HologramChannelScope.count(inventory, target) != 12)
+            throw new AssertionError("Stock must match item, damage and tags");
     }
 
     private static void check(NBTTagList rows, ItemStack target, int index) {

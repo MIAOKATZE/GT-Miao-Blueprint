@@ -26,6 +26,9 @@ final class HologramLocalPlacement {
     private int dimension;
     private boolean locked, submitting;
     private long lockGeneration;
+    private final HologramPlacementQueue queue = new HologramPlacementQueue(() -> lockGeneration++);
+    private int completed;
+    private boolean queuedReview;
     private String toolId = "";
     private ItemStack unlinkedTool;
     private ItemStack continuousController;
@@ -53,6 +56,7 @@ final class HologramLocalPlacement {
         if (!Double.isFinite(yaw)) return;
         int[] step = HologramWorldFlow
             .nudgeOffset(yaw, HologramCutInput.nudgeDirection(fired, HologramClient.altHeld()));
+        if (HologramAdjust.INSTANCE.nudge(step)) return;
         int x = anchor[0] + step[0], y = anchor[1] + step[1], z = anchor[2] + step[2];
         if (HologramWorldFlow.worldPosition(x, y, z, mc.theWorld.getHeight())) {
             anchor = new int[] { x, y, z };
@@ -95,6 +99,40 @@ final class HologramLocalPlacement {
 
     boolean locked() {
         return locked;
+    }
+
+    HologramPlacementQueue queue() {
+        return queue;
+    }
+
+    int completed() {
+        return completed;
+    }
+
+    HologramPlacementQueue.Spot spot() {
+        return locked && anchor != null ? new HologramPlacementQueue.Spot(anchor[0], anchor[1], anchor[2], pose) : null;
+    }
+
+    void adjust(HologramPlacementQueue.Spot spot) {
+        if (!locked || submitting) return;
+        lastAim = anchor = spot.anchor();
+        pose = spot.pose();
+        lockGeneration++;
+    }
+
+    boolean canCopy() {
+        return locked && !submitting && source != null && activeHeld() && copyableSource();
+    }
+
+    private boolean copyableSource() {
+        return source.draft == null && !source.localId.isEmpty()
+            && source.publicId.isEmpty()
+            && source.nativeReceipt != null
+            && source.nativeVersion != null
+            && source.nativeVersion.getAsBoolean()
+            && display.nativeViewport != null
+            && display.nativeViewport.copyable
+            && !com.miaokatze.gtmb.hologram.HologramRecovery.hasSeal(continuousController);
     }
 
     int[] anchor() {
@@ -270,13 +308,19 @@ final class HologramLocalPlacement {
 
     void turn(boolean vertical) {
         if (!activeHeld() || submitting) return;
+        if (HologramAdjust.INSTANCE.rotate(vertical)) return;
         pose = pose.turn(vertical);
         lockGeneration++;
     }
 
     void use(boolean shift) {
-        if (!activeHeld() || submitting) return;
+        if (!activeHeld() || submitting || HologramAdjust.INSTANCE.active()) return;
         if (shift && locked) {
+            if (!queue.others()
+                .isEmpty()) {
+                HologramClient.localPlacementNotice("请先在调整中移除副本，再解锁投影。");
+                return;
+            }
             locked = false;
             anchor = null;
             lockGeneration++;
@@ -318,6 +362,16 @@ final class HologramLocalPlacement {
     void quick() {
         Minecraft mc = Minecraft.getMinecraft();
         if (!carried() || submitting || mc.currentScreen != null || !activeHeld()) return;
+        if (HologramAdjust.INSTANCE.active()) return;
+        if (!queue.others()
+            .isEmpty() || queuedReview) {
+            if (!locked) {
+                HologramClient.localPlacementNotice("请先锁定副本，再审核材料。");
+                return;
+            }
+            use(false);
+            return;
+        }
         var visible = MiaoVisonLiteRenderer.lastWorldRenderWitness();
         int[] at = locked ? anchor
             : visible != null && visible.state == display ? visible.anchor() : HologramClient.localPlacementAnchor();
@@ -395,8 +449,23 @@ final class HologramLocalPlacement {
     /** Completed construction: carried controllers continue placing until stock runs out or Esc is pressed. */
     void finish(Submission submission, boolean retire, boolean controllerRemaining) {
         if (!submission.owns(this)) return;
+        if (retire) completed++;
+        if (retire && !queue.others()
+            .isEmpty() && (!carried() || controllerRemaining)) {
+            if (world != null && (!currentContext() || source == null || !copyableSource())) {
+                clear();
+                HologramClient.localPlacementNotice("放置来源已改变，已停止后续副本。");
+                return;
+            }
+            queuedReview = true;
+            retry();
+            adjust(queue.advance());
+            if (world != null) HologramClient.localPlacementNotice("已切换至下一份投影，请重新审核材料。");
+            return;
+        }
         if (retire && continuousController != null) {
             if (controllerRemaining && (world == null || currentContext())) {
+                queuedReview = false;
                 locked = false;
                 anchor = null;
                 lockGeneration++;
@@ -472,6 +541,9 @@ final class HologramLocalPlacement {
     }
 
     void clear() {
+        completed = 0;
+        queuedReview = false;
+        queue.setOthers(java.util.Collections.emptyList());
         var dying = source;
         if (display != null) HologramRenderer.releaseWorldFor(display);
         if (dying != null) HologramClientRemoteNativePlacement.release(dying);

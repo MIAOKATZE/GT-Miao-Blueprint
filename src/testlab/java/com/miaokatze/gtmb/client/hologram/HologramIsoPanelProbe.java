@@ -52,7 +52,8 @@ final class HologramIsoPanelProbe implements AutoCloseable {
     private final int[] anchor;
     private Step step = Step.WARMUP;
     private long start = System.nanoTime(), down;
-    private int fromX, fromY, side;
+    private int[] origin;
+    private int side;
     private double extent;
     private int[] frozen;
     private boolean targeted;
@@ -119,7 +120,7 @@ final class HologramIsoPanelProbe implements AutoCloseable {
             require(
                 Arrays.equals(frozen, new int[] { anchor[0] + 3, anchor[1], anchor[2] + 2 }),
                 "World cursor did not resume after leaving dock: " + Arrays.toString(frozen));
-            point(frame, Action.PRIMARY);
+            pointer.dockPoint(frame, Action.PRIMARY);
             pointer.event(-1, false, 1);
             extent = frame.projection()
                 .halfWidth();
@@ -148,7 +149,7 @@ final class HologramIsoPanelProbe implements AutoCloseable {
             if (elapsed < 720) return null;
             require(dock.visible() && camera.pickFrame() != null, "Inactive dock at " + step);
             String shot = verify(frame);
-            point(frame, step.action);
+            origin = pointer.dockPoint(frame, step.action);
             targeted = true;
             return shot;
         }
@@ -240,25 +241,12 @@ final class HologramIsoPanelProbe implements AutoCloseable {
         }
     }
 
-    private void point(CameraFrame frame, Action action) throws Exception {
-        var face = dock.face();
-        require(face.enabled(action), "Unavailable dock action " + action + " in " + face.context);
-        fromX = dock.x() + face.left(action) + face.width(action) / 2;
-        fromY = dock.y() + face.top(action) + face.height(action) / 2;
-        gui(frame, fromX, fromY);
-    }
-
-    private void gui(CameraFrame frame, double x, double y) throws IllegalAccessException {
-        pointer.at(
-            (int) ((x + .5) * frame.displayWidth() / frame.scaledWidth()),
-            frame.displayHeight() - 1 - (int) ((y + .5) * frame.displayHeight() / frame.scaledHeight()));
-    }
-
     private String drag(CameraFrame frame) throws Exception {
         double t = Math.min(1, (System.nanoTime() - down) / 1_400_000_000.0);
         double u = t * t * (3 - 2 * t);
         double endX = side > 0 ? 68 : frame.scaledWidth() - 92;
-        gui(frame, fromX + (endX - fromX) * u, fromY + (frame.scaledHeight() * .32 - fromY) * u);
+        pointer
+            .gui(frame, origin[0] + (endX - origin[0]) * u, origin[1] + (frame.scaledHeight() * .32 - origin[1]) * u);
         pointer.event(-1, false, 0);
         captured();
         if (t < 1) return null;
