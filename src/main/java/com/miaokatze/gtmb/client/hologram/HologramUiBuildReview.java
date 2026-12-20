@@ -160,12 +160,13 @@ final class HologramUiBuildReview implements LocalView {
 
     private boolean localMaterialsCurrent() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
+        HologramState state = ui.session.state();
         return localMaterials != null && root != null
-            && (ui.session.state().nativeViewport != null || ui.session.state().compactViewport != null
-                ? localMaterialPaneCurrent()
+            && state != null
+            && (state.nativeViewport != null || state.compactViewport != null ? localMaterialPaneCurrent()
                 : root.localMaterialOwnerCurrent(ui))
-            && localMaterials.current(ui.session.state(), ui.preview.layer)
-            && (ui.session.state().data.getBoolean("localStandardController")
+            && localMaterials.current(state, ui.preview.layer)
+            && (state.data.getBoolean("localStandardController")
                 || localMaterialSelectionVersion == ui.preview.selection()
                     .version()
                 || localMaterials.wholeLedgerStillSelected(ui.config.configuration()));
@@ -182,11 +183,13 @@ final class HologramUiBuildReview implements LocalView {
 
     private boolean localMaterialPaneCurrent() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
+        HologramState state = ui.session.state();
         return root != null && root.ui == ui
+            && state != null
             && ui.host.minecraft() != null
-            && ui.host.minecraft().currentScreen == root
-            && (root.localControllerStandard() || ui.session.localDocument()
-                && (ui.session.state().nativeViewport != null || ui.session.state().compactViewport != null));
+            && root.materialViewFocused(ui.host.minecraft())
+            && (state.data.getBoolean("localStandardController")
+                || ui.session.localDocument() && (state.nativeViewport != null || state.compactViewport != null));
     }
 
     private void retireStaleLocalMaterials() {
@@ -410,7 +413,12 @@ final class HologramUiBuildReview implements LocalView {
     @Override
     public void localAction(LocalAction action) {
         switch (action) {
-            case BACK -> closeLocalMaterials();
+            case BACK -> {
+                if (ui.host != null
+                    && ui.host.minecraft().currentScreen instanceof HologramIsoMaterialReviewScreen screen
+                    && screen.site().screen.ui.review == this) screen.deferAction(screen::returnToWorld);
+                else closeLocalMaterials();
+            }
             case REFRESH -> {
                 refreshLocalMaterials();
                 if (localMaterials != null) localMaterials.refreshSources();
@@ -481,6 +489,13 @@ final class HologramUiBuildReview implements LocalView {
                     .event("client.not_sent", null, "dispatch_declined");
             }
         }
+    }
+
+    void tickWorldMaterialQuote() {
+        retireStaleLocalMaterials();
+        var player = ui.host.minecraft().thePlayer;
+        if (localMaterials != null && player != null)
+            localMaterials.tick(player.inventory.mainInventory, player.inventory.currentItem);
     }
 
     private HologramMaterialConfirmationDialog activeMaterialDialog() {
@@ -743,6 +758,11 @@ final class HologramUiBuildReview implements LocalView {
                 else ui.session.send("cancel", null, true);
                 return true;
             case 54:
+                var host = ui.host.parent();
+                if (host != null && host.isoServerMaterialOnly()) {
+                    host.leaveIsoServerMaterials();
+                    return true;
+                }
                 dismissConfirmation();
                 if (ui.session.state().data.getBoolean("blueprintAwaitingConfirmation")) {
                     ui.library.libraryDrawer = true;

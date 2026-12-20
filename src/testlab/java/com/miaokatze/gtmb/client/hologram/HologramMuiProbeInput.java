@@ -15,6 +15,8 @@ import com.cleanroommc.modularui.api.widget.IWidget;
 import com.cleanroommc.modularui.screen.ModularScreen;
 import com.cleanroommc.modularui.screen.viewport.LocatedWidget;
 import com.miaokatze.gtmb.hologram.TestLabCommonOps;
+import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
+import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
 import me.eigenraven.lwjgl3ify.api.InputEvents;
 
@@ -233,6 +235,64 @@ final class HologramMuiProbeInput {
         evidence.put("dispatch", "ModularScreen.onMouseInputPre/onMousePressed/onMouseRelease");
         if (!disabled && (consumed || !handled))
             throw new IllegalStateException("Native input was intercepted or unhandled for target " + key);
+    }
+
+    /** CameraPose is a numeric payload, not a value-equal Java object. Compare the actual displayed geometry. */
+    static boolean sameIsoGeometry(CameraFrame left, CameraFrame right) {
+        if (left == null || right == null || left.ownerEpoch() != right.ownerEpoch()) return false;
+        var a = left.pose();
+        var b = right.pose();
+        return a.anchorX() == b.anchorX() && a.anchorY() == b.anchorY()
+            && a.anchorZ() == b.anchorZ()
+            && a.yawDegrees() == b.yawDegrees()
+            && a.pitchDegrees() == b.pitchDegrees()
+            && left.projection()
+                .halfWidth()
+                == right.projection()
+                    .halfWidth()
+            && left.displayedSlice()
+                .equals(right.displayedSlice());
+    }
+
+    /** The world quote may attach one real material panel, never a blueprint editor underlay. */
+    static void isoReviewOnly(HologramLibraryMaterialReviewScreen screen, CameraFrame before) {
+        var client = net.minecraft.client.Minecraft.getMinecraft();
+        var camera = HologramIsometricCamera.INSTANCE;
+        var frame = WorldCameraHooks.frame(HologramIsometricCamera.OWNER, client.theWorld);
+        TestLabCommonOps.require(
+            client.currentScreen == screen && camera.active()
+                && camera.pickFrame() == null
+                && sameIsoGeometry(before, frame),
+            "Material modal changed ISO camera");
+        var panels = screen.getScreen()
+            .getPanelManager()
+            .getOpenPanels();
+        TestLabCommonOps.require(
+            panels.size() == 2 && panels.stream()
+                .allMatch(
+                    p -> "gtmb_library_material_review".equals(p.getName())
+                        || "gtmb_local_material_review".equals(p.getName())),
+            "Saved/carried materials mounted a full editor or the wrong modal");
+    }
+
+    static void materialControl(HologramLibraryMaterialReviewScreen screen, int id)
+        throws ReflectiveOperationException {
+        var field = HologramLibraryMaterialReviewScreen.class.getDeclaredField("dialog");
+        field.setAccessible(true);
+        var dialog = field.get(screen);
+        TestLabCommonOps.require(dialog != null, "Expected a visible material dialog");
+        field = HologramMaterialConfirmationDialog.class.getDeclaredField("controlWidgets");
+        field.setAccessible(true);
+        var widget = (IWidget) ((java.util.Map<?, ?>) field.get(dialog)).get(id);
+        TestLabCommonOps.require(widget != null && widget.isValid(), "Missing actual material control: " + id);
+        var area = widget.getArea();
+        var matrix = LocatedWidget.of(widget)
+            .getTransformationMatrix();
+        int x = Math.round(matrix.transformX(area.width / 2, area.height / 2)),
+            y = Math.round(matrix.transformY(area.width / 2, area.height / 2));
+        TestLabCommonOps
+            .require(x >= 0 && x < screen.width && y >= 0 && y < screen.height, "Offscreen material control");
+        click(screen, x, y, 0);
     }
 
     static void scroll(HologramMuiScreen owner, int x, int y, int delta) {

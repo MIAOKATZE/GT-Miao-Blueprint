@@ -307,7 +307,12 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         escapeKeyDown = true;
         consumedEscapeNanos = event;
         if (HologramIsoStructure.INSTANCE.escape()) return;
-        if (!HologramAdjust.INSTANCE.escape()) closeFromKey();
+        if (HologramAdjust.INSTANCE.escape()) return;
+        if (HologramIsoSite.get() != null) {
+            HologramIsoSite.clear(false);
+            return;
+        }
+        closeFromKey();
     }
 
     void closeFromKey() {
@@ -332,6 +337,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
+        HologramIsoSite.clear(false);
         HologramDock.INSTANCE.close();
         planeHit = null;
         move = null;
@@ -580,6 +586,26 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             ray.originZ() + ray.directionZ() * distance);
     }
 
+    boolean visibleSiteCell(CameraFrame frame, RayInterval interval, HologramAdjustPick.Pick pick, int x, int y) {
+        if (frame == null || interval == null || pick == null || !sameFrame(frame, navigationFrame())) return false;
+        double end = Math.min(interval.maxDistance(), pick.distance + .002);
+        if (end <= interval.minDistance()) return false;
+        var previous = hit;
+        try {
+            int pixelX = (int) Math.floor((x + .5) * frame.displayWidth() / frame.scaledWidth());
+            int pixelY = frame.displayHeight() - 1
+                - (int) Math.floor((y + .5) * frame.displayHeight() / frame.scaledHeight());
+            boolean visible = trace(
+                new RayInterval(interval.ray(), interval.minDistance(), end),
+                frame.displayedSlice(),
+                pixelX,
+                pixelY);
+            return visible && (hit == null || hit.blockX == pick.x && hit.blockY == pick.y && hit.blockZ == pick.z);
+        } finally {
+            hit = previous;
+        }
+    }
+
     MovingObjectPosition hit() {
         Minecraft mc = Minecraft.getMinecraft();
         if (HologramDock.INSTANCE.overPointer() || HologramClient.cameraPlaneY() >= 0 || pickFrame() == null)
@@ -661,7 +687,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     boolean keepsGui(GuiScreen screen) {
-        return screen instanceof HologramLibraryMaterialReviewScreen || screen instanceof HologramQuickControllerScreen
+        return screen instanceof HologramIsoMaterialReviewScreen
+            || screen instanceof HologramLibraryMaterialReviewScreen
+            || screen instanceof HologramQuickControllerScreen
             || screen instanceof HologramPlacementLoadingScreen
             || screen instanceof HologramScreen
             || HologramCutClient.INSTANCE.keepsCamera(screen);

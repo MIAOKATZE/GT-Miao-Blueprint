@@ -619,6 +619,17 @@ public final class HologramClient {
                     .begin(state.data, anchor, HologramBackgroundTasks.commandSequence(state.session), input)) return;
             } else {
                 if (intent == HologramWorldFlow.Intent.OPEN) {
+                    if (HologramIsometricCamera.INSTANCE.active() && worldStage() == HologramWorldFlow.Stage.LOCKED
+                        && state != null
+                        && mc.theWorld == snapshotWorld
+                        && !state.session.isEmpty()) {
+                        // Modern local placements already opened their frozen material window above.
+                        // Ask the old locked server session for its own fresh quote, not a workspace tab.
+                        input.setString("action", "useAir");
+                        input.setString("session", state.session);
+                        HologramNetwork.sendAction(input);
+                        return;
+                    }
                     TileEntity tile = air ? null
                         : mc.theWorld
                             .getTileEntity(input.getInteger("x"), input.getInteger("y"), input.getInteger("z"));
@@ -701,6 +712,10 @@ public final class HologramClient {
             return;
         }
         if (worldStage() != HologramWorldFlow.Stage.MOVING) {
+            if (!controlHeld() && !shiftHeld() && !altHeld() && HologramIsoSite.idleInput()) {
+                if (usePressFence.consume()) HologramIsoSite.select();
+                return;
+            }
             if (worldStage() == HologramWorldFlow.Stage.WORKSPACE
                 && HologramCutClient.INSTANCE.mode() == HologramCutInput.Mode.BLUEPRINT
                 && controlHeld()
@@ -1539,6 +1554,7 @@ public final class HologramClient {
         if (!active && !wasActiveClientWork && !inputScreenChanged) return;
         wasActiveClientWork = active;
         HologramIsometricCamera.INSTANCE.tick();
+        HologramIsoSite.tick();
         HologramBackgroundTasks.tick();
         installDecoded(snapshotInbox.poll());
         prepareSnapshotStep();
@@ -2755,6 +2771,8 @@ public final class HologramClient {
         if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
+        if (HologramIsometricCamera.INSTANCE.active() && (mc.currentScreen instanceof HologramIsoMaterialReviewScreen
+            || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen)) return;
         if (constructionStarted && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();
             return;
@@ -2794,6 +2812,12 @@ public final class HologramClient {
             }
             return;
         }
+        if (HologramIsometricCamera.INSTANCE.active() && mc.currentScreen == null
+            && "placementReview".equals(nbt.getString("openPurpose"))) {
+            if (HologramPlacementReviewContext.isoWorldQuote(nbt)) HologramScreen.isoServerMaterials(next)
+                .openFrom(null);
+            return; // An incomplete or retired world quote must not open the workbench instead.
+        }
         restorePlacementDeidentification(next);
         if (!same && mc.currentScreen instanceof HologramScreen
             && ((HologramScreen) mc.currentScreen).hasPendingAeReviewNavigation()) {
@@ -2820,7 +2844,9 @@ public final class HologramClient {
         } else if (HologramPlacementReviewContext.returnToWorld(nbt)) {
             if (mc.currentScreen instanceof HologramScreen) {
                 HologramScreen screen = (HologramScreen) mc.currentScreen;
-                if (same && screen.retainsPlacementReview(next)) screen.updateState(next);
+                if (same && screen.retainsPlacementReview(next)
+                    && (!screen.isoServerMaterialOnly() || HologramPlacementReviewContext.isoWorldStillLocked(nbt)))
+                    screen.updateState(next);
                 else mc.displayGuiScreen(null);
             }
         } else
@@ -2989,6 +3015,7 @@ public final class HologramClient {
                 areaProjectorWorld() ? areaSelectionAnchor() : null);
             return;
         }
+        if (HologramIsoSite.render(worldPreview, event.partialTicks)) return;
         if (HologramLocalControllerGhost.render(mc, worldPreview, event.partialTicks)) return;
         if (state == null) return;
         String workspaceSession = mc.currentScreen instanceof HologramScreen screen && !screen.ui.session.isTutorial()

@@ -36,7 +36,7 @@ class HologramDockModesTest {
         face.structureActive = false;
         face.editing = false;
         face.context = "WORKSPACE";
-        assertNull(face.guideKey());
+        assertEquals("guide.sitePick", face.guideKey(), "first-time physical controller picking is discoverable");
         face.repeatable = true;
         assertEquals("guide.repeat", face.guideKey());
         assertEquals(Action.REPEAT, face.hit(80, 150));

@@ -14,6 +14,7 @@ final class HologramDockActions {
 
         NONE,
         WORKSPACE,
+        SITE,
         REPEAT,
         AREA,
         POLYGON,
@@ -57,6 +58,7 @@ final class HologramDockActions {
         }
         if (HologramClient.areaProjectorWorld() && HologramClient.localAreaRenderSelection() != null)
             return HologramClient.continuousActive() ? Context.POLYGON : Context.AREA;
+        if (HologramIsoSite.get() != null && HologramIsoSite.idleInput()) return Context.SITE;
         // Legacy remote placement snapshots are display-only. Their position commands are retired.
         if (HologramClient.worldStage() == HologramWorldFlow.Stage.WORKSPACE
             && cut.mode() == HologramCutInput.Mode.BLUEPRINT
@@ -67,6 +69,7 @@ final class HologramDockActions {
     /** Stable press/release identity. Never use a freshly copied selection, bounds or anchor here. */
     static Object identity(Context expected) {
         if (expected == Context.NONE || context() != expected) return null;
+        if (expected == Context.SITE) return HologramIsoSite.get();
         if (expected == Context.REPEAT || expected == Context.WORKSPACE)
             return Minecraft.getMinecraft().thePlayer.getHeldItem();
         if (expected == Context.MOVING || expected == Context.LOCKED)
@@ -77,6 +80,10 @@ final class HologramDockActions {
 
     /** Use the last drawn position. Casting a fresh ray through the button would move the blueprint. */
     static int[] anchor(Context expected) {
+        if (expected == Context.SITE) {
+            var s = HologramIsoSite.get();
+            return s == null ? null : new int[] { s.x, s.y, s.z };
+        }
         if (!expected.canRotate() || context() != expected) return null;
         if (expected == Context.CUT_MOVING || expected == Context.CUT_LOCKED)
             return HologramCutClient.INSTANCE.dockAnchor();
@@ -93,6 +100,10 @@ final class HologramDockActions {
 
     static boolean canPrimary(Context expected) {
         if (!available(expected) || HologramIsoStructure.INSTANCE.active()) return false;
+        if (expected == Context.SITE) {
+            var s = HologramIsoSite.get();
+            return s != null && s.editable();
+        }
         if (expected == Context.REPEAT) return HologramLocalPlacement.INSTANCE.canRepeat();
         var cut = HologramCutClient.INSTANCE;
         switch (expected) {
@@ -124,6 +135,11 @@ final class HologramDockActions {
     static boolean primary(Context expected) {
         if (!canPrimary(expected)) return false;
         switch (expected) {
+            case SITE:
+                var s = HologramIsoSite.get();
+                if (s == null) return false;
+                s.openReview();
+                return true;
             case REPEAT:
                 HologramLocalPlacement.INSTANCE.repeat();
                 return true;

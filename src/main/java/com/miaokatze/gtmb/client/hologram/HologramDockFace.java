@@ -37,7 +37,18 @@ final class HologramDockFace {
         CENTER(7, 162, 41, 18),
         CROSSING(51, 162, 41, 18),
         STEP(95, 162, 42, 18),
-        REPEAT(7, 141, 130, 18);
+        REPEAT(7, 141, 130, 18),
+        SITE_OVERVIEW(7, 40, 62, 17),
+        SITE_DIFFERENCE(73, 40, 64, 17),
+        SITE_CHANNEL(7, 60, 62, 17),
+        SITE_HATCH(73, 60, 64, 17),
+        SITE_GROUP(7, 81, 62, 17),
+        SITE_NEXT(73, 81, 64, 17),
+        SITE_BACK(7, 101, 34, 17),
+        SITE_STEP(44, 101, 34, 17),
+        SITE_APPLY(81, 101, 56, 17),
+        SITE_LEAVE(7, 123, 47, 17),
+        SITE_REVIEW(57, 123, 80, 17);
 
         final int x, y, w, h;
 
@@ -54,6 +65,8 @@ final class HologramDockFace {
     boolean compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice;
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
     boolean structureAvailable, structureActive, repeatable;
+    boolean siteCanEdit, siteCanApply;
+    String sitePage = "", siteLine = "", siteDetail = "", siteAux = "", siteNext = "", siteImpactExtent;
     int count, groupSize, tooltipTop;
     String message, step = "1";
     int[] anchor;
@@ -69,12 +82,21 @@ final class HologramDockFace {
         return collapsed ? COLLAPSED_HEIGHT : expandedHeight();
     }
 
+    void beginSitePage(HologramIsoSite.Page page, String impactExtent) {
+        sitePage = page.name();
+        siteAux = siteNext = "";
+        siteImpactExtent = page == HologramIsoSite.Page.DIFFERENCE ? impactExtent : null;
+    }
+
     int expandedHeight() {
+        if ("SITE".equals(context)) return HEIGHT;
         if (adjustable && editing && !compactEdit) return HEIGHT + 42;
         return adjustable || repeatable ? HEIGHT + 21 : HEIGHT;
     }
 
     String guideKey() {
+        if ("SITE".equals(context)) return "guide.site";
+        if ("WORKSPACE".equals(context) && !repeatable) return "guide.sitePick";
         if ("MOVING".equals(context)) return "guide.moving";
         if ("LOCKED".equals(context)) {
             if (structureActive) return null; // The structure panel owns its own contextual hint.
@@ -108,6 +130,17 @@ final class HologramDockFace {
     }
 
     private boolean visible(Action action) {
+        boolean site = "SITE".equals(context);
+        if (action.name()
+            .startsWith("SITE_")) {
+            if (!site) return false;
+            if (action == Action.SITE_BACK || action == Action.SITE_STEP
+                || action == Action.SITE_APPLY
+                || action == Action.SITE_GROUP
+                || action == Action.SITE_NEXT) return "CHANNEL".equals(sitePage) || "HATCH".equals(sitePage);
+            return true;
+        }
+        if (site) return action == Action.HEADER || action == Action.FOLD;
         switch (action) {
             case STRUCTURE -> {
                 return adjustable;
@@ -151,6 +184,8 @@ final class HologramDockFace {
             default -> false;
         }) return false;
         return switch (action) {
+            case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_REVIEW -> siteCanEdit;
+            case SITE_APPLY -> siteCanEdit && siteCanApply;
             case STRUCTURE -> structureActive || structureAvailable && !pending;
             case GROUP -> groupSize > 1 && !pending;
             case UNGROUP -> groupSize > 1 && !pending;

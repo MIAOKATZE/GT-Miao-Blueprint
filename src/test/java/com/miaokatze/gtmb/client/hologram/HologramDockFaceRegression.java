@@ -87,6 +87,7 @@ public final class HologramDockFaceRegression {
                 for (Action action : Action.values()) {
                     boolean available = switch (action) {
                         case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, CENTER, CROSSING, STEP, REPEAT -> false;
+                        case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_LEAVE, SITE_REVIEW -> false;
                         case FOLD -> true;
                         case LOWER -> level > 0;
                         case RAISE -> level >= 0 && level < 255;

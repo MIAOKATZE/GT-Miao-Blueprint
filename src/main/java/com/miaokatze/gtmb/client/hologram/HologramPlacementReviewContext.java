@@ -31,6 +31,26 @@ final class HologramPlacementReviewContext {
                 != HologramWorldFlow.Stage.WORKSPACE;
     }
 
+    /** A legacy server quote may be viewed in ISO; this does not make a retired lock command legal. */
+    static boolean isoWorldQuote(NBTTagCompound state) {
+        return "placementReview".equals(state.getString("openPurpose")) && state.getBoolean("open")
+            && state.getBoolean("virtual")
+            && state.getBoolean("virtualPlacement")
+            && state.getBoolean("virtualLocked")
+            && state.getBoolean("blueprintAwaitingConfirmation")
+            && state.getLong("placementReviewNonce") > 0
+            && isoWorldStillLocked(state);
+    }
+
+    static boolean isoWorldStillLocked(NBTTagCompound state) {
+        return !state.getBoolean("cancelled") && HologramWorldFlow.stage(
+            false,
+            state.getBoolean("virtual"),
+            state.getBoolean("virtualPlacement"),
+            state.getBoolean("virtualLocked"),
+            state.getInteger("job")) == HologramWorldFlow.Stage.LOCKED;
+    }
+
     void accept(String session, long nonce, boolean open, boolean lockedPlacement, boolean awaitingConfirmation) {
         if (!open || !lockedPlacement || !awaitingConfirmation || nonce <= 0 || session.isEmpty()) return;
         this.session = session;

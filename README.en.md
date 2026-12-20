@@ -205,6 +205,10 @@ Built-in **LittleTiles** lettering and pixel-art engines convert custom signage 
 
 ---
 
+### Inspect an installed controller in place
+
+Hold the projector, enter isometric view (default **V**), and click a nearby installed GT controller when no other edit is active. The projection stays aligned to the machine. Use **Channels** for an entire group, or pick a single cell in **Hatches** to choose a model and drag its facing. **Apply** changes only this preview. **Leave** discards it instead of carrying the settings to another controller. **Diff** shows what differs; **Check stock** opens the material review over the current isometric view, not the blueprint workspace. Back closes only the review and keeps the target and camera. Nothing is bought or placed until you confirm.
+
 ## Material Verification, AE Autocrafting &amp; Safe Sharing
 
 - **Multi-Source Survival Supply**: Automatically tallies player inventory, adjacent containers, and linked Applied Energistics 2 ME networks before construction, highlighting missing items and valid substitutes.

@@ -26,6 +26,22 @@ final class HologramControllerPreferences {
     @Desugar
     private record Entry(ExtendedFacing facing, NBTTagCompound options) {}
 
+    // The scope belongs to the screen at creation. A retired or delayed ISO callback must never
+    // acquire access to the connection-wide cache, even after a different screen becomes active.
+    enum Scope {
+
+        WORKBENCH,
+        ISO_SITE;
+
+        NBTTagCompound recall(HologramClientStockNative.DeclarationSite site, NBTTagCompound defaults) {
+            return this == ISO_SITE || site == null ? defaults : HologramControllerPreferences.recall(site, defaults);
+        }
+
+        void remember(HologramClientStockNative.DeclarationSite site, NBTTagCompound settings) {
+            if (this == WORKBENCH && site != null) HologramControllerPreferences.remember(site, settings, null);
+        }
+    }
+
     private HologramControllerPreferences() {}
 
     static void clear() {

@@ -173,6 +173,31 @@ public final class HologramStockNativeClientRegression {
         }
     }
 
+    private static void lateNativeAnswerNeverSatisfiesTheNextIsoSiteOrRevision() {
+        var key = new Key(new UUID(91, 82), 3);
+        var projection = new HologramStockNativeWire.Projection(
+            1000,
+            Operation.BUILD,
+            java.util.Collections.emptyMap(),
+            java.util.Collections.emptyList(),
+            0,
+            7);
+        var b = Confirmation
+            .projection(key, 0, new UUID(72, 64), -170, 16, 188, 2, 0, 32, 1, false, false, 0, projection);
+        var draft = new NBTTagCompound();
+        var coil = new NBTTagCompound();
+        coil.setInteger("coil", 3);
+        draft.setTag("channels", coil);
+        var stage = HologramStockNativeWire.Stage.UNFORMED;
+        var fromA = new HologramStockNativeWire.ServerObservation(1000, -169, 16, 184, stage, 7, "", draft);
+        var outdatedB = new HologramStockNativeWire.ServerObservation(1000, -170, 16, 188, stage, 6, "", draft);
+        var currentB = new HologramStockNativeWire.ServerObservation(1000, -170, 16, 188, stage, 7, "");
+        SimpleAssert.that(!HologramScreen.matchesObservation(b, fromA), "Same-model A cannot answer B's position");
+        SimpleAssert
+            .that(!HologramScreen.matchesObservation(b, outdatedB), "A late B revision cannot answer current B");
+        SimpleAssert.that(HologramScreen.matchesObservation(b, currentB), "Current B still accepts exact match");
+    }
+
     private static void runPanelFixture() throws ReflectiveOperationException {
         var unsafe = (sun.misc.Unsafe) field(sun.misc.Unsafe.class, "theUnsafe").get(null);
         var client = (Minecraft) unsafe.allocateInstance(Minecraft.class);
@@ -259,6 +284,7 @@ public final class HologramStockNativeClientRegression {
         client.thePlayer = player;
         client.theWorld = world;
         var screen = (HologramScreen) unsafe.allocateInstance(HologramScreen.class);
+        lateNativeAnswerNeverSatisfiesTheNextIsoSiteOrRevision();
         field(GuiScreen.class, "mc").set(screen, client);
         field(HologramMuiCanvasScreen.class, "fields").set(screen, new ArrayList<>());
         field(HologramMuiCanvasScreen.class, "fieldGraphs").set(screen, new IdentityHashMap<>());

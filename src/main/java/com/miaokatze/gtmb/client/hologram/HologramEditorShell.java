@@ -109,6 +109,16 @@ final class HologramEditorShell {
         return root;
     }
 
+    void attachWorldReviewDialogs(ModularPanel host) {
+        this.host = host;
+        legacy = new HologramEditorLegacyDialogs(ui);
+        legacy.attach(host, true);
+    }
+
+    void tickWorldReviewDialogs() {
+        if (legacy != null) legacy.refresh();
+    }
+
     IWidget build(ModularPanel host, IWidget bottomOverride) {
         if (root != null) {
             if (this.host != host) throw new IllegalStateException("A shell belongs to one native panel");

@@ -44,6 +44,7 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     private HologramIsoHatchBatchProbe batch;
     private HologramIsoWorldEditProbe world;
     private HologramIsoControllerProbe controller;
+    private HologramIsoSiteProbe physical;
     private HologramScreen screen;
     private String session;
     private long revision;
@@ -51,14 +52,44 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     private Step step = Step.OPEN;
     private long started = System.nanoTime();
     private String progress;
-    private boolean dismissed;
+    private boolean dismissed, siteOnly, savedFocus;
 
     public HologramIsoEditorProbe(JsonObject receipt) {
         this.receipt = receipt;
         receipt.add("pointer", pointer);
     }
 
+    /** Optional targeted rerun, only from the registered physical-case host and its current disposable world. */
+    public void beginPhysicalOnly() throws Exception {
+        require(
+            "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY"))
+                && "iso-projection".equals(System.getProperty("miaotest.host.profile"))
+                && Boolean.getBoolean("miaotest.host.environment")
+                && client.isIntegratedServerRunning()
+                && client.currentScreen == null
+                && client.thePlayer != null
+                && HologramClient.projectorWorld(),
+            "Expected registered physical-site-only case");
+        siteOnly = true;
+        savedFocus = client.inGameHasFocus;
+        HologramIsoProjectionProbe.editFocus(true);
+        physical = new HologramIsoSiteProbe(receipt);
+        receipt.addProperty("scope", "physical-site-only");
+    }
+
     public String advance() throws Exception {
+        if (physical != null) {
+            try {
+                return physical.advance();
+            } catch (Exception | Error failure) {
+                try {
+                    physical.close();
+                } catch (Exception | Error cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        }
         long ms = (System.nanoTime() - started) / 1_000_000;
         if (step == Step.OPEN) {
             require(
@@ -76,7 +107,14 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
             screen.openCarriedController(ItemList.Machine_Multi_BlastFurnace.get(1), null);
             return next(Step.READY, null);
         }
-        if (controller != null) return controller.advance();
+        if (controller != null) {
+            String shot = controller.advance();
+            if ("controllerQuickDone".equals(shot)) {
+                controller.close();
+                physical = new HologramIsoSiteProbe(receipt);
+            }
+            return shot;
+        }
         if (world != null) {
             String shot = world.advance();
             if ("worldDone".equals(shot)) controller = new HologramIsoControllerProbe(receipt);
@@ -238,7 +276,7 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     }
 
     public boolean observeControllerFrame() {
-        if (controller == null) return false;
+        if (controller == null || physical != null) return false;
         controller.observeFrame();
         return controller.captureEveryFrame();
     }
@@ -246,9 +284,15 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     @Override
     public void close() throws Exception {
         try {
+            if (physical != null) physical.close();
             if (controller != null) controller.close();
         } finally {
             if (world != null) world.close();
+            if (siteOnly) {
+                HologramIsoProjectionProbe.editFocus(false);
+                client.inGameHasFocus = savedFocus;
+                siteOnly = false;
+            }
         }
         if (screen == null) return;
         try {

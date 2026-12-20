@@ -91,6 +91,8 @@ public final class HologramDock implements CameraOverlay {
     public CameraOverlay worldGesture(int button) {
         if (button != 0 || !visible()) return null;
         if (HologramIsoStructure.INSTANCE.active()) return HologramIsoStructure.INSTANCE;
+        var site = HologramIsoSite.get();
+        if (site != null && site.page == HologramIsoSite.Page.HATCH) return site.editor;
         return HologramAdjust.INSTANCE.active() ? HologramAdjust.INSTANCE : null;
     }
 
@@ -139,6 +141,7 @@ public final class HologramDock implements CameraOverlay {
         }
         int w = screen.getScaledWidth(), h = screen.getScaledHeight();
         boolean compact = w < 460 || h < 270;
+        face.context = next.name();
         face.adjustable = next == Context.LOCKED;
         face.repeatable = next == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat();
         // On short screens swap the camera presets for layout tools while editing.
@@ -159,7 +162,10 @@ public final class HologramDock implements CameraOverlay {
         }
         narrow = compact;
         initialized = true;
-        identity = HologramDockActions.identity(context);
+        Object nextIdentity = HologramDockActions.identity(context);
+        boolean siteTargetChanged = context == Context.SITE && identity != nextIdentity;
+        identity = nextIdentity;
+        String previousSitePage = face.sitePage;
         var structure = HologramIsoStructure.INSTANCE;
         face.structureAvailable = face.adjustable && structure.available();
         if (structure.active() && !face.structureAvailable) structure.finish();
@@ -169,6 +175,10 @@ public final class HologramDock implements CameraOverlay {
         if (face.editing) face.step = HologramAdjust.INSTANCE.stepLabel();
         face.groupSize = face.editing ? HologramAdjust.INSTANCE.groupSize() : 0;
         face.context = context.name();
+        if (context == Context.SITE) {
+            var site = HologramIsoSite.get();
+            if (site != null) site.editor.populate(face);
+        }
         face.canUnlock = context.canUnlock();
         face.canRotate = context.canRotate();
         if (!grabbed) face.canPrimary = HologramDockActions.canPrimary(context);
@@ -193,7 +203,10 @@ public final class HologramDock implements CameraOverlay {
         // The structure panel chooses the free side using this frame's presented bounds.
         if (face.structureActive) structure.draw(mouseX(), mouseY());
         Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
-        if (hovered != face.hover || changed || grabbed) hoverSince = now;
+        if (hovered != face.hover || changed
+            || grabbed
+            || siteTargetChanged
+            || context == Context.SITE && !previousSitePage.equals(face.sitePage)) hoverSince = now;
         face.hover = hovered;
         if (animating) {
             Minecraft mc = Minecraft.getMinecraft();
@@ -255,6 +268,10 @@ public final class HologramDock implements CameraOverlay {
                     manual = true;
                     fold(!folded, System.nanoTime());
                 }
+            }
+            case SITE_OVERVIEW, SITE_CHANNEL, SITE_HATCH, SITE_DIFFERENCE, SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_REVIEW, SITE_LEAVE -> {
+                var site = HologramIsoSite.get();
+                if (site != null) site.editor.action(action);
             }
             case PLANE -> HologramClient.toggleCameraPlane();
             case LOWER -> HologramClient.scrollCameraPlane(-1);

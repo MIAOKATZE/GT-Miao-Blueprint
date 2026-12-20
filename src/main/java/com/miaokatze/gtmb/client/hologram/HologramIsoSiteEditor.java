@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import java.io.IOException;
+import java.util.Collections;
+
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraftforge.common.util.ForgeDirection;
+
+import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
+import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
+
+/** HUD selections are private pending choices. Apply only rebuilds the native declaration. */
+final class HologramIsoSiteEditor implements CameraOverlay {
+
+    private static final HologramPreviewPose IDENTITY = new HologramPreviewPose();
+    private final HologramIsoSite site;
+    private HologramState source;
+    private HologramState.Cell cell;
+    private int group, option = -1, candidate = -1, facing = -1, pressX, pressY, oldFacing;
+    private long revision;
+    private boolean capture;
+
+    HologramIsoSiteEditor(HologramIsoSite site) {
+        this.site = site;
+    }
+
+    private NBTTagCompound capability() {
+        if (source == null) return null;
+        var caps = source.data.getTagList("capabilities", 10);
+        return group >= 0 && group < caps.tagCount() ? caps.getCompoundTagAt(group) : null;
+    }
+
+    private boolean allowed(NBTTagCompound cap) {
+        if (cap == null || !cap.getBoolean("editable")
+            || cap.getTagList("options", 10)
+                .tagCount() == 0
+            || "hatchCandidate".equals(cap.getString("kind"))) return false;
+        return !site.screen.ui.config.replacementEditing() || !"presence".equals(cap.getString("kind"));
+    }
+
+    private void normalize(int direction) {
+        if (source == null) return;
+        var caps = source.data.getTagList("capabilities", 10);
+        for (int i = 0; i < caps.tagCount(); i++) {
+            if (allowed(capability())) {
+                option = HologramChannelChoices.selected(capability());
+                return;
+            }
+            group = Math.floorMod(group + direction, caps.tagCount());
+        }
+        option = -1;
+    }
+
+    private void pull() {
+        var now = site.displayed();
+        if (now == source) return;
+        source = now;
+        cell = null;
+        candidate = facing = -1;
+        cancel();
+        if (source != null) normalize(1);
+    }
+
+    private ItemStack model() {
+        return cell != null && candidate >= 0 && candidate < cell.candidates.size() ? cell.candidates.get(candidate)
+            : null;
+    }
+
+    HologramState.Cell selectedCell() {
+        return source != null && source == site.displayed() ? cell : null;
+    }
+
+    boolean pending() {
+        // Overview/difference may be opened while one tab has an unapplied choice.
+        return source != null && site.displayed() == source && (pendingChannel() || pendingHatch());
+    }
+
+    private boolean pendingChannel() {
+        return allowed(capability()) && option >= 0 && HologramChannelChoices.selected(capability()) != option;
+    }
+
+    private boolean pendingHatch() {
+        return model() != null && cell != null
+            && (!HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model())
+                || facing != cell.hatchFacing);
+    }
+
+    private boolean dirtyChoice() {
+        return site.page == HologramIsoSite.Page.CHANNEL ? pendingChannel()
+            : site.page == HologramIsoSite.Page.HATCH && pendingHatch();
+    }
+
+    void populate(HologramDockFace face) {
+        pull();
+        face.beginSitePage(site.page, site.page == HologramIsoSite.Page.DIFFERENCE ? site.impact.extent() : null);
+        face.siteLine = site.summary();
+        face.siteDetail = site.page == HologramIsoSite.Page.DIFFERENCE ? site.difference.sample()
+            : site.screen.nativeStatusCaption();
+        if (site.page == HologramIsoSite.Page.DIFFERENCE && site.impact.caption() != null)
+            face.siteDetail = site.impact.caption();
+        face.siteCanEdit = site.editable();
+        face.siteCanApply = dirtyChoice();
+        if (site.page == HologramIsoSite.Page.CHANNEL) {
+            var cap = capability();
+            face.siteAux = allowed(cap) ? site.screen.ui.config.capabilityLabel(cap)
+                : HologramIsoSite.tr("none", "无可用项");
+            var options = cap == null ? null : cap.getTagList("options", 10);
+            face.siteNext = options != null && option >= 0 && option < options.tagCount()
+                ? site.screen.ui.config.capabilityOptionLabel(options.getCompoundTagAt(option))
+                : HologramIsoSite.tr("option", "候选");
+            face.siteDetail = HologramIsoSite.tr("groupEffect", "整组 %1$s：%2$s；应用只更新预览。", face.siteAux, face.siteNext);
+        } else if (site.page == HologramIsoSite.Page.HATCH) {
+            face.siteAux = cell == null ? HologramIsoSite.tr("select", "点选投影格")
+                : cell.dx + "," + cell.dy + "," + cell.dz;
+            face.siteNext = model() == null ? HologramIsoSite.tr("none", "无可用项") : model().getDisplayName();
+            face.siteDetail = HologramIsoSite.tr(
+                "cellEffect",
+                "仅此格：%1$s；朝向 %2$s。",
+                face.siteNext,
+                facing < 0 ? HologramIsoSite.tr("natural", "原生")
+                    : ForgeDirection.getOrientation(facing)
+                        .name());
+        }
+    }
+
+    void action(HologramDockFace.Action action) {
+        if (HologramIsoSite.get() != site) return;
+        pull();
+        try {
+            switch (action) {
+                case SITE_OVERVIEW -> site.page = HologramIsoSite.Page.OVERVIEW;
+                case SITE_DIFFERENCE -> site.page = HologramIsoSite.Page.DIFFERENCE;
+                case SITE_CHANNEL -> site.page = HologramIsoSite.Page.CHANNEL;
+                case SITE_HATCH -> site.page = HologramIsoSite.Page.HATCH;
+                case SITE_LEAVE -> HologramIsoSite.clear(false);
+                case SITE_REVIEW -> site.openReview();
+                case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP -> {
+                    if (!site.editable() || source == null) return;
+                    if (site.page == HologramIsoSite.Page.CHANNEL) channelControl(action);
+                    if (site.page == HologramIsoSite.Page.HATCH) hatchControl(action);
+                }
+                case SITE_APPLY -> apply();
+                default -> {}
+            }
+        } catch (IOException | RuntimeException invalid) {
+            HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
+        }
+    }
+
+    private void channelControl(HologramDockFace.Action action) {
+        var cap = capability();
+        var caps = source.data.getTagList("capabilities", 10);
+        if (caps.tagCount() == 0) return;
+        if (action == HologramDockFace.Action.SITE_GROUP) {
+            group = Math.floorMod(group + 1, caps.tagCount());
+            normalize(1);
+        } else if (allowed(cap)) {
+            int count = cap.getTagList("options", 10)
+                .tagCount();
+            option = Math.floorMod(option + (action == HologramDockFace.Action.SITE_BACK ? -1 : 1), count);
+        }
+    }
+
+    private void hatchControl(HologramDockFace.Action action) throws IOException {
+        if (cell == null || cell.candidates.isEmpty()) return;
+        if (action == HologramDockFace.Action.SITE_GROUP) {
+            int[] legal = site.screen.siteFacings(cell, model());
+            if (legal.length == 0) return;
+            int rank = -1;
+            for (int i = 0; i < legal.length; i++) if (legal[i] == facing) rank = i;
+            facing = rank + 1 < legal.length ? legal[rank + 1] : -1;
+        } else {
+            int step = action == HologramDockFace.Action.SITE_BACK ? -1 : 1;
+            for (int i = 0; i < cell.candidates.size(); i++) {
+                candidate = Math.floorMod(candidate + step, cell.candidates.size());
+                if (HologramLocalControllerEdits.isNativeHatch(model())
+                    && site.screen.siteFacings(cell, model()).length > 0) {
+                    facing = HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model()) ? cell.hatchFacing
+                        : -1;
+                    break;
+                }
+            }
+        }
+    }
+
+    private void apply() throws IOException {
+        if (!site.editable() || !dirtyChoice() || source == null || source != site.displayed()) return;
+        var settings = site.screen.isoSiteSettings();
+        if (settings == null) return;
+        if (site.page == HologramIsoSite.Page.CHANNEL) {
+            var cap = capability();
+            if (!allowed(cap)) return;
+            var choice = cap.getTagList("options", 10)
+                .getCompoundTagAt(option);
+            if (!choice.getBoolean("present") && site.screen.ui.config.replacementEditing()) {
+                if (!source.data.getCompoundTag("siteChannels")
+                    .hasKey(cap.getString("id"), 3)) return;
+                site.screen.inheritReplacementChannel(settings, cap.getString("id"));
+            } else if (!HologramIsoDeclaration.setChannel(settings, cap, option)) return;
+        } else {
+            var fresh = site.screen.nativeDeclarationRow(source.cells.get(cell.index));
+            if (fresh == null || fresh.index != cell.index
+                || fresh.x != cell.x
+                || fresh.y != cell.y
+                || fresh.z != cell.z
+                || !HologramLocalControllerEdits.isNativeHatch(model())
+                || fresh.candidateIndex(model()) < 0
+                || !HologramLocalControllerEdits.canPinNativeTarget(fresh, model())) return;
+            int[] legal = site.screen.siteFacings(fresh, model());
+            if (!HologramHatchBatch.compatible(legal, facing)) return;
+            var row = HologramLocalControllerEdits.hatchPlacementRow(fresh, model(), facing, legal);
+            HologramLocalControllerEdits.mergeNativeChoices(
+                settings,
+                Collections.singletonList(new HologramState.Cell(fresh.index, row)),
+                false);
+        }
+        if (site.screen.applyIsoSiteDraft(settings)) {
+            site.impact.begin(source);
+            site.dirty = true;
+            HologramClient.selectionNotice(HologramIsoSite.tr("applied", "正在重算现场投影；尚未施工或扣料。"));
+        }
+    }
+
+    @Override
+    public boolean contains(int x, int y) {
+        return site.page == HologramIsoSite.Page.HATCH && HologramIsoSite.get() == site;
+    }
+
+    @Override
+    public void press(int x, int y, int button) {
+        cancel();
+        if (button != 0 || !site.editable() || !contains(x, y)) return;
+        pull();
+        var camera = HologramIsometricCamera.INSTANCE;
+        var frame = camera.navigationFrame();
+        if (source == null || frame == null) return;
+        var interval = HologramAdjust.interval(frame, x, y);
+        var pick = HologramAdjustPick
+            .pick(source, new int[] { site.x, site.y, site.z }, IDENTITY, interval, frame.displayedSlice());
+        if (pick == null || !camera.visibleSiteCell(frame, interval, pick, x, y)) return;
+        int rank = new HologramRenderGeometry(source).ordinalAt(pick.x, pick.y, pick.z);
+        if (rank < 0 || rank >= source.cells.size()) return;
+        try {
+            var next = source.cells.get(rank);
+            if (next.anchor || next.x != pick.x || next.y != pick.y || next.z != pick.z) return;
+            site.screen.ui.preview.selected = rank;
+            if (cell == null || cell.index != rank) {
+                cell = site.screen.nativeDeclarationRow(next);
+                candidate = cell.candidateIndex(cell.targetStack);
+                facing = cell.hatchFacing;
+            }
+            if (model() == null || !HologramLocalControllerEdits.isNativeHatch(model()))
+                hatchControl(HologramDockFace.Action.SITE_NEXT);
+            oldFacing = facing;
+            pressX = x;
+            pressY = y;
+            revision = frame.transformRevision();
+            capture = model() != null && HologramLocalControllerEdits.isNativeHatch(model());
+        } catch (IOException unavailable) {
+            HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
+        }
+    }
+
+    @Override
+    public void drag(int x, int y) {
+        if (!capture || !site.editable()) return;
+        var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
+        if (frame == null || frame.transformRevision() != revision || source != site.displayed()) {
+            cancel();
+            return;
+        }
+        try {
+            int[] legal = site.screen.siteFacings(cell, model());
+            var viewport = new ViewportCoordinates(0, 0, frame.scaledWidth(), frame.scaledHeight());
+            var center = frame.project(cell.x + .5, cell.y + .5, cell.z + .5);
+            double[] sx = new double[6], sy = new double[6];
+            for (int i : legal) if (i >= 0 && i < 6) {
+                var d = ForgeDirection.getOrientation(i);
+                var tip = frame.project(cell.x + .5 + d.offsetX, cell.y + .5 + d.offsetY, cell.z + .5 + d.offsetZ);
+                sx[i] = viewport.screenX(tip.ndcX()) - viewport.screenX(center.ndcX());
+                sy[i] = viewport.screenY(tip.ndcY()) - viewport.screenY(center.ndcY());
+            }
+            int direction = HologramIsoStructure.dragFacing(x - pressX, y - pressY, legal, sx, sy);
+            if (direction >= 0) facing = direction;
+        } catch (IOException unavailable) {
+            cancel();
+        }
+    }
+
+    @Override
+    public void release(int x, int y, int button) {
+        if (capture && button == 0) drag(x, y);
+        capture = false;
+    }
+
+    @Override
+    public void cancel() {
+        if (capture) facing = oldFacing;
+        capture = false;
+    }
+}

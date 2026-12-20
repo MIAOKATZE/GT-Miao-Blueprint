@@ -440,6 +440,8 @@ public final class HologramClientStockNative {
             client.func_152344_a(() -> {
                 if (client.currentScreen instanceof HologramScreen screen
                     && screen.receiveNativeObservation(reply, from)) return;
+                var siteReader = HologramIsoSite.reader();
+                if (siteReader != null && siteReader.receiveNativeObservation(reply, from)) return;
                 OWNER.receive(reply, from, context(client), System.nanoTime());
             });
         });

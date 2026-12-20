@@ -81,6 +81,21 @@ final class HologramIsoPointer implements AutoCloseable {
     }
 
     void event(int button, boolean down, int delta) throws ReflectiveOperationException {
+        post(button, down, delta, false, false);
+    }
+
+    /** World clicks first traverse Core; unlike a captured dock event they may rightly reach Forge. */
+    void worldButton(boolean down) throws ReflectiveOperationException {
+        post(0, down, 0, true, false);
+    }
+
+    void eventWithGui(int button, boolean down, int delta) throws ReflectiveOperationException {
+        require(Minecraft.getMinecraft().currentScreen != null, "Expected an actual foreground modal");
+        post(button, down, delta, false, true);
+    }
+
+    private void post(int button, boolean down, int delta, boolean allowForge, boolean gui)
+        throws ReflectiveOperationException {
         require(HologramIsoProjectionProbe.rendering(), "Lost private pointer owner");
         int i = (int) current.invoke(queue);
         int oldButton = buttons[i], oldWheel = wheel[i], oldX = xs[i], oldY = ys[i];
@@ -99,8 +114,19 @@ final class HologramIsoPointer implements AutoCloseable {
             buttons[i] = button;
             states[i] = down;
             wheel[i] = delta;
-            require(
-                WorldCameraHooks.rawMouseEvent(Minecraft.getMinecraft()),
+            boolean consumed = WorldCameraHooks.rawMouseEvent(Minecraft.getMinecraft());
+            if (!consumed && allowForge) {
+                net.minecraftforge.client.event.MouseEvent world = new net.minecraftforge.client.event.MouseEvent();
+                require(
+                    world.button == button && world.buttonstate == down,
+                    "Forge event did not match the staged native button");
+                consumed = net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(world);
+            }
+            if (gui) require(
+                !consumed && !WorldCameraHooks.pointerCaptured(),
+                "Core camera captured a GUI-owned mouse event");
+            else require(
+                consumed,
                 "Unconsumed ISO navigation event button=" + button + " held=" + held + " wheel=" + delta);
             if (button >= 0 || delta != 0) record(delta);
         } finally {

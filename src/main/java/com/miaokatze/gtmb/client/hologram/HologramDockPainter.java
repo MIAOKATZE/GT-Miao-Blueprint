@@ -20,7 +20,9 @@ final class HologramDockPainter {
     private static final Action[] BUTTONS = { Action.FOLD, Action.PLANE, Action.LOWER, Action.RAISE, Action.FOCUS,
         Action.ISO, Action.TOP, Action.ROTATE, Action.SLICE, Action.UNLOCK, Action.PRIMARY, Action.ADJUST, Action.SPIN,
         Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP, Action.STRUCTURE, Action.GROUP,
-        Action.UNGROUP, Action.CENTER, Action.CROSSING, Action.STEP, Action.REPEAT };
+        Action.UNGROUP, Action.CENTER, Action.CROSSING, Action.STEP, Action.REPEAT, Action.SITE_OVERVIEW,
+        Action.SITE_CHANNEL, Action.SITE_HATCH, Action.SITE_DIFFERENCE, Action.SITE_GROUP, Action.SITE_NEXT,
+        Action.SITE_BACK, Action.SITE_STEP, Action.SITE_APPLY, Action.SITE_LEAVE, Action.SITE_REVIEW };
 
     private HologramDockPainter() {}
 
@@ -101,6 +103,13 @@ final class HologramDockPainter {
         for (Action action : BUTTONS) {
             if (face.width(action) > 0) button(face, action, x + face.left(action), y + face.top(action));
         }
+        if ("SITE".equals(face.context)) {
+            if ("OVERVIEW".equals(face.sitePage) || "DIFFERENCE".equals(face.sitePage)) {
+                label(face.siteLine, x + 8, y + 82, 128, 16, HologramEditorTheme.TEXT);
+                label(face.siteDetail, x + 8, y + 101, 128, 16, HologramEditorTheme.MUTED);
+            }
+            return;
+        }
         String hint = face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);
         if (face.canPrimary && Minecraft.getMinecraft().fontRenderer.getStringWidth(hint) > 126)
             hint = text("exitShort");
@@ -114,7 +123,9 @@ final class HologramDockPainter {
         boolean down = face.pressed == action && hover;
         boolean active = action == Action.SNAP && face.snap || action == Action.PLANE && face.planeY >= 0
             || action == Action.SLICE && face.slice
-            || action == Action.STRUCTURE && face.structureActive;
+            || action == Action.STRUCTURE && face.structureActive
+            || "SITE".equals(face.context) && action.name()
+                .equals("SITE_" + face.sitePage);
         boolean primary = (action == Action.PRIMARY || action == Action.ADJUST && face.editing) && enabled && !down;
         int w = face.width(action), h = face.height(action);
         GL11.glColor4f(1, 1, 1, 1);
@@ -140,6 +151,12 @@ final class HologramDockPainter {
             if (action == Action.FOLD) return;
         }
         String title = switch (action) {
+            case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_LEAVE, SITE_REVIEW, SITE_APPLY -> text(
+                action.name());
+            case SITE_GROUP -> face.siteAux;
+            case SITE_NEXT -> face.siteNext;
+            case SITE_BACK -> "‹";
+            case SITE_STEP -> "›";
             case PLANE -> face.planeY >= 0 ? text("fixed") + " " + face.planeY : text("plane");
             case LOWER -> "-";
             case RAISE -> "+";
@@ -183,8 +200,13 @@ final class HologramDockPainter {
         };
     }
 
-    private static String help(HologramDockFace face) {
+    static String help(HologramDockFace face) {
         return switch (face.hover) {
+            case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY -> face.siteDetail;
+            case SITE_DIFFERENCE -> "DIFFERENCE".equals(face.sitePage) && face.siteImpactExtent != null
+                ? face.siteImpactExtent
+                : text("tip.SITE_DIFFERENCE");
+            case SITE_OVERVIEW, SITE_CHANNEL, SITE_HATCH, SITE_LEAVE, SITE_REVIEW -> text("tip." + face.hover.name());
             case HEADER -> text("drag");
             case FOLD -> text(face.collapsed ? "expand" : "collapse");
             case PLANE -> withKey(face.planeY >= 0 ? "tip.fixed" : "tip.plane", face.planeKey);

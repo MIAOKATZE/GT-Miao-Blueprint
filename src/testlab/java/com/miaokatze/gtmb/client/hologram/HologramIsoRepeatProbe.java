@@ -28,7 +28,6 @@ import net.minecraftforge.event.world.BlockEvent;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
-import com.miaokatze.gtmb.client.hologram.HologramMaterialConfirmationDialog.LocalAction;
 import com.miaokatze.gtmb.hologram.HologramBlueprintArtifact;
 import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramNativeBlueprintStorage;
@@ -52,6 +51,8 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
         FIXTURE,
         OPEN,
         REVIEW,
+        CANCEL_QUOTE,
+        SAME_TARGET,
         CONFIRM,
         RETURN,
         COMPLETE,
@@ -83,6 +84,8 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
     private HologramState fixture;
     private HologramLocalPlacement.Submission frozen;
     private HologramLibraryMaterialReviewScreen review;
+    private CameraFrame quotePose;
+    private boolean cancelledQuote;
     private volatile Attempt observed;
     private volatile String observeError;
 
@@ -183,6 +186,7 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
                 return next(Step.OPEN, null);
             }
             case OPEN -> {
+                if (quotePose == null) quotePose = frame;
                 if (!click(frame, Action.PRIMARY)) return null;
                 return next(Step.REVIEW, null);
             }
@@ -199,8 +203,24 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
                     .tagCount();
                 require(rows == 1, "Expected exactly the one-cell material review, got " + rows);
                 log.addProperty("nativeReviewRows", rows);
+                HologramMuiProbeInput.isoReviewOnly(modal, quotePose);
+                log.addProperty("materialOnlyWorld", true);
+                if (!cancelledQuote) return next(Step.CANCEL_QUOTE, "repeat-review");
                 if (!controlled) check = onServer(() -> site.owned() && site.safe() && site.stocked());
-                return next(Step.CONFIRM, "repeat-review");
+                return next(Step.CONFIRM, "repeat-modal-reopened");
+            }
+            case CANCEL_QUOTE -> {
+                HologramMuiProbeInput.materialControl(review, 54);
+                return next(Step.SAME_TARGET, null);
+            }
+            case SAME_TARGET -> {
+                if (frame == null || mc.currentScreen != null) return null;
+                require(
+                    frozen.current() && HologramMuiProbeInput.sameIsoGeometry(quotePose, frame) && !local.submitting(),
+                    "Cancel changed the saved blueprint lock or camera");
+                log.addProperty("cancelKeptLockedTargetAndCamera", true);
+                cancelledQuote = true;
+                return next(Step.OPEN, "repeat-modal-cancelled");
             }
             case CONFIRM -> {
                 require(
@@ -210,7 +230,7 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
                             .ready(),
                     "Reviewed native intent changed");
                 if (controlled) {
-                    review.localAction(LocalAction.BACK);
+                    HologramMuiProbeInput.materialControl(review, 54);
                     return next(Step.RETURN, null);
                 }
                 if (!check.isDone()) return null;
@@ -219,7 +239,10 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
                     "Safe site changed; refusing construction");
                 confirmed = true;
                 log.addProperty("realSubmitSent", true);
-                review.localAction(LocalAction.SUBMIT); // Exactly once. No synthetic completion on this branch.
+                HologramMuiProbeInput.materialControl(review, 55);
+                HologramMuiProbeInput.materialControl(review, 55);
+                // Two real control clicks, one frozen owner and one observed server commit.
+                log.addProperty("twoConfirmationClicks", true);
                 return next(Step.COMPLETE, null);
             }
             case RETURN -> {

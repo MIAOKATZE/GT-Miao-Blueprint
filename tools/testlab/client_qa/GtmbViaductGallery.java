@@ -39,10 +39,10 @@ public final class GtmbViaductGallery {
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
     private static final String[] PANEL={"expanded","collapsed","docked","top","unlocked","raised","hover","locked","materials","back"};
     private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","grouped","moved-group","returned-group","ungrouped","single","chunk-center","chunk-crossing","undo-crossing","step-ten","undo-step","restored-anchor","adjust-return"};
-    private static final String[] REPEAT={"repeat-review","repeat-hidden","repeat-visible"};
+    private static final String[] REPEAT={"repeat-review","repeat-modal-cancelled","repeat-modal-reopened","repeat-hidden","repeat-visible"};
     private static final String[] EDITOR={"rail","channels","coil","channel-list","workbench","lessons","lesson-intro","lesson-next","editor-return"};
     private static final String[] HATCH_BATCH={"batch-selection","batch-conflict","batch-confirm","batch-applied","batch-readback"};
-    private static final String[] CONTROLLER={"ebf-before","ebf-review","ebf-completed","ebf-repeat","ebf-new-lock","ebf-review-again","ebf-exhausted"};
+    private static final String[] CONTROLLER={"ebf-before","ebf-review-before-cancel","ebf-modal-cancelled","ebf-review","ebf-completed","ebf-repeat","ebf-new-lock","ebf-review-again","ebf-exhausted"};
     private JsonObject clip;
     private String film;
     private FileChannel recording;
@@ -50,7 +50,9 @@ public final class GtmbViaductGallery {
     private int width,height,texture,denseFrames;
     private long nextFrame,openAfter;
     private boolean reviewOpen;
-    private int privateFocusReturns;
+    private int privateFocusReturns, materialRenderTicks, materialWorldTicks, materialUiTicks;
+    private String materialStartOwner, lastMaterialFrame;
+    private JsonArray materialTransitions;
     private final JsonArray photos = new JsonArray();
     private Object preview, oldHud, oldFov, oldClouds, oldDistance;
     private int index, settle, renders, surveyTicks;
@@ -112,6 +114,18 @@ public final class GtmbViaductGallery {
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
             if(editorProbe!=null) { editorTick(); return; }
+            if(iso && index==0 && "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY"))) {
+                Object settings=field(host.mc,"gameSettings|field_71474_y");
+                set(settings,"hideGUI|field_74319_N",false);
+                if(!Boolean.TRUE.equals(call(type(CLIENT+"HologramClient"),"projectorWorld")))return;
+                JsonObject editor=new JsonObject();host.result.add("editor",editor);
+                editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
+                call(editorProbe,"beginPhysicalOnly");
+                beginFilm("iso-site-controller");
+                JsonObject physical=editor.getAsJsonObject("physicalSite");
+                clip.add("pointer",physical.get("pointer"));clip.add("physicalSite",physical);
+                return;
+            }
             if(field(mc,"currentScreen|field_71462_r")!=null && !"iso-panel".equals(film) && !"iso-repeat".equals(film))return;
             if(iso) { isoTick(); return; }
             if(++settle==1 && index==0) preview=projection();
@@ -198,8 +212,13 @@ public final class GtmbViaductGallery {
             return;
         }
         if("repeatDone".equals(shot)) {
-            clip.add("pointer",host.result.getAsJsonObject("iso").getAsJsonObject("isoRepeat").get("pointer"));
+            JsonObject repeated=host.result.getAsJsonObject("iso").getAsJsonObject("isoRepeat");
+            clip.add("pointer",repeated.get("pointer"));
             finishFilm(REPEAT);
+            host.check("gallery.saved-material-only",materialFilmWitnessed()
+                && repeated.get("materialOnlyWorld").getAsBoolean()
+                && repeated.get("cancelKeptLockedTargetAndCamera").getAsBoolean(),
+                "Saved blueprint: the entire render interval stayed world or materials; cancellation retained the target and camera.");
             return;
         }
         if("navigation".equals(shot)) {
@@ -277,7 +296,9 @@ public final class GtmbViaductGallery {
             JsonObject build=host.result.getAsJsonObject("editor").getAsJsonObject("controllerBuild");
             finishFilm(CONTROLLER);
             host.check("gallery.controller-build",photos.size()==before+CONTROLLER.length
-                && build.get("restoredServerAir").getAsBoolean(),"Two real survival EBFs in ISO, two native reviews, manual repeat, world and inventory readback.");
+                && build.get("restoredServerAir").getAsBoolean() && materialFilmWitnessed()
+                && build.get("materialOnlyWorld").getAsBoolean() && build.get("cancelKeptLockedTargetAndCamera").getAsBoolean(),
+                "Two real survival EBFs in ISO, materials only at every render, cancellation/reopen, manual repeat, world and inventory readback.");
             beginFilm("ebf-first-person-quick");
             clip.add("pointer",build.get("pointer"));
             clip.add("clicks",build.get("clicks"));
@@ -287,6 +308,44 @@ public final class GtmbViaductGallery {
             finishFilm(new String[]{"ebf-quick-before","ebf-quick","ebf-quick-paid"});
             host.check("gallery.controller-quick",build.get("restoredQuickAir").getAsBoolean(),
                 "Fresh first-person registered-controller declaration, real Alt+right and positive paid settlement; not an ISO shortcut.");
+            beginFilm("iso-site-controller");
+            JsonObject physical=host.result.getAsJsonObject("editor").getAsJsonObject("physicalSite");
+            clip.add("pointer",physical.get("pointer"));
+            clip.add("physicalSite",physical);
+        } else if("physicalDone".equals(shot)) {
+            finishFilm(new String[]{"site-picked","site-readonly","site-return","site-invalid","site-channel","site-group-applied","site-cell","site-facing","site-difference","site-overview-wide","site-near","site-oblique","site-compact","site-review","site-confirm","site-receipt","site-built",
+                "site-B-baseline-quote","site-tip-channel","site-tip-hatch","site-facing-counterexample","site-A-unpaid-difference",
+                "site-tip-real-impact","site-A-switch-guard","site-A-unpaid-leave","site-B-after","site-tip-new-target",
+                "site-B-after-quote","site-pair-unpaid","site-modal-before","site-modal-first-open","site-modal-masked",
+                "site-modal-cancel","site-modal-cancelled-world","site-modal-reopened"});
+            JsonObject physical=host.result.getAsJsonObject("editor").getAsJsonObject("physicalSite");
+            host.check("gallery.physical-controller",physical.get("cameraHeld").getAsBoolean()
+                && !physical.getAsJsonObject("permissionDenied").get("serverAllowEdit").getAsBoolean()
+                && physical.getAsJsonObject("restoration").get("originalSurvival").getAsBoolean()
+                && physical.getAsJsonObject("restoration").get("anchorAir").getAsBoolean()
+                && physical.getAsJsonObject("restoration").get("anchorBAir").getAsBoolean(),
+                "Existing EBFs, actual ISO mouse and dock/MUI actions, no carried EBF, native survival payment and world readback.");
+            host.check("gallery.physical-site-isolation",physical.get("pairAndInventoryUnchanged").getAsBoolean()
+                && physical.get("inFlightDraftRetired").getAsBoolean()
+                && physical.get("noEntryAfterUnpaidApply").getAsBoolean()
+                && physical.get("BBaselinePlan").equals(physical.get("BAfterPlan"))
+                && physical.get("BBaselineQuote").equals(physical.get("BAfterQuote")),
+                "Abandon A's native edits; B plan and quote, both bare controllers and every inventory slot unchanged.");
+            host.check("gallery.physical-site-hatch-intent",physical.getAsJsonObject("hatchNegative")
+                .get("rejectedByIntendedFacingOracle").getAsBoolean()
+                && physical.get("intendedHatch").equals(physical.get("paidPlanHatch"))
+                && physical.get("intendedHatch").equals(physical.getAsJsonObject("paidWorld").get("actualHatch"))
+                && physical.get("differenceFromUntouchedChannel").equals(physical.get("differenceFromHatch"))
+                && physical.get("differenceFromHatch").equals(physical.get("differenceNewTarget"))
+                && !physical.get("differenceNewTarget").equals(physical.get("differenceRealImpact")),
+                "Independent world facing/negative oracle and fresh tab/target tooltips.");
+            host.check("gallery.iso-modal-only",materialFilmWitnessed() && physical.get("modalWorldInputMasked").getAsBoolean()
+                && physical.get("cancelKeptSitePlanAndCamera").getAsBoolean()
+                && physical.get("singleNativeRequestAfterTwoClicks").getAsBoolean()
+                && physical.get("paidReturnedToSameIsoCameraAndRetiredSite").getAsBoolean()
+                && physical.getAsJsonArray("mountedMaterialPanels").size()==2
+                && physical.get("beforePayment").equals(physical.get("AAfterQuoteCancel")),
+                "Only an invisible host and original materials panel; same world and target after cancel, exactly one admitted request.");
             site.stop=true;
         } else {
             require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
@@ -307,6 +366,9 @@ public final class GtmbViaductGallery {
         denseFrames=0;
         reviewOpen=false;
         privateFocusReturns=0;
+        materialRenderTicks=materialWorldTicks=materialUiTicks=0;
+        materialStartOwner=lastMaterialFrame=null;
+        materialTransitions=new JsonArray();
         clip.addProperty("width",width);clip.addProperty("height",height);
         clip.addProperty("targetFps",slowFilm()?15:36);
         pixels=ByteBuffer.allocateDirect(width*height*4);
@@ -320,7 +382,24 @@ public final class GtmbViaductGallery {
         return Boolean.TRUE.equals(display.getMethod("isActive").invoke(null));
     }
 
-    private boolean controllerFilm() { return "iso-controller-build".equals(film) || "ebf-first-person-quick".equals(film); }
+    private boolean controllerFilm() { return "iso-controller-build".equals(film) || "ebf-first-person-quick".equals(film) || "iso-site-controller".equals(film); }
+
+    private boolean worldMaterialFilm() {
+        return "iso-controller-build".equals(film) || "iso-site-controller".equals(film) || "iso-repeat".equals(film);
+    }
+
+    private boolean materialFilmWitnessed() {
+        return materialRenderTicks>0 && materialWorldTicks>0 && materialUiTicks>0;
+    }
+
+    private String materialOwner(Object screen) throws Exception {
+        if(screen==null)return "world";
+        String name=screen.getClass().getSimpleName();
+        if("HologramIsoMaterialReviewScreen".equals(name))return "site-materials";
+        if("HologramLibraryMaterialReviewScreen".equals(name))return "library-materials";
+        if("HologramScreen".equals(name) && Boolean.TRUE.equals(call(screen,"isoServerMaterialOnly")))return "server-materials";
+        return "unexpected:"+name;
+    }
 
     private boolean slowFilm() { return "iso-adjust".equals(film) || "iso-hatch-batch".equals(film) || controllerFilm(); }
 
@@ -330,6 +409,12 @@ public final class GtmbViaductGallery {
         clip.add("framesNs",host.gson.toJsonTree(framesNs));
         if(controllerFilm() || "iso-repeat".equals(film))clip.addProperty("privateFocusReturns",privateFocusReturns);
         if(controllerFilm())clip.addProperty("unthrottledFrames",denseFrames);
+        if(worldMaterialFilm()){
+            clip.addProperty("materialRenderTicks",materialRenderTicks);
+            clip.addProperty("materialWorldTicks",materialWorldTicks);
+            clip.addProperty("materialUiTicks",materialUiTicks);
+            clip.add("materialTransitions",materialTransitions);
+        }
         host.writeAtomic(film+".json",clip);
         for(String shot:shots)still(shot);
         pixels=null;
@@ -375,7 +460,8 @@ public final class GtmbViaductGallery {
                 }
                 String name=screen==null?"":screen.getClass().getSimpleName();
                 reviewOpen=name.equals("HologramLibraryMaterialReviewScreen") || name.equals("HologramQuickControllerScreen")
-                    || name.equals("HologramScreen");
+                    || name.equals("HologramScreen") || name.equals("HologramIsoMaterialReviewScreen");
+                if(worldMaterialFilm())materialStartOwner=materialOwner(screen);
             }catch(Throwable t){fail(t);}
             return;
         }
@@ -385,8 +471,30 @@ public final class GtmbViaductGallery {
             boolean dense=false;
             if(controllerFilm())try { dense=Boolean.TRUE.equals(call(editorProbe,"observeControllerFrame")); } catch(Throwable t) { frameError=t; }
             if("iso-navigation".equals(film) && !clip.has("zoom"))call(isoProbe,"observeZoom");
-            // Always preserve the very frame that lost its camera, even if the film clock would skip it.
-            if(frameError==null && !dense && !framesNs.isEmpty() && now<nextFrame)return;
+            String materialEndOwner=null;
+            boolean materialChanged=false;
+            if(worldMaterialFilm()){
+                materialEndOwner=materialOwner(field(host.mc,"currentScreen|field_71462_r"));
+                String start=materialStartOwner==null ? materialEndOwner : materialStartOwner;
+                materialRenderTicks++;
+                if("world".equals(start) && "world".equals(materialEndOwner))materialWorldTicks++;
+                else materialUiTicks++;
+                if(start.startsWith("unexpected:") || materialEndOwner.startsWith("unexpected:"))
+                    frameError=new IllegalStateException("Full or unrelated GUI in ISO material render tick "+materialRenderTicks
+                        +" ("+start+" -> "+materialEndOwner+")",frameError);
+                materialChanged=!materialEndOwner.equals(lastMaterialFrame) || !start.equals(materialEndOwner);
+                if(materialChanged || frameError!=null){
+                    JsonObject transition=new JsonObject();
+                    transition.addProperty("frame",framesNs.size());
+                    transition.addProperty("renderTick",materialRenderTicks);
+                    transition.addProperty("before",start);
+                    transition.addProperty("after",materialEndOwner);
+                    materialTransitions.add(transition);
+                }
+                lastMaterialFrame=materialEndOwner;
+            }
+            // Preserve every GUI transition or unexpected frame, even between sampled world frames.
+            if(frameError==null && !materialChanged && !dense && !framesNs.isEmpty() && now<nextFrame)return;
             require(framesNs.size()<900,"Unexpected ISO recording duration");
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
@@ -423,7 +531,9 @@ public final class GtmbViaductGallery {
         for(int y=0;y<height;y++)for(int x=0;x<width;x++)
             image.setRGB(x,height-1-y,pixels.getInt((y*width+x)*4)>>>8);
         String file="iso-"+name+".png";
-        ImageIO.write(image,"png",host.out.resolve("screenshots").resolve(file).toFile());
+        // A focused chapter need not have captured any of the earlier gallery screenshots.
+        Path photosDir=Files.createDirectories(host.out.resolve("screenshots"));
+        require(ImageIO.write(image,"png",photosDir.resolve(file).toFile()),"PNG writer refused "+file);
         photo(file);
     }
 

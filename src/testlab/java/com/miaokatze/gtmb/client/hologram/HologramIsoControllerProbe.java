@@ -30,6 +30,8 @@ final class HologramIsoControllerProbe implements AutoCloseable {
         STOCK,
         OPEN,
         REVIEW,
+        CANCEL_QUOTE,
+        SAME_TARGET,
         PAY,
         WAIT_FIRST,
         VERIFY_FIRST,
@@ -79,7 +81,8 @@ final class HologramIsoControllerProbe implements AutoCloseable {
     private Step step = Step.START;
     private long started = System.nanoTime();
     private int sampleFrames, reviewFrames, firstFrames, secondFrames;
-    private CameraFrame baseline;
+    private CameraFrame baseline, modalPose;
+    private boolean cancelledQuote;
     private double maxDistance, maxAngle, maxZoom;
     private boolean observed, closed;
     private final JsonArray clicks = new JsonArray();
@@ -281,6 +284,7 @@ final class HologramIsoControllerProbe implements AutoCloseable {
                 return next(Step.OPEN, "ebf-before");
             }
             case OPEN, OPEN_AGAIN -> {
+                if (frame != null) modalPose = frame;
                 if (!dock(frame, Action.PRIMARY)) return null;
                 return next(step == Step.OPEN ? Step.REVIEW : Step.REVIEW_AGAIN, null);
             }
@@ -294,6 +298,9 @@ final class HologramIsoControllerProbe implements AutoCloseable {
                     .getTagList("rows", 10)
                     .tagCount();
                 require(rows > 1 && camera.pickFrame() == null, "Missing EBF material rows or world input leaked");
+                HologramMuiProbeInput.isoReviewOnly(modal, modalPose);
+                log.addProperty("materialOnlyWorld", true);
+                if (step == Step.REVIEW && !cancelledQuote) return next(Step.CANCEL_QUOTE, "ebf-review-before-cancel");
                 if (step == Step.REVIEW) {
                     require(first.current(), "First lock retired before review");
                     firstReview = review;
@@ -304,6 +311,19 @@ final class HologramIsoControllerProbe implements AutoCloseable {
                 log.addProperty("secondReviewRows", rows);
                 return next(Step.PAY_AGAIN, "ebf-review-again");
             }
+            case CANCEL_QUOTE -> {
+                mui(review, widget(review, 54), "material-cancel");
+                return next(Step.SAME_TARGET, null);
+            }
+            case SAME_TARGET -> {
+                if (frame == null || mc.currentScreen != null) return null;
+                require(
+                    first.current() && HologramMuiProbeInput.sameIsoGeometry(modalPose, frame) && !local.submitting(),
+                    "Cancel changed the carried EBF lock or camera");
+                log.addProperty("cancelKeptLockedTargetAndCamera", true);
+                cancelledQuote = true;
+                return next(Step.OPEN, "ebf-modal-cancelled");
+            }
             case PAY, PAY_AGAIN -> {
                 boolean again = step == Step.PAY_AGAIN;
                 require(
@@ -312,6 +332,10 @@ final class HologramIsoControllerProbe implements AutoCloseable {
                     "Reviewed target changed; refusing to submit");
                 arm(again ? site.second : HologramIsoControllerSite.FIRST);
                 mui(review, widget(review, 55), again ? "material-confirm-again" : "material-confirm");
+                if (!again && mc.currentScreen == review) {
+                    mui(review, widget(review, 55), "material-confirm-duplicate");
+                    log.addProperty("twoConfirmationClicks", true);
+                }
                 return next(again ? Step.WAIT_SECOND : Step.WAIT_FIRST, null);
             }
             case WAIT_FIRST -> {

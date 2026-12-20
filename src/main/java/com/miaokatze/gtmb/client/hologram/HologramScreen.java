@@ -37,7 +37,9 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         HologramStockNativeWire.REPLACEMENT_CHOICES };
 
     HologramUiModules ui = new HologramUiModules(this);
-    private boolean ordinaryOpening;
+    private boolean ordinaryOpening, isoServerMaterialOnly;
+    private final HologramControllerPreferences.Scope controllerPreferenceScope;
+    private final boolean isoSiteBound;
     private final HologramEditorWorkspaces.Graphs workspaceGraphs = new HologramEditorWorkspaces.Graphs();
     private final java.util.Set<HologramUiModules> initializedGraphs = java.util.Collections
         .newSetFromMap(new java.util.IdentityHashMap<>());
@@ -105,7 +107,14 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     private HologramScreen(HologramState state, long modulesStarted) {
+        this(state, modulesStarted, HologramControllerPreferences.Scope.WORKBENCH);
+    }
+
+    private HologramScreen(HologramState state, long modulesStarted,
+        HologramControllerPreferences.Scope controllerPreferenceScope) {
         super("workstation");
+        this.controllerPreferenceScope = controllerPreferenceScope;
+        isoSiteBound = controllerPreferenceScope == HologramControllerPreferences.Scope.ISO_SITE;
         Minecraft client = minecraft();
         openedWorld = client.theWorld;
         openedConnection = client.getNetHandler();
@@ -250,6 +259,15 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     static HologramScreen localController(TileEntity tile, int dimension, int side) {
+        return localController(tile, dimension, side, HologramControllerPreferences.Scope.WORKBENCH);
+    }
+
+    static HologramScreen isoSiteController(TileEntity tile, int dimension, int side) {
+        return localController(tile, dimension, side, HologramControllerPreferences.Scope.ISO_SITE);
+    }
+
+    private static HologramScreen localController(TileEntity tile, int dimension, int side,
+        HologramControllerPreferences.Scope controllerPreferenceScope) {
         long started = HologramRuntimeMetrics.start();
         try {
             HologramLocalControllerCapture capture;
@@ -268,7 +286,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                     initialFacing = site == null ? HologramLocalControllerCapture.liveOrientation(tile, side)
                         : site.facing();
                     var initial = initialTargetConfiguration(inheritedSettings, new NBTTagCompound());
-                    var remembered = site == null ? initial : HologramControllerPreferences.recall(site, initial);
+                    var remembered = controllerPreferenceScope.recall(site, initial);
                     if (remembered != initial) fallbackSettings = initial;
                     settings = (NBTTagCompound) remembered.copy();
                 } else {
@@ -283,7 +301,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             } finally {
                 HologramRuntimeMetrics.finish(HologramRuntimeMetrics.Activity.WORKBENCH_CONTROLLER_CAPTURE, started);
             }
-            HologramScreen screen = new HologramScreen(state, HologramRuntimeMetrics.start());
+            HologramScreen screen = new HologramScreen(
+                state,
+                HologramRuntimeMetrics.start(),
+                controllerPreferenceScope);
             screen.localController = capture;
             screen.localControllerSide = side;
             screen.localControllerToolSettings = inheritedSettings;
@@ -297,6 +318,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 screen.controllerOptionsFallback = fallbackSettings;
                 screen.pendingNativeTargetSettings = (NBTTagCompound) settings.copy();
                 screen.worldProjectionFormationRevision = HologramControllerFormation.revision(tile);
+            }
+            if (screen.isoSiteBound) {
+                // The ISO camera sees farther than a normal interaction; verify the real served site.
+                screen.nativeControllerState()
+                    .invalidateObservation();
+                screen.nativeTargetInitialized = false;
+                screen.nativeObservationNeeded = true;
             }
             return screen;
         } finally {
@@ -322,13 +350,52 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     /** Read-only ownership check for the detached material pane and its deferred controls. */
     boolean localMaterialOwnerCurrent(HologramUiModules graph) {
         Minecraft client = minecraft();
-        return client != null && client.currentScreen == this
+        return client != null && materialViewFocused(client)
+            && (!isoSiteBound || HologramIsoSite.get() != null && HologramIsoSite.owns(this))
             && ui == graph
             && localControllerStandard()
             && openedPlayer != null
             && openedPlayer == client.thePlayer
             && openedDimension == client.thePlayer.dimension
             && controllerContextCurrent();
+    }
+
+    static HologramScreen isoServerMaterials(HologramState lockedQuote) {
+        HologramScreen view = new HologramScreen(lockedQuote);
+        view.isoServerMaterialOnly = true;
+        view.ui.review.acknowledgeReview(lockedQuote);
+        return view;
+    }
+
+    boolean isoServerMaterialOnly() {
+        return isoServerMaterialOnly;
+    }
+
+    void leaveIsoServerMaterials() {
+        deferAction(() -> {
+            if (minecraft().currentScreen != this) return;
+            ui.review.dismissConfirmation();
+            // Unlike cancelBlueprintPlacement, regular close retains the server's current locked pose.
+            ui.session.send("close", null, false);
+            minecraft().displayGuiScreen(null);
+        });
+    }
+
+    boolean materialViewFocused(Minecraft client) {
+        return client.currentScreen == this
+            || isoSiteBound && client.currentScreen instanceof HologramIsoMaterialReviewScreen review
+                && review.site().screen == this;
+    }
+
+    private void stockConstructionStarted() {
+        if (!isoSiteBound) {
+            if (controllerContextCurrent()) minecraft().thePlayer.closeScreen();
+            return;
+        }
+        // A native ACK, never merely the opening or closing of the quote, retires this exact target.
+        if (HologramIsoSite.owns(this)) HologramIsoSite.clear(false);
+        if (minecraft().currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site().screen == this)
+            review.returnToWorld();
     }
 
     HologramLocalMachineState localMachineState() {
@@ -353,6 +420,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     String nativeActionBlocker(com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation action) {
+        if (isoSiteBound && (HologramIsoSite.get() == null || !HologramIsoSite.owns(this)))
+            return HologramIsoSite.tr("invalid", "现场或手持投影仪已变化，未执行施工。");
         if (!localConfigurationCurrent(ui))
             return projectorOr("native.ui.the_controller_or_held_projector_changed_reopen", "控制器或手持投影仪已变化，请重新打开结构。");
         if (stockNativePending())
@@ -904,7 +973,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         observedFacing = site.facing();
         var initial = initialTargetConfiguration(preferences, formation == null ? new NBTTagCompound() : formation);
         if (nativeControllerState().canPrepareBuild()) {
-            var remembered = HologramControllerPreferences.recall(site, initial);
+            var remembered = controllerPreferenceScope.recall(site, initial);
             if (remembered != initial) {
                 controllerOptionsFallback = initial;
                 initial = remembered;
@@ -1538,10 +1607,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         var operation = nativeState.action();
         var view = ui;
         ItemStack pinnedTool = held.copy();
-        java.util.function.BooleanSupplier visible = () -> minecraft().currentScreen == this && ui == view
+        java.util.function.BooleanSupplier visible = () -> materialViewFocused(minecraft()) && ui == view
             && localControllerStandard()
             && context.same(HologramClientStockNative.context(minecraft()));
         java.util.function.BooleanSupplier exact = () -> controllerContextCurrent()
+            && (!isoSiteBound || HologramIsoSite.get() != null && HologramIsoSite.owns(this))
             && context.same(HologramClientStockNative.context(minecraft()))
             && nativeControllerState().targetRevision() == revision
             && nativeControllerState().action() == operation
@@ -1565,7 +1635,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 }
             },
             exact,
-            () -> { if (controllerContextCurrent()) minecraft().thePlayer.closeScreen(); });
+            this::stockConstructionStarted);
         java.util.function.BooleanSupplier customBegin = null;
         if (directBuild && integratedStructureHost() && localController != null && !remoteTargetInstalled) {
             var cells = localController.executionCells();
@@ -1592,8 +1662,9 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     boolean localConfigurationCurrent(HologramUiModules owner) {
         return owner == ui && localControllerStandard()
+            && (!isoSiteBound || HologramIsoSite.get() != null && HologramIsoSite.owns(this))
             && (localController != null || nativeTargetSettings != null)
-            && minecraft().currentScreen == this
+            && materialViewFocused(minecraft())
             && controllerContextCurrent()
             && observedFacingCurrent();
     }
@@ -1623,6 +1694,26 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     private void refreshLocalController(NBTTagCompound request, boolean reapplyPreset) {
+        refreshLocalController(request, reapplyPreset, false);
+    }
+
+    boolean applyIsoSiteDraft(NBTTagCompound draft) {
+        var site = HologramIsoSite.get();
+        if (site == null || site.screen != this
+            || minecraft().currentScreen != null
+            || !site.editable()
+            || stockNativePending()
+            || draft == null
+            || !HologramLocalControllerCapture.validSettings(draft)) return false;
+        refreshLocalController(draft, false, true);
+        return true;
+    }
+
+    NBTTagCompound isoSiteSettings() {
+        return nativeTargetSettings == null ? null : (NBTTagCompound) nativeTargetSettings.copy();
+    }
+
+    private void refreshLocalController(NBTTagCompound request, boolean reapplyPreset, boolean siteEdit) {
         if (!localControllerStandard() || !controllerContextCurrent()) return;
         if (request == null) {
             cancelNativeObservation();
@@ -1632,7 +1723,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             publishObservedStatus();
             return;
         }
-        if (!localConfigurationCurrent(ui) || stockNativePending()) return;
+        if (!(siteEdit ? HologramIsoSite.reader() == this : localConfigurationCurrent(ui)) || stockNativePending())
+            return;
         localControllerEditFailure = "";
         if (!nativeTargetInitialized || !nativeControllerState().hasVerifiedStage()
             || nativeObservationRequest != null
@@ -1927,15 +2019,44 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         }
     }
 
+    boolean siteToolCurrent() {
+        return openingController != null && carriedControllerStack == null && controllerContextCurrent();
+    }
+
+    boolean siteReady() {
+        return localControllerTarget != null && nativeControllerState().hasVerifiedStage()
+            && nativeObservationRequest == null
+            && nativePreparationRequest == null
+            && ui.session.state().data.getBoolean("nativeTargetReady")
+            && observedFacingCurrent();
+    }
+
+    void retireIsoSitePreview() {
+        var shown = localControllerTarget;
+        retireLocalController();
+        localControllerBaseline = null;
+        if (shown != null) HologramRenderer.releaseWorldFor(shown);
+    }
+
+    void advanceIsoSitePreview() {
+        if (HologramIsoSite.reader() == this) advanceLocalController(true);
+    }
+
     void advanceLocalController() {
-        HologramClientStockNative.OWNER.tick(this, HologramClientStockNative.context(minecraft()), System.nanoTime());
-        if (!localControllerStandard() || minecraft().currentScreen != this) return;
+        advanceLocalController(false);
+    }
+
+    private void advanceLocalController(boolean siteRead) {
+        if (!siteRead) HologramClientStockNative.OWNER
+            .tick(this, HologramClientStockNative.context(minecraft()), System.nanoTime());
+        if (!localControllerStandard()
+            || (siteRead ? HologramIsoSite.reader() != this : minecraft().currentScreen != this)) return;
         if (HologramClientStockNative.OWNER.pending(this)
             && HologramAssemblyAnimation.previewInFlight(ui.session.state())) {
             minecraft().displayGuiScreen(null);
             return;
         }
-        if (!localMaterialOwnerCurrent(ui) || !observedFacingCurrent()) {
+        if (!(siteRead ? siteToolCurrent() : localMaterialOwnerCurrent(ui)) || !observedFacingCurrent()) {
             if (nativeObservationRequest != null || nativeTargetInitialized) failNativeObservation(
                 projectorOr("native.ui.the_controller_or_held_projector_changed_reopen", "控制器或手持投影仪已变化，请重新打开结构。"));
             return;
@@ -2367,6 +2488,18 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             : new int[0];
     }
 
+    int[] siteFacings(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
+        if (HologramIsoSite.reader() != this || !nativeCandidatesReady() || cell == null || model == null)
+            return new int[0];
+        if (usesPreparedReplacement()) {
+            var offers = replacementDeclaration.selectedPreparedOffers(cell.dx, cell.dy, cell.dz, model);
+            return offers == null ? new int[0] : offers.hatchFacings();
+        }
+        return localController.acceptsHatchChoice(cell.index, cell.dx, cell.dy, cell.dz, model)
+            ? localController.hatchPlacementFacings(cell.dx, cell.dy, cell.dz, model)
+            : new int[0];
+    }
+
     int[] candidateFacings(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
         if (!nativeCandidatesReady() || !localMaterialOwnerCurrent(ui)) return new int[0];
         if (!usesPreparedReplacement()) return hatchPlacementFacings(cell, model);
@@ -2432,8 +2565,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             HologramControllerPicker.rememberCarried(carriedControllerStack, nativeTargetSettings);
             return;
         }
-        var site = stockNativeSite();
-        if (site != null) HologramControllerPreferences.remember(site, nativeTargetSettings, null);
+        controllerPreferenceScope.remember(stockNativeSite(), nativeTargetSettings);
     }
 
     private void retireLocalController() {
@@ -2608,6 +2740,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     private HologramScreen(String topic, boolean replay, Runnable returnToStorage) {
         super("detached_tutorial");
+        controllerPreferenceScope = HologramControllerPreferences.Scope.WORKBENCH;
+        isoSiteBound = false;
         openedWorld = openedConnection = openedPlayer = null;
         openedDimension = Integer.MIN_VALUE;
         openedPresentationResources = -1;
@@ -2659,6 +2793,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     @Override
     protected boolean buildNativePanel() {
+        if (isoServerMaterialOnly) {
+            panel().invisible();
+            ui.shell.attachWorldReviewDialogs(panel());
+            return true;
+        }
         if (detached) return true;
         workspaceMount = new com.cleanroommc.modularui.widget.ParentWidget<>().sizeRel(1f);
         mountWorkspaceGraph();
@@ -2705,7 +2844,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     public boolean doesGuiPauseGame() {
-        return ui.router.doesGuiPauseGame();
+        return !isoServerMaterialOnly && ui.router.doesGuiPauseGame();
     }
 
     protected void onMuiClose() {
@@ -2713,10 +2852,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             if (detached) {
                 ui.tutorial.closeWithoutProgress();
                 endTutorialFields();
-            } else if (controllerRequest == 0 && !localWorkspaceView()) ui.router.onGuiClosed();
-            else org.lwjgl.input.Keyboard.enableRepeatEvents(false);
+            } else
+                if (controllerRequest == 0 && !isoServerMaterialOnly && !localWorkspaceView()) ui.router.onGuiClosed();
+                else org.lwjgl.input.Keyboard.enableRepeatEvents(false);
         } finally {
-            if (!detached && controllerRequest == 0
+            if (!detached && !isoSiteBound
+                && controllerRequest == 0
                 && openingController != null
                 && localControllerStandard()
                 && controllerContextCurrent()) {
@@ -2773,6 +2914,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     @Override
     public void onGuiClosed() {
+        if (isoServerMaterialOnly) return;
         if (nativeObservationRequest == null && HologramControllerFormation.formed(openingController))
             nativeObservationNeeded = true;
         ui.review.closeLocalMaterials();
@@ -2805,6 +2947,15 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     public void updateScreen() {
+        if (isoServerMaterialOnly) {
+            try (FieldGraph ignored = fieldGraph(ui)) {
+                ui.review.tickMaterialDialog();
+                if (ui.nbt.nbtDrawer()) ui.nbt.tickField();
+                if (ui.bindings.networkDrawer) ui.bindings.tickField();
+                ui.shell.tickWorldReviewDialogs();
+            }
+            return;
+        }
         if (controllerRequest > 0) {
             if (!controllerOpeningCurrent()) closeControllerOpening();
             else try (FieldGraph ignored = fieldGraph(ui)) {
@@ -2871,17 +3022,17 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     public void mouseClicked(int x, int y, int button) {
-        if (detached) return;
+        if (detached || isoServerMaterialOnly) return;
         ui.router.mouseClicked(x, y, button);
     }
 
     public void mouseClickMove(int x, int y, int button, long elapsed) {
-        if (detached) return;
+        if (detached || isoServerMaterialOnly) return;
         ui.router.mouseClickMove(x, y, button, elapsed);
     }
 
     public void mouseMovedOrUp(int x, int y, int button) {
-        if (detached) return;
+        if (detached || isoServerMaterialOnly) return;
         ui.router.mouseMovedOrUp(x, y, button);
     }
 
@@ -2892,12 +3043,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     }
 
     public void keyTyped(char c, int key) {
-        if (detached || controllerRequest > 0 && muiKeyBefore(c, key)) return;
+        if (detached || isoServerMaterialOnly || controllerRequest > 0 && muiKeyBefore(c, key)) return;
         ui.router.keyTyped(c, key);
     }
 
     @Override
     protected void activateNative(int id) {
+        if (isoServerMaterialOnly) return;
         if (detached) {
             ui.tutorial.activate(id);
             return;
@@ -2913,7 +3065,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     @Override
     protected void sceneScroll() {
-        ui.router.handleMouseInput();
+        if (!isoServerMaterialOnly) ui.router.handleMouseInput();
     }
 
     @Override
@@ -2952,6 +3104,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     protected boolean muiKeyBefore(char character, int key) {
         boolean escape = key == org.lwjgl.input.Keyboard.KEY_ESCAPE;
         boolean back = escape || key == org.lwjgl.input.Keyboard.KEY_E && !ui.router.textFieldFocused();
+        if (isoServerMaterialOnly) {
+            if (back) {
+                deferRootBack(escape, () -> { if (!ui.shell.consumeBackLayer()) leaveIsoServerMaterials(); });
+                return true;
+            }
+            return ui.review.materialDialogOpen();
+        }
         if (back && HologramControllerPicker.back(this)) return true;
         if (controllerRequest > 0) {
             if (back) deferControllerClose(escape);
@@ -3002,12 +3161,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     @Override
     protected void muiActivity() {
-        if (!detached) ui.shortcuts.activity();
+        if (!detached && !isoServerMaterialOnly) ui.shortcuts.activity();
     }
 
     @Override
     protected boolean muiKey(char character, int key) {
-        if (detached || ui.tutorial.blockInput()) return true;
+        if (detached || isoServerMaterialOnly || ui.tutorial.blockInput()) return true;
         if (ui.shell.hasModalPanel()) return false;
         ui.router.keyTyped(character, key);
         return true;

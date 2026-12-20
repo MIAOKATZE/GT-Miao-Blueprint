@@ -23,6 +23,7 @@ public final class HologramPlacementReviewContextRegression {
         HologramMaterialReviewRegression.run();
         HologramPendingPositionLockRegression.run();
         terminalWorkspaceReopening();
+        isoWorldMaterialIntent();
         HologramPlacementReviewContext context = new HologramPlacementReviewContext();
         context.accept("blueprint", 1, false, true, true);
         SimpleAssert.that(!context.retain("blueprint", 1, true, false), "first lock never invents an opened UI");
@@ -83,6 +84,46 @@ public final class HologramPlacementReviewContextRegression {
         SimpleAssert.that(
             !HologramPlacementReviewContext.cancelledExecutionView(other, original),
             "a nonterminal result does not dismiss a matching review");
+    }
+
+    private static void isoWorldMaterialIntent() {
+        NBTTagCompound intended = placement(0);
+        SimpleAssert
+            .that(!HologramPlacementReviewContext.isoWorldQuote(intended), "a quiet lock must not mount a modal");
+        intended.setBoolean("open", true);
+        intended.setBoolean("blueprintAwaitingConfirmation", true);
+        intended.setString("openPurpose", "placementReview");
+        SimpleAssert
+            .that(HologramPlacementReviewContext.isoWorldQuote(intended), "a fresh locked review opens materials only");
+        for (String flag : new String[] { "open", "virtual", "virtualPlacement", "virtualLocked",
+            "blueprintAwaitingConfirmation" }) {
+            NBTTagCompound unrelated = (NBTTagCompound) intended.copy();
+            unrelated.setBoolean(flag, false);
+            SimpleAssert
+                .that(!HologramPlacementReviewContext.isoWorldQuote(unrelated), "missing world quote flag: " + flag);
+        }
+        NBTTagCompound unrelated = (NBTTagCompound) intended.copy();
+        unrelated.setString("openPurpose", "blueprintPlacement");
+        SimpleAssert.that(
+            !HologramPlacementReviewContext.isoWorldQuote(unrelated),
+            "a deliberate workspace open remains separate");
+        unrelated = (NBTTagCompound) intended.copy();
+        unrelated.setLong("placementReviewNonce", 0);
+        SimpleAssert.that(!HologramPlacementReviewContext.isoWorldQuote(unrelated), "no opened review token");
+        unrelated = (NBTTagCompound) intended.copy();
+        unrelated.setBoolean("cancelled", true);
+        SimpleAssert
+            .that(!HologramPlacementReviewContext.isoWorldQuote(unrelated), "cancelled reply cannot open a modal");
+        for (int job : new int[] { 1, 2, 3, 4, 5 }) {
+            NBTTagCompound status = (NBTTagCompound) intended.copy();
+            status.setInteger("job", job);
+            SimpleAssert
+                .that(!HologramPlacementReviewContext.isoWorldQuote(status), "stale review in job state " + job);
+        }
+        intended.setBoolean("open", false);
+        SimpleAssert.that(
+            HologramPlacementReviewContext.isoWorldStillLocked(intended),
+            "one-shot open can clear before price arrives");
     }
 
     private static void terminalWorkspaceReopening() {
