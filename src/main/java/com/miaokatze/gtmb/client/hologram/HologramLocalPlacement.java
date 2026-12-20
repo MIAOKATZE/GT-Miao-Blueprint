@@ -11,6 +11,9 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import com.github.bsideup.jabel.Desugar;
+import com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgress.CommitReceipt;
+import com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgress.Outcome;
+import com.miaokatze.gtmb.client.hologram.HologramOwnedPlacementProgress.Ticket;
 import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
 import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
@@ -29,6 +32,11 @@ final class HologramLocalPlacement {
     private Object world, connection, player;
     private int dimension, toolSlot = -1;
     private boolean locked, submitting;
+    // Once admitted, the transport owns this exact attempt. A review/layout revision is not a job ID.
+    private Submission admitted;
+    private Ticket transportTicket;
+    private long dockGeneration = -1;
+    private Object dockIdentity;
     // A completed item may retain its pinned source, never its anchor, review or payment authorization.
     private boolean parked, repeatRevoked;
     private int reviewedSources;
@@ -106,6 +114,30 @@ final class HologramLocalPlacement {
 
     void reviewClosed(Submission frozen) {
         if (frozen.current(this, Minecraft.getMinecraft())) tick();
+    }
+
+    boolean ownsRequest(Submission sent) {
+        return sent != null && admitted == sent;
+    }
+
+    void bindTransport(Submission sent, Ticket ticket) {
+        if (ownsRequest(sent)) transportTicket = ticket;
+    }
+
+    Ticket transport(Submission sent) {
+        return ownsRequest(sent) ? transportTicket : null;
+    }
+
+    long flightToken(HologramState preview) {
+        return admitted != null && admitted.display() == preview && transportTicket != null ? transportTicket.token : 0;
+    }
+
+    Object dockIdentity() {
+        if (dockGeneration != lockGeneration) {
+            dockGeneration = lockGeneration;
+            dockIdentity = new Object();
+        }
+        return dockIdentity;
     }
 
     boolean locked() {
@@ -486,8 +518,7 @@ final class HologramLocalPlacement {
         options.setBoolean("voucherRequested", autoVoucher(mc));
         Submission frozen = freeze(options);
         if (frozen == null || !submitFrozen(frozen, true)) {
-            locked = false;
-            anchor = null;
+            // Refused before admission: keep the attempted site for a fresh review or manual unlock.
             lockGeneration++;
             HologramClient.selectionNotice("未能提交快放施工，请检查权限、材料来源或稍后重试。");
         }
@@ -508,34 +539,77 @@ final class HologramLocalPlacement {
         repeatRevoked = false;
         reviewedSources = submission.intent()
             .getInteger("reviewedSources");
-        submitting = library.submitLocalPlacement(submission, direct);
-        return submitting;
+        admitted = submission;
+        transportTicket = null;
+        submitting = true;
+        boolean started = false;
+        try {
+            started = library.submitLocalPlacement(submission, direct);
+            return started;
+        } finally {
+            // The local transport may synchronously cancel while starting. Never restore a retired ticket.
+            if (!started && ownsRequest(submission)) {
+                admitted = null;
+                transportTicket = null;
+                submitting = false;
+                lockGeneration++;
+                prepareNext(); // A failed/expired remote PREPARE has no live task to send a later BEGIN.
+            }
+        }
     }
 
-    void retry() {
-        if (!active()) return;
-        submitting = false;
+    private void prepareNext() {
         if (source != null && world != null && currentContext())
             HologramClientRemoteNativePlacement.prepare(library, source, Minecraft.getMinecraft());
     }
 
+    /** Display progress may be gone. Only the original admitted job and its complete physical receipt can settle. */
+    void committed(Submission submission, Ticket ticket, CommitReceipt receipt, boolean controllerRemaining) {
+        if (ticket == null || transport(submission) != ticket
+            || receipt == null
+            || !ticket.request()
+                .equals(receipt.request())
+            || receipt.sequence() < 0
+            || receipt.placed() < 0
+            || receipt.total() < receipt.placed()
+            || receipt.total() - receipt.placed() != receipt.alreadySatisfied()) return;
+        if (receipt.outcome() == (receipt.placed() > 0 ? Outcome.SUCCESS : Outcome.NO_WORK))
+            finish(submission, true, controllerRemaining);
+    }
+
+    void stopped(Submission submission, Ticket ticket, boolean cancelled) {
+        if (ticket != null && transport(submission) == ticket) finish(submission, cancelled);
+    }
+
+    private boolean takeSettlement(Submission submission) {
+        if (submission == null) return false;
+        // A receipt may outlive its modal (or layout notification). Only installation/cancellation/replacement
+        // may detach the admitted attempt; two attempts for the same file/coordinates are still different.
+        if (admitted != null ? !ownsRequest(submission) : !submission.owns(this)) return false;
+        admitted = null;
+        transportTicket = null;
+        submitting = false;
+        lockGeneration++;
+        return true;
+    }
+
     /** A settled task may change only the exact projection frozen for that submission. */
     void finish(Submission submission, boolean retire) {
-        if (!submission.owns(this)) return;
+        if (!takeSettlement(submission)) return;
         if (retire) clear();
-        else {
-            lockGeneration++; // Failed ticket cannot be replayed. A new review can retry the same anchor.
-            retry();
-        }
+        else prepareNext(); // Keep the failed site, not its old review or payment authorization.
     }
 
     /** Only a confirmed completion can advance a sibling or create a hidden repeat candidate. */
     void finish(Submission submission, boolean retire, boolean controllerRemaining) {
-        if (!submission.owns(this)) return;
         if (!retire) {
             finish(submission, false);
             return;
         }
+        if (!takeSettlement(submission)) return;
+        // The completed coordinates are never actionable, even when no copy or reusable source survives.
+        locked = queuedReview = false;
+        anchor = lastAim = null;
         ++completed;
         boolean mayReuseStock = !carried() || controllerRemaining;
         var intent = submission.intent();
@@ -553,9 +627,9 @@ final class HologramLocalPlacement {
                         "Placement source changed. Remaining copies were cleared."));
                 return;
             }
-            queuedReview = true;
-            retry();
+            queuedReview = locked = true;
             adjust(queue.advance());
+            prepareNext();
             HologramClient.localPlacementNotice(
                 HologramUiText.projectorOr(
                     "placement.review_next",
@@ -564,9 +638,6 @@ final class HologramLocalPlacement {
         }
         if (mayReuseStock && validSource) {
             parked = true;
-            queuedReview = locked = submitting = false;
-            anchor = lastAim = null;
-            lockGeneration++;
             queue.setOthers(java.util.Collections.emptyList());
             HologramRenderer.releaseWorldFor(display);
         } else {
@@ -587,7 +658,7 @@ final class HologramLocalPlacement {
 
     Submission freeze(NBTTagCompound options) {
         if (HologramClientMaterialStock.preferencesPending()) return null;
-        if (!active() || !locked || anchor == null || !currentContext()) return null;
+        if (submitting || !active() || !locked || anchor == null || !currentContext()) return null;
         NBTTagCompound request = (NBTTagCompound) options.copy();
         int[] at = anchor;
         request.setInteger("x", at[0]);
@@ -640,6 +711,8 @@ final class HologramLocalPlacement {
     }
 
     void clear() {
+        admitted = null;
+        transportTicket = null;
         completed = 0;
         parked = repeatRevoked = queuedReview = false;
         reviewedSources = 0;

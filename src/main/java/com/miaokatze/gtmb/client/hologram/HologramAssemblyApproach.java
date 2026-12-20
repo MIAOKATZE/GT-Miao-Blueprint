@@ -29,7 +29,7 @@ final class HologramAssemblyApproach implements AutoCloseable {
     final UUID job;
     final Operation operation;
     private final UUID request;
-    private final long sequence;
+    private final long sequence, placementToken;
     private final HologramClientStockNative.Context owner;
     private final WeakReference<HologramState> preview;
     private final MiaoVisonLiteRenderer.WorldTransform position;
@@ -49,6 +49,8 @@ final class HologramAssemblyApproach implements AutoCloseable {
         this.position = position;
         this.flight = flight;
         preview = new WeakReference<>(state);
+        // Siblings and manual repeat reuse the mesh, not the previous construction animation.
+        placementToken = operation == Operation.BLUEPRINT ? HologramLocalPlacement.INSTANCE.flightToken(state) : 0;
         job = HologramAssemblyWire.visualJob(
             Minecraft.getMinecraft().thePlayer.getUniqueID(),
             request,
@@ -131,7 +133,9 @@ final class HologramAssemblyApproach implements AutoCloseable {
     }
 
     boolean owns(HologramState state) {
-        return state != null && state == preview.get();
+        return state != null && state == preview.get()
+            && (operation != Operation.BLUEPRINT
+                || placementToken != 0 && placementToken == HologramLocalPlacement.INSTANCE.flightToken(state));
     }
 
     boolean matches(UUID id, long generation) {

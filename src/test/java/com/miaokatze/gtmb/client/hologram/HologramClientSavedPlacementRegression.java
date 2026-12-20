@@ -46,6 +46,7 @@ public final class HologramClientSavedPlacementRegression {
     private HologramClientSavedPlacementRegression() {}
 
     public static void runNativeConnected() throws Exception {
+        carriedRoute(false);
         HologramNativeSavedWorldRegression.withConnectedWorld(3, server -> {
             try (Fixture client = new Fixture()) {
                 client.quickCancel(server);
@@ -67,7 +68,16 @@ public final class HologramClientSavedPlacementRegression {
         }
     }
 
+    private static void carriedRoute(boolean remote) throws Exception {
+        HologramNativeSavedWorldRegression.withConnectedWorld(0, server -> {
+            try (Fixture client = new Fixture()) {
+                client.carriedSettlement(server, remote);
+            }
+        });
+    }
+
     public static void runNativeRemoteConnected() throws Exception {
+        carriedRoute(true);
         HologramNativeSavedWorldRegression.withConnectedWorld(9, server -> {
             try (Fixture client = new Fixture()) {
                 client.nativeRemote(server);
@@ -312,9 +322,8 @@ public final class HologramClientSavedPlacementRegression {
                                                                                // rules.
                     SimpleAssert.that(
                         confirmed != null && !HologramLibraryMaterialReviewScreen
-                            .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
+                            .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, placement::submitFrozen),
                         "real remote saved-source material submit is enabled");
-                    field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                     if (round == 0) {
                         var remote = field(HologramClientRemoteNativePlacement.class, "active").get(null);
                         SimpleAssert.that(
@@ -427,7 +436,7 @@ public final class HologramClientSavedPlacementRegression {
                         .paymentChoice(placement.freeze(HologramLocalPlacement.reviewOptions()), true);
                     SimpleAssert.that(
                         !HologramLibraryMaterialReviewScreen
-                            .dispatchRefused(LocalAction.SUBMIT, () -> free, owner::submitLocalPlacement),
+                            .dispatchRefused(LocalAction.SUBMIT, () -> free, placement::submitFrozen),
                         "creative material-page submit uses the same dedicated protocol");
                     field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -526,7 +535,7 @@ public final class HologramClientSavedPlacementRegression {
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
-                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
+                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, placement::submitFrozen),
                     "formal material confirmation accepts non-whitelist native targets");
                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -560,12 +569,7 @@ public final class HologramClientSavedPlacementRegression {
             }
         }
 
-        void nativeConnected(ConnectedWorld server, boolean satisfied) throws Exception {
-            nativeConnected(server, satisfied, false, false);
-        }
-
-        void nativeConnected(ConnectedWorld server, boolean satisfied, boolean cancel, boolean replaceProjection)
-            throws Exception {
+        private void setupIntegrated(ConnectedWorld server) throws Exception {
             var actor = server.nativeActor();
             String tool = HologramLibraryClient.projectorId(player.getHeldItem());
             actor.getHeldItem()
@@ -587,6 +591,207 @@ public final class HologramClientSavedPlacementRegression {
             field(net.minecraft.server.MinecraftServer.class, "serverRunning").setBoolean(integrated, true);
             field(Minecraft.class, "theIntegratedServer").set(client, integrated);
             field(Minecraft.class, "integratedServerIsRunning").setBoolean(client, true);
+        }
+
+        /**
+         * Real picker-produced temporary pair, grouped review, manual repeat and quick placement with real paid jobs.
+         */
+        void carriedSettlement(ConnectedWorld server, boolean remote) throws Exception {
+            var actor = server.nativeActor();
+            var settings = com.miaokatze.gtmb.hologram.HologramMaterials.read(actor.getHeldItem());
+            settings.main = true;
+            settings.containers = settings.me = false;
+            com.miaokatze.gtmb.hologram.HologramMaterials.write(actor.getHeldItem(), settings);
+            if (remote) {
+                actor.getHeldItem()
+                    .getTagCompound()
+                    .setString("gtitHologramToolId", HologramLibraryClient.projectorId(player.getHeldItem()));
+                player.fixtureId = actor.getUniqueID();
+                player.fixtureName = actor.getCommandSenderName();
+                field(HologramLibraryClient.class, "libraryActor").set(owner, player.fixtureId);
+                owner.config()
+                    .setInteger("nativeSavedProtocol", com.miaokatze.gtmb.hologram.HologramPrivateNativeWire.VERSION);
+            } else setupIntegrated(server);
+            com.miaokatze.gtmb.hologram.HologramMaterials.write(player.getHeldItem(), settings);
+            ItemStack controller = new ItemStack(Blocks.iron_block);
+            actor.inventory.mainInventory[4] = new ItemStack(Blocks.iron_block, 3);
+            player.inventory.mainInventory[4] = actor.inventory.mainInventory[4].copy();
+            Path dir = Files.createTempDirectory("gtmb-carried-owned-");
+            var oldWire = field(HologramClientRemoteNativePlacement.class, "wire").get(null);
+            field(Minecraft.class, "mcDataDir").set(client, dir.toFile());
+            try (var bridge = remote ? server.remote(
+                Files.createDirectory(dir.resolve("world")),
+                m -> HologramClientRemoteNativePlacement.receive(m, connection)) : null) {
+                if (remote) HologramClientRemoteNativePlacement.install(bridge::send);
+                var row = new NBTTagCompound();
+                row.setBoolean("anchor", true);
+                row.setString("wantId", "minecraft:iron_block");
+                row.setTag("targetStack", controller.writeToNBT(new NBTTagCompound()));
+                var rows = new net.minecraft.nbt.NBTTagList();
+                rows.appendTag(row);
+                var model = new NBTTagCompound();
+                model.setString("title", "Carried controller");
+                model.setTag("cells", rows);
+                final String[] failure = { null };
+                owner.prepareCarriedPlacement(
+                    new HologramState(model),
+                    controller,
+                    null,
+                    null,
+                    () -> {},
+                    why -> failure[0] = why);
+                long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                while (!placement.active() && failure[0] == null && System.nanoTime() < until) {
+                    client.drain();
+                    Thread.sleep(1);
+                }
+                SimpleAssert.that(
+                    placement.activeHeld() && placement.carried(),
+                    "real temporary source installed: " + failure[0]);
+                server.arm();
+                HologramLocalPlacement.Submission previous = null;
+                HologramOwnedPlacementProgress.Ticket previousTicket = null;
+                HologramAssemblyApproach previousFlight = null;
+                Object previousDock = null;
+                for (int round = 0; round < 3; round++) {
+                    int x = 20 + 10 * round;
+                    if (round != 1) placement.lock(new int[] { x, 64, 20 });
+                    if (round == 0) placement.queue()
+                        .setOthers(
+                            java.util.Collections.singletonList(
+                                new HologramPlacementQueue.Spot(
+                                    30,
+                                    64,
+                                    20,
+                                    placement.previewPose()
+                                        .turn(false))));
+                    var frozen = placement.freeze(HologramLocalPlacement.reviewOptions());
+                    SimpleAssert.that(
+                        frozen != null && frozen.source().temporary
+                            && frozen.current()
+                            && frozen.intent()
+                                .getInteger("x") == x,
+                        "fresh carried-site review at its own coordinates");
+                    if (round < 2) {
+                        SimpleAssert.that(
+                            !HologramLibraryMaterialReviewScreen
+                                .dispatchRefused(LocalAction.SUBMIT, () -> frozen, placement::submitFrozen),
+                            "ordinary controller review commits");
+                    } else {
+                        placement.submitQuick(
+                            new HologramLocalPlacement.QuickIntent(
+                                frozen.display(),
+                                frozen.lockGeneration(),
+                                x,
+                                64,
+                                20,
+                                placement.previewPose()),
+                            false);
+                    }
+                    if (round == 0) {
+                        assertReviewCannotReopenDuringBuild();
+                        previous = frozen;
+                        previousTicket = placement.transport(frozen);
+                        previousDock = placement.dockIdentity();
+                        previousFlight = (HologramAssemblyApproach) unsafe
+                            .allocateInstance(HologramAssemblyApproach.class);
+                        field(HologramAssemblyApproach.class, "preview")
+                            .set(previousFlight, new java.lang.ref.WeakReference<>(frozen.display()));
+                        field(HologramAssemblyApproach.class, "operation")
+                            .set(previousFlight, com.miaokatze.gtmb.hologram.HologramAssemblyWire.Operation.BLUEPRINT);
+                        field(HologramAssemblyApproach.class, "placementToken")
+                            .setLong(previousFlight, previousTicket.token);
+                        SimpleAssert
+                            .that(previousFlight.owns(frozen.display()), "only the admitted flight may mask its ghost");
+                        placement.committed(
+                            frozen,
+                            previousTicket,
+                            new HologramOwnedPlacementProgress.CommitReceipt(
+                                previousTicket.request(),
+                                5,
+                                HologramOwnedPlacementProgress.Outcome.SUCCESS,
+                                1,
+                                0,
+                                2),
+                            true);
+                    } else {
+                        placement.committed(
+                            previous,
+                            previousTicket,
+                            new HologramOwnedPlacementProgress.CommitReceipt(
+                                previousTicket.request(),
+                                100,
+                                HologramOwnedPlacementProgress.Outcome.SUCCESS,
+                                1,
+                                0,
+                                1),
+                            false);
+                        SimpleAssert.that(
+                            frozen.display() == previous.display() && !previousFlight.owns(frozen.display())
+                                && previousDock != placement.dockIdentity(),
+                            "reusing the mesh never reuses an animation mask or dock click");
+                    }
+                    SimpleAssert
+                        .that(placement.submitting(), "ordinary/quick placement waits for its own authoritative job");
+                    until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+                    while (HologramBackgroundTasks.busy() && System.nanoTime() < until) {
+                        client.drain();
+                        server.serverQueue();
+                        server.nativeWorld();
+                        if (remote) {
+                            bridge.tick();
+                            HologramClientRemoteNativePlacement.tick(client);
+                        } else HologramClientNativePlacement.tick(client);
+                        Thread.sleep(1);
+                    }
+                    var left = actor.inventory.mainInventory[4];
+                    player.inventory.mainInventory[4] = left == null ? null : left.copy();
+                    SimpleAssert.that(
+                        server.at(x, 64, 20, Blocks.iron_block) && !server.pendingPayment()
+                            && !frozen.current()
+                            && server.writes() == round + 1,
+                        "each site is paid once: " + HologramBackgroundTasks.status());
+                    if (round == 0) {
+                        SimpleAssert.that(
+                            placement.locked() && placement.spot()
+                                .x() == 30
+                                && !placement.submitting()
+                                && !previousFlight.owns(placement.display())
+                                && !placement.canRepeat(),
+                            "next queued position has its own lock; its review must be confirmed manually");
+                    } else {
+                        SimpleAssert.that(
+                            !placement.active() && !placement.locked()
+                                && placement.spot() == null
+                                && placement.freeze(HologramLocalPlacement.reviewOptions()) == null
+                                && HologramClient.worldStage()
+                                    == com.miaokatze.gtmb.hologram.HologramWorldFlow.Stage.WORKSPACE,
+                            "last success retires its site and old review");
+                        SimpleAssert.that(placement.canRepeat() == (round == 1), "only remaining stock offers repeat");
+                        placement.repeat();
+                        SimpleAssert.that(
+                            !placement.locked() && placement.active() == (round == 1),
+                            "manual repeat re-arms aiming; exhausted stock leaves the workspace idle");
+                    }
+                }
+                SimpleAssert.that(actor.inventory.mainInventory[4] == null, "three exact controllers consumed");
+            } finally {
+                placement.clear();
+                field(HologramClientRemoteNativePlacement.class, "wire").set(null, oldWire);
+                try (var files = Files.walk(dir)) {
+                    for (Path item : (Iterable<Path>) files.sorted(Comparator.reverseOrder())::iterator)
+                        Files.deleteIfExists(item);
+                }
+            }
+        }
+
+        void nativeConnected(ConnectedWorld server, boolean satisfied) throws Exception {
+            nativeConnected(server, satisfied, false, false);
+        }
+
+        void nativeConnected(ConnectedWorld server, boolean satisfied, boolean cancel, boolean replaceProjection)
+            throws Exception {
+            setupIntegrated(server);
             Path dir = Files.createTempDirectory("gtmb-native-connected-");
             var oldWire = field(HologramClientRemoteNativePlacement.class, "wire").get(null);
             var sends = new java.util.concurrent.atomic.AtomicInteger();
@@ -610,9 +815,9 @@ public final class HologramClientSavedPlacementRegression {
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
-                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
+                        .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, placement::submitFrozen),
                     "positive native material submit");
-                field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
+                assertReviewCannotReopenDuringBuild();
                 checkIsoLeaseDuringConstruction();
                 boolean cancelled = false, replaced = false;
                 HologramState newerDisplay = null;
@@ -647,7 +852,7 @@ public final class HologramClientSavedPlacementRegression {
                 SimpleAssert.that(
                     !HologramBackgroundTasks.busy() && placement.active() == replaceProjection
                         && sends.get() == 0
-                        && player.closedScreens == (cancel || replaceProjection ? 0 : 1)
+                        && player.closedScreens == 0
                         && server.stock() == (cancel ? 2 : 0)
                         && server.writes() == (cancel || satisfied ? 0 : 2)
                         && server.at(265, 65, 8, cancel ? Blocks.air : Blocks.stone)
@@ -705,6 +910,20 @@ public final class HologramClientSavedPlacementRegression {
         }
 
         /** No renderer is launched: verify the actual busy-context predicate and modal-retention policy. */
+        private void assertReviewCannotReopenDuringBuild() {
+            // Library cancellation is not a terminal from the separate native construction transport.
+            owner.cancel();
+            SimpleAssert.that(
+                placement.submitting() && placement.locked(),
+                "cancelling a library read must not release an admitted construction's lock");
+            int[] original = placement.anchor();
+            placement.lock(new int[] { 24, 64, 24 });
+            SimpleAssert.that(
+                java.util.Arrays.equals(original, placement.anchor())
+                    && placement.freeze(HologramLocalPlacement.reviewOptions()) == null,
+                "an in-flight anchor cannot be relocked or reviewed before its authoritative receipt");
+        }
+
         void checkIsoLeaseDuringConstruction() throws Exception {
             var camera = HologramIsometricCamera.INSTANCE;
             var leaseField = field(HologramIsometricCamera.class, "lease");

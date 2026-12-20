@@ -20,7 +20,7 @@ final class HologramDockPainter {
     private static final Action[] BUTTONS = { Action.FOLD, Action.PLANE, Action.LOWER, Action.RAISE, Action.FOCUS,
         Action.ISO, Action.TOP, Action.ROTATE, Action.SLICE, Action.UNLOCK, Action.PRIMARY, Action.ADJUST, Action.SPIN,
         Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP, Action.STRUCTURE, Action.GROUP,
-        Action.UNGROUP, Action.REPEAT };
+        Action.UNGROUP, Action.CENTER, Action.CROSSING, Action.STEP, Action.REPEAT };
 
     private HologramDockPainter() {}
 
@@ -149,6 +149,13 @@ final class HologramDockPainter {
             case ROTATE, SPIN -> text("rotate");
             case STRUCTURE -> text(
                 face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
+            case CENTER -> text("center");
+            case CROSSING -> text("crossing");
+            case STEP -> switch (face.step) {
+                    case "×1" -> text("span");
+                    case "+2" -> text("gap");
+                    default -> text("step").replace("%s", face.step);
+                };
             case GROUP -> text("group");
             case UNGROUP -> text("ungroup");
             case REPEAT -> text("repeat");
@@ -194,6 +201,9 @@ final class HologramDockPainter {
             case STRUCTURE -> text(
                 face.structureActive ? "tip.structureActive"
                     : face.structureAvailable ? "tip.structure" : "tip.noStructure");
+            case CENTER, CROSSING -> text(
+                !face.selected ? "pick" : face.hover == Action.CENTER ? "tip.center" : "tip.crossing");
+            case STEP -> text(face.selected ? "tip.step" : "pick");
             case GROUP, UNGROUP -> text("tip.group");
             case REPEAT -> text("tip.REPEAT");
             case COPY -> text(face.copy || !face.selected ? "tip.copy" : "tip.restricted");
@@ -222,6 +232,7 @@ final class HologramDockPainter {
         }
         top = Math.max(0, Math.min(top, screenHeight - height));
         GL11.glColor4f(1, 1, 1, 1);
+        face.tooltipTop = top;
         HologramEditorTheme.PANEL.draw((float) left, top, width, height);
         label(message, left + 7, top, width - 14, height, HologramEditorTheme.TEXT);
     }

@@ -38,16 +38,19 @@ public final class GtmbViaductGallery {
     private static final String[] FLIGHT={"rise","settled","descent","exit"};
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
     private static final String[] PANEL={"expanded","collapsed","docked","top","unlocked","raised","hover","locked","materials","back"};
-    private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","grouped","moved-group","returned-group","ungrouped","single","adjust-return"};
+    private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","grouped","moved-group","returned-group","ungrouped","single","chunk-center","chunk-crossing","undo-crossing","step-ten","undo-step","restored-anchor","adjust-return"};
     private static final String[] REPEAT={"repeat-review","repeat-hidden","repeat-visible"};
     private static final String[] EDITOR={"rail","channels","coil","channel-list","workbench","lessons","lesson-intro","lesson-next","editor-return"};
     private static final String[] HATCH_BATCH={"batch-selection","batch-conflict","batch-confirm","batch-applied","batch-readback"};
+    private static final String[] CONTROLLER={"ebf-before","ebf-review","ebf-completed","ebf-repeat","ebf-new-lock","ebf-review-again","ebf-exhausted"};
     private JsonObject clip;
     private String film;
     private FileChannel recording;
     private ByteBuffer pixels;
-    private int width,height,texture;
+    private int width,height,texture,denseFrames;
     private long nextFrame,openAfter;
+    private boolean reviewOpen;
+    private int privateFocusReturns;
     private final JsonArray photos = new JsonArray();
     private Object preview, oldHud, oldFov, oldClouds, oldDistance;
     private int index, settle, renders, surveyTicks;
@@ -263,8 +266,27 @@ public final class GtmbViaductGallery {
             finishFilm(new String[]{"world-selected","world-facing","world-updated"});
             host.check("gallery.world-edit",host.result.getAsJsonObject("editor").getAsJsonObject("worldEdit").get("replayedInPlace").getAsBoolean(),
                 "ISO clicked a visible hatch, changed its facing and replayed the EBF at the same pose.");
-            call(editorProbe,"close");
-            editorProbe=null;
+        } else if("controllerBuild".equals(shot)) {
+            beginFilm("iso-controller-build");
+            JsonObject build=host.result.getAsJsonObject("editor").getAsJsonObject("controllerBuild");
+            clip.add("pointer",build.get("pointer"));
+            clip.add("clicks",build.get("clicks"));
+            clip.add("controllerBuild",build);
+        } else if("controllerDone".equals(shot)) {
+            int before=photos.size();
+            JsonObject build=host.result.getAsJsonObject("editor").getAsJsonObject("controllerBuild");
+            finishFilm(CONTROLLER);
+            host.check("gallery.controller-build",photos.size()==before+CONTROLLER.length
+                && build.get("restoredServerAir").getAsBoolean(),"Two real survival EBFs in ISO, two native reviews, manual repeat, world and inventory readback.");
+            beginFilm("ebf-first-person-quick");
+            clip.add("pointer",build.get("pointer"));
+            clip.add("clicks",build.get("clicks"));
+            clip.add("controllerBuild",build);
+        } else if("controllerQuickDone".equals(shot)) {
+            JsonObject build=host.result.getAsJsonObject("editor").getAsJsonObject("controllerBuild");
+            finishFilm(new String[]{"ebf-quick-before","ebf-quick","ebf-quick-paid"});
+            host.check("gallery.controller-quick",build.get("restoredQuickAir").getAsBoolean(),
+                "Fresh first-person registered-controller declaration, real Alt+right and positive paid settlement; not an ISO shortcut.");
             site.stop=true;
         } else {
             require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
@@ -282,16 +304,32 @@ public final class GtmbViaductGallery {
         film=name;
         clip=new JsonObject();
         framesNs.clear();
+        denseFrames=0;
+        reviewOpen=false;
+        privateFocusReturns=0;
         clip.addProperty("width",width);clip.addProperty("height",height);
-        clip.addProperty("targetFps","iso-hatch-batch".equals(film)?15:36);
+        clip.addProperty("targetFps",slowFilm()?15:36);
         pixels=ByteBuffer.allocateDirect(width*height*4);
         recording=FileChannel.open(host.out.resolve(film+".rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
     }
+
+    private static boolean displayActive() throws Exception {
+        Class<?> display;
+        try { display=Class.forName("org.lwjglx.opengl.Display"); }
+        catch(ClassNotFoundException legacy) { display=Class.forName("org.lwjgl.opengl.Display"); }
+        return Boolean.TRUE.equals(display.getMethod("isActive").invoke(null));
+    }
+
+    private boolean controllerFilm() { return "iso-controller-build".equals(film) || "ebf-first-person-quick".equals(film); }
+
+    private boolean slowFilm() { return "iso-adjust".equals(film) || "iso-hatch-batch".equals(film) || controllerFilm(); }
 
     private void finishFilm(String[] shots) throws Exception {
         recording.close();
         recording=null;
         clip.add("framesNs",host.gson.toJsonTree(framesNs));
+        if(controllerFilm() || "iso-repeat".equals(film))clip.addProperty("privateFocusReturns",privateFocusReturns);
+        if(controllerFilm())clip.addProperty("unthrottledFrames",denseFrames);
         host.writeAtomic(film+".json",clip);
         for(String shot:shots)still(shot);
         pixels=null;
@@ -325,11 +363,30 @@ public final class GtmbViaductGallery {
     // Match HologramMaterialVisualSmoke's main color attachment readback. Defer PNG work until after the flight.
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public void record(TickEvent.RenderTickEvent event) {
-        if(recording==null || event.phase!=TickEvent.Phase.END || site.stop)return;
+        if(recording==null || site.stop)return;
+        if(event.phase==TickEvent.Phase.START){
+            // Vanilla skips setIngameFocus on a hidden desktop. Mirror only the modal-to-world edge.
+            if(controllerFilm() || "iso-repeat".equals(film))try {
+                Object screen=field(host.mc,"currentScreen|field_71462_r");
+                if(reviewOpen && screen==null && !displayActive()
+                    && !Boolean.TRUE.equals(field(host.mc,"inGameHasFocus|field_71415_G"))){
+                    set(host.mc,"inGameHasFocus|field_71415_G",true);
+                    privateFocusReturns++;
+                }
+                String name=screen==null?"":screen.getClass().getSimpleName();
+                reviewOpen=name.equals("HologramLibraryMaterialReviewScreen") || name.equals("HologramQuickControllerScreen")
+                    || name.equals("HologramScreen");
+            }catch(Throwable t){fail(t);}
+            return;
+        }
         long now=System.nanoTime();
         try {
+            Throwable frameError=null;
+            boolean dense=false;
+            if(controllerFilm())try { dense=Boolean.TRUE.equals(call(editorProbe,"observeControllerFrame")); } catch(Throwable t) { frameError=t; }
             if("iso-navigation".equals(film) && !clip.has("zoom"))call(isoProbe,"observeZoom");
-            if(!framesNs.isEmpty() && now<nextFrame)return;
+            // Always preserve the very frame that lost its camera, even if the film clock would skip it.
+            if(frameError==null && !dense && !framesNs.isEmpty() && now<nextFrame)return;
             require(framesNs.size()<900,"Unexpected ISO recording duration");
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
@@ -347,9 +404,11 @@ public final class GtmbViaductGallery {
             }
             while(pixels.hasRemaining())recording.write(pixels);
             framesNs.add(now);
+            if(dense)denseFrames++;
+            if(frameError!=null){clip.addProperty("failedFrame",framesNs.size()-1);throw frameError;}
             // The candidate dialog needs settled click/readback frames, not full-rate camera-motion frames.
-            long interval="iso-hatch-batch".equals(film)?66666667L:27777778L;
-            nextFrame=framesNs.size()==1?now+interval:Math.max(now,nextFrame+interval);
+            long interval=slowFilm()?66666667L:27777778L;
+            nextFrame=dense || framesNs.size()==1?now+interval:Math.max(now,nextFrame+interval);
         } catch(Throwable t){fail(t);}
     }
 

@@ -4,9 +4,9 @@
 
 ## 等距镜头与平炉投影
 
-共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包使用 `gradle.properties` 指定的 Core 版本（本轮 1.0.14，含投影外缘吸附），运行依赖包含 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，生成独立的中世纪街区。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
+共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包使用 `gradle.properties` 指定的 Core 版本（本轮 1.0.15，含区块定位），运行依赖包含 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，生成独立的中世纪街区。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
 
-镜头测试使用「巴黎圣母院」的锁定投影，核对取景中心、退出时立即释放相机、平滑返回第一人称、原朝向和投影锁定，以及转向前后的微调方向。另用两组模拟相机和按键事件验证默认键、改键、松键、自动重复、抢占和程序开关。该项只验证 Core 分派，不代表加载了 GTSWN 或 GTMD 整模。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。第二段 `iso-navigation.rgba` 与 `iso-navigation.json` 记录鼠标定点缩放、拖动、聚焦、标准视图与正俯视、工作面和微调。检查缩放时的指针漂移、平移误差和锁定坐标。另用电高炉检查能源仓点拖定向及原生重放。第三段 `iso-panel.rgba` 与 `iso-panel.json` 复用隔离客户端的合成输入，验证标题栏拖动、收展、俯视、解锁、调层、悬停冻结、锁定、核对原生材料和返回。面板操作经过 Core 原始鼠标路由，返回调用核对窗口的 BACK 动作。第四段 `iso-adjust.rgba` 与 `iso-adjust.json` 继续操作核对返回后的锁定投影。点击「调整」，沿 X、Y、Z 轴依次拖动，第四次拖动在面板上松开取消，撤销和重做 Z 轴移动，复制并在 X 正向 52 格处粘贴，再移除副本，完成调整后检查锁定位置。通过选择模型预选两份，再用 Core 指针事件点击编组、拖动 Y 轴、撤销、解组。回执 `iso.adjust` 记录各步锚点与鼠标轨迹。
+镜头测试使用「巴黎圣母院」的锁定投影，核对取景中心、退出时立即释放相机、平滑返回第一人称、原朝向和投影锁定，以及转向前后的微调方向。另用两组模拟相机和按键事件验证默认键、改键、松键、自动重复、抢占和程序开关。该项只验证 Core 分派，不代表加载了 GTSWN 或 GTMD 整模。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。第二段 `iso-navigation.rgba` 与 `iso-navigation.json` 记录鼠标定点缩放、拖动、聚焦、标准视图与正俯视、工作面和微调。检查缩放时的指针漂移、平移误差和锁定坐标。另用电高炉检查能源仓点拖定向及原生重放。第三段 `iso-panel.rgba` 与 `iso-panel.json` 复用隔离客户端的合成输入，验证标题栏拖动、收展、俯视、解锁、调层、悬停冻结、锁定、核对原生材料和返回。面板操作经过 Core 原始鼠标路由，返回调用核对窗口的 BACK 动作。第四段 `iso-adjust.rgba` 与 `iso-adjust.json` 继续操作核对返回后的锁定投影。点击「调整」，沿 X、Y、Z 轴依次拖动，第四次拖动在面板上松开取消，撤销和重做 Z 轴移动，复制并在 X 正向 52 格处粘贴，再移除副本，完成调整后检查锁定位置。移除副本后通过面板验证区块居中、交点居中、撤销、十格步长。通过选择模型预选两份，再用 Core 指针事件点击编组、拖动 Y 轴、撤销、解组。回执 `iso.adjust` 记录各步锚点与鼠标轨迹。
 
 第五段 `iso-repeat` 通过侧栏审核单格蓝图。检查施工前后相机、投影收起、再次放置、隔离世界坐标与库存变化。回执 `iso.isoRepeat` 区分真实施工与受控回执，后者只验证交互，不证明施工。
 
@@ -19,7 +19,35 @@
 
 第八段 `iso-world-edit` 沿用重新打开的电力高炉，准备单台投影并指定测试锁点。通过侧栏进入结构编辑，点选可见仓室，切换朝向并应用。核对原锁点、姿态、替换后的投影与新声明中的仓室方向。
 
-另验「放置完成保留 ISO / 再次放置」须使用真正有库存、能构建的隔离场景：在 ISO 里完成第一次放置，观察服务端完成、耗材及落点方块；确认 ISO 仍开、旧轮廓消失；点击「再次放置」在另一空坐标新建投影，并重新审核库存。不能用手动调用 `finish()` 或伪造回执替代。此项与上述高炉仓室批改分别计证。
+**第九段：真实随身电力高炉施工及再次放置。** `iso-controller-build` 接续第八段改过仓室、朝向的原生高炉声明，不拿第五段的单格回执抵数。测试在同一新建集成存档的空地上做两次生存施工。仅第一处预设测试锁点；第二处必须点侧栏「再次放置」，在 ISO 工作面上瞄准另一处实际预览、点锁定，再通过新的材料窗口点确认。两个窗口都对实际 MUI 按钮发出按下及松开，不能直接提交请求。测试不改玩家的材料来源配置，也不借用已有材料；需要背包能提供两套高炉的空槽。
+
+- 每次以**同一声明、付款意图、坐标和原生请求**关联集成施工结果；独立在服务端读取每座高炉的 34 个实心块、GT 控制器/仓室型号和逐项背包数量，并等待客户端回读一致。两次扣款后控制器数应为 **2 → 1 → 0**。第一次有余量但旧锁和轮廓已收起；第二次耗尽，不能再放置。最后恢复两个原为空气的占位范围。异常时保留现场与失败帧给宿主，仅由宿主按本次唯一存档的所有权清理，不进常用世界。
+- 从第一次审核前到耗尽后，在每个实际渲染帧读相机所有者、中心、角度和缩放；本段不逐帧设焦、不回写相机。隔离桌面中原版会跳过关窗时的游戏焦点恢复。宿主仅在指定窗口关闭回到世界且系统窗口未激活时补回游戏焦点，次数记录在 `privateFocusReturns`。不模拟系统切换焦点。普通过程以 15 fps 采集；从可点确认按钮到真实施工结算及回读这段，保留每个已渲染帧（`unthrottledFrames`）。即使不在常规采样时刻，检测到掉相机的失败帧也写入原片。重点审 `ebf-review` 前后的按钮、`ebf-completed` 的旧投影、`ebf-new-lock` 新位置、`ebf-review-again` 的第二个窗口及 `ebf-exhausted`。时间戳保留原始停顿，不能只看几张截图判定无闪屏。
+- **另片 `ebf-first-person-quick`**：该版本的真实 Alt+右键属于第一人称，不是 ISO 侧栏快捷键。前片两次 ISO 审核、耗尽与世界复原已经结束才退镜头；从同一份已编辑的高炉设置重新生成声明，单独供应一套，在已回读为空的新一轮场地经真实 Alt+右键和「确认」施工。必须拿到自己的原生 COMPLETE、34 格世界回读和 1 → 0 扣料；不使用永久跳过确认。该片不能证明 ISO 中能 Alt+右键。
+
+**实机验证**，在 CodeGT 根目录用本轮实际配对、经核对散列的宿主 bundle 清单（包含匹配版本的 GTMB 与 Core Testlab 包及依赖）运行下列 PowerShell。不要沿用旧 bundle，不用 Prism。宿主结果落在 `.artifacts/testlab-system-optimization/host/<run-id>/client`；若显式指定 `--evidence`，改从该目录取本轮 run-id。保留原始 JSON、RGBA、receipt 及关键帧，先核对两片与真实宿主回执，再转码逐帧审片。
+
+```powershell
+$bundle = '<本轮已核对的 bundle.json 绝对路径>'
+python -B -X utf8 tools/testlab/host.py run --mod gtmb --lane client --case iso-projection --prepare --bundle "$bundle" --execute
+$c = '.artifacts/testlab-system-optimization/host/<本次 run-id>/client'
+python -B -X utf8 GT-Miao-Blueprint/src/testlab/verify_iso_controller.py "$c"
+python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/iso-controller-build.json" "$c/iso-controller-build.mp4" --fps 15
+python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/ebf-first-person-quick.json" "$c/ebf-first-person-quick.mp4" --fps 15
+```
+
+上面的 MP4 按实时时钟重采样，可能略过不足 1/15 秒的画面。查单帧闪屏时，原始帧另导出一份逐帧慢放，**不丢帧但不保留原播放速度**。下面命令适用于两段（第二段将 `$name` 改为 `ebf-first-person-quick`），帧数必须与 JSON 相符；实际时刻仍以原 `framesNs` 为准。
+
+```powershell
+$name = 'iso-controller-build'
+$m = Get-Content -LiteralPath "$c/$name.json" -Raw -Encoding utf8 | ConvertFrom-Json
+ffmpeg -hide_banner -loglevel error -n -f rawvideo -pixel_format rgba -video_size "$($m.width)x$($m.height)" -framerate 15 -i "$c/$name.rgba" -vf "vflip,pad=ceil(iw/2)*2:ceil(ih/2)*2" -fps_mode passthrough -c:v libx264 -pix_fmt yuv420p "$c/$name-all.mp4"
+if ($LASTEXITCODE -ne 0) { throw '逐帧导出失败' }
+$n = ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "$c/$name-all.mp4"
+if ($LASTEXITCODE -ne 0 -or [int]$n -ne $m.framesNs.Count) { throw '逐帧导出数量不符' }
+```
+
+核对 `receipt.json → checks.editor.controllerBuild` 的 `nativeFirst/nativeSecond/nativeQuick`、`before/afterFirst/afterSecond`、`quickBefore/quickAfter`。录像时间与按钮坐标见两片同名 JSON。回读器会拒绝时间戳或字节数不符、静止/空白样片、扣料不符、重复落点或不匹配的原生结果；通过后仍须观看两段 MP4 判断短暂异常。这里只描述探针与宿主操作，不表示本版已实机通过。
 
 运行 `python -B -X utf8 tools/testlab/paris_streets.py` 生成街区坐标，随后运行 `python -B -X utf8 tools/testlab/paris_save.py`（需要 NumPy）在 `build/Paris/` 导出独立的 1.7.10 存档。追加 `--verify-only` 可对已有存档再做回读。街区和测试场景使用同一份方块清单。教堂地块 X=160…200、Z=176…254，Y≥7 全部留空。场景额外保存 `iso-empty.png` 与 `iso-empty-aerial.png`，均在安装本地投影之前采集。
 

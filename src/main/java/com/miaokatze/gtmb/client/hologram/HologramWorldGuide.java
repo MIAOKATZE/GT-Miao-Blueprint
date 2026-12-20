@@ -88,19 +88,13 @@ final class HologramWorldGuide {
         // One next step, not a duplicate of every dock control. Preserve the cut/selection/task HUD in its own modes.
         var dock = HologramDock.INSTANCE;
         var face = dock.face();
-        if (face.structureActive || dock.showingTip()) return; // Context help and the structural Apply button take
-                                                               // priority.
+        if (face.structureActive) return;
         String hint = face.guideKey();
         if (hint != null) {
-            String fallback = switch (hint) {
-                case "guide.moving" -> "Ctrl+left-click to lock, or choose Lock position in the sidebar.";
-                case "guide.locked" -> "Adjust the preview, then choose Check materials in the sidebar.";
-                case "guide.editing" -> "Shift+click to add · Ctrl+G to group · Ctrl+Shift+G to ungroup";
-                default -> "Choose Place again in the sidebar to start a fresh preview.";
-            };
-            draw(java.util.Collections.singletonList(HologramClient.text("dock." + hint, fallback)), screen, true);
+            draw(placementGuide(face, hint, screen), screen, true);
             return;
         }
+        clearPlacementGuide();
         var cut = HologramCutClient.INSTANCE;
         NBTTagCompound selection = cut.selecting() ? cut.selectionSnapshot()
             : HologramClient.localAreaRenderSelection();
@@ -112,6 +106,84 @@ final class HologramWorldGuide {
         }
         if (!status.isEmpty()) draw(java.util.Collections.singletonList(status), screen, true);
         else drawNavigation(Minecraft.getMinecraft().fontRenderer, screen);
+    }
+
+    private static final HologramProjectionHud measurement = new HologramProjectionHud();
+    private static HologramProjectionHud.Size size;
+    private static List<String> guideRows, paintedSource, paintedRows;
+    private static FontRenderer paintedFont;
+    private static int paintedWidth, shownCompleted;
+    private static boolean shownCompact;
+    private static String shownHint, shownKey, shownLanguage;
+
+    static void clearPlacementGuide() {
+        measurement.changed(null, null, null, null, null);
+        guideRows = paintedSource = paintedRows = null;
+        paintedFont = null;
+        size = null;
+    }
+
+    private static List<String> placementGuide(HologramDockFace face, String hint, ScaledResolution screen) {
+        boolean moving = "guide.moving".equals(hint);
+        var local = HologramLocalPlacement.INSTANCE;
+        HologramState source = (moving || "LOCKED".equals(face.context)) ? local.display() : null;
+        int[] at = source == null ? null : face.anchor;
+        boolean group = face.editing && face.selected && !face.pending;
+        boolean changed = measurement.changed(
+            source,
+            source == null ? null : local.previewPose(),
+            group ? local.queue()
+                .others() : null,
+            group ? local.queue()
+                .groups() : null,
+            at);
+        if (changed) {
+            // Moving uses the position the renderer actually showed, never a fresh ray through the sidebar.
+            double[] bounds = at == null ? null
+                : moving ? HologramAdjustPick.bounds(source, at, local.previewPose())
+                    : HologramAdjust.INSTANCE.selectionBounds();
+            size = HologramProjectionHud.measure(bounds);
+        }
+        boolean compact = face.collapsed || screen.getScaledWidth() < 460 || screen.getScaledHeight() < 270;
+        int completed = at == null || moving ? 0 : local.completed();
+        String language = Minecraft.getMinecraft().gameSettings.language;
+        if (!changed && guideRows != null
+            && shownCompact == compact
+            && completed == shownCompleted
+            && hint.equals(shownHint)
+            && face.toggleKey.equals(shownKey)
+            && java.util.Objects.equals(language, shownLanguage)) return guideRows;
+        shownHint = hint;
+        shownKey = face.toggleKey;
+        shownLanguage = language;
+        shownCompact = compact;
+        shownCompleted = completed;
+        return guideRows = HologramProjectionHud.rows(
+            hint,
+            compact,
+            face.editing,
+            HologramClient.isoKeyBound(shownKey) ? shownKey : null,
+            size,
+            at,
+            completed,
+            HologramWorldGuide::guide);
+    }
+
+    /** The old read-only placement display has no dock; measure exactly the snapshot and landing that were drawn. */
+    static void snapshotReadout(List<String> lines, MiaoVisonLiteRenderer.WorldRenderWitness shown) {
+        int[] at = { shown.anchorX, shown.anchorY, shown.anchorZ };
+        var measured = HologramProjectionHud.measure(HologramWorldMesh.projectionBounds(shown.state, at));
+        if (measured == null) return;
+        HologramProjectionHud.addSize(lines, measured, false, HologramWorldGuide::guide);
+        lines.add(targetLine(0, at));
+    }
+
+    static String targetLine(int completed, int[] at) {
+        return HologramProjectionHud.targetLine(completed, at, HologramWorldGuide::guide);
+    }
+
+    private static String guide(String suffix, String fallback) {
+        return HologramClient.text("dock.guide." + suffix, fallback);
     }
 
     static void clearRenderWitness() {
@@ -275,24 +347,39 @@ final class HologramWorldGuide {
     private static void draw(List<String> messages, ScaledResolution resolution, boolean docked) {
         Minecraft mc = Minecraft.getMinecraft();
         FontRenderer font = mc.fontRenderer;
-        List<String> rows = new ArrayList<>();
-        if (!docked && HologramClient.projectorWorld()) {
-            HologramCutInput.Mode mode = HologramCutClient.INSTANCE.mode();
-            String key = mode == HologramCutInput.Mode.CUT ? "mode"
-                : mode == HologramCutInput.Mode.DEMOLITION ? "demolition" : "blueprint";
-            String color = mode == HologramCutInput.Mode.DEMOLITION ? "\u00a7c"
-                : mode == HologramCutInput.Mode.CUT ? "\u00a7e" : "\u00a7b";
-            rows.add(
-                color + String
-                    .format(java.util.Locale.ROOT, HologramCutClient.text("currentMode"), HologramCutClient.text(key)));
+        List<String> rows;
+        int width;
+        if (docked && paintedSource == messages && paintedFont == font) {
+            rows = paintedRows;
+            width = paintedWidth;
+        } else {
+            rows = new ArrayList<>();
+            if (!docked && HologramClient.projectorWorld()) {
+                HologramCutInput.Mode mode = HologramCutClient.INSTANCE.mode();
+                String key = mode == HologramCutInput.Mode.CUT ? "mode"
+                    : mode == HologramCutInput.Mode.DEMOLITION ? "demolition" : "blueprint";
+                String color = mode == HologramCutInput.Mode.DEMOLITION ? "\u00a7c"
+                    : mode == HologramCutInput.Mode.CUT ? "\u00a7e" : "\u00a7b";
+                rows.add(
+                    color + String.format(
+                        java.util.Locale.ROOT,
+                        HologramCutClient.text("currentMode"),
+                        HologramCutClient.text(key)));
+            }
+            for (int i = 0; i < messages.size(); i++) {
+                String styled = highlight(messages.get(i), i == 0 ? "\u00a7b" : "\u00a77");
+                rows.add(styled);
+            }
+            if (rows.isEmpty()) return;
+            width = 0;
+            for (String row : rows) width = Math.max(width, font.getStringWidth(row));
+            if (docked) {
+                paintedSource = messages;
+                paintedFont = font;
+                paintedRows = rows;
+                paintedWidth = width;
+            }
         }
-        for (int i = 0; i < messages.size(); i++) {
-            String styled = highlight(messages.get(i), i == 0 ? "\u00a7b" : "\u00a77");
-            rows.add(styled);
-        }
-        if (rows.isEmpty()) return;
-        int width = 0;
-        for (String row : rows) width = Math.max(width, font.getStringWidth(row));
         // Match GTSWN's TerminalBaubleController top hint card, including its fit-to-width/height font scale.
         int availableWidth = Math.max(1, resolution.getScaledWidth() - 20);
         int availableHeight = Math.max(20, resolution.getScaledHeight() / 3);
@@ -305,33 +392,65 @@ final class HologramWorldGuide {
         int center = resolution.getScaledWidth() / 2;
         int drawnWidth = (int) Math.ceil((width + 16) * scale);
         int drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
+        boolean navigation = !docked || !HologramDock.INSTANCE.showingTip();
         if (docked) {
             var dock = HologramDock.INSTANCE;
             // Reserve the bottom navigation strip. Prefer the top beside the dock, then below it.
             int bottom = resolution.getScaledHeight();
             if (bottom - 54 >= 100) bottom -= 60;
-            int[] box = HologramDockGuideBox.place(
-                resolution.getScaledWidth(),
-                bottom,
-                drawnWidth,
-                drawnHeight,
-                top,
-                dock.x(),
-                dock.y(),
-                dock.face()
-                    .width(),
-                dock.shownHeight());
+            int dx = dock.x(), dy = dock.y(), dw = dock.face()
+                .width(), dh = dock.shownHeight();
+            if (dock.showingTip() && dock.face().collapsed) {
+                // The folded-tab tooltip can sit on either side, just above or just below it.
+                dx = 0;
+                dw = resolution.getScaledWidth();
+                dy -= 24;
+                dh += 48;
+            }
+            int[] box = HologramDockGuideBox
+                .place(resolution.getScaledWidth(), bottom, drawnWidth, drawnHeight, top, dx, dy, dw, dh);
+            if (box == null && !dock.showingTip()) {
+                // A tall, expanded sidebar can leave no room underneath. Fit beside it instead.
+                int beside = Math.max(dx - 8, resolution.getScaledWidth() - dx - dw - 8);
+                float sideScale = Math.min(scale, beside / (float) (width + 16));
+                if (sideScale >= 0.65F && sideScale < scale) {
+                    scale = sideScale;
+                    drawnWidth = (int) Math.ceil((width + 16) * scale);
+                    drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
+                    box = HologramDockGuideBox
+                        .place(resolution.getScaledWidth(), bottom, drawnWidth, drawnHeight, top, dx, dy, dw, dh);
+                }
+            }
+            if (box == null && bottom != resolution.getScaledHeight()) {
+                // On short screens, the next action takes priority over the decorative navigation strip.
+                box = HologramDockGuideBox.place(
+                    resolution.getScaledWidth(),
+                    resolution.getScaledHeight(),
+                    drawnWidth,
+                    drawnHeight,
+                    top,
+                    dx,
+                    dy,
+                    dw,
+                    dh);
+                if (box != null) navigation = false;
+            }
             if (box == null) {
-                drawNavigation(font, resolution);
+                if (messages == guideRows && messages.size() > 2) draw(messages.subList(0, 2), resolution, true);
+                else if (navigation) drawNavigation(font, resolution);
                 return;
             }
+            // Keep dimensions visible while hovering the layout row. Suppress only a conflicting tooltip band.
+            if (dock.showingTip() && !dock.face().collapsed
+                && box[1] < dock.face().tooltipTop + 21
+                && box[1] + drawnHeight > dock.face().tooltipTop) return;
             center = box[0] + drawnWidth / 2;
             top = box[1];
         }
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushMatrix();
         try {
-            drawNavigation(font, resolution);
+            if (navigation) drawNavigation(font, resolution);
             GL11.glTranslatef(center, top, 0);
             GL11.glScalef(scale, scale, 1);
             GL11.glDisable(GL11.GL_DEPTH_TEST);

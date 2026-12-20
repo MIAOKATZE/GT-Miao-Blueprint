@@ -40,6 +40,7 @@ final class HologramClientNativePlacement {
         Ticket ticket = HologramBackgroundTasks
             .beginOwnedPlacement(attempt.id, HologramNativeUiText.reason("原生蓝图施工"), attempt::stop);
         if (ticket == null) return false;
+        HologramLocalPlacement.INSTANCE.bindTransport(source, ticket);
         HologramPlacementTiming.clientRequest("blueprint", attempt.id);
         var job = new Active(attempt, ticket, client.theWorld, connection, source, intent);
         job.pin = source.source()
@@ -92,7 +93,7 @@ final class HologramClientNativePlacement {
         if (!job.started && (result.phase == HologramNativeLocalConstruction.Phase.EXECUTING
             || result.phase == HologramNativeLocalConstruction.Phase.COMPLETE)) {
             job.started = true;
-            if (job.source.current()) client.thePlayer.closeScreen();
+            HologramLibraryMaterialReviewScreen.closeSubmitted(client, job.source);
         }
         switch (result.phase) {
             case PREPARING -> HologramBackgroundTasks.observeOwnedPlacement(
@@ -111,20 +112,21 @@ final class HologramClientNativePlacement {
                 if (result.placed == 0) HologramAssemblyAnimation.withdraw(job.attempt.id, job.intent);
                 HologramPlacementTiming.clientPhase("blueprint", job.attempt.id, "complete_seen");
                 Outcome outcome = result.placed == 0 ? Outcome.NO_WORK : Outcome.SUCCESS;
-                boolean accepted = HologramBackgroundTasks.acceptOwnedPlacementCommit(
+                var receipt = new CommitReceipt(
+                    job.attempt.id,
+                    result.sequence,
+                    outcome,
+                    result.placed,
+                    result.satisfied,
+                    result.total);
+                HologramBackgroundTasks.acceptOwnedPlacementCommit(
                     job.ticket,
-                    new CommitReceipt(
-                        job.attempt.id,
-                        result.sequence,
-                        outcome,
-                        result.placed,
-                        result.satisfied,
-                        result.total),
+                    receipt,
                     HologramNativeUiText.reason(result.placed == 0 ? "没有需要放置的方块" : result.detail));
                 job.unpin();
                 job.retired = true;
                 active = null;
-                if (accepted) HologramLocalPlacement.INSTANCE.finish(job.source, true, result.controllerRemaining);
+                HologramLocalPlacement.INSTANCE.committed(job.source, job.ticket, receipt, result.controllerRemaining);
             }
             case CANCELLED, FAILED -> job.finish(
                 result.phase == HologramNativeLocalConstruction.Phase.CANCELLED ? Outcome.CANCELLED : Outcome.FAILED,
@@ -170,7 +172,7 @@ final class HologramClientNativePlacement {
         void finish(Outcome outcome, long serial, int placed, int satisfied, int total, String detail) {
             if (active != this) return;
             if (placed == 0) HologramAssemblyAnimation.withdraw(attempt.id, intent);
-            boolean accepted = HologramBackgroundTasks.finishOwnedPlacement(
+            HologramBackgroundTasks.finishOwnedPlacement(
                 ticket,
                 serial,
                 outcome,
@@ -178,7 +180,7 @@ final class HologramClientNativePlacement {
                 satisfied,
                 total,
                 HologramNativeUiText.reason(detail));
-            if (accepted) HologramLocalPlacement.INSTANCE.finish(source, outcome == Outcome.CANCELLED);
+            HologramLocalPlacement.INSTANCE.stopped(source, ticket, outcome == Outcome.CANCELLED);
             unpin();
             active = null;
             retired = true;

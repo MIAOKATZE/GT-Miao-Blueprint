@@ -35,7 +35,13 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
         UNDO_GROUP(Action.UNDO, null, "moved-group"),
         UNGROUP(Action.UNGROUP, null, "returned-group"),
         REMOVE(Action.REMOVE, null, "ungrouped"),
-        DONE(Action.ADJUST, null, "single"),
+        CENTER(Action.CENTER, null, "single"),
+        CROSSING(Action.CROSSING, null, "chunk-center"),
+        RETURN_CENTER(Action.UNDO, null, "chunk-crossing"),
+        STEP_SIZE(Action.STEP, null, "undo-crossing"),
+        UNDO_STEP(Action.UNDO, null, "step-ten"),
+        UNDO_CENTER(Action.UNDO, null, "undo-step"),
+        DONE(Action.ADJUST, null, "restored-anchor"),
         RETURN(null, null, "adjust-return"),
         END(null, null, "adjustDone");
 
@@ -59,7 +65,7 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
         .clone();
     private Step step = Step.ENTER;
     private long start = System.nanoTime(), down;
-    private int[] origin;
+    private int[] origin, centered, beforeGrid;
     private double dx, dy;
     private boolean targeted;
 
@@ -158,6 +164,18 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
             pointer.gui(frame, dock.x() + 10, dock.y() + 10);
             pointer.event(-1, false, 0);
         }
+        if (step == Step.CENTER || step == Step.CROSSING) {
+            // Independent geometric oracle, including the half-block bias for an odd footprint.
+            if (step == Step.CENTER) beforeGrid = expected.clone();
+            double[] box = adjust.selectionBounds();
+            int phase = step == Step.CENTER ? 8 : 0;
+            for (int axis : new int[] { 0, 2 }) {
+                double middle = (box[axis] + box[axis + 3]) / 2;
+                double nearest = 16 * Math.ceil((middle - phase) / 16 - .5) + phase;
+                expected[axis] += (int) Math.floor(nearest - middle);
+            }
+            if (step == Step.CENTER) centered = expected.clone();
+        }
         pointer.event(0, false, 0);
         require(!WorldCameraHooks.pointerCaptured() && !adjust.dragging(), "Stuck capture at " + step);
         switch (step) {
@@ -169,6 +187,14 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
                     queue.others(),
                     queue.groups()
                         .selection(3));
+            }
+            case RETURN_CENTER, UNDO_STEP -> System.arraycopy(centered, 0, expected, 0, 3);
+            case UNDO_CENTER -> System.arraycopy(beforeGrid, 0, expected, 0, 3);
+            case STEP_SIZE -> {
+                require(
+                    "10".equals(adjust.stepLabel()) && adjust.nudge(new int[] { 1, 0, 0 }),
+                    "Missing ten-block nudge");
+                expected[0] += 10;
             }
             case MOVE_GROUP -> expected[1] += 6;
             case UNDO_GROUP -> expected[1] -= 6;

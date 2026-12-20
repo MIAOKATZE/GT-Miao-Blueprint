@@ -3404,7 +3404,7 @@ final class HologramLibraryClient {
         }
         displayFirstPublished = false;
         displayPlacement = false;
-        HologramLocalPlacement.INSTANCE.retry();
+        // Cancelling library IO must not unlock a separate, already-admitted native construction.
         ready = inFlight = preparing = false;
         if (pendingDiskSave != null) preparing = true;
         status = activeTransfer ? reason : "";

@@ -251,7 +251,6 @@ final class HologramIsoRepeatProbe implements AutoCloseable {
                     log.addProperty("survivalInventoryDebited", 1);
                     log.addProperty("serverCommitWitnessed", true);
                 }
-                if (mc.currentScreen == null) mc.inGameHasFocus = true;
                 if (frame == null || !frame.pickReady() || camera.pickFrame() == null || !dock.visible()) return null;
                 require(
                     !local.active() && local.display() == null

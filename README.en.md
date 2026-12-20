@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.31` |
+| **Current Version** | `v1.0.32` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.14+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.15+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -55,9 +55,13 @@
 
 ## Isometric View: Selection, Placement, Polygons &amp; X-Ray Slicing
 
-Hold the projector and press **V** for isometric view. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
+Hold the projector and press the isometric view key (default **V**) to enter or leave ISO. The top guide follows your key binding. Drag with the middle button to pan, drag with the right button to orbit, and scroll to zoom. Use **R** to rotate the projection horizontally or **Ctrl + R** to rotate vertically. **Ctrl + left-click** locks it in place. Repeat to review materials. While locked, use the arrow keys to nudge and **Alt + Up/Down** to adjust height.
 
 Drag the floating panel by its title bar. Click the arrow to fold it or the status strip to reopen it. Narrow screens start folded. Moving the pointer onto the panel holds the last preview position. Lock the projection, review materials, then return to the same view. Fix the height and scroll over the height control to move one layer at a time. Hold **Ctrl** while clicking the rotation button to tilt the projection.
+
+**Measure and align.** The top guide shows the projected size in world X, Y and Z and the number of chunks spanned along X and Z. In **Adjust**, select one projection or a group. **Center** moves its center to the nearest chunk center. **Corner** centers it on the nearest meeting point of four chunks. Height stays fixed. Odd widths land half a block toward negative X or Z. Undo with **Ctrl + Z**.
+
+Click the step control to cycle through 1, 10 or 16 blocks, one building span (Span), or a span plus a two-block gap (+2). Use the arrow keys to move the selection, or hold Shift to move one block. A group uses its full rotated span including gaps. On short screens the layout tools replace the camera presets while adjusting.
 
 **Adjust a locked projection.** Click **Adjust** in isometric view. Drag the body to slide it, an axis to move along it, or the gold ring to rotate. Double-click to focus. **Snap** aligns edges to chunk boundaries. Hold **Shift** for fine control. Release over the panel to cancel a drag. **Esc** cancels a gesture, clears selection, then ends adjustment on successive presses. **V** exits the camera directly.
 
@@ -67,7 +71,7 @@ Drag the floating panel by its title bar. Click the arrow to fold it or the stat
 
 **Edit blocks.** Lock a single preview made from a controller in your inventory. Choose Edit blocks, select a casing and switch materials or hatch models. Drag to set the facing. You can also select a structure channel and change its tier. Apply to update the preview in place, then check materials.
 
-**Place again.** Stay in ISO after building. Once the last preview clears, choose Place again on the side panel to pick another location and check materials.
+**Place again.** Stay in ISO after building. For queued copies, check the next number and location before reviewing materials. Once the last preview clears, choose Place again to pick another location if the source is still available. Using up your last carried controller ends placement and frees you to select a different structure.
 
 Scroll over a detail to keep it under the pointer. **F** frames the projection or selection, or returns to the player if neither is active. **Home** restores the standard isometric angle. **End** looks straight down. Press **G** to fix the target height, use **Alt + scroll** to move one layer at a time, then press **G** again to adjust depth along the sightline.
 

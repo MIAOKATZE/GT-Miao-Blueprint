@@ -32,6 +32,9 @@ public final class HologramDockFaceRegression {
                 geometry(face);
                 face.editing = true;
                 geometry(face);
+                face.compactEdit = true;
+                geometry(face);
+                face.compactEdit = false;
                 face.structureAvailable = face.structureActive = true;
                 face.editing = false;
                 geometry(face);
@@ -43,7 +46,11 @@ public final class HologramDockFaceRegression {
     private static void geometry(HologramDockFace face) {
         int w = face.width(), h = face.height();
         SimpleAssert.eq(face.collapsed ? 94 : 144, w, "dock width");
-        SimpleAssert.eq(face.collapsed ? 22 : face.adjustable || face.repeatable ? 165 : 144, h, "dock height");
+        SimpleAssert.eq(
+            face.collapsed ? 22
+                : face.editing && !face.compactEdit ? 186 : face.adjustable || face.repeatable ? 165 : 144,
+            h,
+            "dock height");
         if (!face.collapsed && !face.adjustable) {
             Action main = face.canRotate ? Action.ROTATE : Action.SLICE;
             SimpleAssert.eq(face.canUnlock ? 85 : 130, face.width(main), "vacant unlock space reused");
@@ -79,7 +86,7 @@ public final class HologramDockFaceRegression {
                 face.canPrimary = ready;
                 for (Action action : Action.values()) {
                     boolean available = switch (action) {
-                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, REPEAT -> false;
+                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, CENTER, CROSSING, STEP, REPEAT -> false;
                         case FOLD -> true;
                         case LOWER -> level > 0;
                         case RAISE -> level >= 0 && level < 255;

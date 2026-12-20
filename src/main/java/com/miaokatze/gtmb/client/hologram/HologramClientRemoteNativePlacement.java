@@ -138,6 +138,7 @@ public final class HologramClientRemoteNativePlacement {
         task.ticket = HologramBackgroundTasks
             .beginOwnedPlacement(req.id, HologramNativeUiText.reason("原生蓝图施工"), task::cancel);
         if (task.ticket == null) return false;
+        HologramLocalPlacement.INSTANCE.bindTransport(source, task.ticket);
         HologramPlacementTiming.clientRequest("blueprint", req.id);
         task.source = source;
         task.begin = req;
@@ -257,7 +258,7 @@ public final class HologramClientRemoteNativePlacement {
             if (!started && (m.op == COMPLETE
                 || m.op == PROGRESS && !HologramPrivateNativeWire.PREPARING_PROGRESS.equals(m.message))) {
                 started = true;
-                if (source != null && source.current()) Minecraft.getMinecraft().thePlayer.closeScreen();
+                HologramLibraryMaterialReviewScreen.closeSubmitted(Minecraft.getMinecraft(), source);
             }
             switch (m.op) {
                 case NEED -> {
@@ -317,18 +318,17 @@ public final class HologramClientRemoteNativePlacement {
                     if (ticket == null) return;
                     if (m.placed == 0) HologramAssemblyAnimation.withdraw(begin.id, begin.intent);
                     HologramPlacementTiming.clientPhase("blueprint", begin.id, "complete_seen");
-                    boolean accepted = HologramBackgroundTasks.acceptOwnedPlacementCommit(
-                        ticket,
-                        new CommitReceipt(
-                            begin.id,
-                            m.seq,
-                            m.placed == 0 ? Outcome.NO_WORK : Outcome.SUCCESS,
-                            m.placed,
-                            m.satisfied,
-                            m.total),
-                        HologramNativeUiText.reason(m.message));
+                    var receipt = new CommitReceipt(
+                        m.id,
+                        m.seq,
+                        m.placed == 0 ? Outcome.NO_WORK : Outcome.SUCCESS,
+                        m.placed,
+                        m.satisfied,
+                        m.total);
+                    HologramBackgroundTasks
+                        .acceptOwnedPlacementCommit(ticket, receipt, HologramNativeUiText.reason(m.message));
                     retire();
-                    if (accepted) HologramLocalPlacement.INSTANCE.finish(source, true, m.offset > 0);
+                    HologramLocalPlacement.INSTANCE.committed(source, ticket, receipt, m.offset > 0);
                 }
                 case FAILED, CANCELLED -> finish(
                     m.op == FAILED ? Outcome.FAILED : Outcome.CANCELLED,
@@ -347,7 +347,7 @@ public final class HologramClientRemoteNativePlacement {
                 return;
             }
             if (begin != null && placed == 0) HologramAssemblyAnimation.withdraw(begin.id, begin.intent);
-            boolean accepted = HologramBackgroundTasks.finishOwnedPlacement(
+            HologramBackgroundTasks.finishOwnedPlacement(
                 ticket,
                 seen + 1,
                 outcome,
@@ -356,7 +356,7 @@ public final class HologramClientRemoteNativePlacement {
                 total,
                 HologramNativeUiText.reason(why));
             retire();
-            if (accepted) HologramLocalPlacement.INSTANCE.finish(source, outcome == Outcome.CANCELLED);
+            HologramLocalPlacement.INSTANCE.stopped(source, ticket, outcome == Outcome.CANCELLED);
         }
 
         synchronized void retire() {

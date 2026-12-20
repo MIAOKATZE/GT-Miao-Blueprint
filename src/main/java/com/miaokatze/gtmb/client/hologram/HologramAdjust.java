@@ -41,6 +41,10 @@ final class HologramAdjust implements CameraOverlay {
     private HologramAdjustGizmo.Outline[] outlines;
     private int lastDx, lastDy, lastDz, lastTurn;
     private HologramGroupLayout before;
+    private HologramAdjustStep stepMode = HologramAdjustStep.ONE;
+    private HologramGroupLayout boundedLayout;
+    private int boundedMask;
+    private double[] groupBounds;
     private long revision, lastClick, until;
     private int lastX, lastY;
     private int shiftSlot = -1, pressX, pressY;
@@ -76,6 +80,9 @@ final class HologramAdjust implements CameraOverlay {
         cancel();
         source = null;
         selected = false;
+        stepMode = HologramAdjustStep.ONE;
+        boundedLayout = null;
+        groupBounds = null;
         journal.clear();
         clipboard = painted = null;
         gizmo = null;
@@ -523,6 +530,62 @@ final class HologramAdjust implements CameraOverlay {
         return HologramAdjustPick.bounds(local.display(), s.anchor(), s.pose());
     }
 
+    private double[] bounds(HologramGroupLayout selection, int mask) {
+        if (boundedLayout == null || boundedMask != mask
+            || boundedLayout.others() != selection.others()
+            || !boundedLayout.current()
+                .equals(selection.current())) {
+            groupBounds = HologramAdjustStep.bounds(selection, mask, this::bounds);
+            boundedLayout = selection;
+            boundedMask = mask;
+        }
+        return groupBounds;
+    }
+
+    /** Read-only world box [minX,minY,minZ,maxX,maxY,maxZ); an unselected preview is never a command target. */
+    double[] selectionBounds() {
+        if (!local.activeHeld()) return null;
+        if (active()) {
+            var selection = layout();
+            int picked = selected && !pending ? selection.groups().picked : 0;
+            return bounds(selection, picked == 0 ? 1 : picked);
+        }
+        if (local.locked()) return bounds(local.spot());
+        // Match the actual moving ghost; asking for a fresh aim through a sidebar can shift the preview.
+        var projection = local.display();
+        var shown = MiaoVisonLiteRenderer.lastWorldRenderWitness();
+        if (shown == null || shown.state != projection || !shown.moving) return null;
+        return HologramWorldMesh.projectionBounds(projection, shown.anchor());
+    }
+
+    private boolean hasTarget() {
+        return active() && selected
+            && !pending
+            && before == null
+            && local.queue()
+                .groups().picked != 0;
+    }
+
+    void align(boolean intersection) {
+        if (!hasTarget()) return;
+        var old = layout();
+        int mask = old.groups().picked;
+        double[] box = bounds(old, mask);
+        var next = HologramAdjustStep.centered(old, box, intersection);
+        if (!commitChange(old, next, mask, true)) return;
+        boolean x = ((int) (box[3] - box[0]) & 1) != 0;
+        boolean z = ((int) (box[5] - box[2]) & 1) != 0;
+        note(x || z ? x && z ? "halfXZ" : x ? "halfX" : "halfZ" : "centered");
+    }
+
+    void cycleStep() {
+        if (hasTarget()) stepMode = stepMode.next();
+    }
+
+    String stepLabel() {
+        return stepMode.label;
+    }
+
     static boolean intersects(double[] a, double[] b) {
         for (int i = 0; i < 3; i++) if (a[i] >= b[i + 3] || b[i] >= a[i + 3]) return false;
         return true;
@@ -556,22 +619,27 @@ final class HologramAdjust implements CameraOverlay {
         if (!editing && local.queue()
             .others()
             .isEmpty()) return false;
-        if (editing && (before != null || !selected)) return true;
+        if (editing && !hasTarget()) return true;
         HologramGroupLayout old = layout();
         int mask = editing ? old.groups().picked
             : old.groups()
                 .select(0).picked;
-        var next = old.transform(
-            mask,
-            step == null ? 0 : step[0],
-            step == null ? 0 : step[1],
-            step == null ? 0 : step[2],
-            step == null ? 1 : 0,
-            vertical);
-        if (allowed(next, mask)) {
-            if (editing) record(old);
-            restore(next);
-        }
+        HologramGroupLayout next;
+        if (step == null) next = old.transform(mask, 0, 0, 0, 1, vertical);
+        else if (editing) {
+            boolean fine = HologramClient.shiftHeld();
+            next = stepMode.nudged(old, step, stepMode.needsBounds(fine) ? bounds(old, mask) : null, fine);
+        } else next = old.transform(mask, step[0], step[1], step[2], 0, false);
+        commitChange(old, next, mask, editing);
+        return true;
+    }
+
+    private boolean commitChange(HologramGroupLayout old, HologramGroupLayout next, int mask, boolean editing) {
+        // A repeated center, rejected sibling, or unloaded target cannot wipe redo or partially move a group.
+        if (next == old) return true;
+        if (!allowed(next, mask)) return false;
+        if (editing) record(old);
+        restore(next);
         return true;
     }
 }

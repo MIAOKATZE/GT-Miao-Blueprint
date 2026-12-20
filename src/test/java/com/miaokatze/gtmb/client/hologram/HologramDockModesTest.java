@@ -47,6 +47,29 @@ class HologramDockModesTest {
     }
 
     @Test
+    void alignmentNeedsASelectionAndDoesNotStealTheCameraRowOnLargerScreens() {
+        var face = new HologramDockFace();
+        face.adjustable = face.editing = true;
+        for (boolean compact : new boolean[] { true, false }) {
+            face.compactEdit = compact;
+            int y = compact ? 70 : 170;
+            assertEquals(Action.CENTER, face.hit(20, y));
+            assertEquals(Action.CROSSING, face.hit(70, y));
+            assertEquals(Action.STEP, face.hit(110, y));
+            assertEquals(!compact, face.enabled(Action.FOCUS));
+            face.selected = false;
+            assertFalse(face.enabled(Action.CENTER));
+            assertFalse(face.enabled(Action.STEP));
+            face.selected = true;
+            assertTrue(face.enabled(Action.CROSSING));
+            face.pending = true;
+            assertFalse(face.enabled(Action.CROSSING));
+            assertFalse(face.enabled(Action.STEP));
+            face.pending = false;
+        }
+    }
+
+    @Test
     void structuralInputAndConstructionControlsAreExclusive() {
         var face = new HologramDockFace();
         face.adjustable = face.canUnlock = face.canRotate = face.canPrimary = true;

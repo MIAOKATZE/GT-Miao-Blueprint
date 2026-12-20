@@ -43,6 +43,7 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     private JsonArray pointer = new JsonArray();
     private HologramIsoHatchBatchProbe batch;
     private HologramIsoWorldEditProbe world;
+    private HologramIsoControllerProbe controller;
     private HologramScreen screen;
     private String session;
     private long revision;
@@ -75,7 +76,12 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
             screen.openCarriedController(ItemList.Machine_Multi_BlastFurnace.get(1), null);
             return next(Step.READY, null);
         }
-        if (world != null) return world.advance();
+        if (controller != null) return controller.advance();
+        if (world != null) {
+            String shot = world.advance();
+            if ("worldDone".equals(shot)) controller = new HologramIsoControllerProbe(receipt);
+            return shot;
+        }
         require(client.currentScreen == screen, "Editor closed in " + step);
         if (step == Step.BATCH) {
             String shot = batch.advance();
@@ -227,9 +233,23 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
         return shot;
     }
 
+    public static void observeNativeControllerSubmit(java.util.UUID request) {
+        HologramIsoControllerProbe.nativeSubmit(request);
+    }
+
+    public boolean observeControllerFrame() {
+        if (controller == null) return false;
+        controller.observeFrame();
+        return controller.captureEveryFrame();
+    }
+
     @Override
     public void close() throws Exception {
-        if (world != null) world.close();
+        try {
+            if (controller != null) controller.close();
+        } finally {
+            if (world != null) world.close();
+        }
         if (screen == null) return;
         try {
             if (client.currentScreen == screen) {

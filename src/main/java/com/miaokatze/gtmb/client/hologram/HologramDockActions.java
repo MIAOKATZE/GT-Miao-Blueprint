@@ -69,7 +69,8 @@ final class HologramDockActions {
         if (expected == Context.NONE || context() != expected) return null;
         if (expected == Context.REPEAT || expected == Context.WORKSPACE)
             return Minecraft.getMinecraft().thePlayer.getHeldItem();
-        if (expected == Context.MOVING || expected == Context.LOCKED) return HologramLocalPlacement.INSTANCE.display();
+        if (expected == Context.MOVING || expected == Context.LOCKED)
+            return HologramLocalPlacement.INSTANCE.dockIdentity();
         if (HologramCutClient.INSTANCE.active()) return HologramCutClient.INSTANCE.dockIdentity();
         return HologramClient.localAreaRenderSelection();
     }

@@ -141,6 +141,9 @@ public final class HologramDock implements CameraOverlay {
         boolean compact = w < 460 || h < 270;
         face.adjustable = next == Context.LOCKED;
         face.repeatable = next == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat();
+        // On short screens swap the camera presets for layout tools while editing.
+        face.compactEdit = h < HologramDockFace.HEIGHT + 42;
+        face.editing = face.adjustable && HologramAdjust.INSTANCE.active();
         int expanded = face.expandedHeight();
         boolean changed = context != next;
         if (changed || w != screenW || h != screenH) {
@@ -163,6 +166,7 @@ public final class HologramDock implements CameraOverlay {
         face.structureActive = face.adjustable && structure.active();
         if (face.structureActive && HologramAdjust.INSTANCE.active()) HologramAdjust.INSTANCE.finish();
         HologramAdjust.INSTANCE.draw(face, mouseX(), mouseY(), now);
+        if (face.editing) face.step = HologramAdjust.INSTANCE.stepLabel();
         face.groupSize = face.editing ? HologramAdjust.INSTANCE.groupSize() : 0;
         face.context = context.name();
         face.canUnlock = context.canUnlock();
@@ -267,6 +271,12 @@ public final class HologramDock implements CameraOverlay {
                     structure.toggle();
                     if (structure.active()) watchVisibility();
                 }
+            }
+            case CENTER, CROSSING, STEP -> {
+                var adjust = HologramAdjust.INSTANCE;
+                if (!adjust.active() || HologramIsoStructure.INSTANCE.active()) return;
+                if (action == Action.STEP) adjust.cycleStep();
+                else adjust.align(action == Action.CROSSING);
             }
             case GROUP, UNGROUP -> {
                 if (!HologramIsoStructure.INSTANCE.active() && HologramAdjust.INSTANCE.active())

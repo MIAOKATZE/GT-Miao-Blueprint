@@ -41,7 +41,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     private boolean voucherSelected;
     private final java.util.List<Integer> bindGroups;
     private int groupCursor;
-    private boolean submitted;
+    private Submission submitted;
     private LocalFrame submittedFrame;
     private final java.util.SortedMap<Integer, Integer> choices = new java.util.TreeMap<>();
 
@@ -118,8 +118,9 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     @Override
     public void updateScreen() {
         Minecraft client = Minecraft.getMinecraft();
-        if (submitted) {
-            if (HologramAssemblyAnimation.previewInFlight(ticket.frozen.display())) {
+        if (submitted != null) {
+            if (!placement.ownsRequest(submitted)
+                || HologramAssemblyAnimation.previewInFlight(ticket.frozen.display())) {
                 returnToWorld(client);
                 return;
             }
@@ -136,7 +137,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public LocalFrame localFrame() {
-        if (submitted) return submittedFrame;
+        if (submitted != null) return submittedFrame;
         Minecraft client = Minecraft.getMinecraft();
         if (!ticket.current(client)) return null;
         availability = library.plainPlacementAvailability(ticket.frozen, client);
@@ -153,7 +154,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public boolean localOrderAvailable() {
-        return !submitted && ticket.current(Minecraft.getMinecraft())
+        return submitted == null && ticket.current(Minecraft.getMinecraft())
             && description.nativeReview != null
             && description.nativeReview.orderAvailable();
     }
@@ -165,14 +166,15 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
 
     @Override
     public String localSubmitLabel() {
-        return submitted ? projectorOr("stock.cancel_construction", "取消施工")
+        return submitted != null ? projectorOr("stock.cancel_construction", "取消施工")
             : projectorOr("stock.confirm_build", "确认施工");
     }
 
     @Override
     public boolean localSubmitAvailable() {
-        return submitted ? HologramBackgroundTasks.canCancel()
-            : ticket.current(Minecraft.getMinecraft()) && localSubmitBlocker().isEmpty();
+        if (submitted == null) return ticket.current(Minecraft.getMinecraft()) && localSubmitBlocker().isEmpty();
+        return HologramBackgroundTasks.ownedPlacementContinuing(placement.transport(submitted))
+            && HologramBackgroundTasks.canCancel();
     }
 
     @Override
@@ -255,8 +257,9 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
         long clicked = action == LocalAction.SUBMIT ? HologramPlacementTiming.clickNanos() : 0;
         deferAction(() -> {
             Minecraft client = Minecraft.getMinecraft();
-            if (submitted && action == LocalAction.SUBMIT) {
-                HologramBackgroundTasks.cancel();
+            if (submitted != null && action == LocalAction.SUBMIT) {
+                if (client.currentScreen == this)
+                    HologramBackgroundTasks.cancelOwnedPlacement(placement.transport(submitted));
                 return;
             }
             if (action == LocalAction.BACK) returnToWorld(client);
@@ -300,7 +303,7 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
                             (frozen, direct) -> {
                                 if (!placement.submitFrozen(frozen, direct)) return false;
                                 submittedFrame = confirmedFrame;
-                                submitted = true;
+                                submitted = frozen;
                                 // In the hot path the borrowed mesh is already bound to this ticket.
                                 // Do not leave an opaque review in front of its first world render for another tick.
                                 if (HologramAssemblyAnimation.previewInFlight(ticket.frozen.display()))
@@ -327,6 +330,11 @@ final class HologramLibraryMaterialReviewScreen extends HologramMuiScreen implem
     protected boolean muiKeyBefore(char character, int key) {
         if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_E) localAction(LocalAction.BACK);
         return true;
+    }
+
+    static void closeSubmitted(Minecraft client, Submission source) {
+        if (source != null && client.currentScreen instanceof HologramLibraryMaterialReviewScreen review
+            && review.submitted == source) review.returnToWorld(client);
     }
 
     private void returnToWorld(Minecraft client) {

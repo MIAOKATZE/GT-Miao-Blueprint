@@ -34,6 +34,9 @@ final class HologramDockFace {
         STRUCTURE(7, 141, 41, 18),
         GROUP(51, 141, 41, 18),
         UNGROUP(95, 141, 42, 18),
+        CENTER(7, 162, 41, 18),
+        CROSSING(51, 162, 41, 18),
+        STEP(95, 162, 42, 18),
         REPEAT(7, 141, 130, 18);
 
         final int x, y, w, h;
@@ -48,11 +51,11 @@ final class HologramDockFace {
 
     private static final Action[] ACTIONS = Action.values();
 
-    boolean collapsed, canRotate, canUnlock, canPrimary, slice;
+    boolean compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice;
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
     boolean structureAvailable, structureActive, repeatable;
-    int count, groupSize;
-    String message;
+    int count, groupSize, tooltipTop;
+    String message, step = "1";
     int[] anchor;
     int planeY = -1;
     String context = "NONE", toggleKey = "", planeKey = "";
@@ -67,6 +70,7 @@ final class HologramDockFace {
     }
 
     int expandedHeight() {
+        if (adjustable && editing && !compactEdit) return HEIGHT + 42;
         return adjustable || repeatable ? HEIGHT + 21 : HEIGHT;
     }
 
@@ -84,7 +88,10 @@ final class HologramDockFace {
     }
 
     int top(Action action) {
-        return collapsed ? 0 : action.y;
+        if (collapsed || !visible(action)) return 0;
+        if (compactEdit && (action == Action.CENTER || action == Action.CROSSING || action == Action.STEP))
+            return Action.FOCUS.y;
+        return action.y;
     }
 
     int width(Action action) {
@@ -113,6 +120,12 @@ final class HologramDockFace {
             }
             case ADJUST, SPIN -> {
                 return adjustable;
+            }
+            case FOCUS, ISO, TOP -> {
+                return !editing || !compactEdit;
+            }
+            case CENTER, CROSSING, STEP -> {
+                return adjustable && editing && !structureActive;
             }
             case UNDO, REDO, SNAP, REMOVE, COPY, PASTE -> {
                 return editing;
@@ -144,6 +157,7 @@ final class HologramDockFace {
             case REPEAT -> repeatable;
             case UNDO -> undo;
             case REDO -> redo;
+            case CENTER, CROSSING, STEP -> selected && !pending;
             case SNAP -> !pending;
             case SPIN -> !editing || selected && !pending;
             case COPY -> copy;
@@ -161,7 +175,7 @@ final class HologramDockFace {
         if (localX < 0 || localY < 0 || localX >= width() || localY >= height()) return Action.NONE;
         if (collapsed) return Action.FOLD;
         for (Action action : ACTIONS) {
-            if (localY >= action.y && localY < action.y + action.h
+            if (localY >= top(action) && localY < top(action) + action.h
                 && localX >= action.x
                 && localX < action.x + width(action)) return action;
         }

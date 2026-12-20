@@ -631,10 +631,13 @@ final class HologramEditorLessons {
 
     /** Only selection gestures mutate the isolated furnace. Camera and placement advice stays explanatory. */
     private static void iso(List<Step> s) {
+        String cameraKey = HologramClient.lessonIsoKey();
         add(
             s,
             projectorOr("native.lesson.iso.enter", "进入等距视角"),
-            projectorOr("native.lesson.iso.enter_help", "手持投影仪，默认按 V 进入，再按 V 返回。这里用高炉样例演示，不改动世界。"),
+            cameraKey == null ? projectorOr("native.lesson.iso.enter_unbound", "在按键设置中绑定投影仪的等距视角键，用同一键进入和返回。")
+                : projectorOr("native.lesson.iso.enter_help", "手持投影仪，按 %s 进入等距视角，再按同一键返回。本课只演示高炉，不改动世界。")
+                    .replace("%s", cameraKey),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -652,7 +655,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.panel", "使用悬浮面板"),
-            projectorOr("native.lesson.iso.panel_help", "拖标题移位，点箭头收起，点小条展开。悬停看按键。在面板上点击不会选中后面的方块。"),
+            projectorOr("native.lesson.iso.panel_help", "拖标题移位，点箭头收起，点小条展开。小屏默认收起，锁定、核料和返回键仍在顶部；点面板不会选中后面的方块。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -676,7 +679,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.lock", "锁定蓝图投影"),
-            projectorOr("native.lesson.iso.lock_help", "放置蓝图时，Ctrl+左键锁定，方向键微调。再点核对材料查看清单，确认前不会施工。"),
+            projectorOr("native.lesson.iso.lock_help", "Ctrl+左键锁定，再按一次核对材料。顶部显示投影在世界 X、Y、Z 三轴上的尺寸、跨过的区块和落点。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -688,7 +691,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.adjust", "拖动投影"),
-            projectorOr("native.lesson.iso.adjust_help", "锁定后点调整。拖投影平移，拖彩色轴沿单轴移动，拖金环旋转。吸附可对齐区块，按住 Shift 微调。"),
+            projectorOr("native.lesson.iso.adjust_help", "锁定后点「调整」。拖彩色轴移动，拖金环旋转。选中投影，可将中心对准区块中心或四个区块的交点。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -708,7 +711,9 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.group", "编组与吸附"),
-            projectorOr("native.lesson.iso.group_help", "按住 Shift 点选多份投影，Ctrl+G 编组，Ctrl+Shift+G 解组。开启吸附可把外缘贴齐相邻投影。"),
+            projectorOr(
+                "native.lesson.iso.group_help",
+                "Shift+点击多选，Ctrl+G 编组，Ctrl+Shift+G 解组。顶部量整组外框。步长可选 1、10、16 格、选区长度或长度加 2 格。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -720,7 +725,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.repeat", "再次放置"),
-            projectorOr("native.lesson.iso.repeat_help", "施工后镜头留在原处。最后一份完成后投影收起。要再建一份，点「再次放置」，选新位置再核对材料。"),
+            projectorOr("native.lesson.iso.repeat_help", "每建完一份，看顶部下一份的编号和新坐标，再核对材料。最后一份建完后投影收起；点「再次放置」可重新选址。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
     }
