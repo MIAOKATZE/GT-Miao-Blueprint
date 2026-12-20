@@ -7,7 +7,8 @@ import math
 from pathlib import Path
 
 
-ISO = ("ebf-before", "ebf-review", "ebf-completed", "ebf-repeat", "ebf-new-lock",
+ISO = ("ebf-before", "ebf-review-before-cancel", "ebf-modal-cancelled", "ebf-review",
+       "ebf-completed", "ebf-repeat", "ebf-new-lock",
        "ebf-review-again", "ebf-exhausted")
 QUICK = ("ebf-quick-before", "ebf-quick", "ebf-quick-paid")
 
@@ -77,6 +78,8 @@ def verify(root):
     quick, quick_film = check_film(root / "ebf-first-person-quick.json", QUICK)
     a, b = iso["controllerBuild"], quick["controllerBuild"]
     actual = checks["editor"]["controllerBuild"]
+    for key in ("materialOnlyWorld", "cancelKeptLockedTargetAndCamera", "twoConfirmationClicks"):
+        expect(a[key] is True and b[key] is True and actual[key] is True, f"{key}: ISO interaction missing")
     for key in ("nativeFirst", "nativeSecond", "before", "afterFirst", "afterSecond", "firstAnchor", "secondAnchor"):
         expect(a[key] == b[key] == actual[key], f"{key}: receipts disagree")
     for key in ("nativeQuick", "quickBefore", "quickAfter", "restoredQuickAir"):
@@ -99,10 +102,20 @@ def verify(root):
     expect(b["restoredQuickAir"] is True and check_snapshot(b, "quickBefore", 0, 1) == check_snapshot(b, "quickAfter", 1, 0),
            "first-person quick did not pay or restore")
     check_native(b, "nativeQuick", False, p)
-    for info, names in ((iso, ["material-confirm", "material-confirm-again"]), (quick, ["quick-confirm"])):
+    # The first payment deliberately receives two clicks. The snapshots above require only one debit.
+    for info, events in ((iso, [("material-cancel", "ebf-review-before-cancel", "ebf-modal-cancelled"),
+                               ("material-confirm", "ebf-review", "ebf-completed"),
+                               ("material-confirm-duplicate", "ebf-review", "ebf-completed"),
+                               ("material-confirm-again", "ebf-review-again", "ebf-exhausted")]),
+                         (quick, [("quick-confirm", "ebf-quick", "ebf-quick-paid")])):
         times = info["framesNs"]
-        clicks = [c["target"] for c in info["clicks"] if times[0] <= c["ns"] <= times[-1]]
-        expect(clicks == names, "missing, duplicate or out-of-order modal button")
+        clicks = [c for c in info["clicks"] if times[0] <= c["ns"] <= times[-1]]
+        expect(len(clicks) == len(events), "missing or extra modal click")
+        previous = times[0]
+        for click, (name, start, end) in zip(clicks, events):
+            expect(click["target"] == name and previous <= click["ns"]
+                   and times[info[start]] <= click["ns"] <= times[info[end]], f"{name}: wrong button or timing")
+            previous = click["ns"]
     return {"iso": first_film, "firstPersonQuick": quick_film, "isoPaid": 68, "firstPersonPaid": 34}
 
 
