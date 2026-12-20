@@ -17,7 +17,7 @@ import com.google.gson.JsonObject;
 
 import gregtech.api.enums.ItemList;
 
-/** A separate, read-only visit after the camera recordings. Exercise attached MUI widgets on a real carried EBF. */
+/** The read-only editor tour and a separately recorded batch edit of a real carried EBF. */
 public final class HologramIsoEditorProbe implements AutoCloseable {
 
     private enum Step {
@@ -32,14 +32,17 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
         INTRO,
         NEXT,
         RETURN,
-        END
+        END,
+        BATCH
     }
 
     private final Minecraft client = Minecraft.getMinecraft();
     private final ItemStack previous = HologramControllerPicker.rememberedController(client);
     private final NBTTagCompound settings = HologramControllerPicker.rememberedSettings(client);
     private final JsonObject receipt;
-    private final JsonArray pointer = new JsonArray();
+    private JsonArray pointer = new JsonArray();
+    private HologramIsoHatchBatchProbe batch;
+    private HologramIsoWorldEditProbe world;
     private HologramScreen screen;
     private String session;
     private long revision;
@@ -72,7 +75,13 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
             screen.openCarriedController(ItemList.Machine_Multi_BlastFurnace.get(1), null);
             return next(Step.READY, null);
         }
+        if (world != null) return world.advance();
         require(client.currentScreen == screen, "Editor closed in " + step);
+        if (step == Step.BATCH) {
+            String shot = batch.advance();
+            if ("batchDone".equals(shot)) world = new HologramIsoWorldEditProbe(receipt, screen);
+            return shot;
+        }
         var ui = screen.ui;
         var config = ui.config;
         if (ms > 9000) throw new IllegalStateException(
@@ -177,7 +186,12 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
                 return next(Step.END, "editor-return");
             }
             case END -> {
-                return "editorDone";
+                var observations = new JsonObject();
+                receipt.add("hatchBatch", observations);
+                pointer = new JsonArray();
+                observations.add("pointer", pointer);
+                batch = new HologramIsoHatchBatchProbe(screen, this::click, observations);
+                return next(Step.BATCH, "editorDone");
             }
             default -> throw new AssertionError(step);
         }
@@ -214,7 +228,8 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public void close() throws Exception {
+        if (world != null) world.close();
         if (screen == null) return;
         try {
             if (client.currentScreen == screen) {

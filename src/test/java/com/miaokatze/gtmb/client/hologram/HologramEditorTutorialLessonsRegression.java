@@ -295,7 +295,8 @@ public final class HologramEditorTutorialLessonsRegression {
             }
         }
         for (String key : new String[] { "V", "F", "Home", "End", "G", "Alt", "Ctrl", "Shift", "Ctrl+C", "Ctrl+V",
-            "Ctrl+Z", "Ctrl+Y" }) SimpleAssert.that(captions.indexOf(key) >= 0, "missing ISO shortcut " + key);
+            "Ctrl+Z", "Ctrl+Y", "Ctrl+G", "Ctrl+Shift+G" })
+            SimpleAssert.that(captions.indexOf(key) >= 0, "missing ISO shortcut " + key);
         SimpleAssert.that(
             operationStep(lessons, Operation.FIRST_CORNER) < operationStep(lessons, Operation.SECOND_CORNER)
                 && operationStep(lessons, Operation.SECOND_CORNER) < operationStep(lessons, Operation.BOX_SUBMIT),

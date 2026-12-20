@@ -45,6 +45,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     private HologramIsoNavigation navigation;
     private HologramIsoPanelProbe panel;
     private HologramIsoAdjustProbe adjust;
+    private HologramIsoRepeatProbe repeat;
     private Path output;
     private NBTTagList rows;
 
@@ -65,6 +66,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         OWNERS,
         PANEL,
         ADJUST,
+        REPEAT,
         FINISH
     }
 
@@ -87,6 +89,11 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
         if (!rendering()) return false;
         var mc = Minecraft.getMinecraft();
         return mc.currentScreen == null && mc.inGameHasFocus;
+    }
+
+    static void editFocus(boolean enabled) {
+        if (enabled) Minecraft.getMinecraft().inGameHasFocus = true;
+        renderOwner = enabled ? Thread.currentThread() : null;
     }
 
     private void focus() {
@@ -228,7 +235,7 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     }
 
     public String advance() throws Exception {
-        require(++ticks < 1850, "ISO timeout in stage " + stage);
+        require(++ticks < 2600, "ISO timeout in stage " + stage);
         var frame = WorldCameraHooks.frame();
         var client = Minecraft.getMinecraft();
         if (stage == Stage.PREVIEW) {
@@ -433,7 +440,20 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
                 return "adjust";
             }
             String shot = adjust.advance(frame);
-            if ("adjustDone".equals(shot)) stage = Stage.FINISH;
+            if ("adjustDone".equals(shot)) {
+                adjust.close();
+                adjust = null;
+                stage = Stage.REPEAT;
+            }
+            return shot;
+        }
+        if (stage == Stage.REPEAT) {
+            if (repeat == null) {
+                repeat = new HologramIsoRepeatProbe(receipt);
+                return "repeat";
+            }
+            String shot = repeat.advance(frame);
+            if ("repeatDone".equals(shot)) stage = Stage.FINISH;
             return shot;
         }
         return "done";
@@ -462,7 +482,11 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IllegalAccessException {
+    public void close() throws Exception {
+        if (repeat != null) {
+            repeat.close();
+            repeat = null;
+        }
         if (adjust != null) {
             adjust.close();
             adjust = null;

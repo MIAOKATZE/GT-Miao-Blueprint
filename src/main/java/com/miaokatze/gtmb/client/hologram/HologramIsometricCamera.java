@@ -298,8 +298,15 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         close(false);
     }
 
+    // Core raw input and Forge GUI/key hooks can both report one physical Escape.
+    private long consumedEscapeNanos = Long.MIN_VALUE;
+
     void escapeFromKey() {
+        long event = Keyboard.isCreated() ? Keyboard.getEventNanoseconds() : 0L;
+        if (event > 0 && escapeKeyDown && event == consumedEscapeNanos) return;
         escapeKeyDown = true;
+        consumedEscapeNanos = event;
+        if (HologramIsoStructure.INSTANCE.escape()) return;
         if (!HologramAdjust.INSTANCE.escape()) closeFromKey();
     }
 
@@ -655,6 +662,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     boolean keepsGui(GuiScreen screen) {
         return screen instanceof HologramLibraryMaterialReviewScreen || screen instanceof HologramQuickControllerScreen
+            || screen instanceof HologramPlacementLoadingScreen
             || screen instanceof HologramScreen
             || HologramCutClient.INSTANCE.keepsCamera(screen);
     }

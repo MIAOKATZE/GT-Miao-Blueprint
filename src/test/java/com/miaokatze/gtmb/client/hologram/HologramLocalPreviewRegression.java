@@ -121,8 +121,8 @@ public final class HologramLocalPreviewRegression {
         var continuous = new HologramLocalPlacement.Submission(null, target, 1, HologramLocalPlacement.reviewOptions());
         placement.finish(continuous, true, true);
         SimpleAssert.that(
-            placement.active() && !placement.locked() && placement.display() == target,
-            "carried placement stays active and unlocked for continuous 2nd placement while controllers remain");
+            !placement.active() && placement.display() == null && !placement.canRepeat(),
+            "remaining controller stock alone cannot revive a projection without a live source and tool");
         long nextGen = generation.getLong(placement);
         var exhausted = new HologramLocalPlacement.Submission(
             null,

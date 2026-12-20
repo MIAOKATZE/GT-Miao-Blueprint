@@ -705,6 +705,24 @@ final class HologramEditorLessons {
             projectorOr("native.lesson.iso.batch_help", "多选后点仓室检查型号和朝向。全部兼容时点 ✓ 应用。若有冲突，选区会保留。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.group", "编组与吸附"),
+            projectorOr("native.lesson.iso.group_help", "按住 Shift 点选多份投影，Ctrl+G 编组，Ctrl+Shift+G 解组。开启吸附可把外缘贴齐相邻投影。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.structure", "在投影上改结构"),
+            projectorOr("native.lesson.iso.structure_help", "锁定单台控制器的投影，点「结构编辑」，再点外壳选仓室。拖动定向，点应用更新投影，再核对材料。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
+        add(
+            s,
+            projectorOr("native.lesson.iso.repeat", "再次放置"),
+            projectorOr("native.lesson.iso.repeat_help", "施工后镜头留在原处。最后一份完成后投影收起。要再建一份，点「再次放置」，选新位置再核对材料。"),
+            "viewport",
+            action(Operation.WORLD_MODE, "viewport"));
     }
 
     private static void world(List<Step> s, String topic) {

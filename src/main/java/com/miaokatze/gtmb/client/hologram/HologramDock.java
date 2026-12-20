@@ -18,8 +18,12 @@ import com.miaokatze.miaokatzecore.client.camera.hud.CameraPointerCapture;
 import com.miaokatze.miaokatzecore.client.camera.hud.FloatingDock;
 import com.miaokatze.miaokatzecore.client.camera.hud.MinimapBounds;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+
 /** Non-modal companion for the projector. Rendering and raw input use the same last-presented hit boxes. */
-final class HologramDock implements CameraOverlay {
+public final class HologramDock implements CameraOverlay {
 
     static final HologramDock INSTANCE = new HologramDock();
     private static final long FOLD_NS = 150_000_000L, TIP_NS = 420_000_000L;
@@ -29,7 +33,8 @@ final class HologramDock implements CameraOverlay {
     private Context context = Context.NONE;
     private Object identity, pressedIdentity;
     private int screenW, screenH, left, top, startX, startY;
-    private boolean initialized, narrow, manual, grabbed, dragged, folded, animating;
+    private boolean initialized, narrow, manual, grabbed, dragged, folded, animating, watchingVisibility;
+    private boolean showingTip;
     private long hoverSince, foldStart, contextStart;
     private int reveal = HologramDockFace.HEIGHT;
 
@@ -47,9 +52,19 @@ final class HologramDock implements CameraOverlay {
         return face;
     }
 
+    int shownHeight() {
+        return reveal;
+    }
+
+    boolean showingTip() {
+        return showingTip;
+    }
+
     boolean visible() {
         Minecraft mc = Minecraft.getMinecraft();
-        return context != Context.NONE && mc.currentScreen == null
+        return context != Context.NONE && mc.theWorld != null
+            && mc.thePlayer != null
+            && mc.currentScreen == null
             && !mc.gameSettings.hideGUI
             && mc.inGameHasFocus
             && HologramIsometricCamera.INSTANCE.active();
@@ -74,16 +89,34 @@ final class HologramDock implements CameraOverlay {
 
     @Override
     public CameraOverlay worldGesture(int button) {
-        return button == 0 && HologramAdjust.INSTANCE.active() ? HologramAdjust.INSTANCE : null;
+        if (button != 0 || !visible()) return null;
+        if (HologramIsoStructure.INSTANCE.active()) return HologramIsoStructure.INSTANCE;
+        return HologramAdjust.INSTANCE.active() ? HologramAdjust.INSTANCE : null;
+    }
+
+    // F1 can suppress the HUD render entirely, so cleanup cannot depend on the next draw().
+    private void watchVisibility() {
+        if (watchingVisibility) return;
+        FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+        watchingVisibility = true;
+    }
+
+    @SubscribeEvent
+    public void hiddenTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && context != Context.NONE && !visible()) hide();
     }
 
     void hide() {
+        if (HologramIsoStructure.INSTANCE.active()) HologramIsoStructure.INSTANCE.finish();
         HologramAdjust.INSTANCE.finish();
         if (context == Context.NONE) return;
         cancel();
         identity = null;
         context = Context.NONE;
         face.hover = Action.NONE;
+        showingTip = false;
         face.anchor = null;
     }
 
@@ -106,6 +139,9 @@ final class HologramDock implements CameraOverlay {
         }
         int w = screen.getScaledWidth(), h = screen.getScaledHeight();
         boolean compact = w < 460 || h < 270;
+        face.adjustable = next == Context.LOCKED;
+        face.repeatable = next == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat();
+        int expanded = face.expandedHeight();
         boolean changed = context != next;
         if (changed || w != screenW || h != screenH) {
             cancel();
@@ -114,15 +150,20 @@ final class HologramDock implements CameraOverlay {
             screenW = w;
             screenH = h;
         }
-        if (!initialized || !manual && compact != narrow || h < HologramDockFace.HEIGHT) {
+        if (!initialized || !manual && compact != narrow || h < expanded) {
             folded = compact;
             animating = false;
         }
         narrow = compact;
         initialized = true;
         identity = HologramDockActions.identity(context);
-        face.adjustable = next == Context.LOCKED;
+        var structure = HologramIsoStructure.INSTANCE;
+        face.structureAvailable = face.adjustable && structure.available();
+        if (structure.active() && !face.structureAvailable) structure.finish();
+        face.structureActive = face.adjustable && structure.active();
+        if (face.structureActive && HologramAdjust.INSTANCE.active()) HologramAdjust.INSTANCE.finish();
         HologramAdjust.INSTANCE.draw(face, mouseX(), mouseY(), now);
+        face.groupSize = face.editing ? HologramAdjust.INSTANCE.groupSize() : 0;
         face.context = context.name();
         face.canUnlock = context.canUnlock();
         face.canRotate = context.canRotate();
@@ -135,16 +176,18 @@ final class HologramDock implements CameraOverlay {
         face.planeKey = camera.planeLabel();
 
         // Fold towards the title bar. The handle stays under the pointer even when docked on the right.
-        dock.layout(w, h, HologramDockFace.WIDTH, Math.min(h, HologramDockFace.HEIGHT), minimap.sample(w, h), now);
+        dock.layout(w, h, HologramDockFace.WIDTH, Math.min(h, expanded), minimap.sample(w, h), now);
         double eased = animating ? FloatingDock.ease(now - foldStart, FOLD_NS) : 1;
         if (eased >= 1) animating = false;
         face.collapsed = folded && !animating;
-        reveal = HologramDockFace.COLLAPSED_HEIGHT + (int) Math
-            .round((HologramDockFace.HEIGHT - HologramDockFace.COLLAPSED_HEIGHT) * (folded ? 1 - eased : eased));
+        reveal = HologramDockFace.COLLAPSED_HEIGHT
+            + (int) Math.round((expanded - HologramDockFace.COLLAPSED_HEIGHT) * (folded ? 1 - eased : eased));
         left = dock.x() + (face.collapsed ? HologramDockFace.WIDTH - HologramDockFace.COLLAPSED_WIDTH : 0);
         top = dock.y();
         if (!grabbed && HologramAnimationConfig.enabled() && now - contextStart < FOLD_NS)
             top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
+        // The structure panel chooses the free side using this frame's presented bounds.
+        if (face.structureActive) structure.draw(mouseX(), mouseY());
         Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
         if (hovered != face.hover || changed || grabbed) hoverSince = now;
         face.hover = hovered;
@@ -157,7 +200,8 @@ final class HologramDock implements CameraOverlay {
             GL11.glScissor(rect.left(), rect.bottom(), rect.width(), rect.height());
         }
         try {
-            HologramDockPainter.draw(face, left, top, w, h, !grabbed && !animating && now - hoverSince >= TIP_NS);
+            showingTip = !grabbed && !animating && hovered != Action.NONE && now - hoverSince >= TIP_NS;
+            HologramDockPainter.draw(face, left, top, w, h, showingTip);
         } finally {
             if (animating) GL11.glPopAttrib();
         }
@@ -203,7 +247,7 @@ final class HologramDock implements CameraOverlay {
         var camera = HologramIsometricCamera.INSTANCE;
         switch (action) {
             case FOLD -> {
-                if (screenH >= HologramDockFace.HEIGHT) {
+                if (screenH >= face.expandedHeight()) {
                     manual = true;
                     fold(!folded, System.nanoTime());
                 }
@@ -215,7 +259,25 @@ final class HologramDock implements CameraOverlay {
             case ISO -> camera.standardView();
             case TOP -> camera.overheadView();
             case SLICE -> camera.toggleSlice();
+            case STRUCTURE -> {
+                var structure = HologramIsoStructure.INSTANCE;
+                if (structure.active()) structure.finish();
+                else if (context == Context.LOCKED && structure.available()) {
+                    HologramAdjust.INSTANCE.finish();
+                    structure.toggle();
+                    if (structure.active()) watchVisibility();
+                }
+            }
+            case GROUP, UNGROUP -> {
+                if (!HologramIsoStructure.INSTANCE.active() && HologramAdjust.INSTANCE.active())
+                    HologramAdjust.INSTANCE.group(action == Action.UNGROUP);
+            }
+            case REPEAT -> {
+                if (context == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat())
+                    HologramLocalPlacement.INSTANCE.repeat();
+            }
             case ADJUST, SNAP, UNDO, REDO, COPY, PASTE, REMOVE -> {
+                if (HologramIsoStructure.INSTANCE.active()) return;
                 HologramAdjust.INSTANCE.action(action);
                 hoverSince = System.nanoTime() + 600_000_000L;
             }

@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.30` |
+| **Current Version** | `v1.0.31` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.13+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.14+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -62,6 +62,12 @@ Drag the floating panel by its title bar. Click the arrow to fold it or the stat
 **Adjust a locked projection.** Click **Adjust** in isometric view. Drag the body to slide it, an axis to move along it, or the gold ring to rotate. Double-click to focus. **Snap** aligns edges to chunk boundaries. Hold **Shift** for fine control. Release over the panel to cancel a drag. **Esc** cancels a gesture, clears selection, then ends adjustment on successive presses. **V** exits the camera directly.
 
 **Arrange copies.** For a verified local blueprint without seals, use **Ctrl+C** to copy the orientation and height, **Ctrl+V** to preview, then click to set the position. Up to eight previews including the original can share a session. Their bounding boxes may touch but cannot overlap. Click to select, **Delete** to remove a selected copy (one must remain), **Ctrl+Z** to undo and **Ctrl+Y** to redo. **Done** keeps positions and clears edit history. Review materials for each copy separately. Copies last only for this placement session.
+
+**Group and snap.** In Adjust, Shift+click previews and press **Ctrl+G** to move or rotate them together. Enable Snap to align their edges with nearby previews. Press **Ctrl+Shift+G** to ungroup.
+
+**Edit blocks.** Lock a single preview made from a controller in your inventory. Choose Edit blocks, select a casing and switch materials or hatch models. Drag to set the facing. You can also select a structure channel and change its tier. Apply to update the preview in place, then check materials.
+
+**Place again.** Stay in ISO after building. Once the last preview clears, choose Place again on the side panel to pick another location and check materials.
 
 Scroll over a detail to keep it under the pointer. **F** frames the projection or selection, or returns to the player if neither is active. **Home** restores the standard isometric angle. **End** looks straight down. Press **G** to fix the target height, use **Alt + scroll** to move one layer at a time, then press **G** again to adjust depth along the sightline.
 
@@ -161,7 +167,7 @@ Search every multiblock controller in the pack and generate accurate structure p
 
 **Change the structure tier.** Open the structure and press **O** or use **Structure tier / Channels** on the left toolbar. Use **− / +** to step between available choices, or click the row to see all options. A channel affects all linked parts of that structure. Choose the inherited setting to follow the main value. In replacement mode you can restore the value found on site.
 
-**Check coils and hatches.** Electric Blast Furnace coil options highlight affected cells and count hidden ones. Estimates indicate material matches only. Stock counts include the main inventory only. Select several hatch positions and choose a candidate to check model and facing. Click ✓ to apply if all positions are compatible. A conflict keeps the selection intact.
+**Check coils and hatches.** Electric Blast Furnace coil options highlight affected cells and count hidden ones. Estimates indicate material matches only. Stock counts include the main inventory only. Select several hatch positions and choose a candidate to check model and facing. If all positions are compatible, click the same row marked ✓ to apply and return to the preview. A conflict keeps the selection and candidate list open.
 
 **Change one block.** Select a casing and press **B** to change its target. To switch to channel settings, use the button in that window or the selection toolbar. A single material that matches exactly one channel opens its options directly. Multiple selections or ambiguous matches open the list. In hatch presets, drag from a compatible casing along a highlighted direction and release to set the facing. Drag back to cancel.
 

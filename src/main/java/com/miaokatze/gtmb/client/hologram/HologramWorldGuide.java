@@ -40,7 +40,8 @@ final class HologramWorldGuide {
     private static RenderWitness lastRenderWitness;
 
     private static final Pattern KEYS = Pattern.compile(
-        "(?:Ctrl\\s*\\+\\s*Shift|Shift\\s*\\+\\s*Alt|Shift|Alt)\\s*\\+\\s*(?:right-click|right|右击|右键|右鍵)"
+        "Ctrl\\s*\\+\\s*(?:Shift\\s*\\+\\s*G|G|left-click|左[键鍵])|Shift\\s*\\+\\s*(?:click|点击|點擊)"
+            + "|(?:Ctrl\\s*\\+\\s*Shift|Shift\\s*\\+\\s*Alt|Shift|Alt)\\s*\\+\\s*(?:right-click|right|右击|右键|右鍵)"
             + "|Ctrl\\s*\\+\\s*Shift|Ctrl\\s*\\+\\s*[ZYR]|Alt\\s*\\+\\s*(?:Up/Down|上下|滚轮|scroll)"
             + "|Shift(?:\\s*\\+\\s*(?:右击|右键|右鍵)|-right-click)|Alt-right-click"
             + "|Left/right|[Rr]ight-click|左键|右键|右鍵|右击|方向键|Arrows|\\b(?:Ctrl|Shift|Alt|Esc|Delete|B|V|R)\\b");
@@ -61,13 +62,45 @@ final class HologramWorldGuide {
         int x = (screen.getScaledWidth() - width) / 2;
         int y = screen.getScaledHeight() - 54;
         if (x < 5 || y < 100) return;
+        var dock = HologramDock.INSTANCE;
+        if (dock.visible()) {
+            int[] box = HologramDockGuideBox.place(
+                screen.getScaledWidth(),
+                screen.getScaledHeight(),
+                width + 10,
+                16,
+                y - 4,
+                dock.x(),
+                dock.y(),
+                dock.face()
+                    .width(),
+                dock.shownHeight());
+            if (box == null) return;
+            x = box[0] + 5;
+            y = box[1] + 4;
+        }
         Gui.drawRect(x - 5, y - 4, x + width + 5, y + 12, 0x99000000);
         font.drawStringWithShadow(label, x, y, 0xD8E4ED);
         font.drawStringWithShadow(axes, x + width - axisWidth, y, 0x7FFFFF);
     }
 
     static void dockGuide(ScaledResolution screen, long now) {
-        // The dock carries the persistent controls. Keep only the next selection step or a running task on top.
+        // One next step, not a duplicate of every dock control. Preserve the cut/selection/task HUD in its own modes.
+        var dock = HologramDock.INSTANCE;
+        var face = dock.face();
+        if (face.structureActive || dock.showingTip()) return; // Context help and the structural Apply button take
+                                                               // priority.
+        String hint = face.guideKey();
+        if (hint != null) {
+            String fallback = switch (hint) {
+                case "guide.moving" -> "Ctrl+left-click to lock, or choose Lock position in the sidebar.";
+                case "guide.locked" -> "Adjust the preview, then choose Check materials in the sidebar.";
+                case "guide.editing" -> "Shift+click to add · Ctrl+G to group · Ctrl+Shift+G to ungroup";
+                default -> "Choose Place again in the sidebar to start a fresh preview.";
+            };
+            draw(java.util.Collections.singletonList(HologramClient.text("dock." + hint, fallback)), screen, true);
+            return;
+        }
         var cut = HologramCutClient.INSTANCE;
         NBTTagCompound selection = cut.selecting() ? cut.selectionSnapshot()
             : HologramClient.localAreaRenderSelection();
@@ -269,11 +302,37 @@ final class HologramWorldGuide {
         boolean blockTooltip = Loader.isModLoaded("Waila") && mc.objectMouseOver != null
             && mc.objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
         int top = blockTooltip ? 40 : 8;
+        int center = resolution.getScaledWidth() / 2;
+        int drawnWidth = (int) Math.ceil((width + 16) * scale);
+        int drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
+        if (docked) {
+            var dock = HologramDock.INSTANCE;
+            // Reserve the bottom navigation strip. Prefer the top beside the dock, then below it.
+            int bottom = resolution.getScaledHeight();
+            if (bottom - 54 >= 100) bottom -= 60;
+            int[] box = HologramDockGuideBox.place(
+                resolution.getScaledWidth(),
+                bottom,
+                drawnWidth,
+                drawnHeight,
+                top,
+                dock.x(),
+                dock.y(),
+                dock.face()
+                    .width(),
+                dock.shownHeight());
+            if (box == null) {
+                drawNavigation(font, resolution);
+                return;
+            }
+            center = box[0] + drawnWidth / 2;
+            top = box[1];
+        }
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         GL11.glPushMatrix();
         try {
             drawNavigation(font, resolution);
-            GL11.glTranslatef(resolution.getScaledWidth() / 2f, top, 0);
+            GL11.glTranslatef(center, top, 0);
             GL11.glScalef(scale, scale, 1);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
             GL11.glEnable(GL11.GL_BLEND);
@@ -288,12 +347,7 @@ final class HologramWorldGuide {
             GL11.glPopMatrix();
             GL11.glPopAttrib();
         }
-        lastRenderWitness = new RenderWitness(
-            resolution.getScaledWidth() / 2,
-            top,
-            (int) Math.ceil((width + 16) * scale),
-            (int) Math.ceil((rows.size() * 11 + 6) * scale),
-            rows);
+        lastRenderWitness = new RenderWitness(center, top, drawnWidth, drawnHeight, rows);
     }
 
     static String highlight(String message, String baseColor) {

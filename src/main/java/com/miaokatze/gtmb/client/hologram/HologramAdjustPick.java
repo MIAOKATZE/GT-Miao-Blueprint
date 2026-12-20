@@ -38,7 +38,27 @@ final class HologramAdjustPick {
 
     static double hit(HologramState state, int[] anchor, HologramPreviewPose pose, RayInterval interval,
         HeightSlice slice) {
-        if (state == null || anchor == null || pose == null || interval == null) return Double.NaN;
+        Pick picked = pick(state, anchor, pose, interval, slice);
+        return picked == null ? Double.NaN : picked.distance;
+    }
+
+    static final class Pick {
+
+        final int x, y, z;
+        final double distance;
+
+        Pick(int x, int y, int z, double distance) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.distance = distance;
+        }
+    }
+
+    /** Source-space coordinates of the actual drawn voxel, not the native palette/descriptor ordinal. */
+    static Pick pick(HologramState state, int[] anchor, HologramPreviewPose pose, RayInterval interval,
+        HeightSlice slice) {
+        if (state == null || anchor == null || pose == null || interval == null) return null;
         var position = transform(state, anchor, pose);
         var geometry = new HologramRenderGeometry(state);
         int layer = HologramRenderer.projectionLayer;
@@ -54,7 +74,7 @@ final class HologramAdjustPick {
             return HologramAssemblyAnimation.projectionRevision() == 0
                 || !HologramWorldMesh.overlaps(position, x, y, z, HologramAssemblyAnimation::previewCell);
         };
-        return trace(
+        return tracePick(
             interval,
             slice,
             position,
@@ -65,8 +85,14 @@ final class HologramAdjustPick {
     /** Slice in world Y first. Inverting the rigid cell-center transform preserves ray distances. */
     static double trace(RayInterval interval, HeightSlice slice, MiaoVisonLiteRenderer.WorldTransform position, int[] b,
         HologramAssemblyField.Occupied occupied) {
+        Pick picked = tracePick(interval, slice, position, b, occupied);
+        return picked == null ? Double.NaN : picked.distance;
+    }
+
+    static Pick tracePick(RayInterval interval, HeightSlice slice, MiaoVisonLiteRenderer.WorldTransform position,
+        int[] b, HologramAssemblyField.Occupied occupied) {
         RayInterval clipped = interval.clip(slice);
-        if (clipped == null) return Double.NaN;
+        if (clipped == null) return null;
         CameraRay ray = clipped.ray();
         double[] origin = position.pose
             .inverse(ray.originX() - position.x - .5, ray.originY() - position.y - .5, ray.originZ() - position.z - .5);
@@ -80,13 +106,12 @@ final class HologramAdjustPick {
             direction[2]);
         double start = CameraIntersections
             .aabb(local, b[0], b[1], b[2], b[3], b[4], b[5], clipped.minDistance(), clipped.maxDistance());
-        if (Double.isNaN(start)) return Double.NaN;
-        Double hit = HologramLoadedRayTrace.trace(
+        if (Double.isNaN(start)) return null;
+        return HologramLoadedRayTrace.trace(
             local,
             start,
             clipped.maxDistance(),
             (x, y, z) -> x >= b[0] && y >= b[1] && z >= b[2] && x < b[3] && y < b[4] && z < b[5],
-            (x, y, z, from, to) -> occupied.at(x, y, z) ? from : null).hit;
-        return hit == null ? Double.NaN : hit;
+            (x, y, z, from, to) -> occupied.at(x, y, z) ? new Pick(x, y, z, from) : null).hit;
     }
 }

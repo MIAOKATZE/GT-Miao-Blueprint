@@ -28,7 +28,13 @@ final class HologramPlacementQueue {
     }
 
     private final Runnable changed;
+    private HologramPlacementGroups groups = HologramPlacementGroups.SINGLE;
+
     private List<Spot> others = Collections.emptyList();
+
+    HologramPlacementGroups groups() {
+        return groups;
+    }
 
     HologramPlacementQueue(Runnable changed) {
         this.changed = changed;
@@ -39,16 +45,25 @@ final class HologramPlacementQueue {
     }
 
     void setOthers(List<Spot> spots) {
+        setLayout(spots, HologramPlacementGroups.SINGLE);
+    }
+
+    void setLayout(List<Spot> spots, HologramPlacementGroups membership) {
         if (spots.size() >= MAX) throw new IllegalArgumentException("Too many placements");
-        if (others.equals(spots)) return;
+        Objects.requireNonNull(membership);
+        if (others.equals(spots)) {
+            groups = membership;
+            return;
+        }
         for (Spot spot : spots) Objects.requireNonNull(spot.pose());
         others = Collections.unmodifiableList(new ArrayList<>(spots));
+        groups = membership;
         changed.run();
     }
 
     Spot advance() {
         Spot next = others.get(0);
-        setOthers(others.subList(1, others.size()));
+        setLayout(others.subList(1, others.size()), groups.advance());
         return next;
     }
 

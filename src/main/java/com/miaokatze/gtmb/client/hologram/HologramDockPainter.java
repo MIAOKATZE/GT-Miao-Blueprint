@@ -19,11 +19,19 @@ final class HologramDockPainter {
 
     private static final Action[] BUTTONS = { Action.FOLD, Action.PLANE, Action.LOWER, Action.RAISE, Action.FOCUS,
         Action.ISO, Action.TOP, Action.ROTATE, Action.SLICE, Action.UNLOCK, Action.PRIMARY, Action.ADJUST, Action.SPIN,
-        Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP };
+        Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP, Action.STRUCTURE, Action.GROUP,
+        Action.UNGROUP, Action.REPEAT };
 
     private HologramDockPainter() {}
 
     static void draw(HologramDockFace face, int x, int y, int screenWidth, int screenHeight, boolean tip) {
+        withTheme(() -> {
+            paint(face, x, y);
+            if (tip && face.hover != Action.NONE) tooltip(face, x, y, screenWidth, screenHeight);
+        });
+    }
+
+    static void withTheme(Runnable paint) {
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
             GL11.glDisable(GL11.GL_LIGHTING);
@@ -31,10 +39,7 @@ final class HologramDockPainter {
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glColor4f(1, 1, 1, 1);
-            V9TextInk.withWeight("zh_CN".equals(Minecraft.getMinecraft().gameSettings.language), () -> {
-                paint(face, x, y);
-                if (tip && face.hover != Action.NONE) tooltip(face, x, y, screenWidth, screenHeight);
-            });
+            V9TextInk.withWeight("zh_CN".equals(Minecraft.getMinecraft().gameSettings.language), paint);
         } finally {
             GL11.glPopAttrib();
         }
@@ -43,8 +48,11 @@ final class HologramDockPainter {
     private static void paint(HologramDockFace face, int x, int y) {
         boolean dragging = face.pressed == Action.HEADER;
         boolean header = face.hover == Action.HEADER;
-        String state = text(face.editing ? "editing" : "state." + face.context);
-        if (face.count > 1) state += " ×" + face.count;
+        String state = text(
+            face.structureActive ? "structure.active" : face.editing ? "editing" : "state." + face.context);
+        if (face.groupSize > 0 && face.count > 1)
+            state = text("group.count").replace("%s", Integer.toString(face.groupSize)) + " / " + face.count;
+        else if (face.count > 1) state += " ×" + face.count;
         if (face.collapsed) {
             boolean hover = face.hover == Action.FOLD, down = face.pressed == Action.FOLD;
             (hover || down ? HologramEditorTheme.button(true, down, hover) : HologramEditorTheme.PANEL)
@@ -96,7 +104,8 @@ final class HologramDockPainter {
         String hint = face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);
         if (face.canPrimary && Minecraft.getMinecraft().fontRenderer.getStringWidth(hint) > 126)
             hint = text("exitShort");
-        if (face.editing) hint = text(face.message);
+        if (face.structureActive) hint = text("tip.structureActive");
+        else if (face.editing) hint = text(face.message);
         label(hint, x + 8, y + 105, 128, 13, HologramEditorTheme.MUTED);
     }
 
@@ -104,7 +113,8 @@ final class HologramDockPainter {
         boolean enabled = face.enabled(action), hover = face.hover == action && enabled;
         boolean down = face.pressed == action && hover;
         boolean active = action == Action.SNAP && face.snap || action == Action.PLANE && face.planeY >= 0
-            || action == Action.SLICE && face.slice;
+            || action == Action.SLICE && face.slice
+            || action == Action.STRUCTURE && face.structureActive;
         boolean primary = (action == Action.PRIMARY || action == Action.ADJUST && face.editing) && enabled && !down;
         int w = face.width(action), h = face.height(action);
         GL11.glColor4f(1, 1, 1, 1);
@@ -137,6 +147,11 @@ final class HologramDockPainter {
             case ISO -> text("iso");
             case TOP -> text("top");
             case ROTATE, SPIN -> text("rotate");
+            case STRUCTURE -> text(
+                face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
+            case GROUP -> text("group");
+            case UNGROUP -> text("ungroup");
+            case REPEAT -> text("repeat");
             case ADJUST -> text(face.pending ? "cancel" : face.editing ? "done" : "adjust");
             case REMOVE, COPY, PASTE, UNDO, REDO, SNAP -> text(
                 action.name()
@@ -176,6 +191,11 @@ final class HologramDockPainter {
             case TOP -> text("tip.top");
             case ROTATE, SPIN -> text("tip.rotate");
             case ADJUST -> text(face.pending ? "tip.cancel" : face.editing ? "tip.done" : "tip.adjust");
+            case STRUCTURE -> text(
+                face.structureActive ? "tip.structureActive"
+                    : face.structureAvailable ? "tip.structure" : "tip.noStructure");
+            case GROUP, UNGROUP -> text("tip.group");
+            case REPEAT -> text("tip.REPEAT");
             case COPY -> text(face.copy || !face.selected ? "tip.copy" : "tip.restricted");
             case REMOVE, PASTE, UNDO, REDO, SNAP -> text(
                 "tip." + face.hover.name()
@@ -190,7 +210,7 @@ final class HologramDockPainter {
 
     /** Prefer the outer edge; keep the hovered control uncovered even on the smallest HUD. */
     private static void tooltip(HologramDockFace face, int x, int y, int screenWidth, int screenHeight) {
-        String message = face.collapsed && screenHeight < HologramDockFace.HEIGHT ? text("drag") : help(face);
+        String message = face.collapsed && screenHeight < face.expandedHeight() ? text("drag") : help(face);
         int width = Math.min(screenWidth, Minecraft.getMinecraft().fontRenderer.getStringWidth(message) + 16);
         int height = 21, left = x - width - 4, top = y + face.top(face.hover);
         if (left < 0) {
@@ -206,7 +226,7 @@ final class HologramDockPainter {
         label(message, left + 7, top, width - 14, height, HologramEditorTheme.TEXT);
     }
 
-    private static void label(String title, int x, int y, int w, int h, int ink) {
+    static void label(String title, int x, int y, int w, int h, int ink) {
         UiBehaviors.drawFittedSingleLine(title, x, y, w, h, ink, false, Alignment.CenterLeft);
     }
 

@@ -3096,7 +3096,8 @@ final class HologramLibraryClient {
      * Author a finalized client-edited carried controller into a grounded temporary native blueprint
      * and hand it straight to the standard HologramLocalPlacement pipeline.
      */
-    void prepareCarriedPlacement(HologramState targetState, ItemStack controllerStack, Runnable onInstalled,
+    void prepareCarriedPlacement(HologramState targetState, ItemStack controllerStack,
+        HologramIsoDeclaration declaration, HologramIsoDeclaration.Replacement replacement, Runnable onInstalled,
         java.util.function.Consumer<String> onFailure) {
         Minecraft mc = Minecraft.getMinecraft();
         if (targetState == null || targetState.cells.isEmpty()
@@ -3116,7 +3117,10 @@ final class HologramLibraryClient {
             .resolve("gtmb-cache")
             .resolve("carried-placement");
         work(() -> {
-            java.util.function.BooleanSupplier live = () -> token == generation;
+            java.util.function.BooleanSupplier live = () -> token == generation
+                && (replacement == null || replacement.authoring.getAsBoolean());
+            if (!live.getAsBoolean() && replacement != null) return;
+            if (replacement != null) replacement.verifySource();
             var encoded = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.encodeCarriedController(
                 targetState.data,
                 targetState.cells.size(),
@@ -3128,13 +3132,20 @@ final class HologramLibraryClient {
                 .toString();
             var receipt = NativeBlueprintPairStore.writeTemporary(tempDir, tempId, encoded.bytes, minimalPreviewPng());
             var index = new HologramNativeViewport.Index();
-            var definition = NativeBlueprintPairStore.openExact(
-                receipt.source,
-                receipt.png,
-                receipt.physicalHash,
-                receipt.pngHash,
-                null,
-                frame -> index.collect(frame, live));
+            final NativeBlueprintDefinition definition;
+            try {
+                definition = NativeBlueprintPairStore.openExact(
+                    receipt.source,
+                    receipt.png,
+                    receipt.physicalHash,
+                    receipt.pngHash,
+                    null,
+                    frame -> index.collect(frame, live));
+            } catch (IOException | RuntimeException failure) {
+                // Cancelling during streamed indexing must not leave an unowned pair on disk.
+                discardCarriedTemporary(receipt);
+                throw failure;
+            }
             boolean handedOff = false;
             try {
                 HologramState state = nativeDisplayModel(definition, tempId, receipt, index, live);
@@ -3161,16 +3172,20 @@ final class HologramLibraryClient {
                         if (token != generation || client.theWorld != expectedWorld
                             || client.getNetHandler() != expectedConnection
                             || client.thePlayer == null
-                            || !expectedActor.equals(client.thePlayer.getUniqueID())) {
+                            || !expectedActor.equals(client.thePlayer.getUniqueID())
+                            || replacement != null && !replacement.current()) {
                             closeQuietly(definition);
-                            try {
-                                java.nio.file.Files.deleteIfExists(receipt.source);
-                                java.nio.file.Files.deleteIfExists(receipt.png);
-                            } catch (Exception ignored) {}
+                            discardCarriedTemporary(receipt);
                             onFailure.accept("上下文已变化，请重新准备放置。");
                             return;
                         }
-                        HologramLocalPlacement.INSTANCE.installCarriedBlueprint(this, readySource, controllerCopy);
+                        var placement = HologramLocalPlacement.INSTANCE;
+                        placement.installCarriedBlueprint(this, readySource, controllerCopy);
+                        if (replacement != null) {
+                            placement.lock(replacement.spot.anchor());
+                            placement.adjust(replacement.spot);
+                        }
+                        HologramIsoStructure.INSTANCE.bind(placement.display(), readySource, declaration);
                         closeQuietly(definition);
                         onInstalled.run();
                     } catch (RuntimeException failure) {
@@ -3185,10 +3200,7 @@ final class HologramLibraryClient {
             } finally {
                 if (!handedOff) {
                     closeQuietly(definition);
-                    try {
-                        java.nio.file.Files.deleteIfExists(receipt.source);
-                        java.nio.file.Files.deleteIfExists(receipt.png);
-                    } catch (Exception ignored) {}
+                    discardCarriedTemporary(receipt);
                 }
             }
         }, failure -> {
@@ -3196,6 +3208,12 @@ final class HologramLibraryClient {
             String message = failure.getMessage();
             onFailure.accept(message == null || message.isEmpty() ? "准备无控制器放置失败，请重试。" : message);
         });
+    }
+
+    private static void discardCarriedTemporary(NativeBlueprintPairStore.Receipt receipt) {
+        for (var path : new java.nio.file.Path[] { receipt.source, receipt.png }) try {
+            java.nio.file.Files.deleteIfExists(path);
+        } catch (IOException | SecurityException ignored) {}
     }
 
     private static void closeQuietly(com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition definition) {

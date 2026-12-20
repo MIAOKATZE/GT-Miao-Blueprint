@@ -30,7 +30,11 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
         COPY(Action.COPY, null, "redo"),
         PASTE(Action.PASTE, null, "copied"),
         SET(null, null, "paste"),
-        REMOVE(Action.REMOVE, null, "pair"),
+        GROUP(Action.GROUP, null, "pair"),
+        MOVE_GROUP(null, Handle.Y, "grouped"),
+        UNDO_GROUP(Action.UNDO, null, "moved-group"),
+        UNGROUP(Action.UNGROUP, null, "returned-group"),
+        REMOVE(Action.REMOVE, null, "ungrouped"),
         DONE(Action.ADJUST, null, "single"),
         RETURN(null, null, "adjust-return"),
         END(null, null, "adjustDone");
@@ -73,6 +77,20 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
             if (elapsed < 600 || frame == null || !frame.pickReady() || !dock.visible()) return null;
             boolean editing = step != Step.ENTER && step != Step.RETURN;
             require(adjust.active() == editing && (!editing || adjust.selected()), "Wrong adjustment mode at " + step);
+            if (step == Step.MOVE_GROUP || step == Step.UNDO_GROUP || step == Step.UNGROUP) {
+                var queue = local.queue();
+                require(
+                    queue.groups()
+                        .select(0).picked == 3 && queue.others()
+                            .get(0)
+                            .y() == expected[1],
+                    "Lost grouped copy or relative height at " + step);
+            }
+            if (step == Step.REMOVE) require(
+                local.queue()
+                    .groups()
+                    .select(0).picked == 1,
+                "Group not dissolved");
             if (step == Step.REMOVE || step == Step.DONE) {
                 require(
                     local.queue()
@@ -143,7 +161,17 @@ final class HologramIsoAdjustProbe implements AutoCloseable {
         pointer.event(0, false, 0);
         require(!WorldCameraHooks.pointerCaptured() && !adjust.dragging(), "Stuck capture at " + step);
         switch (step) {
-            case SET -> expected[0] += 52;
+            case SET -> {
+                expected[0] += 52;
+                // Seed both members through the same selection model. All subsequent edits are pointer events.
+                var queue = local.queue();
+                queue.setLayout(
+                    queue.others(),
+                    queue.groups()
+                        .selection(3));
+            }
+            case MOVE_GROUP -> expected[1] += 6;
+            case UNDO_GROUP -> expected[1] -= 6;
             case REMOVE -> expected[0] -= 52;
             case X -> expected[0] += 6;
             case Y -> expected[1] += 6;

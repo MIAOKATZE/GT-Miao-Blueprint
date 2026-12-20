@@ -30,7 +30,11 @@ final class HologramDockFace {
         SNAP(95, 44, 42, 18),
         COPY(7, 119, 63, 19),
         PASTE(73, 119, 64, 19),
-        PRIMARY(7, 119, 130, 19);
+        PRIMARY(7, 119, 130, 19),
+        STRUCTURE(7, 141, 41, 18),
+        GROUP(51, 141, 41, 18),
+        UNGROUP(95, 141, 42, 18),
+        REPEAT(7, 141, 130, 18);
 
         final int x, y, w, h;
 
@@ -46,7 +50,8 @@ final class HologramDockFace {
 
     boolean collapsed, canRotate, canUnlock, canPrimary, slice;
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
-    int count;
+    boolean structureAvailable, structureActive, repeatable;
+    int count, groupSize;
     String message;
     int[] anchor;
     int planeY = -1;
@@ -58,7 +63,20 @@ final class HologramDockFace {
     }
 
     int height() {
-        return collapsed ? COLLAPSED_HEIGHT : HEIGHT;
+        return collapsed ? COLLAPSED_HEIGHT : expandedHeight();
+    }
+
+    int expandedHeight() {
+        return adjustable || repeatable ? HEIGHT + 21 : HEIGHT;
+    }
+
+    String guideKey() {
+        if ("MOVING".equals(context)) return "guide.moving";
+        if ("LOCKED".equals(context)) {
+            if (structureActive) return null; // The structure panel owns its own contextual hint.
+            return editing ? "guide.editing" : "guide.locked";
+        }
+        return repeatable || "REPEAT".equals(context) ? "guide.repeat" : null;
     }
 
     int left(Action action) {
@@ -72,6 +90,7 @@ final class HologramDockFace {
     int width(Action action) {
         if (collapsed) return action == Action.FOLD ? COLLAPSED_WIDTH : 0;
         if (!visible(action)) return 0;
+        if (action == Action.STRUCTURE && !editing) return Action.PRIMARY.w;
         if (!canUnlock && (action == Action.ROTATE || action == Action.SLICE)) return Action.PRIMARY.w;
         return action.w;
     }
@@ -83,6 +102,15 @@ final class HologramDockFace {
 
     private boolean visible(Action action) {
         switch (action) {
+            case STRUCTURE -> {
+                return adjustable;
+            }
+            case GROUP, UNGROUP -> {
+                return adjustable && editing && !structureActive;
+            }
+            case REPEAT -> {
+                return repeatable && !adjustable;
+            }
             case ADJUST, SPIN -> {
                 return adjustable;
             }
@@ -105,7 +133,15 @@ final class HologramDockFace {
 
     boolean enabled(Action action) {
         if (width(action) == 0) return false;
+        if (structureActive && switch (action) {
+            case PRIMARY, UNLOCK, ADJUST, SPIN, ROTATE, COPY, PASTE, REMOVE, UNDO, REDO, SNAP, GROUP, UNGROUP -> true;
+            default -> false;
+        }) return false;
         return switch (action) {
+            case STRUCTURE -> structureActive || structureAvailable && !pending;
+            case GROUP -> groupSize > 1 && !pending;
+            case UNGROUP -> groupSize > 1 && !pending;
+            case REPEAT -> repeatable;
             case UNDO -> undo;
             case REDO -> redo;
             case SNAP -> !pending;

@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
+
+class HologramDockModesTest {
+
+    @Test
+    void everyPixelMatchesThePresentedControl() {
+        HologramDockFaceRegression.verifyDock();
+    }
+
+    @Test
+    void nextStepTracksFreshAimLockEditStructureAndRepeat() {
+        var face = new HologramDockFace();
+        face.context = "CUT_SELECTION";
+        assertNull(face.guideKey());
+        face.context = "MOVING";
+        assertEquals("guide.moving", face.guideKey());
+        face.context = "LOCKED";
+        assertEquals("guide.locked", face.guideKey());
+        face.editing = true;
+        assertEquals("guide.editing", face.guideKey());
+        face.structureActive = true;
+        assertNull(face.guideKey(), "the structure editor draws its own guide");
+        face.structureActive = false;
+        face.editing = false;
+        face.context = "WORKSPACE";
+        assertNull(face.guideKey());
+        face.repeatable = true;
+        assertEquals("guide.repeat", face.guideKey());
+        assertEquals(Action.REPEAT, face.hit(80, 150));
+        face.repeatable = false;
+        face.context = "REPEAT";
+        assertEquals("guide.repeat", face.guideKey());
+        assertEquals(Action.NONE, face.hit(80, 150));
+    }
+
+    @Test
+    void structuralInputAndConstructionControlsAreExclusive() {
+        var face = new HologramDockFace();
+        face.adjustable = face.canUnlock = face.canRotate = face.canPrimary = true;
+        assertEquals(Action.STRUCTURE, face.hit(115, 150));
+        assertFalse(face.enabled(Action.STRUCTURE));
+        face.structureAvailable = true;
+        assertTrue(face.enabled(Action.STRUCTURE));
+        face.structureActive = true;
+        for (Action action : new Action[] { Action.PRIMARY, Action.UNLOCK, Action.ADJUST, Action.SPIN, Action.GROUP,
+            Action.UNGROUP, Action.REMOVE, Action.PASTE }) assertFalse(face.enabled(action), action.name());
+        assertTrue(face.enabled(Action.STRUCTURE), "the way out stays available");
+        assertTrue(face.enabled(Action.FOCUS), "navigation is not construction");
+        face.structureActive = false;
+        face.editing = face.selected = true;
+        face.count = 5;
+        assertFalse(face.enabled(Action.GROUP), "copies in the scene need not be selected");
+        face.groupSize = 2;
+        assertEquals(Action.GROUP, face.hit(70, 150));
+        assertEquals(Action.UNGROUP, face.hit(115, 150));
+        assertTrue(face.enabled(Action.GROUP));
+        assertTrue(face.enabled(Action.UNGROUP));
+        face.pending = true;
+        assertFalse(face.enabled(Action.STRUCTURE));
+        assertFalse(face.enabled(Action.GROUP));
+        assertFalse(face.enabled(Action.UNGROUP));
+    }
+
+    @Test
+    void topGuideRespectsWailaDockAndViewport() {
+        assertArrayEquals(new int[] { 210, 40 }, HologramDockGuideBox.place(600, 230, 180, 17, 40, 460, 8, 135, 165));
+        assertArrayEquals(new int[] { 56, 8 }, HologramDockGuideBox.place(600, 230, 240, 17, 8, 300, 8, 144, 165));
+        assertArrayEquals(new int[] { 288, 8 }, HologramDockGuideBox.place(520, 220, 220, 17, 8, 140, 8, 144, 165));
+        assertArrayEquals(new int[] { 20, 34 }, HologramDockGuideBox.place(320, 170, 280, 17, 8, 130, 8, 94, 22));
+        assertNull(HologramDockGuideBox.place(320, 120, 300, 17, 40, 120, 10, 144, 110));
+    }
+}

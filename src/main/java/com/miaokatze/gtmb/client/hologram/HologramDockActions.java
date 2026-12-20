@@ -14,6 +14,7 @@ final class HologramDockActions {
 
         NONE,
         WORKSPACE,
+        REPEAT,
         AREA,
         POLYGON,
         CUT_SELECTION,
@@ -57,15 +58,17 @@ final class HologramDockActions {
         if (HologramClient.areaProjectorWorld() && HologramClient.localAreaRenderSelection() != null)
             return HologramClient.continuousActive() ? Context.POLYGON : Context.AREA;
         // Legacy remote placement snapshots are display-only. Their position commands are retired.
-        return HologramClient.worldStage() == HologramWorldFlow.Stage.WORKSPACE
+        if (HologramClient.worldStage() == HologramWorldFlow.Stage.WORKSPACE
             && cut.mode() == HologramCutInput.Mode.BLUEPRINT
-            && !HologramClient.blueprintInputBusy() ? Context.WORKSPACE : Context.NONE;
+            && !HologramClient.blueprintInputBusy()) return Context.WORKSPACE;
+        return !HologramClient.blueprintInputBusy() && local.canRepeat() ? Context.REPEAT : Context.NONE;
     }
 
     /** Stable press/release identity. Never use a freshly copied selection, bounds or anchor here. */
     static Object identity(Context expected) {
         if (expected == Context.NONE || context() != expected) return null;
-        if (expected == Context.WORKSPACE) return Minecraft.getMinecraft().thePlayer.getHeldItem();
+        if (expected == Context.REPEAT || expected == Context.WORKSPACE)
+            return Minecraft.getMinecraft().thePlayer.getHeldItem();
         if (expected == Context.MOVING || expected == Context.LOCKED) return HologramLocalPlacement.INSTANCE.display();
         if (HologramCutClient.INSTANCE.active()) return HologramCutClient.INSTANCE.dockIdentity();
         return HologramClient.localAreaRenderSelection();
@@ -88,7 +91,8 @@ final class HologramDockActions {
     }
 
     static boolean canPrimary(Context expected) {
-        if (!available(expected)) return false;
+        if (!available(expected) || HologramIsoStructure.INSTANCE.active()) return false;
+        if (expected == Context.REPEAT) return HologramLocalPlacement.INSTANCE.canRepeat();
         var cut = HologramCutClient.INSTANCE;
         switch (expected) {
             case AREA:
@@ -119,6 +123,9 @@ final class HologramDockActions {
     static boolean primary(Context expected) {
         if (!canPrimary(expected)) return false;
         switch (expected) {
+            case REPEAT:
+                HologramLocalPlacement.INSTANCE.repeat();
+                return true;
             case WORKSPACE:
                 HologramClient.controllerOpen.forgetTarget();
                 HologramClient.openCachedWorkspace();
@@ -147,7 +154,7 @@ final class HologramDockActions {
     }
 
     static boolean unlock(Context expected) {
-        if (!expected.canUnlock() || !available(expected)) return false;
+        if (HologramIsoStructure.INSTANCE.active() || !expected.canUnlock() || !available(expected)) return false;
         int[] at = anchor(expected);
         if (at == null) return false;
         if (expected == Context.LOCKED) HologramLocalPlacement.INSTANCE.use(true);
@@ -157,7 +164,7 @@ final class HologramDockActions {
     }
 
     static boolean rotate(Context expected, boolean vertical) {
-        if (!expected.canRotate() || !available(expected)) return false;
+        if (HologramIsoStructure.INSTANCE.active() || !expected.canRotate() || !available(expected)) return false;
         if (expected == Context.CUT_MOVING || expected == Context.CUT_LOCKED)
             HologramCutClient.INSTANCE.rotate(vertical ? 0 : 1, 1);
         else HologramLocalPlacement.INSTANCE.turn(vertical);

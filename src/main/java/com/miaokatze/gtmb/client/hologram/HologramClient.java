@@ -394,7 +394,12 @@ public final class HologramClient {
     }
 
     static boolean cameraContext() {
-        return cameraEligible();
+        // Input eligibility and an already-owned camera lease are separate: construction blocks input,
+        // but closing the review or receiving progress must not reset the player's view.
+        return cameraEligible() || HologramIsometricCamera.INSTANCE.active()
+            && projectorWorld(com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks.isAutomaticPauseScreen())
+            && HologramLocalPlacement.INSTANCE.activeHeld()
+            && HologramLocalPlacement.INSTANCE.submitting();
     }
 
     static boolean continuousActive() {
@@ -671,7 +676,7 @@ public final class HologramClient {
 
     /** Only left presses own world actions. Core consumes navigation before Forge sees the event. */
     static void cameraRotationClick(int button) {
-        if (HologramAdjust.INSTANCE.active()) return;
+        if (HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active()) return;
         if (button != 0 || !HologramIsometricCamera.INSTANCE.active() || HologramBackgroundTasks.busy()) return;
         if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()
             || !cameraPlacementClickAllowed()) return;
@@ -768,7 +773,7 @@ public final class HologramClient {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public void cutMouse(MouseEvent event) {
-        if (event.button == 0 && HologramAdjust.INSTANCE.active()) {
+        if (event.button == 0 && (HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active())) {
             event.setCanceled(true);
             return;
         }

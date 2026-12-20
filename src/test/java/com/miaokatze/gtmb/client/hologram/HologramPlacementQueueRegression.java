@@ -69,22 +69,17 @@ final class HologramPlacementQueueRegression {
             local.spot()
                 .x(),
             "stale completion and failure cannot advance");
+        first = frozen(local);
         set(local, "submitting", true);
         local.finish(first, true, carried);
         local.finish(first, true, carried);
-        SimpleAssert.eq(second, local.spot(), "exactly one completion consumes one spot and retains orientation");
-        SimpleAssert.eq(1, local.completed(), "old completion ignored");
-        SimpleAssert.that(local.locked() && !local.submitting(), "next spot waits for explicit review");
-        local.finish(frozen(local), true, false);
-        if (!carried) {
-            SimpleAssert.eq(third, local.spot(), "ordinary blueprints do not require controller stock");
-            local.finish(frozen(local), true, false);
-        }
         SimpleAssert.that(
-            !local.active() && local.queue()
-                .others()
-                .isEmpty(),
-            "exhaustion retires all siblings");
+            !local.active() && !local.canRepeat()
+                && local.queue()
+                    .others()
+                    .isEmpty(),
+            "a synthetic queue without its live original source may never advance or repeat");
+        // Real-source sequential reviews and stale-terminal checks live in the connected saved-placement fixture.
     }
 
     private static HologramLocalPlacement.Submission frozen(HologramLocalPlacement local)

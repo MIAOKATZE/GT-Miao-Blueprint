@@ -613,6 +613,7 @@ public final class HologramClientSavedPlacementRegression {
                         .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, owner::submitLocalPlacement),
                     "positive native material submit");
                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
+                checkIsoLeaseDuringConstruction();
                 boolean cancelled = false, replaced = false;
                 HologramState newerDisplay = null;
                 Object newerLease = null;
@@ -656,8 +657,9 @@ public final class HologramClientSavedPlacementRegression {
                         + HologramBackgroundTasks.status());
                 SimpleAssert.that(!cancel || cancelled, "cancellation came from the actual admitted task's HUD action");
                 SimpleAssert.that(
-                    field(originalLease.getClass(), "released").getBoolean(originalLease),
-                    "the retired original presentation releases its native lease");
+                    field(originalLease.getClass(), "released").getBoolean(originalLease)
+                        == (cancel || replaceProjection),
+                    "only a validated completed source retains one pin for an explicit repeat");
                 HologramClientNativePlacement.tick(client);
                 placement.tick();
                 if (replaceProjection) SimpleAssert.that(
@@ -669,6 +671,29 @@ public final class HologramClientSavedPlacementRegression {
                 else SimpleAssert.that(
                     !placement.active() && !placement.submitting(),
                     "a repeated terminal and a held projector never revive a cancelled or completed projection");
+                if (cancel) SimpleAssert.that(!placement.canRepeat(), "no repeat after cancellation or replacement");
+                if (!cancel && !replaceProjection) {
+                    SimpleAssert.that(placement.canRepeat(), "real completed source offers an explicit repeat");
+                    SimpleAssert.that(
+                        placement.worldDisplay(true) == null && placement.heldPreview(client) == null
+                            && placement.display() == null
+                            && placement.anchor() == null,
+                        "all world and held render paths are hidden after the final item");
+                    int writes = server.writes(), stock = server.stock();
+                    placement.repeat();
+                    SimpleAssert.that(
+                        placement.activeHeld() && !placement.locked()
+                            && !placement.canRepeat()
+                            && placement.freeze(HologramLocalPlacement.reviewOptions()) == null,
+                        "explicit repeat only re-arms aiming; no frozen review is reusable");
+                    repeatGuardsAndGroup(src);
+                    SimpleAssert.that(
+                        server.writes() == writes && server.stock() == stock,
+                        "none of the repeat or queue UI actions performs construction or consumes materials");
+                    SimpleAssert.that(
+                        field(originalLease.getClass(), "released").getBoolean(originalLease),
+                        "discarding the retained source releases its pin");
+                }
             } finally {
                 field(HologramClientRemoteNativePlacement.class, "wire").set(null, oldWire);
                 com.miaokatze.gtmb.hologram.HologramNativeLocalConstruction.stopServer();
@@ -677,6 +702,135 @@ public final class HologramClientSavedPlacementRegression {
                         Files.deleteIfExists(path);
                 }
             }
+        }
+
+        /** No renderer is launched: verify the actual busy-context predicate and modal-retention policy. */
+        void checkIsoLeaseDuringConstruction() throws Exception {
+            var camera = HologramIsometricCamera.INSTANCE;
+            var leaseField = field(HologramIsometricCamera.class, "lease");
+            var old = leaseField.get(camera);
+            var screen = client.currentScreen;
+            try {
+                client.currentScreen = null;
+                leaseField.set(camera, null);
+                SimpleAssert.that(
+                    !HologramClient.cameraEligible() && !HologramClient.cameraContext(),
+                    "busy construction does not make a new camera eligible");
+                leaseField.set(camera, new com.miaokatze.miaokatzecore.client.camera.WorldCameras.Lease() {
+
+                    public boolean active() {
+                        return true;
+                    }
+
+                    public String ownerId() {
+                        return HologramIsometricCamera.OWNER;
+                    }
+
+                    public void close() {
+                        throw new AssertionError("should not close the existing camera");
+                    }
+                });
+                SimpleAssert.that(
+                    !HologramClient.cameraEligible() && HologramClient.cameraContext(),
+                    "existing camera keeps its original view while the same projection is submitting");
+                SimpleAssert.that(
+                    camera.keepsGui((GuiScreen) unsafe.allocateInstance(HologramPlacementLoadingScreen.class))
+                        && camera
+                            .keepsGui((GuiScreen) unsafe.allocateInstance(HologramLibraryMaterialReviewScreen.class))
+                        && camera.keepsGui((GuiScreen) unsafe.allocateInstance(HologramQuickControllerScreen.class)),
+                    "decide/confirm, controller review and native progress keep the camera lease");
+            } finally {
+                client.currentScreen = screen;
+                leaseField.set(camera, old);
+            }
+        }
+
+        /** Real local source, original tool, actual queue and frozen review; no new server job is dispatched here. */
+        void repeatGuardsAndGroup(HologramLibraryClient.DisplaySource src) throws Exception {
+            ItemStack projector = player.getHeldItem();
+            var controller = new ItemStack(Blocks.stone);
+            var settings = com.miaokatze.gtmb.hologram.HologramMaterials.read(projector);
+            settings.main = true;
+            settings.containers = settings.me = false;
+            com.miaokatze.gtmb.hologram.HologramMaterials.write(projector, settings);
+            player.inventory.mainInventory[1] = controller.copy();
+            var pose = new com.miaokatze.gtmb.hologram.HologramPreviewPose();
+            for (boolean carried : new boolean[] { false, true }) {
+                if (carried) placement.installCarriedBlueprint(owner, src, controller);
+                else placement.install(owner, src);
+                placement.lock(new int[] { 1, 64, 0 });
+                var second = new HologramPlacementQueue.Spot(2, 64, 0, pose.turn(false));
+                var third = new HologramPlacementQueue.Spot(3, 64, 0, pose);
+                placement.queue()
+                    .setOthers(java.util.Arrays.asList(second, third));
+                var first = placement.freeze(HologramLocalPlacement.reviewOptions());
+                placement.finish(first, false);
+                placement.finish(first, true, carried);
+                SimpleAssert.that(
+                    !placement.canRepeat() && !first.current() && placement.completed() == 0,
+                    "a late success cannot resurrect the failed ticket");
+                first = placement.freeze(HologramLocalPlacement.reviewOptions());
+                placement.finish(first, true, carried);
+                placement.finish(first, true, carried);
+                SimpleAssert.that(
+                    second.equals(placement.spot()) && placement.locked()
+                        && !placement.submitting()
+                        && placement.completed() == 1
+                        && !placement.canRepeat(),
+                    "one terminal advances one review only");
+                var next = placement.freeze(HologramLocalPlacement.reviewOptions());
+                SimpleAssert.that(next.current() && !first.current(), "sibling gets its own frozen review");
+                placement.finish(next, true, carried);
+                SimpleAssert
+                    .that(third.equals(placement.spot()) && !next.current(), "third orientation and own review");
+                placement.finish(placement.freeze(HologramLocalPlacement.reviewOptions()), true, carried);
+                SimpleAssert
+                    .that(!placement.active() && placement.canRepeat(), "last sibling hides even for carried stock");
+            }
+            player.inventory.mainInventory[1] = null;
+            placement.repeat();
+            SimpleAssert.that(!placement.canRepeat() && !placement.active(), "last backpack controller was removed");
+            player.inventory.mainInventory[1] = controller.copy();
+            player.inventory.mainInventory[2] = projector.copy();
+            player.inventory.currentItem = 2; // Even a duplicate projector UUID cannot cross the original slot.
+            placement.tick();
+            player.inventory.currentItem = 0;
+            SimpleAssert.that(!placement.canRepeat(), "putting the old tool back cannot revive a completed ticket");
+            for (int reason = 0; reason < 6; reason++) {
+                if (reason == 5) placement.installCarriedBlueprint(owner, src, controller);
+                else placement.install(owner, src);
+                placement.lock(new int[] { 1, 64, 1 });
+                var ticket = placement.freeze(HologramLocalPlacement.reviewOptions());
+                if (reason == 4) placement.finish(ticket, true); // cancelled, never an accepted success
+                else placement.finish(ticket, true, false); // exhausted if carried
+                if (reason == 0) player.capabilities.allowEdit = false;
+                if (reason == 1) player.dimension++;
+                if (reason == 2) {
+                    settings.main = false;
+                    com.miaokatze.gtmb.hologram.HologramMaterials.write(projector, settings);
+                }
+                if (reason == 3) field(src.nativeVersion.getClass(), "current").setBoolean(src.nativeVersion, false);
+                placement.tick();
+                placement.repeat();
+                SimpleAssert
+                    .that(!placement.active() && !placement.canRepeat(), "repeat revoked for boundary " + reason);
+                player.capabilities.allowEdit = true;
+                if (reason == 1) player.dimension--;
+                if (reason == 2) {
+                    settings.main = true;
+                    com.miaokatze.gtmb.hologram.HologramMaterials.write(projector, settings);
+                }
+                if (reason == 3) field(src.nativeVersion.getClass(), "current").setBoolean(src.nativeVersion, true);
+                SimpleAssert.that(!placement.canRepeat(), "revocation is not undone by restoring the old context");
+            }
+            var sealed = controller.copy();
+            sealed.setTagCompound(new NBTTagCompound());
+            sealed.getTagCompound()
+                .setTag(com.miaokatze.gtmb.hologram.HologramRecovery.TAG, new NBTTagCompound());
+            placement.installCarriedBlueprint(owner, src, sealed);
+            placement.lock(new int[] { 1, 64, 2 });
+            placement.finish(placement.freeze(HologramLocalPlacement.reviewOptions()), true, true);
+            SimpleAssert.that(!placement.active() && !placement.canRepeat(), "sealed carried source cannot repeat");
         }
 
         @Override

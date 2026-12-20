@@ -214,6 +214,9 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         HologramLibraryClient.INSTANCE.prepareCarriedPlacement(
             localControllerTarget,
             carriedControllerStack,
+            nativeTargetSettings == null || !localControllerTarget.data.getBoolean("nativeTargetReady") ? null
+                : new HologramIsoDeclaration(carriedControllerStack, nativeTargetSettings),
+            null,
             () -> { carriedPlacementPreparing = false; },
             error -> {
                 carriedPlacementPreparing = false;
@@ -1346,6 +1349,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                         .mergeNativeChoices(settings, changed, true, localController::defaultCasingAt);
                 } else HologramLocalControllerEdits.mergeNativeChoices(settings, changed, restore);
                 refreshLocalController(settings);
+                // A new declaration invalidates the old multi-selection and its candidate rows.
+                // Leave the drawer open on a conflict or a rejected request so the player can correct it.
+                if ("pin".equals(operation) && request.getIntArray("selectedIndices").length > 1
+                    && localController != null
+                    && nativeControllerState().targetRevision() != request.getLong("nativeTargetRevision"))
+                    ui.config.hatchDrawer(false);
                 localControllerInteractionCell = null;
                 return true;
             }

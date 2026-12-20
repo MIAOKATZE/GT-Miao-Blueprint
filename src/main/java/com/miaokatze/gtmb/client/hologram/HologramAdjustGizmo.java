@@ -9,6 +9,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.api.camera.BoxFaceSnap;
 import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 
@@ -54,7 +55,7 @@ final class HologramAdjustGizmo {
 
     private static final Handle[] AXES = { Handle.X, Handle.Y, Handle.Z };
     private static final int GOLD = 0xffc54c, CYAN = 0x5be8f4;
-    private final Point center;
+    private final Point center, projectedY;
     private final Point[] unit, tip = new Point[3], corners = new Point[8], ring = new Point[CIRCLE.length];
     private final double[] bounds;
     private final double determinant, radius;
@@ -86,7 +87,8 @@ final class HologramAdjustGizmo {
     HologramAdjustGizmo(Point center, Point x, Point y, Point z, int[] anchor, double[] bounds) {
         this.center = center;
         this.bounds = bounds;
-        unit = new Point[] { x.add(center, -1), y.add(center, -1), z.add(center, -1) };
+        projectedY = y.add(center, -1);
+        unit = new Point[] { x.add(center, -1), projectedY, z.add(center, -1) };
         determinant = unit[0].cross(unit[2]);
         double scale = Math.hypot(unit[0].x, unit[2].x);
         boolean lift = unit[1].length() < scale * .24;
@@ -105,7 +107,7 @@ final class HologramAdjustGizmo {
         for (int i = 0; i < corners.length; i++) {
             Point corner = center;
             for (int j = 0; j < 3; j++) {
-                Point axis = j == 1 ? y.add(center, -1) : unit[j];
+                Point axis = j == 1 ? projectedY : unit[j];
                 corner = corner.add(axis, bounds[j + ((i >> j & 1) * 3)] - anchor[j] - .5);
             }
             corners[i] = corner;
@@ -113,6 +115,49 @@ final class HologramAdjustGizmo {
         double pitch = Math.abs(determinant) / (scale * scale);
         radius = pitch < .2 ? 0 : Math.min(90, Math.max(58, 43 / pitch)) / scale;
         for (int i = 0; i < ring.length; i++) ring[i] = circle(CIRCLE[i]);
+    }
+
+    /** Project actual world-space AABBs once per view/layout change, not once per frame per cell. */
+    static final class Outline {
+
+        final Point[] corners = new Point[8];
+
+        Outline(CameraFrame frame, double[] box) {
+            var viewport = new ViewportCoordinates(0, 0, frame.scaledWidth(), frame.scaledHeight());
+            for (int i = 0; i < 8; i++) {
+                var p = frame.project(box[(i & 1) == 0 ? 0 : 3], box[(i & 2) == 0 ? 1 : 4], box[(i & 4) == 0 ? 2 : 5]);
+                corners[i] = new Point(viewport.screenX(p.ndcX()), viewport.screenY(p.ndcY()));
+            }
+        }
+    }
+
+    static void drawMembers(Outline[] outlines, HologramPlacementGroups groups, boolean selected) {
+        boolean any = false;
+        for (Outline o : outlines) if (o != null) any = true;
+        if (!any) return;
+        GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+        try {
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_BLEND);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            for (int i = 0; i < outlines.length; i++) {
+                Outline o = outlines[i];
+                if (o == null) continue;
+                boolean member = selected && groups.picked(i + 1);
+                if (!member && groups.members(i + 1) == 0) continue;
+                GL11.glLineWidth(member ? 3f : 1.5f);
+                color(member ? GOLD : CYAN, member ? 1 : .65f);
+                GL11.glBegin(GL11.GL_LINES);
+                for (int j = 0; j < 8; j++) for (int bit = 1; bit <= 4; bit <<= 1) {
+                    if ((j & bit) == 0) line(o.corners[j], o.corners[j | bit]);
+                }
+                GL11.glEnd();
+            }
+        } finally {
+            GL11.glPopAttrib();
+        }
     }
 
     private Point circle(double angle) {
@@ -197,7 +242,13 @@ final class HologramAdjustGizmo {
         private int lastX, lastY;
         private final double startAngle;
         private double rawX, rawY, rawZ, radians, previous;
-        private final Snap snapX = new Snap(0), snapZ = new Snap(2);
+        private final BoxFaceSnap snapX = new BoxFaceSnap(0), snapY = new BoxFaceSnap(1), snapZ = new BoxFaceSnap(2);
+        private double[][] moving = { bounds }, fixed = {};
+
+        void buildings(double[][] movingBounds, double[][] fixedBounds) {
+            moving = movingBounds;
+            fixed = fixedBounds;
+        }
 
         private Drag(Handle handle, int x, int y, boolean shift) {
             this.handle = handle;
@@ -245,41 +296,26 @@ final class HologramAdjustGizmo {
                     if (i == 2) rawZ += distance;
                 }
             }
-            dx = snapX.resolve(rawX, snap && !fine && (handle == Handle.BODY || handle == Handle.X));
-            dy = (int) Math.round(rawY);
-            dz = snapZ.resolve(rawZ, snap && !fine && (handle == Handle.BODY || handle == Handle.Z));
-            snapped = snapX.active || snapZ.active;
-        }
-    }
-
-    private final class Snap {
-
-        final int axis;
-        boolean active;
-        int target, edge;
-
-        Snap(int axis) {
-            this.axis = axis;
-        }
-
-        int resolve(double raw, boolean enabled) {
-            double pixels = unit[axis].length();
-            if (enabled && active && Math.abs(raw - target) <= Math.min(2, 10 / pixels)) return target;
-            active = false;
-            if (enabled) {
-                double best = Math.min(1, 6 / pixels);
-                for (int i = axis; i <= axis + 3; i += 3) {
-                    int candidate = (int) (16 * Math.round((bounds[i] + raw) / 16) - bounds[i]);
-                    double distance = Math.abs(candidate - raw);
-                    if (distance <= best && (!active || distance < best)) {
-                        best = distance;
-                        active = true;
-                        target = candidate;
-                        edge = i;
-                    }
-                }
-            }
-            return active ? target : (int) Math.round(raw);
+            double[] offset = { rawX, rawY, rawZ };
+            dx = snapX.resolve(
+                offset,
+                snap && !fine && (handle == Handle.BODY || handle == Handle.X),
+                moving,
+                fixed,
+                unit[0].length(),
+                16);
+            // Resolve in stable axis order. A corner-only contact does not attract a second axis.
+            offset[0] = dx;
+            dy = snapY.resolve(offset, snap && !fine && handle == Handle.Y, moving, fixed, unit[1].length(), 0);
+            offset[1] = dy;
+            dz = snapZ.resolve(
+                offset,
+                snap && !fine && (handle == Handle.BODY || handle == Handle.Z),
+                moving,
+                fixed,
+                unit[2].length(),
+                16);
+            snapped = snapX.active() || snapY.active() || snapZ.active();
         }
     }
 
@@ -304,8 +340,9 @@ final class HologramAdjustGizmo {
             GL11.glBegin(GL11.GL_LINES);
             if (drag != null && drag.snapped) {
                 color(GOLD, 1);
-                guide(drag.snapX, 2);
-                guide(drag.snapZ, 0);
+                guide(drag, drag.snapX, 2);
+                guide(drag, drag.snapY, unit[0].length() >= unit[2].length() ? 0 : 2);
+                guide(drag, drag.snapZ, 0);
             }
             if (radius > 0) {
                 color(hot == Handle.RING ? 0xffefae : GOLD, hot == Handle.RING ? 1 : .85f);
@@ -348,12 +385,27 @@ final class HologramAdjustGizmo {
         return tip[i].add(unit[i], 8 / unit[i].length());
     }
 
-    private void guide(Snap snap, int along) {
-        if (!snap.active) return;
-        int corner = snap.edge < 3 ? 0 : 1 << snap.axis;
+    private void guide(Drag drag, BoxFaceSnap snap, int along) {
+        if (!snap.active() || unit[along].length() < .001) return;
+        // The magnet can be a secondary member. Indicate that member's contacted world edge, not the active pivot.
+        int delta = snap.axis() == 0 ? drag.dx : snap.axis() == 1 ? drag.dy : drag.dz;
+        for (double[] box : drag.moving) {
+            if (box[snap.edge()] + delta != snap.coordinate()) continue;
+            guideEdge(drag, snap, along, box);
+        }
+    }
+
+    private void guideEdge(Drag drag, BoxFaceSnap snap, int along, double[] box) {
+        Point origin = corners[0];
+        for (int k = 0; k < 3; k++) {
+            Point axis = k == 1 ? projectedY : unit[k];
+            int shift = k == 0 ? drag.dx : k == 1 ? drag.dy : drag.dz;
+            double start = box[k == snap.axis() && snap.edge() >= 3 ? k + 3 : k] + shift;
+            origin = origin.add(axis, start - bounds[k]);
+        }
         Point axis = unit[along];
         double extension = 18 / axis.length();
-        line(corners[corner].add(axis, -extension), corners[corner | 1 << along].add(axis, extension));
+        line(origin.add(axis, -extension), origin.add(axis, box[along + 3] - box[along] + extension));
     }
 
     private static void arrow(Point a, Point b) {

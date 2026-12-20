@@ -38,8 +38,10 @@ public final class GtmbViaductGallery {
     private static final String[] FLIGHT={"rise","settled","descent","exit"};
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
     private static final String[] PANEL={"expanded","collapsed","docked","top","unlocked","raised","hover","locked","materials","back"};
-    private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","single","adjust-return"};
+    private static final String[] ADJUST={"selected","axis-x","axis-y","axis-z","cancelled","undo","redo","copied","paste","pair","grouped","moved-group","returned-group","ungrouped","single","adjust-return"};
+    private static final String[] REPEAT={"repeat-review","repeat-hidden","repeat-visible"};
     private static final String[] EDITOR={"rail","channels","coil","channel-list","workbench","lessons","lesson-intro","lesson-next","editor-return"};
+    private static final String[] HATCH_BATCH={"batch-selection","batch-conflict","batch-confirm","batch-applied","batch-readback"};
     private JsonObject clip;
     private String film;
     private FileChannel recording;
@@ -107,7 +109,7 @@ public final class GtmbViaductGallery {
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
             if(editorProbe!=null) { editorTick(); return; }
-            if(field(mc,"currentScreen|field_71462_r")!=null && !"iso-panel".equals(film))return;
+            if(field(mc,"currentScreen|field_71462_r")!=null && !"iso-panel".equals(film) && !"iso-repeat".equals(film))return;
             if(iso) { isoTick(); return; }
             if(++settle==1 && index==0) preview=projection();
             // Let the vanilla first-inventory notification leave before capturing either language.
@@ -188,6 +190,15 @@ public final class GtmbViaductGallery {
             finishFilm(ADJUST);
             return;
         }
+        if("repeat".equals(shot)) {
+            beginFilm("iso-repeat");
+            return;
+        }
+        if("repeatDone".equals(shot)) {
+            clip.add("pointer",host.result.getAsJsonObject("iso").getAsJsonObject("isoRepeat").get("pointer"));
+            finishFilm(REPEAT);
+            return;
+        }
         if("navigation".equals(shot)) {
             beginFilm("iso-navigation");
             return;
@@ -207,8 +218,8 @@ public final class GtmbViaductGallery {
             call(isoProbe,"close");
             isoProbe=null;
             archiveNativePair();
-            host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length+PANEL.length+ADJUST.length && site.ledger.size()==1,
-                "Empty plot, furnace, round-trip ISO cathedral showcase, navigation, dock, material review and axis adjustments. No placement requested.");
+            host.check("gallery.iso",photos.size()==3+FLIGHT.length+NAVIGATION.length+PANEL.length+ADJUST.length+REPEAT.length && site.ledger.size()==1,
+                "Empty plot, furnace, round-trip ISO cathedral showcase, navigation, dock, material review and axis adjustments. Repeat uses an isolated one-cell fixture after discarding the cathedral.");
             JsonObject editor=new JsonObject();
             host.result.add("editor",editor);
             editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
@@ -235,10 +246,25 @@ public final class GtmbViaductGallery {
         } else if("editorDone".equals(shot)) {
             int before=photos.size();
             finishFilm(EDITOR);
-            call(editorProbe,"close");
-            editorProbe=null;
             host.check("gallery.editor",photos.size()==before+EDITOR.length && site.ledger.size()==1,
                 "Carried EBF channel list, coil choices, back, ISO lesson and Escape. No edit or placement requested.");
+            beginFilm("iso-hatch-batch");
+            clip.add("pointer",host.result.getAsJsonObject("editor").getAsJsonObject("hatchBatch").get("pointer"));
+        } else if("batchDone".equals(shot)) {
+            int before=photos.size();
+            finishFilm(HATCH_BATCH);
+            host.check("gallery.ebf-hatch-batch",photos.size()==before+HATCH_BATCH.length
+                && host.result.getAsJsonObject("editor").getAsJsonObject("hatchBatch").get("verified").getAsBoolean(),
+                "Carried EBF batch edit, rejected mixed selection, retained native hatch facings and fresh plan readback.");
+        } else if("worldEdit".equals(shot)) {
+            beginFilm("iso-world-edit");
+            clip.add("pointer",host.result.getAsJsonObject("editor").getAsJsonObject("worldEdit").get("pointer"));
+        } else if("worldDone".equals(shot)) {
+            finishFilm(new String[]{"world-selected","world-facing","world-updated"});
+            host.check("gallery.world-edit",host.result.getAsJsonObject("editor").getAsJsonObject("worldEdit").get("replayedInPlace").getAsBoolean(),
+                "ISO clicked a visible hatch, changed its facing and replayed the EBF at the same pose.");
+            call(editorProbe,"close");
+            editorProbe=null;
             site.stop=true;
         } else {
             require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
@@ -257,6 +283,7 @@ public final class GtmbViaductGallery {
         clip=new JsonObject();
         framesNs.clear();
         clip.addProperty("width",width);clip.addProperty("height",height);
+        clip.addProperty("targetFps","iso-hatch-batch".equals(film)?15:36);
         pixels=ByteBuffer.allocateDirect(width*height*4);
         recording=FileChannel.open(host.out.resolve(film+".rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
     }
@@ -320,7 +347,9 @@ public final class GtmbViaductGallery {
             }
             while(pixels.hasRemaining())recording.write(pixels);
             framesNs.add(now);
-            nextFrame=framesNs.size()==1?now+27777778L:Math.max(now,nextFrame+27777778L);
+            // The candidate dialog needs settled click/readback frames, not full-rate camera-motion frames.
+            long interval="iso-hatch-batch".equals(film)?66666667L:27777778L;
+            nextFrame=framesNs.size()==1?now+interval:Math.max(now,nextFrame+interval);
         } catch(Throwable t){fail(t);}
     }
 

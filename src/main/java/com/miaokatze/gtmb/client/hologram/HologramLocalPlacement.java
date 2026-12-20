@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.nio.file.Files;
+import java.util.function.BooleanSupplier;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
@@ -11,7 +12,9 @@ import net.minecraft.nbt.NBTTagCompound;
 
 import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.gtmb.hologram.HologramDecorationVoucher;
+import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.gtmb.hologram.HologramProjectedMainPolicy;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 
 /** Disposable local display intent. Unified across saved blueprints and carried-controller native blueprints. */
@@ -21,10 +24,14 @@ final class HologramLocalPlacement {
     private HologramState display;
     private com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintDefinition.Lease nativeLease;
     private HologramLibraryClient.DisplaySource source;
+    private BooleanSupplier installedVersion;
     private HologramLibraryClient library;
     private Object world, connection, player;
-    private int dimension;
+    private int dimension, toolSlot = -1;
     private boolean locked, submitting;
+    // A completed item may retain its pinned source, never its anchor, review or payment authorization.
+    private boolean parked, repeatRevoked;
+    private int reviewedSources;
     private long lockGeneration;
     private final HologramPlacementQueue queue = new HologramPlacementQueue(() -> lockGeneration++);
     private int completed;
@@ -40,7 +47,11 @@ final class HologramLocalPlacement {
 
     void input(boolean inWorld, boolean contextChanged) {
         Minecraft mc = Minecraft.getMinecraft();
-        boolean enabled = inWorld && locked && !submitting && anchor != null && holdsStartingTool(mc);
+        boolean enabled = inWorld && locked
+            && !submitting
+            && anchor != null
+            && holdsStartingTool(mc)
+            && !HologramIsoStructure.INSTANCE.active();
         int[] keys = { org.lwjgl.input.Keyboard.KEY_UP, org.lwjgl.input.Keyboard.KEY_DOWN,
             org.lwjgl.input.Keyboard.KEY_LEFT, org.lwjgl.input.Keyboard.KEY_RIGHT };
         int fired = -1, pressed = 0;
@@ -65,7 +76,7 @@ final class HologramLocalPlacement {
     }
 
     boolean active() {
-        return display != null;
+        return display != null && !parked;
     }
 
     boolean activeHeld() {
@@ -77,11 +88,11 @@ final class HologramLocalPlacement {
     }
 
     HologramState display() {
-        return display;
+        return active() ? display : null;
     }
 
     HologramState heldPreview(Minecraft client) {
-        return currentContext(client) && holdsStartingTool(client) ? display : null;
+        return active() && currentContext(client) && holdsStartingTool(client) ? display : null;
     }
 
     HologramState worldDisplay(long now) {
@@ -90,7 +101,7 @@ final class HologramLocalPlacement {
     }
 
     HologramState worldDisplay(boolean held) {
-        return display != null && held ? display : null;
+        return active() && held ? display : null;
     }
 
     void reviewClosed(Submission frozen) {
@@ -125,9 +136,13 @@ final class HologramLocalPlacement {
     }
 
     private boolean copyableSource() {
-        return source.draft == null && !source.localId.isEmpty()
+        return source != null && display != null
+            && source.draft == null
+            && !source.localId.isEmpty()
             && source.publicId.isEmpty()
             && source.nativeReceipt != null
+            && installedVersion != null
+            && installedVersion.getAsBoolean()
             && source.nativeVersion != null
             && source.nativeVersion.getAsBoolean()
             && display.nativeViewport != null
@@ -135,7 +150,60 @@ final class HologramLocalPlacement {
             && !com.miaokatze.gtmb.hologram.HologramRecovery.hasSeal(continuousController);
     }
 
+    /** The dock can only show/re-arm a source from a completed, still valid intent. */
+    boolean canRepeat() {
+        if (!parked) return false;
+        Minecraft mc = Minecraft.getMinecraft();
+        return repeatSourceCurrent(mc) && carriedStockPossible(mc)
+            && !HologramClientMaterialStock.preferencesPending()
+            && !HologramBackgroundTasks.busy()
+            && library != null
+            && !library.busy();
+    }
+
+    private boolean carriedStockPossible(Minecraft mc) {
+        if (!carried() || mc.thePlayer.capabilities.isCreativeMode) return true;
+        var settings = HologramMaterials.read(mc.thePlayer.getHeldItem());
+        // The client cannot count containers or ME. Their stock is checked by the server for each new construction.
+        if (settings.containers || settings.me) return true;
+        if (!settings.main) return false;
+        for (ItemStack stack : mc.thePlayer.inventory.mainInventory) if (stack != null && stack.stackSize > 0
+            && continuousController.isItemEqual(stack)
+            && ItemStack.areItemStackTagsEqual(continuousController, stack)) return true;
+        return false;
+    }
+
+    void repeat() {
+        if (!parked) return;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (!repeatSourceCurrent(mc)) {
+            clear();
+            return;
+        }
+        if (!canRepeat()) return;
+        parked = false;
+        completed = 0;
+        lockGeneration++;
+        // A new aim and a new construction review are required; the previous transaction is never replayed.
+        HologramClientRemoteNativePlacement.prepare(library, source, mc);
+    }
+
+    private boolean repeatSourceCurrent(Minecraft mc) {
+        if (repeatRevoked || !currentContext(mc)
+            || !holdsStartingTool(mc)
+            || toolId.isEmpty()
+            || mc.thePlayer.inventory.currentItem != toolSlot
+            || mc.thePlayer.isDead
+            || !mc.thePlayer.capabilities.allowEdit
+            || !copyableSource()) return false;
+        var settings = HologramMaterials.read(mc.thePlayer.getHeldItem());
+        boolean creative = mc.thePlayer.capabilities.isCreativeMode;
+        return (creative || HologramProjectedMainPolicy.eligibleSelected(settings))
+            && reviewedSources == HologramProjectedMainPolicy.savedPlacementKey(settings, creative);
+    }
+
     int[] anchor() {
+        if (!active()) return null;
         if (locked) return anchor == null ? null : anchor.clone();
         Minecraft client = Minecraft.getMinecraft();
         if (!currentContext(client)) return null;
@@ -218,6 +286,7 @@ final class HologramLocalPlacement {
         if (mc.theWorld == null || mc.thePlayer == null) return;
         nativeLease = prepared.pinNative();
         source = prepared;
+        installedVersion = prepared.nativeVersion;
         this.library = library;
         continuousController = controller;
         pose = initialPose == null ? new HologramPreviewPose() : initialPose;
@@ -240,6 +309,7 @@ final class HologramLocalPlacement {
         dimension = mc.thePlayer.dimension;
         ItemStack held = mc.thePlayer.getHeldItem();
         toolId = heldToolId(held);
+        toolSlot = mc.thePlayer.inventory.currentItem;
         unlinkedTool = toolId.isEmpty() ? held : null;
         display = displayForPlacement(model, dimension);
         mc.displayGuiScreen(null);
@@ -260,14 +330,19 @@ final class HologramLocalPlacement {
     }
 
     void tick() {
-        if (!active()) return;
+        if (display == null) return;
         Minecraft mc = Minecraft.getMinecraft();
         if (!currentContext(mc)) {
             clear();
             return;
         }
-        // Switching away from the projector pauses input and hides the ghost without tearing down placement.
-        // Returning to the same projector in the same world seamlessly resumes placement.
+        if (parked && !repeatSourceCurrent(mc)) {
+            clear();
+        } else if (submitting && !repeatSourceCurrent(mc)) {
+            // Swapping back before the terminal callback must not resurrect the old repeat intent.
+            repeatRevoked = true;
+        }
+        // A freely positioned, unsubmitted projection still pauses normally when its tool is not held.
     }
 
     private boolean holdsStartingTool(Minecraft client) {
@@ -307,14 +382,15 @@ final class HologramLocalPlacement {
     }
 
     void turn(boolean vertical) {
-        if (!activeHeld() || submitting) return;
+        if (!activeHeld() || submitting || HologramIsoStructure.INSTANCE.active()) return;
         if (HologramAdjust.INSTANCE.rotate(vertical)) return;
         pose = pose.turn(vertical);
         lockGeneration++;
     }
 
     void use(boolean shift) {
-        if (!activeHeld() || submitting || HologramAdjust.INSTANCE.active()) return;
+        if (!activeHeld() || submitting || HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active())
+            return;
         if (shift && locked) {
             if (!queue.others()
                 .isEmpty()) {
@@ -362,7 +438,7 @@ final class HologramLocalPlacement {
     void quick() {
         Minecraft mc = Minecraft.getMinecraft();
         if (!carried() || submitting || mc.currentScreen != null || !activeHeld()) return;
-        if (HologramAdjust.INSTANCE.active()) return;
+        if (HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active()) return;
         if (!queue.others()
             .isEmpty() || queuedReview) {
             if (!locked) {
@@ -429,11 +505,15 @@ final class HologramLocalPlacement {
 
     boolean submitFrozen(Submission submission, boolean direct) {
         if (submitting || !submission.current()) return false;
+        repeatRevoked = false;
+        reviewedSources = submission.intent()
+            .getInteger("reviewedSources");
         submitting = library.submitLocalPlacement(submission, direct);
         return submitting;
     }
 
     void retry() {
+        if (!active()) return;
         submitting = false;
         if (source != null && world != null && currentContext())
             HologramClientRemoteNativePlacement.prepare(library, source, Minecraft.getMinecraft());
@@ -443,42 +523,59 @@ final class HologramLocalPlacement {
     void finish(Submission submission, boolean retire) {
         if (!submission.owns(this)) return;
         if (retire) clear();
-        else retry();
+        else {
+            lockGeneration++; // Failed ticket cannot be replayed. A new review can retry the same anchor.
+            retry();
+        }
     }
 
-    /** Completed construction: carried controllers continue placing until stock runs out or Esc is pressed. */
+    /** Only a confirmed completion can advance a sibling or create a hidden repeat candidate. */
     void finish(Submission submission, boolean retire, boolean controllerRemaining) {
         if (!submission.owns(this)) return;
-        if (retire) completed++;
-        if (retire && !queue.others()
-            .isEmpty() && (!carried() || controllerRemaining)) {
-            if (world != null && (!currentContext() || source == null || !copyableSource())) {
+        if (!retire) {
+            finish(submission, false);
+            return;
+        }
+        ++completed;
+        boolean mayReuseStock = !carried() || controllerRemaining;
+        var intent = submission.intent();
+        reviewedSources = intent.getInteger("reviewedSources");
+        boolean validSource = world != null && intent.hasKey("reviewedSources", 3)
+            && repeatSourceCurrent(Minecraft.getMinecraft());
+        if (!queue.others()
+            .isEmpty() && mayReuseStock) {
+            if (!validSource) {
+                boolean live = world != null;
                 clear();
-                HologramClient.localPlacementNotice("放置来源已改变，已停止后续副本。");
+                if (live) HologramClient.localPlacementNotice(
+                    HologramUiText.projectorOr(
+                        "placement.repeat_source_changed",
+                        "Placement source changed. Remaining copies were cleared."));
                 return;
             }
             queuedReview = true;
             retry();
             adjust(queue.advance());
-            if (world != null) HologramClient.localPlacementNotice("已切换至下一份投影，请重新审核材料。");
+            HologramClient.localPlacementNotice(
+                HologramUiText.projectorOr(
+                    "placement.review_next",
+                    "Next projection selected. Review its materials before building."));
             return;
         }
-        if (retire && continuousController != null) {
-            if (controllerRemaining && (world == null || currentContext())) {
-                queuedReview = false;
-                locked = false;
-                anchor = null;
-                lockGeneration++;
-                retry();
-            } else {
-                boolean live = world != null;
-                clear();
-                if (live) HologramClient.localPlacementNotice("库存已无剩余控制器，已结束放置。");
-            }
-            return;
+        if (mayReuseStock && validSource) {
+            parked = true;
+            queuedReview = locked = submitting = false;
+            anchor = lastAim = null;
+            lockGeneration++;
+            queue.setOthers(java.util.Collections.emptyList());
+            HologramRenderer.releaseWorldFor(display);
+        } else {
+            boolean exhausted = carried() && !controllerRemaining && world != null;
+            clear();
+            if (exhausted) HologramClient.localPlacementNotice(
+                HologramUiText
+                    .projectorOr("placement.controller_exhausted", "No controllers left. Placement has ended."));
         }
-        if (retire) clear();
-        else retry();
     }
 
     static NBTTagCompound reviewOptions() {
@@ -531,7 +628,9 @@ final class HologramLocalPlacement {
         }
 
         private boolean owns(HologramLocalPlacement owner) {
-            return owner.display == display && owner.source == source && owner.lockGeneration == lockGeneration;
+            return owner.active() && owner.display == display
+                && owner.source == source
+                && owner.lockGeneration == lockGeneration;
         }
 
         @Override
@@ -542,7 +641,8 @@ final class HologramLocalPlacement {
 
     void clear() {
         completed = 0;
-        queuedReview = false;
+        parked = repeatRevoked = queuedReview = false;
+        reviewedSources = 0;
         queue.setOthers(java.util.Collections.emptyList());
         var dying = source;
         if (display != null) HologramRenderer.releaseWorldFor(display);
@@ -550,8 +650,10 @@ final class HologramLocalPlacement {
         display = null;
         continuousController = null;
         toolId = "";
+        toolSlot = -1;
         unlinkedTool = null;
         source = null;
+        installedVersion = null;
         library = null;
         if (nativeLease != null) {
             nativeLease.close();

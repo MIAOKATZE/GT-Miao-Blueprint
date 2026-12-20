@@ -146,7 +146,7 @@ final class HologramHatchDragProbe {
         }
     }
 
-    private static HologramState prepare(HologramLocalControllerCapture capture) throws Exception {
+    static HologramState prepare(HologramLocalControllerCapture capture) throws Exception {
         var viewport = HologramCompactViewport.collect(capture);
         HologramControllerTarget.Projection projection = null;
         for (int i = 0; i < 1000 && projection == null; i++) projection = capture.stepTarget(512, 10_000_000L);

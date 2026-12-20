@@ -13,6 +13,10 @@ public final class HologramDockFaceRegression {
 
     public static void run() {
         HologramAdjustPickRegression.run();
+        verifyDock();
+    }
+
+    static void verifyDock() {
         HologramDockFace face = new HologramDockFace();
         for (int flags = 0; flags < 8; flags++) {
             face.collapsed = (flags & 1) != 0;
@@ -20,12 +24,18 @@ public final class HologramDockFaceRegression {
             face.canUnlock = (flags & 4) != 0;
             geometry(face);
             availability(face);
+            face.repeatable = true;
+            geometry(face);
+            face.repeatable = false;
             if (face.canRotate && face.canUnlock) {
                 face.adjustable = true;
                 geometry(face);
                 face.editing = true;
                 geometry(face);
-                face.adjustable = face.editing = false;
+                face.structureAvailable = face.structureActive = true;
+                face.editing = false;
+                geometry(face);
+                face.adjustable = face.structureActive = face.structureAvailable = false;
             }
         }
     }
@@ -33,7 +43,7 @@ public final class HologramDockFaceRegression {
     private static void geometry(HologramDockFace face) {
         int w = face.width(), h = face.height();
         SimpleAssert.eq(face.collapsed ? 94 : 144, w, "dock width");
-        SimpleAssert.eq(face.collapsed ? 22 : 144, h, "dock height");
+        SimpleAssert.eq(face.collapsed ? 22 : face.adjustable || face.repeatable ? 165 : 144, h, "dock height");
         if (!face.collapsed && !face.adjustable) {
             Action main = face.canRotate ? Action.ROTATE : Action.SLICE;
             SimpleAssert.eq(face.canUnlock ? 85 : 130, face.width(main), "vacant unlock space reused");
@@ -69,7 +79,7 @@ public final class HologramDockFaceRegression {
                 face.canPrimary = ready;
                 for (Action action : Action.values()) {
                     boolean available = switch (action) {
-                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE -> false;
+                        case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, REPEAT -> false;
                         case FOLD -> true;
                         case LOWER -> level > 0;
                         case RAISE -> level >= 0 && level < 255;
