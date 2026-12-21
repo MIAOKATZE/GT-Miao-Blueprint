@@ -95,6 +95,18 @@ final class HologramCarriedControllerClient {
             if (placementView != null) diagnostic.add("placementView", receipt.get("placementView"));
             if (mc.currentScreen instanceof HologramScreen active) {
                 var data = active.ui.session.state().data;
+                if (phase == 5) {
+                    diagnostic.addProperty("editorNotice", active.ui.session.notice);
+                    diagnostic.addProperty("canPrepare", active.canPrepareCarriedPlacement());
+                    diagnostic.addProperty(
+                        "preparing",
+                        (Boolean) HologramTestLabUiDiagnostics
+                            .readDiagnosticField(active, "carriedPlacementPreparing"));
+                    diagnostic.addProperty("carried", HologramLocalPlacement.INSTANCE.carried());
+                    diagnostic.addProperty("targetReady", data.getBoolean("nativeTargetReady"));
+                    diagnostic.addProperty("backgroundBusy", HologramBackgroundTasks.busy());
+                    if (ticks - phaseStarted >= 100 && ticks - phaseStarted < 200) shot("prepare-diagnostics");
+                }
                 diagnostic.addProperty("materialDialog", active.ui.review.materialDialogOpen());
                 diagnostic.addProperty("control55", active.ui.review.materialControlEnabled(55));
                 diagnostic.addProperty("confirmation", active.ui.review.confirmation);

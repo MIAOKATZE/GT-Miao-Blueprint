@@ -107,6 +107,8 @@ final class HologramLibraryClient {
     private boolean ready, inFlight, loading, preparing;
     private HologramLibraryDownload.Assembly incoming;
     private volatile long generation;
+    // The controller editor owns its preview independently of the library catalogue and downloads.
+    private volatile long carriedRequest;
     private volatile long lastActivity;
     private long lastDisplayFrame;
     private volatile HologramProgress workerDisplayProgress;
@@ -3121,7 +3123,7 @@ final class HologramLibraryClient {
             return;
         }
         ensureServerConfig();
-        long token = generation;
+        long token = ++carriedRequest;
         Object expectedWorld = mc.theWorld;
         Object expectedConnection = mc.getNetHandler();
         java.util.UUID expectedActor = mc.thePlayer.getUniqueID();
@@ -3131,10 +3133,13 @@ final class HologramLibraryClient {
         java.nio.file.Path tempDir = mc.mcDataDir.toPath()
             .resolve("gtmb-cache")
             .resolve("carried-placement");
-        work(() -> {
-            java.util.function.BooleanSupplier live = () -> token == generation
+        // A catalogue reset may silently drop ordinary queued work. Keep this request until the
+        // editor receives a result, including when indexing fails or a newer request supersedes it.
+        var log = com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG;
+        Job prepare = () -> {
+            java.util.function.BooleanSupplier live = () -> token == carriedRequest
                 && (replacement == null || replacement.authoring.getAsBoolean());
-            if (!live.getAsBoolean() && replacement != null) return;
+            if (!live.getAsBoolean()) throw new IOException("上下文已变化，请重新准备放置。");
             if (replacement != null) replacement.verifySource();
             var encoded = com.miaokatze.gtmb.hologram.HologramLocalBlueprintInputs.encodeCarriedController(
                 targetState.data,
@@ -3184,7 +3189,7 @@ final class HologramLibraryClient {
                 main(() -> {
                     try {
                         Minecraft client = Minecraft.getMinecraft();
-                        if (token != generation || client.theWorld != expectedWorld
+                        if (token != carriedRequest || client.theWorld != expectedWorld
                             || client.getNetHandler() != expectedConnection
                             || client.thePlayer == null
                             || !expectedActor.equals(client.thePlayer.getUniqueID())
@@ -3204,9 +3209,9 @@ final class HologramLibraryClient {
                         HologramIsoStructure.INSTANCE.bind(placement.display(), readySource, declaration);
                         closeQuietly(definition);
                         onInstalled.run();
-                    } catch (RuntimeException failure) {
+                    } catch (RuntimeException | LinkageError failure) {
                         closeQuietly(definition);
-                        com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Carried placement install failed", failure);
+                        log.warn("Carried placement install failed", failure);
                         onFailure.accept(
                             failure.getMessage() == null || failure.getMessage()
                                 .isEmpty() ? "准备无控制器放置失败，请重试。" : failure.getMessage());
@@ -3219,11 +3224,16 @@ final class HologramLibraryClient {
                     discardCarriedTemporary(receipt);
                 }
             }
-        }, failure -> {
-            com.miaokatze.gtmb.main.GTMiaoBlueprint.LOG.warn("Carried placement preparation failed", failure);
-            String message = failure.getMessage();
-            onFailure.accept(message == null || message.isEmpty() ? "准备无控制器放置失败，请重试。" : message);
-        });
+        };
+        enqueueWork(() -> {
+            try {
+                prepare.run();
+            } catch (Exception | LinkageError failure) {
+                log.warn("Carried placement preparation failed", failure);
+                String message = failure.getMessage();
+                main(() -> onFailure.accept(message == null || message.isEmpty() ? "准备无控制器放置失败，请重试。" : message));
+            }
+        }, true, busy -> onFailure.accept("蓝图保存队列繁忙，请稍后重试"));
     }
 
     private static void discardCarriedTemporary(NativeBlueprintPairStore.Receipt receipt) {

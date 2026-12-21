@@ -640,6 +640,9 @@ public final class HologramClientSavedPlacementRegression {
                     null,
                     () -> {},
                     why -> failure[0] = why);
+                // Closing or refreshing the catalogue before the editor's callback must not strand
+                // the carried preview. Exercise both the local and the remote native paths.
+                owner.cancel();
                 long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
                 while (!placement.active() && failure[0] == null && System.nanoTime() < until) {
                     client.drain();
