@@ -103,8 +103,11 @@ public final class HologramLocalPreviewRegression {
             placement.active() && placement.worldDisplay(true) == target,
             "active blueprint world projection stays visible while its original tool is held");
         SimpleAssert.that(
-            placement.active() && placement.worldDisplay(false) == null,
-            "switching away from projector pauses and hides preview without destroying placement state");
+            placement.active() && placement.worldDisplay(false) == target,
+            "switching away from the projector preserves the same locked projection and anchor");
+        lockedField.setBoolean(placement, false);
+        SimpleAssert.that(placement.worldDisplay(false) == null, "unlocked aiming still hides when switching away");
+        lockedField.setBoolean(placement, true);
         SimpleAssert.that(
             placement.active() && placement.worldDisplay(true) == target,
             "returning to the same projector resumes placement seamlessly at any time");

@@ -66,6 +66,16 @@ final class HologramDockActions {
         return !HologramClient.blueprintInputBusy() && local.canRepeat() ? Context.REPEAT : Context.NONE;
     }
 
+    /** Real user input only. Reading a frame or hovering must never extend a projection lease. */
+    static void interacted() {
+        var local = HologramLocalPlacement.INSTANCE;
+        if (local.locked() && local.activeHeld()) local.interacted(local.dockIdentity());
+        else {
+            var site = HologramIsoSite.get();
+            if (site != null) HologramIsoSite.interacted(site.displayed());
+        }
+    }
+
     /** Stable press/release identity. Never use a freshly copied selection, bounds or anchor here. */
     static Object identity(Context expected) {
         if (expected == Context.NONE || context() != expected) return null;

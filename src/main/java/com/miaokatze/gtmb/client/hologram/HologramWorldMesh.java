@@ -50,6 +50,13 @@ final class HologramWorldMesh implements AutoCloseable {
     private int[] anchor;
     private int drawnLists;
     private long generation;
+    // Unlike generation (a presentation counter), this key stays stable while the primary view moves.
+    private long insetRevision;
+
+    long insetRevision() {
+        return insetRevision;
+    }
+
     private long meshBuilds, sectionInvalidations;
 
     private static final class CopyView {
@@ -79,6 +86,7 @@ final class HologramWorldMesh implements AutoCloseable {
         prepare(next, client.theWorld, nextLayer, position);
         updateAssemblyVisibility();
         if (!dirty.isEmpty()) {
+            insetRevision++;
             sectionInvalidations += dirty.size();
             dirty.forEach(problems::remove);
             mesh.invalidate(dirty, geometry);
@@ -95,6 +103,7 @@ final class HologramWorldMesh implements AutoCloseable {
         List<HologramPlacementQueue.Spot> spots = next == local.display() && assemblyHidden.isEmpty() ? local.queue()
             .others() : Collections.emptyList();
         if (siblings != spots) {
+            insetRevision++;
             siblings = spots;
             copies.clear();
             for (var spot : spots) copies.add(new CopyView(spot, position.pivot));
@@ -111,7 +120,7 @@ final class HologramWorldMesh implements AutoCloseable {
             });
         }
         for (var copy : copies) drawInstance(copy.position, copy.visible, px, py, pz, partialTicks, .27f, false);
-        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, .38f, false);
+        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, .44f, false);
         generation++;
         MiaoVisonLiteRenderer.lastWorldGhosts = mesh.compiledVisibleCells();
         MiaoVisonLiteRenderer.lastWorldGeometry = mesh.compiledVisibleCells();
@@ -207,6 +216,7 @@ final class HologramWorldMesh implements AutoCloseable {
                 mesh.drawDynamic(pass, partialTicks, sectionVisible);
             }
             drawProblems(sectionVisible);
+            if (!inset && lists > 0 && position.same(transform)) HologramWorldTools.outline(state, layer);
         }
         return lists;
     }
@@ -231,13 +241,15 @@ final class HologramWorldMesh implements AutoCloseable {
                 state.data.getInteger("mode") == 2,
                 this::include,
                 true,
-                .38f,
+                .44f,
                 false);
+            insetRevision++;
             meshBuilds++;
             return;
         }
         if (state != next) snapshotChanged(state, next, java.util.Collections.emptySet());
         if (position.same(transform)) return;
+        insetRevision++;
         transform = position;
         sectionBounds.clear();
     }

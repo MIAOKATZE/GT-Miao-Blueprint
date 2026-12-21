@@ -312,8 +312,7 @@ public final class HologramClientSavedPlacementRegression {
                                 && server.stock() == 9,
                             "cold source, retained descriptors and server pin complete before confirm or world writes");
                     }
-                    field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                    field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 + round });
+                    placement.lock(new int[] { 8, 64, 8 + round });
                     int[] requestedBindings = round == 0 ? new int[] { 2, 7 * 64 + 3 } : new int[0];
                     var frozen = placement.freeze(HologramLocalPlacement.reviewOptions());
                     if (round == 0) verifyOrdinaryStoneVoucherUnavailable(frozen);
@@ -358,8 +357,7 @@ public final class HologramClientSavedPlacementRegression {
                         if ((round == 1 && bridge.complete == 2 || round == 3 && bridge.cancelled == 1)
                             && !newProjection) {
                             placement.install(owner, src);
-                            field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                            field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 21, 64, 21 });
+                            placement.lock(new int[] { 21, 64, 21 });
                             field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                             newerDisplay = placement.display();
                             newerLease = field(HologramLocalPlacement.class, "nativeLease").get(placement);
@@ -430,8 +428,7 @@ public final class HologramClientSavedPlacementRegression {
                     com.miaokatze.gtmb.hologram.HologramMaterials.write(actor.getHeldItem(), noSources);
                     com.miaokatze.gtmb.hologram.HologramMaterials.write(player.getHeldItem(), noSources);
                     placement.install(owner, owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0));
-                    field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                    field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 9, 64, 8 });
+                    placement.lock(new int[] { 9, 64, 8 });
                     var free = HologramLibraryMaterialReviewScreen
                         .paymentChoice(placement.freeze(HologramLocalPlacement.reviewOptions()), true);
                     SimpleAssert.that(
@@ -515,8 +512,7 @@ public final class HologramClientSavedPlacementRegression {
                     legacy.state = parsed.result();
                 }
                 placement.install(owner, legacy);
-                field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
+                placement.lock(new int[] { 8, 64, 8 });
                 var refused = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     refused != null && !owner.submitLocalPlacement(refused, true)
@@ -530,8 +526,7 @@ public final class HologramClientSavedPlacementRegression {
                     "formal converter atomically saves native without touching old file");
                 var src = owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0);
                 placement.install(owner, src);
-                field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
+                placement.lock(new int[] { 8, 64, 8 });
                 var confirmed = placement.freeze(HologramLocalPlacement.reviewOptions());
                 SimpleAssert.that(
                     confirmed != null && !HologramLibraryMaterialReviewScreen
@@ -807,8 +802,7 @@ public final class HologramClientSavedPlacementRegression {
                 var src = owner.readSavedDisplaySource(id, library.savedDisplayPath(id), false, 0, 0);
                 placement.install(owner, src);
                 Object originalLease = field(HologramLocalPlacement.class, "nativeLease").get(placement);
-                field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 8, 64, 8 });
+                placement.lock(new int[] { 8, 64, 8 });
                 server.seedStone(7, 64, 8);
                 if (satisfied) {
                     server.seedStone(9, 64, 8);
@@ -839,8 +833,7 @@ public final class HologramClientSavedPlacementRegression {
                             }
                             if (replaceProjection && !replaced) {
                                 placement.install(owner, src);
-                                field(HologramLocalPlacement.class, "locked").setBoolean(placement, true);
-                                field(HologramLocalPlacement.class, "anchor").set(placement, new int[] { 21, 64, 21 });
+                                placement.lock(new int[] { 21, 64, 21 });
                                 field(HologramLocalPlacement.class, "submitting").setBoolean(placement, true);
                                 newerDisplay = placement.display();
                                 newerLease = field(HologramLocalPlacement.class, "nativeLease").get(placement);

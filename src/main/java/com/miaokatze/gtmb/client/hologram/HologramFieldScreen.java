@@ -74,9 +74,8 @@ final class HologramFieldScreen extends HudPointerScreen {
         return owner != null && Minecraft.getMinecraft().currentScreen == owner;
     }
 
-    static int panelWidth(int preferred) {
-        int room = open() && mini != null ? mini.sideWidth() : 0;
-        return room > 0 ? Math.min(preferred, room) : preferred;
+    static String dimensions() {
+        return mini == null ? "" : mini.dimensions();
     }
 
     static int panelTop() {
@@ -118,7 +117,9 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (screen == null) {
             if (mini != null && (insetWorld != mc.theWorld || mc.thePlayer == null
                 || mc.thePlayer.isDead
-                || !HologramLocalPlacement.INSTANCE.activeHeld() && !HologramIsoSite.hasTarget())) retireInset();
+                || HologramLocalPlacement.INSTANCE.worldDisplay(System.nanoTime()) == null
+                    && HologramIsoSite.retainedDisplay() == null))
+                retireInset();
             return;
         }
         var camera = HologramIsometricCamera.INSTANCE;
@@ -163,7 +164,7 @@ final class HologramFieldScreen extends HudPointerScreen {
     private void finish() {
         if (owner != this) return;
         owner = null;
-        if (mini != null) mini.deactivate();
+        if (mini != null) mini.cancel();
         // A return requested from full ISO can be invalidated before setWorldAndResolution.
         var client = Minecraft.getMinecraft();
         if (client.currentScreen == this) client.displayGuiScreen(null);
@@ -175,7 +176,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         HologramDock.INSTANCE.close();
         if (!transferring && owner == this) {
             owner = null;
-            if (mini != null) mini.deactivate();
+            if (mini != null) mini.cancel();
         }
     }
 
@@ -214,16 +215,27 @@ final class HologramFieldScreen extends HudPointerScreen {
         } else if (camera.fieldKey(key)) {
             finish();
         } else if (key == Keyboard.KEY_ESCAPE) {
-            if (mini.shrink() || HologramIsoStructure.INSTANCE.escape() || HologramAdjust.INSTANCE.escape()) return;
+            if (HologramIsoStructure.INSTANCE.escape() || HologramAdjust.INSTANCE.escape()) return;
             var site = HologramIsoSite.get();
             if (site != null && site.page != HologramIsoSite.Page.OVERVIEW) {
                 site.page = HologramIsoSite.Page.OVERVIEW;
                 return;
             }
             finish();
-        } else if (key == Keyboard.KEY_R) {
+        } else if (HologramWorldTools.key(key)) return;
+        else if (key == Keyboard.KEY_R) {
             HologramDockActions.rotate(HologramDockActions.context(), HologramClient.controlHeld());
-        } else mini.key(key);
+        } else if (HologramLocalPlacement.INSTANCE.locked() && !HologramIsoStructure.INSTANCE.active()
+            && HologramIsoSite.get() == null) {
+                var adjust = HologramAdjust.INSTANCE;
+                switch (key) {
+                    case Keyboard.KEY_UP -> adjust.moveMini(0, 0, -1);
+                    case Keyboard.KEY_DOWN -> adjust.moveMini(0, 0, 1);
+                    case Keyboard.KEY_LEFT -> adjust.moveMini(-1, 0, 0);
+                    case Keyboard.KEY_RIGHT -> adjust.moveMini(1, 0, 0);
+                    default -> {}
+                }
+            }
     }
 
     @Override
@@ -239,7 +251,11 @@ final class HologramFieldScreen extends HudPointerScreen {
             owner.enterIso();
             return true;
         }
-        return mini.action(action);
+        if (action == HologramDockFace.Action.LOWER || action == HologramDockFace.Action.RAISE) {
+            HologramAdjust.INSTANCE.moveMini(0, action == HologramDockFace.Action.LOWER ? -1 : 1, 0);
+            return true;
+        }
+        return false;
     }
 
     @Override

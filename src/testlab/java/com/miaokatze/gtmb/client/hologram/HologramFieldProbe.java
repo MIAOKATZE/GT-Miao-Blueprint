@@ -42,18 +42,18 @@ public final class HologramFieldProbe implements AutoCloseable {
         ESCAPE,
         BACK,
         REOPENED,
-        MOVE,
-        MOVED,
-        MOVE_DRAG,
-        NUDGE_AFTER_DRAG,
+        REOPEN_READY,
+        READ_ONLY_LEFT,
+        LEFT_DRAG,
+        READ_ONLY_RIGHT,
+        RIGHT_DRAG,
+        WHEEL,
+        FOLD,
+        UNFOLD,
+        UNFOLDED,
+        NUDGE,
         RAISED,
         LOWERED,
-        ZOOMED,
-        TURNED,
-        LAYERED,
-        TURN_DRAG,
-        TURN_VERIFIED,
-        MAIN_ISO,
         FROM_ISO,
         RETURN_FIELD,
         HOLD_RETURNED_FIELD,
@@ -67,6 +67,8 @@ public final class HologramFieldProbe implements AutoCloseable {
         MASK,
         SITE_EDITS,
         SITE_MODES,
+        SAMPLE_OPEN,
+        SAMPLE_USE,
         SITE_WORLD,
         RESTORED,
         TIMING,
@@ -102,9 +104,13 @@ public final class HologramFieldProbe implements AutoCloseable {
     private HologramIsoSite boundSite;
     private HologramFieldSite site;
     private boolean initialIsoRequest, systemFocusSimulated, closed;
-    private double zoom, yaw, largeYaw, largePitch;
-    private int layer, maskIndex, hotbar, timingIndex, dragStep, serial;
-    private int[] firstAnchor, expectedAnchor, moveDelta;
+    private double largeYaw, largePitch;
+    private JsonObject viewBefore;
+    private net.minecraft.nbt.NBTTagCompound planBefore;
+    private final JsonArray monitorInputs = new JsonArray();
+    private final JsonObject insetOrientations = new JsonObject();
+    private int maskIndex, hotbar, timingIndex, dragStep;
+    private int[] firstAnchor, expectedAnchor;
     private CaptureDrag captureDrag;
     private JsonObject returnView;
     private int returnArmFrame, returnFirstFrame = -1;
@@ -141,6 +147,7 @@ public final class HologramFieldProbe implements AutoCloseable {
             evidence.add("largeAnchor", coordinates(firstAnchor));
             if (!timing) {
                 evidence.add("siteModes", modes);
+                evidence.add("insetOrientations", insetOrientations);
                 MinecraftForge.EVENT_BUS.register(this);
                 FMLCommonHandler.instance()
                     .bus()
@@ -231,7 +238,11 @@ public final class HologramFieldProbe implements AutoCloseable {
         var large = fixtures.largeState();
         switch (stage) {
             case PROJECTED -> {
-                if (!firstPerson() || !worldPresented(large)) return null;
+                if (!firstPerson() || !worldPresented(large) || !read.visible(large)) return null;
+                var sr = new net.minecraft.client.gui.ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
+                evidence.add(
+                    "passiveLayout",
+                    read.compactLayout(read.sharedMini(), sr.getScaledWidth(), sr.getScaledHeight()));
                 largeYaw = mc.thePlayer.rotationYaw;
                 largePitch = mc.thePlayer.rotationPitch;
                 evidence.add("firstPerson", firstPersonEvidence());
@@ -250,7 +261,7 @@ public final class HologramFieldProbe implements AutoCloseable {
                     !camera.active() && !WorldCameraHooks.orthographicActive(),
                     "Field obtained a second camera lease");
                 largeMini = read.mini();
-                evidence.add("layout", read.compactLayout(read.bounds(largeMini), opened.width, opened.height));
+                evidence.add("layout", read.compactLayout(largeMini, opened.width, opened.height));
                 return transition(timing ? Stage.TIMING : Stage.ESCAPE, "field-open");
             }
             case ESCAPE -> {
@@ -270,9 +281,9 @@ public final class HologramFieldProbe implements AutoCloseable {
             case REOPENED -> {
                 require(firstPerson(), "Expected the ordinary world before second Shift+ISO");
                 input.key(key, true);
-                return transition(Stage.MOVE, null);
+                return transition(Stage.REOPEN_READY, null);
             }
-            case MOVE -> {
+            case REOPEN_READY -> {
                 if (!read.presented(large)) return null;
                 reopened = read.owner();
                 require(
@@ -281,39 +292,77 @@ public final class HologramFieldProbe implements AutoCloseable {
                 evidence.addProperty("sharedInsetReused", true);
                 sameLarge(firstAnchor);
                 expectedAnchor = firstAnchor.clone();
-                return transition(Stage.MOVED, "field-reopen");
+                viewBefore = read.view(largeMini);
+                planBefore = (net.minecraft.nbt.NBTTagCompound) large.data.copy();
+                evidence.add("monitorInputs", monitorInputs);
+                evidence.add("initialView", viewBefore);
+                return transition(Stage.READ_ONLY_LEFT, "field-reopen");
             }
-            case MOVED -> {
-                var box = read.mini();
-                if (!read.presented(large)) return null;
-                var b = read.bounds(box);
-                input.click(b.moveX(), b.footerY());
-                require(read.moving(box), "Bottom native move control did not capture a locked placement");
-                int dx = Math.min(18, b.width() / 5), dy = 8;
-                moveDelta = read.movement(box, b, dx, dy);
-                require(moveDelta[0] != 0 || moveDelta[2] != 0, "No measurable move from the fixed drag");
-                beginCaptureDrag("moveGesture", b.cx(), b.cy(), dx, dy, 0, rawFrame);
-                return transition(Stage.MOVE_DRAG, null, 0);
+            case READ_ONLY_LEFT -> {
+                var b = read.bounds(largeMini);
+                require(!HologramDock.INSTANCE.contains(b.cx(), b.cy()), "Dock obscures the test pixel");
+                beginCaptureDrag("leftGesture", b.cx(), b.cy(), 18, 8, 0, rawFrame);
+                return transition(Stage.LEFT_DRAG, null, 0);
             }
-            case MOVE_DRAG -> {
-                sameOpenField();
-                require(read.moving(read.mini()), "Move gesture lost its native mode");
-                sameLarge(expectedAnchor); // the fixed anchor must not commit before release
+            case LEFT_DRAG, RIGHT_DRAG -> {
+                boolean left = stage == Stage.LEFT_DRAG;
+                verifyMonitor(large);
                 if (!captureDrag.fresh(rawFrame, rawFrameNs, now)) return null;
-                if (captureDrag.step < DRAG_STEPS) return moveCaptureDrag(rawFrame, "field-move-held");
+                if (captureDrag.step < DRAG_STEPS)
+                    return moveCaptureDrag(rawFrame, left ? "field-left-held" : "field-right-held");
                 endCaptureDrag();
-                for (int i = 0; i < 3; i++) expectedAnchor[i] += moveDelta[i];
-                sameLarge(expectedAnchor);
-                evidence.add("dragAnchor", coordinates(local.anchor()));
-                return transition(Stage.NUDGE_AFTER_DRAG, "field-move-release");
+                observeMonitor(left ? "left-drag" : "right-drag", large);
+                return transition(
+                    left ? Stage.READ_ONLY_RIGHT : Stage.WHEEL,
+                    left ? "field-left-release" : "field-right-release");
             }
-            case NUDGE_AFTER_DRAG -> {
+            case READ_ONLY_RIGHT -> {
+                var b = read.bounds(largeMini);
+                beginCaptureDrag("rightGesture", b.cx(), b.cy(), 18, 4, 1, rawFrame);
+                return transition(Stage.RIGHT_DRAG, null, 0);
+            }
+            case WHEEL -> {
+                var b = read.bounds(largeMini);
+                input.click(b.cx(), b.cy());
+                observeMonitor("click", large);
+                input.pointer(b.cx(), b.cy(), -1, false, 1);
+                return transition(Stage.FOLD, null);
+            }
+            case FOLD -> {
+                observeMonitor("wheel", large);
+                var b = read.bounds(largeMini);
+                require(
+                    !read.folded(largeMini) && !HologramDock.INSTANCE.contains(b.foldX(), b.foldY()),
+                    "Fold button hidden");
+                input.click(b.foldX(), b.foldY());
+                return transition(Stage.UNFOLD, null);
+            }
+            case UNFOLD -> {
+                var hitbox = (HologramMiniature) largeMini;
+                var area = read.bounds(largeMini);
+                require(
+                    read.folded(largeMini) && !read.visible(large)
+                        && !hitbox.contains(area.cx(), area.cy())
+                        && hitbox.contains(area.foldX(), area.foldY()),
+                    "Fold did not collapse the content while retaining its button");
+                sameLarge(firstAnchor);
+                var b = read.bounds(largeMini);
+                if (!evidence.has("folded")) {
+                    evidence.addProperty("folded", read.folded(largeMini));
+                    nextAction = now + SETTLE_NS;
+                    return mark("field-folded");
+                }
+                input.click(b.foldX(), b.foldY());
+                return transition(Stage.UNFOLDED, null);
+            }
+            case UNFOLDED -> {
+                if (!read.presented(large) || !read.cameraReady(evidence, "unfoldCamera")) return null;
+                observeMonitor("unfold", large);
+                evidence.add("unfoldedLayout", read.compactLayout(largeMini, reopened.width, reopened.height));
+                return transition(Stage.NUDGE, "field-unfolded");
+            }
+            case NUDGE -> {
                 sameOpenField();
-                var box = read.mini();
-                if (!read.presented(large)) return null;
-                var b = read.bounds(box);
-                input.click(b.moveX(), b.footerY());
-                require(!read.moving(box), "Move toggle did not return to orbit");
                 input.key(Keyboard.KEY_UP, false);
                 expectedAnchor[2]--;
                 sameLarge(expectedAnchor);
@@ -332,73 +381,7 @@ public final class HologramFieldProbe implements AutoCloseable {
                 expectedAnchor[1]--;
                 sameLarge(expectedAnchor);
                 evidence.add("loweredAnchor", coordinates(local.anchor()));
-                return transition(Stage.ZOOMED, "field-dock");
-            }
-            case ZOOMED -> {
-                if (!read.presented(large)) return null;
-                var box = read.mini();
-                var b = read.bounds(box);
-                zoom = read.zoom(box);
-                serial = read.redraws(box);
-                input.pointer(b.cx(), b.cy(), -1, false, 1);
-                return transition(Stage.TURNED, null);
-            }
-            case TURNED -> {
-                if (!read.presented(large)) return null;
-                var box = read.mini();
-                require(
-                    read.zoom(box) > zoom && read.redraws(box) > serial,
-                    "Wheel did not zoom and redraw the same inset");
-                sameLarge(expectedAnchor);
-                evidence.add("zoom", change(zoom, read.zoom(box)));
-                return transition(Stage.LAYERED, "field-zoom");
-            }
-            case LAYERED -> {
-                var box = read.mini();
-                if (!read.presented(large)) return null;
-                var b = read.bounds(box);
-                require(!read.moving(box), "Orbit test unexpectedly in move mode");
-                yaw = read.yaw(box);
-                serial = read.redraws(box);
-                beginCaptureDrag("turnGesture", b.cx(), b.cy(), 18, 4, 1, rawFrame);
-                return transition(Stage.TURN_DRAG, null, 0);
-            }
-            case TURN_DRAG -> {
-                sameOpenField();
-                sameLarge(expectedAnchor);
-                if (!captureDrag.fresh(rawFrame, rawFrameNs, now)) return null;
-                if (captureDrag.step < DRAG_STEPS) return moveCaptureDrag(rawFrame, "field-turn-held");
-                require(read.yaw(read.mini()) > yaw, "Rightward orbit did not turn while the button was held");
-                endCaptureDrag();
-                return transition(Stage.TURN_VERIFIED, null, 0);
-            }
-            case TURN_VERIFIED -> {
-                if (!read.presented(large)) return null;
-                var box = read.mini();
-                require(
-                    read.yaw(box) > yaw && read.redraws(box) > serial,
-                    "Right drag did not turn in the expected direction and redraw the inset");
-                sameLarge(expectedAnchor);
-                evidence.add("turn", change(yaw, read.yaw(box)));
-                return transition(Stage.MAIN_ISO, "field-turn");
-            }
-            case MAIN_ISO -> {
-                if (!read.presented(large)) return null;
-                var box = read.mini();
-                var b = read.bounds(box);
-                if (!evidence.has("layerRequested")) {
-                    layer = read.layer(box);
-                    serial = read.redraws(box);
-                    input.click(b.lowerX(), b.footerY());
-                    evidence.addProperty("layerRequested", true);
-                    return null;
-                }
-                require(
-                    read.layer(box) == layer - 1 && read.redraws(box) > serial,
-                    "Real layer control did not cut one layer");
-                sameLarge(expectedAnchor);
-                evidence.add("layer", change(layer, read.layer(box)));
-                return transition(Stage.FROM_ISO, "field-layer");
+                return transition(Stage.FROM_ISO, "field-dock");
             }
             case FROM_ISO -> {
                 if (!initialIsoRequest) {
@@ -417,6 +400,22 @@ public final class HologramFieldProbe implements AutoCloseable {
                     HologramIsometricCamera.OWNER.equals(frame.ownerId()) && read.owner() == reopened,
                     "Main ISO lost the same parent screen/owner");
                 var iso = new JsonObject();
+                double full = frame.pose()
+                    .yawDegrees(),
+                    fullPitch = frame.pose()
+                        .pitchDegrees();
+                double snapped = 90 * Math.floor((largeYaw + 180) / 90) + 45;
+                require(
+                    Math.abs(Math.IEEEremainder(full - snapped, 360)) < .01,
+                    "Actual main ISO heading differs from player-entry heading");
+                sameOrientation(full, fullPitch, viewBefore, "reopened Field");
+                for (String shot : new String[] { "field-first-person", "field-open" }) {
+                    require(insetOrientations.has(shot), "Missing rendered inset orientation at " + shot);
+                    var witness = insetOrientations.getAsJsonObject(shot);
+                    sameOrientation(full, fullPitch, witness.getAsJsonObject("view"), shot);
+                }
+                iso.addProperty("yawDeg", full);
+                iso.addProperty("pitchDeg", fullPitch);
                 iso.addProperty("owner", frame.ownerId());
                 iso.addProperty("ownerEpoch", frame.ownerEpoch());
                 iso.addProperty("sameBlueprintInstance", local.display() == large);
@@ -533,6 +532,7 @@ public final class HologramFieldProbe implements AutoCloseable {
                     "Field did not originate from the observed vanilla Shift+right press on A");
                 if (!read.cameraReady(evidence, "siteCamera")) return null;
                 boundSite = s;
+                evidence.add("siteLayout", read.compactLayout(read.mini(), read.owner().width, read.owner().height));
                 JsonObject target = new JsonObject();
                 target.add("anchor", coordinates(new int[] { s.x, s.y, s.z }));
                 target.addProperty("facing", s.declaration.facing());
@@ -595,8 +595,20 @@ public final class HologramFieldProbe implements AutoCloseable {
             }
             case SITE_MODES -> {
                 var shot = site.advanceModes();
-                if (site.siteCleared()) return transition(Stage.SITE_WORLD, shot);
+                if (site.siteCleared()) return transition(Stage.SAMPLE_OPEN, shot);
                 return mark(shot);
+            }
+            case SAMPLE_OPEN -> {
+                if (!firstPerson() || HologramFieldFixtures.rayOnA(mc) == null) return null;
+                require(HologramIsoSite.selectTarget(mc.objectMouseOver), "Could not open fresh controller A");
+                return transition(Stage.SAMPLE_USE, null);
+            }
+            case SAMPLE_USE -> {
+                var target = HologramIsoSite.get();
+                if (target == null || !target.editable() || !read.visible(target.displayed())) return null;
+                sampleHatch(target);
+                HologramIsoSite.clear(false);
+                return transition(Stage.SITE_WORLD, null);
             }
             case SITE_WORLD -> {
                 if (!firstPerson()) return null;
@@ -634,6 +646,76 @@ public final class HologramFieldProbe implements AutoCloseable {
         throw new IllegalStateException("Unknown 5D stage " + stage);
     }
 
+    /** Exercise the real picker with an isolated client sample. No network input or server inventory loan. */
+    private void sampleHatch(HologramIsoSite target) throws Exception {
+        var before = target.displayed();
+        var actor = mc.thePlayer;
+        var inventory = actor.inventory;
+        int original = inventory.currentItem;
+        int slot = 0;
+        while (slot < 9 && inventory.mainInventory[slot] != null) slot++;
+        require(slot < 9 && slot != original, "No empty client sample slot");
+        var eye = actor.getPosition(1f);
+        float yaw = actor.rotationYaw, pitch = actor.rotationPitch;
+        var previousHit = mc.objectMouseOver;
+        var previousEntity = mc.pointedEntity;
+        try {
+            // Controller A faces east. Its front row spans Z.
+            int x = target.x, y = target.y + 3, z = target.z + 1;
+            int rank = new HologramRenderGeometry(before).ordinalAt(x, y, z);
+            require(rank >= 0, "Fixed front corner absent");
+            var cell = target.screen.nativeDeclarationRow(before.cells.get(rank));
+            ItemStack sample = null;
+            for (var candidate : cell.candidates)
+                if (candidate.getItemDamage() == 12737 && HologramLocalControllerEdits.isNativeHatch(candidate)) {
+                    sample = candidate.copy();
+                    break;
+                }
+            require(sample != null, "Missing real GT 12737 sample");
+            var originalSample = sample.copy();
+            double dx = x + .5 - eye.xCoord, dy = y + .5 - eye.yCoord, dz = z + .5 - eye.zCoord;
+            actor.rotationYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            actor.rotationPitch = (float) Math.toDegrees(Math.atan2(-dy, Math.hypot(dx, dz)));
+            mc.entityRenderer.getMouseOver(1f);
+            inventory.mainInventory[slot] = sample;
+            inventory.currentItem = slot;
+            require(
+                HologramIsoSite.get() == null && HologramIsoSite.retainedDisplay() == before,
+                "Switching to a sample granted full editor permissions or lost the lock");
+            var aimed = HologramProjectionInput.aim(mc, before, true);
+            require(
+                aimed != null && aimed.x == x && aimed.y == y && aimed.z == z,
+                "Real reach failed at fixed hatch, hit="
+                    + (aimed == null ? "none" : aimed.x + "," + aimed.y + "," + aimed.z)
+                    + ", eye="
+                    + eye
+                    + ", focused="
+                    + mc.inGameHasFocus);
+            require(HologramProjectionInput.firstPerson(mc, 1), "Sample right click not routed");
+            for (int i = 0; i < 128 && target.screen.heldPending(); i++) target.screen.advanceHeldPlan(true);
+            var after = target.displayed();
+            require(after != null && after != before, "No draft applied for the held hatch");
+            var changed = after.cells.get(new HologramRenderGeometry(after).ordinalAt(x, y, z));
+            require(
+                changed.targetStack != null && changed.targetStack.isItemEqual(originalSample)
+                    && inventory.currentItem == slot
+                    && inventory.mainInventory[slot] == sample
+                    && ItemStack.areItemStacksEqual(sample, originalSample)
+                    && mc.currentScreen == null
+                    && !target.screen.stockNativePending(),
+                "Wrong sample, unexpected debit, slot change, screen or submission");
+            evidence.addProperty("firstPersonHatch", changed.targetStack.getItemDamage());
+            evidence.addProperty("firstPersonHatchDistance", aimed.distance);
+        } finally {
+            inventory.currentItem = original;
+            inventory.mainInventory[slot] = null;
+            actor.rotationYaw = yaw;
+            actor.rotationPitch = pitch;
+            mc.objectMouseOver = previousHit;
+            mc.pointedEntity = previousEntity;
+        }
+    }
+
     private JsonObject syncedRayOnA() {
         var ray = HologramFieldFixtures.rayOnA(mc);
         return ray != null && ray.get("facing")
@@ -657,9 +739,77 @@ public final class HologramFieldProbe implements AutoCloseable {
             "First-person look changed across Field/ISO");
     }
 
+    private static void sameOrientation(double worldYaw, double worldPitch, JsonObject view, String label) {
+        require(
+            Math.abs(
+                Math.IEEEremainder(
+                    worldYaw + Math.toDegrees(
+                        view.get("yawRad")
+                            .getAsDouble()),
+                    360))
+                < .01
+                && Math.abs(
+                    worldPitch - Math.toDegrees(
+                        view.get("pitchRad")
+                            .getAsDouble()))
+                    < .01,
+            label + ": submitted inset heading/pitch differs from actual main ISO");
+    }
+
+    /** Called at RenderTick END before the host copies this exact marked frame, never from timing. */
+    public void observeInsetFrame(String shot, int index, long now) throws IllegalAccessException {
+        boolean panel = "field-open".equals(shot);
+        require(
+            !timing && index >= 0
+                && !insetOrientations.has(shot)
+                && (panel ? stage == Stage.ESCAPE && read.foreground() && read.owner() == opened && !mc.inGameHasFocus
+                    : "field-first-person".equals(shot) && stage == Stage.OPEN
+                        && input.ordinary()
+                        && read.owner() == null)
+                && !camera.active()
+                && !WorldCameraHooks.orthographicActive()
+                && !mc.gameSettings.hideGUI
+                && mc.gameSettings.thirdPersonView == 0
+                && mc.renderViewEntity == mc.thePlayer,
+            "Wrong first-person viewport or panel for captured frame " + shot);
+        var large = fixtures.largeState();
+        sameLarge(firstAnchor);
+        sameLook();
+        require(read.visible(large), "No presented WorldInset in captured frame " + shot);
+        var row = new JsonObject();
+        row.addProperty("frame", index);
+        row.addProperty("ns", now);
+        row.addProperty("panelOpen", read.foreground());
+        row.addProperty("playerYawDeg", mc.thePlayer.rotationYaw);
+        row.addProperty("playerPitchDeg", mc.thePlayer.rotationPitch);
+        row.add("view", read.view(read.sharedMini()));
+        insetOrientations.add(shot, row);
+    }
+
+    private void verifyMonitor(HologramState plan) throws IllegalAccessException {
+        sameOpenField();
+        sameLarge(firstAnchor);
+        sameLook();
+        require(
+            read.presented(plan) && read.mini() == largeMini
+                && planBefore.equals(plan.data)
+                && viewBefore.equals(read.view(largeMini)),
+            "Monitor input changed plan or submitted camera");
+    }
+
+    private void observeMonitor(String input, HologramState plan) throws IllegalAccessException {
+        verifyMonitor(plan);
+        var row = new JsonObject();
+        row.addProperty("input", input);
+        row.add("anchor", coordinates(local.anchor()));
+        row.add("view", read.view(largeMini));
+        row.addProperty("planUnchanged", planBefore.equals(plan.data));
+        monitorInputs.add(row);
+    }
+
     private boolean timingWindow(long now) throws Exception {
         require(
-            read.foreground() && read.owner() == opened && read.source(read.mini()) == fixtures.largeState(),
+            read.foreground() && read.owner() == opened && read.mini() == largeMini,
             "Timing changed the measured owner/source");
         Object box = read.mini();
         boolean folded = timingIndex < 2, drag = timingIndex % 2 == 1;
@@ -674,14 +824,15 @@ public final class HologramFieldProbe implements AutoCloseable {
                 return false;
             }
             if (!folded && !read.presented(fixtures.largeState())) return false;
+            sameLarge(firstAnchor);
             if (warmUntil == 0) warmUntil = now + SETTLE_NS;
-            if (now < warmUntil) return false;
+            if (now < warmUntil || !folded && !loading && !read.settled(box)) return false;
             timingBox = box;
             bounds = read.bounds(box);
             dragStep = 0;
-            if (drag) input.pointer(bounds.cx(), bounds.cy(), 1, true, 0);
             evidence.add(segment + "Start", read.cameraStats(box));
             trace.begin(HologramFieldTrace.WINDOWS[timingIndex]);
+            if (drag) input.pointer(bounds.cx(), bounds.cy(), 1, true, 0);
         }
         if (drag) {
             // Same grid path folded and expanded. When folded, that space is empty and must not regenerate the inset.
@@ -704,7 +855,15 @@ public final class HologramFieldProbe implements AutoCloseable {
         evidence.add(segment + "End", read.cameraStats(box));
         if (loading) {
             evidence.addProperty("quietNs", quietSince == 0 ? 0 : now - quietSince);
-            evidence.add("expanded-idleStart", read.cameraStats(box));
+            var steady = read.cameraStats(box);
+            require(
+                steady.get("settled")
+                    .getAsBoolean() && quietSince != 0
+                    && now - quietSince >= SETTLE_NS,
+                "WorldInset failed to settle before expanded-idle, initial=" + evidence.get("unfoldStart")
+                    + ", final="
+                    + steady);
+            evidence.add("expanded-idleStart", steady);
             trace.begin("expanded-idle");
             return false;
         }
@@ -727,7 +886,8 @@ public final class HologramFieldProbe implements AutoCloseable {
             require(
                 read.foreground() && read.mini() == timingBox && read.folded(timingBox) == (timingIndex < 2),
                 "Inset detached or changed fold state inside timing window");
-            trace.render(now, read.redraws(timingBox), read.terrainSerial(timingBox));
+            if (timingIndex >= 2 && evidence.has("unfold")) read.sampleInset(timingBox, trace.nextInsetFrame());
+            trace.render(now, read.redraws(timingBox));
         } catch (ReflectiveOperationException failed) {
             throw new IllegalStateException("Redraw readback binding changed", failed);
         }
@@ -856,13 +1016,6 @@ public final class HologramFieldProbe implements AutoCloseable {
         var a = new JsonArray();
         for (int v : p) a.add(new com.google.gson.JsonPrimitive(v));
         return a;
-    }
-
-    private static JsonObject change(double before, double after) {
-        var row = new JsonObject();
-        row.addProperty("before", before);
-        row.addProperty("after", after);
-        return row;
     }
 
     public void finish(int rgbaFrames) throws Exception {

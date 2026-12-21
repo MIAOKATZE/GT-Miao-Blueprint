@@ -4,6 +4,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 /**
  * Test-only clock. Render ENDs and raster invalidations are different quantities.
@@ -16,7 +17,8 @@ final class HologramFieldTrace {
     private final String mode;
     private final JsonObject trace;
     private final JsonArray windows = new JsonArray(), marks = new JsonArray();
-    private final long[] times = new long[4096], redraws = new long[times.length], terrain = new long[times.length];
+    private final long[] times = new long[4096], redraws = new long[times.length];
+    private final InsetFrame[] insetFrames;
     private int window, count, motions;
     private boolean measuring;
 
@@ -25,11 +27,18 @@ final class HologramFieldTrace {
             throw new IllegalArgumentException("Not a 5D measurement run");
         this.mode = mode;
         this.trace = trace;
-        trace.addProperty("v", 3);
+        trace.addProperty("v", 5);
         trace.addProperty("mode", mode);
         trace.addProperty("runId", runId);
         trace.add("windows", windows);
         trace.add("marks", marks);
+        if ("timing".equals(mode)) {
+            insetFrames = new InsetFrame[times.length];
+            for (int i = 0; i < times.length; i++) insetFrames[i] = new InsetFrame();
+            JsonArray columns = new JsonArray();
+            for (String key : InsetFrame.COLUMNS) columns.add(new JsonPrimitive(key));
+            trace.add("insetColumns", columns);
+        } else insetFrames = null;
     }
 
     void mark(String stage) {
@@ -56,14 +65,18 @@ final class HologramFieldTrace {
         motions++;
     }
 
+    InsetFrame nextInsetFrame() {
+        if (!measuring || count >= times.length) throw new IllegalStateException("Missing timing slot");
+        return insetFrames[count];
+    }
+
     /** Actual engine redraw serial (not number of GUI draws); sample at every RenderTick END. */
-    void render(long now, long redraw, long changedTerrain) {
+    void render(long now, long redraw) {
         if (!measuring) return;
         if (count >= times.length || redraw < 0
             || (count > 0 && (now <= times[count - 1] || redraw < redraws[count - 1])))
             throw new IllegalStateException("Invalid or overflowing raw render timeline");
         times[count] = now;
-        terrain[count] = changedTerrain;
         redraws[count++] = redraw;
     }
 
@@ -80,20 +93,41 @@ final class HologramFieldTrace {
         row.addProperty("dragEvents", motions);
         JsonArray ns = new JsonArray(), raster = new JsonArray();
         for (int i = 0; i < count; i++) {
-            ns.add(new com.google.gson.JsonPrimitive(times[i]));
-            raster.add(new com.google.gson.JsonPrimitive(redraws[i]));
+            ns.add(new JsonPrimitive(times[i]));
+            raster.add(new JsonPrimitive(redraws[i]));
         }
-        if ("expanded-idle".equals(
-            row.get("name")
-                .getAsString())) {
-            JsonArray changes = new JsonArray();
-            for (int i = 0; i < count; i++) changes.add(new com.google.gson.JsonPrimitive(terrain[i]));
-            row.add("terrainSerial", changes);
+        if (row.get("name")
+            .getAsString()
+            .startsWith("expanded-") && !loading) {
+            JsonArray frames = new JsonArray();
+            for (int i = 0; i < count; i++) frames.add(insetFrames[i].json());
+            row.add("insetFrames", frames);
         }
         row.add("renderNs", ns);
         row.add("redrawSerial", raster);
         if (loading) trace.add("unfold", row);
         else windows.add(row);
+    }
+
+    /** Compact receipt row; allocation/serialization occurs outside the measured frame path. */
+    static final class InsetFrame {
+
+        private static final String[] COLUMNS = { "insetSerial", "sourceSerial", "frames", "view", "scene", "terrain",
+            "meshRevision", "compiledCells", "sections", "failedSections", "newSections", "blocks", "lighting", "tiles",
+            "yawRad", "pitchRad", "span", "centerX", "centerY", "centerZ", "ceiling" };
+        long insetSerial, sourceSerial, frames, view, scene, terrain, meshRevision, compiledCells, sections,
+            failedSections, newSections, blocks, lighting, tiles;
+        double yaw, pitch, span, x, y, z, ceiling;
+
+        JsonArray json() {
+            JsonArray row = new JsonArray();
+            for (long n : new long[] { insetSerial, sourceSerial, frames, view, scene, terrain, meshRevision,
+                compiledCells, sections, failedSections, newSections, blocks, lighting, tiles })
+                row.add(new JsonPrimitive(n));
+            for (double n : new double[] { yaw, pitch, span, x, y, z }) row.add(new JsonPrimitive(n));
+            row.add(new JsonPrimitive(Double.toString(ceiling)));
+            return row;
+        }
     }
 
     void finish(int rgbaFrames) {

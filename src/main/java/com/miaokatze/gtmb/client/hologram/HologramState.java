@@ -30,6 +30,8 @@ final class HologramState {
 
     final NBTTagCompound data;
     final String session;
+    // The shared capability rows belong to the structure that actually published them.
+    final boolean staleCapabilities;
     final List<Cell> cells;
     final List<Material> materials;
     final HologramControllerMaterialCounts controllerMaterialCounts;
@@ -80,6 +82,7 @@ final class HologramState {
         nativeViewport = viewport;
         data = metadata(metadata);
         session = data.getString("session");
+        staleCapabilities = false;
         cells = viewport.cells;
         regions = viewport.regions;
         structureMembers = viewport.memberships;
@@ -147,6 +150,7 @@ final class HologramState {
         changedIndices = new int[0];
         data = ready.data;
         session = data.getString("session");
+        staleCapabilities = false;
         parsedCells = ready.compactViewport == null ? ready.cellPosition : 0;
         if (ready.compactViewport != null) {
             compactViewport = ready.compactViewport;
@@ -239,6 +243,7 @@ final class HologramState {
         localMaterialIndex = null;
         data = metadata(fresh);
         session = data.getString("session");
+        staleCapabilities = false;
         compactViewport = geometry.compactViewport;
         cells = geometry.cells;
         regions = geometry.regions;
@@ -312,6 +317,7 @@ final class HologramState {
         localMaterialIndex = decorated.localMaterialIndex;
         data = decorated.data;
         session = decorated.session;
+        staleCapabilities = decorated.staleCapabilities;
         cells = decorated.cells;
         plainDisplayExamples = decorated.plainDisplayExamples;
         materials = decorated.materials;
@@ -347,6 +353,7 @@ final class HologramState {
         data = metadata(ready.data, false);
         data.setBoolean("displayPartial", true);
         session = data.getString("session");
+        staleCapabilities = false;
         parsedCells = count;
         List<Cell> prefix = new ArrayList<>(count);
         for (int i = 0; i < count; i++) prefix.add(ready.pages.get(i >> 8)[i & 255]);
@@ -895,6 +902,12 @@ final class HologramState {
             data.setTag("processing", processing);
         }
         session = presentationSession;
+        staleCapabilities = !updates.hasKey("capabilities") && (base.staleCapabilities
+            || !data.getString("activeStructure")
+                .equals(base.data.getString("activeStructure"))
+            || !data.getString("generation")
+                .equals(base.data.getString("generation"))
+            || !session.equals(base.session));
         NBTTagList rows = patch.getTagList("cells", 10);
         parsedCells = rows.tagCount();
         changedIndices = new int[parsedCells];

@@ -397,10 +397,12 @@ public final class HologramClient {
     static boolean cameraContext() {
         // Input eligibility and an already-owned camera lease are separate: construction blocks input,
         // but closing the review or receiving progress must not reset the player's view.
-        return cameraEligible() || HologramIsometricCamera.INSTANCE.active()
-            && projectorWorld(com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks.isAutomaticPauseScreen())
-            && HologramLocalPlacement.INSTANCE.activeHeld()
-            && HologramLocalPlacement.INSTANCE.submitting();
+        if (cameraEligible()) return true;
+        if (!HologramIsometricCamera.INSTANCE.active()) return false;
+        var local = HologramLocalPlacement.INSTANCE;
+        return local.locked() && local.worldDisplay(System.nanoTime()) != null
+            || HologramIsoSite.retainedDisplay() != null
+            || local.activeHeld() && local.submitting();
     }
 
     static boolean continuousActive() {
@@ -437,12 +439,14 @@ public final class HologramClient {
     }
 
     static double[] focusBounds() {
-        var site = HologramIsoSite.get();
-        if (site != null && site.displayed() != null) {
-            var b = site.displayed()
-                .worldBounds();
+        var display = HologramIsoSite.retainedDisplay();
+        if (display != null) {
+            var b = display.worldBounds();
             return new double[] { b[0], b[1], b[2], b[3], b[4], b[5] };
         }
+        var retained = HologramLocalPlacement.INSTANCE;
+        if (retained.locked() && retained.worldDisplay(System.nanoTime()) != null)
+            return HologramWorldMesh.projectionBounds(retained.display(), retained.anchor());
         var stage = worldStage();
         if (stage == HologramWorldFlow.Stage.LOCKED) return lockedProjectionBounds();
         if (stage == HologramWorldFlow.Stage.MOVING) {
@@ -743,9 +747,13 @@ public final class HologramClient {
         if (HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active()) return;
         if (button != 0 || !HologramIsometricCamera.INSTANCE.active() || HologramBackgroundTasks.busy()) return;
         if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()) return;
-        // Plain clicks on a locked projection belong to the move gesture. Ctrl+click still reviews immediately.
+        // Select on first click. A second click on this same projection enters placement adjustment.
         if (HologramLocalPlacement.INSTANCE.activeHeld() && !HologramLocalPlacement.INSTANCE.submitting()
             && HologramIsometricCamera.INSTANCE.projectionClick()) return;
+        if (!controlHeld() && !altHeld()
+            && !shiftHeld()
+            && HologramIsoSite.get() != null
+            && HologramIsometricCamera.INSTANCE.siteCellClick()) return;
         if (!cameraPlacementClickAllowed()) return;
         usePressFence.observe(false, false);
         if (HologramCutClient.INSTANCE.cameraClick(button)) return;
@@ -1270,7 +1278,9 @@ public final class HologramClient {
         if (isometric) HologramDock.INSTANCE.hide();
         boolean localPlacementActive = projector && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting();
-        if (!isometric && placement.isEmpty() && (localPlacementActive || HologramIsoSite.hasTarget()))
+        if (!isometric && placement.isEmpty()
+            && (localPlacementActive || HologramIsoSite.retainedDisplay() != null
+                || HologramLocalPlacement.INSTANCE.worldDisplay(now) != null))
             HologramFieldScreen.passive(event.resolution, now, event.partialTicks);
         boolean bgBusy = projector && HologramBackgroundTasks.busy() && !HologramBackgroundTasks.ownedPlacementTask();
         NBTTagCompound areaSelection = localAreaRenderSelection();
@@ -1639,6 +1649,8 @@ public final class HologramClient {
         advanceSnapshotFlow();
         HologramLibraryClient.INSTANCE.tick();
         HologramLocalPlacement.INSTANCE.tick();
+        HologramIsoStructure.INSTANCE.tickDirect();
+        HologramWorldTools.releaseLayer();
         HologramCutClient.INSTANCE.tick();
         HologramLocalControllerGhost.tickHeld(mc);
         advanceLocalAreaCapture(mc);

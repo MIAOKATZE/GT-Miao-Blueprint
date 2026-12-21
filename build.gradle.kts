@@ -71,6 +71,9 @@ val hologramTestClasspath = sourceSets.getByName("test").runtimeClasspath +
         dependencies.create("curse.maven:minefactory-reloaded-66672:2366150")
     ).apply { isTransitive = false }
 
+// The headless controller fixtures link the same Minecraft / GT tile signatures as the JavaExec suite.
+tasks.named<Test>("test") { classpath = hologramTestClasspath }
+
 tasks.register<JavaExec>("runHologramTest") {
     group = "verification"
     description = "Runs independent projector, blueprint, resources, rotation, rendering and packet regressions."

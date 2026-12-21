@@ -6,8 +6,12 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import java.io.IOException;
+import java.util.ArrayList;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 
 /** Probe only the requested model at explicitly selected positions. Never narrow a submitted batch. */
 final class HologramHatchBatch {
@@ -26,6 +30,38 @@ final class HologramHatchBatch {
         else if (HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model)) matching++;
         else if (!compatible(facings.read(cell, model), preservedFacing(cell))) facingConflicts++;
         else changes++;
+    }
+
+    /** Refresh each offer by position. Only merge into the private draft after the entire selection passes. */
+    static void merge(NBTTagCompound settings, HologramState source, HologramSelection selected, ItemStack model,
+        HologramLocalControllerEdits.DeclarationDetails details, Facings facings) throws IOException {
+        int limit = HologramStockNativeWire.MAX_EXPLICIT_CHOICES;
+        if (selected.size() > limit)
+            throw new IOException(projectorOr("native.selection.selection_limit", "每次最多修改 %s 格，请缩小选区。", limit));
+        if (selected.size() < 2 || !HologramLocalControllerEdits.isNativeHatch(model))
+            throw HologramIsoDeclaration.invalidChoice();
+        var check = new HologramHatchBatch();
+        var rows = new ArrayList<HologramState.Cell>();
+        for (int index : selected.indices()) {
+            var before = source.cells.get(index);
+            var cell = details.read(before);
+            if (cell == null || cell.index != index
+                || cell.x != before.x
+                || cell.y != before.y
+                || cell.z != before.z
+                || HologramNativeDifference.removedFromTarget(cell)) throw HologramIsoDeclaration.invalidChoice();
+            check.check(cell, model, (target, stack) -> {
+                int[] legal = facings.read(target, stack);
+                int facing = preservedFacing(target);
+                if (compatible(legal, facing)) rows.add(
+                    new HologramState.Cell(
+                        target.index,
+                        HologramLocalControllerEdits.hatchPlacementRow(target, stack, facing, legal)));
+                return legal;
+            });
+        }
+        if (!check.ready()) throw new IOException(check.note());
+        HologramLocalControllerEdits.mergeNativeChoices(settings, rows, false);
     }
 
     static int preservedFacing(HologramState.Cell cell) {

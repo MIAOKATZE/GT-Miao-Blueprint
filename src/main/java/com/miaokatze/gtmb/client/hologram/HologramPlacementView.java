@@ -8,15 +8,22 @@ import net.minecraft.client.Minecraft;
 
 import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.Dialog;
+import com.github.bsideup.jabel.Desugar;
 import com.miaokatze.miaoui.widget.MiaoButton;
 import com.miaokatze.miaoui.widget.MiaoControls.MiaoCheckbox;
 
 /** A view choice accompanies one placement request. It never confirms a material quote. */
 enum HologramPlacementView {
 
-    NORMAL("normal", "常规", "移动视角，用准星对准位置。"),
-    FIELD("field", "现场", "保留第一人称，用鼠标操作等距小窗。"),
-    ISO("iso", "等距", "从上方观察整座建筑，调整布局。");
+    NORMAL("normal", "常规", "用准星定位，Shift+%s 开关编辑面板。"),
+    ISO("iso", "等距", "从上方调整布局，按 %s 返回常规视角。");
+
+    /** Panel presentation travels with the placement, never as a third selectable viewpoint. */
+    @Desugar
+    record Entry(HologramPlacementView view, boolean openPanel) {}
+
+    static final Entry NORMAL_PANEL = new Entry(NORMAL, true);
+    final Entry entry = new Entry(this, false);
 
     private final String key, name, hint;
 
@@ -28,6 +35,12 @@ enum HologramPlacementView {
 
     String label() {
         return text(key, name);
+    }
+
+    String hint() {
+        String toggle = HologramIsometricCamera.INSTANCE.toggleLabel();
+        return HologramClient.isoKeyBound(toggle) ? HologramUiText.projectorOr("view." + key + ".hint", hint, toggle)
+            : HologramClient.text("guide.bindIso", "请在控制设置中绑定等距视角按键。");
     }
 
     static String text(String key, String fallback) {
@@ -45,8 +58,9 @@ enum HologramPlacementView {
             return;
         }
         var prefs = HologramEditorPreferences.get(mc.mcDataDir);
-        if (prefs.fixedView() && !HologramClient.shiftHeld()) {
-            dispatch(prefs.view(), start);
+        var automatic = prefs.automaticEntry(HologramClient.shiftHeld());
+        if (automatic != null) {
+            dispatch(automatic, start);
             return;
         }
         var world = mc.theWorld;
@@ -66,13 +80,13 @@ enum HologramPlacementView {
     }
 
     // Only the synchronous admission to the library/structure loader reads this value.
-    private static HologramPlacementView requested;
+    private static Entry requested;
 
-    static HologramPlacementView requested() {
+    static Entry requested() {
         return requested;
     }
 
-    private static void dispatch(HologramPlacementView mode, Runnable action) {
+    private static void dispatch(Entry mode, Runnable action) {
         var previous = requested;
         requested = mode;
         try {
@@ -82,11 +96,11 @@ enum HologramPlacementView {
         }
     }
 
-    private static HologramPlacementView pending;
+    private static Entry pending;
     private static HologramState expected;
 
-    static void installed(HologramPlacementView mode) {
-        pending = mode == NORMAL ? null : mode;
+    static void installed(Entry mode) {
+        pending = mode;
         expected = pending == null ? null : HologramLocalPlacement.INSTANCE.display();
     }
 
@@ -97,16 +111,36 @@ enum HologramPlacementView {
         installed(null);
         var local = HologramLocalPlacement.INSTANCE;
         if (target == null || local.display() != target || !local.activeHeld() || local.submitting()) return;
-        // Only a newly installed placement may need its first aim before a world frame has been drawn.
-        if (mode == FIELD && HologramClient.worldInputFocused()) local.initializeAim();
-        enter(mode);
+        apply(mode, local);
     }
 
-    static void enter(HologramPlacementView mode) {
-        if (!HologramClient.worldInputFocused() || !HologramClient.cameraEligible()) return;
-        if (mode == FIELD) HologramFieldScreen.begin();
-        // Only an explicit keyboard gesture starts a flight animation.
-        if (mode == ISO && !HologramIsometricCamera.INSTANCE.active()) HologramIsometricCamera.INSTANCE.open();
+    static void enter(Entry mode) {
+        apply(mode, null); // A real controller is a source, not a newly installed carried placement.
+    }
+
+    private static void apply(Entry mode, HologramLocalPlacement fresh) {
+        if (mode == null || !HologramClient.worldInputFocused() || !HologramClient.cameraEligible()) return;
+        var camera = HologramIsometricCamera.INSTANCE;
+        if (mode.view() == ISO) {
+            if (!camera.active()) camera.open(); // Only an explicit key starts a flight animation.
+            return;
+        }
+        // The camera can remain active behind the editor. An explicit NORMAL must also leave that lease.
+        if (camera.active()) {
+            if (mode.openPanel()) HologramFieldScreen.backFromCamera();
+            camera.close();
+        }
+        if (mode.openPanel()) {
+            if (fresh != null) fresh.initializeAim();
+            HologramFieldScreen.begin();
+        }
+    }
+
+    static void completeChoice(boolean accept, BooleanSupplier current, HologramEditorPreferences prefs, Entry choice,
+        boolean remember, Runnable start) {
+        if (!accept || !current.getAsBoolean()) return;
+        prefs.view(choice, remember);
+        dispatch(choice, start);
     }
 
     private static final class Picker {
@@ -115,7 +149,7 @@ enum HologramPlacementView {
         private final HologramEditorPreferences prefs;
         private final BooleanSupplier current;
         private final Runnable start;
-        private HologramPlacementView choice;
+        private Entry choice;
         private ModularPanel dialog;
         private boolean remember, answered;
 
@@ -124,7 +158,7 @@ enum HologramPlacementView {
             this.root = root;
             this.prefs = prefs;
             this.start = start;
-            choice = prefs.view();
+            choice = prefs.entry();
         }
 
         ModularPanel build() {
@@ -134,24 +168,26 @@ enum HologramPlacementView {
                 .background(HologramMuiTheme.CLOTH);
             HologramMuiTheme.header(panel, () -> text("title", "选择放置方式"), 306);
             for (var mode : values()) {
-                int x = 12 + 96 * mode.ordinal();
+                int x = 12 + 146 * mode.ordinal();
                 panel.child(
                     new MiaoButton(HologramEditorTheme.SKIN).name("view." + mode.key)
                         .variant(MiaoButton.Variant.ROW)
-                        .selectedIf(() -> choice == mode)
-                        .icon(switch (mode) {
-                        case NORMAL -> "eye";
-                        case FIELD -> "pin";
-                        case ISO -> "layers";
-                        })
+                        .selectedIf(() -> choice.view() == mode)
+                        .icon(mode == NORMAL ? "eye" : "layers")
                         .label(mode::label)
-                        .action(() -> choice = mode)
+                        .action(() -> choice = mode.entry)
                         .pos(x, 40)
-                        .size(90, 29));
+                        .size(136, 29));
             }
             panel.child(
-                HologramMuiTheme
-                    .label(() -> text(choice.key + ".hint", choice.hint), 15, 71, 276, 22, HologramMuiTheme.TEXT));
+                HologramMuiTheme.label(
+                    () -> choice.view()
+                        .hint(),
+                    15,
+                    71,
+                    276,
+                    22,
+                    HologramMuiTheme.TEXT));
             panel.child(
                 new MiaoCheckbox(
                     HologramEditorTheme.SKIN,
@@ -175,9 +211,7 @@ enum HologramPlacementView {
             root.deferAction(() -> {
                 if (Minecraft.getMinecraft().currentScreen != root || !dialog.isOpen()) return;
                 dialog.closeIfOpen();
-                if (!accept || !current.getAsBoolean()) return;
-                prefs.view(choice, remember);
-                dispatch(choice, start);
+                completeChoice(accept, current, prefs, choice, remember, start);
             });
         }
     }

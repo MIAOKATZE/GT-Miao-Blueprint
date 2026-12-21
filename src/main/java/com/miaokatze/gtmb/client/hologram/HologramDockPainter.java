@@ -116,6 +116,8 @@ final class HologramDockPainter {
             }
             return;
         }
+        if (face.field && face.canRotate && !face.editing)
+            label(HologramFieldScreen.dimensions(), x + 8, y + 44, 85, 18, HologramEditorTheme.TEXT);
         String hint = face.field && face.adjustable ? text("field.nudge")
             : face.field ? withKey("field.hint", face.toggleKey)
                 : face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);

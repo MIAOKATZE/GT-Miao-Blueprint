@@ -86,6 +86,16 @@ final class HologramRenderer {
         }
     }
 
+    static void replaceDraft(HologramState previous, HologramState next, Set<HologramRegionCache.Key> changed) {
+        if (changed == null || changed.isEmpty() || MiaoVisonLiteRenderer.renderMetadataChanged(previous, next)) {
+            releaseWorldFor(previous);
+            return;
+        }
+        try (HologramPreviewAssets.Scope ignored = WORLD.enter()) {
+            MiaoVisonLiteRenderer.worldSnapshotChanged(previous, next, changed, WORLD);
+        }
+    }
+
     static void world(HologramState state, float partialTicks) {
         if (HologramAssemblyAnimation.previewInFlight(state)) return;
         if (!HologramInputContext.allowsWorldModel(state)) {

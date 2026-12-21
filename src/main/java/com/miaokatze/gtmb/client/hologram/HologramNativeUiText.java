@@ -36,6 +36,25 @@ final class HologramNativeUiText {
         return raw;
     }
 
+    static String channelSummary(NBTTagCompound cap, String name, String value, boolean replacement,
+        NBTTagCompound observed) {
+        String id = cap.getString("id");
+        if ("_hatch_candidate".equals(id)) return value;
+        if (!replacement && !cap.getBoolean("explicit")
+            && !"main".equals(id)
+            && !"presence".equals(cap.getString("kind"))) value += " (" + cap.getInteger("current") + ")";
+        if (observed == null) return name + " · " + value;
+        String site = observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
+            : projectorOr("native.ui.unverified_298", "未确认");
+        return projectorOr("native.replace.channel_target", "%1$s · 现场 %2$s · 目标 %3$s", name, site, value);
+    }
+
+    static String optionText(NBTTagCompound option, String label, boolean hatch, boolean selected) {
+        String value = Integer.toString(option.getInteger("value"));
+        if (option.getBoolean("present") && !hatch && !value.equals(label)) label = value + " · " + label;
+        return (selected ? "✓ " : "") + label;
+    }
+
     static String optionLabel(NBTTagCompound option) {
         String raw = option.getString("label");
         if (option.hasKey("item", 10)) return raw;

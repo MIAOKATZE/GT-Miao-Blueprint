@@ -283,6 +283,21 @@ final class HologramFieldInput implements AutoCloseable {
         pointer.deliverToScreen(button, down, delta);
     }
 
+    void isoClick(com.miaokatze.miaokatzecore.client.camera.CameraFrame frame, int x, int y) throws Exception {
+        checkOwner();
+        require(
+            stableMainIso() && frame == HologramIsometricCamera.INSTANCE.navigationFrame()
+                && x >= 0
+                && y >= 0
+                && x < frame.scaledWidth()
+                && y < frame.scaledHeight()
+                && !HologramDock.INSTANCE.contains(x, y),
+            "No current native ISO world target");
+        pointer.gui(frame, x, y);
+        pointer.worldButton(true);
+        pointer.worldButton(false);
+    }
+
     void click(int x, int y) throws Exception {
         pointer(x, y, 0, true, 0);
         pointer(x, y, 0, false, 0);

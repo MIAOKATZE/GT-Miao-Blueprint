@@ -19,41 +19,67 @@ final class HologramProjectionInput {
 
     private HologramProjectionInput() {}
 
-    static boolean firstPerson(Minecraft mc, int button) {
-        if (!LOCAL.locked() || !LOCAL.carried()
+    private static final com.miaokatze.gtmb.hologram.HologramPreviewPose IDENTITY = new com.miaokatze.gtmb.hologram.HologramPreviewPose();
+
+    static double reach(double vanilla, double obstacle) {
+        if (!Double.isFinite(vanilla) || vanilla <= 0 || Double.isNaN(obstacle) || obstacle <= 0) return 0;
+        return Math.min(vanilla, obstacle);
+    }
+
+    static HologramAdjustPick.Pick aim(Minecraft mc, HologramState state, boolean site) {
+        if (state == null || mc.playerController == null
+            || mc.thePlayer == null
             || mc.currentScreen != null
             || mc.gameSettings.hideGUI
             || mc.gameSettings.thirdPersonView != 0
             || HologramIsometricCamera.INSTANCE.active()
+            || !mc.inGameHasFocus
             || HologramClient.shiftHeld()
             || HologramClient.altHeld()
             || HologramClient.controlHeld()
-            || HologramBackgroundTasks.busy()) return false;
-        boolean hatch = button == 1 && LOCAL.hatchShortcut(mc);
-        if (!hatch && (button != 0 || !HologramIsoStructure.INSTANCE.available())) return false;
-        var shown = MiaoVisonLiteRenderer.lastWorldRenderWitness();
-        var state = LOCAL.display();
-        if (shown == null || shown.state != state
-            || shown.lists == 0
-            || !java.util.Arrays.equals(shown.anchor(), LOCAL.anchor())) return false;
+            || HologramBackgroundTasks.busy()) return null;
         var eye = mc.thePlayer.getPosition(1f);
         var look = mc.thePlayer.getLook(1f);
+        double obstacle = Double.POSITIVE_INFINITY;
+        var block = mc.objectMouseOver;
+        if (block != null && block.hitVec != null
+            && block.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.MISS)
+            obstacle = eye.distanceTo(block.hitVec);
+        double limit = reach(mc.playerController.getBlockReachDistance(), obstacle);
+        if (limit <= 0) return null;
         var ray = new CameraRay(eye.xCoord, eye.yCoord, eye.zCoord, look.xCoord, look.yCoord, look.zCoord);
-        double limit = 64;
-        if (mc.objectMouseOver != null && mc.objectMouseOver.hitVec != null)
-            limit = Math.min(limit, eye.distanceTo(mc.objectMouseOver.hitVec) + .001);
-        var hit = HologramAdjustPick
-            .pick(state, LOCAL.anchor(), LOCAL.previewPose(), new RayInterval(ray, 0, limit), HeightSlice.disabled());
+        int[] at = site
+            ? new int[] { state.data.getInteger("x"), state.data.getInteger("y"), state.data.getInteger("z") }
+            : LOCAL.anchor();
+        var hit = HologramAdjustPick.pick(
+            state,
+            at,
+            site ? IDENTITY : LOCAL.previewPose(),
+            new RayInterval(ray, 0, limit),
+            HeightSlice.disabled());
+        return hit != null && hit.distance + .0001 < obstacle ? hit : null;
+    }
+
+    static boolean firstPerson(Minecraft mc, int button) {
+        boolean site = !LOCAL.locked() && HologramIsoSite.hasTarget();
+        if (!site && (!LOCAL.locked() || !LOCAL.carried())) return false;
+        boolean hatch = button == 1 && (site ? HologramLocalControllerEdits.isNativeHatch(mc.thePlayer.getHeldItem())
+            : LOCAL.hatchShortcut(mc));
+        if (!hatch
+            && (button != 0 || (site ? HologramIsoSite.get() == null : !HologramIsoStructure.INSTANCE.available())))
+            return false;
+        var shown = MiaoVisonLiteRenderer.lastWorldRenderWitness();
+        var state = site ? HologramIsoSite.retainedDisplay() : LOCAL.worldDisplay(System.nanoTime());
+        if (shown == null || shown.state != state
+            || shown.lists == 0
+            || !site && !java.util.Arrays.equals(shown.anchor(), LOCAL.anchor())) return false;
+        var hit = aim(mc, state, site);
         if (hit == null) return false;
-        var inventory = mc.thePlayer.inventory;
-        int slot = inventory.currentItem;
-        var choice = hatch ? mc.thePlayer.getHeldItem()
-            .copy() : null;
-        if (hatch) inventory.currentItem = LOCAL.projectorSlot();
+        if (site) return HologramIsoSite.interactCell(state, hit, hatch);
         var editor = HologramIsoStructure.INSTANCE;
-        if (editor.available()) HologramFieldScreen.begin();
-        if (HologramFieldScreen.open()) editor.pickFromWorld(hit, choice);
-        else if (hatch) inventory.currentItem = slot;
+        if (hatch) return editor.useHatch(hit, mc.thePlayer.getHeldItem());
+        HologramFieldScreen.begin();
+        if (HologramFieldScreen.open()) editor.pickFromWorld(hit, null);
         return true;
     }
 
@@ -73,23 +99,34 @@ final class HologramProjectionInput {
         if (f == null) return false;
         int x = (int) ((px + .5) * f.scaledWidth() / f.displayWidth());
         int y = (int) ((f.displayHeight() - py - .5) * f.scaledHeight() / f.displayHeight());
-        var ray = HologramAdjust.interval(f, x, y);
-        if (ray == null || !Double.isFinite(HologramAdjustPick.hit(LOCAL, ray, f.displayedSlice()))) {
+        var hit = HologramWorldTools.hit(f, x, y, null);
+        if (hit == null) {
             first = null;
             return false;
         }
+        if (!moveGesture(f.ownerEpoch(), x, y) && HologramIsoStructure.INSTANCE.available())
+            HologramIsoStructure.INSTANCE.pickFromIso(hit);
+        return true;
+    }
+
+    static boolean moveGesture(long epoch, int x, int y) {
         long now = System.nanoTime();
-        if (firstEpoch == f.ownerEpoch()
-            && doubleClick(first, LOCAL.dockIdentity(), deadline - now, x - firstX, y - firstY)) {
+        if (HologramClient.controlHeld() || HologramClient.shiftHeld() || HologramClient.altHeld()) {
             first = null;
+            return false;
+        }
+        if (firstEpoch == epoch && doubleClick(first, LOCAL.dockIdentity(), deadline - now, x - firstX, y - firstY)) {
+            first = null;
+            HologramIsoStructure.INSTANCE.finish();
             HologramAdjust.INSTANCE.action(HologramDockFace.Action.ADJUST);
+            return true;
         } else {
-            firstEpoch = f.ownerEpoch();
+            firstEpoch = epoch;
             first = LOCAL.dockIdentity();
             deadline = now + DOUBLE_NS;
             firstX = x;
             firstY = y;
         }
-        return true;
+        return false;
     }
 }

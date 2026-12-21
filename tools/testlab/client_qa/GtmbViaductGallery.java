@@ -557,6 +557,8 @@ public final class GtmbViaductGallery {
             require(framesNs.size()<900,"Unexpected ISO recording duration");
             if("field-5d".equals(film)) require((framesNs.size()+1L)*pixels.capacity()<=FIELD_RAW_LIMIT,
                 "5D raw film exceeded its fixed byte budget");
+            if("field-first-person".equals(fieldShot) || "field-open".equals(fieldShot))
+                call(fieldProbe,"observeInsetFrame",fieldShot,framesNs.size(),now);
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
             try {

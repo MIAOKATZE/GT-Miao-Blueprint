@@ -1129,16 +1129,10 @@ final class HologramUiPreview {
             editAction("rotateTextVertical");
             return true;
         }
-        if (key == Keyboard.KEY_A && modifiers == 1) {
-            this.selection.all(ui.session.state());
-            this.selected = this.selection.first();
-            ui.config.syncTargetSelectors();
-            return true;
-        }
-        if (key == Keyboard.KEY_T && (modifiers == 0 || modifiers == 1) && this.selected >= 0) {
-            this.selection.selectRelated(ui.session.state(), modifiers == 1);
-            this.selected = this.selection.first();
-            ui.config.syncTargetSelectors();
+        String command = ui.tools.commands()
+            .match(key, modifiers);
+        if (this.selection.command(ui.session.state(), command)) {
+            selectionChangedByPlayer();
             return true;
         }
         int binding = ui.shortcuts.keyBindings()

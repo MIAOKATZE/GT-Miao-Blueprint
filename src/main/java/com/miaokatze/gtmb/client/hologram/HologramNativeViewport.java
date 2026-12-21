@@ -129,6 +129,53 @@ final class HologramNativeViewport {
         }
     }
 
+    /**
+     * Compare immutable native runs off the render thread. Palette numbers can change even for unchanged cells.
+     * Return null for changed topology, edited documents or a broad rebuild. No positional cells are materialized.
+     */
+    Set<HologramRegionCache.Key> changedSections(HologramNativeViewport old) {
+        if (old == null || !old.edited.isEmpty()
+            || !edited.isEmpty()
+            || !Arrays.equals(bounds, old.bounds)
+            || !index.regions.keySet()
+                .equals(old.index.regions.keySet()))
+            return null;
+        var changed = new HashSet<HologramRegionCache.Key>();
+        Map<Long, Set<Long>> equivalent = new HashMap<>();
+        for (var entry : index.regions.entrySet()) {
+            var key = entry.getKey();
+            var after = entry.getValue();
+            var before = old.index.regions.get(key);
+            if (after.size != before.size) return null;
+            int a = 0, b = 0;
+            for (int offset = 0; offset < after.size;) {
+                int da = offset - (a == 0 ? 0 : after.ends[a - 1]);
+                int db = offset - (b == 0 ? 0 : before.ends[b - 1]);
+                int local = after.locals[a] + da;
+                if (local != before.locals[b] + db || after.starts[a] + da != before.starts[b] + db) return null;
+                int end = Math.min(after.ends[a], before.ends[b]);
+                long next = after.descriptors[a], prior = before.descriptors[b];
+                var known = equivalent.computeIfAbsent(next, unused -> new HashSet<>());
+                if (!known.contains(prior)) {
+                    if (descriptors.get(next).source.row.equals(old.descriptors.get(prior).source.row))
+                        known.add(prior);
+                    else {
+                        int x = (key.x << 4) + (local & 15);
+                        int y = (key.y << 4) + (local >> 8);
+                        int z = (key.z << 4) + ((local >> 4) & 15);
+                        HologramRegionCache.affect(changed, x, y, z);
+                        if (end - offset > 1) HologramRegionCache.affect(changed, x + end - offset - 1, y, z);
+                        if (changed.size() > 1024) return null;
+                    }
+                }
+                offset = end;
+                if (offset == after.ends[a]) a++;
+                if (offset == before.ends[b]) b++;
+            }
+        }
+        return changed;
+    }
+
     static final class Index {
 
         final Map<HologramRegionCache.Key, RegionRanges> regions = new LinkedHashMap<>();

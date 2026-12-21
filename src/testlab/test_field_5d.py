@@ -2,6 +2,7 @@
 import copy
 import importlib.util
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -45,7 +46,7 @@ def visual_trace(trace, meta):
     times = meta["framesNs"]
     def event_at_frame(i):
         return times[i-1] + 50_000_000
-    for label, key, button in (("field-move-held", "moveGesture", 0), ("field-turn-held", "turnGesture", 1)):
+    for label, key, button in (("field-left-held", "leftGesture", 0), ("field-right-held", "rightGesture", 1)):
         middle = meta[label]
         trace[key] = dict(button=button, startX=20, startY=25, pressNs=event_at_frame(middle-3),
                           motions=[dict(x=20+i, y=25+i, ns=event_at_frame(middle+i-3)) for i in range(1, 7)],
@@ -58,6 +59,8 @@ def visual_trace(trace, meta):
                                          readyNs=event_at_frame(meta[f"field-{name}"]),
                                          sawUnready=name=="channel", editable=True)
                                 for name in ("channel", "hatch")}
+    for name, row in trace["insetOrientations"].items():
+        row.update(frame=meta[name], ns=times[meta[name]])
     for row, (_, _, mark, _) in zip(trace["siteModes"], reader.SITE_MODES):
         frame = meta[mark]
         row["ns"] = event_at_frame(frame) + 10
@@ -91,7 +94,8 @@ def mode_trace():
     }
     result = []
     for i, (step, mode, _, cause) in enumerate(reader.SITE_MODES):
-        row = dict(step=step, mode=mode, ns=1_000*i + 900, gameFocus=mode != "field", orthographic=mode == "iso",
+        row = dict(step=step, view="iso" if mode == "iso" else "first-person", panelOpen=mode == "field",
+                   ns=1_000*i + 900, gameFocus=mode != "field", orthographic=mode == "iso",
                    site=dict(site) if 2 <= i < len(reader.SITE_MODES)-1 else False)
         if 3 <= i < len(reader.SITE_MODES)-1:
             row["draft"] = copy.deepcopy(draft)
@@ -121,28 +125,85 @@ def fixture_receipt(mode, main_slots=37):
                  inventory=[dict(area=area, slot=i) for area, n in (("main", main_slots), ("armor", 4)) for i in range(n)],
                  slotCounts=dict(main=main_slots, armor=4), selectedSlot=2)
     hatch = dict(x=169, y=19, z=184, model=12737, front=0)
-    trace = dict(v=3 if mode == "capture" else 1, mode=mode, runId="fixture", rgbaFrames=0, windows=windows(), marks=[],
+    trace = dict(v=5 if mode == "capture" else 1, mode=mode, runId="fixture", rgbaFrames=0, windows=windows(), marks=[],
                  isoKeyName="V", isoKeyCode=47, showcaseCells=5000, restoredLocalFixture=True, restoredOriginalGameFocus=True,
                  largeCamera=dict(sections=12, failedSections=0, frames=3),
-                 siteCamera=dict(sections=4, failedSections=0, frames=2),
+                 siteCamera=dict(sections=4, failedSections=0, frames=2), unfoldCamera=dict(sections=10, failedSections=0, frames=3),
                  syntheticDesktopFocus=True, firstPerson=fp, escaped=dict(fp), finalFirstPerson=dict(fp),
                  layout=dict(left=8, top=155, right=180, bottom=333, gridCenterY=237, screenWidth=640, screenHeight=360),
-                 beforeWorld=world, afterWorld=copy.deepcopy(world), unpaidHatch=hatch, pick={**hatch, "bufferRank": 45, "selectedRank": 45},
-                 largeAnchor=[160, 7, 176], dragAnchor=[165, 7, 170], nudgedAnchor=[165, 7, 169],
-                 raisedAnchor=[165, 8, 169], loweredAnchor=[165, 7, 169], isoReturn=True,
-                 mainIso=dict(owner="gtmb:blueprint", anchor=[165, 7, 169], sameBlueprintInstance=True),
+                 beforeWorld=world, afterWorld=copy.deepcopy(world), unpaidHatch=hatch, monitorKeptSiteSelection=True,
+                 firstPersonHatch=12737, firstPersonHatchDistance=3.25,
+                 pick={**hatch, "expectedRank": 45, "selectedRank": 45, "panelRank": 45, "viewport": "gtmb:blueprint",
+                       "xPixel": 100, "yPixel": 80, "panelReturn": {"fieldIntent": True, "exclusiveCore": True}},
+                 largeAnchor=[160, 7, 176], nudgedAnchor=[160, 7, 175],
+                 raisedAnchor=[160, 8, 175], loweredAnchor=[160, 7, 175], isoReturn=True,
+                 mainIso=dict(owner="gtmb:blueprint", yawDeg=225., pitchDeg=math.degrees(.62), anchor=[160, 7, 175], sameBlueprintInstance=True),
                  site=dict(controllerId=1000, anchor=[169, 16, 184], facing=5, firstPerson=True),
-                 zoom=dict(before=1., after=1.16), turn=dict(before=.8, after=1.1), layer=dict(before=56, after=55),
                  channel=dict(beforeTier=1, appliedTier=3, changedCells=16),
                  restoration=dict(originalSurvival=True, anchorAir=True, anchorBAir=True, remainingFootprintBlocks=0, loanSlotsEmpty=True),
                  maskActions=[dict(name=a, nativeDrained=True, worldInteractions=0, selectedSlot=2) for a in reader.MASKS])
     if mode == "capture":
+        view = dict(yawRad=math.radians(-225), pitchRad=.62, span=12., centerX=160., centerY=8., centerZ=176., ceiling="Infinity")
+        trace.update(initialView=view, folded=True, passiveLayout=compact_layout(), unfoldedLayout=compact_layout(), siteLayout=compact_layout(),
+                     monitorInputs=[dict(input=k, view=dict(view), planUnchanged=True, anchor=list(trace["largeAnchor"]))
+                                    for k in ("left-drag", "right-drag", "click", "wheel", "unfold")])
+        trace["insetOrientations"] = {
+            name: dict(panelOpen=name == "field-open", view=dict(view), playerYawDeg=fp["yaw"], playerPitchDeg=fp["pitch"])
+            for name in reader.ORIENTATION_SHOTS
+        }
         trace.update(projectedShellCells=33, siteModes=mode_trace(), sharedInsetReused=True, retiredSharedInset=True, layout=compact_layout())
     return dict(module="gtmb", status="PASS", runId="fixture", forcedStop=False, cleanup=dict(worldDeleted=True, helperRemoved=True),
                 checks=dict(realClient=True, status="PASS", runId="fixture", profile="iso-projection", field5d=trace))
 
 
 def compact_layout():
+    return dict(left=8, top=8, right=180, bottom=126, gridCenterY=75, scaleFactor=2,
+                screenWidth=640, screenHeight=360, bufferWidth=320, bufferHeight=180, targetSizeMatches=True)
+
+
+def v5_inset_window(trace, slot, changes=None, initial=None):
+    """One synthetic steady window, with exact sample alignment and counters derived from explicit mutations."""
+    key = reader.WINDOWS[slot]
+    row = trace["windows"][slot]
+    encode = lambda value: [value[k] for k in reader.INSET_COLUMNS]
+    sample = dict(insetSerial=1, sourceSerial=1, frames=5, view=1, scene=2, terrain=10,
+                  meshRevision=7, compiledCells=4999, sections=8, failedSections=0, newSections=8,
+                  blocks=0, lighting=0, tiles=0, yawRad=-3.9, pitchRad=.62, span=12.,
+                  centerX=160., centerY=8., centerZ=176., ceiling="Infinity")
+    start_serial = 15
+    if initial:
+        sample = dict(zip(reader.INSET_COLUMNS, initial["inset"]))
+        start_serial = initial["redrawSerial"]
+    before = sample["frames"]
+    start = dict(attached=True, settled=True, redrawSerial=start_serial, inset=encode(sample))
+    samples, redraws = [], []
+    for i in range(len(row["renderNs"])):
+        sample.update((changes or {}).get(i, {}))
+        samples.append(encode(sample))
+        redraws.append(start_serial + sample["frames"] - before)
+    row.update(insetFrames=samples, redrawSerial=redraws)
+    trace[key + "Start"] = start
+    trace[key + "End"] = dict(start, redrawSerial=redraws[-1], inset=samples[-1].copy())
+    return row
+
+
+def v5_timing_receipt():
+    r = fixture_receipt("timing")
+    trace = r["checks"]["field5d"]
+    trace.update(v=5, quietNs=350_000_000, unfold=windows()[2], layout=compact_layout(), passiveLayout=compact_layout(),
+                 retiredSharedInset=True, insetColumns=list(reader.INSET_COLUMNS))
+    trace["unfold"].update(name="expanded-loading", redrawSerial=list(range(33)))
+    for row in trace["windows"][2:]:
+        row["renderNs"] = [t + 2_000_000_000 for t in row["renderNs"]]
+    for key in reader.WINDOWS[:2]:
+        trace[key + "Start"] = trace[key + "End"] = dict(attached=False, redrawSerial=3)
+    v5_inset_window(trace, 2, {0: dict(meshRevision=8, view=2, frames=6)})
+    trace["unfoldEnd"] = copy.deepcopy(trace["expanded-idleStart"])
+    v5_inset_window(trace, 3, initial=trace["expanded-idleEnd"])
+    return r
+
+
+def historical_compact_layout():
     return dict(left=8, top=8, right=180, bottom=156, gridCenterY=75,
                 screenWidth=640, screenHeight=360, bufferWidth=448, bufferHeight=252)
 
@@ -167,7 +228,12 @@ class FieldEvidenceTest(unittest.TestCase):
         lookups = re.findall(r'\bfield\(\s*(inset|\w+\.class)\s*,\s*"(\w+)"\s*\)', source)
         actual = [("HologramMiniature" if owner == "inset" else owner.removesuffix(".class"), name)
                   for owner, name in lookups]
-        self.assertEqual(sum(owner == "HologramMiniature" for owner, _ in actual), 18)
+        expected = {"left": "int", "top": "int", "width": "int", "height": "int", "pixelWidth": "int",
+                    "pixelHeight": "int", "redraws": "int", "folded": "boolean", "texture": "WorldInset",
+                    "source": "HologramState", "yaw": "double", "revision": "long", "compiled": "int"}
+        self.assertCountEqual([name for owner, name in actual if owner == "HologramMiniature"], expected.keys())
+        # WorldInset internals are bound at runtime; this checkout's local source contract is the GTMB side.
+        actual = [p for p in actual if p[0] != "WorldInset"]
         self.assertCountEqual([pair for pair in actual if pair[0] != "HologramMiniature"],
                               [("HologramFieldScreen", "owner"), ("HologramFieldScreen", "mini"),
                                ("HologramIsometricCamera", "toggle"), ("HologramIsometricCamera", "queuedField"),
@@ -186,13 +252,148 @@ class FieldEvidenceTest(unittest.TestCase):
                         declared[owner, member] = kind
         missing = sorted(set(actual) - declared.keys())
         self.assertFalse(missing, f"Missing declared reflection fields: {missing}")
-        self.assertIn(("HologramMiniature", "texture"), actual)
-        self.assertEqual(declared["HologramMiniature", "texture"], "WorldInset")
+        self.assertEqual({key: declared["HologramMiniature", key] for key in expected}, expected)
         field = (ROOT/"src/main"/package/"HologramFieldScreen.java").read_text(encoding="utf8")
-        mini = (ROOT/"src/main"/package/"HologramMiniature.java").read_text(encoding="utf8")
         self.assertRegex(field, r"private\s+static\s+HologramMiniature\s+mini\s*;")
         self.assertRegex(source, r"return\s+mini\.get\(null\)\s*;")
-        self.assertRegex(mini, r"\bW\s*=\s*448\s*,\s*H\s*=\s*252\s*;")
+        self.assertIn("target.sizeMatches(pw, ph)", source)
+
+    def test_current_capture_rejects_monitor_edits_and_heading_inversion(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        for defect in ("anchor", "wheel", "pan", "sign", "stale", "pitch", "fold", "wrong-input", "panel-rank"):
+            copy_ = copy.deepcopy(trace)
+            if defect == "anchor":
+                copy_["monitorInputs"][0]["anchor"][0] += 1
+            elif defect == "wheel":
+                copy_["monitorInputs"][3]["view"]["span"] += 1
+            elif defect == "pan":
+                copy_["monitorInputs"][0]["view"]["centerX"] += 1
+            elif defect == "sign":
+                copy_["initialView"]["yawRad"] *= -1
+                for row in copy_["monitorInputs"]:
+                    row["view"] = dict(copy_["initialView"])
+            elif defect == "stale":
+                copy_["mainIso"]["yawDeg"] += 90
+            elif defect == "pitch":
+                copy_["mainIso"]["pitchDeg"] += 5
+            elif defect == "fold":
+                copy_["folded"] = False
+            elif defect == "wrong-input":
+                copy_["monitorInputs"].pop(1)
+            else:
+                copy_["pick"]["panelRank"] -= 1
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                reader.check_capture(copy_)
+
+    def test_expanded_drag_accepts_only_real_scene_or_terrain_invalidation(self):
+        start = dict(attached=True, frames=5, redrawSerial=5, scene=2, terrain=10, view=1, blocks=0, lighting=0, tiles=0, newSections=4)
+        end = dict(start, scene=3, frames=6, redrawSerial=6)
+        row = dict(name="expanded-drag", sceneSerial=[2, 3, 3], terrainSerial=[10, 10, 10], redrawSerial=[5, 6, 6])
+        trace = {"v": 4, "windows": [{}, {}, {}, row], "expanded-dragStart": start, "expanded-dragEnd": end}
+        self.assertEqual(reader.stationary(trace, 3), 1)
+        end["view"] += 1
+        with self.assertRaises(ValueError):
+            reader.stationary(trace, 3)
+        end["view"] -= 1
+        row["sceneSerial"] = [2, 2, 2]
+        end["scene"] = 2
+        with self.assertRaises(ValueError):
+            reader.stationary(trace, 3)
+
+    def test_v5_schema_matches_probe_columns(self):
+        trace = (ROOT/"src/testlab/java/com/miaokatze/gtmb/client/hologram/HologramFieldTrace.java").read_text()
+        columns, = re.findall(r'String\[\] COLUMNS = \{([^}]+)\}', trace)
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', columns)), reader.INSET_COLUMNS)
+
+    def test_v5_fixed_camera_real_dirty_mesh_matches_first_frame_refresh(self):
+        r = v5_timing_receipt()
+        with TemporaryDirectory(prefix=".field6c-timing-") as td:
+            path = Path(td)
+            publish(path, r)
+            result = reader.verify(path)
+        self.assertTrue(result["perFrameInvalidationsVerified"])
+        self.assertEqual(result["windows"]["expanded-idle"]["stationaryRedraws"],
+                         dict(total=1, mesh=1, scene=0, terrain=0))
+        self.assertEqual(result["windows"]["expanded-drag"]["stationaryRedraws"]["total"], 0)
+
+    def test_v5_stationary_accepts_compiled_source_scene_and_actual_terrain_independently(self):
+        trace = v5_timing_receipt()["checks"]["field5d"]
+        for delta in ({"meshRevision": 11}, {"compiledCells": 5012}, {"compiledCells": 4900}, {"sourceSerial": 2}):
+            with self.subTest(delta=delta):
+                v5_inset_window(trace, 3, {9: dict(delta, frames=6, view=2)})
+                self.assertEqual(reader.stationary_v5(trace, 3), dict(total=1, mesh=1, scene=0, terrain=0))
+        for details in ({"blocks": 1}, {"lighting": 1}, {"tiles": 1}, {"newSections": 9}, {"sections": 7}):
+            with self.subTest(details=details):
+                v5_inset_window(trace, 3, {
+                    8: dict(details, terrain=11), 9: dict(scene=3), 10: dict(frames=6),
+                    11: dict(scene=4, frames=7),
+                })
+                self.assertEqual(reader.stationary_v5(trace, 3), dict(total=2, mesh=0, scene=2, terrain=1))
+
+    def test_v5_stationary_rejects_extra_draw_and_refresh_counter_without_its_own_reason(self):
+        trace = v5_timing_receipt()["checks"]["field5d"]
+        for changes, message in (
+            ({1: dict(frames=6), 2: dict(scene=3)}, "without a fresh invalidation"),
+            ({1: dict(scene=3, frames=6), 2: dict(frames=7)}, "without a fresh invalidation"),
+            ({1: dict(terrain=11, blocks=1), 2: dict(frames=6), 3: dict(frames=7)}, "without a fresh invalidation"),
+            ({1: dict(meshRevision=8, frames=6, view=2), 2: dict(frames=7)}, "without a fresh invalidation"),
+            ({1: dict(view=2, scene=3, frames=6)}, "Core refresh not backed"),
+            ({1: dict(terrain=11, frames=6)}, "no real changed"),
+            ({1: dict(meshRevision=8, frames=6)}, "Core refresh not backed"),
+            ({1: dict(compiledCells=5000, view=2)}, "Core refresh not backed"),
+            ({1: dict(insetSerial=2, frames=6, view=2, sourceSerial=2)}, "target replaced"),
+        ):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                v5_inset_window(trace, 3, changes)
+                reader.stationary_v5(trace, 3)
+
+    def test_v5_drag_rejects_a_transient_actual_camera_change_even_with_real_mesh_refresh(self):
+        trace = v5_timing_receipt()["checks"]["field5d"]
+        for name, changed in zip(reader.CAMERA_PARAMS, (-2., .8, 14., 161., 9., 177., "14.0")):
+            with self.subTest(parameter=name):
+                row = v5_inset_window(trace, 3, {3: dict(meshRevision=8, view=2, frames=6)})
+                row["insetFrames"][3][reader.INSET_COLUMNS.index(name)] = changed
+                self.assertEqual(row["insetFrames"][0][-7:], row["insetFrames"][-1][-7:])
+                with self.assertRaisesRegex(ValueError, "expanded-drag frame 3: submitted camera moved"):
+                    reader.stationary_v5(trace, 3)
+
+    def test_v5_stationary_rejects_a_missing_frame_and_mismatching_end(self):
+        trace = v5_timing_receipt()["checks"]["field5d"]
+        row = v5_inset_window(trace, 3, {3: dict(meshRevision=8, view=2, frames=6)})
+        row["insetFrames"].pop(2)
+        with self.assertRaisesRegex(ValueError, "missing complete per-frame"):
+            reader.stationary_v5(trace, 3)
+        v5_inset_window(trace, 3, {3: dict(meshRevision=8, view=2, frames=6)})
+        trace["expanded-dragEnd"]["inset"][reader.INSET_COLUMNS.index("view")] += 1
+        with self.assertRaisesRegex(ValueError, "last measured frame"):
+            reader.stationary_v5(trace, 3)
+
+    def test_v5_each_captured_first_person_view_needs_its_own_correct_heading_and_pitch(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        reader.check_capture(trace)
+        for shot in reader.ORIENTATION_SHOTS:
+            for axis, angle in (("yawRad", 1.2), ("pitchRad", -.62)):
+                with self.subTest(shot=shot, axis=axis), self.assertRaisesRegex(ValueError, shot + ": signed"):
+                    sample = copy.deepcopy(trace)
+                    sample["insetOrientations"][shot]["view"][axis] = angle
+                    reader.check_capture(sample)
+        sample = copy.deepcopy(trace)
+        sample["insetOrientations"].pop("field-first-person")
+        with self.assertRaisesRegex(ValueError, "missing passive and panel"):
+            reader.check_capture(sample)
+
+    def test_v5_inset_orientation_must_be_from_the_marked_raw_frames(self):
+        meta, size, marks = clip()
+        index = reader.film_index(meta, size, marks)
+        trace = visual_trace(fixture_receipt("capture")["checks"]["field5d"], meta)
+        result = reader.check_film_actions(trace, meta, index)
+        self.assertEqual(result["insetOrientationFrames"], {k: index[k] for k in reader.ORIENTATION_SHOTS})
+        for shot in reader.ORIENTATION_SHOTS:
+            for part in ("frame", "ns"):
+                sample = copy.deepcopy(trace)
+                sample["insetOrientations"][shot][part] -= 1
+                with self.subTest(shot=shot, part=part), self.assertRaisesRegex(ValueError, shot + ": orientation not sampled"):
+                    reader.check_film_actions(sample, meta, index)
 
     def test_no_flag_leaves_old_iso_untouched(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -359,7 +560,7 @@ class FieldEvidenceTest(unittest.TestCase):
             result = reader.verify(path)
             self.assertTrue(result["reviewRequired"])
             self.assertFalse(result["layout"]["gridCenterInLowerHalf"])
-            self.assertEqual((result["layout"]["bufferWidth"], result["layout"]["bufferHeight"]), (448, 252))
+            self.assertEqual((result["layout"]["bufferWidth"], result["layout"]["bufferHeight"]), (320, 180))
             self.assertEqual(result["inventorySlots"], {"main": 37, "armor": 4})
             self.assertEqual(result["captureActions"]["returnDwellMs"], 600)
             self.assertEqual(len(result["keyframes"]), len(reader.SHOTS))
@@ -368,6 +569,23 @@ class FieldEvidenceTest(unittest.TestCase):
             publish(path, r)
             with self.assertRaisesRegex(ValueError, "restored registered client"):
                 reader.verify(path)
+
+    def test_blank_monitor_is_rejected_even_if_world_is_not_blank(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        w, h = 320, 180
+        box = trace["passiveLayout"]
+        pixels = bytearray((i//4) % 251 for i in range(w*h*4))
+        for y in range(h):
+            for x in range(w):
+                gx, gy = x*box["screenWidth"]/w, (h-1-y)*box["screenHeight"]/h
+                if box["left"] <= gx <= box["right"] and box["top"] <= gy <= box["bottom"]:
+                    i = 4*(w*y+x)
+                    pixels[i:i+4] = bytes(4)
+        with TemporaryDirectory(prefix=".field6c-offline-") as td:
+            raw = Path(td)/"film.rgba"
+            raw.write_bytes(pixels)
+            with self.assertRaisesRegex(ValueError, "blank inset interior"):
+                reader.picture_sanity(raw, {"width": w, "height": h}, {"field-first-person": {"frame": 0}}, trace)
 
     def test_capture_rejects_mask_leak_wrong_hatch_changed_world_and_iso(self):
         trace = fixture_receipt("capture")["checks"]["field5d"]
@@ -447,6 +665,8 @@ class FieldEvidenceTest(unittest.TestCase):
             (2, "input", {"selectedSlot": 4}, "original tool"),
             (2, "input", {"drainedTick": 20}, "next-tick"),
             (6, None, {"cameraOwner": "other:blueprint"}, "main ISO camera"),
+            (5, None, {"view": "field"}, "wrong mode"),
+            (5, None, {"panelOpen": False}, "wrong mode"),
             (7, "input", {"route": "FML"}, "next-tick consumption"),
             (7, "input", {"shift": False}, "exclusive main ISO"),
             (7, "input", {"exclusiveCore": False}, "exclusive main ISO"),
@@ -490,6 +710,14 @@ class FieldEvidenceTest(unittest.TestCase):
                 trace = fixture_receipt("capture", n)["checks"]["field5d"]
                 self.assertEqual(reader.check_capture(trace), {"main": n, "armor": 4})
 
+    def test_first_person_sample_requires_supported_model_in_reach(self):
+        for replacement in (dict(firstPersonHatch=1000), dict(firstPersonHatchDistance=5),
+                            dict(firstPersonHatchDistance=None), dict(firstPersonHatchDistance=True)):
+            trace = fixture_receipt("capture")["checks"]["field5d"]
+            trace.update(replacement)
+            with self.assertRaisesRegex(ValueError, "first-person hatch"):
+                reader.check_capture(trace)
+
     def test_inventory_rejects_omission_duplicate_reclassified_and_changed_content(self):
         trace = fixture_receipt("capture")["checks"]["field5d"]
         for defect, expected in (("omitted", "coverage"), ("duplicate", "duplicate"),
@@ -531,13 +759,13 @@ class FieldEvidenceTest(unittest.TestCase):
         meta, count, marks = clip()
         index = reader.film_index(meta, count, marks)
         trace = visual_trace(fixture_receipt("capture")["checks"]["field5d"], meta)
-        self.assertEqual(len(reader.check_film_actions(trace, meta, index)["move"]["heldFrames"]), 7)
-        for key in ("moveGesture", "turnGesture"):
+        self.assertEqual(len(reader.check_film_actions(trace, meta, index)["left"]["heldFrames"]), 7)
+        for key in ("leftGesture", "rightGesture"):
             sample = copy.deepcopy(trace)
             sample[key]["motions"][0]["ns"] = sample[key]["pressNs"] + 1
             with self.assertRaisesRegex(ValueError, "no actual captured frame"):
                 reader.check_film_actions(sample, meta, index)
-        index["field-turn"]["frame"] = index["field-turn-held"]["frame"]
+        index["field-right-release"]["frame"] = index["field-right-held"]["frame"]
         with self.assertRaisesRegex(ValueError, "post-release evidence"):
             reader.check_film_actions(trace, meta, index)
 
@@ -557,7 +785,7 @@ class FieldEvidenceTest(unittest.TestCase):
     def test_layout_requires_new_upper_left_buffer_without_discarding_legacy_timing_layout(self):
         trace = fixture_receipt("capture")["checks"]["field5d"]
         self.assertFalse(reader.layout(trace)["gridCenterInLowerHalf"])
-        for patch in ({"top": 10}, {"bufferWidth": 320}, {"bufferHeight": 240}, {"right": 500}, {"bottom": 168}):
+        for patch in ({"top": 10}, {"bufferWidth": 448}, {"bufferHeight": 240}, {"right": 500}, {"bottom": 168}):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 reader.layout({**trace, "layout": {**trace["layout"], **patch}})
         legacy = fixture_receipt("timing")["checks"]["field5d"]
@@ -577,7 +805,7 @@ class FieldEvidenceTest(unittest.TestCase):
     def test_v3_timing_keeps_v2_loading_and_framebuffer_gates(self):
         r = fixture_receipt("timing")
         trace = r["checks"]["field5d"]
-        trace.update(v=3, quietNs=350_000_000, unfold=windows()[2], layout=compact_layout(), retiredSharedInset=True)
+        trace.update(v=3, quietNs=350_000_000, unfold=windows()[2], layout=historical_compact_layout(), retiredSharedInset=True)
         trace["unfold"].update(name="expanded-loading", redrawSerial=list(range(33)))
         for row in trace["windows"][2:]:
             row["renderNs"] = [t + 2_000_000_000 for t in row["renderNs"]]

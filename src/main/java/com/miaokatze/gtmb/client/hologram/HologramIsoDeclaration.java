@@ -22,6 +22,9 @@ final class HologramIsoDeclaration {
 
     final ItemStack controller;
     final NBTTagCompound settings;
+    // Client-only view state. Never serialized as a target, quote or authorization.
+    int[] selectedOffsets = new int[0];
+    HologramEditHistory<NBTTagCompound> history = new HologramEditHistory<>();
 
     HologramIsoDeclaration(ItemStack controller, NBTTagCompound settings) {
         this.controller = controller.copy();
@@ -44,7 +47,7 @@ final class HologramIsoDeclaration {
         }
 
         boolean current() {
-            return stillEditing.getAsBoolean() && expected.current();
+            return stillEditing.getAsBoolean() && expected.draftCurrent();
         }
 
         void verifySource() throws IOException {
@@ -75,6 +78,15 @@ final class HologramIsoDeclaration {
             if (!HologramLocalControllerCapture.validSettings(source.settings)) throw unavailable();
             capture = HologramCarriedController
                 .openLocal(source.controller, held, source.settings, ExtendedFacing.of(ForgeDirection.NORTH));
+            collect();
+        }
+
+        Plan(HologramLocalControllerCapture site) {
+            capture = site;
+            collect();
+        }
+
+        private void collect() {
             try {
                 viewport = HologramCompactViewport.collect(capture);
             } catch (RuntimeException | LinkageError e) {
@@ -118,6 +130,18 @@ final class HologramIsoDeclaration {
             return HologramLocalControllerEdits.isNativeHatch(model)
                 ? capture.hatchPlacementFacings(cell.dx, cell.dy, cell.dz, model)
                 : new int[0];
+        }
+
+        void batch(NBTTagCompound settings, HologramSelection selected, ItemStack model) throws IOException {
+            HologramHatchBatch.merge(
+                settings,
+                state,
+                selected,
+                model,
+                cell -> details(cell.dx, cell.dy, cell.dz, settings),
+                (cell, stack) -> capture.acceptsHatchChoice(cell.index, cell.dx, cell.dy, cell.dz, stack)
+                    ? facings(cell, stack)
+                    : new int[0]);
         }
 
         void choose(NBTTagCompound settings, HologramState.Cell selected, ItemStack expected, int facing)

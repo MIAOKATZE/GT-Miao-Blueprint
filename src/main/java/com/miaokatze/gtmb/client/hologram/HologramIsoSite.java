@@ -8,6 +8,7 @@ import net.minecraft.util.MovingObjectPosition;
 
 import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
+import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Phase;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 
 /** A camera inspection owns a real installed controller, never a stack or a synthetic placement. */
@@ -21,6 +22,7 @@ final class HologramIsoSite {
     }
 
     private static HologramIsoSite active;
+    private final HologramLockedProjectionLifetime lifetime = new HologramLockedProjectionLifetime();
     final HologramClientStockNative.DeclarationSite declaration;
     final HologramClientStockNative.Context context;
     final HologramScreen screen;
@@ -41,6 +43,7 @@ final class HologramIsoSite {
         side = hit.sideHit;
         formation = HologramControllerFormation.revision(site.controller());
         screen = HologramScreen.isoSiteController(site.controller(), context.dimension(), side);
+        lifetime.start(System.nanoTime());
     }
 
     static boolean idleInput() {
@@ -59,7 +62,8 @@ final class HologramIsoSite {
     }
 
     static boolean selectTarget(net.minecraft.util.MovingObjectPosition hit) {
-        if (!idleInput()) return false;
+        if (!idleInput() || HologramLocalPlacement.INSTANCE.active() && HologramLocalPlacement.INSTANCE.locked())
+            return false;
         var mc = Minecraft.getMinecraft();
         if (hit == null || mc.theWorld == null
             || mc.thePlayer == null
@@ -68,7 +72,10 @@ final class HologramIsoSite {
         if (!HologramLocalControllerCapture.supports(tile)) return false;
         var site = HologramClientStockNative.DeclarationSite.read(mc.theWorld, tile);
         if (site == null || !site.current(mc.theWorld)) return false;
-        if (active != null && active.current() && active.declaration.equals(site)) return true;
+        if (active != null && active.current() && active.declaration.equals(site)) {
+            active.interacted();
+            return true;
+        }
         if (!near(mc, hit.blockX, hit.blockY, hit.blockZ)) {
             HologramClient.selectionNotice(tr("far", "靠近现场控制器后再点选，当前投影未改动。"));
             return true;
@@ -98,21 +105,99 @@ final class HologramIsoSite {
         return near(dx * dx + dy * dy + dz * dz, mc.playerController.getBlockReachDistance());
     }
 
+    enum Presence {
+        PRESENT,
+        UNLOADED,
+        INVALID
+    }
+
+    Presence presence(Minecraft mc) {
+        if (!sameWorld(mc)) return Presence.INVALID;
+        if (!mc.theWorld.blockExists(x, y, z)) return Presence.UNLOADED;
+        return sameController(mc) ? Presence.PRESENT : Presence.INVALID;
+    }
+
+    private boolean sameWorld(Minecraft mc) {
+        return context != null && context.same(HologramClientStockNative.context(mc)) && !mc.thePlayer.isDead;
+    }
+
+    private boolean sameController(Minecraft mc) {
+        return declaration.controller().xCoord == x && declaration.controller().yCoord == y
+            && declaration.controller().zCoord == z
+            && declaration.current(mc.theWorld)
+            && HologramControllerFormation.revision(declaration.controller()) == formation;
+    }
+
+    /** Readiness for interaction, not the lifetime of the retained client geometry. */
     boolean current() {
         var mc = Minecraft.getMinecraft();
-        return mc != null && context != null
-            && context.same(HologramClientStockNative.context(mc))
+        return lifetime.visible(System.nanoTime()) && sameWorld(mc)
             && (mc.currentScreen == null || HologramFieldScreen.retainsSite()
                 || mc.currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site() == this
                 || HologramIsometricCamera.INSTANCE.active())
-            && !mc.thePlayer.isDead
             && near(mc, x, y, z)
             && screen.siteToolCurrent()
-            && declaration.current(mc.theWorld)
-            && declaration.controller().xCoord == x
-            && declaration.controller().yCoord == y
-            && declaration.controller().zCoord == z
-            && HologramControllerFormation.revision(declaration.controller()) == formation;
+            && sameController(mc);
+    }
+
+    /** A first-person picker may inspect this display off-hand. It is never a material/editor owner. */
+    static HologramState retainedDisplay() {
+        return active == null ? null : active.displayed();
+    }
+
+    /** 6F: renew only the exact geometry which received an accepted gesture, never on gaze/render. */
+    static boolean interacted(HologramState expected) {
+        return expected != null && expected == retainedDisplay() && active.interacted();
+    }
+
+    private boolean interacted() {
+        var mc = Minecraft.getMinecraft();
+        return active == this && presence(mc) == Presence.PRESENT && lifetime.interact(System.nanoTime());
+    }
+
+    /** The stock transport has already matched the request. A mere ACK or partial stop is not completion. */
+    static void constructionReply(HologramScreen owner, Phase phase) {
+        if (phase == Phase.COMPLETE && owns(owner)) clear(false);
+    }
+
+    static boolean interactCell(HologramState state, HologramAdjustPick.Pick hit, boolean hatch) {
+        var site = active;
+        var mc = Minecraft.getMinecraft();
+        if (site == null || state == null
+            || state != site.displayed()
+            || !near(mc, site.x, site.y, site.z)
+            || !mc.thePlayer.capabilities.allowEdit
+            || !mc.theWorld.canMineBlock(mc.thePlayer, site.x, site.y, site.z)
+            || !mc.thePlayer.canPlayerEdit(site.x, site.y, site.z, site.side, mc.thePlayer.getHeldItem())
+            || site.screen.nativeControllerState()
+                .formedReadOnly())
+            return false;
+        int rank = new HologramRenderGeometry(state).ordinalAt(hit.x, hit.y, hit.z);
+        if (rank < 0 || state.cells.get(rank).anchor) return false;
+        if (!hatch) {
+            if (!site.editable()) return false;
+            HologramFieldScreen.begin();
+            if (!HologramFieldScreen.open()) return false;
+            site.editor.action(HologramDockFace.Action.SITE_HATCH);
+            site.editor.pickRank(rank, 0, 0, 0);
+            site.editor.cancel();
+        } else if (site.editor.pending()) {
+            HologramClient.selectionNotice(tr("unapplied", "请先应用信道或仓室的选择，再核对材料。"));
+        } else {
+            try {
+                var before = site.screen.isoSiteSettings();
+                if (!site.screen.reviseHeldHatch(state, rank, mc.thePlayer.getHeldItem()))
+                    throw HologramIsoDeclaration.invalidChoice();
+                if (!site.screen.heldPending()) site.editor.rememberDirect(before);
+                site.dirty = true;
+                site.impact.begin(state);
+                site.interacted();
+                HologramClient.selectionNotice(tr("applied", "正在重算现场投影；尚未施工或扣料。"));
+            } catch (java.io.IOException | RuntimeException unavailable) {
+                HologramClient.selectionNotice(tr("recheck", "候选或现场已变化，请重新选择。"));
+            }
+        }
+        return true;
     }
 
     static boolean hasTarget() {
@@ -139,15 +224,30 @@ final class HologramIsoSite {
         var s = active;
         if (s == null) return;
         var mc = Minecraft.getMinecraft();
-        if (!s.current()) {
-            clear(true);
+        if (s.presence(mc) == Presence.INVALID) {
+            clear(true); // A changed tile is invalid. An unloaded chunk is unknown, not proof of destruction.
             return;
         }
-        if (mc.currentScreen != null && !HologramFieldScreen.open()) return;
-        if (!idleInput()) {
-            clear(true);
-            return;
+        if (s.screen.heldPending()) {
+            var before = s.screen.isoSiteSettings();
+            s.screen.advanceHeldPlan(s.presence(mc) == Presence.PRESENT && near(mc, s.x, s.y, s.z));
+            if (!s.screen.heldPending() && before != null
+                && !HologramScreen.sameControllerTargetInput(before, s.screen.isoSiteSettings()))
+                s.editor.rememberDirect(before);
         }
+        boolean protectedWork = HologramFieldScreen.open() || s.screen.stockNativePending()
+            || mc.currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site() == s
+            || (s.page == Page.CHANNEL || s.page == Page.HATCH) && HologramDock.INSTANCE.visible() && s.current();
+        switch (s.lifetime.tick(System.nanoTime(), protectedWork)) {
+            case RELEASE -> {
+                clear(false);
+                return;
+            }
+            case WARN -> HologramLockedProjectionLifetime.warn(mc);
+            default -> {}
+        }
+        // Away from the real tool/reach, keep only the last verified geometry, not a background observation.
+        if (!s.current() || mc.currentScreen != null && !HologramFieldScreen.open() || !idleInput()) return;
         s.screen.advanceIsoSitePreview();
         var shown = s.displayed();
         s.difference.step(mc.theWorld, shown);
@@ -158,8 +258,9 @@ final class HologramIsoSite {
         var s = active;
         active = null;
         if (s == null) return;
+        s.lifetime.end();
         s.screen.retireIsoSitePreview();
-        if (notify) HologramClient.selectionNotice(tr("invalid", "现场或手持投影仪已变化，未执行施工。"));
+        if (notify) HologramClient.selectionNotice(tr("retired", "玩家、世界或控制器已变化，现场投影已收起。"));
     }
 
     boolean editable() {
@@ -173,7 +274,13 @@ final class HologramIsoSite {
     }
 
     HologramState displayed() {
-        if (!current() || !screen.siteReady()) return null;
+        var mc = Minecraft.getMinecraft();
+        if (presence(mc) != Presence.PRESENT || !lifetime.visible(System.nanoTime())) return null;
+        return preparedDisplay();
+    }
+
+    private HologramState preparedDisplay() {
+        if (!screen.siteReady()) return null;
         var target = screen.ui.session.state();
         return !target.cells.isEmpty() && sameAnchor(target.data, context.dimension(), x, y, z, declaration.facing())
             ? target
@@ -202,9 +309,13 @@ final class HologramIsoSite {
     }
 
     static boolean render(boolean enabled, float partialTicks) {
-        var s = get();
-        if (s == null || reader() != s.screen) return false;
-        var target = s.displayed();
+        var s = active;
+        if (s == null || !s.lifetime.visible(System.nanoTime())) return false;
+        var mc = Minecraft.getMinecraft();
+        if (s.presence(mc) != Presence.PRESENT || mc.currentScreen != null && !HologramFieldScreen.open()
+            && !(mc.currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site() == s))
+            return false;
+        var target = s.preparedDisplay();
         if (target != null && enabled) {
             HologramRenderer.world(target, partialTicks);
             HologramIsoSiteOverlay.draw(s, partialTicks);
@@ -224,6 +335,7 @@ final class HologramIsoSite {
         }
         var client = Minecraft.getMinecraft();
         if (client.currentScreen != null && !HologramFieldScreen.open()) return;
+        interacted();
         HologramFieldScreen.review(() -> new HologramIsoMaterialReviewScreen(this).openFrom(client.currentScreen));
     }
 

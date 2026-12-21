@@ -16,6 +16,29 @@ import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
 class HologramDockModesTest {
 
     @Test
+    void monitorUsesTheMainCameraFramingAndOffersOnlyTheFullIsoEntry() {
+        HologramIsometricCameraRegression.framing();
+        var face = new HologramDockFace();
+        face.field = face.canRotate = true;
+        for (Action a : new Action[] { Action.FOCUS, Action.TOP, Action.PLANE, Action.SLICE })
+            assertEquals(0, face.width(a));
+        assertEquals(Action.ISO, face.hit(12, 70));
+        assertEquals(Action.ISO, face.hit(130, 70));
+    }
+
+    @Test
+    void physicalInsetAlwaysFitsTheCoreTarget() {
+        assertEquals(85, HologramMiniature.logicalWidth(124, 12));
+        for (int factor = 1; factor <= 32; factor++) {
+            for (int w = 80; w <= 196; w++) {
+                int actual = HologramMiniature.logicalWidth(w, factor);
+                assertTrue(actual * factor <= 1024);
+                if (w * factor <= 1024) assertEquals(w, actual);
+            }
+        }
+    }
+
+    @Test
     void everyPixelMatchesThePresentedControl() {
         HologramDockFaceRegression.verifyDock();
     }

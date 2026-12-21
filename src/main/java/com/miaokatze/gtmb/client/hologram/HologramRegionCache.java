@@ -345,11 +345,15 @@ final class HologramRegionCache {
     }
 
     private static void affect(java.util.Set<Key> result, HologramState.Cell c) {
+        affect(result, c.x, c.y, c.z);
+    }
+
+    static void affect(java.util.Set<Key> result, int cx, int cy, int cz) {
         // Native connected textures may inspect diagonal neighbors. A one-cell halo
         // intersects one or two regions per axis, hence at most eight regions per cell.
-        int minX = (int) (((long) c.x - 1) >> 4), maxX = (int) (((long) c.x + 1) >> 4);
-        int minY = (int) (((long) c.y - 1) >> 4), maxY = (int) (((long) c.y + 1) >> 4);
-        int minZ = (int) (((long) c.z - 1) >> 4), maxZ = (int) (((long) c.z + 1) >> 4);
+        int minX = (int) (((long) cx - 1) >> 4), maxX = (int) (((long) cx + 1) >> 4);
+        int minY = (int) (((long) cy - 1) >> 4), maxY = (int) (((long) cy + 1) >> 4);
+        int minZ = (int) (((long) cz - 1) >> 4), maxZ = (int) (((long) cz + 1) >> 4);
         for (int x = minX; x <= maxX; x++)
             for (int y = minY; y <= maxY; y++) for (int z = minZ; z <= maxZ; z++) result.add(new Key(x, y, z));
     }

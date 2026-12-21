@@ -1800,6 +1800,14 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return used + 24;
     }
 
+    static void emitSelectionEdges(Tessellator tess, int x, int y, int z, int mask) {
+        for (int i = 0; i < EDGES.length; i++) {
+            if ((mask & 1 << i) == 0) continue;
+            for (int v : EDGES[i])
+                tess.addVertex(x + .5 + VERTICES[v][0], y + .5 + VERTICES[v][1], z + .5 + VERTICES[v][2]);
+        }
+    }
+
     static void emitWorldOutline(Tessellator tess, HologramState.Cell cell, int[] offset) {
         double x = cell.x + .5 + (offset == null ? 0 : offset[0]);
         double y = cell.y + .5 + (offset == null ? 0 : offset[1]);

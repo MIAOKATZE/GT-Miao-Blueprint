@@ -418,7 +418,7 @@ final class HologramLibraryClient {
     private NBTTagCompound lastSaveTransition = new NBTTagCompound();
     private int saveTraceEvents, downloadProgressMarker;
     private long backgroundTaskToken;
-    private HologramPlacementView taskView;
+    private HologramPlacementView.Entry taskView;
     private SaveCommand draftSave, cancelledSourceSave;
     private long diagnosticTask;
     private int diagnosticPhases;
@@ -3186,6 +3186,8 @@ final class HologramLibraryClient {
                 source.state = state;
                 source.nativeVersion = NativeBlueprintPairStore.watchTemporary(receipt);
                 DisplaySource readySource = source;
+                var changed = replacement == null || state.nativeViewport == null ? null
+                    : state.nativeViewport.changedSections(replacement.expected.display().nativeViewport);
                 main(() -> {
                     try {
                         Minecraft client = Minecraft.getMinecraft();
@@ -3201,11 +3203,8 @@ final class HologramLibraryClient {
                             return;
                         }
                         var placement = HologramLocalPlacement.INSTANCE;
-                        placement.installCarriedBlueprint(this, readySource, controllerCopy);
-                        if (replacement != null) {
-                            placement.lock(replacement.spot.anchor());
-                            placement.adjust(replacement.spot);
-                        }
+                        if (replacement == null) placement.installCarriedBlueprint(this, readySource, controllerCopy);
+                        else placement.replaceDraft(readySource, changed);
                         HologramIsoStructure.INSTANCE.bind(placement.display(), readySource, declaration);
                         closeQuietly(definition);
                         onInstalled.run();

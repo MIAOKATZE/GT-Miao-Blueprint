@@ -495,20 +495,15 @@ final class HologramEditorConfigurationDialogs {
 
     private String channelSummary(NBTTagCompound cap) {
         if (cap == null) return "";
-        String id = cap.getString("id");
-        String value = ui.config.optionLabel(cap);
-        if ("_hatch_candidate".equals(id)) return value;
-        if (!ui.config.replacementEditing() && !cap.getBoolean("explicit")
-            && !"main".equals(id)
-            && !"presence".equals(cap.getString("kind"))) value += " (" + cap.getInteger("current") + ")";
-        if (!ui.host.parent()
-            .localControllerStandard() || ui.host.parent()
-                .carriedControllerMode())
-            return channelName(cap) + " · " + value;
-        var observed = ui.session.state().data.getCompoundTag("siteChannels");
-        String site = observed.hasKey(id, 3) ? Integer.toString(observed.getInteger(id))
-            : projectorOr("native.ui.unverified_298", "未确认");
-        return projectorOr("native.replace.channel_target", "%1$s · 现场 %2$s · 目标 %3$s", channelName(cap), site, value);
+        var parent = ui.host.parent();
+        return HologramNativeUiText.channelSummary(
+            cap,
+            channelName(cap),
+            ui.config.optionLabel(cap),
+            ui.config.replacementEditing(),
+            parent.localControllerStandard() && !parent.carriedControllerMode()
+                ? ui.session.state().data.getCompoundTag("siteChannels")
+                : null);
     }
 
     private String channelTip(NBTTagCompound cap) {
@@ -568,11 +563,11 @@ final class HologramEditorConfigurationDialogs {
     private String optionText(int slot) {
         NBTTagCompound option = optionRow(slot);
         if (option == null) return "";
-        String label = ui.config.capabilityOptionLabel(option);
-        String value = Integer.toString(option.getInteger("value"));
-        if (option.getBoolean("present") && !"_hatch_candidate".equals(ui.config.optionChannel) && !value.equals(label))
-            label = value + " · " + label;
-        return (optionSelected(slot) ? "✓ " : "") + label;
+        return HologramNativeUiText.optionText(
+            option,
+            ui.config.capabilityOptionLabel(option),
+            "_hatch_candidate".equals(ui.config.optionChannel),
+            optionSelected(slot));
     }
 
     private Flow options() {

@@ -7,12 +7,13 @@ import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.settings.KeyBinding;
 
 import com.google.gson.JsonObject;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
-import com.miaokatze.miaokatzecore.client.camera.hud.VoxelInset;
 import com.miaokatze.miaokatzecore.client.camera.hud.WorldInset;
+import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteTarget;
 
 /** Read-only view of the production-backed inset. Only the input driver can change the scene. */
 final class HologramFieldReadback {
@@ -20,13 +21,18 @@ final class HologramFieldReadback {
     private final Class<?> inset = HologramMiniature.class;
     private final Field owner = field(HologramFieldScreen.class, "owner"),
         mini = field(HologramFieldScreen.class, "mini"), redraws = field(inset, "redraws"),
-        folded = field(inset, "folded"), moving = field(inset, "moving"), model = field(inset, "model"),
-        view = field(inset, "view"), texture = field(inset, "texture"), dirty = field(inset, "dirty"),
-        selected = field(inset, "selected"), zoom = field(inset, "zoom"), yaw = field(inset, "yaw"),
-        pitch = field(inset, "pitch"), layer = field(inset, "layer"), left = field(inset, "left"),
-        top = field(inset, "top"), width = field(inset, "width"), height = field(inset, "height");
-    // Backing buffer dimensions, not logical screen dimensions. Use the actual renderer's mapping.
-    private final int w = field(inset, "W").getInt(null), h = field(inset, "H").getInt(null);
+        folded = field(inset, "folded"), source = field(inset, "source"), texture = field(inset, "texture"),
+        revision = field(inset, "revision"), compiled = field(inset, "compiled"), yaw = field(inset, "yaw"),
+        left = field(inset, "left"), top = field(inset, "top"), width = field(inset, "width"),
+        height = field(inset, "height"), pixelWidth = field(inset, "pixelWidth"),
+        pixelHeight = field(inset, "pixelHeight");
+    private final Field renderTarget = field(WorldInset.class, "target"), span = field(WorldInset.class, "span"),
+        azimuth = field(WorldInset.class, "azimuth"), elevation = field(WorldInset.class, "elevation"),
+        cut = field(WorldInset.class, "cut"), cx = field(WorldInset.class, "cx"), cy = field(WorldInset.class, "cy"),
+        cz = field(WorldInset.class, "cz");
+    private WorldInset sampledInset;
+    private HologramState sampledSource;
+    private long insetSerial, sourceSerial;
 
     HologramFieldReadback() throws ReflectiveOperationException {}
 
@@ -76,7 +82,8 @@ final class HologramFieldReadback {
                 && HologramIsoSite.get() == site
                 && (site != null || !HologramIsoSite.hasTarget())
                 && !mc.gameSettings.hideGUI
-                && mc.gameSettings.thirdPersonView == 0,
+                && mc.gameSettings.thirdPersonView == 0
+                && (ortho || mc.renderViewEntity == mc.thePlayer),
             "Wrong mode/focus/camera/site after " + step
                 + " mode="
                 + actual
@@ -88,7 +95,9 @@ final class HologramFieldReadback {
                 + mc.gameSettings.thirdPersonView);
         var proof = new JsonObject();
         proof.addProperty("step", step);
-        proof.addProperty("mode", actual);
+        // Field is an input panel on the first-person viewport, not a third camera.
+        proof.addProperty("view", ortho ? "iso" : "first-person");
+        proof.addProperty("panelOpen", foreground());
         proof.addProperty("gameFocus", mc.inGameHasFocus);
         proof.addProperty("orthographic", ortho);
         if ("iso".equals(actual)) {
@@ -120,14 +129,18 @@ final class HologramFieldReadback {
     }
 
     HologramState source(Object box) throws IllegalAccessException {
-        var source = box == null ? null : (HologramMiniModel) model.get(box);
-        return source == null ? null : source.source;
+        return box == null ? null : (HologramState) source.get(box);
+    }
+
+    private WorldInset world(Object box) throws IllegalAccessException {
+        return box == null ? null : (WorldInset) texture.get(box);
     }
 
     boolean cameraReady(JsonObject trace, String label) throws IllegalAccessException {
         Object box = mini();
         if (box == null) return false;
-        WorldInset world = (WorldInset) texture.get(box);
+        WorldInset world = world(box);
+        if (world == null) return false;
         require(world.available(), "Live world inset unavailable at " + label);
         if (!world.settled()) return false;
         JsonObject row = new JsonObject();
@@ -142,38 +155,72 @@ final class HologramFieldReadback {
     }
 
     boolean presented(HologramState expected) throws IllegalAccessException {
-        Object box = mini();
-        if (box == null || !foreground()
-            || folded(box)
-            || width.getInt(box) < 80
-            || !((WorldInset) texture.get(box)).ready()
-            || dirty.getBoolean(box)
-            || redraws(box) == 0) return false;
-        var drawn = (HologramMiniModel) model.get(box);
-        return drawn != null && drawn.ready && drawn.source == expected;
+        return foreground() && visible(expected);
+    }
+
+    boolean visible(HologramState expected) throws IllegalAccessException {
+        Object box = sharedMini();
+        WorldInset w = world(box);
+        return expected != null && w != null
+            && w.ready()
+            && !folded(box)
+            && width.getInt(box) >= 80
+            && redraws(box) > 0
+            && source(box) == expected;
     }
 
     boolean settled(Object box) throws IllegalAccessException {
-        return ((WorldInset) texture.get(box)).settled();
+        WorldInset w = world(box);
+        return w != null && w.settled();
     }
 
     JsonObject cameraStats(Object box) throws IllegalAccessException {
-        WorldInset world = (WorldInset) texture.get(box);
+        WorldInset world = world(box);
         JsonObject stats = new JsonObject();
-        stats.addProperty("frames", world.frames());
-        stats.addProperty("view", world.viewChanges());
-        stats.addProperty("scene", world.sceneChanges());
-        stats.addProperty("terrain", world.terrainChanges());
+        stats.addProperty("redrawSerial", redraws(box));
+        stats.addProperty("attached", world != null);
+        if (world == null) return stats; // Fold may release the target. This is not a zero-work rendered scene.
         stats.addProperty("settled", world.settled());
-        stats.addProperty("newSections", world.initialSections());
-        stats.addProperty("blocks", world.blockChanges());
-        stats.addProperty("lighting", world.lightingChanges());
-        stats.addProperty("tiles", world.tileChanges());
+        var sample = new HologramFieldTrace.InsetFrame();
+        sampleInset(box, sample);
+        stats.add("inset", sample.json());
         return stats;
     }
 
-    long terrainSerial(Object box) throws IllegalAccessException {
-        return ((WorldInset) texture.get(box)).terrainChanges();
+    /** Sample accepted GTMB inputs, not the primary viewport's unrelated draw or build counters. */
+    void sampleInset(Object box, HologramFieldTrace.InsetFrame sample) throws IllegalAccessException {
+        WorldInset w = world(box);
+        HologramState drawn = source(box);
+        require(w != null && w.ready() && drawn != null, "No submitted inset in expanded timing window");
+        if (sampledInset != w) {
+            sampledInset = w;
+            insetSerial++;
+        }
+        if (sampledSource != drawn) {
+            sampledSource = drawn;
+            sourceSerial++;
+        }
+        sample.insetSerial = insetSerial;
+        sample.sourceSerial = sourceSerial;
+        sample.frames = w.frames();
+        sample.view = w.viewChanges();
+        sample.scene = w.sceneChanges();
+        sample.terrain = w.terrainChanges();
+        sample.meshRevision = revision.getLong(box);
+        sample.compiledCells = compiled.getInt(box);
+        sample.sections = w.sections();
+        sample.failedSections = w.failedSections();
+        sample.newSections = w.initialSections();
+        sample.blocks = w.blockChanges();
+        sample.lighting = w.lightingChanges();
+        sample.tiles = w.tileChanges();
+        sample.yaw = azimuth.getDouble(w);
+        sample.pitch = elevation.getDouble(w);
+        sample.span = span.getDouble(w);
+        sample.x = cx.getDouble(w);
+        sample.y = cy.getDouble(w);
+        sample.z = cz.getDouble(w);
+        sample.ceiling = cut.getDouble(w);
     }
 
     int redraws(Object box) throws IllegalAccessException {
@@ -184,47 +231,54 @@ final class HologramFieldReadback {
         return folded.getBoolean(box);
     }
 
-    boolean moving(Object box) throws IllegalAccessException {
-        return moving.getBoolean(box);
-    }
-
-    double zoom(Object box) throws IllegalAccessException {
-        return zoom.getDouble(box);
-    }
-
     double yaw(Object box) throws IllegalAccessException {
         return yaw.getDouble(box);
     }
 
-    double pitch(Object box) throws IllegalAccessException {
-        return pitch.getDouble(box);
-    }
-
-    int layer(Object box) throws IllegalAccessException {
-        return layer.getInt(box);
-    }
-
-    int selected(Object box) throws IllegalAccessException {
-        return selected.getInt(box);
-    }
-
-    VoxelInset view(Object box) throws IllegalAccessException {
-        return (VoxelInset) view.get(box);
-    }
-
-    JsonObject compactLayout(Bounds b, int screenWidth, int screenHeight) {
+    JsonObject view(Object box) throws IllegalAccessException {
+        WorldInset w = world(box);
+        require(w != null && w.ready(), "No presented inset projection");
+        double heading = azimuth.getDouble(w), ceiling = cut.getDouble(w);
         require(
-            w == 448 && h == 252
-                && b.height() == b.width() * h / w
+            Math.abs(Math.IEEEremainder(heading - yaw(box), 2 * Math.PI)) < 1e-6,
+            "Miniature compass and submitted WorldInset camera disagree");
+        JsonObject v = new JsonObject();
+        v.addProperty("yawRad", heading);
+        v.addProperty("pitchRad", elevation.getDouble(w));
+        v.addProperty("span", span.getDouble(w));
+        v.addProperty("centerX", cx.getDouble(w));
+        v.addProperty("centerY", cy.getDouble(w));
+        v.addProperty("centerZ", cz.getDouble(w));
+        // An unbounded ceiling is not a valid JSON number.
+        v.addProperty("ceiling", Double.toString(ceiling));
+        return v;
+    }
+
+    JsonObject compactLayout(Object box, int screenWidth, int screenHeight) throws IllegalAccessException {
+        Bounds b = bounds(box);
+        Minecraft mc = Minecraft.getMinecraft();
+        int factor = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
+        int pw = pixelWidth.getInt(box), ph = pixelHeight.getInt(box);
+        WorldInset world = world(box);
+        MiaoVisonLiteTarget target = world == null ? null : (MiaoVisonLiteTarget) renderTarget.get(world);
+        require(
+            target != null && world.ready()
+                && target.sizeMatches(pw, ph)
+                && pw == b.width() * factor
+                && ph == b.height() * factor
+                && b.height() == b.width() * 9 / 16
+                && b.width() >= 80
                 && b.top() == 8
                 && b.left() >= 0
                 && b.left() <= 8
                 && b.left() + b.width() + 12 < screenWidth / 2
-                && b.top() + b.height() + 58 <= screenHeight,
-            "Compact 6B inset is not fully visible in the upper left");
+                && b.top() + b.height() + 28 <= screenHeight,
+            "Inset not fully visible at the physical GUI resolution, or live framebuffer mismatch");
         var proof = b.evidence(screenWidth, screenHeight);
-        proof.addProperty("bufferWidth", w);
-        proof.addProperty("bufferHeight", h);
+        proof.addProperty("scaleFactor", factor);
+        proof.addProperty("bufferWidth", pw);
+        proof.addProperty("bufferHeight", ph);
+        proof.addProperty("targetSizeMatches", target.sizeMatches(pw, ph));
         return proof;
     }
 
@@ -253,23 +307,11 @@ final class HologramFieldReadback {
         }
 
         int foldX() {
-            return gridX() + width - 9;
+            return left + width - 3;
         }
 
         int foldY() {
-            return top + 12;
-        }
-
-        int footerY() {
-            return gridY() + height + 13;
-        }
-
-        int moveX() {
-            return gridX() + (width - 73) / 2;
-        }
-
-        int lowerX() {
-            return gridX() + width - 62;
+            return top + 13;
         }
 
         JsonObject evidence(int screenWidth, int screenHeight) {
@@ -277,7 +319,7 @@ final class HologramFieldReadback {
             result.addProperty("left", left);
             result.addProperty("top", top);
             result.addProperty("right", left + width + 12);
-            result.addProperty("bottom", top + height + 58);
+            result.addProperty("bottom", top + height + 28);
             result.addProperty("gridCenterY", cy());
             result.addProperty("screenWidth", screenWidth);
             result.addProperty("screenHeight", screenHeight);
@@ -285,28 +327,4 @@ final class HologramFieldReadback {
         }
     }
 
-    int[] movement(Object box, Bounds bounds, int dx, int dy) throws IllegalAccessException {
-        var v = view(box);
-        return new int[] { v.moveX(dx * w / (double) bounds.width, dy * h / (double) bounds.height), 0,
-            v.moveZ(dx * w / (double) bounds.width, dy * h / (double) bounds.height) };
-    }
-
-    int[] visibleRank(Object box, Bounds b, int expected) throws IllegalAccessException {
-        var v = view(box);
-        int best = Integer.MIN_VALUE;
-        int[] p = null;
-        // Prefer an interior pixel with the same rank on neighbouring logical pixels.
-        for (int y = 1; y + 1 < b.height; y++) for (int x = 1; x + 1 < b.width; x++) {
-            if (v.pick(x * w / b.width, y * h / b.height) != expected) continue;
-            int n = 0;
-            if (v.pick((x - 1) * w / b.width, y * h / b.height) == expected) n++;
-            if (v.pick((x + 1) * w / b.width, y * h / b.height) == expected) n++;
-            if (v.pick(x * w / b.width, (y - 1) * h / b.height) == expected) n++;
-            if (v.pick(x * w / b.width, (y + 1) * h / b.height) == expected) n++;
-            if (n <= best) continue;
-            best = n;
-            p = new int[] { b.gridX() + x, b.gridY() + y };
-        }
-        return p;
-    }
 }

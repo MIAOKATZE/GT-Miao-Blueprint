@@ -51,21 +51,40 @@ final class HologramEditorPreferences {
         put("selection.discard.suppressed", "true");
     }
 
-    HologramPlacementView view() {
+    private HologramPlacementView.Entry savedEntry() {
         String saved = values.getProperty("placement.view", "");
-        for (var view : HologramPlacementView.values()) {
-            if (saved.equals(view.name()) || saved.equals("!" + view.name())) return view;
-        }
-        return HologramPlacementView.FIELD;
+        return switch (saved.startsWith("!") ? saved.substring(1) : saved) {
+            case "NORMAL" -> HologramPlacementView.NORMAL.entry;
+            case "ISO" -> HologramPlacementView.ISO.entry;
+            case "FIELD", "NORMAL_PANEL" -> HologramPlacementView.NORMAL_PANEL;
+            default -> null;
+        };
+    }
+
+    HologramPlacementView.Entry entry() {
+        var saved = savedEntry();
+        return saved == null ? HologramPlacementView.NORMAL.entry : saved;
+    }
+
+    HologramPlacementView view() {
+        return entry().view();
+    }
+
+    HologramPlacementView.Entry automaticEntry(boolean askAgain) {
+        return !askAgain && values.getProperty("placement.view", "")
+            .startsWith("!") ? savedEntry() : null;
     }
 
     boolean fixedView() {
-        return values.getProperty("placement.view", "")
-            .equals("!" + view().name());
+        return automaticEntry(false) != null;
     }
 
-    void view(HologramPlacementView mode, boolean fixed) {
-        put("placement.view", (fixed ? "!" : "") + mode.name());
+    void view(HologramPlacementView.Entry entry, boolean fixed) {
+        put(
+            "placement.view",
+            (fixed ? "!" : "") + (entry.openPanel() ? "NORMAL_PANEL"
+                : entry.view()
+                    .name()));
     }
 
     boolean quickControllerPlacementSuppressed() {

@@ -133,6 +133,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             move = null;
             framedBounds = null;
             placementPointer.resume();
+            if (dx != 0 || dy != 0 || dz != 0) HologramDockActions.interacted();
             x += dx;
             y += dy;
             z += dz;
@@ -144,6 +145,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             if (!Double.isFinite(yawDelta) || !Double.isFinite(pitchDelta)) return;
             move = null;
             placementPointer.resume();
+            if (yawDelta != 0 || pitchDelta != 0) HologramDockActions.interacted();
             yaw += yawDelta;
             pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitch + pitchDelta));
         }
@@ -153,6 +155,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             move = null;
             framedBounds = null;
             placementPointer.resume();
+            if (factor != 1) HologramDockActions.interacted();
             zoom.multiply(factor, 0);
             zoom.advance(1, 0);
         }
@@ -166,6 +169,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
                 .halfWidth());
             double base = wheelMove && move != null ? move.targetScale() : initial;
             double target = Math.max(MIN_SCALE, Math.min(MAX_SCALE, base * factor));
+            if (target != base) HologramDockActions.interacted();
             move = OrthographicMove.zoom(
                 frame.basis(),
                 frame.projection(),
@@ -187,6 +191,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         public void requestSlice(HeightSlice requested) {
             if (requested == null || slice.equals(requested)) return;
             placementPointer.resume();
+            HologramDockActions.interacted();
             slice = requested;
             if (slice.enabled()) lastSlice = slice;
             settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
@@ -282,13 +287,14 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     void openFromKey() {
         if (active() || transitioning()) return;
         open();
+        if (lease != null) HologramDockActions.interacted();
         if (lease != null && HologramAnimationConfig.isometricEntry()) WorldCameraHooks.enterFromKey(lease);
     }
 
     void open() {
         Minecraft mc = Minecraft.getMinecraft();
         resetCamera();
-        yaw = nearestYaw(mc.thePlayer.rotationYaw + 180.0);
+        yaw = entryYaw(mc.thePlayer.rotationYaw);
         HologramClient.resetCameraOffset();
         displaced = false;
         world = mc.theWorld;
@@ -485,6 +491,23 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     void holdPlacement(int[] anchor) {
         placementPointer.preview(false, () -> anchor);
         placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
+    }
+
+    boolean siteCellClick() {
+        var site = HologramIsoSite.get();
+        var frame = pickFrame();
+        if (site == null || frame == null || !site.editable()) return false;
+        int px = clickPosition ? clickPixelX : Mouse.getX(), py = clickPosition ? clickPixelY : Mouse.getY();
+        int sx = (int) ((px + .5) * frame.scaledWidth() / frame.displayWidth());
+        int sy = (int) ((frame.displayHeight() - py - .5) * frame.scaledHeight() / frame.displayHeight());
+        var pick = HologramWorldTools.hit(frame, sx, sy, site);
+        if (pick == null) return false;
+        int rank = new HologramRenderGeometry(site.displayed()).ordinalAt(pick.x, pick.y, pick.z);
+        if (rank < 0) return false;
+        site.editor.action(HologramDockFace.Action.SITE_HATCH);
+        site.editor.pickRank(rank, sx, sy, frame.transformRevision());
+        site.editor.release(sx, sy, 0);
+        return true;
     }
 
     boolean projectionClick() {
@@ -685,6 +708,19 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return new WorldCameras.View(target, projection, true);
     }
 
+    private static double entryYaw(float playerYaw) {
+        return nearestYaw(playerYaw + 180.0);
+    }
+
+    static CameraPose entryPose(float playerYaw, double[] b) {
+        return new CameraPose(
+            (b[0] + b[3]) * .5,
+            (b[1] + b[4]) * .5,
+            (b[2] + b[5]) * .5,
+            entryYaw(playerYaw),
+            DEFAULT_PITCH);
+    }
+
     static double nearestYaw(double degrees) {
         return 90 * Math.floor(degrees / 90) + 45;
     }
@@ -693,7 +729,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return fitScale(pose, b, width, height, DEFAULT_SCALE);
     }
 
-    private static double fitScale(CameraPose pose, double[] b, int width, int height, double limit) {
+    static double fitScale(CameraPose pose, double[] b, int width, int height, double limit) {
         CameraBasis basis = new CameraBasis(pose);
         double dx = b[3] - b[0], dy = b[4] - b[1], dz = b[5] - b[2];
         double w = Math.abs(basis.rightX()) * dx + Math.abs(basis.rightZ()) * dz;
@@ -752,8 +788,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
                 queuedField = true;
             } else if (!transitioning() && toggleKey(keyCode) && HologramKeyBindings.modifiers() == 0) {
                 queuedToggle = true;
-            } else
-                if (!transitioning() && !WorldCameraHooks.pointerCaptured() && HologramAdjust.INSTANCE.key(keyCode)) {
+            } else if (!transitioning() && !WorldCameraHooks.pointerCaptured()
+                && (HologramWorldTools.key(keyCode) || HologramAdjust.INSTANCE.key(keyCode))) {
                     return false;
                 } else if (!transitioning() && !WorldCameraHooks.pointerCaptured()
                     && keyCode != toggle.getKeyCode()

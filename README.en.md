@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.35` |
+| **Current Version** | `v1.0.36` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.17+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.18+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -205,17 +205,17 @@ Built-in **LittleTiles** lettering and pixel-art engines convert custom signage 
 
 ---
 
-### First-person field tools
+### First-person and isometric placement
 
-Choose **Normal**, **Field** or **Isometric** before placing a preview. Normal keeps first-person controls and a small view at the top left. Field frees the pointer and opens the side panel. Isometric gives you an overhead view for large builds. If you saved your choice, hold **Shift** when starting placement to choose again.
+Choose **Normal** or **Isometric**. In first person, check the landing spot in the live inset and right-click to lock. Press **V** for an overhead view and press it again to return. Use your bound ISO key if you changed it. Hold **Shift** when starting placement to revisit a saved choice.
 
-With the projector in hand, **Shift + right-click** an installed controller to inspect it in place. During placement, press **Shift + V** to toggle Field or **V** to enter and leave full ISO. Use your bound ISO key if you changed it. Switching views keeps the current draft.
+**Shift + V** opens the side panel in first person. **Esc** closes it. Arrow keys nudge a free projection by one block. Use **− / +** for height. The inset is read-only. Switch to full ISO to orbit, zoom or double-click the projection to move it. An old saved Field preference opens Normal with the panel visible.
 
-In Field, click the inset to enlarge it. **Esc** shrinks it. Drag to orbit, scroll to zoom, or scroll over the layer number to slice. **Home** resets the view and **End** looks down. In **Hatches**, drag from a block to aim a hatch. Right-drag to orbit. **Locate** or **F** focuses the selected hatch or the first difference.
+For a single locked controller, left-click a projected cell with the projector. Alternatively, keep the projector in its original hotbar slot and right-click a nearby cell with a compatible hatch to edit the preview. Switch back to the projector for material review. Changing dimension or leaving the projection idle for three minutes dismisses it, with a warning fifteen seconds before timeout.
 
-After locking a single carried controller preview, left-click a projected cell with the projector. You can also keep the projector in your hotbar and right-click a projected cell with a hatch. This switches back to the projector and selects a matching hatch. Choose a channel level or replacement on the left. Click **Update preview** to see the result before reviewing materials.
+In ISO, click a cell and press **O** for channels or **B** for replacements. Hold **Ctrl** to add cells or press **T** to select similar parts. Batch changes preserve each facing. A conflict keeps the entire selection unchanged. Drag a single hatch to aim it. After **Update preview**, use **Ctrl + Z / Y** to undo or redo draft changes.
 
-Lock a free projection, switch **Orbit** to **Move**, then drag and release to shift it horizontally. Arrow keys move one block along world axes. **− / +** on the right change height. Installed controllers stay in place. Apply channel or hatch changes to the preview before checking stock and confirming construction.
+**Shift + right-click** an installed controller with the projector to inspect it in place.
 
 ### Inspect an installed controller in place
 

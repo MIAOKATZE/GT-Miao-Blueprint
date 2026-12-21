@@ -23,7 +23,8 @@ final class HologramChoicePanel implements CameraOverlay {
     private HologramState source;
     private HologramState.Cell cell;
     private NBTTagCompound cap;
-    private boolean hatch, groups, ready, dirty;
+    private boolean hatch, groups, ready, dirty, batch;
+    private int selectedCount;
     private int left, top, width, height, rows, offset, count, current, pressed = -1;
     private int[] indices = new int[0];
     private String caption, hint;
@@ -61,7 +62,10 @@ final class HologramChoicePanel implements CameraOverlay {
         boolean replace = target == null ? carried.hatchTab : target.page == HologramIsoSite.Page.HATCH;
         var selection = target == null ? carried.selectedCell() : target.editor.selectedCell();
         var channel = state == null ? null : target == null ? carried.capability() : target.editor.capability();
-        boolean changed = height == 0 || source != state
+        var editing = target == null ? carried.selection() : target.editor.presented(state);
+        int size = editing == null ? 0 : editing.cells.size();
+        boolean changed = size != selectedCount || height == 0
+            || source != state
             || site != target
             || replace != hatch
             || (replace ? selection != cell : channel != cap);
@@ -69,6 +73,8 @@ final class HologramChoicePanel implements CameraOverlay {
             cancel();
             groups = false;
             offset = 0;
+            selectedCount = size;
+            batch = size > 1;
             site = target;
             source = state;
             cell = selection;
@@ -87,22 +93,55 @@ final class HologramChoicePanel implements CameraOverlay {
         }
         var dock = HologramDock.INSTANCE;
         int inset = HologramFieldScreen.panelTop();
-        width = HologramFieldScreen.panelWidth(Math.min(174, Math.max(100, w - HologramDockFace.WIDTH - 28)));
+        width = Math.min(Math.min(214, Math.max(144, w / 3)), Math.max(100, w - HologramDockFace.WIDTH - 28));
         left = inset == 0 && dock.x() < w / 2 ? w - width - 8 : 8;
-        top = Math.max(8, inset);
-        rows = Math.max(1, Math.min(6, (h - top - 87) / 19));
+        top = Math.max(40, inset);
+        rows = Math.max(1, Math.min(9, (h - top - 123) / 19));
         height = 79 + rows * 19;
-        top = Math.max(3, Math.min(top, h - height - 4));
+        top = Math.max(3, Math.min(top, h - height - 40));
         if (changed || previous != current) offset = current < 0 ? 0 : current / rows * rows;
         offset = Math.max(0, Math.min(offset, Math.max(0, count - rows)));
         int facing = site == null ? carried.facing() : site.editor.facing();
-        caption = hatch ? HologramIsoStructure.faceName(facing)
-            : cap == null ? text("groups", "选择信道") : HologramNativeUiText.capabilityLabel(cap);
+        caption = hatch
+            ? batch ? HologramUiText.projectorOr("native.palette.batch", "%s 格 · 保留各自朝向", size)
+                : HologramIsoStructure.faceName(facing)
+            : cap == null ? text("groups", "选择信道") : summary(cap);
         hint = site == null && !carried.message()
             .isEmpty() ? carried.message()
                 : hatch ? cell == null ? text("pick", "点选投影中的仓室位置") : cell.dx + ", " + cell.dy + ", " + cell.dz
                     : text("scope", "整组生效");
+        if (batch && hatch && !dirty) hint = HologramUiText.projectorOr("native.palette.choose_batch", "选择仓室型号后整批核对");
+        if (editing != null && !hatch
+            && editing.scope() != null
+            && editing.scope()
+                .total() > 0) {
+            var scope = editing.scope();
+            int hidden = scope.total() - scope.visibleCount();
+            hint = scope.exact()
+                ? HologramUiText.projectorOr("native.channel.impact", "影响 %1$s 格 · 隐藏 %2$s 格", scope.total(), hidden)
+                : HologramUiText
+                    .projectorOr("native.channel.reference", "材质匹配 %1$s 格 · 隐藏 %2$s 格（仅供参考）", scope.total(), hidden);
+        }
         HologramDockPainter.withTheme(() -> paint(x, y));
+    }
+
+    private String summary(NBTTagCompound channel) {
+        var config = site == null ? null : site.screen.ui.config;
+        int index = HologramChannelChoices.selected(channel);
+        String value = config != null ? config.optionLabel(channel)
+            : index < 0 ? Integer.toString(channel.getInteger("current"))
+                : HologramNativeUiText.optionLabel(
+                    channel.getTagList("options", 10)
+                        .getCompoundTagAt(index));
+        String name = "main".equals(channel.getString("id")) ? HologramUiText.projectorOr("native.ui.main_value", "主值")
+            : HologramNativeUiText.capabilityLabel(channel);
+        return HologramNativeUiText.channelSummary(
+            channel,
+            name,
+            value,
+            config != null && config.replacementEditing(),
+            config == null || !source.data.getCompoundTag("siteChannels")
+                .hasKey(channel.getString("id"), 3) ? null : source.data.getCompoundTag("siteChannels"));
     }
 
     private void rebuild() {
@@ -112,7 +151,7 @@ final class HologramChoicePanel implements CameraOverlay {
             if (cell == null) return;
             indices = new int[cell.candidates.size()];
             for (int i = 0; i < indices.length; i++)
-                if (site == null || HologramLocalControllerEdits.isNativeHatch(cell.candidates.get(i)))
+                if (site == null && !batch || HologramLocalControllerEdits.isNativeHatch(cell.candidates.get(i)))
                     indices[count++] = i;
         } else if (groups) {
             var caps = source.data.getTagList("capabilities", 10);
@@ -173,7 +212,7 @@ final class HologramChoicePanel implements CameraOverlay {
         return switch (action) {
             case PREV -> offset > 0;
             case NEXT -> offset + rows < count;
-            case GROUP -> !hatch || cell != null;
+            case GROUP -> !hatch || cell != null && !batch;
             case APPLY -> dirty && !groups;
             default -> action != -1;
         };
@@ -184,24 +223,41 @@ final class HologramChoicePanel implements CameraOverlay {
         int hover = hit(x, y);
         button(CHANNELS, 4, 4, width / 2 - 5, text("channel", "信道"), null, hover, !hatch);
         button(CELLS, width / 2 + 1, 4, width / 2 - 5, text("replace", "替换"), null, hover, hatch);
-        button(GROUP, 4, 23, width - 8, groups ? text("groups", "选择信道") : caption + "  >", null, hover, groups);
+        button(
+            GROUP,
+            4,
+            23,
+            width - 8,
+            groups ? "<  " + text("groups", "选择信道") : caption + (hatch && batch ? "" : "  >"),
+            null,
+            hover,
+            groups);
         for (int i = offset; i < count && i < offset + rows; i++) {
             int index = indices[i];
             ItemStack item = null;
             String name;
             if (hatch) {
                 item = cell.candidates.get(index);
-                name = item.getDisplayName();
+                name = (HologramLocalControllerEdits.matchesCandidate(item, cell.targetStack) ? "✓ " : "")
+                    + item.getDisplayName();
             } else if (groups) {
                 var c = source.data.getTagList("capabilities", 10)
                     .getCompoundTagAt(index);
-                name = HologramNativeUiText.capabilityLabel(c);
+                name = summary(c);
+                int effective = HologramChannelChoices.effective(c);
+                if (effective >= 0) item = HologramChannelScope.material(
+                    c.getTagList("options", 10)
+                        .getCompoundTagAt(effective));
             } else {
                 var option = cap.getTagList("options", 10)
                     .getCompoundTagAt(index);
                 item = HologramChannelScope.material(option);
-                name = site == null ? HologramNativeUiText.optionLabel(option)
-                    : site.screen.ui.config.capabilityOptionLabel(option);
+                name = HologramNativeUiText.optionText(
+                    option,
+                    site == null ? HologramNativeUiText.optionLabel(option)
+                        : site.screen.ui.config.capabilityOptionLabel(option),
+                    false,
+                    index == HologramChannelChoices.selected(cap));
             }
             button(i, 4, 41 + (i - offset) * 19, width - 8, name, item, hover, i == current);
         }
@@ -273,6 +329,7 @@ final class HologramChoicePanel implements CameraOverlay {
         int id = pressed;
         cancel();
         if (button != 0 || !live() || id != hit(x, y) || !enabled(id)) return;
+        HologramDockActions.interacted();
         if (id == PREV || id == NEXT) {
             offset = Math.max(0, Math.min(offset + (id == NEXT ? rows : -rows), count - rows));
         } else if (id == GROUP && !hatch) {
@@ -281,7 +338,7 @@ final class HologramChoicePanel implements CameraOverlay {
             offset = 0;
             rebuild();
         } else if (id == CELLS || id == CHANNELS) {
-            if (site == null) carried.hatchTab = id == CELLS;
+            if (site == null) carried.openTool(id == CHANNELS);
             else site.editor
                 .action(id == CELLS ? HologramDockFace.Action.SITE_HATCH : HologramDockFace.Action.SITE_CHANNEL);
             hide();

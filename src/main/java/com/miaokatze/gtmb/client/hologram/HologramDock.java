@@ -93,8 +93,11 @@ public final class HologramDock implements CameraOverlay {
     @Override
     public CameraOverlay worldGesture(int button) {
         if (button != 0 || !visible()) return null;
-        if (HologramIsoStructure.INSTANCE.active()) return HologramIsoStructure.INSTANCE;
         var site = HologramIsoSite.get();
+        if (HologramClient.shiftHeld()
+            && (HologramIsoStructure.INSTANCE.ready() || site != null && site.page == HologramIsoSite.Page.HATCH))
+            return HologramWorldTools.BOX;
+        if (HologramIsoStructure.INSTANCE.active()) return HologramIsoStructure.INSTANCE;
         if (site != null && site.page == HologramIsoSite.Page.HATCH) return site.editor;
         return HologramAdjust.INSTANCE.active() ? HologramAdjust.INSTANCE : null;
     }
@@ -115,7 +118,8 @@ public final class HologramDock implements CameraOverlay {
 
     void hide() {
         HologramChoicePanel.INSTANCE.hide();
-        if (HologramIsoStructure.INSTANCE.active()) HologramIsoStructure.INSTANCE.finish();
+        if (!HologramIsoStructure.INSTANCE.direct() && HologramIsoStructure.INSTANCE.active())
+            HologramIsoStructure.INSTANCE.finish();
         HologramAdjust.INSTANCE.finish();
         if (context == Context.NONE) return;
         cancel();
@@ -207,6 +211,7 @@ public final class HologramDock implements CameraOverlay {
         if (!grabbed && HologramAnimationConfig.enabled() && now - contextStart < FOLD_NS)
             top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
         // The structure panel chooses the free side using this frame's presented bounds.
+        HologramWorldTools.BOX.drawBox();
         if (face.structureActive) structure.draw();
         HologramChoicePanel.INSTANCE.draw(w, h, mouseX(), mouseY());
         Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
@@ -243,6 +248,7 @@ public final class HologramDock implements CameraOverlay {
         if (button != 0 || animating || !contains(x, y)) return;
         Action action = face.hit(x - left, y - top);
         if (action == Action.NONE || !face.enabled(action)) return;
+        HologramDockActions.interacted();
         hoverSince = System.nanoTime();
         face.pressed = action;
         pressedIdentity = identity;

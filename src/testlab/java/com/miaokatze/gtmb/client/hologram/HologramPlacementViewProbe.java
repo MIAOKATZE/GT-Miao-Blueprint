@@ -71,8 +71,7 @@ final class HologramPlacementViewProbe {
         diskBefore = new HologramEditorPreferences(guide.toFile());
         original = prefs.view();
         fixed = prefs.fixedView();
-        alternate = original == HologramPlacementView.NORMAL ? HologramPlacementView.FIELD
-            : HologramPlacementView.NORMAL;
+        alternate = original == HologramPlacementView.NORMAL ? HologramPlacementView.ISO : HologramPlacementView.NORMAL;
         controller = (ItemStack) HologramTestLabUiDiagnostics.readDiagnosticField(owner, "carriedControllerStack");
         require(controller != null, "No selected controller in the live editor");
         before = controller.copy();

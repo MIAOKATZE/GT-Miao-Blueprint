@@ -31,13 +31,14 @@ public final class HologramChannelShortcutRegression {
         check(rows, target, -1);
         check(rows, null, -1);
         scope(target);
+        HologramChannelIndexRegression.run();
     }
 
     private static void scope(ItemStack target) {
         var data = new NBTTagCompound();
         data.setBoolean("localStandardController", true);
         var cells = new NBTTagList();
-        var cap = material(target, "coil");
+        var cap = material(target, gregtech.common.misc.GTStructureChannels.HEATING_COIL.get());
         int[] offsets = new int[48];
         for (int i = 0; i < 17; i++) {
             var row = new NBTTagCompound();
@@ -56,12 +57,24 @@ public final class HologramChannelShortcutRegression {
             }
         }
         data.setTag("cells", cells);
+        var rows = new NBTTagList();
+        rows.appendTag(cap);
+        var declared = (NBTTagCompound) cap.copy();
+        declared.setIntArray("coilOffsets", offsets.clone());
+        rows.appendTag(declared);
+        var duplicate = (NBTTagCompound) cap.copy();
+        offsets[0] = 1;
+        duplicate.setIntArray("coilOffsets", offsets);
+        rows.appendTag(duplicate);
+        data.setTag("capabilities", rows);
         var state = new HologramState(data);
+        var current = state.data.getTagList("capabilities", 10);
+        cap = current.getCompoundTagAt(0);
+        declared = current.getCompoundTagAt(1);
+        duplicate = current.getCompoundTagAt(2);
         var scope = new HologramChannelScope();
         if (scope.update(state, cap, Integer.MAX_VALUE, 0)
             .cardinality() != 17) throw new AssertionError("Unproven material reference omitted a matching target");
-        var declared = (NBTTagCompound) cap.copy();
-        declared.setIntArray("coilOffsets", offsets);
         var all = scope.update(state, declared, Integer.MAX_VALUE, 0);
         if (all.cardinality() != 16 || all.get(16))
             throw new AssertionError("A matching material outside the declaration leaked into the channel");
@@ -70,9 +83,6 @@ public final class HologramChannelShortcutRegression {
             for (int i = 0; i < 17; i++) if (shown.get(i) != (i < 16 && i / 8 + 1 == layer))
                 throw new AssertionError("Channel slice retained a hidden cell or lost a visible one");
         }
-        offsets[0] = 1;
-        var duplicate = (NBTTagCompound) cap.copy();
-        duplicate.setIntArray("coilOffsets", offsets);
         if (scope.update(state, duplicate, Integer.MAX_VALUE, 0)
             .cardinality() != 17) throw new AssertionError("Incomplete declaration accepted as proof");
         ItemStack named = target.copy();

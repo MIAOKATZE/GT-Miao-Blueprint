@@ -43,7 +43,9 @@ final class HologramFieldSite {
         APPLY_COIL,
         WAIT_COIL,
         OPEN_HATCH,
-        PICK_HATCH,
+        CHECK_MONITOR,
+        PICK_ISO,
+        RETURN_PANEL,
         VERIFY_PICK,
         CHOOSE_HATCH,
         APPLY_HATCH,
@@ -86,6 +88,8 @@ final class HologramFieldSite {
     private long draftRevision;
     private ModeStep modeStep;
     private HologramFieldScreen reopened;
+    private long pickRevision;
+    private JsonObject pickReturn;
     private HologramState readyDraft;
 
     HologramFieldSite(HologramFieldInput input, HologramFieldReadback read, HologramIsoSite site, JsonObject receipt,
@@ -196,7 +200,9 @@ final class HologramFieldSite {
 
     String advance() throws Exception {
         long now = System.nanoTime();
-        guardOwner();
+        if (stage == Step.PICK_ISO || stage == Step.RETURN_PANEL || stage == Step.VERIFY_PICK) {
+            require(HologramIsoSite.get() == site && read.owner() == field, "ISO pick lost the shared panel or site");
+        } else guardOwner();
         boolean ready = site.screen.siteReady();
         require(now - since < 45_000_000_000L, "5D site timed out at " + stage + " (native ready=" + ready + ")");
         if (!ready && stage.rebuilding()) {
@@ -269,46 +275,108 @@ final class HologramFieldSite {
             }
             case OPEN_HATCH -> {
                 if (!dock(input, Action.SITE_HATCH)) return null;
-                input.key(Keyboard.KEY_END, false);
-                return go(Step.PICK_HATCH, 0, null);
+                return go(Step.CHECK_MONITOR, 0, null);
             }
-            case PICK_HATCH -> {
+            case CHECK_MONITOR -> {
                 if (site.page != HologramIsoSite.Page.HATCH || !read.presented(coils)) return null;
-                Object mini = read.mini();
-                require(Math.abs(read.pitch(mini) - Math.PI / 2) < 1e-9, "Top view shortcut not presented");
+                var b = read.bounds(read.mini());
+                require(!HologramDock.INSTANCE.contains(b.cx(), b.cy()), "Dock obscures inset input");
+                var before = editor.selectedCell();
+                int preview = site.screen.ui.preview.selected;
+                pickRevision = site.screen.nativeControllerState()
+                    .targetRevision();
+                boolean dirty = site.dirty, pending = editor.pending();
+                input.click(b.cx(), b.cy());
+                input.pointer(b.cx(), b.cy(), -1, false, 1);
+                require(
+                    before == editor.selectedCell() && preview == site.screen.ui.preview.selected
+                        && site.displayed() == coils
+                        && site.dirty == dirty
+                        && editor.pending() == pending
+                        && site.screen.nativeControllerState()
+                            .targetRevision() == pickRevision,
+                    "Read-only inset selected a hatch or altered the native draft");
+                receipt.addProperty("monitorKeptSiteSelection", true);
+                input.key(isoKey, false);
+                return go(Step.PICK_ISO, 0, null);
+            }
+            case PICK_ISO -> {
+                var frame = camera.navigationFrame();
+                if (frame == null) return null;
+                require(
+                    state == coils && site.page == HologramIsoSite.Page.HATCH
+                        && site.screen.nativeControllerState()
+                            .targetRevision() == pickRevision,
+                    "ISO replaced hatch draft");
                 rank = new HologramRenderGeometry(coils).ordinalAt(intent.x(), intent.y(), intent.z());
                 require(
                     rank >= 0 && rank < coils.cells.size() && !coils.cells.get(rank).anchor,
-                    "Declared native hatch slot missing");
-                var pixel = read.visibleRank(mini, read.bounds(mini), rank);
-                require(
-                    pixel != null && !HologramDock.INSTANCE.contains(pixel[0], pixel[1]),
-                    "Expected fixed top slot absent from the presented mini ISO pick buffer");
-                input.click(pixel[0], pixel[1]);
-                var row = intent.evidence();
-                row.addProperty("bufferRank", rank);
-                row.addProperty("xPixel", pixel[0]);
-                row.addProperty("yPixel", pixel[1]);
-                receipt.add("pick", row);
+                    "Declared fixed hatch missing");
+                // Aim at the fixed top block in the main viewport, not the read-only inset or a direct editor mutator.
+                for (double dy : new double[] { .9, .5 }) {
+                    var point = frame.project(intent.x() + .5, intent.y() + dy, intent.z() + .5);
+                    int x = (int) ((1 + point.ndcX()) * frame.scaledWidth() / 2);
+                    int y = (int) ((1 - point.ndcY()) * frame.scaledHeight() / 2);
+                    if (x < 0 || y < 0
+                        || x >= frame.scaledWidth()
+                        || y >= frame.scaledHeight()
+                        || HologramDock.INSTANCE.contains(x, y)) continue;
+                    var ray = HologramAdjust.interval(frame, x, y);
+                    var hit = HologramAdjustPick.pick(
+                        coils,
+                        new int[] { site.x, site.y, site.z },
+                        new com.miaokatze.gtmb.hologram.HologramPreviewPose(),
+                        ray,
+                        frame.displayedSlice());
+                    if (hit == null || hit.x != intent.x()
+                        || hit.y != intent.y()
+                        || hit.z != intent.z()
+                        || !camera.visibleSiteCell(frame, ray, hit, x, y)) continue;
+                    input.isoClick(frame, x, y);
+                    var selected = editor.selectedCell();
+                    require(
+                        selected != null && selected.index == rank
+                            && selected.x == intent.x()
+                            && selected.y == intent.y()
+                            && selected.z == intent.z(),
+                        "Main ISO selected another cell");
+                    var row = intent.evidence();
+                    row.addProperty("viewport", frame.ownerId());
+                    row.addProperty("expectedRank", rank);
+                    row.addProperty("selectedRank", selected.index);
+                    row.addProperty("xPixel", x);
+                    row.addProperty("yPixel", y);
+                    receipt.add("pick", row);
+                    return go(Step.RETURN_PANEL, DWELL_NS, "field-pick");
+                }
+                return null;
+            }
+            case RETURN_PANEL -> {
+                input.queueIsoReturn(tool, hotbar, site, isoKey);
                 return go(Step.VERIFY_PICK, 0, null);
             }
             case VERIFY_PICK -> {
+                if (pickReturn == null) pickReturn = input.takeWorldResult();
+                if (pickReturn == null || !read.foreground() || !read.presented(coils)) return null;
                 var selected = editor.selectedCell();
-                Object mini = read.mini();
-                if (selected == null || !read.presented(coils) || read.selected(mini) != selected.index) return null;
                 require(
-                    selected.index == rank && selected.x == intent.x()
-                        && selected.y == intent.y()
-                        && selected.z == intent.z(),
-                    "Click selected a different native cell than the independently fixed position");
+                    selected != null && selected.index == rank
+                        && site.screen.ui.preview.selected == rank
+                        && site.screen.nativeControllerState()
+                            .targetRevision() == pickRevision,
+                    "Panel did not retain the real ISO hatch selection on this draft");
                 receipt.getAsJsonObject("pick")
-                    .addProperty("selectedRank", selected.index);
-                return go(Step.CHOOSE_HATCH, DWELL_NS, "field-pick");
+                    .addProperty("panelRank", selected.index);
+                receipt.getAsJsonObject("pick")
+                    .add("panelReturn", pickReturn);
+                return go(Step.CHOOSE_HATCH, 0, null);
             }
             case CHOOSE_HATCH -> {
                 var selected = editor.selectedCell();
                 var stack = (ItemStack) candidate.invoke(editor);
-                require(selected != null && selected.index == rank, "Lost the physically picked hatch slot");
+                require(
+                    selected != null && selected.index == rank,
+                    "Lost the hatch slot picked in the main ISO viewport");
                 if (!selectedHatch(stack)) {
                     for (int row = 0; row < selected.candidates.size(); row++) {
                         if (selectedHatch(selected.candidates.get(row)) && paletteClick(row)) {
@@ -382,7 +450,7 @@ final class HologramFieldSite {
         guardOwner();
         require(
             stage == Step.DONE && modeStep == null && site.displayed() == readyDraft,
-            "Three-mode regression needs the finished unpaid edits");
+            "Panel/two-view regression needs the finished unpaid edits");
         draft = readyDraft;
         draftRevision = site.screen.nativeControllerState()
             .targetRevision();

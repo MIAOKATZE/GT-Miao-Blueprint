@@ -110,7 +110,7 @@ final class HologramDockFace {
 
     int left(Action action) {
         if (field && action == Action.SITE_NEXT) return Action.SITE_GROUP.x;
-        if (field && !canRotate && action == Action.ISO) return 7;
+        if (field && action == Action.ISO) return 7;
         return collapsed ? 0 : action.x;
     }
 
@@ -138,7 +138,7 @@ final class HologramDockFace {
         if (collapsed) return action == Action.FOLD ? COLLAPSED_WIDTH : 0;
         if (!visible(action)) return 0;
         if (field && (action == Action.SITE_GROUP || action == Action.SITE_NEXT)) return Action.PRIMARY.w;
-        if (field && action == Action.ISO && !canRotate) return Action.PRIMARY.w;
+        if (field && action == Action.ISO) return Action.PRIMARY.w;
         if (action == Action.STRUCTURE && (!editing || field)) return Action.PRIMARY.w;
         if (!canUnlock && (action == Action.ROTATE || action == Action.SLICE)) return Action.PRIMARY.w;
         return action.w;
@@ -165,6 +165,9 @@ final class HologramDockFace {
             || action == Action.ISO
             || action == Action.PRIMARY
             || action == Action.REPEAT && repeatable;
+        if (field
+            && (action == Action.FOCUS || action == Action.TOP || action == Action.PLANE || action == Action.SLICE))
+            return false;
         if (field && editing && switch (action) {
             case FOCUS, TOP, ISO, REMOVE, COPY, PASTE, GROUP, UNGROUP -> true;
             default -> false;

@@ -276,6 +276,48 @@ public final class HologramSelection {
         return relatedAvailable;
     }
 
+    /** Shared by the scene widget and by both world input adapters. */
+    boolean command(HologramState state, String command) {
+        switch (command) {
+            case "selectAll" -> all(state);
+            case "sameType", "sameTypeAdd" -> {
+                if (first() < 0) return false;
+                selectRelated(state, "sameTypeAdd".equals(command));
+            }
+            case "clearSelection" -> clear();
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Only offsets cross declaration boundaries. Native file ranks are local to a single capture. */
+    int[] controllerOffsets(HologramState state) {
+        int[] xyz = new int[size() * 3];
+        int n = 0;
+        for (int index : indices) {
+            if (index < 0 || index >= state.cells.size()) continue;
+            var cell = state.cells.get(index);
+            if (cell.anchor || cell.excluded) continue;
+            xyz[n++] = cell.dx;
+            xyz[n++] = cell.dy;
+            xyz[n++] = cell.dz;
+        }
+        return n == xyz.length ? xyz : java.util.Arrays.copyOf(xyz, n);
+    }
+
+    void restoreController(HologramState state, int[] xyz) {
+        clear();
+        bindMaterials(state);
+        for (int i = 0; i + 2 < xyz.length; i += 3) {
+            var cell = HologramIsoDeclaration.selectedAt(state, xyz[i], xyz[i + 1], xyz[i + 2]);
+            if (cell != null && !cell.excluded) indices.add(cell.index);
+        }
+        corner = first();
+        finishMaterials();
+    }
+
     void selectRelated(HologramState state, boolean additive) {
         previewClick(state, first(), "", true, additive);
     }

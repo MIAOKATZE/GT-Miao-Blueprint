@@ -3,7 +3,6 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,32 +58,7 @@ record HologramGroupLayout(Spot current, List<Spot> others, HologramPlacementGro
             groups);
     }
 
-    /** Each accepted gesture is one bounded history entry, regardless of how many copies it moved. */
-    static final class History {
-
-        private final ArrayDeque<HologramGroupLayout> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
-
-        void record(HologramGroupLayout before) {
-            if (undo.size() >= 64) undo.removeFirst();
-            undo.addLast(before);
-            redo.clear();
-        }
-
-        HologramGroupLayout peek(boolean forward) {
-            return (forward ? redo : undo).peekLast();
-        }
-
-        HologramGroupLayout travel(boolean forward, HologramGroupLayout current) {
-            var source = forward ? redo : undo;
-            if (source.isEmpty()) return current;
-            (forward ? undo : redo).addLast(current);
-            return source.removeLast();
-        }
-
-        void clear() {
-            undo.clear();
-            redo.clear();
-        }
+    static final class History extends HologramEditHistory<HologramGroupLayout> {
     }
 
     enum Problem {

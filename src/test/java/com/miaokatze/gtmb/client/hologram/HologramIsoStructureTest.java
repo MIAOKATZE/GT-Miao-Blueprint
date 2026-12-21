@@ -94,6 +94,71 @@ class HologramIsoStructureTest {
     }
 
     @Test
+    void controllerSelectionFollowsOffsetsAcrossViewsAndReorderedSnapshots() {
+        var authoring = controller(92, 2, 3, 0, 4, 1);
+        var preview = new HologramSelection();
+        preview.previewClick(authoring, 1, "", false, false);
+        preview.previewClick(authoring, 0, "", false, true);
+        var site = controller(-18, 3, 0, 4, 1, 2);
+        var shared = new HologramSelection();
+        var edit = new HologramControllerSelection(site, shared, preview.controllerOffsets(authoring));
+        assertArrayEquals(new int[] { 0, 4 }, shared.indices());
+        assertEquals(3, edit.primary().dx);
+        assertTrue(edit.outlines(null, Integer.MAX_VALUE).length > 0);
+        assertSame(edit.outlines(null, Integer.MAX_VALUE), edit.outlines(null, Integer.MAX_VALUE));
+        assertEquals(0, edit.outlines(null, 12).length);
+        assertFalse(edit.command("unknown"));
+        assertEquals(Integer.MAX_VALUE, edit.layer(0, "allLayers"));
+        assertEquals(0, edit.layer(Integer.MAX_VALUE, "allLayers"));
+        edit.pick(4, false, true);
+        assertArrayEquals(new int[] { 0 }, shared.indices());
+        assertTrue(edit.command("sameType"));
+        assertEquals(3, shared.size(), "the adjacent structure has the same material");
+        assertFalse(shared.contains(2));
+        edit.box(3, 4, false);
+        assertArrayEquals(new int[] { 3, 4 }, shared.indices());
+        edit.command("selectAll");
+        assertFalse(shared.contains(1), "the controller is never a hatch target");
+        var changed = new HologramControllerSelection(controller(0, 2, 0), new HologramSelection(), edit.offsets());
+        assertEquals(1, changed.cells.size());
+        assertEquals(2, changed.primary().dx);
+        assertTrue(edit.command("clearSelection"));
+        assertNull(edit.primary());
+        assertEquals(0, edit.offsets().length);
+    }
+
+    private static HologramState controller(int origin, int... offsets) {
+        var data = new NBTTagCompound();
+        data.setInteger("x", origin);
+        var rows = new NBTTagList();
+        for (int dx : offsets) {
+            var row = new NBTTagCompound();
+            row.setInteger("x", origin + dx);
+            row.setInteger("dx", dx);
+            row.setString("structureId", dx == 4 ? "second" : "first");
+            row.setString("wantId", dx == 0 ? "controller" : "casing");
+            row.setBoolean("anchor", dx == 0);
+            rows.appendTag(row);
+        }
+        data.setTag("cells", rows);
+        return new HologramState(data);
+    }
+
+    @Test
+    void undoAdvancesOnlyAtAcceptanceAndNewEditsDiscardRedo() {
+        var history = new HologramEditHistory<Integer>();
+        for (int i = 0; i < 80; i++) history.record(i);
+        assertEquals(79, history.peek(false));
+        assertEquals(79, history.peek(false));
+        assertEquals(79, history.travel(false, 80));
+        assertEquals(80, history.peek(true));
+        history.record(81);
+        assertNull(history.peek(true));
+        for (int i = 0; i < 64; i++) history.travel(false, -1);
+        assertNull(history.peek(false));
+    }
+
+    @Test
     void dragsOnlySelectVisibleLegalAxesAndIgnoreTremor() {
         int[] legal = { 1, 2, 5, 9 };
         double[] x = { 0, 0, 0, 0, -5, 5 }, y = { 0, -6, 0, 2, 0, 0 };

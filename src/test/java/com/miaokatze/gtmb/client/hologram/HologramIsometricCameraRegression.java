@@ -28,7 +28,12 @@ public final class HologramIsometricCameraRegression {
         }
         double[] bounds = { -51, 4, -2, 150, 74, 14 };
         for (int yaw = 45; yaw < 360; yaw += 90) {
-            var pose = new CameraPose(49.5, 39, 6, yaw, 35.26439);
+            var pose = HologramIsometricCamera.entryPose(yaw - 180, bounds);
+            if (pose.yawDegrees() != yaw || pose.anchorX() != 49.5 || pose.anchorY() != 39 || pose.anchorZ() != 6)
+                throw new AssertionError("inset lost ISO orientation or centre");
+            double inset = HologramIsometricCamera.fitScale(pose, bounds, 320, 180, 24);
+            if (Math.abs(2 * inset - HologramIsometricCamera.entryScale(pose, bounds, 640, 360)) > 1e-6)
+                throw new AssertionError("inconsistent camera span");
             double scale = HologramIsometricCamera.entryScale(pose, bounds, 640, 360);
             if (scale >= 12 || scale <= .4) throw new AssertionError("large blueprint did not fit");
             var basis = new CameraBasis(pose);

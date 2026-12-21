@@ -54,6 +54,29 @@ final class HologramHatchBatchRegression {
         SimpleAssert.that(
             changed.size() == 2 && changed.get(0).hatchFacing == 2 && changed.get(1).hatchFacing == 3,
             "each model retains its own proven direction even with reversed option order");
+        HologramSelection selected = new HologramSelection();
+        selected.load(new int[] { 0, 1 }, 0, 2);
+        var settings = new NBTTagCompound();
+        try {
+            HologramHatchBatch.merge(settings, state, selected, hatch, c -> c, (c, model) -> new int[] { 2 });
+            throw new AssertionError("world selection silently dropped an incompatible facing");
+        } catch (IOException expected) {
+            SimpleAssert.that(settings.hasNoTags(), "conflicts retain the original world declaration");
+        }
+        HologramHatchBatch.merge(settings, state, selected, hatch, c -> c, (c, model) -> new int[] { 2, 3 });
+        var planned = settings.getTagList("nativeHatchChoices", 10);
+        SimpleAssert.eq(2, planned.tagCount(), "merge all world hatches once");
+        var mixed = (NBTTagCompound) copy.copy();
+        mixed.getTagList("cells", 10)
+            .getCompoundTagAt(0)
+            .setTag("targetStack", hatch.writeToNBT(new NBTTagCompound()));
+        var one = new NBTTagCompound();
+        HologramHatchBatch.merge(one, new HologramState(mixed), selected, hatch, c -> c, (c, model) -> new int[] { 3 });
+        SimpleAssert.eq(
+            1,
+            one.getTagList("nativeHatchChoices", 10)
+                .tagCount(),
+            "a matching primary cannot hide a change");
         rows.getCompoundTagAt(1)
             .setTag("candidates", new NBTTagList());
         check = new HologramHatchBatch();
