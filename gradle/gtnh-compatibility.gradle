@@ -59,8 +59,10 @@ abstract class GTNHGuiArguments implements CommandLineArgumentProvider {
     abstract RegularFileProperty getForgeRuntime()
     @InputFile @PathSensitive(PathSensitivity.NONE)
     abstract RegularFileProperty getMuiRuntime()
+    @InputFile @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getCoreRuntime()
     @Override Iterable<String> asArguments() {
-        return [normalJar, srgRuntime, forgeRuntime, muiRuntime].collect { it.get().asFile.absolutePath }
+        return [normalJar, srgRuntime, forgeRuntime, muiRuntime, coreRuntime].collect { it.get().asFile.absolutePath }
     }
 }
 
@@ -76,6 +78,11 @@ dependencies.add(linkageAsm.name, 'org.ow2.asm:asm-tree:9.9')
 def linkageTasks = []
 def primaryPack = providers.gradleProperty('gtmbTargetGtnh').getOrElse('2.9.3')
 def coreArtifact = project.ext.gtmbCoreArtifact
+// Follow the exact SRG sibling even for a locally supplied candidate build.
+def coreNormal = coreArtifact instanceof File
+    ? files(new File(coreArtifact.parentFile, coreArtifact.name.replaceFirst(/-dev[.]jar$/, '.jar')))
+    : configurations.detachedConfiguration(dependencies.create(coreArtifact.replaceFirst(/:dev$/, '')))
+if (!(coreArtifact instanceof File)) coreNormal.transitive = false
 def profiles = compatibilityMatrix.collectEntries { pack, versions ->
     def profile = [version: pack, dependencies: versions]
     def graph = configurations.create('gtnh' + profile.version.replace('.', '') + 'Fixture') {
@@ -115,6 +122,7 @@ def profiles = compatibilityMatrix.collectEntries { pack, versions ->
         guiArgs.srgRuntime.set(layout.buildDirectory.file('rfg/srg_merged_minecraft.jar'))
         guiArgs.forgeRuntime.set(layout.buildDirectory.file('rfg/recompiled_minecraft-1.7.10.jar'))
         guiArgs.muiRuntime.set(layout.file(providers.provider { muiNormal.singleFile }))
+        guiArgs.coreRuntime.set(layout.file(providers.provider { coreNormal.singleFile }))
         argumentProviders.add(guiArgs)
     })
     linkageTasks.add(tasks.register('verifyGTNH' + profile.version.replace('.', '') + 'Linkage', JavaExec) {
@@ -151,6 +159,13 @@ def profiles = compatibilityMatrix.collectEntries { pack, versions ->
         if (profile.version == primaryPack) linkageTasks.add(nativeContract)
     }
     [(profile.version): resolution]
+}
+
+// Keep the standalone entry point and check on the same isolated classpath and inputs.
+tasks.register('runReleaseGuiBridgeTest') {
+    group = 'verification'
+    description = 'Verify the shipped GUI against normal Core, MUI2 and the primary pack SRG runtime.'
+    dependsOn('verifyGTNH' + primaryPack.replace('.', '') + 'GuiAbi')
 }
 
 tasks.register('verifyGTNHPlatformLinkage') {
