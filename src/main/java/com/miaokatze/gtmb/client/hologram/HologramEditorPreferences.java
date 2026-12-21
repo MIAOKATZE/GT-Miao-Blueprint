@@ -29,7 +29,10 @@ final class HologramEditorPreferences {
         this.file = file;
         if (file.isFile()) try (FileInputStream input = new FileInputStream(file)) {
             values.load(input);
-        } catch (IOException ignored) { /* A damaged preference never prevents opening the editor. */ }
+        } catch (IOException | IllegalArgumentException damaged) {
+            // Properties.load may have installed a prefix before rejecting a malformed Unicode escape.
+            values.clear();
+        }
     }
 
     boolean collapsed() {
@@ -46,6 +49,23 @@ final class HologramEditorPreferences {
 
     void suppressSelectionDiscard() {
         put("selection.discard.suppressed", "true");
+    }
+
+    HologramPlacementView view() {
+        String saved = values.getProperty("placement.view", "");
+        for (var view : HologramPlacementView.values()) {
+            if (saved.equals(view.name()) || saved.equals("!" + view.name())) return view;
+        }
+        return HologramPlacementView.FIELD;
+    }
+
+    boolean fixedView() {
+        return values.getProperty("placement.view", "")
+            .equals("!" + view().name());
+    }
+
+    void view(HologramPlacementView mode, boolean fixed) {
+        put("placement.view", (fixed ? "!" : "") + mode.name());
     }
 
     boolean quickControllerPlacementSuppressed() {

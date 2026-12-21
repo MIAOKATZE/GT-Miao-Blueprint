@@ -16,7 +16,7 @@ final class HologramFieldTrace {
     private final String mode;
     private final JsonObject trace;
     private final JsonArray windows = new JsonArray(), marks = new JsonArray();
-    private final long[] times = new long[4096], redraws = new long[times.length];
+    private final long[] times = new long[4096], redraws = new long[times.length], terrain = new long[times.length];
     private int window, count, motions;
     private boolean measuring;
 
@@ -25,7 +25,7 @@ final class HologramFieldTrace {
             throw new IllegalArgumentException("Not a 5D measurement run");
         this.mode = mode;
         this.trace = trace;
-        trace.addProperty("v", 2);
+        trace.addProperty("v", 3);
         trace.addProperty("mode", mode);
         trace.addProperty("runId", runId);
         trace.add("windows", windows);
@@ -57,12 +57,13 @@ final class HologramFieldTrace {
     }
 
     /** Actual engine redraw serial (not number of GUI draws); sample at every RenderTick END. */
-    void render(long now, long redraw) {
+    void render(long now, long redraw, long changedTerrain) {
         if (!measuring) return;
         if (count >= times.length || redraw < 0
             || (count > 0 && (now <= times[count - 1] || redraw < redraws[count - 1])))
             throw new IllegalStateException("Invalid or overflowing raw render timeline");
         times[count] = now;
+        terrain[count] = changedTerrain;
         redraws[count++] = redraw;
     }
 
@@ -81,6 +82,13 @@ final class HologramFieldTrace {
         for (int i = 0; i < count; i++) {
             ns.add(new com.google.gson.JsonPrimitive(times[i]));
             raster.add(new com.google.gson.JsonPrimitive(redraws[i]));
+        }
+        if ("expanded-idle".equals(
+            row.get("name")
+                .getAsString())) {
+            JsonArray changes = new JsonArray();
+            for (int i = 0; i < count; i++) changes.add(new com.google.gson.JsonPrimitive(terrain[i]));
+            row.add("terrainSerial", changes);
         }
         row.add("renderNs", ns);
         row.add("redrawSerial", raster);

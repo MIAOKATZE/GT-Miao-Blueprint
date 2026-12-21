@@ -90,7 +90,7 @@ final class HologramIsoSite {
             && distanceSquared <= reach * reach;
     }
 
-    private static boolean near(Minecraft mc, int x, int y, int z) {
+    static boolean near(Minecraft mc, int x, int y, int z) {
         if (mc.thePlayer == null || mc.playerController == null) return false;
         double dx = x + .5 - mc.thePlayer.posX,
             dy = y + .5 - (mc.thePlayer.boundingBox.minY + mc.thePlayer.getEyeHeight()),
@@ -102,7 +102,9 @@ final class HologramIsoSite {
         var mc = Minecraft.getMinecraft();
         return mc != null && context != null
             && context.same(HologramClientStockNative.context(mc))
-            && (HologramIsometricCamera.INSTANCE.active() || HologramFieldScreen.retainsSite())
+            && (mc.currentScreen == null || HologramFieldScreen.retainsSite()
+                || mc.currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site() == this
+                || HologramIsometricCamera.INSTANCE.active())
             && !mc.thePlayer.isDead
             && near(mc, x, y, z)
             && screen.siteToolCurrent()
@@ -111,6 +113,10 @@ final class HologramIsoSite {
             && declaration.controller().yCoord == y
             && declaration.controller().zCoord == z
             && HologramControllerFormation.revision(declaration.controller()) == formation;
+    }
+
+    static boolean hasTarget() {
+        return active != null;
     }
 
     static HologramIsoSite get() {

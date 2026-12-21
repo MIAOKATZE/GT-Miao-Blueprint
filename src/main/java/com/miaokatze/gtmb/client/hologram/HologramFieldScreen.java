@@ -6,7 +6,6 @@ package com.miaokatze.gtmb.client.hologram;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.MovingObjectPosition;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.Display;
@@ -46,11 +45,46 @@ final class HologramFieldScreen extends HudPointerScreen {
         return true;
     }
 
-    private final HologramMiniature mini = new HologramMiniature();
     private boolean transferring, returning;
+    private static HologramMiniature mini;
+    private static net.minecraft.client.multiplayer.WorldClient insetWorld;
+
+    private static HologramMiniature inset(Minecraft client) {
+        if (insetWorld != client.theWorld) retireInset();
+        if (mini == null) {
+            insetWorld = client.theWorld;
+            mini = new HologramMiniature();
+        }
+        return mini;
+    }
+
+    private static void retireInset() {
+        if (mini != null) mini.close();
+        mini = null;
+        insetWorld = null;
+    }
+
+    static void passive(ScaledResolution screen, long now, float partial) {
+        var mc = Minecraft.getMinecraft();
+        if (owner != null || mc.currentScreen != null || mc.gameSettings.thirdPersonView != 0) return;
+        inset(mc).draw(screen.getScaledWidth(), screen.getScaledHeight(), -1, -1, now, partial);
+    }
 
     static boolean open() {
         return owner != null && Minecraft.getMinecraft().currentScreen == owner;
+    }
+
+    static int panelWidth(int preferred) {
+        int room = open() && mini != null ? mini.sideWidth() : 0;
+        return room > 0 ? Math.min(preferred, room) : preferred;
+    }
+
+    static int panelTop() {
+        return open() && mini != null ? mini.panelTop() : 0;
+    }
+
+    static boolean hasInset() {
+        return mini != null;
     }
 
     static boolean retainsSite() {
@@ -65,13 +99,12 @@ final class HologramFieldScreen extends HudPointerScreen {
             || client.gameSettings.thirdPersonView != 0
             || HologramCutClient.INSTANCE.active()
             || HologramClient.areaProjectorWorld()) return;
-        var hit = client.objectMouseOver;
+        // Preserve the last presented aim. A view switch must never cast through a new crosshair target.
         var screen = new HologramFieldScreen(client);
         client.displayGuiScreen(screen);
         if (client.currentScreen != screen) return;
+        inset(client);
         owner = screen;
-        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK)
-            HologramIsoSite.selectTarget(hit);
     }
 
     @Override
@@ -81,8 +114,13 @@ final class HologramFieldScreen extends HudPointerScreen {
 
     static void tickOwner() {
         var screen = owner;
-        if (screen == null) return;
         var mc = Minecraft.getMinecraft();
+        if (screen == null) {
+            if (mini != null && (insetWorld != mc.theWorld || mc.thePlayer == null
+                || mc.thePlayer.isDead
+                || !HologramLocalPlacement.INSTANCE.activeHeld() && !HologramIsoSite.hasTarget())) retireInset();
+            return;
+        }
         var camera = HologramIsometricCamera.INSTANCE;
         if (mc.thePlayer == null || mc.thePlayer.isDead
             || mc.theWorld == null
@@ -103,10 +141,19 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (camera.active() || camera.transitioning()) return;
         if (screen.returning && HologramClient.worldInputFocused() && HologramClient.cameraEligible()) {
             screen.returning = false;
+            inset(mc);
             mc.displayGuiScreen(screen);
             if (open()) return;
         }
         screen.finish();
+    }
+
+    static void returnAfterIso(Minecraft mc) {
+        if (owner == null && mc.gameSettings.thirdPersonView == 0
+            && !mc.gameSettings.hideGUI
+            && HologramClient.cameraEligible()
+            && !HologramCutClient.INSTANCE.active()
+            && !HologramClient.areaProjectorWorld()) owner = new HologramFieldScreen(mc);
     }
 
     static void backFromCamera() {
@@ -116,9 +163,10 @@ final class HologramFieldScreen extends HudPointerScreen {
     private void finish() {
         if (owner != this) return;
         owner = null;
-        mini.close();
-        if (!HologramIsometricCamera.INSTANCE.active()) HologramIsoSite.clear(false);
-        if (mc.currentScreen == this) mc.displayGuiScreen(null);
+        if (mini != null) mini.deactivate();
+        // A return requested from full ISO can be invalidated before setWorldAndResolution.
+        var client = Minecraft.getMinecraft();
+        if (client.currentScreen == this) client.displayGuiScreen(null);
     }
 
     @Override
@@ -127,8 +175,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         HologramDock.INSTANCE.close();
         if (!transferring && owner == this) {
             owner = null;
-            mini.close();
-            HologramIsoSite.clear(false);
+            if (mini != null) mini.deactivate();
         }
     }
 
@@ -164,8 +211,10 @@ final class HologramFieldScreen extends HudPointerScreen {
         var camera = HologramIsometricCamera.INSTANCE;
         if (camera.toggleKey(key) && HologramKeyBindings.modifiers() == 0) {
             enterIso();
-        } else if (key == Keyboard.KEY_ESCAPE || camera.fieldKey(key)) {
-            if (HologramAdjust.INSTANCE.escape()) return;
+        } else if (camera.fieldKey(key)) {
+            finish();
+        } else if (key == Keyboard.KEY_ESCAPE) {
+            if (mini.shrink() || HologramIsoStructure.INSTANCE.escape() || HologramAdjust.INSTANCE.escape()) return;
             var site = HologramIsoSite.get();
             if (site != null && site.page != HologramIsoSite.Page.OVERVIEW) {
                 site.page = HologramIsoSite.Page.OVERVIEW;
@@ -186,11 +235,11 @@ final class HologramFieldScreen extends HudPointerScreen {
 
     static boolean action(HologramDockFace.Action action) {
         if (!open()) return false;
-        if (action == HologramDockFace.Action.ISO || action == HologramDockFace.Action.STRUCTURE) {
+        if (action == HologramDockFace.Action.ISO) {
             owner.enterIso();
             return true;
         }
-        return owner.mini.action(action);
+        return mini.action(action);
     }
 
     @Override
@@ -198,7 +247,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (!open()) return;
         var resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         long now = System.nanoTime();
-        mini.draw(width, height, x, y, now, partialTicks);
+        inset(mc).draw(width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
         String keys = HologramClient.text("field.keys", "%s  ISO    Esc  Return")
             .replace("%s", HologramIsometricCamera.INSTANCE.toggleLabel());

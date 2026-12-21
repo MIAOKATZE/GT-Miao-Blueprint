@@ -40,6 +40,7 @@ final class HologramCarriedControllerClient {
     private Float priorGlow;
     private boolean center, second, centerCancelled, third;
     private HologramCarriedQuickProbe quick;
+    private HologramPlacementViewProbe placementView;
     private long loadAt, prepareAt, cancelAt, pickedRevision, readyRevision;
     private HologramState cancelledModel;
     private boolean materialsOpened;
@@ -91,6 +92,7 @@ final class HologramCarriedControllerClient {
             }
             diagnostic.addProperty("backgroundDetached", HologramBackgroundTasks.detached());
             diagnostic.addProperty("localSubmitting", HologramLocalPlacement.INSTANCE.submitting());
+            if (placementView != null) diagnostic.add("placementView", receipt.get("placementView"));
             if (mc.currentScreen instanceof HologramScreen active) {
                 var data = active.ui.session.state().data;
                 diagnostic.addProperty("materialDialog", active.ui.review.materialDialogOpen());
@@ -246,10 +248,13 @@ final class HologramCarriedControllerClient {
                     "Manual LV hatch preset was not adopted");
                 readyRevision = Math.max(readyRevision, revision);
                 receipt.addProperty("controllerEditRevision", readyRevision);
-                if (!click("picker.prepare")) return false;
-                prepareAt = System.nanoTime();
+                if (placementView == null)
+                    placementView = new HologramPlacementViewProbe(mc, screen, output, run, receipt);
+                if (!placementView.open()) return false;
             }
             case 5 -> {
+                if (!placementView.advance()) return false;
+                if (prepareAt == 0) prepareAt = placementView.prepareAt();
                 if (quick != null) {
                     if (!quick.advance(anchor, second, third)) return false;
                     phase = third ? 13 : 7;
@@ -277,7 +282,9 @@ final class HologramCarriedControllerClient {
                 }
                 if (!local.locked()) {
                     if (!presented("moving")) return false;
-                    receipt.addProperty("prepareToWorldNanos", System.nanoTime() - prepareAt);
+                    long movingAt = System.nanoTime();
+                    receipt.addProperty("prepareToWorldNanos", movingAt - prepareAt);
+                    placementView.movingFrame(movingAt);
                     shot("moving");
                     local.lock(anchor);
                     return false;
@@ -606,6 +613,7 @@ final class HologramCarriedControllerClient {
     void frame() {
         if (clickedAt != 0) HologramPaidMotionTrace.frame(mc, output, clickedAt);
         renderedFrames++;
+        if (placementView != null) placementView.frame(renderedFrames);
         if (loadAt == 0 || !(mc.currentScreen instanceof HologramScreen active)) return;
         if (!active.carriedControllerMode()) return;
         var view = active.ui.session.state();

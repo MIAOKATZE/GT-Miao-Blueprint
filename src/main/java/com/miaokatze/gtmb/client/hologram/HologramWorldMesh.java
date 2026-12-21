@@ -23,6 +23,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
 
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.client.camera.hud.InsetFrustum;
 import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope;
 
 /** World projection owner for the same resident native section backend used by UI and captures. */
@@ -145,17 +146,39 @@ final class HologramWorldMesh implements AutoCloseable {
         });
     }
 
+    private static boolean inView(InsetFrustum view, MiaoVisonLiteRenderer.WorldTransform position,
+        Map<HologramRegionCache.Key, double[]> cache, HologramRegionCache.Key section) {
+        double[] b = cache.get(section);
+        if (b == null) {
+            b = bounds(position, section);
+            cache.put(section, b);
+        }
+        return view.visible(b[0], b[1], b[2]);
+    }
+
     // Reuse the native lists, including sections outside the player's first-person frustum.
-    int prepareInset(HologramState source) {
+    int prepareInset(HologramState source, InsetFrustum view) {
         if (mesh == null || !sameGeometry(state, source) || world != Minecraft.getMinecraft().theWorld) return -1;
-        if (!mesh.complete()) mesh.advance(System.nanoTime() + 1_500_000L, BUILD_CELLS, section -> true);
+        if (!mesh.complete()) mesh.advance(System.nanoTime() + 1_500_000L, BUILD_CELLS, section -> {
+            if (inView(view, transform, sectionBounds, section)) return true;
+            for (var copy : copies) if (inView(view, copy.position, copy.bounds, section)) return true;
+            return false;
+        });
         return mesh.compiledCells();
     }
 
-    void drawInset(double x, double y, double z, float partialTicks) {
+    void drawInset(InsetFrustum view, double x, double y, double z, float partialTicks) {
         if (mesh == null || transform == null) return;
-        for (var copy : copies) drawInstance(copy.position, key -> true, x, y, z, partialTicks, .34f, true);
-        drawInstance(transform, key -> true, x, y, z, partialTicks, .72f, true);
+        for (var copy : copies) drawInstance(
+            copy.position,
+            key -> inView(view, copy.position, copy.bounds, key),
+            x,
+            y,
+            z,
+            partialTicks,
+            .34f,
+            true);
+        drawInstance(transform, key -> inView(view, transform, sectionBounds, key), x, y, z, partialTicks, .72f, true);
     }
 
     private int drawInstance(MiaoVisonLiteRenderer.WorldTransform position,

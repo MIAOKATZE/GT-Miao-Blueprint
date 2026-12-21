@@ -242,8 +242,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             && !toggleKeyDown
             && !contextChanged;
         // The exclusive keyboard may consume both edges before the next client tick.
-        boolean rawExit = queuedToggle && focused && active() && !transitioning();
-        queuedToggle = false;
+        boolean rawExit = (queuedToggle || queuedField) && focused && active() && !transitioning();
+        boolean toField = rawExit && queuedField;
+        queuedToggle = queuedField = false;
         boolean escapePressed = focused && escapeDown && !escapeKeyDown && !contextChanged;
         toggleKeyDown = toggleDown;
         escapeKeyDown = escapeDown;
@@ -252,8 +253,10 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             || mc.currentScreen != null && !keepsGui(mc.currentScreen) && !WorldCameraHooks.isAutomaticPauseScreen()
             || !context)) close();
         else if (active() && escapePressed) escapeFromKey();
-        else if (active() && (togglePressed || rawExit)) closeFromKey();
-        else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
+        else if (active() && (togglePressed || rawExit)) {
+            if (toField) HologramFieldScreen.returnAfterIso(mc);
+            closeFromKey();
+        } else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
         boolean pressed = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_X);
         if (focused && !contextChanged
             && active()
@@ -311,7 +314,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     // Core raw input and Forge GUI/key hooks can both report one physical Escape.
-    private boolean queuedToggle;
+    private boolean queuedToggle, queuedField;
     private long consumedEscapeNanos = Long.MIN_VALUE;
 
     void escapeFromKey() {
@@ -321,7 +324,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         consumedEscapeNanos = event;
         if (HologramIsoStructure.INSTANCE.escape()) return;
         if (HologramAdjust.INSTANCE.escape()) return;
-        if (HologramIsoSite.get() != null) {
+        if (HologramIsoSite.get() != null && !HologramFieldScreen.retainsSite()) {
             HologramIsoSite.clear(false);
             return;
         }
@@ -351,9 +354,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
-        if (!HologramFieldScreen.retainsSite()) HologramIsoSite.clear(false);
         HologramDock.INSTANCE.close();
-        queuedToggle = false;
+        queuedToggle = queuedField = false;
         planeHit = null;
         move = null;
         heading.reset();
@@ -483,6 +485,11 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     void holdPlacement(int[] anchor) {
         placementPointer.preview(false, () -> anchor);
         placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
+    }
+
+    boolean projectionClick() {
+        return HologramProjectionInput
+            .isoPress(clickPosition ? clickPixelX : Mouse.getX(), clickPosition ? clickPixelY : Mouse.getY());
     }
 
     CameraFrame pickFrame() {
@@ -741,6 +748,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             && !Keyboard.isRepeatEvent()) {
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 escapeFromKey();
+            } else if (!transitioning() && fieldKey(keyCode)) {
+                queuedField = true;
             } else if (!transitioning() && toggleKey(keyCode) && HologramKeyBindings.modifiers() == 0) {
                 queuedToggle = true;
             } else

@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.34` |
+| **Current Version** | `v1.0.35` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.16+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.17+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -63,7 +63,7 @@ Drag the floating panel by its title bar. Click the arrow to fold it or the stat
 
 Click the step control to cycle through 1, 10 or 16 blocks, one building span (Span), or a span plus a two-block gap (+2). Use the arrow keys to move the selection, or hold Shift to move one block. A group uses its full rotated span including gaps. On short screens the layout tools replace the camera presets while adjusting.
 
-**Adjust a locked projection.** Click **Adjust** in isometric view. Drag the body to slide it, an axis to move along it, or the gold ring to rotate. Double-click to focus. **Snap** aligns edges to chunk boundaries. Hold **Shift** for fine control. Release over the panel to cancel a drag. **Esc** cancels a gesture, clears selection, then ends adjustment on successive presses. **V** exits the camera directly.
+**Adjust a locked projection.** Click **Adjust** in isometric view. Drag the body to slide it, an axis to move along it, or the gold ring to rotate. Double-click a locked projection to start adjusting. Press **F** to focus. **Snap** aligns edges to chunk boundaries. Hold **Shift** for fine control. Release over the panel to cancel a drag. **Esc** cancels a gesture, clears selection, then ends adjustment on successive presses. **V** exits the camera directly.
 
 **Arrange copies.** For a verified local blueprint without seals, use **Ctrl+C** to copy the orientation and height, **Ctrl+V** to preview, then click to set the position. Up to eight previews including the original can share a session. Their bounding boxes may touch but cannot overlap. Click to select, **Delete** to remove a selected copy (one must remain), **Ctrl+Z** to undo and **Ctrl+Y** to redo. **Done** keeps positions and clears edit history. Review materials for each copy separately. Copies last only for this placement session.
 
@@ -207,9 +207,13 @@ Built-in **LittleTiles** lettering and pixel-art engines convert custom signage 
 
 ### First-person field tools
 
-Hold the projector and aim at a nearby installed controller, or start with a projection. Press **Shift + V** to open field tools. If you changed the ISO key, use Shift with your new key. **Esc** backs out one level. **V** takes the same target into full ISO and back.
+Choose **Normal**, **Field** or **Isometric** before placing a preview. Normal keeps first-person controls and a small view at the top left. Field frees the pointer and opens the side panel. Isometric gives you an overhead view for large builds. If you saved your choice, hold **Shift** when starting placement to choose again.
 
-Drag the inset at the lower left to orbit, scroll to zoom and use **Shift + scroll** or **− / +** to slice layers. **Home** resets the view and **End** looks down. In **Hatches**, drag from a visible cell and watch the facing in the right panel. Release to select it. Right-drag to orbit. **Locate** or **F** focuses the selected hatch or the first difference. The inset shows the projection against nearby loaded terrain and buildings in your current dimension. Turning the inset camera leaves your first-person view in place.
+With the projector in hand, **Shift + right-click** an installed controller to inspect it in place. During placement, press **Shift + V** to toggle Field or **V** to enter and leave full ISO. Use your bound ISO key if you changed it. Switching views keeps the current draft.
+
+In Field, click the inset to enlarge it. **Esc** shrinks it. Drag to orbit, scroll to zoom, or scroll over the layer number to slice. **Home** resets the view and **End** looks down. In **Hatches**, drag from a block to aim a hatch. Right-drag to orbit. **Locate** or **F** focuses the selected hatch or the first difference.
+
+After locking a single carried controller preview, left-click a projected cell with the projector. You can also keep the projector in your hotbar and right-click a projected cell with a hatch. This switches back to the projector and selects a matching hatch. Choose a channel level or replacement on the left. Click **Update preview** to see the result before reviewing materials.
 
 Lock a free projection, switch **Orbit** to **Move**, then drag and release to shift it horizontally. Arrow keys move one block along world axes. **− / +** on the right change height. Installed controllers stay in place. Apply channel or hatch changes to the preview before checking stock and confirming construction.
 

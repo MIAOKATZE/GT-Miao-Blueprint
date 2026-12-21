@@ -18,9 +18,12 @@ final class HologramSettingsScreen extends HologramMuiScreen {
     private long pendingSequence = -1;
     private final HologramProgress.Tracker progress = new HologramProgress.Tracker();
     private String progressNotice = "";
+    private HologramPlacementView defaultView;
 
     HologramSettingsScreen(HologramState snapshot) {
         super("settings", 300, 282);
+        var prefs = HologramEditorPreferences.get(net.minecraft.client.Minecraft.getMinecraft().mcDataDir);
+        defaultView = prefs.fixedView() ? prefs.view() : null;
         updateState(snapshot);
     }
 
@@ -65,9 +68,23 @@ final class HologramSettingsScreen extends HologramMuiScreen {
         for (int id = 0; id <= 6; id++) {
             final int action = id;
             panel().child(
-                HologramMuiTheme.button(() -> label(action), 20, 34 + id * 24, 260, 20, () -> activate(action))
+                HologramMuiTheme.button(() -> label(action), 20, 34 + id * 21, 260, 19, () -> activate(action))
                     .setEnabledIf(widget -> pendingSequence < 0 && (action != 5 || presets().tagCount() > 0)));
         }
+        panel().child(
+            HologramMuiTheme.button(
+                () -> HologramPlacementView.text("default", "放置方式") + "  "
+                    + (defaultView == null ? HologramPlacementView.text("ask", "每次询问") : defaultView.label()),
+                20,
+                181,
+                260,
+                19,
+                () -> {
+                    var modes = HologramPlacementView.values();
+                    defaultView = defaultView == null ? modes[0]
+                        : defaultView.ordinal() + 1 < modes.length ? modes[defaultView.ordinal() + 1] : null;
+                })
+                .setEnabledIf(widget -> pendingSequence < 0));
         panel().child(
             HologramMuiTheme.primaryButton(() -> text("save"), 20, 208, 126, 20, () -> activate(7))
                 .setEnabledIf(widget -> pendingSequence < 0));
@@ -117,6 +134,8 @@ final class HologramSettingsScreen extends HologramMuiScreen {
     }
 
     private void save() {
+        var prefs = HologramEditorPreferences.get(mc.mcDataDir);
+        prefs.view(defaultView == null ? prefs.view() : defaultView, defaultView != null);
         NBTTagCompound request = new NBTTagCompound();
         request.setString("op", "settings");
         request.setString("session", state.session);

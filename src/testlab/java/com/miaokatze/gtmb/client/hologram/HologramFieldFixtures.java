@@ -13,6 +13,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.MovingObjectPosition;
 
 import com.google.gson.JsonObject;
+import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
 
 /**
  * Only fixture setup/teardown may install a declaration or place/aim a temporary controller.
@@ -123,13 +124,30 @@ final class HologramFieldFixtures {
         return result;
     }
 
-    /** Real client ray after vanilla has received the server position/look packet. Never assign objectMouseOver. */
-    boolean seesRealController() {
-        var hit = Minecraft.getMinecraft().objectMouseOver;
-        return hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
-            && hit.blockX == HologramIsoSiteRig.X
-            && hit.blockY == HologramIsoSiteRig.Y
-            && hit.blockZ == HologramIsoSiteRig.Z;
+    /** Real vanilla ray and loaded local EBF identity. A block present before its tile sync is not a valid negative. */
+    static JsonObject rayOnA(Minecraft client) {
+        var hit = client.objectMouseOver;
+        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+            || hit.blockX != HologramIsoSiteRig.X
+            || hit.blockY != HologramIsoSiteRig.Y
+            || hit.blockZ != HologramIsoSiteRig.Z
+            || hit.sideHit < 0
+            || hit.sideHit >= 6
+            || !client.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)
+            || !HologramIsoSite.near(client, hit.blockX, hit.blockY, hit.blockZ)) return null;
+        var target = client.theWorld.getTileEntity(hit.blockX, hit.blockY, hit.blockZ);
+        if (!HologramLocalControllerCapture.supports(target)) return null;
+        var declaration = HologramClientStockNative.DeclarationSite.read(client.theWorld, target);
+        if (declaration == null || declaration.controllerId() != 1000 || !declaration.current(client.theWorld))
+            return null;
+        var row = new JsonObject();
+        row.addProperty("x", hit.blockX);
+        row.addProperty("y", hit.blockY);
+        row.addProperty("z", hit.blockZ);
+        row.addProperty("side", hit.sideHit);
+        row.addProperty("controllerId", declaration.controllerId());
+        row.addProperty("facing", declaration.facing());
+        return row;
     }
 
     JsonObject verifyUnpaidServer() {

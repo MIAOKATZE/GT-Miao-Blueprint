@@ -58,7 +58,58 @@ def visual_trace(trace, meta):
                                          readyNs=event_at_frame(meta[f"field-{name}"]),
                                          sawUnready=name=="channel", editable=True)
                                 for name in ("channel", "hatch")}
+    for row, (_, _, mark, _) in zip(trace["siteModes"], reader.SITE_MODES):
+        frame = meta[mark]
+        row["ns"] = event_at_frame(frame) + 10
+        raw = row.get("input")
+        if raw is not None:
+            if raw["route"] == "vanilla-tick":
+                raw["requestedNs"] = event_at_frame(frame) - 30
+                raw["keyPressNs"] = event_at_frame(frame) - 20
+                raw["keyReleaseNs"] = event_at_frame(frame) - 10
+                raw["drainedNs"] = event_at_frame(frame)
+            else:
+                raw["ns"] = event_at_frame(frame)
     return trace
+
+
+def mode_trace():
+    site = dict(x=169, y=16, z=184, side=4, identity=100, facing=5)
+    ray = {k: v for k, v in site.items() if k != "identity"}
+    ray["controllerId"] = 1000
+    draft = dict(identity=101, revision=2, dirty=True, coilTier=3, coilCells=16,
+                 hatch=dict(x=169, y=19, z=184, model=12737, front=0))
+    inputs = {
+        "world-shift-v": dict(route="FML", key=47, shift=True),
+        "field-shift-v": dict(route="GuiScreen", key=47, shift=True),
+        "field-v": dict(route="GuiScreen", key=47, shift=False),
+        "iso-shift-v": dict(route="vanilla-tick", key=47, shift=True, exclusiveCore=True, fieldIntent=True),
+        "field-esc": dict(route="GuiScreen", key=reader.ESCAPE, shift=False),
+        "shift-right": dict(route="vanilla-tick", key=reader.LEFT_SHIFT, button=1, shiftAtPress=True, ray=ray,
+                            pressCancelled=True, mouseReleased=True),
+        "world-esc": dict(route="vanilla-tick", key=reader.ESCAPE, pauseCancelled=True),
+    }
+    result = []
+    for i, (step, mode, _, cause) in enumerate(reader.SITE_MODES):
+        row = dict(step=step, mode=mode, ns=1_000*i + 900, gameFocus=mode != "field", orthographic=mode == "iso",
+                   site=dict(site) if 2 <= i < len(reader.SITE_MODES)-1 else False)
+        if 3 <= i < len(reader.SITE_MODES)-1:
+            row["draft"] = copy.deepcopy(draft)
+        if mode == "iso":
+            row.update(cameraOwner="gtmb:blueprint", cameraEpoch=1)
+        if cause is not None:
+            raw = row["input"] = copy.deepcopy(inputs[cause])
+            raw.update(released=True)
+            if raw["route"] == "vanilla-tick":
+                raw.update(requestedNs=1_000*i + 400, keyPressNs=1_000*i + 500, keyReleaseNs=1_000*i + 600,
+                           drainedNs=1_000*i + 800, requestedTick=10*i, drainedTick=10*i+1,
+                           originalTool=True, gameFocusBefore=True, selectedSlot=2, worldInteractions=0)
+            else:
+                raw["ns"] = 1_000*i + 400
+            if i == 0:
+                raw["ray"] = dict(ray)
+        result.append(row)
+    return result
 
 
 def fixture_receipt(mode, main_slots=37):
@@ -70,8 +121,8 @@ def fixture_receipt(mode, main_slots=37):
                  inventory=[dict(area=area, slot=i) for area, n in (("main", main_slots), ("armor", 4)) for i in range(n)],
                  slotCounts=dict(main=main_slots, armor=4), selectedSlot=2)
     hatch = dict(x=169, y=19, z=184, model=12737, front=0)
-    trace = dict(v=1, mode=mode, runId="fixture", rgbaFrames=0, windows=windows(), marks=[],
-                 isoKeyName="V", showcaseCells=5000, restoredLocalFixture=True, restoredOriginalGameFocus=True,
+    trace = dict(v=3 if mode == "capture" else 1, mode=mode, runId="fixture", rgbaFrames=0, windows=windows(), marks=[],
+                 isoKeyName="V", isoKeyCode=47, showcaseCells=5000, restoredLocalFixture=True, restoredOriginalGameFocus=True,
                  largeCamera=dict(sections=12, failedSections=0, frames=3),
                  siteCamera=dict(sections=4, failedSections=0, frames=2),
                  syntheticDesktopFocus=True, firstPerson=fp, escaped=dict(fp), finalFirstPerson=dict(fp),
@@ -85,8 +136,24 @@ def fixture_receipt(mode, main_slots=37):
                  channel=dict(beforeTier=1, appliedTier=3, changedCells=16),
                  restoration=dict(originalSurvival=True, anchorAir=True, anchorBAir=True, remainingFootprintBlocks=0, loanSlotsEmpty=True),
                  maskActions=[dict(name=a, nativeDrained=True, worldInteractions=0, selectedSlot=2) for a in reader.MASKS])
+    if mode == "capture":
+        trace.update(projectedShellCells=33, siteModes=mode_trace(), sharedInsetReused=True, retiredSharedInset=True, layout=compact_layout())
     return dict(module="gtmb", status="PASS", runId="fixture", forcedStop=False, cleanup=dict(worldDeleted=True, helperRemoved=True),
                 checks=dict(realClient=True, status="PASS", runId="fixture", profile="iso-projection", field5d=trace))
+
+
+def compact_layout():
+    return dict(left=8, top=8, right=180, bottom=156, gridCenterY=75,
+                screenWidth=640, screenHeight=360, bufferWidth=448, bufferHeight=252)
+
+
+def gson_without_object_nulls(value):
+    """Default Gson elides null object members at any depth, but keeps null array elements."""
+    if isinstance(value, dict):
+        return {key: gson_without_object_nulls(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [gson_without_object_nulls(item) for item in value]
+    return value
 
 
 def publish(path, receipt):
@@ -103,7 +170,8 @@ class FieldEvidenceTest(unittest.TestCase):
         self.assertEqual(sum(owner == "HologramMiniature" for owner, _ in actual), 18)
         self.assertCountEqual([pair for pair in actual if pair[0] != "HologramMiniature"],
                               [("HologramFieldScreen", "owner"), ("HologramFieldScreen", "mini"),
-                               ("HologramIsometricCamera", "toggle")])
+                               ("HologramIsometricCamera", "toggle"), ("HologramIsometricCamera", "queuedField"),
+                               ("HologramIsometricCamera", "queuedToggle")])
         # These production declarations are simple fields, including comma-separated primitives
         # and constructor initializers. Match declarations, not an occurrence in a method/comment.
         declared = {}
@@ -120,6 +188,11 @@ class FieldEvidenceTest(unittest.TestCase):
         self.assertFalse(missing, f"Missing declared reflection fields: {missing}")
         self.assertIn(("HologramMiniature", "texture"), actual)
         self.assertEqual(declared["HologramMiniature", "texture"], "WorldInset")
+        field = (ROOT/"src/main"/package/"HologramFieldScreen.java").read_text(encoding="utf8")
+        mini = (ROOT/"src/main"/package/"HologramMiniature.java").read_text(encoding="utf8")
+        self.assertRegex(field, r"private\s+static\s+HologramMiniature\s+mini\s*;")
+        self.assertRegex(source, r"return\s+mini\.get\(null\)\s*;")
+        self.assertRegex(mini, r"\bW\s*=\s*448\s*,\s*H\s*=\s*252\s*;")
 
     def test_no_flag_leaves_old_iso_untouched(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -285,10 +358,12 @@ class FieldEvidenceTest(unittest.TestCase):
             raw.write_bytes(b"".join(variant[k:]+variant[:k] for k in range(trace["rgbaFrames"])))
             result = reader.verify(path)
             self.assertTrue(result["reviewRequired"])
-            self.assertTrue(result["layout"]["gridCenterInLowerHalf"])
+            self.assertFalse(result["layout"]["gridCenterInLowerHalf"])
+            self.assertEqual((result["layout"]["bufferWidth"], result["layout"]["bufferHeight"]), (448, 252))
             self.assertEqual(result["inventorySlots"], {"main": 37, "armor": 4})
             self.assertEqual(result["captureActions"]["returnDwellMs"], 600)
             self.assertEqual(len(result["keyframes"]), len(reader.SHOTS))
+            self.assertEqual(list(result["captureActions"]["siteModes"]), [row[0] for row in reader.SITE_MODES])
             r["cleanup"]["worldDeleted"] = False
             publish(path, r)
             with self.assertRaisesRegex(ValueError, "restored registered client"):
@@ -304,6 +379,110 @@ class FieldEvidenceTest(unittest.TestCase):
                            ("channel", {**trace["channel"], "changedCells": 1})):
             with self.assertRaises(ValueError, msg=key):
                 reader.check_capture({**trace, key: value})
+
+    def test_full_capture_survives_gson_object_null_elision(self):
+        r = fixture_receipt("capture")
+        trace = r["checks"]["field5d"]
+        meta, _, marks = clip()
+        meta["runId"] = r["runId"]
+        trace.update(windows=[], marks=marks, rgbaFrames=len(meta["framesNs"]))
+        visual_trace(trace, meta)
+        # Canary members confirm recursive omission of object nulls without dropping array slots or booleans.
+        trace["siteModes"][0]["serializationCanary"] = {"array": [None, {"absent": None, "kept": False}]}
+        trace["siteModes"][-1]["omitted"] = None
+        stride = meta["width"] * meta["height"] * 4
+        varied = bytes((i//4) % 251 for i in range(stride))
+        with TemporaryDirectory(prefix=".field5d-gson-") as td:
+            path = Path(td)
+            publish(path, gson_without_object_nulls(r))
+            (path/"field-5d.json").write_text(json.dumps(meta), encoding="utf8")
+            (path/"field-5d.rgba").write_bytes(b"".join(varied[k:]+varied[:k] for k in range(trace["rgbaFrames"])))
+            on_disk = json.loads((path/"receipt.json").read_text(encoding="utf8"))
+            modes = on_disk["checks"]["field5d"]["siteModes"]
+            self.assertEqual(modes[0]["serializationCanary"], {"array": [None, {"kept": False}]})
+            self.assertNotIn("omitted", modes[-1])
+            self.assertTrue(all(modes[i]["site"] is False for i in (0, 1, len(modes)-1)))
+            self.assertIsInstance(modes[2]["site"], dict)
+            self.assertEqual(list(reader.verify(path)["captureActions"]["siteModes"]), [row[0] for row in reader.SITE_MODES])
+
+    def test_unselected_modes_require_explicit_json_false(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        for i in (0, 1, len(trace["siteModes"])-1):
+            for wrong in ("missing", None, 0, 0.0, {}, [], True, "false"):
+                with self.subTest(step=trace["siteModes"][i]["step"], value=wrong):
+                    sample = copy.deepcopy(trace)
+                    if wrong == "missing":
+                        del sample["siteModes"][i]["site"]
+                    else:
+                        sample["siteModes"][i]["site"] = wrong
+                    # Check explicit null and also its omission under the same host serialization behavior.
+                    for persisted in (sample, gson_without_object_nulls(sample)):
+                        with self.assertRaisesRegex(ValueError, "explicit site=false"):
+                            reader.check_capture(json.loads(json.dumps(persisted)))
+
+    def test_capture_rejects_legacy_receipt_and_missing_mode(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        with self.assertRaisesRegex(ValueError, "predates"):
+            reader.check_capture({**trace, "v": 2})
+        with self.assertRaisesRegex(ValueError, "missing or reordered"):
+            reader.check_capture({**trace, "siteModes": trace["siteModes"][:-1]})
+        trace["siteModes"][5], trace["siteModes"][6] = trace["siteModes"][6], trace["siteModes"][5]
+        with self.assertRaisesRegex(ValueError, "missing or reordered"):
+            reader.check_capture(trace)
+
+    def test_three_modes_reject_wrong_ray_automatic_selection_native_leak_and_wrong_routes(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        mutations = (
+            (0, "input", {"ray": dict(x=170, y=16, z=188, side=4)}, "no real ray"),
+            (0, None, {"site": trace["siteModes"][2]["site"]}, "no selected site"),
+            (0, "input", {"ray": dict(x=169, y=16, z=184, side=4, controllerId=0, facing=5)}, "no real ray"),
+            (0, "input", {"shift": False}, "native input route"),
+            (2, "input", {"ray": dict(x=170, y=16, z=188, side=4)}, "no real ray"),
+            (2, "input", {"pressCancelled": False}, "matching, canceled"),
+            (2, "input", {"mouseReleased": False}, "matching, canceled"),
+            (2, "input", {"released": False}, "input press/release"),
+            (2, "input", {"worldInteractions": 1}, "no-leak"),
+            (2, "input", {"originalTool": False}, "original tool"),
+            (2, "input", {"gameFocusBefore": False}, "focus"),
+            (2, "input", {"selectedSlot": 4}, "original tool"),
+            (2, "input", {"drainedTick": 20}, "next-tick"),
+            (6, None, {"cameraOwner": "other:blueprint"}, "main ISO camera"),
+            (7, "input", {"route": "FML"}, "next-tick consumption"),
+            (7, "input", {"shift": False}, "exclusive main ISO"),
+            (7, "input", {"exclusiveCore": False}, "exclusive main ISO"),
+            (7, "input", {"fieldIntent": False}, "exclusive main ISO"),
+            (7, "input", {"keyReleaseNs": 7499}, "next-tick consumption"),
+            (8, None, {"gameFocus": False}, "wrong mode, camera or focus"),
+            (8, None, {"site": None}, "wrong selected site"),
+            (9, "input", {"pauseCancelled": False}, "vanilla pause menu"),
+            (9, "input", {"route": "GuiScreen"}, "next-tick"),
+            (9, None, {"site": trace["siteModes"][2]["site"]}, "no selected site"),
+        )
+        for index, field, patch, error in mutations:
+            with self.subTest(step=index, patch=patch), self.assertRaisesRegex(ValueError, error):
+                sample = copy.deepcopy(trace)
+                row = sample["siteModes"][index]
+                (row if field is None else row[field]).update(patch)
+                reader.check_capture(sample)
+
+    def test_three_modes_reject_reselected_site_changed_draft_or_old_frame(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        for i, part, patch, error in ((4, "site", {"identity": 102}, "original site replaced"),
+                                      (5, "draft", {"revision": 3}, "original unpaid native draft"),
+                                      (6, "draft", {"coilTier": 1}, "unpaid native draft"),
+                                      (7, "draft", {"identity": 103}, "original unpaid native draft"),
+                                      (8, "draft", {"dirty": False}, "unpaid native draft")):
+            with self.subTest(index=i, patch=patch), self.assertRaisesRegex(ValueError, error):
+                sample = copy.deepcopy(trace)
+                sample["siteModes"][i][part].update(patch)
+                reader.check_capture(sample)
+        meta, count, marks = clip()
+        index = reader.film_index(meta, count, marks)
+        visual_trace(trace, meta)
+        self.assertEqual(len(reader.check_site_mode_frames(trace, meta["framesNs"], index)), 10)
+        index["field-site-iso-return"]["frame"] = index["field-site-iso"]["frame"]
+        with self.assertRaisesRegex(ValueError, "mode change lacks a new frame"):
+            reader.check_site_mode_frames(trace, meta["framesNs"], index)
 
     def test_inventory_sizes_follow_36_37_or_larger_actual_main_array(self):
         for n in (36, 37, 45):
@@ -375,13 +554,47 @@ class FieldEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, key + ":"):
                 reader.check_film_actions(sample, meta, index)
 
-    def test_layout_reports_centered_grid_without_discarding_other_evidence(self):
-        mode = fixture_receipt("capture")["checks"]["field5d"]
-        mode["layout"]["gridCenterY"] = 160
-        self.assertFalse(reader.layout(mode)["gridCenterInLowerHalf"])
-        mode["layout"]["right"] = 500
-        with self.assertRaises(ValueError):
-            reader.layout(mode)
+    def test_layout_requires_new_upper_left_buffer_without_discarding_legacy_timing_layout(self):
+        trace = fixture_receipt("capture")["checks"]["field5d"]
+        self.assertFalse(reader.layout(trace)["gridCenterInLowerHalf"])
+        for patch in ({"top": 10}, {"bufferWidth": 320}, {"bufferHeight": 240}, {"right": 500}, {"bottom": 168}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                reader.layout({**trace, "layout": {**trace["layout"], **patch}})
+        legacy = fixture_receipt("timing")["checks"]["field5d"]
+        self.assertTrue(reader.layout(legacy)["gridCenterInLowerHalf"])
+
+    def test_idle_rejects_draw_without_a_fresh_terrain_change(self):
+        base = dict(frames=3, terrain=4, view=8, scene=0, blocks=2, lighting=0, tiles=0, newSections=0)
+        row = dict(terrainSerial=[4, 5, 5, 5], redrawSerial=[3, 3, 4, 4])
+        trace = {"expanded-idleStart": base, "expanded-idleEnd": dict(base, frames=4, terrain=5, blocks=3),
+                 "windows": [{}, {}, row]}
+        self.assertEqual(reader.stationary(trace), 1)
+        row["redrawSerial"][-1] += 1
+        trace["expanded-idleEnd"]["frames"] += 1
+        with self.assertRaisesRegex(ValueError, "without a new terrain"):
+            reader.stationary(trace)
+
+    def test_v3_timing_keeps_v2_loading_and_framebuffer_gates(self):
+        r = fixture_receipt("timing")
+        trace = r["checks"]["field5d"]
+        trace.update(v=3, quietNs=350_000_000, unfold=windows()[2], layout=compact_layout(), retiredSharedInset=True)
+        trace["unfold"].update(name="expanded-loading", redrawSerial=list(range(33)))
+        for row in trace["windows"][2:]:
+            row["renderNs"] = [t + 2_000_000_000 for t in row["renderNs"]]
+        for key in ("unfoldEnd", "expanded-idleStart", "expanded-idleEnd"):
+            trace[key] = dict(frames=32, settled=True)
+        with TemporaryDirectory(prefix=".field5d-offline-") as td:
+            path = Path(td)
+            publish(path, r)
+            self.assertTrue(reader.verify(path)["redrawExpectationsMet"])
+            trace["expanded-idleEnd"]["frames"] = 33
+            publish(path, r)
+            with self.assertRaisesRegex(ValueError, "framebuffer submission"):
+                reader.verify(path)
+            trace["retiredSharedInset"] = False
+            publish(path, r)
+            with self.assertRaisesRegex(ValueError, "shared inset survived"):
+                reader.verify(path)
 
 
 if __name__ == "__main__":

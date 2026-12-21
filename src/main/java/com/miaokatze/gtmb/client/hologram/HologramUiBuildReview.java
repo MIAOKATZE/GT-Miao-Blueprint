@@ -441,12 +441,17 @@ final class HologramUiBuildReview implements LocalView {
 
     void submitLocalMaterials() {
         HologramScreen root = ui.host == null ? null : ui.host.parent();
-        if (root != null) submitLocalMaterials(
+        if (root == null) return;
+        Runnable submit = () -> submitLocalMaterials(
             settings -> root.carriedControllerMode() ? root.prepareCarriedPlacement()
                 : ui.session.state().nativeViewport != null
                     || ui.session.localDocument() && ui.session.state().compactViewport != null
                         ? ui.library.placeNativeSaved()
                         : root.confirmStockNative(settings, localStockSite));
+        if (root.carriedControllerMode() || ui.session.state().nativeViewport != null
+            || ui.session.localDocument() && ui.session.state().compactViewport != null)
+            HologramPlacementView.choose(ui, submit);
+        else submit.run();
     }
 
     void stockNativeNotice(String message) {

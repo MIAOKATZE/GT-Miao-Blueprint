@@ -93,6 +93,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     private boolean nativeTargetInitialized;
     private NBTTagCompound pendingNativeTargetSettings;
     private NBTTagCompound controllerOptionsFallback;
+    private NBTTagCompound openingSiteChoices;
     private boolean rememberControllerOptions;
     private HologramState suspendedLocalBlueprint;
     private ItemStack carriedControllerStack;
@@ -160,6 +161,39 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             && !HologramBackgroundTasks.busy();
     }
 
+    boolean canProjectHere() {
+        return !isoSiteBound && siteToolCurrent()
+            && siteReady()
+            && !stockNativePending()
+            && !HologramBackgroundTasks.busy()
+            && !ui.hatchPlacement.active();
+    }
+
+    void projectHere() {
+        if (!canProjectHere()) return;
+        var site = stockNativeSite();
+        var choices = isoSiteSettings();
+        var mc = minecraft();
+        if (site == null || !site.current(mc.theWorld) || !HologramIsoSite.idleInput()) return;
+        int x = openingController.xCoord, y = openingController.yCoord, z = openingController.zCoord;
+        var hit = new net.minecraft.util.MovingObjectPosition(
+            x,
+            y,
+            z,
+            localControllerSide,
+            net.minecraft.util.Vec3.createVectorHelper(x + .5, y + .5, z + .5));
+        if (!HologramIsoSite.near(mc, x, y, z)) {
+            ui.session.notice = HologramIsoSite.tr("far", "靠近控制器后再选择。");
+            return;
+        }
+        mc.displayGuiScreen(null);
+        if (mc.currentScreen != null || !site.current(mc.theWorld) || !HologramIsoSite.selectTarget(hit)) return;
+        var current = HologramIsoSite.get();
+        if (current == null || !current.declaration.equals(site)) return;
+        current.screen.openingSiteChoices = choices;
+        HologramPlacementView.enter(HologramPlacementView.requested());
+    }
+
     boolean canPrepareCarriedPlacement() {
         return carriedControllerMode() && !carriedPlacementPreparing
             && localControllerTarget != null
@@ -216,8 +250,16 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         updateState(new HologramState(opening));
     }
 
+    boolean ownsCarriedPlacement(HologramState source) {
+        return carriedPlacementPreparing && carriedControllerMode()
+            && localControllerTarget == source
+            && minecraft().currentScreen == this
+            && controllerContextCurrent();
+    }
+
     boolean prepareCarriedPlacement() {
         if (!canPrepareCarriedPlacement()) return false;
+        var mode = HologramPlacementView.requested();
         carriedPlacementPreparing = true;
         HologramControllerPicker.rememberCarried(carriedControllerStack, nativeTargetSettings);
         HologramLibraryClient.INSTANCE.prepareCarriedPlacement(
@@ -226,7 +268,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             nativeTargetSettings == null || !localControllerTarget.data.getBoolean("nativeTargetReady") ? null
                 : new HologramIsoDeclaration(carriedControllerStack, nativeTargetSettings),
             null,
-            () -> { carriedPlacementPreparing = false; },
+            () -> {
+                carriedPlacementPreparing = false;
+                HologramPlacementView.installed(mode);
+            },
             error -> {
                 carriedPlacementPreparing = false;
                 if (minecraft().currentScreen == this) ui.session.notice = error;
@@ -973,12 +1018,14 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         observedFacing = site.facing();
         var initial = initialTargetConfiguration(preferences, formation == null ? new NBTTagCompound() : formation);
         if (nativeControllerState().canPrepareBuild()) {
-            var remembered = controllerPreferenceScope.recall(site, initial);
+            var remembered = openingSiteChoices == null ? controllerPreferenceScope.recall(site, initial)
+                : openingSiteChoices;
             if (remembered != initial) {
                 controllerOptionsFallback = initial;
                 initial = remembered;
             }
         }
+        openingSiteChoices = null;
         formedSourceSettings = formation == null ? null : (NBTTagCompound) initial.copy();
         startInitialNativeTarget(initial);
         nativeTargetInitialized = true;
@@ -1455,7 +1502,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     /** Planning does not submit; direct construction requires a click in the existing material panel. */
     boolean reviewLocalConstruction(NBTTagCompound settings) {
         if (!localControllerStandard()) return false;
-        if (carriedControllerStack != null) return prepareCarriedPlacement();
+        if (carriedControllerStack != null) {
+            if (!canPrepareCarriedPlacement()) return false;
+            HologramPlacementView.choose(ui, this::prepareCarriedPlacement);
+            return true;
+        }
         String unavailable = nativeActionBlocker(nativeControllerState().action());
         ui.session.notice = unavailable.isEmpty()
             ? projectorOr("native.ui.confirm_construction_on_the_materials_page", "请在材料页确认施工。")

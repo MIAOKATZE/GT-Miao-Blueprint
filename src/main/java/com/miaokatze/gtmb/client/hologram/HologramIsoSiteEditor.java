@@ -31,13 +31,13 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         this.site = site;
     }
 
-    private NBTTagCompound capability() {
+    NBTTagCompound capability() {
         if (source == null) return null;
         var caps = source.data.getTagList("capabilities", 10);
         return group >= 0 && group < caps.tagCount() ? caps.getCompoundTagAt(group) : null;
     }
 
-    private boolean allowed(NBTTagCompound cap) {
+    boolean allowed(NBTTagCompound cap) {
         if (cap == null || !cap.getBoolean("editable")
             || cap.getTagList("options", 10)
                 .tagCount() == 0
@@ -92,7 +92,39 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                 || facing != cell.hatchFacing);
     }
 
-    private boolean dirtyChoice() {
+    int selected(boolean groups) {
+        return groups ? group : site.page == HologramIsoSite.Page.HATCH ? candidate : option;
+    }
+
+    int facing() {
+        return facing;
+    }
+
+    void choose(boolean groups, int index) {
+        if (!site.editable() || source == null || source != site.displayed()) return;
+        if (groups) {
+            group = index;
+            normalize(1);
+        } else if (site.page == HologramIsoSite.Page.CHANNEL && allowed(capability())) {
+            option = index;
+        } else if (site.page == HologramIsoSite.Page.HATCH && cell != null
+            && index >= 0
+            && index < cell.candidates.size()) {
+                var stack = cell.candidates.get(index);
+                try {
+                    if (!HologramLocalControllerEdits.isNativeHatch(stack)
+                        || site.screen.siteFacings(cell, stack).length == 0)
+                        throw HologramIsoDeclaration.invalidChoice();
+                    candidate = index;
+                    facing = HologramLocalControllerEdits.matchesCandidate(cell.targetStack, stack) ? cell.hatchFacing
+                        : -1;
+                } catch (IOException unavailable) {
+                    HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
+                }
+            }
+    }
+
+    boolean dirtyChoice() {
         return site.page == HologramIsoSite.Page.CHANNEL ? pendingChannel()
             : site.page == HologramIsoSite.Page.HATCH && pendingHatch();
     }

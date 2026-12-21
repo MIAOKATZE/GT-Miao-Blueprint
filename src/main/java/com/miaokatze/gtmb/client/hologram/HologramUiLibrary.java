@@ -523,8 +523,11 @@ final class HologramUiLibrary {
         if (!nativeCanPlaceCurrent()) return;
         cancelLibraryNavigation();
         if (presetNameField != null) presetNameField.setFocused(false);
-        if (ui.session.localDocument()) localWorkspace.placeCurrent();
-        else ui.session.notice = "请先保存到客户端蓝图库，再选择已保存的原生蓝图施工";
+        if (ui.session.localDocument()) {
+            if (localWorkspace.savedNativePlacementReady() && !HologramClientMaterialStock.preferencesPending())
+                HologramPlacementView.choose(ui, localWorkspace::placeCurrent);
+            else localWorkspace.placeCurrent();
+        } else ui.session.notice = "请先保存到客户端蓝图库，再选择已保存的原生蓝图施工";
     }
 
     boolean nativeAdmin() {
@@ -1620,8 +1623,13 @@ final class HologramUiLibrary {
         }
         if ("choosePlacementPreset".equals(operation)) {
             HologramLibraryClient library = HologramLibraryClient.INSTANCE;
-            if (target.startsWith("public_")) library.previewPublic(target, true);
-            else library.previewLocal(target, true);
+            String chosen = target;
+            Runnable place = () -> {
+                if (chosen.startsWith("public_")) library.previewPublic(chosen, true);
+                else library.previewLocal(chosen, true);
+            };
+            if (library.placementAvailable(chosen)) HologramPlacementView.choose(ui, place);
+            else place.run(); // Keep the existing conversion/download explanation without a spurious dialog.
             return;
         }
         if ("editPreset".equals(operation)) {

@@ -9,10 +9,25 @@ from pathlib import Path
 
 
 WINDOWS = ("collapsed-idle", "collapsed-drag", "expanded-idle", "expanded-drag")
+# Capture v3 adds the mode sequence; timing v3 keeps the v2 samples and adds the compact layout readback.
+SITE_MODES = (
+    ("a-unselected-field", "field", "field-site-unselected", "world-shift-v"),
+    ("a-unselected-ordinary", "ordinary", "field-site-ordinary", "field-shift-v"),
+    ("a-selected-field", "field", "field-site", "shift-right"),
+    ("edited-field", "field", "field-site-edited", None),
+    ("retain-ordinary", "ordinary", "field-site-kept-world", "field-shift-v"),
+    ("retain-field", "field", "field-site-reenter", "world-shift-v"),
+    ("retain-iso", "iso", "field-site-iso", "field-v"),
+    ("return-field", "field", "field-site-iso-return", "iso-shift-v"),
+    ("retain-after-field-esc", "ordinary", "field-site-first-esc", "field-esc"),
+    ("clear-after-world-esc", "ordinary", "field-site-cleared", "world-esc"),
+)
 SHOTS = ("field-first-person", "field-open", "field-esc", "field-reopen", "field-move-held",
          "field-move-release", "field-dock", "field-zoom", "field-turn-held", "field-turn", "field-layer",
-         "field-iso", "field-iso-return", "field-site", "field-mask", "field-channel-choice", "field-channel-apply",
-         "field-channel", "field-pick", "field-hatch-choice", "field-hatch-apply", "field-hatch", "field-restored")
+         "field-iso", "field-iso-return", *(row[2] for row in SITE_MODES[:3]), "field-mask",
+         "field-channel-choice", "field-channel-apply", "field-channel", "field-pick", "field-hatch-choice",
+         "field-hatch-apply", "field-hatch", *(row[2] for row in SITE_MODES[3:]), "field-restored")
+ESCAPE, LEFT_SHIFT = 1, 42
 RAW_LIMIT = 1280 * 720 * 4 * 900
 MASKS = ("attack", "use", "wheel", "slot")
 
@@ -27,6 +42,35 @@ def integers(values, label, *, increasing=False):
     if increasing:
         check(all(a < b for a, b in zip(values, values[1:])), label + ": timestamps not strictly increasing")
     return values
+
+
+def stationary(trace):
+    """A stationary camera must never submit twice for the same visible terrain revision."""
+    start, end = trace["expanded-idleStart"], trace["expanded-idleEnd"]
+    row = trace["windows"][2]
+    if "terrainSerial" not in row:
+        check(start["frames"] == end["frames"], "framebuffer submission during stationary view")
+        return 0
+    changes = integers(row["terrainSerial"], "terrain revisions")
+    check(len(changes) == len(row["redrawSerial"]) and start["view"] == end["view"]
+          and start["scene"] == end["scene"] and changes[-1] == end["terrain"], "idle camera or scene changed")
+    before = start["terrain"]
+    last = row["redrawSerial"][-1] - (end["frames"] - start["frames"])
+    available = False
+    count = 0
+    for terrain, submitted in zip(changes, row["redrawSerial"]):
+        check(before <= terrain <= before + 1 and last <= submitted <= last + 1, "idle counters jumped")
+        available |= terrain > before
+        if submitted > last:
+            check(available, "framebuffer submission during stationary view without a new terrain revision")
+            available = False
+            count += 1
+        before, last = terrain, submitted
+    check(count == end["frames"] - start["frames"], "missing framebuffer submission")
+    if count:
+        check(any(end[k] > start[k] for k in ("blocks", "lighting", "tiles", "newSections")),
+              "no changed terrain behind redraws")
+    return count
 
 
 def raw_windows(rows, names=WINDOWS):
@@ -102,6 +146,12 @@ def layout(trace):
         "gridCenterY", "screenWidth", "screenHeight"))
     check(all(type(n) is int for n in (left, top, right, bottom, grid_y, w, h))
           and 0 <= left < right < w/2 and 0 <= top < grid_y < bottom <= h, "miniature absent or clipped outside left")
+    if trace["v"] == 3:
+        bw, bh = box.get("bufferWidth"), box.get("bufferHeight")
+        width, height = right - left - 12, bottom - top - 58
+        check(type(bw) is int and type(bh) is int and (bw, bh) == (448, 252)
+              and 0 <= left <= 8 and top == 8 and width >= 80 and height == width * bh // bw
+              and grid_y == top + 22 + height // 2, "missing or clipped 6B upper-left 448x252 inset")
     return {**box, "gridCenterInLowerHalf": grid_y >= h/2}
 
 
@@ -153,7 +203,7 @@ def check_film_actions(trace, meta, index):
     first, last, close = (returned[k] for k in ("firstFrame", "lastFrame", "closeNs"))
     check(returned["sameField"] is True and returned["anchor"] == trace["mainIso"]["anchor"]
           and all(type(v) is int for v in (first, last, close))
-          and index["field-iso-return"]["frame"] <= first <= last < index["field-site"]["frame"]
+          and index["field-iso-return"]["frame"] <= first <= last < index["field-site-unselected"]["frame"]
           and last - first >= 5 and times[last] - times[first] >= 600_000_000
           and times[last] < close and bisect.bisect_left(times, close) == last + 1,
           "Returned Field was not visible in enough actual frames before the next Esc")
@@ -174,7 +224,114 @@ def check_film_actions(trace, meta, index):
             "rebuilds": timing}
 
 
+def check_site_modes(trace, a, slot):
+    check(trace.get("projectedShellCells") == 33, "expected 33 rendered EBF shell blocks")
+    modes = trace.get("siteModes")
+    check(isinstance(modes, list) and all(isinstance(row, dict) for row in modes)
+          and [row.get("step") for row in modes] == [row[0] for row in SITE_MODES],
+          "missing or reordered three-mode site evidence")
+    stamps = integers([row.get("ns") for row in modes], "site mode observations", increasing=True)
+    previous = -math.inf
+    site = draft = pressed_side = None
+    key = trace.get("isoKeyCode")
+    check(type(key) is int and key > 0 and key not in (ESCAPE, LEFT_SHIFT), "ISO key binding missing")
+    routes = {
+        "world-shift-v": ("FML", key, True),
+        "field-shift-v": ("GuiScreen", key, True),
+        "field-v": ("GuiScreen", key, False),
+        "field-esc": ("GuiScreen", ESCAPE, False),
+    }
+    for i, (row, (step, mode, _, cause)) in enumerate(zip(modes, SITE_MODES)):
+        check(row.get("mode") == mode and row.get("gameFocus") is (mode != "field")
+              and row.get("orthographic") is (mode == "iso"), step + ": wrong mode, camera or focus")
+        if mode == "iso":
+            check(row.get("cameraOwner") == "gtmb:blueprint" and type(row.get("cameraEpoch")) is int,
+                  step + ": missing real main ISO camera frame")
+        raw = row.get("input")
+        if cause is None:
+            check(raw is None, step + ": unexpected injected input")
+        else:
+            check(isinstance(raw, dict) and raw.get("released") is True and type(raw.get("key")) is int,
+                  step + ": missing input press/release")
+            if cause in routes:
+                route, expected_key, shift = routes[cause]
+                check(raw.get("route") == route and raw["key"] == expected_key and raw.get("shift") is shift
+                      and type(raw.get("ns")) is int and previous < raw["ns"] < stamps[i],
+                      step + ": wrong key, modifier or native input route")
+            else:
+                request, press, release, drained, tick, drained_tick = (raw.get(k) for k in
+                    ("requestedNs", "keyPressNs", "keyReleaseNs", "drainedNs", "requestedTick", "drainedTick"))
+                check(raw.get("route") == "vanilla-tick"
+                      and all(type(v) is int for v in (request, press, release, drained, tick, drained_tick))
+                      and previous < request < press < release < drained < stamps[i] and 0 <= tick and tick + 1 == drained_tick
+                      and raw.get("gameFocusBefore") is True and raw.get("originalTool") is True
+                      and type(raw.get("selectedSlot")) is int and raw["selectedSlot"] == slot
+                      and type(raw.get("worldInteractions")) is int and raw["worldInteractions"] == 0,
+                      step + ": next-tick consumption, original tool, focus or no-leak evidence missing")
+                if cause == "shift-right":
+                    check(raw["key"] == LEFT_SHIFT and type(raw.get("button")) is int and raw["button"] == 1
+                          and all(raw.get(k) is True for k in ("shiftAtPress", "pressCancelled", "mouseReleased")),
+                          step + ": missing matching, canceled Shift+right press and release")
+                elif cause == "iso-shift-v":
+                    check(raw["key"] == key
+                          and all(raw.get(k) is True for k in ("shift", "exclusiveCore", "fieldIntent")),
+                          step + ": missing native Shift+V intent consumed by the exclusive main ISO camera")
+                else:
+                    check(raw["key"] == ESCAPE and raw.get("pauseCancelled") is True,
+                          step + ": Esc did not reach the canceled vanilla pause menu")
+            if i == 0 or cause == "shift-right":
+                ray = raw.get("ray")
+                check(isinstance(ray, dict)
+                      and all(type(ray.get(k)) is int and ray[k] == a[k] for k in ("x", "y", "z", "controllerId"))
+                      and type(ray.get("facing")) is int and ray["facing"] == a["extendedFacing"]
+                      and type(ray.get("side")) is int and 0 <= ray["side"] < 6, step + ": no real ray on furnace A")
+                if cause == "shift-right":
+                    pressed_side = ray["side"]
+
+        current, edit = row.get("site"), row.get("draft")
+        if i < 2 or i == len(SITE_MODES) - 1:
+            check(current is False and edit is None, step + ": expected no selected site (explicit site=false)")
+        else:
+            check(isinstance(current, dict) and all(type(current.get(k)) is int for k in
+                  ("x", "y", "z", "side", "facing", "identity"))
+                  and all(current[k] == a[k] for k in ("x", "y", "z")) and current["facing"] == a["extendedFacing"]
+                  and current["side"] == pressed_side, step + ": wrong selected site")
+            if i == 2:
+                site = current
+                check(edit is None, step + ": edit evidence precedes the native channel/hatch actions")
+            else:
+                check(current == site, step + ": original site replaced during mode switch")
+                check(isinstance(edit, dict) and edit.get("dirty") is True
+                      and all(type(edit.get(k)) is int for k in ("revision", "identity", "coilTier", "coilCells"))
+                      and edit["revision"] > 0 and edit["coilTier"] == 3 and edit["coilCells"] == 16
+                      and isinstance(edit.get("hatch"), dict) and all(type(v) is int for v in edit["hatch"].values())
+                      and edit["hatch"] == trace["unpaidHatch"], step + ": changed or absent unpaid native draft")
+                if i == 3:
+                    draft = edit
+                else:
+                    check(edit == draft, step + ": original unpaid native draft replaced or rebuilt")
+        previous = stamps[i]
+
+
+def check_site_mode_frames(trace, times, index):
+    previous = index["field-iso-return"]["frame"]
+    result = {}
+    for i, (row, (step, _, shot, _)) in enumerate(zip(trace["siteModes"], SITE_MODES)):
+        if i == 3:
+            previous = index["field-hatch"]["frame"]
+        frame = index[shot]["frame"]
+        raw = row.get("input")
+        started = raw.get("ns", raw.get("requestedNs")) if raw is not None else row["ns"]
+        check(previous < frame and times[previous] < started <= row["ns"] <= times[frame]
+              and bisect.bisect_left(times, row["ns"]) == frame, step + ": mode change lacks a new frame after its input")
+        previous = frame
+        result[step] = index[shot]
+    return result
+
+
 def check_capture(trace):
+    check(trace.get("v") == 3, "capture predates the three-mode evidence contract")
+    check(trace.get("sharedInsetReused") is True, "held blueprint did not reuse the shared inset across Field owners")
     first_person(trace["escaped"])
     check(all(abs(trace["escaped"][k] - trace["firstPerson"][k]) < .01 for k in ("yaw", "pitch")),
           "Esc changed the original first-person look")
@@ -194,7 +351,7 @@ def check_capture(trace):
     a, b = before["A"], before["B"]
     check(before == after and a["controllerId"] == b["controllerId"] == 1000
           and a["extendedFacing"] != b["extendedFacing"] and (a["x"], a["y"], a["z"]) == (169, 16, 184)
-          and len(a["solids"]) == len(b["solids"]) == 1,
+          and (b["x"], b["y"], b["z"]) == (170, 16, 188) and len(a["solids"]) == len(b["solids"]) == 1,
           "real physical EBF pair, inventory or selected slot changed")
     site = trace["site"]
     check(site["controllerId"] == 1000 and site["anchor"] == [a["x"], a["y"], a["z"]]
@@ -207,6 +364,7 @@ def check_capture(trace):
     fixed = dict(x=169, y=19, z=184, model=12737, front=0)
     check(hatch == fixed and all(pick[k] == v for k, v in fixed.items())
           and 0 <= pick["selectedRank"] == pick["bufferRank"], "wrong miniature pick or native hatch edit")
+    check_site_modes(trace, a, before["selectedSlot"])
     r = trace["restoration"]
     check(r["originalSurvival"] is True and r["anchorAir"] is True and r["anchorBAir"] is True
           and r["remainingFootprintBlocks"] == 0 and r["loanSlotsEmpty"] is True, "EBF fixture recovery missing")
@@ -223,7 +381,10 @@ def verify(root):
           and receipt["forcedStop"] is False and cleanup.get("helperRemoved") is True
           and cleanup.get("worldDeleted") is True, "not a passing restored registered client")
     trace = host["field5d"]
-    check(trace["v"] in (1, 2) and receipt["runId"] == host["runId"] == trace["runId"], "wrong trace/run")
+    check(type(trace["v"]) is int and trace["v"] in (1, 2, 3)
+          and receipt["runId"] == host["runId"] == trace["runId"], "wrong trace/run")
+    if trace["v"] == 3:
+        check(trace.get("retiredSharedInset") is True, "shared inset survived fixture restoration")
     check(trace["restoredLocalFixture"] is True and trace["restoredOriginalGameFocus"] is True
           and type(trace["syntheticDesktopFocus"]) is bool and trace["showcaseCells"] >= 4000,
           "private focus or large fixture evidence missing")
@@ -239,18 +400,19 @@ def verify(root):
     if mode == "timing":
         check(trace["rgbaFrames"] == 0 and trace["marks"] == [] and not (root / "field-5d.rgba").exists()
               and not (root / "field-5d.json").exists(), "film readback contaminated timing")
-        if trace["v"] == 2:
+        if trace["v"] >= 2:
             names = (*WINDOWS[:2], "expanded-loading", *WINDOWS[2:])
             windows = raw_windows([*trace["windows"][:2], trace["unfold"], *trace["windows"][2:]], names)
             check(trace["unfoldEnd"] == trace["expanded-idleStart"]
                   and trace["expanded-idleStart"]["settled"] is True and trace["quietNs"] >= 350_000_000,
                   "unfold did not settle within the bounded warm-up")
-            check(trace["expanded-idleEnd"]["frames"] == trace["expanded-idleStart"]["frames"],
-                  "framebuffer submission during stationary view")
+            windows["expanded-idle"]["terrainRedraws"] = stationary(trace)
         else:
             windows = raw_windows(trace["windows"])
         for k in WINDOWS:
             draws = windows[k]["redraws"]
+            if k == "expanded-idle" and windows[k].get("terrainRedraws", 0):
+                continue  # All submissions, including the first sample, were checked individually above.
             check(draws > 0 if k == "expanded-drag" else draws == 0,
                   f"{k}: unexpected redraw count {draws} ({trace.get(k+'Start')} -> {trace.get(k+'End')})")
         return {**common, "windows": windows, "redrawExpectationsMet": True}
@@ -262,6 +424,7 @@ def verify(root):
     raw = root / "field-5d.rgba"
     index = film_index(meta, raw.stat().st_size, trace["marks"])
     actions = check_film_actions(trace, meta, index)
+    actions["siteModes"] = check_site_mode_frames(trace, meta["framesNs"], index)
     picture_sanity(raw, meta, index)
     return {**common, "inventorySlots": slots, "captureActions": actions, "reviewRequired": True, "keyframes": index}
 

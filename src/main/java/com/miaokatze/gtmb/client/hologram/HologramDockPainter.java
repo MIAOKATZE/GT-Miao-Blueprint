@@ -193,8 +193,8 @@ final class HologramDockPainter {
             case ISO -> text("iso");
             case TOP -> text("top");
             case ROTATE, SPIN -> text("rotate");
-            case STRUCTURE -> face.field ? text("field.edit")
-                : text(face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
+            case STRUCTURE -> text(
+                face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
             case CENTER -> text("center");
             case CROSSING -> text("crossing");
             case STEP -> switch (face.step) {

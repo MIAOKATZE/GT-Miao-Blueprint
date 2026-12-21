@@ -105,7 +105,8 @@ final class HologramLocalPlacement {
 
     HologramState worldDisplay(long now) {
         Minecraft client = Minecraft.getMinecraft();
-        return worldDisplay(client != null && currentContext(client) && holdsStartingTool(client));
+        return worldDisplay(
+            client != null && currentContext(client) && (holdsStartingTool(client) || hatchShortcut(client)));
     }
 
     HologramState worldDisplay(boolean held) {
@@ -234,6 +235,10 @@ final class HologramLocalPlacement {
             && reviewedSources == HologramProjectedMainPolicy.savedPlacementKey(settings, creative);
     }
 
+    void initializeAim() {
+        if (!locked && lastAim == null) anchor();
+    }
+
     int[] anchor() {
         if (!active()) return null;
         if (locked) return anchor == null ? null : anchor.clone();
@@ -344,7 +349,8 @@ final class HologramLocalPlacement {
         toolSlot = mc.thePlayer.inventory.currentItem;
         unlinkedTool = toolId.isEmpty() ? held : null;
         display = displayForPlacement(model, dimension);
-        mc.displayGuiScreen(null);
+        // Applying a new declaration in Field replaces the locked ghost under the existing pointer lease.
+        if (!HologramFieldScreen.open()) mc.displayGuiScreen(null);
     }
 
     static HologramState displayForPlacement(HologramState artifact, int dimension) {
@@ -379,7 +385,30 @@ final class HologramLocalPlacement {
 
     private boolean holdsStartingTool(Minecraft client) {
         if (client == null || client.thePlayer == null) return false;
-        ItemStack held = client.thePlayer.getHeldItem();
+        return matchesProjector(client.thePlayer.getHeldItem());
+    }
+
+    boolean hatchShortcut(Minecraft client) {
+        return locked && !submitting
+            && active()
+            && carried()
+            && completed() == 0
+            && currentContext(client)
+            && client.currentScreen == null
+            && client.gameSettings.thirdPersonView == 0
+            && toolSlot >= 0
+            && toolSlot < 9
+            && queue.others()
+                .isEmpty()
+            && HologramLocalControllerEdits.isNativeHatch(client.thePlayer.getHeldItem())
+            && matchesProjector(client.thePlayer.inventory.getStackInSlot(toolSlot));
+    }
+
+    int projectorSlot() {
+        return toolSlot;
+    }
+
+    private boolean matchesProjector(ItemStack held) {
         if (!com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector.isProjector(held)) return false;
         String currentId = heldToolId(held);
         if (toolId.isEmpty()) {

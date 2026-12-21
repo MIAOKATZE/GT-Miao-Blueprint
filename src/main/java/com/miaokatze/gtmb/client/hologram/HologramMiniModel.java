@@ -34,17 +34,18 @@ final class HologramMiniModel {
         }
     }
 
-    // Only installed machines have editable cells. Their coordinates are already in world axes.
+    // The ID pass must use exactly the same pose and slice as the live projection.
     void pickIds(VoxelInset view, int layer) {
         if (geometry == null) geometry = new HologramRenderGeometry(source);
         for (var section : geometry.sections())
             geometry.visit(section, 0, geometry.sectionSize(section), (ordinal, x, y, z, cell) -> {
-                if (y - pivot[1] > layer || cell == null || cell.excluded || "removed".equals(cell.status)) return;
+                if (cell == null || cell.excluded || "removed".equals(cell.status)) return;
                 var block = cell.block(false);
                 if (!cell.anchor
                     && (block == null || block == Blocks.air || HologramNativeRenderRegistry.invisible(cell, false)))
                     return;
-                view.cube(ordinal, x - pivot[0], y - pivot[1], z - pivot[2], 0);
+                int[] p = pose.apply(x - pivot[0], y - pivot[1], z - pivot[2]);
+                if (p[1] <= layer) view.cube(ordinal, p[0], p[1], p[2], 0);
             });
     }
 }

@@ -11,13 +11,14 @@ import org.lwjgl.opengl.GL11;
 
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
+import com.miaokatze.miaokatzecore.client.camera.hud.InsetFrustum;
 import com.miaokatze.miaokatzecore.client.camera.hud.VoxelInset;
 import com.miaokatze.miaokatzecore.client.camera.hud.WorldInset;
 
 /** Independent dimension camera. The inset only edits the same local projection as the primary view. */
 final class HologramMiniature implements CameraOverlay {
 
-    private static final int W = 320, H = 240;
+    private static final int W = 448, H = 252;
     private static final HologramPreviewPose IDENTITY = new HologramPreviewPose();
     private static final double ELEVATION = Math.atan(Math.sqrt(.5));
     private final VoxelInset view = new VoxelInset(W, H);
@@ -31,7 +32,35 @@ final class HologramMiniature implements CameraOverlay {
     private int left, top, width, height, layer = Integer.MAX_VALUE, selected = -1;
     private int startX, startY, dragX, dragY, dx, dz, pressed = -1, button;
     private double yaw = Math.PI / 4, pitch = ELEVATION, zoom = 1, panX, panZ, panY;
-    private boolean dirty = true, folded, moving;
+    private boolean dirty = true, folded, moving, enlarged, interactive, dragged;
+
+    void deactivate() {
+        cancel();
+        enlarged = false;
+        moving = false;
+        folded = false;
+        interactive = false;
+    }
+
+    int panelTop() {
+        return sideWidth() > 0 ? 24 : top + (folded ? 30 : height + 62);
+    }
+
+    int sideWidth() {
+        return enlarged && left >= 112 ? left - 12 : 0;
+    }
+
+    private boolean editingCarried() {
+        return interactive && site == null && HologramIsoStructure.INSTANCE.active();
+    }
+
+    boolean shrink() {
+        if (!enlarged) return false;
+        enlarged = false;
+        cancel();
+        return true;
+    }
+
     private long renderedAt, openedAt, waitingSince;
     private int redraws;
     private HologramPlacementQueue.Spot start;
@@ -53,12 +82,30 @@ final class HologramMiniature implements CameraOverlay {
         left = 8;
         if (gesture == null && com.miaokatze.gtmb.hologram.HologramAnimationConfig.enabled()) left -= (int) Math.round(
             6 * (1 - com.miaokatze.miaokatzecore.client.camera.hud.FloatingDock.ease(now - openedAt, 150_000_000L)));
-        width = Math.min(160, Math.min(w - 184, (h - 105) * 4 / 3));
-        height = width * 3 / 4;
-        // Leave room for the hotbar and keep the central aiming area clear.
-        top = Math.max(22, h - height - 58 - Math.max(42, h / 8));
-        if (width < 80) return;
+        interactive = HologramFieldScreen.open();
+        int compactWidth = Math.min(Math.max(124, Math.min(196, w / 4)), Math.min(w / 2 - 22, (h - 104) * W / H));
+        int margin = HologramDockFace.WIDTH + 18;
+        int room = Math.min(w - 2 * margin - 12, (h - 102) * W / H);
+        if (room <= compactWidth + 12) room = Math.min(w - margin - 22, (h - 102) * W / H);
         var target = HologramIsoSite.get();
+        boolean palette = interactive && (target == null ? HologramIsoStructure.INSTANCE.active()
+            : target.page == HologramIsoSite.Page.CHANNEL || target.page == HologramIsoSite.Page.HATCH);
+        // Reserve space for the clickable list beside the picture, or one row below it on narrow displays.
+        int beside = w - margin - 12 - 112;
+        if (palette) {
+            int stacked = (h - 174) * W / H;
+            compactWidth = Math.min(compactWidth, stacked);
+            room = beside >= compactWidth ? Math.min(room, beside) : Math.min(room, stacked);
+        }
+        width = interactive && enlarged ? Math.max(compactWidth, room) : compactWidth;
+        height = width * H / W;
+        top = 8;
+        if (interactive && enlarged) {
+            left = Math.max(8, Math.min((w - width - 12) / 2, w - margin - width - 12));
+            if (palette && beside >= width) left = Math.max(112, left);
+            if (!palette || left >= 112) top = Math.max(24, (h - height - 58) / 2);
+        }
+        if (width < 80) return;
         var state = target == null ? local.heldPreview(Minecraft.getMinecraft()) : target.displayed();
         // Keep the last presented framing during a short native recalculation. Editing is suspended.
         if (target == null || target != site || state != null || model == null) waitingSince = 0;
@@ -82,7 +129,7 @@ final class HologramMiniature implements CameraOverlay {
             }
         }
         site = target;
-        if (!local.locked()) moving = false;
+        if (!local.locked() || editingCarried()) moving = false;
         if (!folded && state != null) {
             if (model == null) {
                 model = new HologramMiniModel(state, pose);
@@ -103,7 +150,8 @@ final class HologramMiniature implements CameraOverlay {
     }
 
     private void renderInset(long now, float partial) {
-        if (dirty && gesture != null && now - renderedAt < 33_000_000L) return;
+        // Following the first-person crosshair can change the target every frame.
+        if (model.ready && now - renderedAt < (interactive ? 33_000_000L : 66_000_000L)) return;
         int[] b = model.bounds;
         double side = Math.hypot(b[3] - b[0] + 1., b[5] - b[2] + 1.);
         double fullHeight = side * Math.sin(pitch) + (b[4] - b[1] + 1.) * Math.cos(pitch);
@@ -122,12 +170,13 @@ final class HologramMiniature implements CameraOverlay {
         double cx = ox + u + .5, cy = oy + v + .5, cz = oz + w + .5;
         double ceiling = layer == b[4] ? Double.POSITIVE_INFINITY : oy + layer + 1.;
         var mesh = MiaoVisonLiteRenderer.nativeWorldMesh;
-        int compiled = mesh.prepareInset(state);
-        var page = site == null ? null : site.page;
+        var frustum = new InsetFrustum(cx, cy, cz, W * .5 / scale, H * .5 / scale, yaw, pitch, ceiling);
+        int compiled = mesh.prepareInset(state, frustum);
+        var page = editingCarried() ? HologramIsoSite.Page.HATCH : site == null ? null : site.page;
         boolean transformChanged = dirty || page != lastPage;
         boolean refresh = transformChanged || lastCompiled != compiled;
         boolean drawn = texture.render(cx, cy, cz, scale, yaw, pitch, ceiling, partial, refresh, () -> {
-            if (compiled >= 0) mesh.drawInset(cx, cy, cz, partial);
+            if (compiled >= 0) mesh.drawInset(frustum, cx, cy, cz, partial);
             if (site != null) HologramIsoSiteOverlay.draw(site, cx, cy, cz);
         });
         if (drawn) {
@@ -173,11 +222,31 @@ final class HologramMiniature implements CameraOverlay {
 
     private void paint(int mx, int my) {
         int a = left + 6, b = top + 22;
-        HologramEditorTheme.PANEL.draw((float) left, top, width + 12, folded ? 26 : height + 58);
+        HologramEditorTheme.PANEL.draw((float) left, top, width + 12, folded ? 26 : height + (interactive ? 58 : 28));
         HologramEditorIcons.draw("structure", a + 2, top + 7, 12, false, true, false, false);
-        HologramDockPainter.label(text("title"), a + 18, top + 4, width - 40, 17, HologramEditorTheme.TITLE);
+        HologramDockPainter.label(text("title"), a + 18, top + 4, width - 64, 17, HologramEditorTheme.TITLE);
         int hover = hit(mx, my);
-        control(a + width - 18, top + 5, 18, folded ? "+" : "−", 0, hover, false);
+        if (interactive) {
+            if (!folded) {
+                control(a + width - 40, top + 5, 20, "", 5, hover, enlarged);
+                HologramEditorIcons.draw(
+                    enlarged ? "zoom-out" : "zoom-in",
+                    a + width - 36,
+                    top + 7,
+                    12,
+                    false,
+                    true,
+                    enlarged,
+                    hover == 5);
+            }
+            control(a + width - 18, top + 5, 18, folded ? "+" : "−", 0, hover, false);
+        } else HologramDockPainter.label(
+            "Shift+" + HologramIsometricCamera.INSTANCE.toggleLabel(),
+            a + width - 46,
+            top + 4,
+            46,
+            17,
+            HologramEditorTheme.MUTED);
         if (folded) return;
         if (texture.ready()) {
             texture.present(a, b, width, height);
@@ -214,12 +283,16 @@ final class HologramMiniature implements CameraOverlay {
                 12,
                 0xfff3e4ca);
         }
+        if (!interactive) return;
         int row = b + height + 5;
+        boolean sliceHover = overSlice(mx, my);
+        if (sliceHover) Gui.drawRect(a + width - 72, row - 1, a + width + 1, row + 17, 0x40b37932);
         control(
             a,
             row,
             width - 73,
-            site != null ? text("locate") : !local.locked() ? text("lock") : moving ? text("move") : text("orbit"),
+            site != null || editingCarried() ? text("locate")
+                : !local.locked() ? text("lock") : moving ? text("move") : text("orbit"),
             2,
             hover,
             moving);
@@ -232,13 +305,18 @@ final class HologramMiniature implements CameraOverlay {
             31,
             16,
             HologramEditorTheme.TEXT);
-        HologramDockPainter.label(
-            text(site != null && site.page == HologramIsoSite.Page.HATCH ? "pick" : moving ? "drag" : "hint"),
-            a + 1,
-            row + 17,
-            width - 2,
-            11,
-            HologramEditorTheme.MUTED);
+        HologramDockPainter
+            .label(
+                text(
+                    sliceHover ? "sliceHint"
+                        : hover == 5 ? enlarged ? "shrink" : "enlarge"
+                            : site != null && site.page == HologramIsoSite.Page.HATCH ? "pick"
+                                : moving ? "drag" : "hint"),
+                a + 1,
+                row + 17,
+                width - 2,
+                11,
+                HologramEditorTheme.MUTED);
     }
 
     private void drawTravel() {
@@ -272,12 +350,14 @@ final class HologramMiniature implements CameraOverlay {
         y -= top;
         if (x < 0 || x >= width) return -1;
         if (y >= 5 && y < 21 && x >= width - 18) return 0;
+        if (!folded && y >= 5 && y < 21 && x >= width - 40) return 5;
         if (folded || y < 22) return -1;
         if (y < 22 + height) return 1;
         if (y < height + 27 || y >= height + 43) return -1;
         if (x < width - 73) return 2;
         if (x >= width - 18) return 4;
-        return x >= width - 70 && x < width - 53 ? 3 : -1;
+        if (x >= width - 53) return 6;
+        return x >= width - 70 ? 3 : -1;
     }
 
     private boolean current() {
@@ -292,6 +372,7 @@ final class HologramMiniature implements CameraOverlay {
     @Override
     public void press(int x, int y, int key) {
         cancel();
+        dragged = false;
         pressed = hit(x, y);
         startX = dragX = x;
         startY = dragY = y;
@@ -299,6 +380,15 @@ final class HologramMiniature implements CameraOverlay {
         if (pressed != 1 || dirty || !current()) return;
         gesture = model;
         if (key != 0) return;
+        if (editingCarried()) {
+            if (lastPage != HologramIsoSite.Page.HATCH) return;
+            int rank = view.pick((x - left - 6) * W / width, (y - top - 22) * H / height);
+            if (rank >= 0) {
+                int[] p = new HologramRenderGeometry(model.source).position(rank);
+                HologramIsoStructure.INSTANCE.pickMini(p[0], p[1], p[2]);
+            }
+            return;
+        }
         if (moving && local.locked()) start = local.spot();
         if (site != null && site.page == HologramIsoSite.Page.HATCH) {
             int rank = view.pick((x - left - 6) * W / width, (y - top - 22) * H / height);
@@ -309,6 +399,7 @@ final class HologramMiniature implements CameraOverlay {
     @Override
     public void drag(int x, int y) {
         if (gesture == null || gesture != model || !current()) return;
+        if (x != startX || y != startY) dragged = true;
         dragX = x;
         dragY = y;
         if (button == 2) {
@@ -340,18 +431,24 @@ final class HologramMiniature implements CameraOverlay {
     public void release(int x, int y, int key) {
         drag(x, y);
         if (key == 0 && hit(x, y) == pressed) {
-            if (pressed == 0) folded = !folded;
+            if (pressed == 0) {
+                enlarged = false;
+                folded = !folded;
+            } else if (pressed == 5) enlarged = !enlarged;
             else if (current()) {
                 if (pressed == 2) {
                     if (site != null) locate();
+                    else if (editingCarried()) reset();
                     else if (local.locked()) moving = !moving;
                     else HologramDockActions.primary(HologramDockActions.Context.MOVING);
                 } else if (pressed == 3 || pressed == 4) layer(pressed == 4 ? 1 : -1);
+                else if (pressed == 6) layer(model.bounds[4] - layer);
                 else if (pressed == 1 && gesture == model) {
                     if (start != null && (dx != 0 || dz != 0) && start.equals(local.spot()))
                         HologramAdjust.INSTANCE.moveMini(dx, 0, dz);
                     else if (site != null && site.page == HologramIsoSite.Page.HATCH)
                         site.editor.dragMini(x, y, view, true);
+                    else if (!editingCarried() && !moving && !dragged && !enlarged) enlarged = true;
                 }
             }
         }
@@ -383,10 +480,16 @@ final class HologramMiniature implements CameraOverlay {
         pressed = -1;
     }
 
+    private boolean overSlice(int x, int y) {
+        return y >= top + height + 26 && y < top + height + 44 && x >= left + width - 66 && x < left + width + 7;
+    }
+
     @Override
     public void scroll(int x, int y, int delta) {
         if (!current() || folded || gesture != null) return;
-        if (HologramClient.shiftHeld() || hit(x, y) != 1) layer(delta);
+        int hit = hit(x, y);
+        if (overSlice(x, y) || hit == 1 && HologramClient.shiftHeld()) layer(Integer.signum(delta));
+        else if (hit != 1) return;
         else {
             double next = Math.max(.5, Math.min(8, zoom * Math.pow(1.16, delta)));
             dirty |= zoom != next;
@@ -439,7 +542,7 @@ final class HologramMiniature implements CameraOverlay {
         } else if (key == Keyboard.KEY_HOME) reset();
         else if (key == Keyboard.KEY_END) action(HologramDockFace.Action.TOP);
         else if (key == Keyboard.KEY_X) action(HologramDockFace.Action.SLICE);
-        else if (current() && site == null && local.locked()) {
+        else if (current() && site == null && local.locked() && !editingCarried()) {
             switch (key) {
                 case Keyboard.KEY_UP -> HologramAdjust.INSTANCE.moveMini(0, 0, -1);
                 case Keyboard.KEY_DOWN -> HologramAdjust.INSTANCE.moveMini(0, 0, 1);

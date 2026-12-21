@@ -220,7 +220,7 @@ final class HologramDockFace {
         return switch (action) {
             case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_REVIEW -> siteCanEdit;
             case SITE_APPLY -> siteCanEdit && siteCanApply;
-            case STRUCTURE -> field || structureActive || structureAvailable && !pending;
+            case STRUCTURE -> structureActive || structureAvailable && !pending;
             case GROUP -> groupSize > 1 && !pending;
             case UNGROUP -> groupSize > 1 && !pending;
             case REPEAT -> repeatable;

@@ -13,6 +13,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.StatCollector;
+import net.minecraft.util.Vec3;
 import net.minecraftforge.client.event.GuiOpenEvent;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
@@ -548,6 +549,26 @@ public final class HologramClient {
                 return;
             }
         } else if (HologramBackgroundTasks.reopen()) return;
+        if (shiftHeld() && !input.getBoolean("air")) {
+            int x = input.getInteger("x"), y = input.getInteger("y"), z = input.getInteger("z");
+            if (trySiteUse(
+                mc,
+                new MovingObjectPosition(
+                    x,
+                    y,
+                    z,
+                    input.getInteger("side"),
+                    Vec3.createVectorHelper(x + .5, y + .5, z + .5))))
+                return;
+        }
+        var site = HologramIsoSite.get();
+        if (site != null && !HologramIsometricCamera.INSTANCE.active() && HologramIsoSite.idleInput()) {
+            if (usePressFence.consume()) {
+                if (shiftHeld()) HologramIsoSite.clear(false);
+                else site.openReview();
+            }
+            return;
+        }
         if (HologramCutClient.INSTANCE.interceptsUse()) return;
         if (worldStage() == HologramWorldFlow.Stage.AREA && !areaProjectorWorld()) return;
         if (HologramIsometricCamera.INSTANCE.blocksVanillaTarget()) {
@@ -664,6 +685,27 @@ public final class HologramClient {
         }
     }
 
+    // The idle cut tool also owns Shift+use. A real controller takes precedence only on a fresh press.
+    private static boolean trySiteUse(Minecraft mc, MovingObjectPosition hit) {
+        if (!shiftHeld() || controlHeld()
+            || altHeld()
+            || !projectorWorld()
+            || HologramIsometricCamera.INSTANCE.active()
+            || mc.gameSettings.thirdPersonView != 0
+            || mc.gameSettings.hideGUI
+            || !HologramIsoSite.idleInput()) return false;
+        if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
+            && mc.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)
+            && com.miaokatze.gtmb.hologram.HologramLocalControllerCapture
+                .supports(mc.theWorld.getTileEntity(hit.blockX, hit.blockY, hit.blockZ))) {
+            if (usePressFence.consume() && HologramIsoSite.selectTarget(hit)) HologramFieldScreen.begin();
+            return true;
+        }
+        if (HologramIsoSite.get() == null) return false;
+        if (usePressFence.consume()) HologramIsoSite.clear(false);
+        return true;
+    }
+
     private static boolean controllerClick(NBTTagCompound input) {
         if (input.getBoolean("air") || shiftHeld()
             || Keyboard.isKeyDown(Keyboard.KEY_LMENU)
@@ -700,8 +742,11 @@ public final class HologramClient {
     static void cameraRotationClick(int button) {
         if (HologramAdjust.INSTANCE.active() || HologramIsoStructure.INSTANCE.active()) return;
         if (button != 0 || !HologramIsometricCamera.INSTANCE.active() || HologramBackgroundTasks.busy()) return;
-        if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()
-            || !cameraPlacementClickAllowed()) return;
+        if (!worldInputFocused() || HologramIsometricCamera.INSTANCE.blocksWorldInput()) return;
+        // Plain clicks on a locked projection belong to the move gesture. Ctrl+click still reviews immediately.
+        if (HologramLocalPlacement.INSTANCE.activeHeld() && !HologramLocalPlacement.INSTANCE.submitting()
+            && HologramIsometricCamera.INSTANCE.projectionClick()) return;
+        if (!cameraPlacementClickAllowed()) return;
         usePressFence.observe(false, false);
         if (HologramCutClient.INSTANCE.cameraClick(button)) return;
         if (!projectorWorld()) return;
@@ -808,6 +853,11 @@ public final class HologramClient {
             if (event.button >= 0 || event.dwheel != 0) event.setCanceled(true);
             return;
         }
+        if (event.buttonstate && (event.button == 0 || event.button == 1)
+            && HologramProjectionInput.firstPerson(Minecraft.getMinecraft(), event.button)) {
+            event.setCanceled(true);
+            return;
+        }
         int useButton = HologramIsometricCamera.INSTANCE.active() ? 0
             : Minecraft.getMinecraft().gameSettings.keyBindUseItem.getKeyCode() + 100;
         if (event.buttonstate && event.button == useButton) {
@@ -849,6 +899,13 @@ public final class HologramClient {
             event.setCanceled(true);
             if (event.buttonstate && event.button == 1 && usePressFence.consume()) HologramBackgroundTasks.reopen();
             return;
+        }
+        if (event.buttonstate && event.button == useButton && shiftHeld()) {
+            var mc = Minecraft.getMinecraft();
+            if (trySiteUse(mc, mc.objectMouseOver)) {
+                event.setCanceled(true);
+                return;
+            }
         }
         HologramCutClient.INSTANCE.mouse(event);
     }
@@ -1008,7 +1065,11 @@ public final class HologramClient {
     }
 
     private static boolean hasActiveClientWork(Minecraft mc, Boolean stockActiveOverride) {
-        if (state != null || localArea != null || localAreaCapture != null) return true;
+        if (state != null || localArea != null
+            || localAreaCapture != null
+            || HologramFieldScreen.retainsSite()
+            || HologramFieldScreen.hasInset()
+            || HologramIsoSite.hasTarget()) return true;
         if (HologramBackgroundTasks.busy() || HologramBackgroundTasks.ownedPlacementTask()
             || HologramBackgroundTasks.ownedPlacementVisible()) return true;
         if (HologramIsometricCamera.INSTANCE.active() || HologramIsometricCamera.INSTANCE.blocksWorldInput())
@@ -1087,6 +1148,7 @@ public final class HologramClient {
             }
         }
         h = h * 31L + (localPlacementActive ? 1L : 0L);
+        h = h * 31L + (HologramIsoSite.hasTarget() ? 1L : 0L);
         h = h * 31L + (bgBusy ? 1L : 0L);
         h = h * 31L + stage.ordinal();
         h = h * 31L + (areaSelection != null ? areaSelection.getLong("areaSelectionSequence") : Long.MIN_VALUE);
@@ -1208,6 +1270,8 @@ public final class HologramClient {
         if (isometric) HologramDock.INSTANCE.hide();
         boolean localPlacementActive = projector && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting();
+        if (!isometric && placement.isEmpty() && (localPlacementActive || HologramIsoSite.hasTarget()))
+            HologramFieldScreen.passive(event.resolution, now, event.partialTicks);
         boolean bgBusy = projector && HologramBackgroundTasks.busy() && !HologramBackgroundTasks.ownedPlacementTask();
         NBTTagCompound areaSelection = localAreaRenderSelection();
         if (placement.isEmpty() && !isometric && !localPlacementActive && !bgBusy) {
@@ -1342,6 +1406,10 @@ public final class HologramClient {
                 lines.add(String.format(text("camera.planeOff", "%s: fix Y · Alt+scroll: depth"), key));
             return;
         }
+        if (HologramIsoSite.hasTarget()) {
+            lines.add(text("guide.siteRetained", "Right-click: check materials · Esc: leave controller"));
+            return;
+        }
         if (localPlacementActive) {
             var local = HologramLocalPlacement.INSTANCE;
             lines.add(
@@ -1354,6 +1422,8 @@ public final class HologramClient {
                 lines.add(text("guide.fpsNudge", "Arrows: nudge · Alt+Up/Down: height"));
                 if (local.completed() > 0 && targetAnchor != null)
                     lines.add(HologramWorldGuide.targetLine(local.completed(), targetAnchor));
+                if (HologramIsoStructure.INSTANCE.available())
+                    lines.add(text("guide.pickCell", "Left-click a cell or right-click with a hatch"));
                 addIsoOffer(lines, mc, local.display(), now);
             }
             if (HologramLocalPlacement.INSTANCE.carried()) lines.add(HologramControllerPicker.word("quick_help"));
@@ -1561,6 +1631,7 @@ public final class HologramClient {
         wasActiveClientWork = active;
         HologramIsometricCamera.INSTANCE.tick();
         HologramFieldScreen.tickOwner();
+        HologramPlacementView.tick();
         HologramIsoSite.tick();
         HologramBackgroundTasks.tick();
         installDecoded(snapshotInbox.poll());
@@ -1758,6 +1829,11 @@ public final class HologramClient {
         if (event.gui != null && camera.active() && !camera.keepsGui(event.gui)) camera.close();
         previewDistance.sync(false, null, "");
         if (HologramCutClient.INSTANCE.escape(event)) return;
+        if (event.gui instanceof GuiIngameMenu && projectorWorld() && HologramIsoSite.get() != null) {
+            HologramIsoSite.clear(false);
+            event.setCanceled(true);
+            return;
+        }
         if (event.gui instanceof GuiIngameMenu && projectorWorld()
             && HologramLocalPlacement.INSTANCE.activeHeld()
             && !HologramLocalPlacement.INSTANCE.submitting()) {

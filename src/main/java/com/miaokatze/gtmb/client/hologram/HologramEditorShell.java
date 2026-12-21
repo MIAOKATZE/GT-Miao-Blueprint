@@ -215,12 +215,30 @@ final class HologramEditorShell {
                             && ui.host.parent()
                                 .carriedControllerMode()));
             viewport.child(
+                new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("view.onsite")
+                    .label(() -> HologramPlacementView.text("onsite", "原位投影"))
+                    .action(
+                        () -> HologramPlacementView.choose(
+                            ui,
+                            () -> ui.host.parent()
+                                .projectHere()))
+                    .size(116, 21)
+                    .leftRel(.5f, 0, .5f)
+                    .top(31)
+                    .setEnabledIf(
+                        w -> ui.workspaces.projection() && !ui.host.parent()
+                            .canChooseController()
+                            && ui.host.parent()
+                                .canProjectHere()));
+            viewport.child(
                 new com.miaokatze.miaoui.widget.MiaoButton(HologramEditorTheme.SKIN).name("picker.prepare")
                     .variant(com.miaokatze.miaoui.widget.MiaoButton.Variant.PRIMARY)
                     .label(() -> HologramControllerPicker.word("prepare"))
                     .action(
-                        () -> ui.host.parent()
-                            .prepareCarriedPlacement())
+                        () -> HologramPlacementView.choose(
+                            ui,
+                            () -> ui.host.parent()
+                                .prepareCarriedPlacement()))
                     .availableIf(
                         () -> ui.host.parent()
                             .canPrepareCarriedPlacement())

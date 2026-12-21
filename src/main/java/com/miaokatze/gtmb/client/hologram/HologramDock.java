@@ -71,7 +71,11 @@ public final class HologramDock implements CameraOverlay {
 
     @Override
     public boolean contains(int x, int y) {
-        return visible() && x >= left && x < left + face.width() && y >= top && y < top + reveal;
+        return visible() && (onDock(x, y) || HologramChoicePanel.INSTANCE.contains(x, y));
+    }
+
+    private boolean onDock(int x, int y) {
+        return x >= left && x < left + face.width() && y >= top && y < top + reveal;
     }
 
     boolean overPointer() {
@@ -110,6 +114,7 @@ public final class HologramDock implements CameraOverlay {
     }
 
     void hide() {
+        HologramChoicePanel.INSTANCE.hide();
         if (HologramIsoStructure.INSTANCE.active()) HologramIsoStructure.INSTANCE.finish();
         HologramAdjust.INSTANCE.finish();
         if (context == Context.NONE) return;
@@ -168,7 +173,7 @@ public final class HologramDock implements CameraOverlay {
         identity = nextIdentity;
         String previousSitePage = face.sitePage;
         var structure = HologramIsoStructure.INSTANCE;
-        face.structureAvailable = face.adjustable && !face.field && structure.available();
+        face.structureAvailable = face.adjustable && structure.available();
         if (structure.active() && !face.structureAvailable) structure.finish();
         face.structureActive = face.adjustable && structure.active();
         if (face.structureActive && HologramAdjust.INSTANCE.active()) HologramAdjust.INSTANCE.finish();
@@ -202,7 +207,8 @@ public final class HologramDock implements CameraOverlay {
         if (!grabbed && HologramAnimationConfig.enabled() && now - contextStart < FOLD_NS)
             top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
         // The structure panel chooses the free side using this frame's presented bounds.
-        if (face.structureActive) structure.draw(mouseX(), mouseY());
+        if (face.structureActive) structure.draw();
+        HologramChoicePanel.INSTANCE.draw(w, h, mouseX(), mouseY());
         Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
         if (hovered != face.hover || changed
             || grabbed
@@ -229,6 +235,10 @@ public final class HologramDock implements CameraOverlay {
     @Override
     public void press(int x, int y, int button) {
         cancel();
+        if (!onDock(x, y) && HologramChoicePanel.INSTANCE.contains(x, y)) {
+            HologramChoicePanel.INSTANCE.press(x, y, button);
+            return;
+        }
         grabbed = true;
         if (button != 0 || animating || !contains(x, y)) return;
         Action action = face.hit(x - left, y - top);
@@ -250,6 +260,10 @@ public final class HologramDock implements CameraOverlay {
 
     @Override
     public void release(int x, int y, int button) {
+        if (!grabbed) {
+            HologramChoicePanel.INSTANCE.release(x, y, button);
+            return;
+        }
         drag(x, y);
         Action action = face.pressed;
         boolean commit = button == 0 && contains(x, y)
@@ -319,12 +333,17 @@ public final class HologramDock implements CameraOverlay {
 
     @Override
     public void scroll(int x, int y, int delta) {
+        if (!onDock(x, y) && HologramChoicePanel.INSTANCE.contains(x, y)) {
+            HologramChoicePanel.INSTANCE.scroll(x, y, delta);
+            return;
+        }
         if (!face.field && !animating && face.planeY >= 0 && face.hit(x - left, y - top) == Action.PLANE)
             HologramClient.scrollCameraPlane(delta);
     }
 
     @Override
     public void cancel() {
+        HologramChoicePanel.INSTANCE.cancel();
         grabbed = dragged = false;
         pressedIdentity = null;
         face.pressed = Action.NONE;

@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 
 import com.google.gson.JsonObject;
+import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 import com.miaokatze.miaokatzecore.client.camera.hud.VoxelInset;
 import com.miaokatze.miaokatzecore.client.camera.hud.WorldInset;
 
@@ -43,6 +44,12 @@ final class HologramFieldReadback {
         return key;
     }
 
+    static boolean isoFieldQueued() throws ReflectiveOperationException {
+        var camera = HologramIsometricCamera.INSTANCE;
+        return field(HologramIsometricCamera.class, "queuedField").getBoolean(camera)
+            && !field(HologramIsometricCamera.class, "queuedToggle").getBoolean(camera);
+    }
+
     HologramFieldScreen owner() throws IllegalAccessException {
         return (HologramFieldScreen) owner.get(null);
     }
@@ -52,9 +59,64 @@ final class HologramFieldReadback {
         return screen != null && Minecraft.getMinecraft().currentScreen == screen && HologramFieldScreen.open();
     }
 
+    JsonObject modeEvidence(String step, String expected, HologramIsoSite site, JsonObject cause)
+        throws IllegalAccessException {
+        var mc = Minecraft.getMinecraft();
+        var camera = HologramIsometricCamera.INSTANCE;
+        var frame = WorldCameraHooks.frame(HologramIsometricCamera.OWNER, mc.theWorld);
+        String actual = foreground() && !camera.active() ? "field"
+            : mc.currentScreen == null && camera.active() && frame != null && frame.pickReady() ? "iso"
+                : mc.currentScreen == null && owner() == null && !camera.active() ? "ordinary" : "unsettled";
+        // The live candidate is cleared at render END. A client tick observes the presented frame.
+        boolean ortho = frame != null && frame.pickReady() && frame.projection() != null;
+        require(
+            actual.equals(expected) && !camera.transitioning()
+                && ortho == "iso".equals(actual)
+                && mc.inGameHasFocus != "field".equals(actual)
+                && HologramIsoSite.get() == site
+                && (site != null || !HologramIsoSite.hasTarget())
+                && !mc.gameSettings.hideGUI
+                && mc.gameSettings.thirdPersonView == 0,
+            "Wrong mode/focus/camera/site after " + step
+                + " mode="
+                + actual
+                + " ortho="
+                + ortho
+                + " focus="
+                + mc.inGameHasFocus
+                + " thirdPerson="
+                + mc.gameSettings.thirdPersonView);
+        var proof = new JsonObject();
+        proof.addProperty("step", step);
+        proof.addProperty("mode", actual);
+        proof.addProperty("gameFocus", mc.inGameHasFocus);
+        proof.addProperty("orthographic", ortho);
+        if ("iso".equals(actual)) {
+            proof.addProperty("cameraOwner", frame.ownerId());
+            proof.addProperty("cameraEpoch", frame.ownerEpoch());
+        }
+        // The host Gson omits null object members; false survives as a distinct JSON boolean.
+        if (site == null) proof.addProperty("site", false);
+        else {
+            var row = new JsonObject();
+            row.addProperty("identity", System.identityHashCode(site));
+            row.addProperty("x", site.x);
+            row.addProperty("y", site.y);
+            row.addProperty("z", site.z);
+            row.addProperty("side", site.side);
+            row.addProperty("facing", site.declaration.facing());
+            proof.add("site", row);
+        }
+        if (cause != null) proof.add("input", cause);
+        return proof;
+    }
+
     Object mini() throws IllegalAccessException {
-        var screen = owner();
-        return screen == null ? null : mini.get(screen);
+        return owner() == null ? null : sharedMini();
+    }
+
+    Object sharedMini() throws IllegalAccessException {
+        return mini.get(null);
     }
 
     HologramState source(Object box) throws IllegalAccessException {
@@ -110,6 +172,10 @@ final class HologramFieldReadback {
         return stats;
     }
 
+    long terrainSerial(Object box) throws IllegalAccessException {
+        return ((WorldInset) texture.get(box)).terrainChanges();
+    }
+
     int redraws(Object box) throws IllegalAccessException {
         return redraws.getInt(box);
     }
@@ -144,6 +210,22 @@ final class HologramFieldReadback {
 
     VoxelInset view(Object box) throws IllegalAccessException {
         return (VoxelInset) view.get(box);
+    }
+
+    JsonObject compactLayout(Bounds b, int screenWidth, int screenHeight) {
+        require(
+            w == 448 && h == 252
+                && b.height() == b.width() * h / w
+                && b.top() == 8
+                && b.left() >= 0
+                && b.left() <= 8
+                && b.left() + b.width() + 12 < screenWidth / 2
+                && b.top() + b.height() + 58 <= screenHeight,
+            "Compact 6B inset is not fully visible in the upper left");
+        var proof = b.evidence(screenWidth, screenHeight);
+        proof.addProperty("bufferWidth", w);
+        proof.addProperty("bufferHeight", h);
+        return proof;
     }
 
     /** Bounds and input targets in the actual GuiScreen, after layout, never guessed framebuffer pixels. */

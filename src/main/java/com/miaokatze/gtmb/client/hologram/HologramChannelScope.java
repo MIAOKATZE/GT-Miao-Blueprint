@@ -141,7 +141,7 @@ final class HologramChannelScope {
         return item.isItemEqual(stack) && ItemStack.areItemStackTagsEqual(item, stack);
     }
 
-    private static ItemStack material(NBTTagCompound option) {
+    static ItemStack material(NBTTagCompound option) {
         return option != null && option.getBoolean("present") && option.hasKey("item", 10)
             ? ItemStack.loadItemStackFromNBT(option.getCompoundTag("item"))
             : null;

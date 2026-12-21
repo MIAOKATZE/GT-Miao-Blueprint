@@ -12,6 +12,8 @@ import java.util.function.LongConsumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.client.event.GuiOpenEvent;
+import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 
@@ -24,8 +26,11 @@ import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
+import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.InputEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 
 /** Independent 5D chapter inside the existing registered, owned ISO gallery. No direct business actions. */
 public final class HologramFieldProbe implements AutoCloseable {
@@ -54,9 +59,14 @@ public final class HologramFieldProbe implements AutoCloseable {
         HOLD_RETURNED_FIELD,
         LEAVE_LARGE,
         SITE_READY,
+        SITE_UNSELECTED,
+        SITE_BACK,
+        SITE_AIMED,
+        SITE_CLICK,
         SITE_OPEN,
         MASK,
         SITE_EDITS,
+        SITE_MODES,
         SITE_WORLD,
         RESTORED,
         TIMING,
@@ -82,11 +92,12 @@ public final class HologramFieldProbe implements AutoCloseable {
     private final boolean timing;
     private final int key;
     private final AtomicInteger worldInteractions = new AtomicInteger();
-    private final JsonArray maskProof = new JsonArray();
+    private final JsonArray maskProof = new JsonArray(), modes = new JsonArray();
 
     private Stage stage = Stage.PROJECTED;
     private long started = System.nanoTime(), nextAction;
-    private HologramFieldScreen opened, reopened;
+    private HologramFieldScreen opened, reopened, emptyField;
+    private JsonObject siteInput;
     private HologramFieldReadback.Bounds bounds;
     private HologramIsoSite boundSite;
     private HologramFieldSite site;
@@ -103,7 +114,7 @@ public final class HologramFieldProbe implements AutoCloseable {
     private int quietSerial = -1;
     private boolean maskQueued, foldSent;
     private volatile boolean maskArmed;
-    private Object timingBox;
+    private Object largeMini, timingBox;
     private volatile int serverRequest, serverComplete;
     private volatile JsonObject serverResult, recoveredOnAbort;
 
@@ -119,14 +130,22 @@ public final class HologramFieldProbe implements AutoCloseable {
         fixtures = new HologramFieldFixtures(actor, evidence);
         input = new HologramFieldInput(evidence);
         try {
-            require(firstPerson(), "Expected a stable first-person client before installing the large fixture");
+            require(
+                firstPerson() && !HologramIsoSite.hasTarget(),
+                "Expected a stable unselected first-person client before installing the large fixture");
             fixtures.installLarge(out, 160, 7, 176);
             firstAnchor = local.anchor();
             require(
                 firstAnchor != null && fixtures.largeState().cells.size() >= 4000,
                 "Not the existing large cathedral");
             evidence.add("largeAnchor", coordinates(firstAnchor));
-            if (!timing) MinecraftForge.EVENT_BUS.register(this);
+            if (!timing) {
+                evidence.add("siteModes", modes);
+                MinecraftForge.EVENT_BUS.register(this);
+                FMLCommonHandler.instance()
+                    .bus()
+                    .register(this);
+            }
         } catch (Exception | Error failure) {
             try {
                 close();
@@ -149,14 +168,7 @@ public final class HologramFieldProbe implements AutoCloseable {
 
     private boolean firstPerson() throws IllegalAccessException {
         input.worldFocus();
-        return mc.currentScreen == null && read.owner() == null
-            && mc.inGameHasFocus
-            && !mc.gameSettings.hideGUI
-            && mc.gameSettings.thirdPersonView == 0
-            && mc.renderViewEntity == mc.thePlayer
-            && !camera.active()
-            && !camera.transitioning()
-            && !WorldCameraHooks.orthographicActive();
+        return input.ordinary() && read.owner() == null;
     }
 
     private JsonObject firstPersonEvidence() {
@@ -209,11 +221,13 @@ public final class HologramFieldProbe implements AutoCloseable {
         require(timing ? rawFrame == -1 : rawFrame >= 0, "5D capture/timing frame source mismatch");
         long now = System.nanoTime();
         require(!closed && world == mc.theWorld && player == mc.thePlayer && !mc.thePlayer.isDead, "5D actor changed");
+        input.checkWorldFailure();
         systemFocusSimulated |= privateDesktop();
         input.worldFocus();
         if (now < nextAction) return null;
         if (now - started > 45_000_000_000L) throw new IllegalStateException(
-            "5D timed out in " + stage + (stage == Stage.SITE_EDITS ? "/" + site.stepName() : ""));
+            "5D timed out in " + stage
+                + (stage == Stage.SITE_EDITS || stage == Stage.SITE_MODES ? "/" + site.stepName() : ""));
         var large = fixtures.largeState();
         switch (stage) {
             case PROJECTED -> {
@@ -235,13 +249,8 @@ public final class HologramFieldProbe implements AutoCloseable {
                 require(
                     !camera.active() && !WorldCameraHooks.orthographicActive(),
                     "Field obtained a second camera lease");
-                var b = read.bounds(read.mini());
-                require(
-                    b.left() >= 0 && b.left() + b.width() + 12 < opened.width / 2
-                        && b.top() >= 0
-                        && b.top() + b.height() + 58 <= opened.height,
-                    "Inset clipped or outside the left half");
-                evidence.add("layout", b.evidence(opened.width, opened.height));
+                largeMini = read.mini();
+                evidence.add("layout", read.compactLayout(read.bounds(largeMini), opened.width, opened.height));
                 return transition(timing ? Stage.TIMING : Stage.ESCAPE, "field-open");
             }
             case ESCAPE -> {
@@ -252,6 +261,9 @@ public final class HologramFieldProbe implements AutoCloseable {
                 if (!firstPerson()) return null;
                 sameLarge(firstAnchor);
                 sameLook();
+                require(
+                    read.sharedMini() == largeMini && read.source(largeMini) == large,
+                    "Closing Field did not retain the held placement's shared miniature");
                 evidence.add("escaped", firstPersonEvidence());
                 return transition(Stage.REOPENED, "field-esc");
             }
@@ -263,7 +275,10 @@ public final class HologramFieldProbe implements AutoCloseable {
             case MOVE -> {
                 if (!read.presented(large)) return null;
                 reopened = read.owner();
-                require(reopened != opened, "Esc had not retired the original screen owner");
+                require(
+                    reopened != opened && read.mini() == largeMini,
+                    "Expected a new Field owner reusing the held placement's miniature");
+                evidence.addProperty("sharedInsetReused", true);
                 sameLarge(firstAnchor);
                 expectedAnchor = firstAnchor.clone();
                 return transition(Stage.MOVED, "field-reopen");
@@ -453,12 +468,53 @@ public final class HologramFieldProbe implements AutoCloseable {
                 return transition(Stage.SITE_READY, null);
             }
             case SITE_READY -> {
-                if (serverComplete != STAGE_SITE || !firstPerson() || !fixtures.seesRealController()) return null;
+                if (serverComplete != STAGE_SITE || !firstPerson()) return null;
+                var ray = syncedRayOnA();
+                if (ray == null) return null;
+                require(
+                    !HologramIsoSite.hasTarget() && HologramIsoSite.idleInput() && !local.active(),
+                    "Site challenge must start idle and unselected");
                 evidence.add("beforeWorld", serverResult);
-                input.key(key, true); // Native vanilla crosshair hit, before Field owns the pointer.
+                hotbar = mc.thePlayer.inventory.currentItem;
+                held = mc.thePlayer.getHeldItem();
+                require(
+                    hotbar == serverResult.get("selectedSlot")
+                        .getAsInt(),
+                    "Wrong original projector slot");
+                siteInput = input.key(key, true);
+                siteInput.add("ray", ray);
+                boundSite = HologramIsoSite.get(); // Retire an unintended selection even when this regression fails.
+                require(
+                    boundSite == null && !HologramIsoSite.hasTarget(),
+                    "Shift+V incorrectly selected controller A from the vanilla ray");
+                return transition(Stage.SITE_UNSELECTED, null);
+            }
+            case SITE_UNSELECTED -> {
+                if (!read.foreground()) return null;
+                emptyField = read.owner();
+                recordEmpty("a-unselected-field", "field");
+                return transition(Stage.SITE_BACK, "field-site-unselected");
+            }
+            case SITE_BACK -> {
+                require(
+                    read.foreground() && read.owner() == emptyField && HologramIsoSite.get() == null,
+                    "Unselected Field changed before the second Shift+V");
+                siteInput = input.key(key, true);
+                return transition(Stage.SITE_AIMED, null);
+            }
+            case SITE_AIMED -> {
+                if (!firstPerson() || syncedRayOnA() == null) return null;
+                recordEmpty("a-unselected-ordinary", "ordinary");
+                return transition(Stage.SITE_CLICK, "field-site-ordinary");
+            }
+            case SITE_CLICK -> {
+                if (!firstPerson() || syncedRayOnA() == null) return null;
+                input.queueSiteUse(held, hotbar);
                 return transition(Stage.SITE_OPEN, null);
             }
             case SITE_OPEN -> {
+                if (siteInput == null) siteInput = input.takeWorldResult();
+                if (siteInput == null) return null;
                 var s = HologramIsoSite.get();
                 if (s == null || !s.editable() || s.displayed() == null || !read.presented(s.displayed())) return null;
                 require(
@@ -469,6 +525,12 @@ public final class HologramFieldProbe implements AutoCloseable {
                             .get("extendedFacing")
                             .getAsInt(),
                     "Field did not acquire the independently placed real EBF");
+                require(
+                    s == input.selectedByWorldInput() && read.owner() != emptyField
+                        && s.side == siteInput.getAsJsonObject("ray")
+                            .get("side")
+                            .getAsInt(),
+                    "Field did not originate from the observed vanilla Shift+right press on A");
                 if (!read.cameraReady(evidence, "siteCamera")) return null;
                 boundSite = s;
                 JsonObject target = new JsonObject();
@@ -477,9 +539,13 @@ public final class HologramFieldProbe implements AutoCloseable {
                 target.addProperty("controllerId", 1000); // Checked independently by the integrated server fixture.
                 target.addProperty("firstPerson", !camera.active() && !WorldCameraHooks.orthographicActive());
                 evidence.add("site", target);
-                hotbar = mc.thePlayer.inventory.currentItem;
-                held = mc.thePlayer.getHeldItem();
-                site = new HologramFieldSite(input, read, s, evidence);
+                require(
+                    mc.thePlayer.inventory.currentItem == hotbar && mc.thePlayer.getHeldItem() == held,
+                    "Selection changed the original projector");
+                var mode = read.modeEvidence("a-selected-field", "field", s, siteInput);
+                mode.addProperty("ns", System.nanoTime());
+                modes.add(mode);
+                site = new HologramFieldSite(input, read, s, evidence, modes, held, hotbar, key);
                 return transition(Stage.MASK, "field-site");
             }
             case MASK -> {
@@ -521,11 +587,20 @@ public final class HologramFieldProbe implements AutoCloseable {
             }
             case SITE_EDITS -> {
                 var shot = site.advance();
-                if ("site-done".equals(shot)) return transition(Stage.SITE_WORLD, null);
+                if ("site-edits-done".equals(shot)) {
+                    site.beginModes();
+                    return transition(Stage.SITE_MODES, "field-site-edited");
+                }
+                return mark(shot);
+            }
+            case SITE_MODES -> {
+                var shot = site.advanceModes();
+                if (site.siteCleared()) return transition(Stage.SITE_WORLD, shot);
                 return mark(shot);
             }
             case SITE_WORLD -> {
                 if (!firstPerson()) return null;
+                require(HologramIsoSite.get() == null, "Physical site reappeared before unpaid server readback");
                 if (serverRequest < READ_SITE) request(READ_SITE);
                 if (serverComplete != READ_SITE) return null;
                 evidence.add("afterWorld", serverResult);
@@ -557,6 +632,22 @@ public final class HologramFieldProbe implements AutoCloseable {
             }
         }
         throw new IllegalStateException("Unknown 5D stage " + stage);
+    }
+
+    private JsonObject syncedRayOnA() {
+        var ray = HologramFieldFixtures.rayOnA(mc);
+        return ray != null && ray.get("facing")
+            .getAsInt()
+            == serverResult.getAsJsonObject("A")
+                .get("extendedFacing")
+                .getAsInt() ? ray : null;
+    }
+
+    private void recordEmpty(String step, String mode) throws IllegalAccessException {
+        var proof = read.modeEvidence(step, mode, null, siteInput);
+        proof.addProperty("ns", System.nanoTime());
+        modes.add(proof);
+        siteInput = null;
     }
 
     private void sameLook() {
@@ -636,16 +727,42 @@ public final class HologramFieldProbe implements AutoCloseable {
             require(
                 read.foreground() && read.mini() == timingBox && read.folded(timingBox) == (timingIndex < 2),
                 "Inset detached or changed fold state inside timing window");
-            trace.render(now, read.redraws(timingBox));
+            trace.render(now, read.redraws(timingBox), read.terrainSerial(timingBox));
         } catch (ReflectiveOperationException failed) {
             throw new IllegalStateException("Redraw readback binding changed", failed);
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public void beforeCameraTick(TickEvent.ClientTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) input.observeIsoFieldIntent();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void nativeWorldTick(TickEvent.ClientTickEvent event) {
+        input.worldTick(event.phase == TickEvent.Phase.START);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void nativeWorldKey(InputEvent.KeyInputEvent event) {
+        input.observeWorldKey();
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public void nativeWorldMouse(MouseEvent event) {
+        input.observeWorldMouse(event);
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
+    public void nativeWorldMenu(GuiOpenEvent event) {
+        input.observeWorldMenu(event);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public void worldInput(PlayerInteractEvent event) {
-        if (maskArmed && event.entityPlayer != null && actor.equals(event.entityPlayer.getUniqueID()))
-            worldInteractions.incrementAndGet();
+        if (event.entityPlayer == null || !actor.equals(event.entityPlayer.getUniqueID())) return;
+        if (maskArmed) worldInteractions.incrementAndGet();
+        input.observeWorldInteraction();
     }
 
     private void request(int action) {
@@ -749,7 +866,13 @@ public final class HologramFieldProbe implements AutoCloseable {
     }
 
     public void finish(int rgbaFrames) throws Exception {
-        require(stage == Stage.DONE && firstPerson() && !local.active(), "5D proof/witness incomplete");
+        require(
+            stage == Stage.DONE && firstPerson()
+                && !local.active()
+                && !HologramIsoSite.hasTarget()
+                && read.sharedMini() == null,
+            "5D proof/witness or inset recovery incomplete");
+        evidence.addProperty("retiredSharedInset", true);
         trace.finish(rgbaFrames);
         evidence.addProperty("restoredLocalFixture", true);
         close();
@@ -760,14 +883,20 @@ public final class HologramFieldProbe implements AutoCloseable {
         if (closed) return;
         closed = true;
         maskArmed = false;
-        if (!timing) MinecraftForge.EVENT_BUS.unregister(this);
+        if (!timing) {
+            FMLCommonHandler.instance()
+                .bus()
+                .unregister(this);
+            MinecraftForge.EVENT_BUS.unregister(this);
+        }
         try {
             if (HologramFieldInput.owned()) {
                 // Failure cleanup only. The normal exit was driven by Esc and already asserted.
                 try {
                     if (initialIsoRequest && camera.active()) camera.close();
                     if (!maskQueued && read.foreground()) mc.displayGuiScreen(null);
-                    if (boundSite != null && HologramIsoSite.get() == boundSite) HologramIsoSite.clear(false);
+                    var ownedSite = boundSite != null ? boundSite : input.selectedByWorldInput();
+                    if (ownedSite != null && HologramIsoSite.get() == ownedSite) HologramIsoSite.clear(false);
                 } finally {
                     fixtures.closeLarge();
                 }

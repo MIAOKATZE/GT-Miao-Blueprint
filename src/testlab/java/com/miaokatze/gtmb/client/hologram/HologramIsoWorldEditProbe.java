@@ -104,7 +104,7 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
         require(panel.active(), "Closed EBF world editor " + step + " " + read("message"));
         var plan = (HologramIsoDeclaration.Plan) read("plan");
         if (plan == null || plan.state == null) return null;
-        int left = (int) read("left"), top = (int) read("top"), width = (int) read("width");
+        var palette = HologramChoicePanel.INSTANCE;
         if (step == 2) {
             if (!aimAtHatch(frame, plan)) {
                 require(++turns < 4, "EBF hatch not visible from any corner");
@@ -116,14 +116,14 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
             return next(null);
         }
         if (step == 3) {
-            pointer.gui(frame, left + 5 * width / 6, top + 37);
+            pointer.gui(frame, palette.centerX(), palette.facingY());
             click();
             newFacing = (int) read("facing");
             require(newFacing >= 0 && newFacing != oldFacing, "No legal change to EBF facing");
             return next("world-selected");
         }
         if (step == 4) {
-            pointer.gui(frame, left + width / 2, top + 90);
+            pointer.gui(frame, palette.centerX(), palette.applyY());
             click();
             return next("world-facing");
         }

@@ -7,13 +7,16 @@ import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import org.lwjgl.input.Keyboard;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
+import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
 import gregtech.api.interfaces.IHeatingCoil;
 import gregtech.common.blocks.ItemMachines;
@@ -25,7 +28,12 @@ final class HologramFieldSite {
     private final HologramFieldReadback read;
     private final HologramIsoSite site;
     private final HologramFieldScreen field;
+    private final Minecraft mc = Minecraft.getMinecraft();
+    private final HologramIsometricCamera camera = HologramIsometricCamera.INSTANCE;
     private final JsonObject receipt, rebuilds = new JsonObject();
+    private final JsonArray modes;
+    private final ItemStack tool;
+    private final int hotbar, isoKey;
     private static final long DWELL_NS = 500_000_000L;
 
     private enum Step {
@@ -41,12 +49,28 @@ final class HologramFieldSite {
         APPLY_HATCH,
         WAIT_HATCH,
         OPEN_OVERVIEW,
-        EXIT,
+        EDITED,
         DONE;
 
         boolean rebuilding() {
             return this == WAIT_COIL || this == WAIT_HATCH;
         }
+    }
+
+    private enum ModeStep {
+        LEAVE_FIELD,
+        WORLD,
+        REENTER,
+        FIELD_AGAIN,
+        ENTER_ISO,
+        ISO_READY,
+        LEAVE_ISO,
+        FROM_ISO,
+        FIELD_ESC,
+        WORLD_AFTER_ESC,
+        WORLD_ESC,
+        CLEARED,
+        DONE
     }
 
     private final HologramIsoSiteRig.HatchIntent intent = HologramIsoSiteRig.INTENDED_HATCH;
@@ -57,15 +81,24 @@ final class HologramFieldSite {
     private Step stage = Step.OPEN_CHANNEL;
     private int options, groups, models, facings, rank;
     private long since = System.nanoTime(), earliest;
-    private JsonObject pending;
+    private JsonObject pending, modeInput;
+    private HologramState draft;
+    private long draftRevision;
+    private ModeStep modeStep;
+    private HologramFieldScreen reopened;
+    private HologramState readyDraft;
 
-    HologramFieldSite(HologramFieldInput input, HologramFieldReadback read, HologramIsoSite site, JsonObject receipt)
-        throws ReflectiveOperationException {
+    HologramFieldSite(HologramFieldInput input, HologramFieldReadback read, HologramIsoSite site, JsonObject receipt,
+        JsonArray modes, ItemStack tool, int hotbar, int isoKey) throws ReflectiveOperationException {
         this.input = input;
         this.read = read;
         this.site = site;
         this.field = read.owner();
         this.receipt = receipt;
+        this.modes = modes;
+        this.tool = tool;
+        this.hotbar = hotbar;
+        this.isoKey = isoKey;
         receipt.add("nativeRebuilds", rebuilds);
     }
 
@@ -89,7 +122,7 @@ final class HologramFieldSite {
     }
 
     String stepName() {
-        return stage.name();
+        return modeStep == null ? stage.name() : modeStep.name();
     }
 
     private String go(Step next, long dwell, String shot) {
@@ -118,11 +151,26 @@ final class HologramFieldSite {
         return stack != null && stack.getItem() instanceof ItemMachines && stack.getItemDamage() == intent.id();
     }
 
+    private boolean paletteClick(int index) throws Exception {
+        var palette = HologramChoicePanel.INSTANCE;
+        int x = palette.centerX(), y = palette.rowY(index);
+        if (y == 0) return false;
+        if (y < 0) {
+            x = palette.pageX(y == -2);
+            y = palette.applyY();
+        }
+        require(palette.contains(x, y), "Choice list did not own the requested row");
+        input.click(x, y);
+        return true;
+    }
+
     private boolean requestRebuild(String name, HologramState before) throws Exception {
         long revision = site.screen.nativeControllerState()
             .targetRevision();
         long sent = System.nanoTime();
-        if (!dock(input, Action.SITE_APPLY)) return false;
+        var palette = HologramChoicePanel.INSTANCE;
+        if (!palette.contains(palette.centerX(), palette.applyY())) return false;
+        input.click(palette.centerX(), palette.applyY());
         guardOwner();
         long updated = site.screen.nativeControllerState()
             .targetRevision();
@@ -183,8 +231,13 @@ final class HologramFieldSite {
                 var choices = cap.getTagList("options", 10);
                 if (i < 0 || i >= choices.tagCount()) return null;
                 if (!selectedCoil(cap)) {
-                    if (dock(input, Action.SITE_STEP))
-                        require(++options <= choices.tagCount(), "No different tier-3 coil");
+                    for (int row = 0; row < choices.tagCount(); row++) {
+                        var choice = choices.getCompoundTagAt(row);
+                        if (choice.getBoolean("present") && choice.getInteger("value") == 3 && paletteClick(row)) {
+                            require(++options <= choices.tagCount(), "No different tier-3 coil");
+                            break;
+                        }
+                    }
                     return null;
                 }
                 return go(Step.APPLY_COIL, DWELL_NS, "field-channel-choice");
@@ -257,13 +310,18 @@ final class HologramFieldSite {
                 var stack = (ItemStack) candidate.invoke(editor);
                 require(selected != null && selected.index == rank, "Lost the physically picked hatch slot");
                 if (!selectedHatch(stack)) {
-                    if (dock(input, Action.SITE_STEP))
-                        require(++models <= selected.candidates.size(), "No fixed real GT hatch candidate 12737");
+                    for (int row = 0; row < selected.candidates.size(); row++) {
+                        if (selectedHatch(selected.candidates.get(row)) && paletteClick(row)) {
+                            require(++models <= selected.candidates.size(), "No fixed real GT hatch candidate 12737");
+                            break;
+                        }
+                    }
                     return null;
                 }
                 if (facing.getInt(editor) != intent.facing()) {
-                    if (dock(input, Action.SITE_GROUP))
-                        require(++facings <= 7, "Fixed hatch facing DOWN not selectable");
+                    var palette = HologramChoicePanel.INSTANCE;
+                    input.click(palette.centerX(), palette.facingY());
+                    require(++facings <= 7, "Fixed hatch facing DOWN not selectable");
                     return null;
                 }
                 return go(Step.APPLY_HATCH, DWELL_NS, "field-hatch-choice");
@@ -304,20 +362,205 @@ final class HologramFieldSite {
                         actual.targetStack.getItemDamage(),
                         actual.targetFacing).evidence());
                 finishRebuild();
+                readyDraft = state;
                 return go(Step.OPEN_OVERVIEW, DWELL_NS, "field-hatch");
             }
             case OPEN_OVERVIEW -> {
                 if (!dock(input, Action.SITE_OVERVIEW)) return null;
-                return go(Step.EXIT, 0, null);
+                return go(Step.EDITED, 0, null);
             }
-            case EXIT -> {
-                if (site.page != HologramIsoSite.Page.OVERVIEW) return null;
-                input.key(Keyboard.KEY_ESCAPE, false);
-                require(!HologramFieldScreen.open() && HologramIsoSite.get() == null, "Esc left the unpaid site live");
-                return go(Step.DONE, 0, "site-done");
+            case EDITED -> {
+                if (site.page != HologramIsoSite.Page.OVERVIEW || state == null || !read.presented(state)) return null;
+                require(state == readyDraft && site.dirty, "Going to overview changed the applied unpaid draft");
+                return go(Step.DONE, 0, "site-edits-done");
             }
             default -> throw new IllegalStateException("Physical site work was already completed");
         }
+    }
+
+    void beginModes() throws IllegalAccessException {
+        guardOwner();
+        require(
+            stage == Step.DONE && modeStep == null && site.displayed() == readyDraft,
+            "Three-mode regression needs the finished unpaid edits");
+        draft = readyDraft;
+        draftRevision = site.screen.nativeControllerState()
+            .targetRevision();
+        recordMode("edited-field", "field", true);
+        move(ModeStep.LEAVE_FIELD, null);
+    }
+
+    private String move(ModeStep next, String shot) {
+        modeStep = next;
+        since = System.nanoTime();
+        earliest = since + (shot == null ? 0 : DWELL_NS);
+        receipt.addProperty("modeStep", next.name());
+        return shot;
+    }
+
+    private boolean ordinary() throws IllegalAccessException {
+        return input.ordinary() && read.owner() == null;
+    }
+
+    private void sameDraft() {
+        require(
+            HologramIsoSite.get() == site && site.editable()
+                && site.dirty
+                && !site.editor.pending()
+                && site.displayed() == draft
+                && site.screen.nativeControllerState()
+                    .targetRevision() == draftRevision
+                && mc.thePlayer.getHeldItem() == tool
+                && mc.thePlayer.inventory.currentItem == hotbar,
+            "Changed site, editable unpaid draft, revision or original projector during " + modeStep);
+    }
+
+    private void recordMode(String step, String mode, boolean retained) throws IllegalAccessException {
+        if (retained) sameDraft();
+        var row = read.modeEvidence(step, mode, retained ? site : null, modeInput);
+        if (retained) {
+            var observed = site.displayed();
+            int tier = observed.data.getCompoundTag("channels")
+                .getInteger("coil");
+            var hatch = at(observed, intent.x(), intent.y(), intent.z());
+            int coilsInDraft = coilCount(observed, tier);
+            require(
+                tier == 3 && coilsInDraft == 16
+                    && hatch != null
+                    && hatch.targetStack != null
+                    && hatch.targetStack.getItem() instanceof ItemMachines
+                    && observed.data.getTagList("nativeHatchChoices", 10)
+                        .tagCount() == 1
+                    && intent.matches(hatch.x, hatch.y, hatch.z, hatch.targetStack.getItemDamage(), hatch.targetFacing),
+                "A retained draft no longer has the two applied native changes");
+            var proof = new JsonObject();
+            proof.addProperty("identity", System.identityHashCode(observed));
+            proof.addProperty(
+                "revision",
+                site.screen.nativeControllerState()
+                    .targetRevision());
+            proof.addProperty("dirty", site.dirty);
+            proof.addProperty("coilTier", tier);
+            proof.addProperty("coilCells", coilsInDraft);
+            proof.add(
+                "hatch",
+                new HologramIsoSiteRig.HatchIntent(
+                    hatch.x,
+                    hatch.y,
+                    hatch.z,
+                    hatch.targetStack.getItemDamage(),
+                    hatch.targetFacing).evidence());
+            row.add("draft", proof);
+        }
+        row.addProperty("ns", System.nanoTime());
+        modes.add(row);
+        modeInput = null;
+    }
+
+    String advanceModes() throws Exception {
+        long now = System.nanoTime();
+        require(now - since < 45_000_000_000L, "5D site mode transition timed out at " + modeStep);
+        if (now < earliest) return null;
+        switch (modeStep) {
+            case LEAVE_FIELD -> {
+                guardOwner();
+                sameDraft();
+                modeInput = input.key(isoKey, true);
+                return move(ModeStep.WORLD, null);
+            }
+            case WORLD -> {
+                if (!ordinary()) return null;
+                recordMode("retain-ordinary", "ordinary", true);
+                return move(ModeStep.REENTER, "field-site-kept-world");
+            }
+            case REENTER -> {
+                require(ordinary(), "Expected the retained ordinary first-person view");
+                sameDraft();
+                modeInput = input.key(isoKey, true);
+                return move(ModeStep.FIELD_AGAIN, null);
+            }
+            case FIELD_AGAIN -> {
+                if (!read.presented(draft)) return null;
+                reopened = read.owner();
+                require(reopened != field, "Shift+V did not retire the former Field screen");
+                recordMode("retain-field", "field", true);
+                return move(ModeStep.ENTER_ISO, "field-site-reenter");
+            }
+            case ENTER_ISO -> {
+                require(read.foreground() && read.owner() == reopened, "Lost the reopened Field before V");
+                sameDraft();
+                modeInput = input.key(isoKey, false);
+                return move(ModeStep.ISO_READY, null);
+            }
+            case ISO_READY -> {
+                var frame = WorldCameraHooks.frame(HologramIsometricCamera.OWNER, mc.theWorld);
+                var shown = MiaoVisonLiteRenderer.lastWorldRenderWitness();
+                if (mc.currentScreen != null || !camera.active()
+                    || camera.transitioning()
+                    || frame == null
+                    || !frame.pickReady()
+                    || shown == null
+                    || shown.state != draft
+                    || shown.lists <= 0
+                    || shown.geometry < 33) return null;
+                // Two air cells and the real installed controller are never ghost geometry.
+                require(
+                    shown.geometry == 33 && !draft.data.getBoolean("virtual"),
+                    "Expected all 33 projected EBF shell blocks, got " + shown.geometry);
+                receipt.addProperty("projectedShellCells", shown.geometry);
+                require(
+                    HologramIsometricCamera.OWNER.equals(frame.ownerId()) && read.owner() == reopened
+                        && shown.anchorX == site.x
+                        && shown.anchorY == site.y
+                        && shown.anchorZ == site.z,
+                    "Main ISO lost the physical draft or the returning Field screen");
+                recordMode("retain-iso", "iso", true);
+                return move(ModeStep.LEAVE_ISO, "field-site-iso");
+            }
+            case LEAVE_ISO -> {
+                sameDraft();
+                input.queueIsoReturn(tool, hotbar, site, isoKey);
+                return move(ModeStep.FROM_ISO, null);
+            }
+            case FROM_ISO -> {
+                if (modeInput == null) modeInput = input.takeWorldResult();
+                if (modeInput == null || camera.active() || camera.transitioning() || !read.presented(draft))
+                    return null;
+                require(read.owner() == reopened, "Main ISO did not return directly to the same Field");
+                recordMode("return-field", "field", true);
+                return move(ModeStep.FIELD_ESC, "field-site-iso-return");
+            }
+            case FIELD_ESC -> {
+                require(
+                    read.foreground() && read.owner() == reopened && site.page == HologramIsoSite.Page.OVERVIEW,
+                    "Field Esc must start at the edited overview");
+                sameDraft();
+                modeInput = input.key(Keyboard.KEY_ESCAPE, false);
+                return move(ModeStep.WORLD_AFTER_ESC, null);
+            }
+            case WORLD_AFTER_ESC -> {
+                if (!ordinary()) return null;
+                recordMode("retain-after-field-esc", "ordinary", true);
+                return move(ModeStep.WORLD_ESC, "field-site-first-esc");
+            }
+            case WORLD_ESC -> {
+                require(ordinary(), "Second Esc must come from ordinary first person");
+                sameDraft();
+                input.queueSiteEscape(tool, hotbar, site);
+                return move(ModeStep.CLEARED, null);
+            }
+            case CLEARED -> {
+                if (modeInput == null) modeInput = input.takeWorldResult();
+                if (modeInput == null || !ordinary()) return null;
+                recordMode("clear-after-world-esc", "ordinary", false);
+                return move(ModeStep.DONE, "field-site-cleared");
+            }
+            default -> throw new IllegalStateException("Physical site mode checks were already completed");
+        }
+    }
+
+    boolean siteCleared() {
+        return modeStep == ModeStep.DONE;
     }
 
     private static int coilCount(HologramState state, int tier) {

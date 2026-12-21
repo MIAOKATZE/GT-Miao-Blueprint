@@ -416,6 +416,7 @@ final class HologramLibraryClient {
     private NBTTagCompound lastSaveTransition = new NBTTagCompound();
     private int saveTraceEvents, downloadProgressMarker;
     private long backgroundTaskToken;
+    private HologramPlacementView taskView;
     private SaveCommand draftSave, cancelledSourceSave;
     private long diagnosticTask;
     private int diagnosticPhases;
@@ -1453,6 +1454,7 @@ final class HologramLibraryClient {
     private boolean beginBackgroundTask(String label) {
         if (backgroundTaskToken != 0) return true;
         backgroundTaskToken = HologramBackgroundTasks.beginLibrary(label);
+        taskView = HologramPlacementView.requested();
         if (backgroundTaskToken != 0) {
             auxiliaryLibraryError = "";
             savePreviewPose = null;
@@ -2288,6 +2290,15 @@ final class HologramLibraryClient {
         previewPublic(id, true);
     }
 
+    boolean placementAvailable(String id) {
+        if (id == null || id.isEmpty() || id.startsWith("legacy:")) return false;
+        if (!id.startsWith("public_")) return true;
+        var copy = canReadPublic() && publicId(id) ? cachedPublicCopy(listedPublicIdentity(id), PublicUse.BROWSE)
+            : null;
+        return copy != null && !copy.localId()
+            .isEmpty();
+    }
+
     void previewPublic(String id, boolean placement) {
         if (placement) {
             var chosen = canReadPublic() && publicId(id) ? cachedPublicCopy(listedPublicIdentity(id), PublicUse.BROWSE)
@@ -2846,8 +2857,10 @@ final class HologramLibraryClient {
                 work(() -> store.rememberLocal(serverKey, source.localId));
             }
             progressCompleted();
+            var view = taskView;
             finishBackgroundTask(backgroundTaskToken, true, "蓝图预览已准备好");
             HologramLocalPlacement.INSTANCE.install(this, source);
+            HologramPlacementView.installed(view);
         } else {
             if (displayEpoch == browseEpoch) {
                 browseState = source.state;
@@ -3112,6 +3125,8 @@ final class HologramLibraryClient {
         Object expectedWorld = mc.theWorld;
         Object expectedConnection = mc.getNetHandler();
         java.util.UUID expectedActor = mc.thePlayer.getUniqueID();
+        HologramScreen editor = replacement == null && mc.currentScreen instanceof HologramScreen screen ? screen
+            : null;
         ItemStack controllerCopy = controllerStack.copy();
         java.nio.file.Path tempDir = mc.mcDataDir.toPath()
             .resolve("gtmb-cache")
@@ -3173,6 +3188,7 @@ final class HologramLibraryClient {
                             || client.getNetHandler() != expectedConnection
                             || client.thePlayer == null
                             || !expectedActor.equals(client.thePlayer.getUniqueID())
+                            || editor != null && !editor.ownsCarriedPlacement(targetState)
                             || replacement != null && !replacement.current()) {
                             closeQuietly(definition);
                             discardCarriedTemporary(receipt);

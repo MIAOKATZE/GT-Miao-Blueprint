@@ -8,11 +8,19 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Queue;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.IntHashMap;
+import net.minecraftforge.client.event.GuiOpenEvent;
+import net.minecraftforge.client.event.MouseEvent;
 
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.Display;
 
 import com.google.gson.JsonArray;
@@ -20,6 +28,7 @@ import com.google.gson.JsonObject;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
 import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.relauncher.ReflectionHelper;
 
 /** Real screen/input dispatch in one private client. No physical desktop input or OS focus override. */
 final class HologramFieldInput implements AutoCloseable {
@@ -57,6 +66,84 @@ final class HologramFieldInput implements AutoCloseable {
     private double oldWheelTotal, oldWheelFraction;
     private long targetKeyNs;
     private String mask;
+    private long clientTick;
+    private volatile WorldAction worldAction;
+    private Throwable worldFailure;
+    private HologramIsoSite selectedByWorldInput;
+
+    private static final int RIGHT_BUTTON = 1;
+
+    private enum WorldGesture {
+        SITE_USE,
+        SITE_ESCAPE,
+        ISO_FIELD
+    }
+
+    private static final class WorldAction {
+
+        final WorldGesture gesture;
+        final ItemStack tool;
+        final HologramIsoSite site; // null only for the right-click from an empty ordinary view
+        final int slot, key;
+        final long requestedTick, requestedNs = System.nanoTime();
+        final AtomicInteger interactions = new AtomicInteger();
+        final int[] mousePositions = { -1, -1 };
+        final long[] mouseTimes = new long[2];
+        final Object[] keyRows = new Object[2];
+        HologramTestLabKey shift;
+        BindingState keyBinding, useBinding;
+        long pressNs, releaseNs;
+        volatile long dispatchTick;
+        boolean mouseReleased, pauseCancelled, leakedIsoKey, fieldIntent;
+        JsonObject ray, result;
+
+        WorldAction(WorldGesture gesture, ItemStack tool, int slot, HologramIsoSite site, int key, long requestedTick) {
+            this.gesture = gesture;
+            this.tool = tool;
+            this.slot = slot;
+            this.site = site;
+            this.key = key;
+            this.requestedTick = requestedTick;
+        }
+
+        boolean usesController() {
+            return gesture == WorldGesture.SITE_USE;
+        }
+
+        boolean toFieldFromIso() {
+            return gesture == WorldGesture.ISO_FIELD;
+        }
+
+        boolean shifted() {
+            return gesture != WorldGesture.SITE_ESCAPE;
+        }
+    }
+
+    /** Undo the repeat count left by a real vanilla press, including when the code was rebound. */
+    private static final class BindingState {
+
+        final KeyBinding binding;
+        final Field queued;
+
+        BindingState(int code) throws IllegalAccessException {
+            var index = ReflectionHelper.findField(KeyBinding.class, "hash", "field_74514_b");
+            binding = (KeyBinding) ((IntHashMap) index.get(null)).lookup(code);
+            queued = ReflectionHelper.findField(KeyBinding.class, "pressTime", "field_151474_i");
+            require(
+                idle() && (binding == null || queued.getInt(binding) == 0),
+                "Queued world gesture would replace a live key binding");
+        }
+
+        boolean idle() {
+            return binding == null || !binding.getIsKeyPressed();
+        }
+
+        void restore(int code) throws IllegalAccessException {
+            if (binding == null) return;
+            KeyBinding.setKeyBindState(code, false);
+            queued.setInt(binding, 0);
+        }
+    }
 
     HologramFieldInput(JsonObject receipt) throws ReflectiveOperationException {
         evidence = receipt;
@@ -131,13 +218,14 @@ final class HologramFieldInput implements AutoCloseable {
      * Scope the current native event as HologramIsoPointer does for a mouse edge.
      * Client event bus in world, vanilla GuiScreen input in GUI. No business key handler calls.
      */
-    void key(int code, boolean shift) throws Exception {
+    JsonObject key(int code, boolean shift) throws Exception {
         checkOwner();
         require(
             code > 0 && !Keyboard.isKeyDown(code)
                 && HologramKeyBindings.modifiers() == 0
                 && queue.size() == 1
-                && mask == null,
+                && mask == null
+                && worldAction == null,
             "Expected idle native keyboard");
         GuiScreen initial = mc.currentScreen;
         var witness = new JsonObject();
@@ -151,6 +239,9 @@ final class HologramFieldInput implements AutoCloseable {
             keyEdge(initial, code, true);
             keyEdge(mc.currentScreen, code, false);
         }
+        require(HologramKeyBindings.modifiers() == 0, "Native key scope leaked a modifier");
+        witness.addProperty("released", true);
+        return witness;
     }
 
     private void keyEdge(GuiScreen screen, int code, boolean down) throws Exception {
@@ -204,11 +295,316 @@ final class HologramFieldInput implements AutoCloseable {
             mc.displayHeight - 1 - (int) Math.ceil(y * (double) mc.displayHeight / screen.height));
     }
 
+    void queueSiteUse(ItemStack tool, int slot) throws ReflectiveOperationException {
+        queueWorld(new WorldAction(WorldGesture.SITE_USE, tool, slot, null, Keyboard.KEY_LSHIFT, clientTick));
+    }
+
+    void queueSiteEscape(ItemStack tool, int slot, HologramIsoSite site) throws ReflectiveOperationException {
+        require(site != null, "Escape challenge needs the original physical site");
+        queueWorld(new WorldAction(WorldGesture.SITE_ESCAPE, tool, slot, site, Keyboard.KEY_ESCAPE, clientTick));
+    }
+
+    void queueIsoReturn(ItemStack tool, int slot, HologramIsoSite site, int isoKey)
+        throws ReflectiveOperationException {
+        require(
+            site != null && HologramIsometricCamera.INSTANCE.toggleKey(isoKey)
+                && isoKey != Keyboard.KEY_LSHIFT
+                && isoKey != Keyboard.KEY_ESCAPE,
+            "Missing original site or ISO key");
+        queueWorld(new WorldAction(WorldGesture.ISO_FIELD, tool, slot, site, isoKey, clientTick));
+    }
+
+    private void queueWorld(WorldAction action) throws ReflectiveOperationException {
+        require(worldAction == null && mask == null, "Two native input challenges would overlap");
+        worldPreconditions(action);
+        worldAction = action;
+    }
+
+    boolean ordinary() {
+        var camera = HologramIsometricCamera.INSTANCE;
+        return mc.currentScreen == null && mc.inGameHasFocus
+            && !camera.active()
+            && !camera.transitioning()
+            && !WorldCameraHooks.orthographicActive()
+            && !mc.gameSettings.hideGUI
+            && mc.gameSettings.thirdPersonView == 0
+            && mc.renderViewEntity == mc.thePlayer;
+    }
+
+    private void worldPreconditions(WorldAction action) throws ReflectiveOperationException {
+        checkOwner();
+        require(
+            (action.toFieldFromIso() ? stableMainIso() : ordinary())
+                && mc.thePlayer.inventory.currentItem == action.slot
+                && mc.thePlayer.getHeldItem() == action.tool
+                && HologramClient.projectorWorld()
+                && HologramIsoSite.get() == action.site
+                && HologramKeyBindings.modifiers() == 0
+                && !Keyboard.isKeyDown(action.key)
+                && !Mouse.isButtonDown(RIGHT_BUTTON)
+                && queue.size() == 1
+                && (int) mouseCount.invoke(mouseQueue) == 0,
+            "World input requires the original projector, expected focused mode and idle native queues");
+        if (action.usesController()) require(
+            HologramIsoSite.idleInput() && !HologramIsoSite.hasTarget()
+                && HologramFieldFixtures.rayOnA(mc) != null
+                && mc.gameSettings.keyBindUseItem.getKeyCode() == RIGHT_BUTTON - 100,
+            "Expected idle projector with its actual right button and the vanilla ray on controller A");
+    }
+
+    private boolean stableMainIso() {
+        var camera = HologramIsometricCamera.INSTANCE;
+        var frame = WorldCameraHooks.frame(HologramIsometricCamera.OWNER, mc.theWorld);
+        return mc.currentScreen == null && mc.inGameHasFocus
+            && camera.active()
+            && !camera.transitioning()
+            && frame != null
+            && frame.pickReady();
+    }
+
+    /** Only stage edges at START. Minecraft.runTick owns the mouse and keyboard dispatch and their order. */
+    void worldTick(boolean start) {
+        if (start) clientTick++;
+        var action = worldAction;
+        if (action == null || action.result != null || worldFailure != null) return;
+        try {
+            if (start) {
+                worldPreconditions(action);
+                require(clientTick == action.requestedTick + 1, "World input missed the next client tick");
+                action.keyBinding = new BindingState(action.key);
+                if (action.usesController()) action.useBinding = new BindingState(RIGHT_BUTTON - 100);
+                if (action.shifted()) {
+                    // LWJGL drains mouse before keys; queued KeyEvents do not change SDL's isKeyDown state.
+                    // Hold Shift for the actual Forge/Core dispatch of this one tick, then restore its byte.
+                    action.shift = HologramTestLabKey.bind(HologramTestLabKey.Key.SHIFT);
+                    action.shift.set(true);
+                }
+                action.dispatchTick = clientTick;
+                action.pressNs = System.nanoTime();
+                action.releaseNs = Math.max(System.nanoTime(), action.pressNs + 1);
+                action.keyRows[0] = row.newInstance(action.key, action.key, 0, press, action.pressNs);
+                action.keyRows[1] = row.newInstance(action.key, action.key, 0, release, action.releaseNs);
+                queueKey.invoke(null, action.keyRows[0]);
+                queueKey.invoke(null, action.keyRows[1]);
+                require(queue.size() == 3, "Native keyboard queue did not admit both world edges");
+                if (action.usesController()) for (int i = 0; i < 2; i++) {
+                    mouseButton.invoke(null, RIGHT_BUTTON, i == 0);
+                    action.mousePositions[i] = (int) lastWritten.invoke(mouseQueue);
+                    action.mouseTimes[i] = mouseEventTimes()[action.mousePositions[i]];
+                    require((int) mouseCount.invoke(mouseQueue) == i + 1, "Native mouse queue lost a world edge");
+                }
+            } else if (action.dispatchTick != 0) {
+                finishWorldTick(action);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            failWorld(action, failure);
+        }
+    }
+
+    private void failWorld(WorldAction action, Throwable failure) {
+        worldFailure = failure;
+        try {
+            restoreWorld(action);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError cleanup) {
+            failure.addSuppressed(cleanup);
+        }
+    }
+
+    /** At END, before the production camera tick consumes its raw flag, read only the distinct Shift+V intent. */
+    void observeIsoFieldIntent() {
+        var action = worldAction;
+        if (action == null || !action.toFieldFromIso()
+            || action.dispatchTick == 0
+            || action.dispatchTick != clientTick
+            || action.result != null
+            || worldFailure != null) return;
+        try {
+            action.fieldIntent = HologramFieldReadback.isoFieldQueued();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            failWorld(action, failure);
+        }
+    }
+
+    /** Read the exact Forge edges dequeued by Minecraft, after production's cancelable handler. */
+    void observeWorldMouse(MouseEvent event) {
+        var action = worldAction;
+        if (action == null || action.dispatchTick != clientTick
+            || action.dispatchTick == 0
+            || action.result != null
+            || !action.usesController()
+            || event.button != RIGHT_BUTTON) return;
+        if (Mouse.getEventNanoseconds() != action.mouseTimes[event.buttonstate ? 0 : 1]) return;
+        if (event.buttonstate) {
+            if (event.isCanceled()) selectedByWorldInput = HologramIsoSite.get(); // owned failure cleanup, too
+            if (event.isCanceled() && HologramClient.shiftHeld()) action.ray = HologramFieldFixtures.rayOnA(mc);
+        } else action.mouseReleased = true;
+    }
+
+    /** A drained keyboard queue alone would not prove that ordinary Esc reached the vanilla menu hook. */
+    void observeWorldMenu(GuiOpenEvent event) {
+        var action = worldAction;
+        if (action != null && action.gesture == WorldGesture.SITE_ESCAPE
+            && action.result == null
+            && action.dispatchTick != 0
+            && action.dispatchTick == clientTick
+            && event.gui instanceof GuiIngameMenu
+            && Keyboard.getEventKey() == Keyboard.KEY_ESCAPE
+            && Keyboard.getEventKeyState()
+            && Keyboard.getEventNanoseconds() == action.pressNs) action.pauseCancelled |= event.isCanceled();
+    }
+
+    /** A main ISO toggle must be consumed before Forge/FML can forward it to other bindings. */
+    void observeWorldKey() {
+        var action = worldAction;
+        if (action == null || !action.toFieldFromIso()
+            || action.result != null
+            || action.dispatchTick == 0
+            || action.dispatchTick != clientTick
+            || Keyboard.getEventKey() != action.key) return;
+        long eventNs = Keyboard.getEventNanoseconds();
+        if (eventNs == action.pressNs || eventNs == action.releaseNs) action.leakedIsoKey = true;
+    }
+
+    void observeWorldInteraction() {
+        var action = worldAction;
+        if (action != null && action.dispatchTick != 0) action.interactions.incrementAndGet();
+    }
+
+    private void finishWorldTick(WorldAction action) throws ReflectiveOperationException {
+        require(
+            queue.size() == 1 && queue.peek() == action.keyRows[1]
+                && Keyboard.getEventKey() == action.key
+                && !Keyboard.getEventKeyState()
+                && Keyboard.getEventNanoseconds() == action.releaseNs
+                && action.keyBinding.idle(),
+            "Vanilla did not drain the matching world key press and release");
+        if (action.usesController()) {
+            require(
+                action.ray != null && action.mouseReleased
+                    && (int) mouseCount.invoke(mouseQueue) == 0
+                    && (int) mouseCurrent.invoke(mouseQueue) == action.mousePositions[1]
+                    && action.useBinding.idle(),
+                "Missing canceled native Shift+right press, matching release or controller A ray");
+        } else if (action.toFieldFromIso()) {
+            require(
+                action.fieldIntent && !action.leakedIsoKey && HologramKeyBindings.modifiers() == 2,
+                "Core did not latch the distinct ISO Shift+V route, or leaked it to vanilla/FML");
+        } else require(action.pauseCancelled, "Ordinary Esc did not reach the canceled vanilla pause menu");
+        require(
+            action.interactions.get() == 0 && mc.thePlayer.getHeldItem() == action.tool
+                && mc.thePlayer.inventory.currentItem == action.slot,
+            "Native input leaked a world interaction or tool");
+        restoreWorld(action);
+        require(
+            HologramKeyBindings.modifiers() == 0 && !Mouse.isButtonDown(RIGHT_BUTTON),
+            "Native world gesture leaked a held input");
+        var proof = new JsonObject();
+        proof.addProperty("route", "vanilla-tick");
+        proof.addProperty("requestedNs", action.requestedNs);
+        proof.addProperty("drainedNs", System.nanoTime());
+        proof.addProperty("requestedTick", action.requestedTick);
+        proof.addProperty("drainedTick", action.dispatchTick);
+        proof.addProperty("key", action.key);
+        proof.addProperty("keyPressNs", action.pressNs);
+        proof.addProperty("keyReleaseNs", action.releaseNs);
+        proof.addProperty("released", true);
+        proof.addProperty("originalTool", true);
+        proof.addProperty("gameFocusBefore", true);
+        proof.addProperty("selectedSlot", action.slot);
+        proof.addProperty("worldInteractions", action.interactions.get());
+        if (action.usesController()) {
+            proof.addProperty("button", RIGHT_BUTTON);
+            proof.addProperty("shiftAtPress", true);
+            proof.addProperty("pressCancelled", true);
+            proof.addProperty("mouseReleased", action.mouseReleased);
+            proof.add("ray", action.ray);
+        } else if (action.toFieldFromIso()) {
+            proof.addProperty("exclusiveCore", !action.leakedIsoKey);
+            proof.addProperty("fieldIntent", action.fieldIntent);
+            proof.addProperty("shift", true);
+        } else proof.addProperty("pauseCancelled", action.pauseCancelled);
+        action.result = proof;
+    }
+
+    void checkWorldFailure() {
+        if (worldFailure != null) throw new IllegalStateException("5D native world input failed", worldFailure);
+    }
+
+    JsonObject takeWorldResult() {
+        checkWorldFailure();
+        var action = worldAction;
+        if (action == null || action.result == null) return null;
+        require(action.interactions.get() == 0, "A delayed interaction escaped the native world gesture");
+        worldAction = null;
+        return action.result;
+    }
+
+    HologramIsoSite selectedByWorldInput() {
+        return selectedByWorldInput;
+    }
+
+    private long[] mouseEventTimes() throws ReflectiveOperationException {
+        return (long[]) field(mouse, "nanoTimeEvents").get(null);
+    }
+
+    /** On abort neutralize only our still-unread edges, never clear another source's queue. */
+    private void discardWorldEdges(WorldAction action) throws ReflectiveOperationException {
+        Object currentKey = queue.peek();
+        for (Object edge : action.keyRows) if (edge != null && edge != currentKey) queue.remove(edge);
+        int count = (int) mouseCount.invoke(mouseQueue);
+        if (count == 0 || action.mousePositions[0] < 0) return;
+        int currentMouse = (int) mouseCurrent.invoke(mouseQueue);
+        long[] times = mouseEventTimes();
+        int[] buttons = (int[]) field(mouse, "buttonEvents").get(null);
+        boolean[] states = (boolean[]) field(mouse, "buttonEventStates").get(null);
+        for (int i = 0; i < action.mousePositions.length; i++) {
+            int index = action.mousePositions[i];
+            if (index < 0) continue;
+            int distance = Math.floorMod(index - currentMouse, times.length);
+            if (distance > 0 && distance <= count
+                && times[index] == action.mouseTimes[i]
+                && buttons[index] == RIGHT_BUTTON
+                && states[index] == (i == 0)) {
+                buttons[index] = -1;
+                states[index] = false;
+            }
+        }
+    }
+
+    private void restoreWorld(WorldAction action) throws ReflectiveOperationException {
+        try {
+            discardWorldEdges(action);
+        } finally {
+            try {
+                if (action.shift != null) {
+                    var shift = action.shift;
+                    action.shift = null;
+                    shift.close();
+                }
+            } finally {
+                try {
+                    if (action.keyBinding != null) {
+                        action.keyBinding.restore(action.key);
+                        action.keyBinding = null;
+                    }
+                } finally {
+                    if (action.useBinding != null) {
+                        action.useBinding.restore(RIGHT_BUTTON - 100);
+                        action.useBinding = null;
+                    }
+                }
+            }
+        }
+    }
+
     /** Negative actions go through the next actual Minecraft tick rather than forced GUI-only dispatch. */
     void queueMask(int x, int y, String action) throws Exception {
         checkOwner();
         require(
-            mc.currentScreen != null && queue.size() == 1 && mask == null && (int) mouseCount.invoke(mouseQueue) == 0,
+            mc.currentScreen != null && queue.size() == 1
+                && mask == null
+                && worldAction == null
+                && (int) mouseCount.invoke(mouseQueue) == 0,
             "Masking challenge requires a foreground screen and idle event queues");
         mask = action;
         position(mc.currentScreen, x, y);
@@ -259,14 +655,20 @@ final class HologramFieldInput implements AutoCloseable {
     }
 
     @Override
-    public void close() throws IllegalAccessException {
+    public void close() throws ReflectiveOperationException {
         if (closed) return;
         require(owner == Thread.currentThread(), "Cross-thread input recovery");
         try {
             try {
-                restoreWheel();
+                var action = worldAction;
+                worldAction = null;
+                if (action != null) restoreWorld(action);
             } finally {
-                pointer.close();
+                try {
+                    restoreWheel();
+                } finally {
+                    pointer.close();
+                }
             }
         } finally {
             if (mc.theWorld == world && mc.thePlayer == player) mc.inGameHasFocus = oldFocus;
