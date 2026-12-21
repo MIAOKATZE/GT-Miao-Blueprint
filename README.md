@@ -26,11 +26,11 @@
 
 | 项目 | 说明 |
 | --- | --- |
-| **当前版本** | `v1.0.33` |
+| **当前版本** | `v1.0.34` |
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**；2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **安装要求** | **客户端与服务端均需安装**普通运行包（勿放入 `-dev.jar` / `-sources.jar`） |
-| **必需前置** | **[MIAOKATZE Core 1.0.15+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.16+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
 | **详细教程** | 按键、施工步骤与管理员命令请查看 [中文 Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -211,6 +211,14 @@
 - **领地权限与安全回收**：支持领地保护与服务端施工回执核验，异常中断时可安全回收已扣材料与暂存状态。
 
 ---
+
+## 第一人称现场工具
+
+手持投影仪，对准附近已放好的控制器，按 **Shift + V** 打开现场工具。也可以在已有投影时打开。若改过等距视角键，请用 **Shift + 你绑定的键**。按 **Esc** 逐级返回，按 **V** 带着当前目标进入完整等距视角，再按一次回到工具。
+
+左下角的小图可拖动旋转、滚轮缩放，**Shift + 滚轮** 或 **− / +** 剖层。**Home** 恢复全图，**End** 俯视。选「单格仓室」后，按住左键从小图上的可见方块拖出，观察右栏的朝向，松开选定。右键拖动仍可转动小图。点「定位」或按 **F** 查看所选仓室或首个差异。小窗从当前维度取景，能看到投影与附近已加载的地形和建筑。转动小窗不会改变玩家的视线。
+
+自由投影锁定后，可将小图从「观察」切到「移动」，拖动并松开调整水平位置，方向键沿世界坐标每次移一格。右栏 **− / +** 调整高度。已有控制器固定在原位。信道和仓室修改需要先点「应用预览」，最后在材料窗确认施工。
 
 ## 在已放好的控制器上看投影
 

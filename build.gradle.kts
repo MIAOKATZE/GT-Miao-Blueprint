@@ -267,11 +267,16 @@ abstract class ReleaseGuiBridgeArguments : CommandLineArgumentProvider {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val muiRuntime: RegularFileProperty
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val coreRuntime: RegularFileProperty
+
     override fun asArguments(): Iterable<String> = listOf(
         normalJar.get().asFile.absolutePath,
         srgRuntime.get().asFile.absolutePath,
         forgeRuntime.get().asFile.absolutePath,
-        muiRuntime.get().asFile.absolutePath
+        muiRuntime.get().asFile.absolutePath,
+        coreRuntime.get().asFile.absolutePath
     )
 }
 
@@ -279,6 +284,14 @@ val releaseGuiBridgeAsm = configurations.detachedConfiguration(dependencies.crea
 val releaseGuiMuiRuntime = configurations.detachedConfiguration(
     dependencies.create("com.github.GTNewHorizons:ModularUI2:${packVersion("ModularUI2")}")
 ).apply { isTransitive = false }
+// Use the SRG sibling of the exact Core dev dependency, including explicit candidate builds.
+val releaseGuiCore = extra["gtmbCoreArtifact"]!!
+val releaseGuiCoreRuntime = if (releaseGuiCore is File) {
+    files(releaseGuiCore.resolveSibling(releaseGuiCore.name.removeSuffix("-dev.jar") + ".jar"))
+} else {
+    configurations.detachedConfiguration(dependencies.create(releaseGuiCore.toString().removeSuffix(":dev")))
+        .apply { isTransitive = false }
+}
 val releaseGuiNormalJar = tasks.named<com.gtnewhorizons.retrofuturagradle.mcp.ReobfuscatedJar>("reobfJar").flatMap { it.archiveFile }
 val releaseGuiSrgRuntime = layout.buildDirectory.file("rfg/srg_merged_minecraft.jar")
 val releaseGuiForgeRuntime = layout.buildDirectory.file("rfg/recompiled_minecraft-1.7.10.jar")
@@ -295,6 +308,7 @@ tasks.register<JavaExec>("runReleaseGuiBridgeTest") {
         srgRuntime.set(releaseGuiSrgRuntime)
         forgeRuntime.set(releaseGuiForgeRuntime)
         muiRuntime.set(layout.file(providers.provider { releaseGuiMuiRuntime.singleFile }))
+        coreRuntime.set(layout.file(releaseGuiCoreRuntime.elements.map { it.single().asFile }))
     })
 }
 tasks.named("check") { dependsOn("runReleaseGuiBridgeTest") }

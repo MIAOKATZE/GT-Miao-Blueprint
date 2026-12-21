@@ -606,6 +606,19 @@ final class HologramAdjust implements CameraOverlay {
         return false;
     }
 
+    void moveMini(int dx, int dy, int dz) {
+        if (!local.activeHeld() || !local.locked() || local.submitting() || active() && !hasTarget()) return;
+        if (active() && Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 1) {
+            nudge(new int[] { dx, dy, dz });
+            return;
+        }
+        var old = layout();
+        int mask = active() ? old.groups().picked
+            : old.groups()
+                .select(0).picked;
+        commitChange(old, old.transform(mask, dx, dy, dz, 0, false), mask, active());
+    }
+
     boolean nudge(int[] step) {
         return change(step, false);
     }

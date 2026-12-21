@@ -62,7 +62,7 @@ final class HologramDockFace {
 
     private static final Action[] ACTIONS = Action.values();
 
-    boolean compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice;
+    boolean field, compactEdit, collapsed, canRotate, canUnlock, canPrimary, slice;
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
     boolean structureAvailable, structureActive, repeatable;
     boolean siteCanEdit, siteCanApply;
@@ -89,7 +89,10 @@ final class HologramDockFace {
     }
 
     int expandedHeight() {
-        if ("SITE".equals(context)) return HEIGHT;
+        if (field && !canRotate && !"SITE".equals(context)) return repeatable ? 132 : 110;
+        if (field && adjustable && editing) return HEIGHT;
+        // Keep tabs and the confirmation row stationary when switching site pages.
+        if ("SITE".equals(context)) return field ? HEIGHT + 20 : HEIGHT;
         if (adjustable && editing && !compactEdit) return HEIGHT + 42;
         return adjustable || repeatable ? HEIGHT + 21 : HEIGHT;
     }
@@ -106,11 +109,26 @@ final class HologramDockFace {
     }
 
     int left(Action action) {
+        if (field && action == Action.SITE_NEXT) return Action.SITE_GROUP.x;
+        if (field && !canRotate && action == Action.ISO) return 7;
         return collapsed ? 0 : action.x;
     }
 
     int top(Action action) {
         if (collapsed || !visible(action)) return 0;
+        if (field && "SITE".equals(context)) return switch (action) {
+            case SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_LEAVE, SITE_REVIEW -> action.y + 20;
+            default -> action.y;
+        };
+        if (field && !canRotate && !"SITE".equals(context)) {
+            if (action == Action.ISO) return 44;
+            if (action == Action.PRIMARY) return 82;
+            if (action == Action.REPEAT) return 103;
+        }
+        if (field && editing) {
+            if (action == Action.CENTER || action == Action.CROSSING || action == Action.STEP) return 65;
+            if (action == Action.STRUCTURE) return 119;
+        }
         if (compactEdit && (action == Action.CENTER || action == Action.CROSSING || action == Action.STEP))
             return Action.FOCUS.y;
         return action.y;
@@ -119,7 +137,9 @@ final class HologramDockFace {
     int width(Action action) {
         if (collapsed) return action == Action.FOLD ? COLLAPSED_WIDTH : 0;
         if (!visible(action)) return 0;
-        if (action == Action.STRUCTURE && !editing) return Action.PRIMARY.w;
+        if (field && (action == Action.SITE_GROUP || action == Action.SITE_NEXT)) return Action.PRIMARY.w;
+        if (field && action == Action.ISO && !canRotate) return Action.PRIMARY.w;
+        if (action == Action.STRUCTURE && (!editing || field)) return Action.PRIMARY.w;
         if (!canUnlock && (action == Action.ROTATE || action == Action.SLICE)) return Action.PRIMARY.w;
         return action.w;
     }
@@ -141,6 +161,14 @@ final class HologramDockFace {
             return true;
         }
         if (site) return action == Action.HEADER || action == Action.FOLD;
+        if (field && !canRotate) return action == Action.HEADER || action == Action.FOLD
+            || action == Action.ISO
+            || action == Action.PRIMARY
+            || action == Action.REPEAT && repeatable;
+        if (field && editing && switch (action) {
+            case FOCUS, TOP, ISO, REMOVE, COPY, PASTE, GROUP, UNGROUP -> true;
+            default -> false;
+        }) return false;
         switch (action) {
             case STRUCTURE -> {
                 return adjustable;
@@ -179,6 +207,12 @@ final class HologramDockFace {
 
     boolean enabled(Action action) {
         if (width(action) == 0) return false;
+        if (field && switch (action) {
+            case LOWER, RAISE, PLANE -> !adjustable;
+            case COPY, PASTE, GROUP, UNGROUP, REMOVE, SNAP -> true;
+            case FOCUS, TOP, SLICE -> !canRotate;
+            default -> false;
+        }) return false;
         if (structureActive && switch (action) {
             case PRIMARY, UNLOCK, ADJUST, SPIN, ROTATE, COPY, PASTE, REMOVE, UNDO, REDO, SNAP, GROUP, UNGROUP -> true;
             default -> false;
@@ -186,7 +220,7 @@ final class HologramDockFace {
         return switch (action) {
             case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_REVIEW -> siteCanEdit;
             case SITE_APPLY -> siteCanEdit && siteCanApply;
-            case STRUCTURE -> structureActive || structureAvailable && !pending;
+            case STRUCTURE -> field || structureActive || structureAvailable && !pending;
             case GROUP -> groupSize > 1 && !pending;
             case UNGROUP -> groupSize > 1 && !pending;
             case REPEAT -> repeatable;
@@ -199,8 +233,8 @@ final class HologramDockFace {
             case PASTE -> paste;
             case REMOVE -> selected && count > 1 && !pending;
             case UNLOCK -> count <= 1;
-            case LOWER -> planeY > 0;
-            case RAISE -> planeY >= 0 && planeY < 255;
+            case LOWER -> field || planeY > 0;
+            case RAISE -> field || planeY >= 0 && planeY < 255;
             case PRIMARY -> canPrimary;
             default -> true;
         };
@@ -211,8 +245,8 @@ final class HologramDockFace {
         if (collapsed) return Action.FOLD;
         for (Action action : ACTIONS) {
             if (localY >= top(action) && localY < top(action) + action.h
-                && localX >= action.x
-                && localX < action.x + width(action)) return action;
+                && localX >= left(action)
+                && localX < left(action) + width(action)) return action;
         }
         return Action.NONE;
     }

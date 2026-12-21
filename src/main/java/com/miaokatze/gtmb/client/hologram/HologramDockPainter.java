@@ -69,7 +69,7 @@ final class HologramDockPainter {
         }
         HologramEditorTheme.PANEL.draw((float) x, y, face.width(), face.height());
         HologramEditorIcons.draw(
-            dragging || header ? "move" : face.canUnlock ? "pin" : "structure",
+            !face.field && (dragging || header) ? "move" : face.canUnlock ? "pin" : "structure",
             x + 8,
             y + 7,
             12,
@@ -85,7 +85,7 @@ final class HologramDockPainter {
             16,
             face.canUnlock ? HologramEditorTheme.PAPER_NEXT : HologramEditorTheme.TITLE);
         int[] at = face.anchor;
-        String position = at == null ? text(face.canRotate ? "target" : "pan")
+        String position = at == null ? text(face.canRotate ? "target" : face.field ? "field.HEADER" : "pan")
             : "X " + at[0] + "    Y " + at[1] + "    Z " + at[2];
         if (at != null && Minecraft.getMinecraft().fontRenderer.getStringWidth(position) > 126)
             position = at[0] + ", " + at[1] + ", " + at[2];
@@ -105,17 +105,45 @@ final class HologramDockPainter {
         }
         if ("SITE".equals(face.context)) {
             if ("OVERVIEW".equals(face.sitePage) || "DIFFERENCE".equals(face.sitePage)) {
-                label(face.siteLine, x + 8, y + 82, 128, 16, HologramEditorTheme.TEXT);
-                label(face.siteDetail, x + 8, y + 101, 128, 16, HologramEditorTheme.MUTED);
+                boolean same = face.siteLine.equals(face.siteDetail);
+                if (face.field) {
+                    siteCaption(face.siteLine, x + 8, y + (same ? 95 : 82), HologramEditorTheme.TEXT);
+                    if (!same) siteCaption(face.siteDetail, x + 8, y + 110, HologramEditorTheme.MUTED);
+                } else {
+                    label(face.siteLine, x + 8, y + (same ? 92 : 82), 128, 16, HologramEditorTheme.TEXT);
+                    if (!same) label(face.siteDetail, x + 8, y + 101, 128, 16, HologramEditorTheme.MUTED);
+                }
             }
             return;
         }
-        String hint = face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);
+        String hint = face.field && face.adjustable ? text("field.nudge")
+            : face.field ? withKey("field.hint", face.toggleKey)
+                : face.canPrimary ? withKey("exit", face.toggleKey) : waiting(face, false);
         if (face.canPrimary && Minecraft.getMinecraft().fontRenderer.getStringWidth(hint) > 126)
             hint = text("exitShort");
         if (face.structureActive) hint = text("tip.structureActive");
         else if (face.editing) hint = text(face.message);
-        label(hint, x + 8, y + 105, 128, 13, HologramEditorTheme.MUTED);
+        label(hint, x + 8, y + (face.field && !face.canRotate ? 65 : 105), 128, 13, HologramEditorTheme.MUTED);
+    }
+
+    private static void siteCaption(String message, int x, int y, int ink) {
+        var font = Minecraft.getMinecraft().fontRenderer;
+        if (font.getStringWidth(message) <= 128) {
+            label(message, x, y, 128, 25, ink);
+            return;
+        }
+        String first = font.trimStringToWidth(message, 128);
+        int space = first.lastIndexOf(' ');
+        int split = space > 0 && font.getStringWidth(message.substring(space + 1)) <= 128 ? space : first.length();
+        label(message.substring(0, split), x, y, 128, 12, ink);
+        label(
+            message.substring(split)
+                .trim(),
+            x,
+            y + 12,
+            128,
+            12,
+            ink);
     }
 
     private static void button(HologramDockFace face, Action action, int x, int y) {
@@ -157,15 +185,16 @@ final class HologramDockPainter {
             case SITE_NEXT -> face.siteNext;
             case SITE_BACK -> "‹";
             case SITE_STEP -> "›";
-            case PLANE -> face.planeY >= 0 ? text("fixed") + " " + face.planeY : text("plane");
+            case PLANE -> face.field ? text("field.move")
+                : face.planeY >= 0 ? text("fixed") + " " + face.planeY : text("plane");
             case LOWER -> "-";
             case RAISE -> "+";
             case FOCUS -> text("focus");
             case ISO -> text("iso");
             case TOP -> text("top");
             case ROTATE, SPIN -> text("rotate");
-            case STRUCTURE -> text(
-                face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
+            case STRUCTURE -> face.field ? text("field.edit")
+                : text(face.structureActive ? "structure.done" : face.editing ? "structure.short" : "structure");
             case CENTER -> text("center");
             case CROSSING -> text("crossing");
             case STEP -> switch (face.step) {
@@ -201,6 +230,14 @@ final class HologramDockPainter {
     }
 
     static String help(HologramDockFace face) {
+        if (face.field) {
+            switch (face.hover) {
+                case HEADER, FOCUS, ISO, SLICE, TOP, STRUCTURE, LOWER, RAISE, PLANE -> {
+                    return text("field." + face.hover.name());
+                }
+                default -> {}
+            }
+        }
         return switch (face.hover) {
             case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY -> face.siteDetail;
             case SITE_DIFFERENCE -> "DIFFERENCE".equals(face.sitePage) && face.siteImpactExtent != null
@@ -243,8 +280,25 @@ final class HologramDockPainter {
     /** Prefer the outer edge; keep the hovered control uncovered even on the smallest HUD. */
     private static void tooltip(HologramDockFace face, int x, int y, int screenWidth, int screenHeight) {
         String message = face.collapsed && screenHeight < face.expandedHeight() ? text("drag") : help(face);
-        int width = Math.min(screenWidth, Minecraft.getMinecraft().fontRenderer.getStringWidth(message) + 16);
-        int height = 21, left = x - width - 4, top = y + face.top(face.hover);
+        var font = Minecraft.getMinecraft().fontRenderer;
+        int available = screenWidth;
+        if (face.field) {
+            // In the first-person view the left 180 pixels belong to the live camera.
+            available = Math.min(198, x - 184);
+            if (available < 100) available = face.width();
+        }
+        int width = Math.min(available, font.getStringWidth(message) + 16);
+        java.util.List<String> lines = face.field && width < font.getStringWidth(message) + 16
+            ? font.listFormattedStringToWidth(message, width - 14)
+            : java.util.Collections.singletonList(message);
+        int height = 10 + 11 * lines.size(), left = x - width - 4, top = y + face.top(face.hover);
+        if (face.field && left < 180) {
+            left = x;
+            top = y + face.height() + 2;
+            if (top + height > screenHeight) top = y - height - 2;
+            if (top < 0) top = y + face.top(face.hover)
+                + (face.top(face.hover) < face.height() / 2 ? face.height(face.hover) + 2 : -height - 2);
+        }
         if (left < 0) {
             left = x + face.width() + 4;
             if (left + width > screenWidth) {
@@ -256,7 +310,8 @@ final class HologramDockPainter {
         GL11.glColor4f(1, 1, 1, 1);
         face.tooltipTop = top;
         HologramEditorTheme.PANEL.draw((float) left, top, width, height);
-        label(message, left + 7, top, width - 14, height, HologramEditorTheme.TEXT);
+        for (int i = 0; i < lines.size(); i++)
+            label(lines.get(i), left + 7, top + 5 + 11 * i, width - 14, 11, HologramEditorTheme.TEXT);
     }
 
     static void label(String title, int x, int y, int w, int h, int ink) {

@@ -18,6 +18,20 @@ public final class HologramDockFaceRegression {
 
     static void verifyDock() {
         HologramDockFace face = new HologramDockFace();
+        face.context = "SITE";
+        for (var page : HologramIsoSite.Page.values()) {
+            face.beginSitePage(page, null);
+            for (boolean field : new boolean[] { false, true }) {
+                face.field = field;
+                verifyPixels(face, face.width(), face.height());
+                if (field && face.width(Action.SITE_GROUP) > 0) {
+                    SimpleAssert.eq(130, face.width(Action.SITE_GROUP), "full group name");
+                    SimpleAssert.eq(130, face.width(Action.SITE_NEXT), "full candidate name");
+                }
+            }
+        }
+        face.field = false;
+        face.context = "NONE";
         for (int flags = 0; flags < 8; flags++) {
             face.collapsed = (flags & 1) != 0;
             face.canRotate = (flags & 2) != 0;
@@ -56,6 +70,13 @@ public final class HologramDockFaceRegression {
             SimpleAssert.eq(face.canUnlock ? 85 : 130, face.width(main), "vacant unlock space reused");
             SimpleAssert.eq(face.canUnlock ? Action.UNLOCK : main, face.hit(115, 95), "right end of the turn row");
         }
+        verifyPixels(face, w, h);
+        face.field = true;
+        verifyPixels(face, face.width(), face.height());
+        face.field = false;
+    }
+
+    private static void verifyPixels(HologramDockFace face, int w, int h) {
         Action[][] pixels = new Action[h][w];
         for (Action action : Action.values()) {
             int left = face.left(action), top = face.top(action);

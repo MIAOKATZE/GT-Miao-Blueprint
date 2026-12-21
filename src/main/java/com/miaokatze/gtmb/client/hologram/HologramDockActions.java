@@ -38,8 +38,8 @@ final class HologramDockActions {
 
     static Context context() {
         var camera = HologramIsometricCamera.INSTANCE;
-        if (!camera.active() || camera.transitioning()
-            || !HologramClient.worldInputFocused()
+        boolean field = HologramFieldScreen.open();
+        if (!field && (!camera.active() || !HologramClient.worldInputFocused()) || camera.transitioning()
             || Minecraft.getMinecraft().gameSettings.hideGUI
             || !HologramClient.cameraEligible()
             || HologramBackgroundTasks.ownedPlacementTask()) return Context.NONE;
@@ -95,7 +95,7 @@ final class HologramDockActions {
 
     private static boolean available(Context expected) {
         return expected != Context.NONE && context() == expected
-            && HologramIsometricCamera.INSTANCE.pickFrame() != null;
+            && (HologramFieldScreen.open() || HologramIsometricCamera.INSTANCE.pickFrame() != null);
     }
 
     static boolean canPrimary(Context expected) {
@@ -123,10 +123,8 @@ final class HologramDockActions {
                 int[] at = anchor(expected);
                 var world = Minecraft.getMinecraft().theWorld;
                 var frame = HologramIsometricCamera.INSTANCE.pickFrame();
-                return at != null && frame != null
-                    && frame.displayedSlice()
-                        .containsBlockY(at[1])
-                    && world.blockExists(at[0], at[1], at[2]);
+                return at != null && (HologramFieldScreen.open() || frame != null && frame.displayedSlice()
+                    .containsBlockY(at[1])) && world.blockExists(at[0], at[1], at[2]);
             default:
                 return true;
         }

@@ -441,11 +441,13 @@ final class HologramLocalPlacement {
             lock(aim);
         } else {
             Minecraft client = Minecraft.getMinecraft();
-            if (client.currentScreen != null) return;
+            if (client.currentScreen != null && !HologramFieldScreen.open()) return;
             Submission frozen = freeze(reviewOptions());
             if (frozen == null) return;
             try {
-                new HologramLibraryMaterialReviewScreen(this, library, frozen, client).openFrom(null);
+                HologramFieldScreen.review(
+                    () -> new HologramLibraryMaterialReviewScreen(this, library, frozen, client)
+                        .openFrom(client.currentScreen));
             } catch (RuntimeException failure) {
                 HologramClient.selectionNotice("未打开本地材料窗口，请返回预览重试。");
             }

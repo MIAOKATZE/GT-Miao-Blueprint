@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.32` |
+| **Current Version** | `v1.0.34` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.15+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.16+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -204,6 +204,14 @@ Dedicated stored-cut queue preserving machine data and inventories for up to 64 
 Built-in **LittleTiles** lettering and pixel-art engines convert custom signage and local images into high-precision 3D decorative blueprints that move and save right alongside your factory.
 
 ---
+
+### First-person field tools
+
+Hold the projector and aim at a nearby installed controller, or start with a projection. Press **Shift + V** to open field tools. If you changed the ISO key, use Shift with your new key. **Esc** backs out one level. **V** takes the same target into full ISO and back.
+
+Drag the inset at the lower left to orbit, scroll to zoom and use **Shift + scroll** or **− / +** to slice layers. **Home** resets the view and **End** looks down. In **Hatches**, drag from a visible cell and watch the facing in the right panel. Release to select it. Right-drag to orbit. **Locate** or **F** focuses the selected hatch or the first difference. The inset shows the projection against nearby loaded terrain and buildings in your current dimension. Turning the inset camera leaves your first-person view in place.
+
+Lock a free projection, switch **Orbit** to **Move**, then drag and release to shift it horizontally. Arrow keys move one block along world axes. **− / +** on the right change height. Installed controllers stay in place. Apply channel or hatch changes to the preview before checking stock and confirming construction.
 
 ### Inspect an installed controller in place
 

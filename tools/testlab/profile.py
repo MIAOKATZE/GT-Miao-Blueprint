@@ -59,7 +59,21 @@ def giant_fixture():
             prefix + 'nativeSha256=' + digest(native), prefix + 'nativePngSha256=' + digest(native.with_suffix('.png')))
 
 
+def field_5d_mode():
+    mode = os.getenv('GTMB_TESTLAB_FIELD_5D', '')
+    if mode not in ('', 'capture', 'timing'):
+        raise ValueError('GTMB_TESTLAB_FIELD_5D must be capture, timing, or unset')
+    if mode and os.getenv('GTMB_TESTLAB_ISO_SITE_ONLY') == '1':
+        raise ValueError('Select either field 5D or physical-site-only, not both')
+    return mode
+
+
 def client_mode(args, config, preparing, blockers):
+    if args.case == ISO_CASE:
+        try:
+            field_5d_mode()
+        except ValueError as error:
+            blockers.append(str(error))
     if args.case in (VIADUCT_CASE, ISO_CASE):
         import host
         if (not preparing or not args.bundle or args.module != 'gtmb' or args.lane != 'client'
@@ -92,6 +106,9 @@ def client_details(mode):
             subprocess.run([sys.executable, '-B', '-X', 'utf8', str(generator)], cwd=root, check=True,
                            stdout=subprocess.DEVNULL)
         CLIENT_JVM += ('-Dgtmb.testlab.paris.streets=' + str(streets),)
+        field_mode = field_5d_mode()
+        if field_mode:
+            CLIENT_JVM += ('-Dgtmb.testlab.field5d=' + field_mode,)
     if mode in (VIADUCT_CASE, ISO_CASE):
         return {'topology': 'native-integrated-world-' + ('iso' if mode == ISO_CASE else 'viaduct'), 'ownedIntegrated': True,
                 'controller': 'miaotest.host.GtmbViaductGallery'}

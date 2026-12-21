@@ -1700,7 +1700,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
     boolean applyIsoSiteDraft(NBTTagCompound draft) {
         var site = HologramIsoSite.get();
         if (site == null || site.screen != this
-            || minecraft().currentScreen != null
+            || minecraft().currentScreen != null && !HologramFieldScreen.open()
             || !site.editable()
             || stockNativePending()
             || draft == null
@@ -2697,7 +2697,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         return heldId.isEmpty() || serverToolId.isEmpty() || heldId.equals(serverToolId);
     }
 
-    private static String toolId(ItemStack stack) {
+    static String toolId(ItemStack stack) {
         return stack == null || !stack.hasTagCompound() ? ""
             : stack.getTagCompound()
                 .getString("gtitHologramToolId");

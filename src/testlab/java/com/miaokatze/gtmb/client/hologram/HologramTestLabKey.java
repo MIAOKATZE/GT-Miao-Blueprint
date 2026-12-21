@@ -17,6 +17,7 @@ final class HologramTestLabKey implements AutoCloseable {
 
     enum Key {
 
+        SHIFT(Keyboard.KEY_LSHIFT, "LSHIFT", "LSHIFT"),
         CONTROL(Keyboard.KEY_LCONTROL, "LCONTROL", "LCTRL"),
         ALT(Keyboard.KEY_LMENU, "LMENU", "LALT"),
         ROTATE(Keyboard.KEY_R, "R", "R"),

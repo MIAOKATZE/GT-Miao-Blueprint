@@ -31,13 +31,16 @@ final class HologramIsoPointer implements AutoCloseable {
     private final int[] buttons = (int[]) field("buttonEvents").get(null), xs = (int[]) field("xEvents").get(null),
         ys = (int[]) field("yEvents").get(null), wheel = (int[]) field("wheelEvents").get(null);
     private final boolean[] states = (boolean[]) field("buttonEventStates").get(null);
-    private final JsonArray trace = new JsonArray();
+    private final JsonArray trace;
     private int held = -1;
 
     HologramIsoPointer(JsonObject receipt) throws ReflectiveOperationException {
-        require(HologramIsoProjectionProbe.rendering() && oldButtons == 0, "Expected idle private pointer");
+        require(
+            (HologramIsoProjectionProbe.rendering() || HologramFieldInput.owned()) && oldButtons == 0,
+            "Expected idle private pointer");
         current.setAccessible(true);
-        receipt.add("pointer", trace);
+        trace = receipt == null ? null : new JsonArray();
+        if (trace != null) receipt.add("pointer", trace);
     }
 
     private Field field(String name) throws ReflectiveOperationException {
@@ -71,6 +74,7 @@ final class HologramIsoPointer implements AutoCloseable {
     }
 
     private void record(int delta) {
+        if (trace == null) return;
         var point = new JsonObject();
         point.addProperty("ns", System.nanoTime());
         point.addProperty("x", Mouse.getX());
@@ -96,7 +100,17 @@ final class HologramIsoPointer implements AutoCloseable {
 
     private void post(int button, boolean down, int delta, boolean allowForge, boolean gui)
         throws ReflectiveOperationException {
-        require(HologramIsoProjectionProbe.rendering(), "Lost private pointer owner");
+        post(button, down, delta, allowForge, gui, false);
+    }
+
+    void deliverToScreen(int button, boolean down, int delta) throws ReflectiveOperationException {
+        require(HologramFieldInput.owned(), "No 5D input owner");
+        post(button, down, delta, false, true, true);
+    }
+
+    private void post(int button, boolean down, int delta, boolean allowForge, boolean gui, boolean deliver)
+        throws ReflectiveOperationException {
+        require(HologramIsoProjectionProbe.rendering() || HologramFieldInput.owned(), "Lost private pointer owner");
         int i = (int) current.invoke(queue);
         int oldButton = buttons[i], oldWheel = wheel[i], oldX = xs[i], oldY = ys[i];
         boolean oldState = states[i];
@@ -128,6 +142,7 @@ final class HologramIsoPointer implements AutoCloseable {
             else require(
                 consumed,
                 "Unconsumed ISO navigation event button=" + button + " held=" + held + " wheel=" + delta);
+            if (deliver) Minecraft.getMinecraft().currentScreen.handleMouseInput();
             if (button >= 0 || delta != 0) record(delta);
         } finally {
             xs[i] = oldX;

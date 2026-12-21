@@ -64,10 +64,9 @@ public final class HologramDock implements CameraOverlay {
         Minecraft mc = Minecraft.getMinecraft();
         return context != Context.NONE && mc.theWorld != null
             && mc.thePlayer != null
-            && mc.currentScreen == null
             && !mc.gameSettings.hideGUI
-            && mc.inGameHasFocus
-            && HologramIsometricCamera.INSTANCE.active();
+            && (HologramFieldScreen.open()
+                || mc.currentScreen == null && mc.inGameHasFocus && HologramIsometricCamera.INSTANCE.active());
     }
 
     @Override
@@ -140,8 +139,10 @@ public final class HologramDock implements CameraOverlay {
             return false;
         }
         int w = screen.getScaledWidth(), h = screen.getScaledHeight();
-        boolean compact = w < 460 || h < 270;
+        boolean compact = !HologramFieldScreen.open() && (w < 460 || h < 270);
         face.context = next.name();
+        face.field = HologramFieldScreen.open();
+        face.canRotate = next.canRotate();
         face.adjustable = next == Context.LOCKED;
         face.repeatable = next == Context.WORKSPACE && HologramLocalPlacement.INSTANCE.canRepeat();
         // On short screens swap the camera presets for layout tools while editing.
@@ -167,7 +168,7 @@ public final class HologramDock implements CameraOverlay {
         identity = nextIdentity;
         String previousSitePage = face.sitePage;
         var structure = HologramIsoStructure.INSTANCE;
-        face.structureAvailable = face.adjustable && structure.available();
+        face.structureAvailable = face.adjustable && !face.field && structure.available();
         if (structure.active() && !face.structureAvailable) structure.finish();
         face.structureActive = face.adjustable && structure.active();
         if (face.structureActive && HologramAdjust.INSTANCE.active()) HologramAdjust.INSTANCE.finish();
@@ -180,7 +181,6 @@ public final class HologramDock implements CameraOverlay {
             if (site != null) site.editor.populate(face);
         }
         face.canUnlock = context.canUnlock();
-        face.canRotate = context.canRotate();
         if (!grabbed) face.canPrimary = HologramDockActions.canPrimary(context);
         face.anchor = HologramDockActions.anchor(context);
         face.planeY = HologramClient.cameraPlaneY();
@@ -196,8 +196,9 @@ public final class HologramDock implements CameraOverlay {
         face.collapsed = folded && !animating;
         reveal = HologramDockFace.COLLAPSED_HEIGHT
             + (int) Math.round((expanded - HologramDockFace.COLLAPSED_HEIGHT) * (folded ? 1 - eased : eased));
-        left = dock.x() + (face.collapsed ? HologramDockFace.WIDTH - HologramDockFace.COLLAPSED_WIDTH : 0);
-        top = dock.y();
+        left = (face.field ? w - HologramDockFace.WIDTH - 8 : dock.x())
+            + (face.collapsed ? HologramDockFace.WIDTH - HologramDockFace.COLLAPSED_WIDTH : 0);
+        top = face.field ? Math.max(22, (h - expanded) / 2) : dock.y();
         if (!grabbed && HologramAnimationConfig.enabled() && now - contextStart < FOLD_NS)
             top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
         // The structure panel chooses the free side using this frame's presented bounds.
@@ -237,14 +238,14 @@ public final class HologramDock implements CameraOverlay {
         pressedIdentity = identity;
         startX = x;
         startY = y;
-        if (action == Action.HEADER || face.collapsed) dock.begin(x, y);
+        if (!face.field && (action == Action.HEADER || face.collapsed)) dock.begin(x, y);
     }
 
     @Override
     public void drag(int x, int y) {
         if (face.pressed == Action.NONE) return;
         if (Math.abs(startX - x) + Math.abs(startY - y) > 3) dragged = true;
-        if (dragged && (face.pressed == Action.HEADER || face.collapsed)) dock.drag(x, y);
+        if (!face.field && dragged && (face.pressed == Action.HEADER || face.collapsed)) dock.drag(x, y);
     }
 
     @Override
@@ -258,10 +259,11 @@ public final class HologramDock implements CameraOverlay {
             && pressedIdentity != null
             && pressedIdentity == HologramDockActions.identity(context);
         boolean moved = dragged;
-        if (moved && (action == Action.HEADER || face.collapsed)) dock.release(x, y, System.nanoTime());
+        if (!face.field && moved && (action == Action.HEADER || face.collapsed)) dock.release(x, y, System.nanoTime());
         cancel();
         if (!commit || moved && face.collapsed) return;
         var camera = HologramIsometricCamera.INSTANCE;
+        if (HologramFieldScreen.action(action)) return;
         switch (action) {
             case FOLD -> {
                 if (screenH >= face.expandedHeight()) {
@@ -317,7 +319,7 @@ public final class HologramDock implements CameraOverlay {
 
     @Override
     public void scroll(int x, int y, int delta) {
-        if (!animating && face.planeY >= 0 && face.hit(x - left, y - top) == Action.PLANE)
+        if (!face.field && !animating && face.planeY >= 0 && face.hit(x - left, y - top) == Action.PLANE)
             HologramClient.scrollCameraPlane(delta);
     }
 

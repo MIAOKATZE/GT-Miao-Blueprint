@@ -109,8 +109,8 @@ final class HologramWorldMesh implements AutoCloseable {
                 return false;
             });
         }
-        for (var copy : copies) drawInstance(copy.position, copy.visible, px, py, pz, partialTicks, .27f);
-        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, .38f);
+        for (var copy : copies) drawInstance(copy.position, copy.visible, px, py, pz, partialTicks, .27f, false);
+        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, .38f, false);
         generation++;
         MiaoVisonLiteRenderer.lastWorldGhosts = mesh.compiledVisibleCells();
         MiaoVisonLiteRenderer.lastWorldGeometry = mesh.compiledVisibleCells();
@@ -145,9 +145,22 @@ final class HologramWorldMesh implements AutoCloseable {
         });
     }
 
+    // Reuse the native lists, including sections outside the player's first-person frustum.
+    int prepareInset(HologramState source) {
+        if (mesh == null || !sameGeometry(state, source) || world != Minecraft.getMinecraft().theWorld) return -1;
+        if (!mesh.complete()) mesh.advance(System.nanoTime() + 1_500_000L, BUILD_CELLS, section -> true);
+        return mesh.compiledCells();
+    }
+
+    void drawInset(double x, double y, double z, float partialTicks) {
+        if (mesh == null || transform == null) return;
+        for (var copy : copies) drawInstance(copy.position, key -> true, x, y, z, partialTicks, .34f, true);
+        drawInstance(transform, key -> true, x, y, z, partialTicks, .72f, true);
+    }
+
     private int drawInstance(MiaoVisonLiteRenderer.WorldTransform position,
         HologramNativeMesh.SectionFilter sectionVisible, double px, double py, double pz, float partialTicks,
-        float alpha) {
+        float alpha, boolean inset) {
         int lists = 0;
         double[] cameraPoint = localCamera(position, px, py, pz);
         try (MiaoVisonLiteRenderScope ignored = MiaoVisonLiteRenderScope.enter()) {
@@ -162,7 +175,7 @@ final class HologramWorldMesh implements AutoCloseable {
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
-            GL11.glDepthMask(false);
+            GL11.glDepthMask(inset);
             GL11.glEnable(GL11.GL_BLEND);
             GL14.glBlendColor(1, 1, 1, alpha);
             GL11.glBlendFunc(0x8003, 0x8004);
@@ -240,7 +253,7 @@ final class HologramWorldMesh implements AutoCloseable {
         return true;
     }
 
-    private static MiaoVisonLiteRenderer.WorldTransform position(HologramState next, int[] anchor) {
+    static MiaoVisonLiteRenderer.WorldTransform position(HologramState next, int[] anchor) {
         HologramLocalPlacement local = next.data.getBoolean("localPreview") ? HologramLocalPlacement.INSTANCE : null;
         return new MiaoVisonLiteRenderer.WorldTransform(
             anchor == null ? 0 : anchor[0] - next.data.getInteger("x"),

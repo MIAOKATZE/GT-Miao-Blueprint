@@ -23,6 +23,13 @@ final class HologramIsoSiteOverlay {
         double px = e.lastTickPosX + (e.posX - e.lastTickPosX) * partial;
         double py = e.lastTickPosY + (e.posY - e.lastTickPosY) * partial;
         double pz = e.lastTickPosZ + (e.posZ - e.lastTickPosZ) * partial;
+        draw(site, px, py, pz);
+    }
+
+    static void draw(HologramIsoSite site, double px, double py, double pz) {
+        boolean diff = site.page == HologramIsoSite.Page.DIFFERENCE;
+        var selected = site.page == HologramIsoSite.Page.HATCH ? site.editor.selectedCell() : null;
+        if (!diff && selected == null) return;
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
             GL11.glDisable(GL11.GL_TEXTURE_2D);

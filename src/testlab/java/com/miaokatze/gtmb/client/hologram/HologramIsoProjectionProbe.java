@@ -206,6 +206,11 @@ public final class HologramIsoProjectionProbe implements AutoCloseable {
             receipt.addProperty("furnaceError", failure.toString());
             furnaceFailure = failure;
         }
+        installShowcase(out, x, y, z);
+    }
+
+    /** Test fixture only. Both gallery chapters use the same cathedral declaration and lock. */
+    void installShowcase(Path out, int x, int y, int z) {
         output = out.resolve("showcase");
         rows = HologramShowcase.build();
         var data = new NBTTagCompound();

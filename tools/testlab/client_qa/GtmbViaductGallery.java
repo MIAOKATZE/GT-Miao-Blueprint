@@ -14,6 +14,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.LongConsumer;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -34,6 +35,12 @@ public final class GtmbViaductGallery {
     private final GtmbViaductSite site;
     private final boolean iso;
     private Object isoProbe, editorProbe;
+    private final String fieldMode;
+    private volatile Object fieldProbe;
+    private LongConsumer fieldTiming;
+    private String fieldShot;
+    private final List<String> fieldShots=new ArrayList<String>();
+    private static final long FIELD_RAW_LIMIT=1280L*720*4*900; // fixed registered client, existing 900-frame ceiling
     private final List<Long> framesNs=new ArrayList<Long>();
     private static final String[] FLIGHT={"rise","settled","descent","exit"};
     private static final String[] NAVIGATION={"zoom","rotate","pan","focus","standard","overhead","plane","lift","nudge"};
@@ -61,6 +68,9 @@ public final class GtmbViaductGallery {
     public GtmbViaductGallery(HostClientQa qa) {
         host=qa;
         iso="iso-projection".equals(host.profile);
+        fieldMode=iso?System.getProperty("gtmb.testlab.field5d",""):"";
+        require(fieldMode.isEmpty() || ("capture".equals(fieldMode) || "timing".equals(fieldMode))
+            && !"1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")), "Invalid 5D mode");
         require("gtmb".equals(host.module) && (iso || "viaduct-showcase".equals(host.profile)) && host.ownedIntegrated(),
             "Only the registered integrated viaduct gallery may enter this driver");
         site=new GtmbViaductSite(host);
@@ -113,6 +123,7 @@ public final class GtmbViaductGallery {
         }
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
+            if(!fieldMode.isEmpty()) { fieldTick(); return; }
             if(editorProbe!=null) { editorTick(); return; }
             if(iso && index==0 && "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY"))) {
                 Object settings=field(host.mc,"gameSettings|field_71474_y");
@@ -149,8 +160,41 @@ public final class GtmbViaductGallery {
         }catch(Throwable t){fail(t);}
     }
 
-    private void isoTick() throws Exception {
-        Object settings=field(host.mc,"gameSettings|field_71474_y");
+    /** Separate opt-in chapter. The old ISO sequence and film names are never entered. */
+    private void fieldTick() throws Exception {
+        boolean capture="capture".equals(fieldMode);
+        if(fieldProbe==null) {
+            Object settings=field(host.mc,"gameSettings|field_71474_y");
+            set(settings,"hideGUI|field_74319_N",false);
+            restoreIsoDistance(settings);
+            if(++settle<300)return; // same real scene/chunk warmup as the original ISO gallery
+            require(settle<1200,"5D street chunks/projector did not reach the client");
+            if(!Boolean.TRUE.equals(call(type(CLIENT+"HologramIsoProjectionProbe"),"streetsReady",X,Y,Z))
+                || !Boolean.TRUE.equals(call(type(CLIENT+"HologramClient"),"projectorWorld")))return;
+            call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
+            JsonObject log=new JsonObject();host.result.add("field5d",log);
+            fieldProbe=ctor(CLIENT+"HologramFieldProbe",JsonObject.class,log,Path.class,host.out);
+            if(capture){beginFilm("field-5d");clip.addProperty("runId",host.run);}
+            else fieldTiming=(LongConsumer)call(fieldProbe,"timingObserver");
+            return;
+        }
+        if(capture && (framesNs.isEmpty() || fieldShot!=null))return;
+        int latest=capture?framesNs.size()-1:-1;
+        long latestNs=capture?framesNs.get(latest):0L;
+        String shot=(String)call(fieldProbe,"advance",latest,latestNs);
+        if(shot==null)return;
+        if("done".equals(shot)){
+            call(fieldProbe,"finish",capture?framesNs.size():0);
+            if(capture)finishFilm(fieldShots.toArray(new String[0]));
+            host.check("gallery.field5d",true,"5D probe reached its postconditions and recovered actors/site; old ISO regression not run.");
+            site.stop=true;
+        }else if(capture){
+            require(!fieldShots.contains(shot),"Duplicate field milestone "+shot);
+            fieldShots.add(shot);fieldShot=shot; // bind to the next actual frame, never the previous capture
+        }
+    }
+
+    private void restoreIsoDistance(Object settings) throws Exception {
         int distance=n(field(settings,"renderDistanceChunks|field_151451_c"));
         if(distance!=14) {
             // A delayed options reload after joining can undo the initial render distance.
@@ -161,6 +205,11 @@ public final class GtmbViaductGallery {
             call(field(host.mc,"renderGlobal|field_71438_f"),"loadRenderers|func_72712_a");
             System.out.println("GTMB_ISO render distance restored from "+distance+" to 14");
         }
+    }
+
+    private void isoTick() throws Exception {
+        Object settings=field(host.mc,"gameSettings|field_71474_y");
+        restoreIsoDistance(settings);
         if(settle==220)call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
         if(++settle<300)return;
         if(isoProbe==null) {
@@ -371,6 +420,10 @@ public final class GtmbViaductGallery {
         materialTransitions=new JsonArray();
         clip.addProperty("width",width);clip.addProperty("height",height);
         clip.addProperty("targetFps",slowFilm()?15:36);
+        if("field-5d".equals(name)) {
+            require(width>0 && width<=1280 && height>0 && height<=720,"5D RGBA exceeds the registered 1280x720 budget");
+            clip.addProperty("rawByteLimit",FIELD_RAW_LIMIT);
+        }
         pixels=ByteBuffer.allocateDirect(width*height*4);
         recording=FileChannel.open(host.out.resolve(film+".rgba"),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE);
     }
@@ -401,7 +454,7 @@ public final class GtmbViaductGallery {
         return "unexpected:"+name;
     }
 
-    private boolean slowFilm() { return "iso-adjust".equals(film) || "iso-hatch-batch".equals(film) || controllerFilm(); }
+    private boolean slowFilm() { return "field-5d".equals(film) || "iso-adjust".equals(film) || "iso-hatch-batch".equals(film) || controllerFilm(); }
 
     private void finishFilm(String[] shots) throws Exception {
         recording.close();
@@ -448,7 +501,13 @@ public final class GtmbViaductGallery {
     // Match HologramMaterialVisualSmoke's main color attachment readback. Defer PNG work until after the flight.
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public void record(TickEvent.RenderTickEvent event) {
-        if(recording==null || site.stop)return;
+        if(site.stop)return;
+        if("timing".equals(fieldMode)){
+            if(fieldTiming!=null && event.phase==TickEvent.Phase.END)try{fieldTiming.accept(System.nanoTime());}
+                catch(Throwable error){fail(error);}
+            return; // no texture binding, glGetTexImage, PNG or file write in the timing run
+        }
+        if(recording==null)return;
         if(event.phase==TickEvent.Phase.START){
             // Vanilla skips setIngameFocus on a hidden desktop. Mirror only the modal-to-world edge.
             if(controllerFilm() || "iso-repeat".equals(film))try {
@@ -494,8 +553,10 @@ public final class GtmbViaductGallery {
                 lastMaterialFrame=materialEndOwner;
             }
             // Preserve every GUI transition or unexpected frame, even between sampled world frames.
-            if(frameError==null && !materialChanged && !dense && !framesNs.isEmpty() && now<nextFrame)return;
+            if(frameError==null && fieldShot==null && !materialChanged && !dense && !framesNs.isEmpty() && now<nextFrame)return;
             require(framesNs.size()<900,"Unexpected ISO recording duration");
+            if("field-5d".equals(film)) require((framesNs.size()+1L)*pixels.capacity()<=FIELD_RAW_LIMIT,
+                "5D raw film exceeded its fixed byte budget");
             int previous=GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
             GL11.glPushClientAttrib(GL11.GL_CLIENT_PIXEL_STORE_BIT);
             try {
@@ -512,6 +573,7 @@ public final class GtmbViaductGallery {
             }
             while(pixels.hasRemaining())recording.write(pixels);
             framesNs.add(now);
+            if(fieldShot!=null){clip.addProperty(fieldShot,framesNs.size()-1);fieldShot=null;}
             if(dense)denseFrames++;
             if(frameError!=null){clip.addProperty("failedFrame",framesNs.size()-1);throw frameError;}
             // The candidate dialog needs settled click/readback frames, not full-rate camera-motion frames.
@@ -580,7 +642,15 @@ public final class GtmbViaductGallery {
     }
     @SubscribeEvent public void server(TickEvent.ServerTickEvent event) {
         if(event.phase!=TickEvent.Phase.END || site.restored)return;
-        try {site.advance();}
+        try {
+            if(fieldProbe!=null) {
+                try {call(fieldProbe,"serverTick",site.stop);} catch(Throwable error){
+                    fail(error);
+                    try{call(fieldProbe,"serverTick",true);}catch(Throwable cleanup){error.addSuppressed(cleanup);}
+                }
+            }
+            site.advance();
+        }
         catch(Throwable t) {
             boolean cleaning=site.stop;fail(t);
             if(cleaning)site.restored=true;
@@ -600,9 +670,10 @@ public final class GtmbViaductGallery {
         if(oldDistance!=null)set(settings,"renderDistanceChunks|field_151451_c",oldDistance);
         if(isoProbe!=null)call(isoProbe,"close");
         if(recording!=null) {
-            if(editorProbe!=null)finishFilm(new String[0]); // Keep timestamps even when an editor assertion fails.
+            if(editorProbe!=null || fieldProbe!=null)finishFilm(new String[0]); // Keep timestamps even when an editor assertion fails.
             else recording.close();
         }
+        if(fieldProbe!=null)call(fieldProbe,"close");
         if(editorProbe!=null)call(editorProbe,"close");
         if(iso && Files.isDirectory(host.out.resolve("showcase/native"))
             && !Files.exists(host.out.resolve("showcase/native.zip")))archiveNativePair();

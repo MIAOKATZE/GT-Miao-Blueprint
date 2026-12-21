@@ -111,6 +111,10 @@ final class HologramIsoSiteDifference {
             : HologramIsoSite.tr("counts", "缺 %1$s · 冲突 %2$s · 未知 %3$s", result[0], result[1], result[2]);
     }
 
+    int[] focusPoint() {
+        return samplePoint;
+    }
+
     String sample() {
         return samplePoint == null ? HologramIsoSite.tr("clientOnly", "视野内的方块；付款以服务端为准。")
             : HologramIsoSite.tr("example", "首个差异：%1$s, %2$s, %3$s", samplePoint[0], samplePoint[1], samplePoint[2]);

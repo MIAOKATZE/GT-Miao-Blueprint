@@ -55,7 +55,12 @@ final class HologramIsoSite {
     static boolean select() {
         var mc = Minecraft.getMinecraft();
         if (!idleInput() || mc.currentScreen != null || !HologramIsometricCamera.INSTANCE.active()) return false;
-        var hit = HologramIsometricCamera.INSTANCE.hit();
+        return selectTarget(HologramIsometricCamera.INSTANCE.hit());
+    }
+
+    static boolean selectTarget(net.minecraft.util.MovingObjectPosition hit) {
+        if (!idleInput()) return false;
+        var mc = Minecraft.getMinecraft();
         if (hit == null || mc.theWorld == null
             || mc.thePlayer == null
             || !mc.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)) return false;
@@ -97,7 +102,7 @@ final class HologramIsoSite {
         var mc = Minecraft.getMinecraft();
         return mc != null && context != null
             && context.same(HologramClientStockNative.context(mc))
-            && HologramIsometricCamera.INSTANCE.active()
+            && (HologramIsometricCamera.INSTANCE.active() || HologramFieldScreen.retainsSite())
             && !mc.thePlayer.isDead
             && near(mc, x, y, z)
             && screen.siteToolCurrent()
@@ -120,9 +125,8 @@ final class HologramIsoSite {
         var s = get();
         if (s == null) return null;
         var current = Minecraft.getMinecraft().currentScreen;
-        return current == null || current instanceof HologramIsoMaterialReviewScreen review && review.site() == s
-            ? s.screen
-            : null;
+        return current == null || HologramFieldScreen.open()
+            || current instanceof HologramIsoMaterialReviewScreen review && review.site() == s ? s.screen : null;
     }
 
     static void tick() {
@@ -133,7 +137,7 @@ final class HologramIsoSite {
             clear(true);
             return;
         }
-        if (mc.currentScreen != null) return;
+        if (mc.currentScreen != null && !HologramFieldScreen.open()) return;
         if (!idleInput()) {
             clear(true);
             return;
@@ -204,13 +208,17 @@ final class HologramIsoSite {
     }
 
     void openReview() {
+        if (editor.pending()) {
+            HologramClient.selectionNotice(tr("unapplied", "请先应用信道或仓室的选择，再核对材料。"));
+            return;
+        }
         if (!editable()) {
             HologramClient.selectionNotice(tr("readonly", "尚无可信可编辑的现场，请重新核对。"));
             return;
         }
         var client = Minecraft.getMinecraft();
-        if (client.currentScreen != null) return;
-        new HologramIsoMaterialReviewScreen(this).openFrom(null);
+        if (client.currentScreen != null && !HologramFieldScreen.open()) return;
+        HologramFieldScreen.review(() -> new HologramIsoMaterialReviewScreen(this).openFrom(client.currentScreen));
     }
 
     static String tr(String key, String fallback, Object... args) {

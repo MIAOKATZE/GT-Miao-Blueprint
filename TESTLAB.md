@@ -2,6 +2,35 @@
 
 共享宿主（CodeGT 工作区 `../tools/testlab/README.md`）管登记、预检、租约和恢复；本仓客户端场景清单见 [profile.py](tools/testlab/profile.py)。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
 
+## 第一人称侧栏与迷你 ISO（5D 独立专测）
+
+5D 使用登记的 `iso-projection` 私有集成客户端，显式选择 `GTMB_TESTLAB_FIELD_5D=capture` 或 `timing`；不设置时仍走原十段，不与 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 叠加。夹具复用锁定的巴黎圣母院和两台不同朝向的真实电力高炉。服务端只核实原玩家、验空、布置和恢复。输入走原生 FML/GuiScreen；遮蔽反例入真实队列由后续客户端 tick 读出。焦点适配仅在拥有该 Testlab 玩家、世界和渲染线程时生效，回执分列系统窗口、模拟焦点和原生鼠标抓获；不替代实体键鼠、系统窗口焦点或听音验证。
+
+- **画面与行为**（`capture`）：第一人称 Shift+当前 ISO 键（默认 V）打开，Esc 返回；重开后用小图移动、方向键微调、纸侧栏升降，再缩放、右拖旋转、切层。移动与右拖各分六个原生动作，动作之间须有实录帧，按住约半秒才释放；分别查 `field-move-held` / `field-move-release`、`field-turn-held` / `field-turn`。V 进同一蓝图的主 ISO；Esc 确认原栏实例与锚点后标记 `field-iso-return`，该原栏至少实录 0.6 秒且六帧才再按 Esc。
+- **双炉与库存**（`capture` 后段）：先让准星真实命中 A 炉，逐次投递攻击、使用、滚轮、换栏，验出队、无世界交互、未换手/退栏。线圈信道核 16 格；从小图深度缓冲选固定仓室顶格，验原生型号、朝向及全计划只改一格。选择后和应用后各留约半秒，`field-channel-choice/apply` 与 `field-hatch-choice/apply` 分开标记。只在两次已触发重算的等待步容许原站点暂未就绪；前台及同一站点仍必查，恢复后再验完整编辑权限与计划。未付款；按服务端主栏和护甲数组的实际长度验证连续且唯一的槽号，逐项比对两座炉、足迹、全库存和选中槽，再恢复验空。不以此证明施工或扣料。
+- **计时**（`timing`）：只用相同大建筑。收起静止、收起拖动、展开静止、展开拖动分窗；拖动走同一屏上路径，折叠时路径变成无目标空白。重开小窗 350 ms 后另存 `expanded-loading` 全段。至少记录一秒，地形队列清空且连续 350 ms 无重绘后立即进入静止计时。12 秒未安定则保留统计并判失败，不重开窗口取优。每窗至少 32 个帧间隔且至少一秒；保留预热后的每个 Render END 纳秒、实际栅格重绘累计值和已派发拖动数。不读像素、不用录帧 FPS 当帧时，报告 P50/P95/P99/最大值、重绘增量和是否命中静止/收起零重绘、展开拖动正重绘；不宣称额外帧率门槛。
+- **离线门禁**：在 GTMB 根执行 `python -B -X utf8 -m unittest discover -s src/testlab -p test_field_5d.py`；合成数据仅校验读回逻辑。实机结果以授权的 Testlab 隔离客户端回执和原片为准。
+
+在 CodeGT 根目录核对配对包散列。GTMB 与 Core 的普通包、Testlab 包应分别对应 `gradle.properties` 指定的版本。仅用登记的隔离客户端，禁用 Prism 和日用存档。每个模式独立 run-id；已有 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 时改用未设置它的专用终端。
+
+```powershell
+$bundle = '<本轮已核对的 bundle.json 绝对路径>'
+$previous = $env:GTMB_TESTLAB_FIELD_5D
+try {
+    $env:GTMB_TESTLAB_FIELD_5D = 'capture'  # 另开独立一轮把值换成 timing
+    python -B -X utf8 tools/testlab/host.py run --mod gtmb --lane client --case iso-projection --prepare --bundle "$bundle" --execute
+    if ($LASTEXITCODE -ne 0) { throw '5D 宿主未通过；先保留本次失败回执和原帧' }
+} finally {
+    $env:GTMB_TESTLAB_FIELD_5D = $previous
+}
+$c = '.artifacts/testlab-system-optimization/host/<本次 run-id>/client'
+python -B -X utf8 GT-Miao-Blueprint/src/testlab/verify_field_5d.py "$c"
+# 以下一行只在 capture 成功且确认使用同一 run-id 后运行
+python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/field-5d.json" "$c/field-5d.mp4" --fps 15
+```
+
+保留 `receipt.json`；画面轮另保留原始 `field-5d.json`、`field-5d.rgba` 和 `screenshots/iso-field-*.png`。只复用一个 RGBA 读回缓冲（1280×720 为 3.52 MiB），原片最多 900 帧、3.09 GiB；等待与拖动不另开像素读回。验读器按动作后**首幅实录帧**给出帧号和原始秒数，另列返栏实际留帧、两段拖动中间帧、两次重算停顿与小图几何。用 `video_view` 实看 MP4，报告关键帧和时间，核准星、左下位置、转场、拖动中间态、拾取高亮和退出。15 fps 复核片可跳过采样间画面；用原始数据查单帧，不把静态或读回通过当作已看片。
+
 ## 现场控制器（5C）
 
 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 可让同一登记 `iso-projection` 专测第十段现场电力高炉，仍需真实私有集成世界、专用客户端与恢复。未设置时完整跑十段。专测不是旧 ISO 九段的回归证明。
@@ -16,7 +45,7 @@
 
 ## 等距镜头与平炉投影
 
-共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包使用 `gradle.properties` 指定的 Core 版本（本轮 1.0.15，含区块定位），运行依赖包含 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，生成独立的中世纪街区。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
+共享宿主使用 `--mod gtmb --lane client --case iso-projection`，配对包使用 `gradle.properties` 指定的 Core 版本，运行依赖包含 GTSR 2.2.57。该场景在隔离客户端的集成世界运行，生成独立的中世纪街区。核对新版平炉 1640 格正常投影与控制器渲染异常时的邻格像素，再检查镜头拉升、平移、转向、缩放、反向微调及退出后锁定位置。保留第一人称和默认开启的 `camera.isometricEntry`。
 
 镜头测试使用「巴黎圣母院」的锁定投影，核对取景中心、退出时立即释放相机、平滑返回第一人称、原朝向和投影锁定，以及转向前后的微调方向。另用两组模拟相机和按键事件验证默认键、改键、松键、自动重复、抢占和程序开关。该项只验证 Core 分派，不代表加载了 GTSWN 或 GTMD 整模。宿主将帧缓冲区的连续画面保存到 `iso.rgba`，对应尺寸和纳秒时间戳见 `iso.json`。按时间戳播放，原始画面从下往上排列。第二段 `iso-navigation.rgba` 与 `iso-navigation.json` 记录鼠标定点缩放、拖动、聚焦、标准视图与正俯视、工作面和微调。检查缩放时的指针漂移、平移误差和锁定坐标。另用电高炉检查能源仓点拖定向及原生重放。第三段 `iso-panel.rgba` 与 `iso-panel.json` 复用隔离客户端的合成输入，验证标题栏拖动、收展、俯视、解锁、调层、悬停冻结、锁定、核对原生材料和返回。面板操作经过 Core 原始鼠标路由，返回调用核对窗口的 BACK 动作。第四段 `iso-adjust.rgba` 与 `iso-adjust.json` 继续操作核对返回后的锁定投影。点击「调整」，沿 X、Y、Z 轴依次拖动，第四次拖动在面板上松开取消，撤销和重做 Z 轴移动，复制并在 X 正向 52 格处粘贴，再移除副本，完成调整后检查锁定位置。移除副本后通过面板验证区块居中、交点居中、撤销、十格步长。通过选择模型预选两份，再用 Core 指针事件点击编组、拖动 Y 轴、撤销、解组。回执 `iso.adjust` 记录各步锚点与鼠标轨迹。
 

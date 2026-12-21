@@ -190,7 +190,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
         return true;
     }
 
-    private static final HologramWorldMesh nativeWorldMesh = new HologramWorldMesh();
+    static final HologramWorldMesh nativeWorldMesh = new HologramWorldMesh();
 
     static void releaseWorld() {
         nativeWorldMesh.close();

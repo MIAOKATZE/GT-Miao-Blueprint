@@ -24,6 +24,8 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     private int group, option = -1, candidate = -1, facing = -1, pressX, pressY, oldFacing;
     private long revision;
     private boolean capture;
+    private int[] miniLegal;
+    private final double[] miniX = new double[6], miniY = new double[6];
 
     HologramIsoSiteEditor(HologramIsoSite site) {
         this.site = site;
@@ -105,6 +107,12 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             face.siteDetail = site.impact.caption();
         face.siteCanEdit = site.editable();
         face.siteCanApply = dirtyChoice();
+        if (face.field && source == null
+            && (site.page == HologramIsoSite.Page.CHANNEL || site.page == HologramIsoSite.Page.HATCH)) {
+            face.siteAux = site.screen.nativeStatusCaption();
+            face.siteNext = HologramClient.text("field.loading", "…");
+            return;
+        }
         if (site.page == HologramIsoSite.Page.CHANNEL) {
             var cap = capability();
             face.siteAux = allowed(cap) ? site.screen.ui.config.capabilityLabel(cap)
@@ -117,14 +125,14 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         } else if (site.page == HologramIsoSite.Page.HATCH) {
             face.siteAux = cell == null ? HologramIsoSite.tr("select", "点选投影格")
                 : cell.dx + "," + cell.dy + "," + cell.dz;
+            if (face.field && cell != null && facing >= 0)
+                face.siteAux += " · " + site.screen.ui.config.directionName(facing);
             face.siteNext = model() == null ? HologramIsoSite.tr("none", "无可用项") : model().getDisplayName();
             face.siteDetail = HologramIsoSite.tr(
                 "cellEffect",
                 "仅此格：%1$s；朝向 %2$s。",
                 face.siteNext,
-                facing < 0 ? HologramIsoSite.tr("natural", "原生")
-                    : ForgeDirection.getOrientation(facing)
-                        .name());
+                facing < 0 ? HologramIsoSite.tr("natural", "原生") : site.screen.ui.config.directionName(facing));
         }
     }
 
@@ -245,9 +253,18 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         if (pick == null || !camera.visibleSiteCell(frame, interval, pick, x, y)) return;
         int rank = new HologramRenderGeometry(source).ordinalAt(pick.x, pick.y, pick.z);
         if (rank < 0 || rank >= source.cells.size()) return;
+        var target = source.cells.get(rank);
+        if (target.x != pick.x || target.y != pick.y || target.z != pick.z) return;
+        pickRank(rank, x, y, frame.transformRevision());
+    }
+
+    void pickRank(int rank, int x, int y, long transform) {
+        cancel();
+        pull();
+        if (!site.editable() || source == null || rank < 0 || rank >= source.cells.size()) return;
         try {
             var next = source.cells.get(rank);
-            if (next.anchor || next.x != pick.x || next.y != pick.y || next.z != pick.z) return;
+            if (next.anchor) return;
             site.screen.ui.preview.selected = rank;
             if (cell == null || cell.index != rank) {
                 cell = site.screen.nativeDeclarationRow(next);
@@ -259,10 +276,37 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             oldFacing = facing;
             pressX = x;
             pressY = y;
-            revision = frame.transformRevision();
+            revision = transform;
             capture = model() != null && HologramLocalControllerEdits.isNativeHatch(model());
         } catch (IOException unavailable) {
             HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
+        }
+    }
+
+    boolean draggingMini() {
+        return capture && miniLegal != null && miniLegal.length > 0;
+    }
+
+    void dragMini(int x, int y, com.miaokatze.miaokatzecore.client.camera.hud.VoxelInset view, boolean release) {
+        if (!capture || !site.editable() || source != site.displayed()) {
+            cancel();
+            return;
+        }
+        try {
+            // Project once while dragging. Recheck the native offers at release.
+            if (miniLegal == null || release) {
+                miniLegal = site.screen.siteFacings(cell, model());
+                for (int i : miniLegal) if (i >= 0 && i < 6) {
+                    var d = ForgeDirection.getOrientation(i);
+                    miniX[i] = view.horizontal(d.offsetX, d.offsetZ);
+                    miniY[i] = view.vertical(d.offsetX, d.offsetY, d.offsetZ);
+                }
+            }
+            int choice = HologramIsoStructure.dragFacing(x - pressX, y - pressY, miniLegal, miniX, miniY);
+            facing = choice >= 0 ? choice : oldFacing;
+            if (release) capture = false;
+        } catch (IOException unavailable) {
+            cancel();
         }
     }
 
@@ -300,6 +344,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
 
     @Override
     public void cancel() {
+        miniLegal = null;
         if (capture) facing = oldFacing;
         capture = false;
     }

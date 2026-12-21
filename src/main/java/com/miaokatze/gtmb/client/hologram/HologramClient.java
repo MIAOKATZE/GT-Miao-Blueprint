@@ -383,7 +383,7 @@ public final class HologramClient {
 
     static boolean cameraEligible() {
         boolean automaticPause = com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks.isAutomaticPauseScreen();
-        if (!projectorWorld(automaticPause) || HologramBackgroundTasks.busy()
+        if (!projectorWorld(automaticPause || HologramFieldScreen.open()) || HologramBackgroundTasks.busy()
             || localAreaFinishing
             || state != null && state.data.getBoolean("areaImporting")) return false;
         HologramWorldFlow.Stage stage = worldStage();
@@ -436,6 +436,12 @@ public final class HologramClient {
     }
 
     static double[] focusBounds() {
+        var site = HologramIsoSite.get();
+        if (site != null && site.displayed() != null) {
+            var b = site.displayed()
+                .worldBounds();
+            return new double[] { b[0], b[1], b[2], b[3], b[4], b[5] };
+        }
         var stage = worldStage();
         if (stage == HologramWorldFlow.Stage.LOCKED) return lockedProjectionBounds();
         if (stage == HologramWorldFlow.Stage.MOVING) {
@@ -1554,6 +1560,7 @@ public final class HologramClient {
         if (!active && !wasActiveClientWork && !inputScreenChanged) return;
         wasActiveClientWork = active;
         HologramIsometricCamera.INSTANCE.tick();
+        HologramFieldScreen.tickOwner();
         HologramIsoSite.tick();
         HologramBackgroundTasks.tick();
         installDecoded(snapshotInbox.poll());
@@ -1700,6 +1707,14 @@ public final class HologramClient {
             }
         }
         if (HologramIsometricCamera.INSTANCE.transitioning()) return;
+        var camera = HologramIsometricCamera.INSTANCE;
+        if (Keyboard.isCreated() && Keyboard.getEventKeyState()
+            && !Keyboard.isRepeatEvent()
+            && camera.fieldKey(Keyboard.getEventKey())
+            && !camera.active()) {
+            HologramFieldScreen.begin();
+            return;
+        }
         if (Keyboard.isCreated() && Keyboard.getEventKey() == Keyboard.KEY_DELETE) {
             boolean enabled = areaProjectorWorld() && localArea != null
                 && !localAreaFinishing
@@ -2771,8 +2786,10 @@ public final class HologramClient {
         if ("blueprintPlacement".equals(nbt.getString("openPurpose"))) HologramScreen.rememberBlueprintPlacement(next);
         Minecraft mc = Minecraft.getMinecraft();
         snapshotWorld = mc.theWorld;
-        if (HologramIsometricCamera.INSTANCE.active() && (mc.currentScreen instanceof HologramIsoMaterialReviewScreen
-            || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen)) return;
+        if ((HologramIsometricCamera.INSTANCE.active() || HologramFieldScreen.retainsSite())
+            && (mc.currentScreen instanceof HologramIsoMaterialReviewScreen
+                || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen))
+            return;
         if (constructionStarted && mc.thePlayer != null) {
             mc.thePlayer.closeScreen();
             return;

@@ -268,12 +268,12 @@ public final class HologramV016ReleaseGuiBridgeProbe implements Opcodes {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length == 4) {
+        if (args.length == 5) {
             migrationAbi(args);
             return;
         }
         if (args.length != 3) throw new IllegalArgumentException(
-            "normal.jar srg_merged_minecraft.jar forge_patched_minecraft.jar [normal-mui2-2.3.94.jar]");
+            "normal.jar srg_merged_minecraft.jar forge_patched_minecraft.jar [normal-mui2.jar normal-core.jar]");
         Isolated loader = new Isolated();
         List<String> contract = new ArrayList<String>();
         ZipFile target = new ZipFile(new File(args[0]));
@@ -403,7 +403,7 @@ public final class HologramV016ReleaseGuiBridgeProbe implements Opcodes {
         final Map<String, ClassReader> classes = new LinkedHashMap<String, ClassReader>();
         final List<String> screens = new ArrayList<String>();
         final Set<String> libraries = new HashSet<String>();
-        for (int input : new int[] { 1, 2, 3, 0 }) {
+        for (int input : new int[] { 1, 2, 3, 4, 0 }) {
             try (ZipFile zip = new ZipFile(args[input])) {
                 Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
                 while (entries.hasMoreElements()) {
@@ -439,6 +439,11 @@ public final class HologramV016ReleaseGuiBridgeProbe implements Opcodes {
                 }
             }
         }
+        String pointer = "com/miaokatze/miaokatzecore/client/camera/hud/HudPointerScreen";
+        if (!inherits(classes, BASE + "HologramFieldScreen", pointer, new HashSet<String>())
+            || !inherits(classes, pointer, GUI_SCREEN, new HashSet<String>())
+            || declaredMember(required(classes, pointer), "func_73868_f", "()Z", false) == null)
+            throw new AssertionError("Missing normal Core pointer screen or SRG pause override");
         if (!libraries.contains("com/cleanroommc/modularui/screen/GuiScreenWrapper"))
             throw new AssertionError("Actual MUI2 wrapper absent");
         if (!inherits(classes, SCREEN, "com/cleanroommc/modularui/screen/GuiScreenWrapper", new HashSet<String>()))
@@ -464,6 +469,7 @@ public final class HologramV016ReleaseGuiBridgeProbe implements Opcodes {
 
                         private void check(String owner, String name, String desc, boolean field) {
                             if (!owner.startsWith(BASE) && !owner.startsWith("net/minecraft/")
+                                && !owner.startsWith("com/miaokatze/miaokatzecore/")
                                 && !owner.startsWith("com/cleanroommc/modularui/")) return;
                             String key = owner + "." + name + desc;
                             checked.add(key);
@@ -495,7 +501,7 @@ public final class HologramV016ReleaseGuiBridgeProbe implements Opcodes {
         Collections.sort(screens);
         System.out.println(
             "{\"status\":" + quote(failures.isEmpty() ? "PASS" : "FAIL")
-                + ",\"scope\":\"actual unchanged normal GTMB and MUI2 bytes; static inheritance/member ABI witness; no class loading, FML, GL or native GUI claim\""
+                + ",\"scope\":\"actual unchanged normal GTMB, Core and MUI2 bytes; static inheritance/member ABI witness; no class loading, FML, GL or native GUI claim\""
                 + ",\"passed\":"
                 + (failures.isEmpty() ? 9 : 0)
                 + ",\"hostPorts\":9,\"mui2Version\":"

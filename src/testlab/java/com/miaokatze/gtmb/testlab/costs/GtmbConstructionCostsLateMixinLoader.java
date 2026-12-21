@@ -41,6 +41,12 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
             && FMLLaunchHandler.side()
                 .isClient())
             mixins.addAll(Arrays.asList("MixinIsoRenderFocus", "MixinColdOpenFocus", "MixinIsoControllerSubmit"));
+        String fieldMode = System.getProperty("gtmb.testlab.field5d", "");
+        if (profile.equals("iso-projection") && Boolean.getBoolean("miaotest.host.environment")
+            && System.getProperty("miaotest.host.runId") != null
+            && FMLLaunchHandler.side()
+                .isClient()
+            && ("capture".equals(fieldMode) || "timing".equals(fieldMode))) mixins.add("MixinFieldPointerFocus");
         boolean formedEbfReopen = Boolean.getBoolean("miaotest.host.environment")
             && (profile.equals("ebf-formed-cold-timing") || profile.equals("ebf-formed-reopen-timing")
                 || profile.equals("native-structure-actions")
