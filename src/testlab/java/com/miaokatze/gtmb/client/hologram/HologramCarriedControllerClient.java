@@ -476,6 +476,7 @@ final class HologramCarriedControllerClient {
                 require(mc.theWorld.isAirBlock(anchor[0], anchor[1], anchor[2]), "Second site was occupied");
                 var local = HologramLocalPlacement.INSTANCE;
                 if (!local.carried() || local.locked() || local.submitting()) return false;
+                if (!repeatFromDock(local, "repeat")) return false;
                 receipt.addProperty("secondPrepareAttached", true);
                 second = true;
                 reviewOpened = reviewCaptured = false;
@@ -493,6 +494,7 @@ final class HologramCarriedControllerClient {
                     "Third site belongs to another run");
                 var local = HologramLocalPlacement.INSTANCE;
                 if (!local.carried() || local.locked() || local.submitting()) return false;
+                if (!repeatFromDock(local, "repeat-third")) return false;
                 anchor = new Gson().fromJson(ready.get("anchor"), int[].class);
                 third = true;
                 phase = 5;
@@ -584,6 +586,55 @@ final class HologramCarriedControllerClient {
 
     private boolean click(String key) throws Exception {
         return HologramMuiProbeInput.clickNamed(screen, key, new LinkedHashMap<>());
+    }
+
+    private static Thread repeatInput;
+    private static java.lang.ref.WeakReference<Object> repeatField = new java.lang.ref.WeakReference<>(null);
+
+    static boolean repeatField(Object screen) {
+        return repeatInput()
+            || screen != null && screen == repeatField.get() && Minecraft.getMinecraft().currentScreen == screen;
+    }
+
+    static boolean repeatInput() {
+        return repeatInput == Thread.currentThread();
+    }
+
+    private boolean repeatFromDock(HologramLocalPlacement local, String stage) {
+        require(!local.active() && local.display() == null && !local.locked(), "Completed ghost still active");
+        if (!local.canRepeat()) return false;
+        if (mc.currentScreen == null) {
+            repeatInput = Thread.currentThread();
+            try {
+                HologramFieldScreen.begin();
+                if (HologramFieldScreen.open()) repeatField = new java.lang.ref.WeakReference<>(mc.currentScreen);
+            } finally {
+                repeatInput = null;
+            }
+            receipt.addProperty(stage + "PrivateFocus", !org.lwjgl.opengl.Display.isActive());
+            return false;
+        }
+        if (!(mc.currentScreen instanceof HologramFieldScreen field)) return false;
+        var dock = HologramDock.INSTANCE;
+        var face = dock.face();
+        var action = face.repeatable ? HologramDockFace.Action.REPEAT : HologramDockFace.Action.PRIMARY;
+        if (!dock.visible() || !(face.repeatable || "REPEAT".equals(face.context))
+            || !face.enabled(action)
+            || dock.shownHeight() < face.expandedHeight()
+            || !presented(stage)) return false;
+        int x = dock.x() + face.left(action) + face.width(action) / 2;
+        int y = dock.y() + face.top(action) + face.height(action) / 2;
+        if (face.hit(x - dock.x(), y - dock.y()) != action) return false;
+        shot(stage);
+        dock.press(x, y, 0);
+        dock.release(x, y, 0);
+        if (!local.activeHeld()) return false;
+        require(!local.locked() && !local.submitting() && !local.canRepeat(), "Repeat reused a lock or review");
+        receipt.addProperty(stage + "Action", action.name());
+        receipt.addProperty(stage + "Unlocked", true);
+        field.keyTyped((char) 0, org.lwjgl.input.Keyboard.KEY_ESCAPE);
+        require(mc.currentScreen == null && local.activeHeld(), "Leaving Field cancelled the next preview");
+        return true;
     }
 
     private void shot(String stage) {

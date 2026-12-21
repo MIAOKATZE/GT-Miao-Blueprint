@@ -7,14 +7,16 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.miaokatze.gtmb.client.hologram.HologramColdOpenTiming;
 import com.miaokatze.gtmb.client.hologram.HologramFieldProbe;
 
-/** Only the 5D sandbox's owned render thread can observe synthetic pointer focus. */
+/** Only the registered Field probe or the carried fixture's own repeat screen may use private focus. */
 @Mixin(targets = "com.miaokatze.gtmb.client.hologram.HologramFieldScreen", remap = false)
 public abstract class MixinFieldPointerFocus {
 
     @Inject(method = "pointerFocused()Z", at = @At("HEAD"), cancellable = true, require = 1, remap = false)
     private void gtmbtest$privatePointerFocus(CallbackInfoReturnable<Boolean> callback) {
-        if (HologramFieldProbe.privateDesktop()) callback.setReturnValue(true);
+        if (HologramFieldProbe.privateDesktop() || HologramColdOpenTiming.repeatField(this))
+            callback.setReturnValue(true);
     }
 }

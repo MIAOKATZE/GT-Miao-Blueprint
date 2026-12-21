@@ -64,7 +64,12 @@ public final class HologramColdOpenTiming {
     }
 
     public static boolean ownedSyntheticFocus() {
-        return inputOwner == Thread.currentThread() || HologramCarriedTurnProbe.samplingInput();
+        return inputOwner == Thread.currentThread() || HologramCarriedTurnProbe.samplingInput()
+            || HologramCarriedControllerClient.repeatInput();
+    }
+
+    public static boolean repeatField(Object screen) {
+        return HologramCarriedControllerClient.repeatField(screen);
     }
 
     public static boolean ownedSyntheticSneak() {

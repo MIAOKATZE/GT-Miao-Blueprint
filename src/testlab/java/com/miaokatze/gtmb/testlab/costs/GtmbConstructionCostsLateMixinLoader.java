@@ -69,6 +69,7 @@ public final class GtmbConstructionCostsLateMixinLoader implements ILateMixinLoa
         if ((dedicatedPreview || formedEbfReopen || formedCenter || carried) && FMLLaunchHandler.side()
             .isClient() && System.getProperty("miaotest.host.runId") != null) {
             mixins.add("MixinColdOpenFocus");
+            if (carried) mixins.add("MixinFieldPointerFocus");
             if (dedicatedPreview && Boolean.getBoolean("gtmb.testlab.coldOpenMeshDiagnostics"))
                 mixins.add("MixinColdOpenMeshDiagnostics");
         }
