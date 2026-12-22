@@ -77,7 +77,7 @@ final class HologramIsoSite {
             return true;
         }
         if (!near(mc, hit.blockX, hit.blockY, hit.blockZ)) {
-            HologramClient.selectionNotice(tr("far", "靠近现场控制器后再点选，当前投影未改动。"));
+            HologramClient.selectionNotice(tr("far", "靠近控制器，再点选它。"));
             return true;
         }
         if (active != null && active.current() && (active.dirty || active.editor.pending())) {
@@ -136,7 +136,7 @@ final class HologramIsoSite {
                 || mc.currentScreen instanceof HologramIsoMaterialReviewScreen review && review.site() == this
                 || HologramIsometricCamera.INSTANCE.active())
             && near(mc, x, y, z)
-            && screen.siteToolCurrent()
+            && (screen.siteToolCurrent() || HologramFieldScreen.emptyDraft() && screen.storedProjector() != null)
             && sameController(mc);
     }
 
@@ -160,6 +160,15 @@ final class HologramIsoSite {
         if (phase == Phase.COMPLETE && owns(owner)) clear(false);
     }
 
+    static boolean hatchAt(HologramState state, HologramAdjustPick.Pick hit) {
+        int rank = new HologramRenderGeometry(state).ordinalAt(hit.x, hit.y, hit.z);
+        return rank >= 0 && HologramLocalControllerEdits.isNativeHatch(state.cells.get(rank).targetStack);
+    }
+
+    static boolean canEditEmpty() {
+        return active != null && active.screen.storedProjector() != null && active.displayed() != null;
+    }
+
     static boolean interactCell(HologramState state, HologramAdjustPick.Pick hit, boolean hatch) {
         var site = active;
         var mc = Minecraft.getMinecraft();
@@ -176,7 +185,7 @@ final class HologramIsoSite {
         if (rank < 0 || state.cells.get(rank).anchor) return false;
         if (!hatch) {
             if (!site.editable()) return false;
-            HologramFieldScreen.begin();
+            if (!HologramFieldScreen.open()) HologramFieldScreen.begin();
             if (!HologramFieldScreen.open()) return false;
             site.editor.action(HologramDockFace.Action.SITE_HATCH);
             site.editor.pickRank(rank, 0, 0, 0);
@@ -192,7 +201,6 @@ final class HologramIsoSite {
                 site.dirty = true;
                 site.impact.begin(state);
                 site.interacted();
-                HologramClient.selectionNotice(tr("applied", "正在重算现场投影；尚未施工或扣料。"));
             } catch (java.io.IOException | RuntimeException unavailable) {
                 HologramClient.selectionNotice(tr("recheck", "候选或现场已变化，请重新选择。"));
             }
@@ -325,12 +333,13 @@ final class HologramIsoSite {
     }
 
     void openReview() {
+        if (!screen.siteToolCurrent()) return;
         if (editor.pending()) {
             HologramClient.selectionNotice(tr("unapplied", "请先应用信道或仓室的选择，再核对材料。"));
             return;
         }
         if (!editable()) {
-            HologramClient.selectionNotice(tr("readonly", "尚无可信可编辑的现场，请重新核对。"));
+            HologramClient.selectionNotice(tr("readonly", "重新核对控制器后再编辑。"));
             return;
         }
         var client = Minecraft.getMinecraft();

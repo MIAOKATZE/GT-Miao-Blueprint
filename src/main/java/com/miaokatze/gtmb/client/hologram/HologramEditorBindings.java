@@ -136,7 +136,7 @@ class HologramEditorBindings {
         add("projectionWorkspace", "投影工作区", "world", -1, Keyboard.KEY_1, 1, false, "查看最近一次控制器投影；没有投影时提示右击控制器。");
         add("blueprintWorkspace", "蓝图工作区", "library", -1, Keyboard.KEY_2, 1, false, "进入作者蓝图；已有投影须先确认放弃，取消则保留原内容。");
         add("cutWorkspace", "剪切工作区", "cut", -1, Keyboard.KEY_3, 1, false, "在当前工作台打开剪切列表与预览。");
-        add("process", "蓝图处理", "process", 220, Keyboard.KEY_F4, 0, false, "沿已有作者处理门禁打开六步流程。");
+        add("process", "蓝图处理", "process", 220, Keyboard.KEY_F4, 0, false, "打开蓝图处理向导。");
         add("save", "保存当前蓝图", "save", 140, Keyboard.KEY_S, 1, false, "直接保存当前编辑蓝图；公库来源另存本地副本，保留服务器审核。");
         add("text", "文字蓝图", "text", 331, Keyboard.KEY_F7, 0, false, "复用文字编辑与附件选位流程。");
         add("image", "图片蓝图", "image", 332, Keyboard.KEY_F8, 0, false, "复用图片编辑与附件选位流程。");

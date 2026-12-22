@@ -74,6 +74,13 @@ public final class HologramDock implements CameraOverlay {
         return visible() && (onDock(x, y) || HologramChoicePanel.INSTANCE.contains(x, y));
     }
 
+    private Action hitPresented(int x, int y) {
+        Action action = face.hit(x - left, y - top);
+        if (!HologramDockFace.sitePaletteAction(action)) return action;
+        var site = HologramIsoSite.get();
+        return site != null && face.sitePage.equals(site.page.name()) ? action : Action.NONE;
+    }
+
     private boolean onDock(int x, int y) {
         return x >= left && x < left + face.width() && y >= top && y < top + reveal;
     }
@@ -118,6 +125,7 @@ public final class HologramDock implements CameraOverlay {
 
     void hide() {
         HologramChoicePanel.INSTANCE.hide();
+        face.presentSitePalette(false);
         if (!HologramIsoStructure.INSTANCE.direct() && HologramIsoStructure.INSTANCE.active())
             HologramIsoStructure.INSTANCE.finish();
         HologramAdjust.INSTANCE.finish();
@@ -213,7 +221,10 @@ public final class HologramDock implements CameraOverlay {
         // The structure panel chooses the free side using this frame's presented bounds.
         HologramWorldTools.BOX.drawBox();
         if (face.structureActive) structure.draw();
-        HologramChoicePanel.INSTANCE.draw(w, h, mouseX(), mouseY());
+        var palette = HologramChoicePanel.INSTANCE;
+        if (face.collapsed) palette.hide();
+        face.presentSitePalette(!face.collapsed && palette.draw(w, h, mouseX(), mouseY()));
+        if (HologramDockFace.sitePaletteAction(face.pressed) && !face.enabled(face.pressed)) cancel();
         Action hovered = animating ? Action.NONE : face.hit(mouseX() - left, mouseY() - top);
         if (hovered != face.hover || changed
             || grabbed
@@ -246,7 +257,7 @@ public final class HologramDock implements CameraOverlay {
         }
         grabbed = true;
         if (button != 0 || animating || !contains(x, y)) return;
-        Action action = face.hit(x - left, y - top);
+        Action action = hitPresented(x, y);
         if (action == Action.NONE || !face.enabled(action)) return;
         HologramDockActions.interacted();
         hoverSince = System.nanoTime();
@@ -275,7 +286,7 @@ public final class HologramDock implements CameraOverlay {
         boolean commit = button == 0 && contains(x, y)
             && action != Action.NONE
             && face.enabled(action)
-            && face.hit(x - left, y - top) == action
+            && hitPresented(x, y) == action
             && pressedIdentity != null
             && pressedIdentity == HologramDockActions.identity(context);
         boolean moved = dragged;
@@ -293,7 +304,12 @@ public final class HologramDock implements CameraOverlay {
             }
             case SITE_OVERVIEW, SITE_CHANNEL, SITE_HATCH, SITE_DIFFERENCE, SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_REVIEW, SITE_LEAVE -> {
                 var site = HologramIsoSite.get();
-                if (site != null) site.editor.action(action);
+                if (site != null) {
+                    var page = site.page;
+                    site.editor.action(action);
+                    if (site.page != page || action == Action.SITE_CHANNEL || action == Action.SITE_HATCH)
+                        sitePalettePageChanged();
+                }
             }
             case PLANE -> HologramClient.toggleCameraPlane();
             case LOWER -> HologramClient.scrollCameraPlane(-1);
@@ -335,6 +351,11 @@ public final class HologramDock implements CameraOverlay {
             case UNLOCK -> HologramDockActions.unlock(context);
             default -> {}
         }
+    }
+
+    void sitePalettePageChanged() {
+        face.siteToolsStale();
+        HologramChoicePanel.INSTANCE.suspendInput();
     }
 
     @Override

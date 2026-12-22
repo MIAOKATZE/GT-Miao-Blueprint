@@ -3,6 +3,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
@@ -17,7 +18,7 @@ final class HologramFieldTrace {
     private final String mode;
     private final JsonObject trace;
     private final JsonArray windows = new JsonArray(), marks = new JsonArray();
-    private final long[] times = new long[4096], redraws = new long[times.length];
+    private final long[] times = new long[16384], redraws = new long[times.length];
     private final InsetFrame[] insetFrames;
     private int window, count, motions;
     private boolean measuring;
@@ -27,7 +28,7 @@ final class HologramFieldTrace {
             throw new IllegalArgumentException("Not a 5D measurement run");
         this.mode = mode;
         this.trace = trace;
-        trace.addProperty("v", 5);
+        trace.addProperty("v", 6);
         trace.addProperty("mode", mode);
         trace.addProperty("runId", runId);
         trace.add("windows", windows);
@@ -96,13 +97,9 @@ final class HologramFieldTrace {
             ns.add(new JsonPrimitive(times[i]));
             raster.add(new JsonPrimitive(redraws[i]));
         }
-        if (row.get("name")
-            .getAsString()
-            .startsWith("expanded-") && !loading) {
-            JsonArray frames = new JsonArray();
-            for (int i = 0; i < count; i++) frames.add(insetFrames[i].json());
-            row.add("insetFrames", frames);
-        }
+        JsonArray frames = new JsonArray();
+        for (int i = 0; i < count; i++) frames.add(insetFrames[i].json());
+        row.add("insetFrames", frames);
         row.add("renderNs", ns);
         row.add("redrawSerial", raster);
         if (loading) trace.add("unfold", row);
@@ -114,18 +111,37 @@ final class HologramFieldTrace {
 
         private static final String[] COLUMNS = { "insetSerial", "sourceSerial", "frames", "view", "scene", "terrain",
             "meshRevision", "compiledCells", "sections", "failedSections", "newSections", "blocks", "lighting", "tiles",
-            "yawRad", "pitchRad", "span", "centerX", "centerY", "centerZ", "ceiling" };
+            "yawRad", "pitchRad", "span", "centerX", "centerY", "centerZ", "ceiling", "sharedDraws", "sharedSections",
+            "targetSerial", "bufferWidth", "bufferHeight", "openReady", "settled", "presentations" };
         long insetSerial, sourceSerial, frames, view, scene, terrain, meshRevision, compiledCells, sections,
             failedSections, newSections, blocks, lighting, tiles;
+        long sharedDraws, targetSerial, presentations;
+        int sharedSections, bufferWidth, bufferHeight;
+        boolean openReady, settled;
+        String missing;
         double yaw, pitch, span, x, y, z, ceiling;
 
-        JsonArray json() {
+        JsonElement json() {
+            if (missing != null) {
+                var absent = new JsonObject();
+                absent.addProperty("missing", missing);
+                if (presentations >= 0) absent.addProperty("presentations", presentations);
+                return absent;
+            }
             JsonArray row = new JsonArray();
             for (long n : new long[] { insetSerial, sourceSerial, frames, view, scene, terrain, meshRevision,
                 compiledCells, sections, failedSections, newSections, blocks, lighting, tiles })
                 row.add(new JsonPrimitive(n));
             for (double n : new double[] { yaw, pitch, span, x, y, z }) row.add(new JsonPrimitive(n));
             row.add(new JsonPrimitive(Double.toString(ceiling)));
+            row.add(new JsonPrimitive(sharedDraws));
+            row.add(new JsonPrimitive(sharedSections));
+            row.add(new JsonPrimitive(targetSerial));
+            row.add(new JsonPrimitive(bufferWidth));
+            row.add(new JsonPrimitive(bufferHeight));
+            row.add(new JsonPrimitive(openReady));
+            row.add(new JsonPrimitive(settled));
+            row.add(new JsonPrimitive(presentations));
             return row;
         }
     }

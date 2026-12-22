@@ -261,8 +261,8 @@ public final class HologramWorldFlow {
             return Intent.NONE;
         }
         if (stage == Stage.LOCKED) {
-            if (gesture == Gesture.SHIFT_RIGHT) return Intent.UNLOCK_POSITION;
-            if (gesture == Gesture.RIGHT) return Intent.OPEN;
+            if (gesture == Gesture.ALT_RIGHT) return Intent.UNLOCK_POSITION;
+            if (gesture == Gesture.SHIFT_RIGHT) return Intent.OPEN;
             if (gesture == Gesture.ESCAPE) return Intent.CANCEL_PLACEMENT;
             return Intent.NONE;
         }

@@ -103,6 +103,7 @@ final class HologramRenderer {
             return;
         }
         try (HologramPreviewAssets.Scope ignored = WORLD.enter()) {
+            HologramFieldScreen.capture(state, partialTicks);
             MiaoVisonLiteRenderer.world(state, partialTicks, projectionLayer);
             worldDrawCalls++;
         }

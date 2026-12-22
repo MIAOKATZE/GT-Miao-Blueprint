@@ -66,6 +66,7 @@ final class HologramDockFace {
     boolean adjustable, editing, undo, redo, snap, copy, paste, pending, selected;
     boolean structureAvailable, structureActive, repeatable;
     boolean siteCanEdit, siteCanApply;
+    private boolean sitePaletteVisible, siteToolsStale;
     String sitePage = "", siteLine = "", siteDetail = "", siteAux = "", siteNext = "", siteImpactExtent;
     int count, groupSize, tooltipTop;
     String message, step = "1";
@@ -149,15 +150,33 @@ final class HologramDockFace {
         return visible(action) ? action.h : 0;
     }
 
+    static boolean sitePaletteAction(Action action) {
+        return switch (action) {
+            case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY -> true;
+            default -> false;
+        };
+    }
+
+    boolean sitePaletteVisible() {
+        return sitePaletteVisible;
+    }
+
+    void presentSitePalette(boolean visible) {
+        sitePaletteVisible = visible;
+        siteToolsStale = false;
+    }
+
+    void siteToolsStale() {
+        siteToolsStale = true;
+    }
+
     private boolean visible(Action action) {
         boolean site = "SITE".equals(context);
         if (action.name()
             .startsWith("SITE_")) {
             if (!site) return false;
-            if (action == Action.SITE_BACK || action == Action.SITE_STEP
-                || action == Action.SITE_APPLY
-                || action == Action.SITE_GROUP
-                || action == Action.SITE_NEXT) return "CHANNEL".equals(sitePage) || "HATCH".equals(sitePage);
+            if (sitePaletteAction(action)) return !sitePaletteVisible && !siteToolsStale
+                && ("CHANNEL".equals(sitePage) || "HATCH".equals(sitePage));
             return true;
         }
         if (site) return action == Action.HEADER || action == Action.FOLD;

@@ -164,7 +164,7 @@ final class HologramEditorTutorial implements HologramEditorTutorialOverlay.View
         this.replay = replay;
         requestedTopic = topic;
         if (ready()) begin(topic, replay);
-        else ui.session.notice = "当前操作完成后开始教程；后台业务继续。";
+        else ui.session.notice = "当前操作完成后开始教程。";
     }
 
     String attachmentLessonLabel(boolean picture) {

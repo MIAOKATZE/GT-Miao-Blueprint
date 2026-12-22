@@ -66,6 +66,7 @@ final class HologramFieldInput implements AutoCloseable {
     private double oldWheelTotal, oldWheelFraction;
     private long targetKeyNs;
     private String mask;
+    private MoveKey movement;
     private long clientTick;
     private volatile WorldAction worldAction;
     private Throwable worldFailure;
@@ -298,16 +299,22 @@ final class HologramFieldInput implements AutoCloseable {
         pointer.worldButton(false);
     }
 
-    void click(int x, int y) throws Exception {
+    long click(int x, int y) throws Exception {
         pointer(x, y, 0, true, 0);
+        long release = System.nanoTime(); // The header acts on release, not on press or on the next client tick.
         pointer(x, y, 0, false, 0);
+        return release;
     }
 
     private void position(GuiScreen screen, int x, int y) throws IllegalAccessException {
         // Ensure the injected pixel maps back to the selected GUI coordinate under vanilla's integer conversion.
         pointer.at(
             (int) Math.ceil(x * (double) mc.displayWidth / screen.width),
-            mc.displayHeight - 1 - (int) Math.ceil(y * (double) mc.displayHeight / screen.height));
+            (int) Math.ceil((screen.height - 1 - y) * (double) mc.displayHeight / screen.height));
+        require(
+            Mouse.getX() * screen.width / mc.displayWidth == x
+                && screen.height - 1 - Mouse.getY() * screen.height / mc.displayHeight == y,
+            "Physical pointer did not map back to the requested GUI pixel");
     }
 
     void queueSiteUse(ItemStack tool, int slot) throws ReflectiveOperationException {
@@ -612,6 +619,110 @@ final class HologramFieldInput implements AutoCloseable {
         }
     }
 
+    /** Observe vanilla's actual player input on different ticks, rather than setting a KeyBinding to obtain a pass. */
+    private static final class MoveKey {
+
+        final int code, index, startTick;
+        final java.nio.ByteBuffer physical;
+        final BindingState binding;
+        final JsonObject proof = new JsonObject();
+        final long startNs = System.nanoTime();
+        Object down, up;
+        int pressedTick = -1;
+        long edgeNs;
+
+        MoveKey(int code, int index, java.nio.ByteBuffer physical, int tick) throws IllegalAccessException {
+            this.code = code;
+            this.index = index;
+            this.physical = physical;
+            this.startTick = tick;
+            this.binding = new BindingState(code);
+        }
+    }
+
+    private void moveEdge(MoveKey m, boolean pressed) throws ReflectiveOperationException {
+        m.physical.put(m.index, (byte) (pressed ? 1 : 0));
+        require(Keyboard.isKeyDown(m.code) == pressed, "Physical movement binding did not change");
+        m.edgeNs = System.nanoTime();
+        Object edge = row.newInstance(m.code, m.code, 0, pressed ? press : release, m.edgeNs);
+        if (pressed) m.down = edge;
+        else m.up = edge;
+        queueKey.invoke(null, edge);
+    }
+
+    JsonObject movement(String direction, int code, int x, int y) throws Exception {
+        checkOwner();
+        var actor = mc.thePlayer;
+        require(mc.currentScreen != null && worldAction == null && mask == null, "Movement outside an isolated panel");
+        if (movement == null) {
+            require(
+                code > 0 && queue.size() == 1
+                    && !Keyboard.isKeyDown(code)
+                    && actor.movementInput.moveForward == 0
+                    && actor.movementInput.moveStrafe == 0,
+                "Expected idle physical and player movement inputs");
+            position(mc.currentScreen, x, y);
+            var physical = (java.nio.ByteBuffer) shim.getField("sdlKeyPressedArray")
+                .get(null);
+            int i = (int) Class.forName("org.lwjglx.input.KeyCodes")
+                .getMethod("lwjglToSdlScancode", int.class)
+                .invoke(null, code);
+            require(
+                i > 0 && i < physical.limit() && physical.get(i) == 0 && !physical.isReadOnly(),
+                "Unexpected movement binding/scancode");
+            movement = new MoveKey(code, i, physical, actor.ticksExisted);
+            movement.proof.addProperty("name", direction);
+            movement.proof.addProperty("key", code);
+            movement.proof.addProperty("x", x);
+            movement.proof.addProperty("y", y);
+            movement.proof.addProperty("startTick", movement.startTick);
+            moveEdge(movement, true);
+            return null;
+        }
+        MoveKey m = movement;
+        require(
+            m.code == code && System.nanoTime() - m.startNs < 3_000_000_000L,
+            "No matching native player movement/release in Field: " + direction);
+        if (queue.size() != 1 || Keyboard.getEventNanoseconds() != m.edgeNs) return null;
+        float f = actor.movementInput.moveForward, s = actor.movementInput.moveStrafe;
+        if (m.pressedTick < 0) {
+            if (actor.ticksExisted <= m.startTick || (f == 0 && s == 0)) return null;
+            boolean expected = switch (direction) {
+                case "forward" -> f > 0 && s == 0;
+                case "back" -> f < 0 && s == 0;
+                case "left" -> s > 0 && f == 0;
+                case "right" -> s < 0 && f == 0;
+                default -> false;
+            };
+            require(expected, "Incorrect player movement axis or sign for " + direction);
+            m.pressedTick = actor.ticksExisted;
+            m.proof.addProperty("downTick", m.pressedTick);
+            m.proof.addProperty("forward", f);
+            m.proof.addProperty("strafe", s);
+            moveEdge(m, false);
+            return null;
+        }
+        if (actor.ticksExisted <= m.pressedTick || f != 0 || s != 0) return null;
+        m.proof.addProperty("upTick", actor.ticksExisted);
+        m.proof.addProperty("releasedForward", f);
+        m.proof.addProperty("releasedStrafe", s);
+        restoreMovement();
+        return m.proof;
+    }
+
+    private void restoreMovement() throws ReflectiveOperationException {
+        MoveKey m = movement;
+        if (m == null) return;
+        try {
+            for (Object edge : new Object[] { m.down, m.up })
+                if (edge != null && edge != queue.peek()) queue.remove(edge);
+        } finally {
+            m.physical.put(m.index, (byte) 0);
+            m.binding.restore(m.code);
+            movement = null;
+        }
+    }
+
     /** Negative actions go through the next actual Minecraft tick rather than forced GUI-only dispatch. */
     void queueMask(int x, int y, String action) throws Exception {
         checkOwner();
@@ -680,7 +791,11 @@ final class HologramFieldInput implements AutoCloseable {
                 if (action != null) restoreWorld(action);
             } finally {
                 try {
-                    restoreWheel();
+                    try {
+                        restoreMovement();
+                    } finally {
+                        restoreWheel();
+                    }
                 } finally {
                     pointer.close();
                 }

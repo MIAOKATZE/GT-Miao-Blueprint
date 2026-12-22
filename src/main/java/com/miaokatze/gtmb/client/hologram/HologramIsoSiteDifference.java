@@ -116,7 +116,7 @@ final class HologramIsoSiteDifference {
     }
 
     String sample() {
-        return samplePoint == null ? HologramIsoSite.tr("clientOnly", "视野内的方块；付款以服务端为准。")
+        return samplePoint == null ? HologramIsoSite.tr("clientOnly", "视野内的现场差异。")
             : HologramIsoSite.tr("example", "首个差异：%1$s, %2$s, %3$s", samplePoint[0], samplePoint[1], samplePoint[2]);
     }
 }

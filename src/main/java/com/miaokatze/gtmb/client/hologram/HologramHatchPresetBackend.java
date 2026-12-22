@@ -122,4 +122,16 @@ final class HologramHatchPresetBackend implements HologramCustomHatchPresetView.
     public int importLegacy() throws IOException {
         return store.importLegacy();
     }
+
+    /** Read the same account-scoped selection as the full editor, without invoking its screen action. */
+    boolean copyToDraft(String name, NBTTagCompound selected, NBTTagCompound draft) {
+        var now = store.get(name);
+        if (selected == null || !selected.equals(now) || !canApply(name)) return false;
+        HologramPaletteChoices.profile(draft, now, false, true);
+        return true;
+    }
+
+    NBTTagCompound profile(String name) {
+        return store.get(name);
+    }
 }

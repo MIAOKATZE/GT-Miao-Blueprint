@@ -66,13 +66,15 @@ public final class HologramWorldFlowRegression {
         Stage locked = HologramWorldFlow.stage(false, true, true, true, 0);
         SimpleAssert.eq(
             Intent.OPEN,
-            HologramWorldFlow.intent(locked, Gesture.RIGHT),
-            "repeat right opens material UI, never executes");
+            HologramWorldFlow.intent(locked, Gesture.SHIFT_RIGHT),
+            "Shift right opens material UI, never executes");
         SimpleAssert.eq(Intent.NONE, HologramWorldFlow.intent(locked, Gesture.ROTATE), "locked plan cannot rotate");
         SimpleAssert.eq(
             Intent.UNLOCK_POSITION,
-            HologramWorldFlow.intent(locked, Gesture.SHIFT_RIGHT),
-            "Shift right unlocks without opening UI or starting area selection");
+            HologramWorldFlow.intent(locked, Gesture.ALT_RIGHT),
+            "Alt right unlocks without opening UI or starting area selection");
+        SimpleAssert
+            .eq(Intent.NONE, HologramWorldFlow.intent(locked, Gesture.RIGHT), "Plain right belongs to the projection");
         SimpleAssert.eq(
             Intent.CANCEL_PLACEMENT,
             HologramWorldFlow.intent(locked, Gesture.ESCAPE),

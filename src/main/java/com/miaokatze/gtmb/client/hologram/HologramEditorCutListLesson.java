@@ -24,7 +24,7 @@ final class HologramEditorCutListLesson
     private HologramEditorCutWorkspace workspace;
     private HologramCutRawPreviewSession renderer;
     private NBTTagCompound raw, dragCamera;
-    private String selected = "", notice = "只读教学内存示例 · 未读取真实剪切目录";
+    private String selected = "", notice = "剪切练习 · 选择一条记录";
     private int refreshes;
     private boolean closed;
     private final Runnable place;
@@ -108,7 +108,7 @@ final class HologramEditorCutListLesson
     private void refresh() {
         if (closed) return;
         refreshes++;
-        notice = "已刷新教学内存目录 · 未向服务器发送请求";
+        notice = "已刷新剪切列表";
     }
 
     void beginOrbit() {

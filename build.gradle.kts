@@ -123,6 +123,7 @@ mapOf(
     "runConstructionSoundRegression" to "com.miaokatze.gtmb.hologram.HologramConstructionSoundRegression",
     "runNativeSiteSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteSnapshotRegression",
     "runNativeTopologyRegression" to "com.miaokatze.gtmb.hologram.HologramNativeTopologyRegression",
+    "runPaletteDetailRegression" to "com.miaokatze.gtmb.client.hologram.HologramPaletteDetailRegression",
     "runCompactViewportRegression" to "com.miaokatze.gtmb.client.hologram.HologramCompactViewportRegression",
     "runProjectorLocalizationTest" to "com.miaokatze.gtmb.client.hologram.HologramProjectorLocalizationRegression",
     "runUnsavedPlacementRegression" to "com.miaokatze.gtmb.hologram.HologramUnsavedPlacementRegression",

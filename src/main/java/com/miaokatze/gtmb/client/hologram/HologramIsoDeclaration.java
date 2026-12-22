@@ -70,18 +70,21 @@ final class HologramIsoDeclaration {
     static final class Plan implements AutoCloseable {
 
         private final HologramLocalControllerCapture capture;
+        private final NBTTagCompound carriedSettings;
         private HologramState.Preparation preparation;
         private HologramCompactViewport viewport;
         HologramState state;
 
         Plan(HologramIsoDeclaration source, ItemStack held) throws IOException {
             if (!HologramLocalControllerCapture.validSettings(source.settings)) throw unavailable();
+            carriedSettings = source.settings;
             capture = HologramCarriedController
                 .openLocal(source.controller, held, source.settings, ExtendedFacing.of(ForgeDirection.NORTH));
             collect();
         }
 
         Plan(HologramLocalControllerCapture site) {
+            carriedSettings = null;
             capture = site;
             collect();
         }
@@ -110,6 +113,8 @@ final class HologramIsoDeclaration {
             long remaining = end - System.nanoTime();
             if (remaining <= 0 || !preparation.step(128, remaining)) return;
             state = preparation.result();
+            // The native plan describes geometry. The palette also needs the policy that produced it.
+            if (carriedSettings != null) HologramPaletteChoices.copyPreset(carriedSettings, state.data);
             preparation = null;
         }
 
@@ -142,6 +147,16 @@ final class HologramIsoDeclaration {
                 (cell, stack) -> capture.acceptsHatchChoice(cell.index, cell.dx, cell.dy, cell.dz, stack)
                     ? facings(cell, stack)
                     : new int[0]);
+        }
+
+        ItemStack paletteDefaultCasing(com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset offset) {
+            return state == null ? null : capture.defaultCasingAt(offset);
+        }
+
+        ItemStack casing(HologramState.Cell cell) {
+            if (cell == null || !HologramLocalControllerEdits.isNativeHatch(cell.targetStack)) return null;
+            return capture.defaultCasingAt(
+                new com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset(cell.dx, cell.dy, cell.dz));
         }
 
         void choose(NBTTagCompound settings, HologramState.Cell selected, ItemStack expected, int facing)

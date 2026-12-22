@@ -230,7 +230,22 @@ final class HologramFieldSite {
                 if (site.page != HologramIsoSite.Page.CHANNEL) return null;
                 var cap = (NBTTagCompound) capability.invoke(editor);
                 if (cap == null || !"coil".equals(cap.getString("id"))) {
-                    if (dock(input, Action.SITE_GROUP)) require(++groups <= 40, "No real coil channel");
+                    var palette = HologramChoicePanel.INSTANCE;
+                    if (!palette.contains(palette.centerX(), palette.facingY())) return null;
+                    require(++groups <= 40, "No real coil channel in the left panel");
+                    if (!HologramFieldReadback.field(HologramChoicePanel.class, "groups")
+                        .getBoolean(palette)) {
+                        input.click(palette.centerX(), palette.facingY());
+                        return null;
+                    }
+                    var caps = state.data.getTagList("capabilities", 10);
+                    for (int row = 0; row < caps.tagCount(); row++) {
+                        if ("coil".equals(
+                            caps.getCompoundTagAt(row)
+                                .getString("id"))) {
+                            if (paletteClick(row)) break;
+                        }
+                    }
                     return null;
                 }
                 int i = option.getInt(editor);

@@ -187,7 +187,7 @@ final class HologramEditorGuide {
             projectorOr("native_common.guide.channel_help", "打开结构信道。唯一匹配的材质格可直达选项。"),
             projectorOr("native_common.guide.candidate_help", "更换目标时也能查看信道，仓室只可选用兼容设备。"),
             projectorOr("native_common.guide.preset_help", "在仓室预设中按住兼容外壳，沿亮线拖动选朝向。"),
-            projectorOr("native_common.guide.library_help", "点库行更新中央草稿，未保存时沿用原提示；世界 ghost 先定位并锁定。") };
+            projectorOr("native_common.guide.library_help", "点蓝图查看草稿；放置时先选落点，再锁定投影。") };
         for (int i = 0; i < commands.length; i++) {
             final int index = i;
             details.child(
@@ -249,14 +249,14 @@ final class HologramEditorGuide {
     String instruction() {
         if (ui.session.progress() != null) return projectorOr("native_common.guide.task", "任务正在进行；完成后继续编辑。");
         if (!ui.session.workbenchModelVisible()) return "";
-        if (!ui.session.editable()) return projectorOr("native_common.guide.wait", "等待当前操作完成，后台业务继续。");
+        if (!ui.session.editable()) return projectorOr("native_common.guide.wait", "正在处理…");
         if (ui.review.confirmation) return projectorOr("native_common.guide.review", "核对精确材料与缺口，再作最终确认。");
         if (ui.processing.processingFlow() != null)
             return projectorOr("native_common.guide.processing", "选择自用或分享倾向，再逐步核对处理策略。");
         if (ui.config.presetDrawer) return projectorOr("native_common.guide.preset", "按预设生成目标，再核对完整规划。");
         if (ui.config.hatchDrawer()) return projectorOr("native_common.guide.hatch", "从本格合法候选选择具体设备。");
         if (ui.config.drawer) return projectorOr("native_common.guide.channels", "编辑当前来源结构的声明参数，再应用。");
-        if (ui.preview.inventory) return projectorOr("native_common.guide.inventory", "选择真实背包或已启用来源中的具体物品。");
+        if (ui.preview.inventory) return projectorOr("native_common.guide.inventory", "从背包或已启用的材料来源中选择物品。");
         if (ui.shell.built() ? ui.shell.libraryPageSelected() && ui.shell.dockExpanded() : ui.library.libraryDrawer)
             return projectorOr("native_common.guide.library", "单击库行更新中央草稿；放置与保存使用库内入口。");
         if (ui.preview.selected >= 0)
@@ -270,7 +270,7 @@ final class HologramEditorGuide {
 
     String keys() {
         if (!ui.session.workbenchModelVisible()) return "";
-        if (ui.review.confirmation) return projectorOr("native_common.guide.review_keys", "Esc 返回编辑 · 确认沿用材料窗口按钮");
+        if (ui.review.confirmation) return projectorOr("native_common.guide.review_keys", "Esc 返回编辑 · 在材料窗口确认施工");
         if (ui.config.drawer || ui.config.hatchDrawer() || ui.config.presetDrawer)
             return projectorOr("native_common.guide.dialog_keys", "Esc 关窗 · ? 完整说明");
         return projectorOr(

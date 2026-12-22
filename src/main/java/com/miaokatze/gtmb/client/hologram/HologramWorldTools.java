@@ -130,9 +130,11 @@ final class HologramWorldTools implements CameraOverlay {
         boolean placed = HologramIsoSite.retainedDisplay() == rendered;
         if (placed || local.locked() && local.carried() && local.display() == rendered) {
             var mc = net.minecraft.client.Minecraft.getMinecraft();
-            if (HologramLocalControllerEdits.isNativeHatch(mc.thePlayer.getHeldItem())
+            if (mc.thePlayer.getHeldItem() == null
+                || HologramLocalControllerEdits.isNativeHatch(mc.thePlayer.getHeldItem())
                 || (placed ? site != null : local.activeHeld())) {
-                var hit = HologramProjectionInput.aim(mc, rendered, placed);
+                var hit = HologramFieldScreen.open() ? HologramFieldScreen.hover(rendered)
+                    : HologramProjectionInput.aim(mc, rendered, placed);
                 if (hit != null) {
                     prepareLines();
                     GL11.glColor4f(.56f, 1f, .87f, .97f);

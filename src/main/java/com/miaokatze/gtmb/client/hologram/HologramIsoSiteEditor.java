@@ -189,7 +189,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             face.siteNext = options != null && option >= 0 && option < options.tagCount()
                 ? site.screen.ui.config.capabilityOptionLabel(options.getCompoundTagAt(option))
                 : HologramIsoSite.tr("option", "候选");
-            face.siteDetail = HologramIsoSite.tr("groupEffect", "整组 %1$s：%2$s；应用只更新预览。", face.siteAux, face.siteNext);
+            face.siteDetail = HologramIsoSite.tr("groupEffect", "%1$s · %2$s", face.siteAux, face.siteNext);
         } else if (site.page == HologramIsoSite.Page.HATCH) {
             face.siteAux = cell == null ? HologramIsoSite.tr("select", "点选投影格")
                 : cell.dx + "," + cell.dy + "," + cell.dz;
@@ -200,7 +200,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                 ? HologramUiText.projectorOr("native.palette.batch", "%s 格 · 保留各自朝向", selection.cells.size())
                 : HologramIsoSite.tr(
                     "cellEffect",
-                    "仅此格：%1$s；朝向 %2$s。",
+                    "%1$s · %2$s",
                     face.siteNext,
                     facing < 0 ? HologramIsoSite.tr("natural", "原生") : site.screen.ui.config.directionName(facing));
         }
@@ -335,7 +335,6 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             requested = settings;
             site.impact.begin(source);
             site.dirty = true;
-            HologramClient.selectionNotice(HologramIsoSite.tr("applied", "正在重算现场投影；尚未施工或扣料。"));
         }
     }
 
@@ -432,5 +431,99 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     public void cancel() {
         if (capture) facing = oldFacing;
         capture = false;
+    }
+
+    boolean palettePresets() {
+        return site.editable() && source != null
+            && source == site.displayed()
+            && !source.data.getBoolean("virtual")
+            && site.screen.ui.config.presetEditingMode();
+    }
+
+    void paletteDiscard() {
+        if (source == null || !site.editable()) return;
+        batchSelected = false;
+        candidate = cell == null ? -1 : cell.candidateIndex(cell.targetStack);
+        facing = cell == null ? -1 : cell.hatchFacing;
+    }
+
+    boolean paletteApply(HologramPaletteDetail detail) {
+        if (!site.editable() || requested != null || source == null || source != site.displayed()) return false;
+        var before = site.screen.isoSiteSettings();
+        if (before == null) return false;
+        var draft = (NBTTagCompound) before.copy();
+        try {
+            switch (detail.kind) {
+                case BASIC, CUSTOM, CLEAR -> detail.writePreset(draft, source, palettePresets());
+                case RESTORE -> {
+                    if (selection == null) return false;
+                    HologramPaletteChoices.restore(
+                        draft,
+                        source,
+                        selection.cells,
+                        site.screen::nativeDeclarationRow,
+                        site.screen::paletteDefaultCasing);
+                }
+                case SAMPLE -> {
+                    var stack = detail.verifiedSample(source);
+                    if (cell == null) return false;
+                    if (!HologramLocalControllerEdits.isNativeHatch(stack)) {
+                        HologramPaletteChoices
+                            .material(draft, source, selection.cells, stack, site.screen::nativeDeclarationRow);
+                    } else if (selection.multi()) {
+                        HologramHatchBatch.merge(
+                            draft,
+                            source,
+                            selection.cells,
+                            stack,
+                            site.screen::nativeDeclarationRow,
+                            site.screen::siteFacings);
+                    } else {
+                        var fresh = site.screen.nativeDeclarationRow(source.cells.get(cell.index));
+                        if (fresh == null || fresh.index != cell.index
+                            || fresh.dx != cell.dx
+                            || fresh.dy != cell.dy
+                            || fresh.dz != cell.dz
+                            || HologramPaletteDetail.candidate(fresh, stack) < 0)
+                            throw HologramIsoDeclaration.invalidChoice();
+                        int face = HologramLocalControllerEdits.matchesCandidate(fresh.targetStack, stack)
+                            ? fresh.hatchFacing
+                            : -1;
+                        var legal = site.screen.siteFacings(fresh, stack);
+                        if (!HologramHatchBatch.compatible(legal, face)) throw HologramIsoDeclaration.invalidChoice();
+                        var row = HologramLocalControllerEdits.hatchPlacementRow(fresh, stack, face, legal);
+                        HologramLocalControllerEdits.mergeNativeChoices(
+                            draft,
+                            Collections.singletonList(new HologramState.Cell(fresh.index, row)),
+                            false);
+                    }
+                }
+                default -> {
+                    return false;
+                }
+            }
+            if (pendingChannel()) {
+                var cap = capability();
+                var value = cap.getTagList("options", 10)
+                    .getCompoundTagAt(option);
+                if (!value.getBoolean("present") && site.screen.ui.config.replacementEditing()) {
+                    if (!source.data.getCompoundTag("siteChannels")
+                        .hasKey(cap.getString("id"), 3)) return false;
+                    site.screen.inheritReplacementChannel(draft, cap.getString("id"));
+                } else if (!HologramIsoDeclaration.setChannel(draft, cap, option)) return false;
+            }
+            if (HologramScreen.sameControllerTargetInput(before, draft)) return true;
+            // Same local history and receipt as submit(), without a construction-status notice for a preset.
+            if (!site.screen.applyIsoSiteDraft(draft)) return false;
+            previous = before;
+            traveling = null;
+            requested = draft;
+            site.impact.begin(source);
+            site.dirty = true;
+            return true;
+        } catch (IOException | RuntimeException | LinkageError rejected) {
+            HologramClient.selectionNotice(HologramNativeUiText.reason(rejected.getMessage()));
+            return false;
+        }
     }
 }

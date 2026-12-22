@@ -104,7 +104,7 @@ final class HologramDockPainter {
             if (face.width(action) > 0) button(face, action, x + face.left(action), y + face.top(action));
         }
         if ("SITE".equals(face.context)) {
-            if ("OVERVIEW".equals(face.sitePage) || "DIFFERENCE".equals(face.sitePage)) {
+            if (face.sitePaletteVisible() || "OVERVIEW".equals(face.sitePage) || "DIFFERENCE".equals(face.sitePage)) {
                 boolean same = face.siteLine.equals(face.siteDetail);
                 if (face.field) {
                     siteCaption(face.siteLine, x + 8, y + (same ? 95 : 82), HologramEditorTheme.TEXT);

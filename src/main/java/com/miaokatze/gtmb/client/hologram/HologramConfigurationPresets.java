@@ -16,10 +16,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.CompressedStreamTools;
 import net.minecraft.nbt.NBTSizeTracker;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.util.Session;
 
 import com.miaokatze.gtmb.hologram.HologramHatchPreferences;
 import com.miaokatze.gtmb.hologram.gtnb.NativeBlueprintNbt;
@@ -35,6 +37,31 @@ final class HologramConfigurationPresets {
 
     HologramConfigurationPresets(File file) {
         this(file.toPath(), null);
+    }
+
+    private static HologramConfigurationPresets presetStore;
+    private static Session presetStoreSession;
+    private static UUID presetStoreOwner;
+    private static Path presetStoreDirectory;
+
+    static HologramConfigurationPresets forClient(Minecraft minecraft) {
+        if (minecraft == null) return null;
+        var session = minecraft.getSession();
+        if (session == null) return null;
+        if (session == presetStoreSession) return presetStore;
+        UUID owner = session.func_148256_e()
+            .getId();
+        if (owner == null) return null;
+        Path directory = minecraft.mcDataDir.toPath()
+            .toAbsolutePath()
+            .normalize();
+        if (presetStore == null || !owner.equals(presetStoreOwner) || !directory.equals(presetStoreDirectory)) {
+            presetStore = HologramConfigurationPresets.forPlayer(directory.toFile(), owner);
+            presetStoreOwner = owner;
+            presetStoreDirectory = directory;
+        }
+        presetStoreSession = session;
+        return presetStore;
     }
 
     static HologramConfigurationPresets forPlayer(File instance, UUID player) {

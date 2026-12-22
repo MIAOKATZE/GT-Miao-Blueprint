@@ -51,7 +51,7 @@ final class HologramChannelScope {
         if (current(ui) == null) return "";
         int total = displayed.total(), hidden = total - displayed.visibleCount();
         return displayed.exact() ? projectorOr("native.channel.impact", "影响 %1$s 格 · 隐藏 %2$s 格", total, hidden)
-            : projectorOr("native.channel.reference", "材质匹配 %1$s 格 · 隐藏 %2$s 格（仅供参考）", total, hidden);
+            : projectorOr("native.channel.reference", "材质匹配 %1$s 格 · 隐藏 %2$s 格", total, hidden);
     }
 
     String inventory(HologramUiModules ui, NBTTagCompound option) {

@@ -18,7 +18,13 @@ final class HologramMiniature implements CameraOverlay {
 
     private final int left = 8, top = 8;
     private int width, height, pixelWidth, pixelHeight, redraws;
-    private boolean folded, pressed;
+    private boolean folded;
+    private int pressed, sizeStep, zoom, maxWidth;
+
+    int right() {
+        return width < 80 ? 0 : left + width + 12;
+    }
+
     private WorldInset texture;
     private HologramState source;
     private HologramIsoSite observedSite;
@@ -57,12 +63,15 @@ final class HologramMiniature implements CameraOverlay {
 
     void draw(int w, int h, int x, int y, long now, float partial) {
         boolean panel = HologramFieldScreen.open();
-        width = Math.min(Math.max(124, Math.min(196, w / 4)), Math.min(w / 2 - 22, (h - 104) * 16 / 9));
+        maxWidth = Math.min(w / 2 - 22, (h - 104) * 16 / 9);
         if (panel && (HologramIsoStructure.INSTANCE.active() || HologramIsoSite.hasTarget()))
-            width = Math.min(width, (h - 184) * 16 / 9);
+            maxWidth = Math.min(maxWidth, (h - 184) * 16 / 9);
         var mc = Minecraft.getMinecraft();
         int factor = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
-        width = logicalWidth(width, factor);
+        maxWidth = logicalWidth(maxWidth, factor);
+        int base = Math.min(256, w / 3);
+        sizeStep = Math.max(Math.floorDiv(110 - base, 40), Math.min(-Math.floorDiv(base - maxWidth, 40), sizeStep));
+        width = Math.min(maxWidth, Math.max(110, base + 40 * sizeStep));
         if (width < 80) {
             if (texture != null) close();
             return;
@@ -70,19 +79,21 @@ final class HologramMiniature implements CameraOverlay {
         height = width * 9 / 16;
         if (!folded) {
             var site = HologramIsoSite.get();
-            if (site != observedSite || texture == null
-                || width * factor != pixelWidth
-                || height * factor != pixelHeight) {
-                close();
+            int pw = width * factor, ph = height * factor;
+            if (texture == null) texture = new WorldInset(pw, ph);
+            if (pw != pixelWidth || ph != pixelHeight || site != observedSite) {
+                pixelWidth = pw;
+                pixelHeight = ph;
+                texture.resize(pw, ph);
                 observedSite = site;
-                pixelWidth = width * factor;
-                pixelHeight = height * factor;
-                texture = new WorldInset(pixelWidth, pixelHeight);
+                compiled = -1;
+                nextSample = 0;
             }
-            if (now >= nextSample) {
+            // Reuse the main projection's lists. Camera motion and edits can present on this very HUD frame.
+            if (now >= nextSample || !texture.settled()
+                || revision != MiaoVisonLiteRenderer.nativeWorldMesh.insetRevision()) {
                 update(mc, now, partial);
-                // Core advances terrain in bounded batches. Sample faster only during initial streaming.
-                nextSample = now + (texture.settled() ? 50_000_000L : 25_000_000L);
+                nextSample = now + 16_000_000L;
             }
         }
         HologramDockPainter.withTheme(() -> paint(panel, x, y));
@@ -104,7 +115,8 @@ final class HologramMiniature implements CameraOverlay {
         // WorldInset applies -yaw, the full viewport applies +yaw.
         double azimuth = -Math.toRadians(pose.yawDegrees());
         double pitch = Math.toRadians(pose.pitchDegrees());
-        double scale = HologramIsometricCamera.fitScale(pose, b, pixelWidth, pixelHeight, pixelHeight / 7.5);
+        double scale = HologramIsometricCamera.fitScale(pose, b, pixelWidth, pixelHeight, pixelHeight / 7.5)
+            * Math.pow(1.18, zoom);
         double ceiling = Double.POSITIVE_INFINITY;
         var view = new InsetFrustum(
             cx,
@@ -136,20 +148,17 @@ final class HologramMiniature implements CameraOverlay {
         HologramEditorTheme.PANEL.draw((float) left, top, width + 12, folded ? 26 : height + 28);
         HologramEditorIcons.draw("structure", a + 2, top + 7, 12, false, true, false, false);
         HologramDockPainter
-            .label(text("title"), a + 18, top + 4, width - (panel ? 38 : 64), 17, HologramEditorTheme.TITLE);
+            .label(text("title"), a + 18, top + 4, width - (panel ? 77 : 20), 17, HologramEditorTheme.TITLE);
         if (panel) {
             GL11.glColor4f(1, 1, 1, 1);
-            HologramEditorNativeTheme.background(true, pressed, onFold(mx, my), false)
-                .draw((float) a + width - 18, top + 5, 18, 16);
-            HologramDockPainter
-                .label(folded ? "+" : "−", a + width - 14, top + 5, 12, 16, HologramEditorTheme.PALETTE.textOnButton());
-        } else HologramDockPainter.label(
-            "Shift+" + HologramIsometricCamera.INSTANCE.toggleLabel(),
-            a + width - 46,
-            top + 4,
-            46,
-            17,
-            HologramEditorTheme.MUTED);
+            for (int i = 1; i <= (folded ? 1 : 3); i++) {
+                int px = a + width - 18 - (i - 1) * 19;
+                HologramEditorNativeTheme.background(true, pressed == i, control(mx, my) == i, false)
+                    .draw((float) px, top + 5, 18, 16);
+                String label = i == 1 ? (folded ? "v" : "^") : (i == 2 ? "+" : "−");
+                HologramDockPainter.label(label, px + 6, top + 5, 12, 16, HologramEditorTheme.PALETTE.textOnButton());
+            }
+        }
         if (folded) return;
         if (!texture.ready()) {
             Gui.drawRect(a, b, a + width, b + height, 0xff243136);
@@ -177,26 +186,38 @@ final class HologramMiniature implements CameraOverlay {
         return width >= 80 && x >= left && x < left + width + 12 && y >= top && y < top + (folded ? 26 : height + 28);
     }
 
-    private boolean onFold(int x, int y) {
-        return contains(x, y) && x >= left + width - 12 && x < left + width + 6 && y >= top + 5 && y < top + 21;
+    private int control(int x, int y) {
+        if (!contains(x, y) || y < top + 5 || y >= top + 21) return 0;
+        int fromRight = left + width + 5 - x;
+        return fromRight >= 0 && fromRight < (folded ? 18 : 56) && fromRight % 19 < 18 ? 1 + fromRight / 19 : 0;
     }
 
     @Override
     public void press(int x, int y, int button) {
-        pressed = button == 0 && onFold(x, y);
+        pressed = button == 0 ? control(x, y) : 0;
     }
 
     @Override
     public void release(int x, int y, int button) {
-        if (pressed && button == 0 && onFold(x, y)) {
-            folded = !folded;
-            if (folded) close();
+        if (pressed != 0 && button == 0 && control(x, y) == pressed) {
+            if (pressed == 1) folded = !folded;
+            else if (pressed == 2 && width < maxWidth) sizeStep++;
+            else if (pressed == 3 && width > 110) sizeStep--;
+            nextSample = 0;
         }
         cancel();
     }
 
     @Override
+    public void scroll(int x, int y, int delta) {
+        if (!folded && contains(x, y) && y >= top + 22 && HologramClient.controlHeld()) {
+            zoom = Math.max(-4, Math.min(10, zoom + Integer.signum(delta)));
+            nextSample = 0;
+        }
+    }
+
+    @Override
     public void cancel() {
-        pressed = false;
+        pressed = 0;
     }
 }

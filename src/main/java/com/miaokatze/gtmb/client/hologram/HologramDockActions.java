@@ -39,6 +39,10 @@ final class HologramDockActions {
     static Context context() {
         var camera = HologramIsometricCamera.INSTANCE;
         boolean field = HologramFieldScreen.open();
+        if (HologramFieldScreen.emptyDraft()) {
+            if (HologramIsoSite.get() != null) return Context.SITE;
+            return HologramLocalPlacement.INSTANCE.draftProjector() != null ? Context.LOCKED : Context.NONE;
+        }
         if (!field && (!camera.active() || !HologramClient.worldInputFocused()) || camera.transitioning()
             || Minecraft.getMinecraft().gameSettings.hideGUI
             || !HologramClient.cameraEligible()
@@ -109,6 +113,7 @@ final class HologramDockActions {
     }
 
     static boolean canPrimary(Context expected) {
+        if (HologramFieldScreen.emptyDraft()) return false;
         if (!available(expected) || HologramIsoStructure.INSTANCE.active()) return false;
         if (expected == Context.SITE) {
             var s = HologramIsoSite.get();

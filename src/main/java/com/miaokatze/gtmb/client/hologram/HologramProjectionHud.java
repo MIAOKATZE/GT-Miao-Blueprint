@@ -51,7 +51,7 @@ final class HologramProjectionHud {
                 ? text.apply("finish", "Finish adjusting, then Ctrl+left-click: check materials")
                 : text.apply("editing", "Shift+click to add · Ctrl+G to group · Ctrl+Shift+G to ungroup");
             case "guide.sitePick" -> text.apply("sitePick", "Click an installed controller to inspect it in place.");
-            case "guide.site" -> text.apply("site", "Choose a tab. Edits only change the projection.");
+            case "guide.site" -> text.apply("site", "Choose a channel to set its tier, or a hatch to swap.");
             default -> text.apply("repeat", "Choose Place again in the sidebar to start a fresh preview.");
         };
         rows.add(action);

@@ -675,7 +675,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         }
         lines.add(
             String.format(
-                HologramClient.text(displaced ? "camera.displaced" : "camera.off", "%s: isometric camera"),
+                HologramClient.text(
+                    displaced ? "camera.displaced" : "camera.off",
+                    "%1$s: isometric view · Shift+%1$s: action panel"),
                 key));
     }
 

@@ -743,7 +743,7 @@ public final class HologramInteractionClientSmoke {
                 case 52:
                     require(
                         state.getBoolean("virtualLocked") && state.getBoolean("blueprintAwaitingConfirmation"),
-                        "second_normal_right_opens_material_confirmation_for_locked_ghost");
+                        "shift_right_opens_material_confirmation_for_locked_ghost");
                     require(libraryTab(screen), "position_review_preserves_last_library_peer_tab");
                     require(state.getLong("placementReviewNonce") > 0, "position_review_has_explicit_world_open_nonce");
                     require(
@@ -1828,9 +1828,12 @@ public final class HologramInteractionClientSmoke {
             }
             lockedNonce = state.getLong("placementReviewNonce");
             reviewStage = stage == 51 ? 52 : 56;
-            keyboard(Keyboard.KEY_LSHIFT, true);
-            rightClickSource(mc);
-            keyboard(Keyboard.KEY_LSHIFT, false);
+            keyboard(Keyboard.KEY_LMENU, true);
+            try {
+                rightClickSource(mc);
+            } finally {
+                keyboard(Keyboard.KEY_LMENU, false);
+            }
             airPreparedFrame = renderedWorldFrames;
             stage = 77;
             waitTicks = 0;
@@ -1838,17 +1841,17 @@ public final class HologramInteractionClientSmoke {
         }
         if (stage == 77) {
             if (state == null || !state.getBoolean("moving") || state.getBoolean("virtualLocked")) return true;
-            require(mc.currentScreen == null, "Shift_right_unlock_returns_to_world_without_GUI");
+            require(mc.currentScreen == null, "Alt_right_unlock_returns_to_world_without_GUI");
             require(
                 state.getLong("placementReviewNonce") > lockedNonce
                     && !state.getBoolean("blueprintAwaitingConfirmation"),
-                "Shift_right_unlock_invalidates_old_review_nonce");
+                "Alt_right_unlock_invalidates_old_review_nonce");
             if (++waitTicks < 4 || renderedWorldFrames <= airPreparedFrame) return true;
             require(
                 MiaoVisonLiteRenderer.lastWorldGeometry > 0
                     && MiaoVisonLiteRenderer.lastWorldPlacementOutlineColor == 0x70e69a,
-                "actual_Shift_right_unlocked_world_ghost_returns_to_green");
-            screenshot(mc, "v007-shift-right-green-unlocked-review-" + reviewStage);
+                "actual_Alt_right_unlocked_world_ghost_returns_to_green");
+            screenshot(mc, "v007-alt-right-green-unlocked-review-" + reviewStage);
             mc.objectMouseOver = null;
             expectedAirAnchor = HologramClient.movingAnchor(HologramClient.state);
             lockedNonce = state.getLong("placementReviewNonce");
@@ -1885,7 +1888,12 @@ public final class HologramInteractionClientSmoke {
             }
             lockedNonce = state.getLong("placementReviewNonce");
             mc.objectMouseOver = null;
-            airRightClick(mc, false);
+            keyboard(Keyboard.KEY_LSHIFT, true);
+            try {
+                airRightClick(mc, false);
+            } finally {
+                keyboard(Keyboard.KEY_LSHIFT, false);
+            }
             right2Opening = null;
             stage = 79;
             return true;
@@ -1896,7 +1904,7 @@ public final class HologramInteractionClientSmoke {
             if (right2Opening == null) {
                 require(
                     state.getBoolean("open") && state.getLong("placementReviewNonce") > lockedNonce,
-                    "RIGHT2_is_the_only_gesture_issuing_material_review");
+                    "shift_right_requests_material_review");
                 right2Opening = (NBTTagCompound) state.copy();
                 saveObservation("stone-right2-opening-" + reviewStage + ".nbt", right2Opening);
             }

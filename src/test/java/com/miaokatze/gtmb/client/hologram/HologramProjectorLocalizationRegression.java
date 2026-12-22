@@ -266,7 +266,7 @@ public final class HologramProjectorLocalizationRegression {
         SimpleAssert
             .eq("Submit construction for verification…", local.localSubmitLabel(), "material footer is English");
         SimpleAssert.eq(
-            "Material sources: verified by the server during execution",
+            "Material sources for construction",
             local.localSourcesLabel(),
             "source admission explanation is English");
         SimpleAssert.eq("items", HologramNativeUiText.unit("个"), "native material rows translate units");

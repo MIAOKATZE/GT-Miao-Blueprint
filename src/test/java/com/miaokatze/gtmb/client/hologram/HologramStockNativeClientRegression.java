@@ -33,6 +33,7 @@ import com.cleanroommc.modularui.screen.ModularPanel;
 import com.cleanroommc.modularui.widgets.ButtonWidget;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramControllerFormation;
 import com.miaokatze.gtmb.hologram.HologramNetwork;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
@@ -345,6 +346,22 @@ public final class HologramStockNativeClientRegression {
             actionState.getTag((String) key)
                 .copy());
         var displayed = HologramFinalizedMaterialReviewChecks.withMaterials(new HologramState(metadata));
+        var preview = new NBTTagCompound();
+        preview.setString("generation", "controller-close-fixture");
+        preview.setString("nativeStage", "UNFORMED");
+        preview.setInteger("side", 2);
+        preview.setInteger("y", controllerTile.yCoord);
+        var closeTarget = displayed.withMetadata(preview);
+        SimpleAssert.that(HologramLocalControllerGhost.eligible(closeTarget), "the exit fixture has drawable geometry");
+        var browse = HologramScreen.localController(controllerTile, player.dimension, 2);
+        field(HologramUiSession.class, "state").set(browse.ui.session, closeTarget);
+        client.currentScreen = browse;
+        browse.onMuiClose();
+        client.currentScreen = null;
+        SimpleAssert.that(
+            HologramLocalControllerGhost.retainedPreview(client) == null,
+            "closing a normally opened controller without submitting must not install a world projection");
+        client.currentScreen = screen;
         field(HologramUiSession.class, "state").set(ui.session, displayed);
         field(HologramScreen.class, "localControllerBaseline").set(screen, displayed);
         field(HologramScreen.class, "nativeTargetSettings").set(screen, ui.config.configuration());
@@ -500,6 +517,25 @@ public final class HologramStockNativeClientRegression {
             SimpleAssert.that(
                 recorded.sent.size() == 3 && screen.stockNativePending(),
                 "uncertain BEGIN waits for its reply without cancelling or retrying");
+            // The other exit is deliberate: this exact screen owns the explicitly submitted BEGIN.
+            field(HologramScreen.class, "workspaceGraphs").set(screen, new HologramEditorWorkspaces.Graphs());
+            field(HologramScreen.class, "initializedGraphs").set(screen, new java.util.HashSet<>());
+            field(HologramUiSession.class, "state").set(ui.session, closeTarget);
+            field(HologramScreen.class, "worldProjectionFormationRevision")
+                .setLong(screen, HologramControllerFormation.revision(controllerTile));
+            screen.onMuiClose();
+            client.currentScreen = null;
+            SimpleAssert.that(
+                HologramLocalControllerGhost.retainedPreview(client) == closeTarget,
+                "the submitted build keeps the exact preview when the controller closes");
+            HologramLocalControllerGhost.complete(first.request());
+            SimpleAssert.that(
+                HologramLocalControllerGhost.retainedPreview(client) == closeTarget,
+                "an earlier build completion cannot clear the submitted build's preview");
+            HologramLocalControllerGhost.complete(key(recorded.sent.get(2)).request());
+            SimpleAssert.that(
+                HologramLocalControllerGhost.retainedPreview(client) == null,
+                "only completion of that exact build releases its retained preview");
         } finally {
             HologramClientStockNative.OWNER.close(screen, HologramClientStockNative.context(client));
             HologramClientStockNative.OWNER.tick(null, null, System.nanoTime());
@@ -931,6 +967,11 @@ public final class HologramStockNativeClientRegression {
         public TileEntity getTileEntity(int x, int y, int z) {
             if (anchor.xCoord == x && anchor.yCoord == y && anchor.zCoord == z) return anchor;
             return null;
+        }
+
+        @Override
+        public int getBlockMetadata(int x, int y, int z) {
+            return 0;
         }
 
         @Override

@@ -430,19 +430,28 @@ final class HologramLocalPlacement {
         return matchesProjector(client.thePlayer.getHeldItem());
     }
 
+    boolean hatchAt(HologramState state, HologramAdjustPick.Pick hit) {
+        int rank = new HologramRenderGeometry(state).ordinalAt(hit.x, hit.y, hit.z);
+        if (rank < 0) return false;
+        var cell = state.cells.get(rank);
+        return HologramLocalControllerEdits.isNativeHatch(cell.targetStack)
+            || HologramLocalControllerEdits.isNativeHatch(cell.actualStack);
+    }
+
     boolean hatchShortcut(Minecraft client) {
         return locked && !submitting
             && active()
             && carried()
             && completed() == 0
             && currentContext(client)
-            && client.currentScreen == null
+            && (client.currentScreen == null || HologramFieldScreen.emptyDraft())
             && client.gameSettings.thirdPersonView == 0
             && toolSlot >= 0
             && toolSlot < 9
             && queue.others()
                 .isEmpty()
-            && HologramLocalControllerEdits.isNativeHatch(client.thePlayer.getHeldItem())
+            && (client.thePlayer.getHeldItem() == null
+                || HologramLocalControllerEdits.isNativeHatch(client.thePlayer.getHeldItem()))
             && matchesProjector(client.thePlayer.inventory.getStackInSlot(toolSlot));
     }
 

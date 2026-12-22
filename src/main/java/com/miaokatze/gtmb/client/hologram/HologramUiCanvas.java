@@ -411,7 +411,7 @@ final class HologramUiCanvas {
                 return "删除所选蓝图库条目；先核对名称并确认，当前编辑蓝图保留。";
             case 134:
                 return ui.session.state().data.getBoolean("structureBuilt")
-                    ? "识别可确认的现场材质信道和诸神锻炉环数，保留独立仓室及朝向；校准后仍可改线圈等信道。未识别的尺寸和原始信道保留。不施工，会覆盖已有自定义目标。"
+                    ? "识别可确认的现场材质信道和诸神锻炉环数，保留独立仓室及朝向；校准后仍可改线圈等信道。未识别的尺寸和原始信道保留。将覆盖已有自定义目标。"
                     : "恢复结构默认目标并清除本投影仪蓝图。仅改变规划，不回滚世界方块，也不删除已存预设。";
             case 137:
                 return ui.config.resetCalibration() ? "用当前现场校准规划，覆盖已有自定义目标；服务端重新校验，不执行施工。"
@@ -427,9 +427,9 @@ final class HologramUiCanvas {
                 return "结构可选择建造、替换或拆除；蓝图仅支持建造。数字键 1 / 2 / 3 选择允许的操作，仍须确认施工。";
             case 108:
             case 109:
-                return projectorOr("native_common.help.undo", "撤销 / 重做仅改变规划，不回滚已施工的世界方块。");
+                return projectorOr("native_common.help.undo", "撤销或重做上一次规划编辑。");
             case 112:
-                return projectorOr("native_common.help.copy", "复制本格目标；仅复制规划，不复制设备库存或消耗材料。");
+                return projectorOr("native_common.help.copy", "复制这一格的目标方块和配置。");
             case 113:
                 return projectorOr("native_common.help.rotate", "在服务端允许的方向中旋转目标，应用替换后生效。");
             case 10:
@@ -442,7 +442,7 @@ final class HologramUiCanvas {
             case 15:
                 return projectorOr("native_common.help.world_preview", "显示或隐藏世界中的材质预览。");
             case 26:
-                return projectorOr("native_common.help.rescan", "可选：重新核对材料与改动，不执行施工。");
+                return projectorOr("native_common.help.rescan", "重新清点材料，查看待改的格子。");
             case 30:
                 return projectorOr("native_common.help.raw_main", "高级主原始信号；未显式指定的子信道继承它。修改后更新预览。");
             case 33:
@@ -474,11 +474,9 @@ final class HologramUiCanvas {
             case 65:
                 return "将选中的背包物品指定给当前预览格；可指定任意可放置方块或仓室，服务端验证替换安全性。";
             case 66:
-                return projectorOr(
-                    "native_common.help.restore_shell",
-                    "恢复结构默认壳；Delete 同效。只改变规划，已建仓室需点击应用替换。取消格选择单独保留目标。");
+                return projectorOr("native_common.help.restore_shell", "将所选格恢复为默认外壳（Delete）。要替换现场仓室，点「应用替换」。");
             case 69:
-                return projectorOr("native_common.help.clear_selection", "仅取消预览格选择，保留已指定目标；也可右键预览或按 Esc。");
+                return projectorOr("native_common.help.clear_selection", "右击预览或按 Esc 取消选格，保留已选目标。");
             case 80:
             case 81:
             case 82:

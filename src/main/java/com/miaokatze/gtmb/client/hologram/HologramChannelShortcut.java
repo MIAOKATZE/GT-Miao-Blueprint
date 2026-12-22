@@ -27,7 +27,7 @@ final class HologramChannelShortcut {
     }
 
     static String tip(HologramUiModules ui) {
-        return projectorOr("native.channel.shortcut", "改变整条信道关联的部件。只改一格请用「更换目标」。");
+        return projectorOr("native.channel.shortcut", "调整整组部件用「信道」；单独改一格用「更换目标」。");
     }
 
     static void open(HologramUiModules ui) {

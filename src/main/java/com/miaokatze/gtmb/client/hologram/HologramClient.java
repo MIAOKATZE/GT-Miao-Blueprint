@@ -542,7 +542,7 @@ public final class HologramClient {
             if (usePressFence.consume()) {
                 var local = HologramLocalPlacement.INSTANCE;
                 boolean wasLocked = local.locked();
-                local.use(shiftHeld());
+                if (!wasLocked || shiftHeld()) local.use(false);
                 if (!wasLocked && local.locked()) offerIsoAfterLock(mc, local.display());
             }
             return;
@@ -553,6 +553,11 @@ public final class HologramClient {
                 return;
             }
         } else if (HologramBackgroundTasks.reopen()) return;
+        var onsite = HologramIsoSite.get();
+        if (onsite != null && !HologramIsometricCamera.INSTANCE.active() && HologramIsoSite.idleInput()) {
+            if (usePressFence.consume() && shiftHeld()) onsite.openReview();
+            return;
+        }
         if (shiftHeld() && !input.getBoolean("air")) {
             int x = input.getInteger("x"), y = input.getInteger("y"), z = input.getInteger("z");
             if (trySiteUse(
@@ -564,14 +569,6 @@ public final class HologramClient {
                     input.getInteger("side"),
                     Vec3.createVectorHelper(x + .5, y + .5, z + .5))))
                 return;
-        }
-        var site = HologramIsoSite.get();
-        if (site != null && !HologramIsometricCamera.INSTANCE.active() && HologramIsoSite.idleInput()) {
-            if (usePressFence.consume()) {
-                if (shiftHeld()) HologramIsoSite.clear(false);
-                else site.openReview();
-            }
-            return;
         }
         if (HologramCutClient.INSTANCE.interceptsUse()) return;
         if (worldStage() == HologramWorldFlow.Stage.AREA && !areaProjectorWorld()) return;
@@ -604,6 +601,11 @@ public final class HologramClient {
         boolean shift = shiftHeld() && (worldStage() != HologramWorldFlow.Stage.AREA || !controlHeld());
         boolean alt = (Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU))
             && !(HologramIsometricCamera.INSTANCE.active() && worldStage() == HologramWorldFlow.Stage.LOCKED);
+        if (worldStage() == HologramWorldFlow.Stage.LOCKED && HologramIsometricCamera.INSTANCE.active()) {
+            // Map the ISO Ctrl+click and Ctrl+Shift+click gestures to review and unlock.
+            alt = shift;
+            shift = !alt;
+        }
         HologramWorldFlow.Intent intent = HologramWorldFlow.intent(
             worldStage(),
             shift ? HologramWorldFlow.Gesture.SHIFT_RIGHT
@@ -650,8 +652,7 @@ public final class HologramClient {
                     .begin(state.data, anchor, HologramBackgroundTasks.commandSequence(state.session), input)) return;
             } else {
                 if (intent == HologramWorldFlow.Intent.OPEN) {
-                    if (HologramIsometricCamera.INSTANCE.active() && worldStage() == HologramWorldFlow.Stage.LOCKED
-                        && state != null
+                    if (worldStage() == HologramWorldFlow.Stage.LOCKED && state != null
                         && mc.theWorld == snapshotWorld
                         && !state.session.isEmpty()) {
                         // Modern local placements already opened their frozen material window above.
@@ -697,6 +698,8 @@ public final class HologramClient {
             || HologramIsometricCamera.INSTANCE.active()
             || mc.gameSettings.thirdPersonView != 0
             || mc.gameSettings.hideGUI
+            || HologramLocalPlacement.INSTANCE.activeHeld()
+            || HologramIsoSite.hasTarget()
             || !HologramIsoSite.idleInput()) return false;
         if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK
             && mc.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)
@@ -705,9 +708,7 @@ public final class HologramClient {
             if (usePressFence.consume() && HologramIsoSite.selectTarget(hit)) HologramFieldScreen.begin();
             return true;
         }
-        if (HologramIsoSite.get() == null) return false;
-        if (usePressFence.consume()) HologramIsoSite.clear(false);
-        return true;
+        return false;
     }
 
     private static boolean controllerClick(NBTTagCompound input) {
@@ -907,6 +908,22 @@ public final class HologramClient {
             event.setCanceled(true);
             if (event.buttonstate && event.button == 1 && usePressFence.consume()) HologramBackgroundTasks.reopen();
             return;
+        }
+        if (event.buttonstate && event.button == useButton
+            && projectorWorld()
+            && !HologramIsometricCamera.INSTANCE.active()
+            && !altHeld()
+            && !controlHeld()) {
+            var local = HologramLocalPlacement.INSTANCE;
+            var site = HologramIsoSite.get();
+            if (local.activeHeld() && local.locked() || site != null && HologramIsoSite.idleInput()) {
+                if (usePressFence.consume() && shiftHeld()) {
+                    if (site != null) site.openReview();
+                    else local.use(false);
+                }
+                event.setCanceled(true);
+                return;
+            }
         }
         if (event.buttonstate && event.button == useButton && shiftHeld()) {
             var mc = Minecraft.getMinecraft();
@@ -1417,15 +1434,14 @@ public final class HologramClient {
             return;
         }
         if (HologramIsoSite.hasTarget()) {
-            lines.add(text("guide.siteRetained", "Right-click: check materials · Esc: leave controller"));
+            lines.add(text("guide.siteRetained", "Shift+right-click: check materials · Esc: leave in-place preview"));
             return;
         }
         if (localPlacementActive) {
             var local = HologramLocalPlacement.INSTANCE;
             lines.add(
                 local.display() == null ? text("guide.preparing", "Preparing preview…")
-                    : local.locked()
-                        ? text("guide.fpsLocked", "Right-click: check materials · Shift+right-click: unlock")
+                    : local.locked() ? text("guide.fpsLocked", "Shift+right-click: check materials · Unlock in sidebar")
                         : text("guide.fpsMoving", "Aim to move · Right-click to lock"));
             lines.add(text("guide.fpsRotate", "R: rotate · Ctrl+R: tilt · Esc: cancel"));
             if (local.locked()) {
@@ -1433,7 +1449,7 @@ public final class HologramClient {
                 if (local.completed() > 0 && targetAnchor != null)
                     lines.add(HologramWorldGuide.targetLine(local.completed(), targetAnchor));
                 if (HologramIsoStructure.INSTANCE.available())
-                    lines.add(text("guide.pickCell", "Left-click a cell or right-click with a hatch"));
+                    lines.add(text("guide.pickCell", "Right-click: swap, clear or choose a hatch"));
                 addIsoOffer(lines, mc, local.display(), now);
             }
             if (HologramLocalPlacement.INSTANCE.carried()) lines.add(HologramControllerPicker.word("quick_help"));
@@ -1611,7 +1627,8 @@ public final class HologramClient {
             && !toolId.isEmpty()
             && toolId.equals(state.data.getString("toolId"));
         lines.add(text("worldGuideHeld", "Neko Blueprint Hologram Projector · Blueprint mode"));
-        lines.add(text("worldGuideOpen", "Right-click: workspace / import a constructable controller"));
+        lines.add(
+            text("worldGuideOpen", "Right-click: open workbench · Shift+right-click a controller: inspect in place"));
         // Capture owns ordinary gestures until its authoritative result arrives.
         if (state != null && state.data.getBoolean("capturePending")) return;
         lines.add(text("worldGuideChoose", "Shift+right-click: choose Blueprint / Cut selection"));

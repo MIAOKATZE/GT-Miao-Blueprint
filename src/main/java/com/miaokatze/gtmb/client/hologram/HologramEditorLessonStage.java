@@ -506,7 +506,7 @@ final class HologramEditorLessonStage {
             (iso ? "等距" : "透视") + (scene.hasKey("selectedCells") ? " · 教学选区（含空气） · " : " · 电力高炉采集规划 · ")
                 + scene.getTagList("cells", 10)
                     .tagCount()
-                + " 格 · 仅教学内存",
+                + " 格",
             x + 7,
             y + h - 15,
             w - 14,

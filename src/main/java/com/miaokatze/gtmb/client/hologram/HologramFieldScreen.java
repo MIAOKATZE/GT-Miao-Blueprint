@@ -22,11 +22,39 @@ final class HologramFieldScreen extends HudPointerScreen {
     private final int slot;
     private ItemStack initialTool;
     private String toolId;
+    private final boolean empty;
+    private final HologramFieldCursor cursor = new HologramFieldCursor();
+
+    static boolean emptyDraft() {
+        return open() && owner.empty;
+    }
+
+    private static boolean emptyEligible(Minecraft mc) {
+        return mc.thePlayer != null && mc.thePlayer.getHeldItem() == null
+            && (HologramIsoSite.canEditEmpty() || HologramLocalPlacement.INSTANCE.hatchShortcut(mc));
+    }
+
+    static void beginEmpty() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (owner != null || !emptyEligible(mc)
+            || !HologramClient.worldInputFocused()
+            || mc.gameSettings.hideGUI
+            || mc.gameSettings.thirdPersonView != 0
+            || HologramIsometricCamera.INSTANCE.active()) return;
+        var screen = new HologramFieldScreen(mc);
+        mc.displayGuiScreen(screen);
+        if (mc.currentScreen == screen) {
+            inset(mc);
+            owner = screen;
+        }
+    }
 
     private HologramFieldScreen(Minecraft client) {
         context = HologramClientStockNative.context(client);
         slot = client.thePlayer.inventory.currentItem;
         ItemStack held = client.thePlayer.getHeldItem();
+        empty = held == null;
+        if (empty) return;
         toolId = HologramScreen.toolId(held);
         initialTool = toolId.isEmpty() ? held.copy() : null;
     }
@@ -35,6 +63,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (context == null || !context.same(HologramClientStockNative.context(client))
             || slot != client.thePlayer.inventory.currentItem) return false;
         ItemStack held = client.thePlayer.getHeldItem();
+        if (empty) return emptyEligible(client);
         if (!ItemNekoHologramProjector.isProjector(held)) return false;
         String next = HologramScreen.toolId(held);
         if (!toolId.isEmpty()) return toolId.equals(next);
@@ -67,11 +96,26 @@ final class HologramFieldScreen extends HudPointerScreen {
     static void passive(ScaledResolution screen, long now, float partial) {
         var mc = Minecraft.getMinecraft();
         if (owner != null || mc.currentScreen != null || mc.gameSettings.thirdPersonView != 0) return;
-        inset(mc).draw(screen.getScaledWidth(), screen.getScaledHeight(), -1, -1, now, partial);
+        int w = screen.getScaledWidth(), h = screen.getScaledHeight();
+        inset(mc).draw(w, h, -1, -1, now, partial);
+        if (HologramIsoSite.retainedDisplay() == null && !HologramLocalPlacement.INSTANCE.activeHeld()
+            && !emptyEligible(mc)) return;
+        HologramDockPainter.withTheme(() -> {
+            String key = "Shift+" + HologramIsometricCamera.INSTANCE.toggleLabel();
+            int size = Math.min(98, Math.max(68, mc.fontRenderer.getStringWidth(key) + 32));
+            int x = w - size - 4, y = h / 2 - 12;
+            HologramEditorTheme.PANEL.draw((float) x, y, size, 24);
+            HologramEditorIcons.draw("structure", x + 6, y + 6, 12, false, true, false, false);
+            HologramDockPainter.label(key, x + 21, y + 3, size - 25, 18, HologramEditorTheme.TITLE);
+        });
     }
 
     static boolean open() {
         return owner != null && Minecraft.getMinecraft().currentScreen == owner;
+    }
+
+    static int insetRight() {
+        return mini == null ? 0 : mini.right();
     }
 
     static String dimensions() {
@@ -92,6 +136,10 @@ final class HologramFieldScreen extends HudPointerScreen {
 
     static void begin() {
         Minecraft client = Minecraft.getMinecraft();
+        if (emptyEligible(client)) {
+            beginEmpty();
+            return;
+        }
         if (owner != null || !HologramClient.worldInputFocused()
             || !HologramClient.cameraEligible()
             || client.gameSettings.hideGUI
@@ -172,6 +220,7 @@ final class HologramFieldScreen extends HudPointerScreen {
 
     @Override
     public void onGuiClosed() {
+        cursor.reset();
         super.onGuiClosed();
         HologramDock.INSTANCE.close();
         if (!transferring && owner == this) {
@@ -196,6 +245,7 @@ final class HologramFieldScreen extends HudPointerScreen {
     }
 
     private void enterIso() {
+        if (empty) return;
         transferring = true;
         try {
             mc.displayGuiScreen(null);
@@ -239,10 +289,39 @@ final class HologramFieldScreen extends HudPointerScreen {
     }
 
     @Override
+    protected boolean walkWithPointer() {
+        return open();
+    }
+
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        if (open() && pointerFocused()) cursor.track(mc);
+    }
+
+    static void capture(HologramState state, float partial) {
+        if (!open()) return;
+        var mc = Minecraft.getMinecraft();
+        var eye = mc.thePlayer.getPosition(partial);
+        int x = org.lwjgl.input.Mouse.getX() * owner.width / mc.displayWidth;
+        int y = owner.height - 1 - org.lwjgl.input.Mouse.getY() * owner.height / mc.displayHeight;
+        owner.cursor.update(
+            mc,
+            state,
+            x,
+            y,
+            owner.overlayAt(x, y) == owner.cursor ? owner.pointerRay(eye.xCoord, eye.yCoord, eye.zCoord) : null);
+    }
+
+    static HologramAdjustPick.Pick hover(HologramState state) {
+        return open() ? owner.cursor.hover(state) : null;
+    }
+
+    @Override
     protected CameraOverlay overlayAt(int x, int y) {
         if (!open()) return null;
         if (HologramDock.INSTANCE.contains(x, y)) return HologramDock.INSTANCE;
-        return mini.contains(x, y) ? mini : null;
+        return mini.contains(x, y) ? mini : cursor;
     }
 
     static boolean action(HologramDockFace.Action action) {
@@ -265,8 +344,17 @@ final class HologramFieldScreen extends HudPointerScreen {
         long now = System.nanoTime();
         inset(mc).draw(width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
-        String keys = HologramClient.text("field.keys", "%s  ISO    Esc  Return")
+        String keys = HologramClient.text("field.keys", "%s: ISO · Esc: close panel")
             .replace("%s", HologramIsometricCamera.INSTANCE.toggleLabel());
-        drawCenteredString(fontRendererObj, keys, width / 2, 9, 0xfff3da);
+        int left = insetRight() + 6;
+        int room = width - left - 8;
+        if (fontRendererObj.getStringWidth(keys) > room)
+            keys = HologramIsometricCamera.INSTANCE.toggleLabel() + "  ISO · Esc";
+        drawCenteredString(
+            fontRendererObj,
+            keys,
+            Math.max(width / 2, left + fontRendererObj.getStringWidth(keys) / 2),
+            9,
+            0xfff3da);
     }
 }

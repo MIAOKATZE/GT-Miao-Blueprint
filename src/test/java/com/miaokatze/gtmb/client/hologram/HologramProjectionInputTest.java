@@ -36,4 +36,19 @@ class HologramProjectionInputTest {
         org.junit.jupiter.api.Assertions.assertEquals(0, HologramProjectionInput.reach(Double.NaN, 5));
         org.junit.jupiter.api.Assertions.assertEquals(0, HologramProjectionInput.reach(4, -1));
     }
+
+    @Test
+    void trackingTakesTheShortArcWithoutOvershootAndSettles() {
+        for (int quarter = -720; quarter <= 720; quarter++) {
+            float diff = quarter * .25f;
+            for (int tick = 0; tick < 30 && diff != 0; tick++) {
+                float delta = HologramFieldCursor.approach(diff);
+                assertTrue(
+                    Math.abs(delta) <= 15 && Math.signum(diff) == Math.signum(delta)
+                        && Math.abs(delta) <= Math.abs(diff));
+                diff -= delta;
+            }
+            assertTrue(diff == 0);
+        }
+    }
 }

@@ -32,7 +32,8 @@ final class HologramFieldReadback {
         cz = field(WorldInset.class, "cz");
     private WorldInset sampledInset;
     private HologramState sampledSource;
-    private long insetSerial, sourceSerial;
+    private MiaoVisonLiteTarget sampledTarget;
+    private long insetSerial, sourceSerial, targetSerial;
 
     HologramFieldReadback() throws ReflectiveOperationException {}
 
@@ -147,6 +148,8 @@ final class HologramFieldReadback {
         row.addProperty("sections", world.sections());
         row.addProperty("failedSections", world.failedSections());
         row.addProperty("frames", world.frames());
+        row.addProperty("sharedDraws", world.sharedDraws());
+        row.addProperty("sharedSections", world.sharedSections());
         trace.add(label, row);
         require(
             world.sections() > 0 && world.failedSections() == 0,
@@ -179,10 +182,10 @@ final class HologramFieldReadback {
         JsonObject stats = new JsonObject();
         stats.addProperty("redrawSerial", redraws(box));
         stats.addProperty("attached", world != null);
-        if (world == null) return stats; // Fold may release the target. This is not a zero-work rendered scene.
-        stats.addProperty("settled", world.settled());
+        if (world == null) return stats; // The v6 reader rejects a missing owner, even during a fold.
         var sample = new HologramFieldTrace.InsetFrame();
         sampleInset(box, sample);
+        stats.addProperty("settled", sample.settled);
         stats.add("inset", sample.json());
         return stats;
     }
@@ -191,7 +194,17 @@ final class HologramFieldReadback {
     void sampleInset(Object box, HologramFieldTrace.InsetFrame sample) throws IllegalAccessException {
         WorldInset w = world(box);
         HologramState drawn = source(box);
-        require(w != null && w.ready() && drawn != null, "No submitted inset in expanded timing window");
+        sample.openReady = sample.settled = false;
+        sample.presentations = w == null ? -1 : w.presentations();
+        sample.missing = w == null ? "detached" : !w.ready() ? "not-ready" : drawn == null ? "no-source" : null;
+        if (sample.missing != null) return; // Retain the frame clock even on the failure path.
+        MiaoVisonLiteTarget frame = (MiaoVisonLiteTarget) renderTarget.get(w);
+        sample.bufferWidth = pixelWidth.getInt(box);
+        sample.bufferHeight = pixelHeight.getInt(box);
+        if (frame == null || !frame.sizeMatches(sample.bufferWidth, sample.bufferHeight)) {
+            sample.missing = "framebuffer-mismatch";
+            return;
+        }
         if (sampledInset != w) {
             sampledInset = w;
             insetSerial++;
@@ -221,6 +234,22 @@ final class HologramFieldReadback {
         sample.y = cy.getDouble(w);
         sample.z = cz.getDouble(w);
         sample.ceiling = cut.getDouble(w);
+        sample.sharedDraws = w.sharedDraws();
+        sample.sharedSections = w.sharedSections();
+        if (frame != sampledTarget) {
+            sampledTarget = frame;
+            targetSerial++;
+        }
+        sample.targetSerial = targetSerial;
+        // Eligibility is not proof that the inset was composited. Only presentations increments after t.draw().
+        sample.openReady = !folded(box) && width.getInt(box) >= 80 && !Minecraft.getMinecraft().gameSettings.hideGUI;
+        sample.settled = w.settled();
+    }
+
+    long presentations(Object box) throws IllegalAccessException {
+        WorldInset w = world(box);
+        require(w != null, "Cannot start an inset clock without its target");
+        return w.presentations();
     }
 
     int redraws(Object box) throws IllegalAccessException {
@@ -308,6 +337,10 @@ final class HologramFieldReadback {
 
         int foldX() {
             return left + width - 3;
+        }
+
+        int sizeX(boolean grow) {
+            return foldX() - (grow ? 19 : 38);
         }
 
         int foldY() {

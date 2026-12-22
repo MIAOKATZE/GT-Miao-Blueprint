@@ -31,11 +31,11 @@ def windows():
                  dragEvents=6 if n % 2 else 0) for n, name in enumerate(reader.WINDOWS)]
 
 
-def clip():
-    stamps = [10_000_000_000+100_000_000*i for i in range(10*len(reader.SHOTS)+2)]
+def clip(shots=reader.SHOTS):
+    stamps = [10_000_000_000+100_000_000*i for i in range(10*len(shots)+2)]
     m = dict(width=64, height=32, framesNs=stamps, rawByteLimit=reader.RAW_LIMIT)
     marks = []
-    for i, name in enumerate(reader.SHOTS):
+    for i, name in enumerate(shots):
         m[name] = 10*i+1
         marks.append(dict(name=name, ns=stamps[10*i]+3))
     return m, len(stamps)*64*32*4, marks
@@ -203,6 +203,83 @@ def v5_timing_receipt():
     return r
 
 
+def v6_timing_receipt(*, first_idle_only=False):
+    receipt = v5_timing_receipt()
+    t = receipt["checks"]["field5d"]
+    t.update(v=6, showcaseCells=15937, insetColumns=list(reader.COLUMNS_V6))
+    t["largeCamera"].update(sharedDraws=2, sharedSections=5)
+    del t["quietNs"]  # A changing world need never have 350 ms of silence.
+    old = t["expanded-idleStart"]["inset"].copy()
+    def new_snap(raw, serial, open_ready, settled=True):
+        return dict(inset=raw + [3, 6, 1, 320, 180, open_ready, settled, 120], attached=True,
+                    settled=settled, redrawSerial=serial)
+    base = t["beforeFold"] = new_snap(old, 15, True)
+    folded = new_snap(old, 15, False)
+    for row in t["windows"][:2]:
+        k = row["name"]
+        t[k+"Start"] = copy.deepcopy(folded)
+        t[k+"End"] = copy.deepcopy(folded)
+        row.update(insetFrames=[folded["inset"].copy() for _ in row["renderNs"]], redrawSerial=[15]*len(row["renderNs"]))
+    t["unfoldStart"] = copy.deepcopy(folded)
+    row = t["unfold"]
+    t["unfoldClickNs"] = row["renderNs"][0] - 3_000_000
+    row.update(insetFrames=[], redrawSerial=[])
+    end = copy.deepcopy(base)
+    # Five legitimate redraws during the uncropped loading window, from live scene changes.
+    for i in range(len(row["renderNs"])):
+        s = end["inset"]
+        if i > 0 and i % 6 == 0:
+            for k in ("frames", "scene", "sharedDraws"):
+                s[reader.COLUMNS_V6.index(k)] += 1
+            end["redrawSerial"] += 1
+        s[reader.COLUMNS_V6.index("settled")] = i >= 4
+        s[reader.COLUMNS_V6.index("presentations")] += 1
+        row["insetFrames"].append(s.copy())
+        row["redrawSerial"].append(end["redrawSerial"])
+    t["unfoldEnd"] = copy.deepcopy(end)
+    for row in t["windows"][2:]:
+        k = row["name"]
+        t[k+"Start"] = copy.deepcopy(end)
+        row.update(insetFrames=[], redrawSerial=[])
+        for i in range(len(row["renderNs"])):
+            redraw = i == 0 if k == "expanded-idle" and first_idle_only else i % 5 == 0
+            if redraw:  # True motion in primary scene, including same-count native terrain changes.
+                for c in ("frames", "terrain", "blocks", "sharedDraws"):
+                    end["inset"][reader.COLUMNS_V6.index(c)] += 1
+                end["redrawSerial"] += 1
+            end["inset"][reader.COLUMNS_V6.index("presentations")] += 1
+            row["redrawSerial"].append(end["redrawSerial"])
+            row["insetFrames"].append(end["inset"].copy())
+        t[k+"End"] = copy.deepcopy(end)
+    return receipt
+
+
+def v6_capture_receipt():
+    r = fixture_receipt("capture")
+    trace = r["checks"]["field5d"]
+    meta, size, marks = clip(reader.SHOTS_V6)
+    meta["runId"] = r["runId"]
+    trace.update(v=6, showcaseCells=15937, rgbaFrames=len(meta["framesNs"]), windows=[], marks=marks,
+                 smallerLayout=dict(compact_layout(), right=148, bottom=108, gridCenterY=66,
+                                    bufferWidth=256, bufferHeight=144), restoredSizeLayout=compact_layout())
+    for name in ("largeCamera", "unfoldCamera", "siteCamera"):
+        trace[name].update(sharedDraws=1, sharedSections=2)
+    for row in trace["maskActions"]:
+        row.update(x=94, y=75)
+    trace["movement"] = [
+        dict(name=name, key=code, startTick=i*4, downTick=i*4+1, upTick=i*4+2, x=94, y=75,
+             forward=f, strafe=s, releasedForward=0, releasedStrafe=0)
+        for i, (name, code, f, s) in enumerate((("forward", 17, 1, 0), ("back", 31, -1, 0),
+                                                ("left", 30, 0, 1), ("right", 32, 0, -1)))]
+    trace["filmUnfoldClickNs"] = meta["framesNs"][meta["field-unfold-first"]-1] + 1
+    ready, picked = meta["field-center-ready"], meta["field-center-pick"]
+    trace["centerPick"] = dict(mouseX=320, mouseY=180, screenWidth=640, screenHeight=360, x=169, y=19, z=185,
+                               priorRank=-1, expectedRank=27, selectedRank=27, selectedSlot=2, worldInteractions=0,
+                               distance=3.2, pressNs=meta["framesNs"][ready]+1, drainedNs=meta["framesNs"][picked]-1)
+    visual_trace(trace, meta)
+    return r, meta, size
+
+
 def historical_compact_layout():
     return dict(left=8, top=8, right=180, bottom=156, gridCenterY=75,
                 screenWidth=640, screenHeight=360, bufferWidth=448, bufferHeight=252)
@@ -222,6 +299,287 @@ def publish(path, receipt):
 
 
 class FieldEvidenceTest(unittest.TestCase):
+
+    def test_v6_retained_unfold_has_separate_clocks_without_a_quiet_cut(self):
+        r = v6_timing_receipt()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            result = reader.verify(root)
+        loading = result["windows"]["expanded-loading"]
+        self.assertEqual((loading["firstVisible"]["elapsedMs"], loading["firstStable"]["elapsedMs"]), (3, 143))
+        self.assertEqual((loading["last"]["frames"], loading["last"]["sharedDraws"]), (5, 5))
+        self.assertEqual((loading["firstVisible"]["frames"], loading["firstVisible"]["presentations"]), (0, 1))
+        for name in reader.WINDOWS[2:]:
+            window = result["windows"][name]
+            self.assertEqual(window["stationaryRedraws"]["terrain"], 7)
+            self.assertEqual((window["redraws"], window["firstFrameRedraws"], window["insetWork"]["frames"]), (7, 1, 7))
+
+    def test_v6_rejects_transient_fold_work_and_target_or_size_replacement(self):
+        for k, val in (("frames", 6), ("view", 2), ("newSections", 9), ("targetSerial", 2),
+                       ("insetSerial", 2), ("bufferWidth", 96), ("openReady", True), ("presentations", 121)):
+            with self.subTest(k=k):
+                t = v6_timing_receipt()["checks"]["field5d"]
+                t["windows"][1]["insetFrames"][7][reader.COLUMNS_V6.index(k)] = val
+                with self.assertRaises(ValueError):
+                    reader.unfold_v6(t)
+
+    def test_v6_cannot_backdate_clock_or_substitute_loading_silence(self):
+        for case in ("click", "late", "never stable", "target", "last", "short"):
+            with self.subTest(case=case):
+                t = v6_timing_receipt()["checks"]["field5d"]
+                row = t["unfold"]
+                if case == "click":
+                    t["unfoldClickNs"] = row["renderNs"][0]+1
+                elif case == "late":
+                    row["insetFrames"][0][reader.COLUMNS_V6.index("openReady")] = False
+                elif case == "never stable":
+                    for sample in row["insetFrames"]:
+                        sample[reader.COLUMNS_V6.index("settled")] = False
+                elif case == "target":
+                    row["insetFrames"][11][reader.COLUMNS_V6.index("targetSerial")] += 1
+                elif case == "short":
+                    row["insetFrames"].pop(10)
+                else:
+                    t["expanded-idleStart"]["redrawSerial"] += 1
+                with self.assertRaises(ValueError):
+                    reader.unfold_v6(t)
+
+    def test_delayed_first_picture_reports_the_real_delayed_and_stable_clocks(self):
+        t = v6_timing_receipt()["checks"]["field5d"]
+        key = reader.COLUMNS_V6.index("presentations")
+        baseline = t["unfoldStart"]["inset"][key]
+        rows = t["unfold"]["insetFrames"]
+        for sample in rows[2:]:
+            sample[key] -= 2
+        rows[0:2] = [{"missing": "not-ready", "presentations": baseline},
+                     {"missing": "framebuffer-mismatch", "presentations": baseline}]
+        with self.assertRaisesRegex(ValueError, r"firstVisibleMs=73\.0, firstStableMs=143\.0"):
+            reader.unfold_v6(t)
+
+    def test_v6_a_ready_cached_picture_is_not_a_composited_picture(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        frames = t["unfold"]["insetFrames"]
+        key = reader.COLUMNS_V6.index("presentations")
+        self.assertTrue(frames[0][reader.COLUMNS_V6.index("openReady")])
+        self.assertEqual(reader.unfold_v6(t)["firstVisible"]["elapsedMs"], 3)
+        # Same genuinely ready retained texture and redraws; only the physical copy on frame 0 is missing.
+        for s in frames:
+            s[key] -= 1
+        with self.assertRaisesRegex(ValueError, r"firstVisibleMs=38\.0, firstStableMs=143\.0"):
+            reader.unfold_v6(t)
+
+    def test_v6_rejects_duplicate_presentation_and_old_ready_only_rows(self):
+        for how in ("duplicate", "legacy schema", "reversed"):
+            t = v6_timing_receipt()["checks"]["field5d"]
+            key = reader.COLUMNS_V6.index("presentations")
+            frames = t["unfold"]["insetFrames"]
+            if how == "duplicate":
+                frames[0][key] += 1
+                match = "duplicate actual WorldInset presentation"
+            elif how == "legacy schema":
+                t["insetColumns"] = t["insetColumns"][:-1]
+                match = "lacks the actual Core presentations"
+            else:
+                frames[11][key] -= 2
+                match = "missing/duplicate actual"
+            with self.subTest(how=how), self.assertRaisesRegex(ValueError, match):
+                reader.unfold_v6(t)
+
+    def test_only_settled_can_be_invalidated_between_render_end_and_client_tick(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        settled = reader.COLUMNS_V6.index("settled")
+        for first, second in (("unfoldEnd", "expanded-idleStart"), ("expanded-idleEnd", "expanded-dragStart")):
+            for k in (first, second):
+                t[k]["settled"] = t[k]["inset"][settled] = False
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            self.assertTrue(reader.verify(root)["redrawExpectationsMet"])
+            for field in ("scene", "newSections", "targetSerial", "presentations"):
+                bad = copy.deepcopy(r)
+                u = bad["checks"]["field5d"]
+                for k in ("unfoldEnd", "expanded-idleStart"):
+                    u[k]["inset"][reader.COLUMNS_V6.index(field)] += 1
+                publish(root, bad)
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "trace splice"):
+                    reader.verify(root)
+            # False to true without a render is not the observed asynchronous boundary: reject it.
+            for k in ("unfoldEnd", "expanded-idleStart"):
+                t[k]["settled"] = t[k]["inset"][settled] = True
+            t["unfold"]["insetFrames"][-1][settled] = False
+            publish(root, r)
+            with self.assertRaisesRegex(ValueError, "trace splice"):
+                reader.verify(root)
+
+    @staticmethod
+    def move_terrain_invalidation_to_previous_frame(t, window):
+        prior = t["unfold"] if window == 2 else t["windows"][2]
+        end = "unfoldEnd" if window == 2 else "expanded-idleEnd"
+        next_row = t["windows"][window]
+        edge = [prior["insetFrames"][-1], t[end]["inset"], t[next_row["name"]+"Start"]["inset"]]
+        for k in ("terrain", "blocks"):
+            i = reader.COLUMNS_V6.index(k)
+            for sample in edge:
+                sample[i] = next_row["insetFrames"][0][i]
+        for sample in edge:
+            sample[reader.COLUMNS_V6.index("settled")] = False
+        t[end]["settled"] = t[next_row["name"]+"Start"]["settled"] = False
+
+    def test_v6_consumes_real_previous_window_invalidation_once_on_first_frame(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        for slot in (2, 3):
+            self.move_terrain_invalidation_to_previous_frame(t, slot)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            stats = reader.verify(root)["windows"]
+            self.assertEqual(stats["expanded-loading"]["pendingInvalidations"], ["terrain"])
+            for name in reader.WINDOWS[2:]:
+                self.assertEqual(stats[name]["stationaryRedraws"]["terrain"], 7)
+                self.assertEqual(stats[name]["firstFrameRedraws"], 1)
+        # Deliberately try to spend the same tail invalidation again on idle frame 1.
+        row = t["windows"][2]
+        row["insetFrames"][1][reader.COLUMNS_V6.index("frames")] += 1
+        row["redrawSerial"][1] += 1
+        with self.assertRaisesRegex(ValueError, "expanded-idle frame 1: framebuffer submission without a fresh invalidation"):
+            reader.stationary_v5(t, 2, set(reader.unfold_v6(t)["pendingInvalidations"]))
+
+    def test_v6_async_settled_flip_is_not_invalidation_credit(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        s = reader.COLUMNS_V6.index("settled")
+        for k in ("unfoldEnd", "expanded-idleStart"):
+            t[k]["settled"] = t[k]["inset"][s] = False
+        first = t["windows"][2]["insetFrames"][0]
+        for k in ("terrain", "blocks"):
+            i = reader.COLUMNS_V6.index(k)
+            first[i] = t["expanded-idleStart"]["inset"][i]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            with self.assertRaisesRegex(ValueError, "expanded-idle frame 0: framebuffer submission without a fresh invalidation"):
+                reader.verify(root)
+
+    def test_v6_fallback_and_shared_counts_are_not_invalidation_credits(self):
+        for shared in (0, 3):
+            t = v6_timing_receipt()["checks"]["field5d"]
+            row = t["windows"][2]
+            frame = row["insetFrames"][0]
+            start = t["expanded-idleStart"]["inset"]
+            if shared == 0:  # No public native sections: a bare terrain bump is not fallback block evidence.
+                frame[reader.COLUMNS_V6.index("blocks")] = start[reader.COLUMNS_V6.index("blocks")]
+                for sample in [start, *row["insetFrames"]]:
+                    sample[reader.COLUMNS_V6.index("sharedSections")] = 0
+            else:  # A successful native draw alone is not a fresh reason to redraw.
+                frame[reader.COLUMNS_V6.index("terrain")] = start[reader.COLUMNS_V6.index("terrain")]
+            with self.subTest(shared=shared), self.assertRaises(ValueError):
+                reader.stationary_v5(t, 2)
+
+    def test_v6_fallback_is_valid_and_reported_as_fallback_not_as_shared_performance(self):
+        receipt = v6_timing_receipt()
+        t = receipt["checks"]["field5d"]
+        t["largeCamera"].update(sharedDraws=0, sharedSections=0)
+        rows = [*t["windows"], t["unfold"]]
+        frames = [s for row in rows for s in row["insetFrames"]]
+        frames += [row["inset"] for row in t.values() if isinstance(row, dict) and "inset" in row]
+        for frame in frames:
+            frame[reader.COLUMNS_V6.index("sharedDraws")] = frame[reader.COLUMNS_V6.index("sharedSections")] = 0
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, receipt)
+            actual = reader.verify(root)
+        self.assertEqual(actual["terrainPaths"]["largeCamera"]["lastPath"], "independent-fallback")
+        self.assertEqual(actual["windows"]["expanded-drag"]["insetWork"]["fallbackDraws"], 7)
+
+    def test_v6_capture_separates_first_image_from_settled_and_binds_header_size(self):
+        r, m, size = v6_capture_receipt()
+        t = r["checks"]["field5d"]
+        stride = m["width"]*m["height"]*4
+        pixels = bytes((i//4) % 251 for i in range(stride))
+        frames = [pixels[i:]+pixels[:i] for i in range(t["rgbaFrames"])]
+        for name in ("field-unfold-first", "field-unfolded"):
+            frames[m[name]] = frames[m["field-right-release"]]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            raw = root/"field-5d.rgba"
+            raw.write_bytes(b"".join(frames))
+            (root/"field-5d.json").write_text(json.dumps(m), encoding="utf-8")
+            result = reader.verify(root)
+            self.assertEqual(result["captureActions"]["sizeWidths"], [160, 128, 160])
+            self.assertLess(result["keyframes"]["field-unfold-first"]["frame"], result["keyframes"]["field-unfolded"]["frame"])
+            frames[m["field-unfold-first"]] = frames[m["field-folded"]]
+            raw.write_bytes(b"".join(frames))
+            with self.assertRaisesRegex(ValueError, "first unfolded image"):
+                reader.verify(root)
+
+    def test_v6_rejects_false_mask_axis_key_release_and_reused_size(self):
+        for defect in ("mask outside", "wrong direction", "zero press", "stuck", "same tick", "no resize", "missed pick", "late film"):
+            r, m, size = v6_capture_receipt()
+            t = r["checks"]["field5d"]
+            i = reader.film_index(m, size, t["marks"], reader.SHOTS_V6)
+            if defect == "mask outside":
+                t["maskActions"][0]["x"] = 320
+            elif defect == "wrong direction":
+                t["movement"][2]["strafe"] = -1
+            elif defect == "zero press":
+                t["movement"][0]["forward"] = 0
+            elif defect == "stuck":
+                t["movement"][3]["releasedStrafe"] = -1
+            elif defect == "same tick":
+                t["movement"][0]["upTick"] = t["movement"][0]["downTick"]
+            elif defect == "no resize":
+                t["smallerLayout"] = t["layout"]
+            elif defect == "missed pick":
+                t["centerPick"]["selectedRank"] += 1
+            else:
+                t["filmUnfoldClickNs"] = m["framesNs"][m["field-unfold-first"]-1]
+            with self.subTest(defect=defect), self.assertRaises(ValueError):
+                reader.capture_v6(t, m, i)
+
+    def test_failed_v6_receipt_still_exposes_measured_counterexample_not_a_pass(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        t["unfold"]["renderNs"][-1] += 700_000_000
+        t["windows"][2]["insetFrames"][5][reader.COLUMNS_V6.index("targetSerial")] += 1
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            with self.assertRaises(ValueError):
+                reader.verify(root)
+            diagnostic = reader.raw_counterexample(root)
+        self.assertIs(diagnostic["accepted"], False)
+        self.assertEqual(diagnostic["completeRawWindows"]["expanded-loading"]["maxMs"], 735)
+
+    def test_v6_failure_diagnostic_includes_the_only_first_frame_redraw(self):
+        r = v6_timing_receipt(first_idle_only=True)
+        t = r["checks"]["field5d"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root, r)
+            self.assertEqual(reader.verify(root)["windows"]["expanded-idle"]["redraws"], 1)
+            t["windows"][3]["insetFrames"][5][reader.COLUMNS_V6.index("targetSerial")] += 1
+            publish(root, r)
+            with self.assertRaises(ValueError):
+                reader.verify(root)
+            failed = reader.raw_counterexample(root)["completeRawWindows"]["expanded-idle"]
+            self.assertEqual((failed["redraws"], failed["firstFrameRedraws"]), (1, 1))
+            del t["expanded-idleStart"]
+            publish(root, r)
+            unanchored = reader.raw_counterexample(root)["completeRawWindows"]["expanded-idle"]
+            self.assertNotIn("redraws", unanchored)
+            self.assertEqual(unanchored["renderEndIntervalRedraws"], 0)
+
+    def test_v6_preserves_slow_raw_frame_in_tail(self):
+        t = v6_timing_receipt()["checks"]["field5d"]
+        row = t["unfold"]
+        row["renderNs"][-1] += 700_000_000
+        self.assertEqual(reader.raw_windows([row], ["expanded-loading"])["expanded-loading"]["maxMs"], 735)
+
     def test_readback_reflection_matches_production_fields(self):
         package = Path("java/com/miaokatze/gtmb/client/hologram")
         source = (ROOT/"src/testlab"/package/"HologramFieldReadback.java").read_text(encoding="utf8")
@@ -300,10 +658,11 @@ class FieldEvidenceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.stationary(trace, 3)
 
-    def test_v5_schema_matches_probe_columns(self):
+    def test_v6_schema_matches_probe_columns_and_keeps_v5_prefix(self):
         trace = (ROOT/"src/testlab/java/com/miaokatze/gtmb/client/hologram/HologramFieldTrace.java").read_text()
         columns, = re.findall(r'String\[\] COLUMNS = \{([^}]+)\}', trace)
-        self.assertEqual(tuple(re.findall(r'"(\w+)"', columns)), reader.INSET_COLUMNS)
+        self.assertEqual(tuple(re.findall(r'"(\w+)"', columns)), reader.COLUMNS_V6)
+        self.assertEqual(reader.COLUMNS_V6[:21], reader.INSET_COLUMNS)
 
     def test_v5_fixed_camera_real_dirty_mesh_matches_first_frame_refresh(self):
         r = v5_timing_receipt()

@@ -381,7 +381,9 @@ final class HologramWorldGuide {
             }
         }
         // Match GTSWN's TerminalBaubleController top hint card, including its fit-to-width/height font scale.
-        int availableWidth = Math.max(1, resolution.getScaledWidth() - 20);
+        int inset = docked ? 0 : HologramFieldScreen.insetRight();
+        int right = resolution.getScaledWidth() - (inset > 0 ? Math.min(100, resolution.getScaledWidth() / 6) : 0);
+        int availableWidth = Math.max(1, right - inset - 16);
         int availableHeight = Math.max(20, resolution.getScaledHeight() / 3);
         float scale = Math.min(1, availableWidth / (float) (width + 20));
         scale = Math.min(scale, availableHeight / (float) (rows.size() * 11 + 12));
@@ -389,7 +391,7 @@ final class HologramWorldGuide {
         boolean blockTooltip = Loader.isModLoaded("Waila") && mc.objectMouseOver != null
             && mc.objectMouseOver.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK;
         int top = blockTooltip ? 40 : 8;
-        int center = resolution.getScaledWidth() / 2;
+        int center = (inset + right) / 2;
         int drawnWidth = (int) Math.ceil((width + 16) * scale);
         int drawnHeight = (int) Math.ceil((rows.size() * 11 + 6) * scale);
         boolean navigation = !docked || !HologramDock.INSTANCE.showingTip();

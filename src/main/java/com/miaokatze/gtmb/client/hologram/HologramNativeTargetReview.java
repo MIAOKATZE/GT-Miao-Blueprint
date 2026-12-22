@@ -129,6 +129,6 @@ final class HologramNativeTargetReview {
             summary += " " + unknown + (" " + projectorOr("native.ui.cells_have_not_been_calculated", "格尚未核算。"));
         if (!blocker.isEmpty()) summary += " " + blocker;
         return summary
-            + (" " + projectorOr("native.ui.the_server_verifies_payment_recovery_and_protection", "实际扣料、回收与保护由服务器核验。"));
+            + (" " + projectorOr("native.ui.the_server_verifies_payment_recovery_and_protection", "核对本次用料和可回收的部件。"));
     }
 }

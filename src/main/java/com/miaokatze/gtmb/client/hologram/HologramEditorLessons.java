@@ -140,7 +140,7 @@ final class HologramEditorLessons {
                     sourceStep,
                     new Step(
                         projectorOr("native.lesson.channels.single", "单控制器来源"),
-                        projectorOr("native.lesson.channels.single_help", "本课使用一台电力高炉的采集规划。单个控制器可以直接编辑信道。"),
+                        projectorOr("native.lesson.channels.single_help", "选中电力高炉，查看它的信道。"),
                         source.focus,
                         source.actions.toArray(new Action[0])));
             }
@@ -156,7 +156,7 @@ final class HologramEditorLessons {
                     candidateStep,
                     new Step(
                         projectorOr("native.lesson.channels.missing", "查看候选入口"),
-                        projectorOr("native.lesson.channels.missing_help", "这份样例没有逐格候选详情。实际更换目标时，可从窗口打开信道。"),
+                        projectorOr("native.lesson.channels.missing_help", "本例没有逐格候选；要查看整组设置，从「更换目标」打开信道。"),
                         old.focus,
                         actions.toArray(new Action[0])));
             }
@@ -171,7 +171,7 @@ final class HologramEditorLessons {
                     networkStep,
                     new Step(
                         old.title,
-                        "从视图与工作区打开真实网络绑定入口，查看本例已有的网络组；演示不会修改真实网络。",
+                        "打开「视图与工作区」，查看已绑定的网络组。",
                         "modal",
                         action(Operation.CLOSE_PANEL, "modal.close"),
                         action(Operation.OPEN_TOOL, "viewWorkspace"),
@@ -186,7 +186,7 @@ final class HologramEditorLessons {
                     nbtStep,
                     new Step(
                         old.title,
-                        "该样例从已保存的教学库载入，NBT 工具沿用已有来源门禁。本课只悬停真实入口，不打开或编辑窗口，也不编造逐格 NBT 原值。",
+                        "将鼠标移到 NBT 工具上，查看这份蓝图可编辑的配置。",
                         "control.166",
                         action(Operation.CLOSE_PANEL, "modal.close"),
                         action(Operation.HOVER_NATIVE, "control.166")));
@@ -294,7 +294,7 @@ final class HologramEditorLessons {
         add(
             s,
             "材料核验",
-            "先核对来源与精确需求，最后只确认一次。示例库存不代表实时库存。",
+            "先看取料来源，再核对每种材料的用量。",
             "materials",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.CLOSE_TARGET, "properties.target"),
@@ -315,7 +315,7 @@ final class HologramEditorLessons {
             add(
                 s,
                 "读取本地示例图",
-                "将自己的图片放入 MiaoBlueprintPicture 后，点击文件行读取。本课只读取临时生成的 8×8 示例图；不会读取你的其他图片。",
+                "点击 8×8 示例图。自己的图片可以放在 MiaoBlueprintPicture 文件夹里。",
                 panel,
                 action(Operation.SELECT_PICTURE, "attachment.picture.file.0"));
             add(
@@ -327,7 +327,7 @@ final class HologramEditorLessons {
             add(
                 s,
                 "预览滤镜",
-                "打开滤镜页并切换一次黑白滤镜，真实预览会重新计算。抠图和色彩参数可在同页调整，本课保持其余默认值。",
+                "打开滤镜页，切换黑白滤镜，观察预览里的颜色变化。",
                 panel,
                 action(Operation.ATTACHMENT_CLICK, "attachment.picture.filters"),
                 action(Operation.ATTACHMENT_CLICK, "attachment.picture.filter"));
@@ -335,14 +335,14 @@ final class HologramEditorLessons {
             add(
                 s,
                 "输入短文字",
-                "在真实多行输入框键入 GT。字体、像素宽高、厚度和颜色可以调整，本课沿用默认值。",
+                "在多行输入框键入 GT。可在旁边调整字体、尺寸、厚度和颜色。",
                 "attachment.text.input",
                 action(Operation.TYPE_ATTACHMENT, "attachment.text.input"));
         }
         add(
             s,
             "生成" + noun + "草稿",
-            "点击生成，沿真实生成器计算小瓷砖。预设询问中选择不保存，本课不写入本地预设库。",
+            "点击生成，在预设窗口选择「不保存」。",
             "viewport",
             action(Operation.ATTACHMENT_CLICK, "attachment." + editor + ".generate"),
             action(Operation.ATTACHMENT_CLICK, "attachment.preset.skip"));
@@ -352,7 +352,7 @@ final class HologramEditorLessons {
             "移动演示鼠标并点击石台顶面，为附件选定实际位置。此时仍是可调整的预览；R / Alt+R 可旋转，小键盘或手柄可微调。",
             "viewport",
             action(Operation.POSITION_ATTACHMENT, "viewport"));
-        add(s, "确认附加到规划", "再次点击左侧确认放置，把生成结果加入本课的隔离规划。真实使用时也要经过这次明确确认。", "viewport", action(Operation.OPEN_TOOL, tool));
+        add(s, "确认附加到规划", "再次点击左侧「确认放置」，把生成结果加入规划。", "viewport", action(Operation.OPEN_TOOL, tool));
         add(
             s,
             "整体选择附件",
@@ -370,12 +370,7 @@ final class HologramEditorLessons {
     }
 
     private static void blueprint(List<Step> s, HologramEditorCommands commands) {
-        add(
-            s,
-            "空白草稿与蓝图库",
-            "从空白工作区开始。右侧两行是教学内存中的规划，首次载入前中央画布没有结构。",
-            "library",
-            action(Operation.LIBRARY, "header.library"));
+        add(s, "空白草稿与蓝图库", "从空白工作区开始，右侧列出了两份规划。", "library", action(Operation.LIBRARY, "header.library"));
         add(s, "首次载入规划", "点击第一行，载入两台电力高炉规划：一台在地面，一台在左后方有支柱的平台上。地面空位留给后续移动与复制；首次空稿载入无需丢弃确认。", "library", control(14000));
         add(
             s,
@@ -456,7 +451,7 @@ final class HologramEditorLessons {
         add(
             s,
             "作者蓝图的边界",
-            "仓室预设只用于完整实体结构，作者蓝图保持禁用。这里只悬停查看真实限制；仍可逐格选择设备或编辑来源声明。",
+            "作者蓝图可以逐格选设备或编辑来源声明。完整实体结构还可以套用仓室预设。",
             "control.94",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.HOVER_NATIVE, "control.94"));
@@ -485,21 +480,21 @@ final class HologramEditorLessons {
         add(
             s,
             "注释与区域",
-            "提示词、提示区和排除区按对象保存，不代替世界过滤执行。",
+            "分对象设置提示词、提示区和排除区。",
             "modal",
             action(Operation.SETTINGS, "launcher.1"),
             action(Operation.PROMPT, "control.146"));
         add(
             s,
             "NBT 审阅",
-            "NBT 入口沿用实际来源与处理门禁。本课只悬停查看，不打开或编辑窗口，也不编造未录入的逐格 NBT 原值。",
+            "将鼠标移到 NBT 工具上，查看当前蓝图的编辑条件。",
             "control.166",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.HOVER_NATIVE, "control.166"));
         add(
             s,
             "量子组与网络",
-            "在视图与工作区查看真实网络入口。本例没有已登记量子类群，因此绑定入口不开放。",
+            "在「视图与工作区」查看网络入口。先登记量子类群，再绑定网络。",
             "tools.network.unavailable",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.OPEN_TOOL, "viewWorkspace"),
@@ -507,7 +502,7 @@ final class HologramEditorLessons {
         add(
             s,
             "倾向自用",
-            "从实际处理入口选择自用倾向；这是处理策略，不是仓室搭配。",
+            "打开处理设置，选择自用倾向。",
             "processing",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.SETTINGS, "launcher.1"),
@@ -517,20 +512,15 @@ final class HologramEditorLessons {
         add(
             s,
             "保存与覆盖",
-            "名称与保存按钮在独立保存侧栏。这里只悬停查看保存和覆盖入口；是否可用以当前实际门禁为准，不执行保存，也不写文件。",
+            "打开保存侧栏，查看名称、保存与覆盖选项。",
             "library.save",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.OPEN_DOCK, "header.save"),
             action(Operation.HOVER_NATIVE, "library.name"),
             action(Operation.HOVER_NATIVE, "control.140"),
             action(Operation.HOVER_NATIVE, "library.save.overwrite"));
-        add(
-            s,
-            "施工前的材料核验",
-            "真实放置须在世界先移动并锁定 ghost。本课只查看同一个材料核验窗口，不执行世界定位或施工，也不把样例标记为已锁定。",
-            "materials",
-            action(Operation.MATERIALS, "viewport"));
-        add(s, "唯一最终确认", "逐项核对需求、已有与缺失；本次 NBT、缓存和补料各有原有门禁。", "materials");
+        add(s, "施工前的材料核验", "在世界中先移动投影，锁定位置后核对材料。", "materials", action(Operation.MATERIALS, "viewport"));
+        add(s, "确认施工", "逐项核对需求、已有和缺少的材料，再确认施工。", "materials");
         add(
             s,
             "返回蓝图库",
@@ -554,7 +544,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.channels.edit", "打开信道"),
-            projectorOr("native.lesson.channels.edit_help", "在工作区按 O，或从结构工具栏、选中格快捷栏打开信道。只调整该来源声明的参数。"),
+            projectorOr("native.lesson.channels.edit_help", "在工作区按 O 打开信道，也可从结构工具栏或所选格的快捷栏进入。"),
             "modal",
             control(60),
             action(Operation.OPEN_CAPABILITY, "config.capability"),
@@ -582,7 +572,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.channels.back", "返回工作区"),
-            projectorOr("native.lesson.channels.back_help", "关闭窗口后保留已应用的设置。返回工作区，先核对材料再确认施工。"),
+            projectorOr("native.lesson.channels.back_help", "返回工作区查看改动，再核对施工材料。"),
             "inspector",
             action(Operation.CLOSE_PANEL, "modal.close"),
             action(Operation.CLOSE_TARGET, "properties.target"),
@@ -591,18 +581,13 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.channels.scope", "核对线圈范围"),
-            projectorOr("native.lesson.channels.scope_help", "切换高炉线圈等级前查看描边和隐藏格数。背包数量只算主背包。标为参考时请先核对范围。"),
+            projectorOr("native.lesson.channels.scope_help", "换线圈前看描边和隐藏格数。材质匹配的格子可逐格核对；库存显示主背包数量。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
     }
 
     private static void cut(List<Step> s) {
-        add(
-            s,
-            "电力高炉教学列表",
-            "共用工作台剪切列表和原样渲染引擎；两行来自同一份电力高炉采集规划，仅在教学内存中。",
-            "cut.list",
-            action(Operation.HOVER, "cut.list"));
+        add(s, "电力高炉教学列表", "在剪切列表里找到两条电力高炉记录。", "cut.list", action(Operation.HOVER, "cut.list"));
         add(
             s,
             "切换条目预览",
@@ -615,18 +600,8 @@ final class HologramEditorLessons {
             "在预览中按住左键拖动旋转；滚轮缩放也只影响此预览，不移动世界目标。",
             "cut.preview",
             action(Operation.CUT_LIST_ORBIT, "cut.preview"));
-        add(
-            s,
-            "同步列表入口",
-            "真实窗口会请求服务器目录；本段只刷新教学内存，不发送请求。放置与撤回留在世界操作课程。",
-            "cut.sync",
-            action(Operation.CUT_LIST_CLICK, "cut.sync"));
-        add(
-            s,
-            "返回原列表",
-            "点击完成回到原工作台；真实选择、滚动与预览相机保留。教学预览显示规划，不证明机器已经成型。",
-            "cut.browser",
-            action(Operation.HOVER, "cut.list"));
+        add(s, "同步列表入口", "刷新列表，查看可用的剪切记录。", "cut.sync", action(Operation.CUT_LIST_CLICK, "cut.sync"));
+        add(s, "返回原列表", "点击「完成」回到原工作台。", "cut.browser", action(Operation.HOVER, "cut.list"));
     }
 
     /** Only selection gestures mutate the isolated furnace. Camera and placement advice stays explanatory. */
@@ -636,7 +611,7 @@ final class HologramEditorLessons {
             s,
             projectorOr("native.lesson.iso.enter", "进入等距视角"),
             cameraKey == null ? projectorOr("native.lesson.iso.enter_unbound", "在按键设置中绑定投影仪的等距视角键，用同一键进入和返回。")
-                : projectorOr("native.lesson.iso.enter_help", "手持投影仪，按 %s 进入等距视角，再按同一键返回。本课只演示高炉，不改动世界。")
+                : projectorOr("native.lesson.iso.enter_help", "%s 进入完整等距视角。第一人称按 Shift+%s 开关操作面板，开着也能走动和点选。")
                     .replace("%s", cameraKey),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
@@ -655,7 +630,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.panel", "使用悬浮面板"),
-            projectorOr("native.lesson.iso.panel_help", "拖标题移位，点箭头收起，点小条展开。小屏默认收起，锁定、核料和返回键仍在顶部；点面板不会选中后面的方块。"),
+            projectorOr("native.lesson.iso.panel_help", "拖标题移动面板，点箭头收起，点小条展开。收起后仍可从顶部锁定、核对材料或返回。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -673,7 +648,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.submit", "导入选区"),
-            projectorOr("native.lesson.iso.submit_help", "松开 Ctrl，再按 Shift+左键导入，也可点面板上的导入选区。教学结果只留在本课中。"),
+            projectorOr("native.lesson.iso.submit_help", "松开 Ctrl，再按 Shift+左键导入选区，或点面板上的「导入选区」。"),
             "viewport",
             action(Operation.BOX_SUBMIT, "viewport"));
         add(
@@ -719,7 +694,7 @@ final class HologramEditorLessons {
         add(
             s,
             projectorOr("native.lesson.iso.structure", "在投影上改结构"),
-            projectorOr("native.lesson.iso.structure_help", "锁定单台控制器的投影，点「结构编辑」，再点外壳选仓室。拖动定向，点应用更新投影，再核对材料。"),
+            projectorOr("native.lesson.iso.structure_help", "锁定后，等距视角左键选格。第一人称右击：拿兼容仓室替换；空手或拿投影仪点仓室清除，点可用格开左栏。"),
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -737,7 +712,7 @@ final class HologramEditorLessons {
             cut ? "剪切选择前提" : "区域框选前提",
             (cut ? "正常先 Shift + 右击打开模式选择器，选择剪切。" : "正常从区域框选入口或 Shift + 右击开始框选。")
                 + (iso ? "使用相机切换键进入等距视角。" : "保持普通透视视角。")
-                + "本课从该上下文演示电力高炉采集规划，仅改变教学内存，不证明机器已成型。",
+                + "本课以电力高炉为例。",
             "viewport",
             action(Operation.WORLD_MODE, "viewport"));
         add(
@@ -762,7 +737,7 @@ final class HologramEditorLessons {
             add(
                 s,
                 "提交框选",
-                (iso ? "松开 Ctrl 后 Shift + 左键提交。" : "Shift + 右键提交。") + "读取框内电力高炉采集格，验证非空；完整选区包含空气，结果仅保留于教学内存。",
+                (iso ? "松开 Ctrl 后 Shift + 左键提交。" : "Shift + 右键提交。") + "选区包含空气，沿炉体边缘框选可以缩小范围。",
                 "viewport",
                 action(Operation.BOX_SUBMIT, "viewport"));
             return;
@@ -776,7 +751,7 @@ final class HologramEditorLessons {
         add(
             s,
             "明确保存教学剪切",
-            "核对范围与名称，点击保存才将完整选区移到教学暂存，空气也保留在体积中；真实世界与真实目录不变。正常剪切成功后可从剪切列表取出条目。",
+            "核对范围与名称，点击保存，再从剪切列表取出条目。",
             "viewport",
             action(Operation.CUT_STORE, "cut.lesson.source.save"));
         add(
@@ -816,7 +791,7 @@ final class HologramEditorLessons {
         add(
             s,
             "明确确认后消费",
-            "点击独立确认按钮，核对移动后的完整数据才消费教学暂存。真实剪切目录要在服务器成功回执后消费；本课只改变教学内存。",
+            "核对新位置后确认放置，完成后这条记录会从剪切列表移除。",
             "viewport",
             action(Operation.CUT_PLACE, "cut.lesson.placement.confirm"));
     }

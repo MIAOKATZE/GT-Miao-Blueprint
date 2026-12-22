@@ -8,17 +8,14 @@ import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 import static net.minecraft.client.gui.Gui.*;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
-import net.minecraft.util.Session;
 
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
@@ -26,7 +23,6 @@ import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Operation;
 
 import gregtech.api.GregTechAPI;
-import gregtech.api.enums.GTValues;
 import gregtech.api.metatileentity.implementations.MTEHatch;
 import gregtech.common.blocks.ItemMachines;
 
@@ -76,10 +72,6 @@ final class HologramUiConfiguration {
     private boolean presetDowngrade;
 
     private HologramMuiTextField hatchPresetNameField;
-    private static HologramConfigurationPresets presetStore;
-    private static Session presetStoreSession;
-    private static UUID presetStoreOwner;
-    private static Path presetStoreDirectory;
     private boolean customPresets;
     private int presetOffset;
     private String selectedHatchPreset = "";
@@ -148,12 +140,8 @@ final class HologramUiConfiguration {
             118,
             274,
             0xb9d5d4);
-        ui.canvas.text(
-            projectorOr("native.ui.updates_only_the_plan_does_not_build", "仅更新规划，不施工，也不删除已存预设。"),
-            70,
-            141,
-            274,
-            0xb9d5d4);
+        ui.canvas
+            .text(projectorOr("native.ui.updates_only_the_plan_does_not_build", "确认后更新当前规划。"), 70, 141, 274, 0xb9d5d4);
         ui.canvas.text(
             this.resetCalibration
                 ? projectorOr(
@@ -263,7 +251,7 @@ final class HologramUiConfiguration {
                         ? (projectorOr("native.ui.explicit_target_raw_value_415", "显式目标，原始值") + " ")
                             + option.getInteger("value")
                         : projectorOr("native.ui.restore_default_value", "恢复默认值"))
-                    + (ui.session.editable() ? projectorOr("native.ui.updates_the_target_only", "；仅更新目标。")
+                    + (ui.session.editable() ? projectorOr("native.ui.updates_the_target_only", "；点选以设为目标。")
                         : "；" + ui.session.editingReason()));
         }
         if (!"_hatch_candidate".equals(this.optionChannel)) {
@@ -338,8 +326,7 @@ final class HologramUiConfiguration {
                                 : projectorOr(
                                     "native.ui.unspecified_uses_the_main_signal_or_machine",
                                     "未指定：使用主信号或机器默认规则。"));
-                ui.canvas.tooltip.add(
-                    projectorOr("native.ui.set_a_named_target_or_raw_positive", "具名目标或原始正整数均可设置；机器是否使用信道由自身规则决定。"));
+                ui.canvas.tooltip.add(projectorOr("native.ui.set_a_named_target_or_raw_positive", "从列表选目标，或输入正整数。"));
                 if (!ui.session.editable()) ui.canvas.tooltip.add(ui.session.editingReason());
             }
         }
@@ -424,56 +411,27 @@ final class HologramUiConfiguration {
                 : ui.session.state().data.getInteger("materialPriority");
     }
 
+    private HologramPaletteChoices hatchChoices() {
+        var cell = candidateCell();
+        return new HologramPaletteChoices(cell, from -> nextCandidate(cell, from));
+    }
+
     List<String> hatchRoles() {
-        List<String> roles = new ArrayList<>();
-        roles.add(projectorOr("native.ui.all_types", "全部类型"));
-        HologramState.Cell cell = candidateCell();
-        if (cell == null) return roles;
-        List<String> tags = cell.candidateRoles();
-        for (int index = nextCandidate(cell, 0); index >= 0; index = nextCandidate(cell, index + 1)) {
-            String role = index < tags.size() ? tags.get(index) : "";
-            if (!role.isEmpty() && !roles.contains(role)) roles.add(role);
-        }
-        return roles;
+        return hatchChoices().roles;
     }
 
     List<Integer> filteredHatches() {
-        List<Integer> indices = new ArrayList<>();
-        HologramState.Cell cell = candidateCell();
-        if (cell == null) return indices;
-        List<String> roles = ui.config.hatchRoles();
-        this.hatchRole = Math.floorMod(this.hatchRole, roles.size());
-        List<String> tags = cell.candidateRoles();
-        int[] tiers = cell.candidateTiers();
-        for (int i = nextCandidate(cell, 0); i >= 0; i = nextCandidate(cell, i + 1)) {
-            if (this.hatchRole > 0 && !roles.get(this.hatchRole)
-                .equals(i < tags.size() ? tags.get(i) : "")) continue;
-            if (this.hatchFilterTier >= 0 && (i >= tiers.length || tiers[i] != this.hatchFilterTier)) continue;
-            indices.add(i);
-        }
-        return indices;
+        var choices = hatchChoices();
+        hatchRole = Math.floorMod(hatchRole, choices.roles.size());
+        return choices.filter(hatchRole, hatchFilterTier);
     }
 
     String tierName(int tier) {
-        return tier >= 0 && tier < GTValues.VN.length ? GTValues.VN[tier] : projectorOr("native.ui.fixed", "固定");
+        return HologramPaletteChoices.tierName(tier);
     }
 
     List<Integer> availableTiers() {
-        List<Integer> levels = new ArrayList<>();
-        HologramState.Cell cell = candidateCell();
-        if (cell == null) return levels;
-        List<String> roles = cell.candidateRoles();
-        int[] tiers = cell.candidateTiers();
-        List<String> options = ui.config.hatchRoles();
-        int role = Math.floorMod(hatchRole, options.size());
-        for (int i = nextCandidate(cell, 0); i >= 0; i = nextCandidate(cell, i + 1)) {
-            if (i >= tiers.length) continue;
-            if (role > 0 && !options.get(role)
-                .equals(i < roles.size() ? roles.get(i) : "")) continue;
-            if (tiers[i] >= 0 && !levels.contains(tiers[i])) levels.add(tiers[i]);
-        }
-        Collections.sort(levels);
-        return levels;
+        return hatchChoices().tiers(hatchRole);
     }
 
     String directionName(int facing) {
@@ -829,11 +787,7 @@ final class HologramUiConfiguration {
         if (!ui.session.configurationEditable() || profile == null) return;
         if (basic ? !basicPresetActionAvailable() : !hatchPresetApplicable(profile)) return;
         NBTTagCompound config = configuration();
-        config.setInteger("hatchTier", profile.getInteger("tier"));
-        config.setBoolean("hatchDowngrade", profile.getBoolean("downgrade"));
-        config.setBoolean("applyHatchPreset", true);
-        config.removeTag("hatchProfile");
-        if (!basic) config.setTag("hatchProfile", profile.copy());
+        HologramPaletteChoices.profile(config, profile, basic, false);
         presetDrawer = false;
         ui.session.send("configure", config, true);
     }
@@ -842,7 +796,7 @@ final class HologramUiConfiguration {
         if (ui.session.isTutorial()) {
             ui.session.notice = projectorOr(
                 "native.ui.tutorial_isolation_local_hatch_preset_files_are",
-                "演示隔离：不读取或修改本机仓室搭配文件");
+                "回到工作台管理自己的仓室搭配。");
             return;
         }
         HologramConfigurationPresets store = accountPresets();
@@ -1381,7 +1335,7 @@ final class HologramUiConfiguration {
         if (ui.session.isTutorial() && id >= 1712 && id <= 1714) {
             ui.session.notice = projectorOr(
                 "native.ui.tutorial_isolation_local_named_presets_and_last",
-                "演示隔离：本机命名搭配与上次配置不可用，不会读取或保存用户预设");
+                "要查看自己的命名搭配或上次配置，请返回工作台。");
             return true;
         }
         if (id >= 1700 && id < 1704) {
@@ -1796,24 +1750,7 @@ final class HologramUiConfiguration {
 
     private HologramConfigurationPresets accountPresets() {
         if (ui.session.isTutorial() || ui.host == null) return null;
-        var minecraft = ui.host.minecraft();
-        if (minecraft == null) return null;
-        var session = minecraft.getSession();
-        if (session == null) return null;
-        if (session == presetStoreSession) return presetStore;
-        UUID owner = session.func_148256_e()
-            .getId();
-        if (owner == null) return null;
-        Path directory = minecraft.mcDataDir.toPath()
-            .toAbsolutePath()
-            .normalize();
-        if (presetStore == null || !owner.equals(presetStoreOwner) || !directory.equals(presetStoreDirectory)) {
-            presetStore = HologramConfigurationPresets.forPlayer(directory.toFile(), owner);
-            presetStoreOwner = owner;
-            presetStoreDirectory = directory;
-        }
-        presetStoreSession = session;
-        return presetStore;
+        return HologramConfigurationPresets.forClient(ui.host.minecraft());
     }
 
     private List<String> hatchPresetNames() {

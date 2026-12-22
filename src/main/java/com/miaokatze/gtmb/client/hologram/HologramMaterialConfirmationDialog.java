@@ -132,7 +132,7 @@ final class HologramMaterialConfirmationDialog {
         }
 
         default String localSourcesLabel() {
-            return projectorOr("native.ui.material_sources_verified_by_the_server_during", "材料来源：执行时由服务端核验");
+            return projectorOr("native.ui.material_sources_verified_by_the_server_during", "施工取料来源");
         }
 
         default String localVoucherLabel() {
@@ -391,7 +391,7 @@ final class HologramMaterialConfirmationDialog {
                         t.addLine(
                             projectorOr(
                                 "native.ui.recorded_blueprint_cells_are_not_construction_demand",
-                                "原图记录格数不是施工需求；背包同物品数量不代表可扣料。"));
+                                "此处统计蓝图格数；施工用量见「核对材料」。"));
                         return;
                     }
                     if (local && localView.localHatchDelta()) {
@@ -511,8 +511,8 @@ final class HologramMaterialConfirmationDialog {
                 HologramMuiTheme.label(
                     () -> localView.localHatchDelta()
                         ? projectorOr("native.ui.construction_consumption_summary", "施工结束后，聊天栏会汇报实际用量和退料。")
-                        : descriptive() ? projectorOr("native.ui.view_only_no_materials_consumed", "仅供查看，未扣料。")
-                            : projectorOr("native.ui.local_estimate_no_materials_consumed", "本地估算，未扣料。"),
+                        : descriptive() ? projectorOr("native.ui.view_only_no_materials_consumed", "蓝图材料清单")
+                            : projectorOr("native.ui.local_estimate_no_materials_consumed", "预计用料"),
                     14,
                     316,
                     604,

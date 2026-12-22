@@ -913,10 +913,10 @@ public final class HologramUiModuleRegression {
 
     private static void configurationPresetPresence(Path file)
         throws java.io.IOException, ReflectiveOperationException {
-        var storeField = HologramUiConfiguration.class.getDeclaredField("presetStore");
+        var storeField = HologramConfigurationPresets.class.getDeclaredField("presetStore");
         storeField.setAccessible(true);
         Object priorStore = storeField.get(null);
-        var storeSession = HologramUiConfiguration.class.getDeclaredField("presetStoreSession");
+        var storeSession = HologramConfigurationPresets.class.getDeclaredField("presetStoreSession");
         storeSession.setAccessible(true);
         Object priorSession = storeSession.get(null);
         var singleton = net.minecraft.client.Minecraft.class.getDeclaredField("theMinecraft");

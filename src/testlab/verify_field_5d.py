@@ -5,6 +5,7 @@ import argparse
 import bisect
 import json
 import math
+import sys
 from pathlib import Path
 
 
@@ -13,6 +14,9 @@ WINDOWS = ("collapsed-idle", "collapsed-drag", "expanded-idle", "expanded-drag")
 INSET_COLUMNS = ("insetSerial", "sourceSerial", "frames", "view", "scene", "terrain", "meshRevision",
                  "compiledCells", "sections", "failedSections", "newSections", "blocks", "lighting", "tiles",
                  "yawRad", "pitchRad", "span", "centerX", "centerY", "centerZ", "ceiling")
+# Preserve v5 positional decoding verbatim. 6I adds target, path and presentation witnesses.
+COLUMNS_V6 = (*INSET_COLUMNS, "sharedDraws", "sharedSections", "targetSerial", "bufferWidth", "bufferHeight",
+              "openReady", "settled", "presentations")
 CAMERA_PARAMS = INSET_COLUMNS[14:]
 TERRAIN_DETAILS = ("newSections", "blocks", "lighting", "tiles")
 ORIENTATION_SHOTS = ("field-first-person", "field-open")
@@ -33,6 +37,9 @@ SHOTS = ("field-first-person", "field-open", "field-esc", "field-reopen", "field
          "field-iso", "field-iso-return", *(row[2] for row in SITE_MODES[:3]), "field-mask",
          "field-channel-choice", "field-channel-apply", "field-channel", "field-pick", "field-hatch-choice",
          "field-hatch-apply", "field-hatch", *(row[2] for row in SITE_MODES[3:]), "field-restored")
+SHOTS_V6 = tuple(x for k in SHOTS for x in (("field-unfold-first", k, "field-size-smaller", "field-size-restored")
+                 if k == "field-unfolded" else ("field-center-ready", "field-center-pick", k)
+                 if k == "field-restored" else (k,)))
 ESCAPE, LEFT_SHIFT = 1, 42
 RAW_LIMIT = 1280 * 720 * 4 * 900
 MASKS = ("attack", "use", "wheel", "slot")
@@ -97,69 +104,254 @@ def inset_projection(view, label):
     return view
 
 
-def inset_sample(row, label):
-    check(isinstance(row, list) and len(row) == len(INSET_COLUMNS), label + ": missing aligned inset sample")
-    sample = dict(zip(INSET_COLUMNS, row))
+def inset_sample(row, label, version=5):
+    columns = COLUMNS_V6 if version == 6 else INSET_COLUMNS
+    if version == 6 and isinstance(row, dict) and "missing" in row:
+        raise ValueError(label + ": inset unavailable (" + str(row["missing"]) + ")")
+    check(isinstance(row, list) and len(row) == len(columns), label + ": missing aligned inset sample")
+    sample = dict(zip(columns, row))
+    if version == 6:
+        check(all(type(sample[k]) is int for k in columns[21:26])
+              and 0 <= sample["sharedDraws"] <= sample["frames"]
+              and 0 <= sample["sharedSections"] <= sample["sections"]
+              and min(sample["targetSerial"], sample["bufferWidth"], sample["bufferHeight"]) > 0
+              and type(sample["openReady"]) is bool and type(sample["settled"]) is bool
+              and type(sample["presentations"]) is int and sample["presentations"] >= 0,
+              label + ": invalid native/fallback or retained-target counters")
     check(all(type(sample[k]) is int and sample[k] >= (-1 if k == "compiledCells" else 0)
               for k in INSET_COLUMNS[:14]) and min(sample["insetSerial"], sample["sourceSerial"], sample["frames"]) > 0
           and sample["failedSections"] == 0, label + ": invalid inset counters or broken terrain")
     return inset_projection(sample, label)
 
 
-def stationary_v5(trace, slot):
+INSET_TARGET = ("insetSerial", "targetSerial", "bufferWidth", "bufferHeight")
+
+
+def snapshot_v6(trace, key):
+    row = trace[key]
+    check(row.get("attached") is True, key + ": detached WorldInset")
+    sample = inset_sample(row["inset"], key, 6)
+    check(row.get("settled") is sample["settled"] and type(row.get("redrawSerial")) is int
+          and row["redrawSerial"] >= 0, key + ": inconsistent live snapshot")
+    return sample, row["redrawSerial"]
+
+
+def tick_edge_v6(render, tick):
+    # A world notification may queue fresh work after Render END. It can unset settled without rendering,
+    # but it cannot change renderer counters/identity, or settle new work without a following render.
+    return (render["settled"] or not tick["settled"]) and all(
+        tick[k] == render[k] for k in COLUMNS_V6 if k != "settled")
+
+
+def redraw_step(previous, now, drawn, serial, anchor, label, version, pending, result):
+    check(now["insetSerial"] == anchor["insetSerial"], label + ": framebuffer target replaced")
+    check(all(now[k] == anchor[k] for k in CAMERA_PARAMS), label + ": submitted camera moved")
+    deltas = {k: now[k] - previous[k] for k in ("frames", "view", "scene", "terrain", "sourceSerial")}
+    submit = deltas["frames"]
+    check(all(d in (0, 1) for d in deltas.values()) and type(serial) is int and serial - drawn == submit
+          and now["meshRevision"] >= previous["meshRevision"], label + ": skipped/reversed inset counters")
+    if version == 6:
+        check(all(now[k] == anchor[k] for k in INSET_TARGET)
+              and 0 <= now["sharedDraws"] - previous["sharedDraws"] <= submit,
+              label + ": target size/identity changed or native draws not accounted for")
+        check(now["openReady"] and now["presentations"] - previous["presentations"] == 1,
+              label + ": missing/duplicate actual WorldInset presentation")
+    mesh = any(now[k] != previous[k] for k in ("meshRevision", "compiledCells", "sourceSerial"))
+    # Core viewChanges counts refresh as well as movement. A stationary refresh must have independent evidence.
+    check(deltas["view"] == int(mesh) and (not mesh or submit),
+          label + ": Core refresh not backed by a submitted GTMB mesh revision, compilation or source change")
+    details = [now[k] - previous[k] for k in TERRAIN_DETAILS]
+    check(all(d >= 0 for d in details) and (not any(details) or deltas["terrain"])
+          and (not deltas["terrain"] or any(details) or now["sections"] < previous["sections"]
+               or (version == 6 and now["sharedSections"] < previous["sharedSections"])),
+          label + ": no real changed (or unloaded) terrain behind terrain revision")
+    if mesh:
+        pending.add("mesh")
+    if deltas["scene"]:
+        pending.add("scene")
+    if deltas["terrain"]:
+        pending.add("terrain")
+    if submit:
+        check(pending, label + ": framebuffer submission without a fresh invalidation")
+        result["total"] += 1
+        for reason in pending:
+            result[reason] += 1
+        pending.clear()  # Changes are spent at the next submission, also when that is in the following window.
+    if version == 6:
+        check(not pending or not now["settled"], label + ": still-pending invalidations cannot certify stable")
+
+
+def stationary_v5(trace, slot, pending=None):
     """Credit a render once per distinct real invalidation, never for a Core viewChanges increment alone."""
     row = trace["windows"][slot]
     key = row["name"]
     start, end = trace[key + "Start"], trace[key + "End"]
     samples = row.get("insetFrames")
     redraws = row["redrawSerial"]
-    check(trace.get("insetColumns") == list(INSET_COLUMNS) and start.get("attached") is True
-          and end.get("attached") is True and start.get("settled") is True and isinstance(samples, list)
+    version = trace.get("v", 5)
+    check(trace.get("insetColumns") == list(COLUMNS_V6 if version == 6 else INSET_COLUMNS)
+          and start.get("attached") is True and end.get("attached") is True
+          and (version == 6 or start.get("settled") is True) and isinstance(samples, list)
           and len(samples) == len(redraws) == len(row["renderNs"]) > 0,
           key + ": missing complete per-frame live inset evidence or unsettled start")
-    before = inset_sample(start["inset"], key + " start")
-    previous, drawn = before, start["redrawSerial"]
+    if version == 6:
+        before, initial = snapshot_v6(trace, key + "Start")
+        after, final = snapshot_v6(trace, key + "End")
+    else:
+        before, initial = inset_sample(start["inset"], key + " start"), start["redrawSerial"]
+        after, final = inset_sample(end["inset"], key + " end"), end.get("redrawSerial")
+    previous, drawn = before, initial
     check(type(drawn) is int and drawn >= 0, key + ": invalid initial redraw serial")
-    pending = set()
+    if pending is None:
+        pending = set()
     result = dict(total=0, mesh=0, scene=0, terrain=0)
     for i, (raw, serial) in enumerate(zip(samples, redraws)):
         label = f"{key} frame {i}"
-        now = inset_sample(raw, label)
-        check(now["insetSerial"] == before["insetSerial"], label + ": framebuffer target replaced")
-        check(all(now[k] == before[k] for k in CAMERA_PARAMS), label + ": submitted camera moved")
-        deltas = {k: now[k] - previous[k] for k in ("frames", "view", "scene", "terrain", "sourceSerial")}
-        submit = deltas["frames"]
-        check(all(d in (0, 1) for d in deltas.values()) and type(serial) is int and serial - drawn == submit
-              and now["meshRevision"] >= previous["meshRevision"], label + ": skipped/reversed inset counters")
-        mesh = any(now[k] != previous[k] for k in ("meshRevision", "compiledCells", "sourceSerial"))
-        # Core 1.0.18 increments viewChanges on refresh OR movement. The projection above is motionless;
-        # GTMB records its revision/compiled count/source only after the refresh actually submits.
-        check(deltas["view"] == int(mesh) and (not mesh or submit),
-              label + ": Core refresh not backed by a submitted GTMB mesh revision, compilation or source change")
-        details = [now[k] - previous[k] for k in TERRAIN_DETAILS]
-        check(all(d >= 0 for d in details) and (not any(details) or deltas["terrain"])
-              and (not deltas["terrain"] or any(details) or now["sections"] < previous["sections"]),
-              label + ": no real changed (or unloaded) terrain behind terrain revision")
-        if mesh:
-            pending.add("mesh")
-        if deltas["scene"]:
-            pending.add("scene")
-        if deltas["terrain"]:
-            pending.add("terrain")
-        if submit:
-            check(pending, label + ": framebuffer submission without a fresh invalidation")
-            result["total"] += 1
-            for reason in pending:
-                result[reason] += 1
-            pending.clear()  # Core can coalesce scene/terrain, but each change is spent at its next render.
+        now = inset_sample(raw, label, version)
+        redraw_step(previous, now, drawn, serial, before, label, version, pending, result)
         previous, drawn = now, serial
-    check(drawn == end.get("redrawSerial") and previous == inset_sample(end["inset"], key + " end")
+    check(drawn == final and (tick_edge_v6(previous, after) if version == 6 else previous == after)
           and previous["frames"] - before["frames"] == result["total"],
           key + ": last measured frame disagrees with the live end snapshot")
     return result
 
 
-def raw_windows(rows, names=WINDOWS):
+def unfold_v6(trace):
+    """Join the pre-fold target, both folded windows and every post-click Render END; do not infer a draw from silence."""
+    check(trace.get("insetColumns") == list(COLUMNS_V6), "timing lacks the actual Core presentations() counter")
+    def snapshot(key):
+        return snapshot_v6(trace, key)
+
+    def adjacent(end, start):
+        previous, last = snapshot(end)
+        following, current = snapshot(start)
+        check(last == current and tick_edge_v6(previous, following), end + " -> " + start + ": trace splice")
+
+    adjacent("unfoldEnd", "expanded-idleStart")
+    adjacent("expanded-idleEnd", "expanded-dragStart")
+    paused = ("frames", "view", "scene", "terrain", "sharedDraws", "sourceSerial", "meshRevision", "compiledCells",
+              "presentations", "sections", "sharedSections", *TERRAIN_DETAILS)
+    base, before_serial = snapshot("beforeFold")
+    check(base["openReady"] and base["bufferWidth"] == trace["layout"]["bufferWidth"]
+          and base["bufferHeight"] == trace["layout"]["bufferHeight"], "pre-fold physical target does not match layout")
+    def same_target(sample, where):
+        check(all(sample[k] == base[k] for k in INSET_TARGET), where + ": retained camera/framebuffer or size changed")
+
+    def folded(sample, serial, where):
+        same_target(sample, where)
+        check(not sample["openReady"] and serial == before_serial
+              and all(sample[k] == base[k] for k in (*paused, *CAMERA_PARAMS)),
+              where + ": sampling/creation/painting occurred while folded")
+
+    for row in trace["windows"][:2]:
+        k = row["name"]
+        folded(*snapshot(k+"Start"), k+" start")
+        check(isinstance(row.get("insetFrames"), list)
+              and len(row["insetFrames"]) == len(row["renderNs"]) == len(row["redrawSerial"]), k + ": missing folded samples")
+        for i, (raw, serial) in enumerate(zip(row["insetFrames"], row["redrawSerial"])):
+            folded(inset_sample(raw, k, 6), serial, f"{k} frame {i}")
+        folded(*snapshot(k+"End"), k+" end")
+    initial, last = snapshot("unfoldStart")
+    folded(initial, last, "unfold click")
+    row = trace["unfold"]
+    times, frames, serials = row["renderNs"], row["insetFrames"], row["redrawSerial"]
+    click = trace.get("unfoldClickNs")
+    check(type(click) is int and len(times) == len(frames) == len(serials) > 0
+          and trace["windows"][1]["renderNs"][-1] < click < times[0], "unfold edge is missing, backdated, or not aligned")
+    missing_reasons = {"detached", "not-ready", "no-source", "framebuffer-mismatch"}
+    observations = []
+    visible_at = stable_at = None
+    presentations = initial["presentations"]
+    for i, raw in enumerate(frames):
+        if (isinstance(raw, dict) and set(raw) <= {"missing", "presentations"}
+                and raw.get("missing") in missing_reasons):
+            sample, clock = None, raw.get("presentations")
+            check(clock is None or (type(clock) is int and clock >= 0), f"unfold frame {i}: invalid missing-row clock")
+        else:
+            sample = inset_sample(raw, f"unfold frame {i}", 6)
+            clock = sample["presentations"]
+        if sample and sample["openReady"] and presentations is not None and clock > presentations:
+            if visible_at is None:
+                visible_at = i
+            if sample["settled"] and stable_at is None:
+                stable_at = i
+        observations.append(sample)
+        presentations = clock
+    elapsed = lambda i: None if i is None else (times[i]-click)/1e6
+    check(visible_at == 0, f"same-size cached image absent on first render: firstVisibleMs={elapsed(visible_at)}, "
+          f"firstStableMs={elapsed(stable_at)}, first={frames[0]}, rawFrames={len(times)}")
+    previous = initial
+    pending, redraws = set(), dict(total=0, mesh=0, scene=0, terrain=0)
+    for i, (sample, serial) in enumerate(zip(observations, serials)):
+        where = f"unfold frame {i} (+{(times[i]-click)/1e6:.3f} ms)"
+        check(sample is not None, where + ": missing presentation " + str(frames[i]))
+        redraw_step(previous, sample, last, serial, base, where, 6, pending, redraws)
+        previous, last = sample, serial
+    end, end_serial = snapshot("unfoldEnd")
+    check(last == end_serial and tick_edge_v6(previous, end), "unfold trace splice or dropped endpoint")
+    for k in WINDOWS[2:]:
+        for edge in ("Start", "End"):
+            same_target(snapshot(k+edge)[0], k+edge)
+    check(stable_at is not None and times[stable_at]-click <= 12_000_000_000,
+          f"firstVisibleMs={elapsed(visible_at)}, firstStableMs={elapsed(stable_at)}; "
+          f"no stable visible frame within 12 s; retained {len(times)} post-click frames")
+    def checkpoint(i):
+        s = observations[i]
+        return dict(renderIndex=i, elapsedMs=(times[i]-click)/1e6,
+                    **{k: s[k]-initial[k] for k in ("frames", "view", "newSections", "sharedDraws", "presentations")},
+                    sharedSections=s["sharedSections"])
+    return dict(clickNs=click, firstVisible=checkpoint(visible_at), firstStable=checkpoint(stable_at),
+                last=checkpoint(len(frames)-1), stationaryRedraws=redraws, pendingInvalidations=sorted(pending))
+
+
+def capture_v6(trace, meta, index):
+    layouts = {k: layout({"v": 6, "layout": trace[k]}) for k in
+               ("layout", "unfoldedLayout", "smallerLayout", "restoredSizeLayout", "siteLayout")}
+    width = lambda b: b["right"] - b["left"] - 12
+    initial = layouts["layout"]
+    small = layouts["smallerLayout"]
+    check(width(initial) <= 256 and initial == layouts["unfoldedLayout"] == layouts["restoredSizeLayout"]
+          and 80 <= width(small) < width(initial) and small["bufferHeight"] < initial["bufferHeight"]
+          and small["scaleFactor"] == initial["scaleFactor"], "title resize or same-size unfold framebuffer mismatch")
+    b = layouts["siteLayout"]
+    check(all(type(r.get("x")) is int and type(r.get("y")) is int
+              and b["left"]+6 <= r["x"] < b["right"]-6 and b["top"]+22 <= r["y"] < b["bottom"]-6
+              for r in trace["maskActions"]), "negative world input was not exercised inside the read-only inset")
+    moves = trace.get("movement")
+    check(isinstance(moves, list) and [r["name"] for r in moves] == ["forward", "back", "left", "right"]
+          and len({r["key"] for r in moves}) == 4, "missing/distinct bound WASD axes")
+    last = -1
+    for r, (forward, strafe) in zip(moves, ((1, 0), (-1, 0), (0, 1), (0, -1))):
+        f, s = r["forward"], r["strafe"]
+        check(all(type(r[k]) is int for k in ("key", "x", "y", "startTick", "downTick", "upTick"))
+              and r["key"] > 0 and last <= r["startTick"] < r["downTick"] < r["upTick"]
+              and initial["left"]+6 <= r["x"] < initial["right"]-6 and initial["top"]+22 <= r["y"] < initial["bottom"]-6
+              and all(type(n) in (int, float) and math.isfinite(n) for n in (f, s, r["releasedForward"], r["releasedStrafe"]))
+              and (f*forward > 0 if forward else f == 0) and (s*strafe > 0 if strafe else s == 0)
+              and r["releasedForward"] == r["releasedStrafe"] == 0,
+              r["name"] + ": no real native player movement and release in the inset")
+        last = r["upTick"]
+    i = index["field-unfold-first"]["frame"]
+    ts, click = meta["framesNs"], trace.get("filmUnfoldClickNs")
+    check(type(click) is int and i > 0 and ts[i-1] < click <= ts[i],
+          "unfold film skipped the first captured frame following the click")
+    p = trace["centerPick"]
+    site = trace["beforeWorld"]["A"]
+    check(all(type(p.get(k)) is int for k in ("mouseX", "mouseY", "screenWidth", "screenHeight", "x", "y", "z",
+          "priorRank", "expectedRank", "selectedRank", "selectedSlot", "worldInteractions", "pressNs", "drainedNs"))
+          and (p["screenWidth"], p["screenHeight"]) == (b["screenWidth"], b["screenHeight"])
+          and (p["mouseX"], p["mouseY"]) == (p["screenWidth"]//2, p["screenHeight"]//2)
+          and p["mouseX"] >= b["right"] and p["x"] == site["x"] and site["y"] < p["y"] <= site["y"]+3
+          and abs(p["z"]-site["z"]) <= 1 and p["priorRank"] != p["expectedRank"] == p["selectedRank"] >= 0
+          and p["selectedSlot"] == trace["beforeWorld"]["selectedSlot"] and p["worldInteractions"] == 0
+          and type(p["distance"]) in (int, float) and 0 < p["distance"] <= 4.5
+          and ts[index["field-center-ready"]["frame"]] < p["pressNs"] <= p["drainedNs"] <= ts[index["field-center-pick"]["frame"]],
+          "clear viewport click did not select the independently aimed EBF cell")
+    return dict(centerPickFrame=index["field-center-pick"]["frame"], unfoldFirstFrame=i, captureClickToFrameMs=(ts[i]-click)/1e6,
+                movementKeys=[r["key"] for r in moves], sizeWidths=[width(initial), width(small), width(layouts["restoredSizeLayout"])])
+
+
+def raw_windows(rows, names=WINDOWS, *, starts=None):
     check(isinstance(rows, list) and [x["name"] for x in rows] == list(names), "missing/reordered timing windows")
     result = {}
     previous = None
@@ -175,24 +367,32 @@ def raw_windows(rows, names=WINDOWS):
         durations = sorted(b-a for a, b in zip(t, t[1:]))  # exclude warm-up and inter-window gaps
         def pct(p):
             return durations[math.ceil(len(durations) * p) - 1] / 1e6
+        start = r[0] if starts is None else starts[name]
+        check(type(start) is int and 0 <= start <= r[0], name + ": invalid pre-frame redraw baseline")
         result[name] = dict(intervals=len(durations), spanMs=(t[-1] - t[0]) / 1e6,
                             p50Ms=pct(.5), p95Ms=pct(.95), p99Ms=pct(.99), maxMs=durations[-1]/1e6,
-                            redraws=r[-1]-r[0], dragEvents=motions)
+                            redraws=r[-1]-start, dragEvents=motions)
+        if starts is not None:
+            result[name]["firstFrameRedraws"] = r[0]-start
     return result
 
 
-def film_index(meta, file_size, marks):
+def timing_start_key(name):
+    return ("unfold" if name == "expanded-loading" else name) + "Start"
+
+
+def film_index(meta, file_size, marks, shots=SHOTS):
     w, h = meta["width"], meta["height"]
     t = integers(meta["framesNs"], "film", increasing=True)
-    check(type(w) is int and type(h) is int and w > 0 and h > 0 and len(t) >= len(SHOTS)
+    check(type(w) is int and type(h) is int and w > 0 and h > 0 and len(t) >= len(shots)
           and w <= 1280 and h <= 720 and len(t) <= 900 and file_size <= RAW_LIMIT
           and meta["rawByteLimit"] == RAW_LIMIT and file_size == len(t) * w * h * 4
           and "failedFrame" not in meta, "invalid RGBA pair, frame/byte ceiling or failed frame")
-    check([m["name"] for m in marks] == list(SHOTS), "missing/reordered visual marks")
+    check([m["name"] for m in marks] == list(shots), "missing/reordered visual marks")
     stamps = integers([m["ns"] for m in marks], "visual marks", increasing=True)
     result = {}
     last = -1
-    for label, when in zip(SHOTS, stamps):
+    for label, when in zip(shots, stamps):
         idx = bisect.bisect_left(t, when)  # first real frame AFTER the scene witnesses the action
         check(t[0] <= when <= t[-1] and last < idx < len(t), label + ": missing a distinct post-action frame")
         check(type(meta[label]) is int and meta[label] == idx, label + ": claimed keyframe is not first rendered evidence")
@@ -209,6 +409,10 @@ def picture_sanity(raw, meta, index, trace):
     signatures, interiors = {}, {}
     boxes = {"field-first-person": trace["passiveLayout"], "field-open": trace["layout"],
              "field-unfolded": trace["unfoldedLayout"], "field-site": trace["siteLayout"]}
+    if trace["v"] == 6:
+        boxes.update({"field-right-release": trace["layout"], "field-unfold-first": trace["unfoldedLayout"],
+                      "field-folded": trace["unfoldedLayout"],
+                      "field-size-smaller": trace["smallerLayout"], "field-size-restored": trace["restoredSizeLayout"]})
     with raw.open("rb") as frames:
         for name, info in index.items():
             frames.seek(info["frame"]*stride)
@@ -228,10 +432,19 @@ def picture_sanity(raw, meta, index, trace):
                         py = h - 1 - int((b["top"] + 22 + ih * gy / 10) * h / b["screenHeight"])
                         j = 4 * (py*w + px)
                         sample.append(pixels[j:j+3])
-                check(len(set(sample)) >= 4, name + ": blank inset interior")
+                if name != "field-folded":
+                    check(len(set(sample)) >= 4, name + ": blank inset interior")
                 interiors[name] = tuple(sample)
     check(len(set(signatures.values())) >= 4 and signatures["field-open"] != signatures["field-first-person"]
           and signatures["field-open"] != signatures["field-esc"], "no real Field/world transitions in the recorded frames")
+    if trace["v"] == 6:
+        # A nonblank primary world is not an inset. Compare image-interior samples to the same view immediately
+        # before the fold and after settling. Do not require equal pixels in a world with moving entities.
+        first, folded = interiors["field-unfold-first"], interiors["field-folded"]
+        def distance(a, b):
+            return sum(abs(x-y) for p, q in zip(a, b) for x, y in zip(p, q))
+        check(any(distance(first, interiors[k]) < distance(folded, interiors[k])
+                  for k in ("field-right-release", "field-unfolded")), "first unfolded image lacks the retained scene")
     check(interiors["field-open"] != interiors["field-site"], "monitor image unchanged between distinct real scenes")
 
 
@@ -475,7 +688,7 @@ def check_inset_orientations(trace, iso):
 
 
 def check_capture(trace):
-    check(trace.get("v") in (4, 5), "capture predates the read-only two-view evidence contract")
+    check(trace.get("v") in (4, 5, 6), "capture predates the read-only two-view evidence contract")
     check(trace.get("sharedInsetReused") is True, "held blueprint did not reuse the shared inset across Field owners")
     first_person(trace["escaped"])
     check(all(abs(trace["escaped"][k] - trace["firstPerson"][k]) < .01 for k in ("yaw", "pitch")),
@@ -543,7 +756,7 @@ def verify(root):
           and receipt["forcedStop"] is False and cleanup.get("helperRemoved") is True
           and cleanup.get("worldDeleted") is True, "not a passing restored registered client")
     trace = host["field5d"]
-    check(type(trace["v"]) is int and trace["v"] in (1, 2, 3, 4, 5)
+    check(type(trace["v"]) is int and trace["v"] in (1, 2, 3, 4, 5, 6)
           and receipt["runId"] == host["runId"] == trace["runId"], "wrong trace/run")
     if trace["v"] >= 3:
         check(trace.get("retiredSharedInset") is True, "shared inset survived fixture restoration")
@@ -552,37 +765,68 @@ def verify(root):
           "private focus or large fixture evidence missing")
     first_person(trace["firstPerson"])
     first_person(trace["finalFirstPerson"])
+    if trace["v"] == 6:
+        check(trace["showcaseCells"] == 15937, "not the 15937-cell 6I cathedral")
+        box = trace["layout"]
+        check(box["right"] - box["left"] - 12 <= 256, "initial inset exceeds the 6I logical size cap")
     mode = trace["mode"]
+    cameras = {}
     for name in (("largeCamera", "unfoldCamera", "siteCamera") if mode == "capture" else ("largeCamera",)):
         cam = trace[name]
         check(cam["sections"] > 0 and cam["failedSections"] == 0 and cam["frames"] > 0,
               "native scene not presented: " + name)
+        if trace["v"] == 6:
+            check(type(cam.get("sharedDraws")) is int and 0 <= cam["sharedDraws"] <= cam["frames"]
+                  and type(cam.get("sharedSections")) is int and 0 <= cam["sharedSections"] <= cam["sections"],
+                  name + ": invalid or missing shared versus fallback accounting")
+            cameras[name] = {"frames": cam["frames"], "sharedDraws": cam["sharedDraws"],
+                             "sharedSections": cam["sharedSections"], "sections": cam["sections"],
+                             "lastPath": "native-shared" if cam["sharedSections"] else "independent-fallback"}
     common = dict(schemaVersion=trace["v"], runId=trace["runId"], mode=mode, layout=layout(trace), isoKey=trace["isoKeyName"],
                   syntheticDesktopFocus=trace["syntheticDesktopFocus"], largeCells=trace["showcaseCells"])
+    if cameras:
+        common["terrainPaths"] = cameras
     if mode == "timing":
         if trace["v"] >= 4:
             layout({"v": trace["v"], "layout": trace["passiveLayout"]})
         check(trace["rgbaFrames"] == 0 and trace["marks"] == [] and not (root / "field-5d.rgba").exists()
               and not (root / "field-5d.json").exists(), "film readback contaminated timing")
+        pending = None
         if trace["v"] >= 2:
             names = (*WINDOWS[:2], "expanded-loading", *WINDOWS[2:])
-            windows = raw_windows([*trace["windows"][:2], trace["unfold"], *trace["windows"][2:]], names)
-            check(trace["unfoldEnd"] == trace["expanded-idleStart"]
-                  and trace["expanded-idleStart"]["settled"] is True and trace["quietNs"] >= 350_000_000,
-                  "unfold did not settle within the bounded warm-up")
+            starts = ({k: trace[timing_start_key(k)]["redrawSerial"] for k in names} if trace["v"] == 6 else None)
+            windows = raw_windows([*trace["windows"][:2], trace["unfold"], *trace["windows"][2:]], names, starts=starts)
+            if trace["v"] == 6:
+                loading = unfold_v6(trace)
+                windows["expanded-loading"].update(loading)
+                pending = set(loading["pendingInvalidations"])
+            else:
+                check(trace["unfoldEnd"] == trace["expanded-idleStart"]
+                      and trace["expanded-idleStart"]["settled"] is True and trace["quietNs"] >= 350_000_000,
+                      "unfold did not settle within the bounded warm-up")
             if trace["v"] < 5:
                 windows["expanded-idle"]["sceneOrTerrainRedraws" if trace["v"] == 4 else "terrainRedraws"] = stationary(trace)
         else:
             windows = raw_windows(trace["windows"])
         if trace["v"] >= 4:
-            if trace["v"] == 5:
+            if trace["v"] >= 5:
                 for slot in (2, 3):
-                    windows[WINDOWS[slot]]["stationaryRedraws"] = stationary_v5(trace, slot)
+                    windows[WINDOWS[slot]]["stationaryRedraws"] = stationary_v5(trace, slot, pending)
             else:
                 windows["expanded-drag"]["sceneOrTerrainRedraws"] = stationary(trace, 3)
             for k in WINDOWS[:2]:
                 check(trace[k + "Start"]["redrawSerial"] == trace[k + "End"]["redrawSerial"],
                       k + ": folded monitor repainted")
+        if trace["v"] == 6:
+            keys = ("frames", "view", "scene", "terrain", "newSections", "sharedDraws", "presentations")
+            for k in (*WINDOWS, "expanded-loading"):
+                start_key = timing_start_key(k)
+                a, _ = snapshot_v6(trace, start_key)
+                b, _ = snapshot_v6(trace, start_key[:-5]+"End")
+                stats = {key: b[key]-a[key] for key in keys}
+                check(windows[k]["redraws"] == stats["frames"], k + ": whole-window redraws disagree with inset frames")
+                stats.update(fallbackDraws=stats["frames"]-stats["sharedDraws"], sharedSections=b["sharedSections"])
+                windows[k]["insetWork"] = stats
         for k in WINDOWS:
             draws = windows[k]["redraws"]
             if (trace["v"] >= 4 and k in WINDOWS[2:]) or (k == "expanded-idle" and windows[k].get("terrainRedraws", 0)):
@@ -590,19 +834,47 @@ def verify(root):
             check(draws > 0 if k == "expanded-drag" else draws == 0,
                   f"{k}: unexpected redraw count {draws} ({trace.get(k+'Start')} -> {trace.get(k+'End')})")
         return {**common, "windows": windows, "redrawExpectationsMet": True,
-                "perFrameInvalidationsVerified": trace["v"] == 5}
+                "perFrameInvalidationsVerified": trace["v"] >= 5}
     check(mode == "capture" and trace["windows"] == [], "capture cannot certify performance")
     slots = check_capture(trace)
     meta = read(root / "field-5d.json")
     check(meta["runId"] == trace["runId"] and meta["framesNs"] and type(trace["rgbaFrames"]) is int
           and len(meta["framesNs"]) == trace["rgbaFrames"], "capture/run mismatch")
     raw = root / "field-5d.rgba"
-    index = film_index(meta, raw.stat().st_size, trace["marks"])
+    index = film_index(meta, raw.stat().st_size, trace["marks"], SHOTS_V6 if trace["v"] == 6 else SHOTS)
     actions = check_film_actions(trace, meta, index)
+    if trace["v"] == 6:
+        actions.update(capture_v6(trace, meta, index))
     actions["siteModes"] = check_site_mode_frames(trace, meta["framesNs"], index)
     picture_sanity(raw, meta, index, trace)
     return {**common, "inventorySlots": slots, "captureActions": actions, "reviewRequired": True,
-            "insetOrientationsVerified": trace["v"] == 5, "keyframes": index}
+            "insetOrientationsVerified": trace["v"] >= 5, "keyframes": index}
+
+
+def raw_counterexample(root):
+    """A failed acceptance still has measured frame tails. Never turn diagnostics into a passing receipt."""
+    receipt = json.loads((root/"receipt.json").read_text(encoding="utf-8-sig"))
+    host = receipt["checks"]
+    trace = host["field5d"]
+    if not (receipt["module"] == "gtmb" and host["realClient"] is True and host["profile"] == "iso-projection"
+            and receipt["runId"] == trace["runId"] == host["runId"] and trace["v"] == 6 and trace["mode"] == "timing"):
+        return {}
+    raw = {}
+    for row in [*trace.get("windows", []), trace.get("unfold", {})]:
+        k = row.get("name")
+        if k not in (*WINDOWS, "expanded-loading") or k in raw:
+            continue
+        try:
+            start = trace.get(timing_start_key(k), {}).get("redrawSerial")
+            serials = row["redrawSerial"]
+            anchored = serials and type(start) is int and 0 <= start <= serials[0]
+            series = raw_windows([row], [k], starts={k: start} if anchored else None)
+            if not anchored:
+                series[k]["renderEndIntervalRedraws"] = series[k].pop("redraws")
+            raw.update(series)
+        except (KeyError, TypeError, ValueError):
+            pass  # Incomplete clocks are still in the original receipt; don't invent percentiles.
+    return {"accepted": False, "runId": trace["runId"], "completeRawWindows": raw} if raw else {}
 
 
 if __name__ == "__main__":
@@ -612,4 +884,10 @@ if __name__ == "__main__":
     try:
         print(json.dumps(verify(args.client), ensure_ascii=False, indent=2))
     except (KeyError, TypeError, OSError, ValueError) as error:
+        try:
+            diagnostic = raw_counterexample(args.client)
+        except (AttributeError, KeyError, TypeError, OSError, ValueError):
+            diagnostic = {}
+        if diagnostic:
+            print(json.dumps(diagnostic, ensure_ascii=False), file=sys.stderr)
         cli.exit(1, f"{error}\n")

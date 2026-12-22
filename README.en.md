@@ -26,11 +26,11 @@
 
 | Item | Details |
 | --- | --- |
-| **Current Version** | `v1.0.36` |
+| **Current Version** | `v1.0.37` |
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**; 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Installation** | Required on **both client and server** (use standard runtime JARs, not `-dev.jar` or `-sources.jar`) |
-| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.18+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | [MIAOKATZE Core](https://github.com/MIAOKATZE/MIAOKATZE-Core) **1.0.19+**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 | **Usage &amp; Controls** | Keybindings, build steps, and admin commands are documented on the [Wiki](https://miaokatze.com/guide/gtmb) |
 
@@ -171,7 +171,7 @@ Search every multiblock controller in the pack and generate accurate structure p
 
 **Change the structure tier.** Open the structure and press **O** or use **Structure tier / Channels** on the left toolbar. Use **− / +** to step between available choices, or click the row to see all options. A channel affects all linked parts of that structure. Choose the inherited setting to follow the main value. In replacement mode you can restore the value found on site.
 
-**Check coils and hatches.** Electric Blast Furnace coil options highlight affected cells and count hidden ones. Estimates indicate material matches only. Stock counts include the main inventory only. Select several hatch positions and choose a candidate to check model and facing. If all positions are compatible, click the same row marked ✓ to apply and return to the preview. A conflict keeps the selection and candidate list open.
+**Check coils and hatches.** Before changing Electric Blast Furnace coils, check the outlines and hidden count. Channel outlines show linked cells; material matches help you find cells to inspect. Stock counts cover your main inventory. Select several hatches and click a candidate to check models and facings. When all fit, click the row marked ✓ again to apply. A conflict leaves the selection open so you can choose another candidate.
 
 **Change one block.** Select a casing and press **B** to change its target. To switch to channel settings, use the button in that window or the selection toolbar. A single material that matches exactly one channel opens its options directly. Multiple selections or ambiguous matches open the list. In hatch presets, drag from a compatible casing along a highlighted direction and release to set the facing. Drag back to cancel.
 
@@ -207,19 +207,23 @@ Built-in **LittleTiles** lettering and pixel-art engines convert custom signage 
 
 ### First-person and isometric placement
 
-Choose **Normal** or **Isometric**. In first person, check the landing spot in the live inset and right-click to lock. Press **V** for an overhead view and press it again to return. Use your bound ISO key if you changed it. Hold **Shift** when starting placement to revisit a saved choice.
+Choose **Normal** or **Isometric** when starting placement. In first person, aim at the spot and **right-click to lock** the green preview. Choose **Unlock** in the sidebar to pick a new spot. Press **V** for full isometric view and press it again to return. Use your bound ISO key if you changed it. Hold **Shift** when starting placement to choose the view again.
 
-**Shift + V** opens the side panel in first person. **Esc** closes it. Arrow keys nudge a free projection by one block. Use **− / +** for height. The inset is read-only. Switch to full ISO to orbit, zoom or double-click the projection to move it. An old saved Field preference opens Normal with the panel visible.
+**First-person action panel:** **Shift + V** toggles it. You can walk and select cells with the panel open. The arrow keys nudge one block at a time; the sidebar’s **− / +** adjusts height. Use the arrow on the inset to fold or unfold it, **+ / −** to resize it, and **Ctrl + mouse wheel** over its picture to zoom.
 
-For a single locked controller, left-click a projected cell with the projector. Alternatively, keep the projector in its original hotbar slot and right-click a nearby cell with a compatible hatch to edit the preview. Switch back to the projector for material review. Changing dimension or leaving the projection idle for three minutes dismisses it, with a warning fifteen seconds before timeout.
+**Edit hatches:** lock a single-machine projection, keep the projector in its original hotbar slot, and **right-click a projected cell with a compatible hatch** to swap it in. With an empty hand or the projector, right-click a hatch to clear it or another eligible cell to open the left sidebar. Equip the projector and **Shift + right-click to check materials**. Changing dimension or leaving the preview idle for three minutes dismisses it, with a warning fifteen seconds before timeout.
 
-In ISO, click a cell and press **O** for channels or **B** for replacements. Hold **Ctrl** to add cells or press **T** to select similar parts. Batch changes preserve each facing. A conflict keeps the entire selection unchanged. Drag a single hatch to aim it. After **Update preview**, use **Ctrl + Z / Y** to undo or redo draft changes.
+**Full isometric view:** left-click a cell, then press **O** for channels or **B** for replacements. Hold **Ctrl** to add cells, or press **T** to select similar parts. Batch changes preserve each facing; if one cell conflicts, the selection stays unchanged. Drag a single hatch to aim it. After **Update preview**, use **Ctrl + Z / Y** to undo or redo. To move a locked projection from above, double-click it and drag an axis handle.
 
-**Shift + right-click** an installed controller with the projector to inspect it in place.
+With the projector equipped, a **plain right-click on an installed controller** opens its structure workbench. Closing the workbench dismisses the projection. To inspect the machine where it stands, use the controls below.
 
 ### Inspect an installed controller in place
 
-Hold the projector, enter isometric view (default **V**), and click a nearby installed GT controller when no other edit is active. The projection stays aligned to the machine. Use **Channels** for an entire group, or pick a single cell in **Hatches** to choose a model and drag its facing. **Apply** changes only this preview. **Leave** discards it instead of carrying the settings to another controller. **Diff** shows what differs; **Check stock** opens the material review over the current isometric view, not the blueprint workspace. Back closes only the review and keeps the target and camera. Nothing is bought or placed until you confirm.
+With the projector equipped, **Shift + right-click** an installed GT controller in first person, or **left-click the controller** in full isometric view. Finish any placement, drag or box selection first. The projection aligns with the machine’s position and facing.
+
+Use **Channels** to change a whole group, or **Hatches** to pick one cell, swap its model and drag its facing. Click **Apply**. Choose **Check stock** for the materials list; **Back** returns to the same machine. **Leaving discards this controller’s preview draft.** In ISO, press Esc to leave the controller, then Esc again to return to first person.
+
+**Diff** marks missing cells in yellow, conflicts in red and unknown cells in purple. Cyan marks your selection. Up to eight examples per category are drawn; the count covers the whole preview. Hover over **Diff** to see the area affected by your edit.
 
 ## Material Verification, AE Autocrafting &amp; Safe Sharing
 

@@ -565,6 +565,21 @@ class HologramPlacementViewPhase6ATest {
     }
 
     @Test
+    void ordinaryControllerOpensTheWorkbenchAndExplicitSiteActionsStayWired() throws Exception {
+        assertTrue(
+            refs("HologramClient.use")
+                .containsAll(java.util.Arrays.asList("HologramScreen.localController", "HologramScreen.openFrom")));
+        assertTrue(refs("HologramClient.cameraRotationClick").contains("HologramIsoSite.select"));
+        assertTrue(
+            refs("HologramMaterialConfirmationDialog.back").containsAll(
+                java.util.Arrays.asList(
+                    "HologramMaterialConfirmationDialog$LocalAction.BACK",
+                    "HologramMaterialConfirmationDialog$LocalView.localAction")));
+        assertTrue(refs("HologramIsoMaterialReviewScreen.returnToWorld").contains("Minecraft.displayGuiScreen"));
+        assertTrue(refs("HologramIsoSiteEditor.apply", true).contains("HologramScreen.applyIsoSiteDraft"));
+    }
+
+    @Test
     void ordinaryViewExitDoesNotClearTheSiteLikeExplicitEscape() throws Exception {
         String clear = "HologramIsoSite.clear";
         for (String route : new String[] { "HologramFieldScreen.finish", "HologramFieldScreen.onGuiClosed",

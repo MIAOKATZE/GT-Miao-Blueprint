@@ -219,7 +219,7 @@ final class HologramEditorCommands extends HologramEditorBindings {
                     .isEmpty() ? projectorOr("native.ui.already_at_the_area_overview", "当前已是区域总览") : "";
             case "sources" -> editable ? "" : ui.session.editingReason();
             case "modeBuild" -> editable ? "" : ui.session.editingReason();
-            case "modeReplace", "modeRemove" -> projectorOr("native.ui.blueprints_build_only", "蓝图仅支持建造；施工须另行核对材料。");
+            case "modeReplace", "modeRemove" -> projectorOr("native.ui.blueprints_build_only", "蓝图使用建造模式。");
             case "process" -> !editable ? ui.session.editingReason()
                 : HologramGuidance.authorWorkspace(ui.session.state()) ? ""
                     : projectorOr("native.ui.this_is_not_a_processable_author_blueprint", "当前不是可处理的作者蓝图");

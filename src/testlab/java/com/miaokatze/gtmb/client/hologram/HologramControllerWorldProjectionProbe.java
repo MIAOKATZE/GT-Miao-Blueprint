@@ -29,7 +29,7 @@ final class HologramControllerWorldProjectionProbe {
     private final NetHandlerPlayClient connection;
     private final TileEntity tile;
     private final ItemStack projector;
-    private final int slot;
+    private final int slot, closedTick;
     private final int x, y, z;
     private final long previousGeneration, closedAt;
     private boolean passed;
@@ -73,6 +73,7 @@ final class HologramControllerWorldProjectionProbe {
         report.put("anchor", new int[] { x, y, z });
         report.put("targetCells", target.cells.size());
         report.put("missingAtClose", target.data.getInteger("siteMissing"));
+        closedTick = actor.ticksExisted;
         closedAt = System.nanoTime();
         mc.displayGuiScreen(null);
     }
@@ -88,28 +89,19 @@ final class HologramControllerWorldProjectionProbe {
                 && ItemStack.areItemStacksEqual(projector, actor.getHeldItem()),
             "Live world, controller, connection or held projector changed before the world witness");
         var witness = MiaoVisonLiteRenderer.lastWorldRenderWitness();
-        if (witness != null && witness.generation > previousGeneration) {
-            report.put("lastDrawSameSnapshot", witness.state == target);
-            report.put("lastDrawLists", witness.lists);
-            report.put("lastDrawGeometry", witness.geometry);
-            report.put("lastDrawGhosts", witness.ghosts);
-            if (mc.currentScreen == null && witness.state == target
-                && !witness.moving
-                && witness.anchorX == x
-                && witness.anchorY == y
-                && witness.anchorZ == z
-                && witness.lists > 0
-                && witness.geometry > 0
-                && witness.ghosts > 0) {
-                report.put("closeToWorldDrawNanos", System.nanoTime() - closedAt);
-                report.put("passed", true);
-                passed = true;
-                return true;
-            }
-        }
         require(
-            System.nanoTime() - closedAt < LIMIT_NANOS,
-            "No real controller ghost world draw after ordinary GUI close");
+            HologramLocalControllerGhost.retainedPreview(mc) == null && !HologramIsoSite.hasTarget(),
+            "Closing the workbench created an unsolicited controller projection");
+        require(
+            witness == null || witness.generation <= previousGeneration || witness.state != target,
+            "Closed workbench snapshot was submitted to the world renderer");
+        if (mc.currentScreen == null && actor.ticksExisted - closedTick >= 10) {
+            report.put("observedTicks", actor.ticksExisted - closedTick);
+            report.put("passed", true);
+            passed = true;
+            return true;
+        }
+        require(System.nanoTime() - closedAt < LIMIT_NANOS, "Client stopped ticking after closing workbench");
         return false;
     }
 

@@ -810,6 +810,8 @@ final class HologramNativeTargetPlanRegression {
                     1,
                     new String[0],
                     new ITexture[0][][]));
+            com.miaokatze.gtmb.client.hologram.HologramPaletteDetailRegression
+                .carriedPreset(new ItemStack(block, 1, RAW_ID));
             verifyFormedPieces(block);
             verifyControllerFacing(block);
             NBTTagCompound channels = new NBTTagCompound();

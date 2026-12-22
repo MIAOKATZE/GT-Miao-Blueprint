@@ -269,14 +269,13 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private String reason() {
-        return editable()
-            ? projectorOr("native.ui.updates_the_plan_only_construction_still_requires", "仅更新规划；施工仍需原材料核对与确认。")
+        return editable() ? projectorOr("native.ui.updates_the_plan_only_construction_still_requires", "可编辑当前规划。")
             : ui.session.editingReason();
     }
 
     private String presetFileReason() {
         return ui.session.isTutorial()
-            ? projectorOr("native.ui.tutorial_isolation_user_hatch_presets_and_last", "演示隔离：不读取或修改用户的仓室搭配和上次配置文件。")
+            ? projectorOr("native.ui.tutorial_isolation_user_hatch_presets_and_last", "在本课中试用仓室搭配。")
             : reason();
     }
 
@@ -536,7 +535,7 @@ final class HologramEditorConfigurationDialogs {
             if (index < 0) return projectorOr("native.channel.no_step", "没有相邻候选，可打开列表选择。");
             NBTTagCompound option = capabilityRow(slot).getTagList("options", 10)
                 .getCompoundTagAt(index);
-            return projectorOr("native.channel.step", "切换到 %1$s，仅更新规划。", ui.config.capabilityOptionLabel(option));
+            return projectorOr("native.channel.step", "切换到 %1$s", ui.config.capabilityOptionLabel(option));
         }).width(24)
             .height(26);
         ui.shell.registerTarget("config.capability." + (delta < 0 ? "previous." : "next.") + slot, button);
@@ -651,7 +650,7 @@ final class HologramEditorConfigurationDialogs {
                 () -> ui.config.nativeController() ? projectorOr("native.selection.tier_filter", "按等级筛选目标。")
                     : projectorOr(
                         "native.ui.cycle_this_cell_s_actual_candidate_tiers",
-                        "沿本格实际候选等级切换；指定类型时沿用原自动选首个合法候选行为。")).width(28));
+                        "在这格可用的等级间切换。更换类型时，先选中第一个可用型号。")).width(28));
         row.child(
             action(
                 98,
@@ -684,15 +683,7 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private String candidateLabel(ItemStack stack, HologramState.Cell cell, int index) {
-        String name = stack.getDisplayName();
-        if (ui.config.nativeController()) {
-            int[] tiers = cell.candidateTiers();
-            if (index < tiers.length && tiers[index] >= 0) {
-                String tier = ui.config.tierName(tiers[index]);
-                if (!name.endsWith("(" + tier + ")")) return "[" + tier + "] " + name;
-            }
-        }
-        return name;
+        return HologramPaletteChoices.label(stack, cell, index, ui.config.nativeController());
     }
 
     private String candidateCount(int index) {
@@ -823,7 +814,7 @@ final class HologramEditorConfigurationDialogs {
                     },
                         () -> ui.config.nativeRoleOffset() + slot < ui.config.hatchRoles()
                             .size(),
-                        () -> projectorOr("native.ui.types_come_from_this_cell_s_actual", "类型仅来自当前格实际结构声明，不是全局设备类型表。")),
+                        () -> projectorOr("native.ui.types_come_from_this_cell_s_actual", "这格可用的仓室类型")),
                     22,
                     () -> ui.config.nativeRoleOffset() + slot < ui.config.hatchRoles()
                         .size()));
@@ -1035,16 +1026,15 @@ final class HologramEditorConfigurationDialogs {
     }
 
     private ItemStack inventoryStack(int row) {
-        if (ui.preview.sourceTargets()) return ui.preview.sourceStack(ui.preview.sourceOffset + row);
-        int slot = row / 9 == 3 ? row % 9 : 9 + row;
-        return ui.host.minecraft().thePlayer == null ? null
-            : ui.host.minecraft().thePlayer.inventory.mainInventory[slot];
+        return ui.preview.sourceTargets()
+            ? HologramPaletteDetail.source(ui.session.state(), ui.preview.sourceOffset + row)
+            : HologramPaletteDetail.inventory(ui.host.minecraft(), row);
     }
 
     private void selectInventory(int row) {
         if (inventoryStack(row) == null) return;
         if (ui.preview.sourceTargets()) ui.preview.sourceChoice(ui.preview.sourceOffset + row);
-        else ui.preview.inventorySlot(row / 9 == 3 ? row % 9 : 9 + row);
+        else ui.preview.inventorySlot(HologramPaletteChoices.inventorySlot(row));
     }
 
     private ModularPanel inventory() {
@@ -1056,7 +1046,7 @@ final class HologramEditorConfigurationDialogs {
                 () -> ui.preview.sourceTargets() ? projectorOr("native.ui.main_inventory_363", "主背包")
                     : projectorOr("native.ui.main_inventory_369", "✓ 主背包"),
                 () -> true,
-                () -> projectorOr("native.ui.select_a_real_inventory_sample_no_items", "选择真实库存样本，不消耗物品。")).expanded());
+                () -> projectorOr("native.ui.select_a_real_inventory_sample_no_items", "从库存中选择样本。")).expanded());
         tabs.child(
             action(
                 17,
@@ -1076,7 +1066,7 @@ final class HologramEditorConfigurationDialogs {
             note(
                 () -> projectorOr(
                     "native.ui.select_targets_on_the_left_ctrl_for",
-                    "左侧点选目标，Ctrl 多选；点击样本后应用，或拖到选区；不消耗物品。")));
+                    "在左侧点选目标，按住 Ctrl 可多选。选择样本后点应用，也可拖到选区。")));
         ListWidget<IWidget, ?> grid = list();
         for (int row = 0; row < 4; row++) {
             Flow line = Flow.row()
@@ -1114,9 +1104,7 @@ final class HologramEditorConfigurationDialogs {
                     : (projectorOr("native.ui.apply_to_selected", "应用到所选") + " ") + ui.preview.selection()
                         .size() + (" " + projectorOr("native.ui.cells_61", "格")),
                 () -> editable() && ui.preview.canInventoryPin() && ui.preview.pickedTarget() != null,
-                () -> projectorOr(
-                    "native.ui.all_selected_cells_must_pass_validation_together",
-                    "全部所选格通过校验后一起替换；只更新规划，不消耗物品。")));
+                () -> projectorOr("native.ui.all_selected_cells_must_pass_validation_together", "全部所选格都兼容时，一起替换。")));
         Flow footer = row();
         footer.child(
             action(
@@ -1135,7 +1123,7 @@ final class HologramEditorConfigurationDialogs {
                     : ui.session.state().data.getString("status")));
         return dialog(
             "inventory",
-            () -> projectorOr("native.ui.choose_blocks_hatches_no_item_consumption", "选择方块 / 仓室 · 不消耗物品"),
+            () -> projectorOr("native.ui.choose_blocks_hatches_no_item_consumption", "选择方块或仓室"),
             content,
             () -> ui.router.activate(64),
             360).width(() -> Math.min(346, Math.max(160, ui.host.screenWidth() / 2 - 18)), Unit.Measure.PIXEL)
@@ -1152,7 +1140,7 @@ final class HologramEditorConfigurationDialogs {
                         "native.ui.recognize_world_material_channels_while_keeping_independent",
                         "识别现场材质信道，保留独立仓室与朝向。")
                     : projectorOr("native.ui.clear_custom_targets_and_restore_the_structure", "清除自定义目标，恢复结构默认规划。")));
-        content.child(note(() -> projectorOr("native.ui.updates_only_the_plan_does_not_build", "仅更新规划，不施工，也不删除已存预设。")));
+        content.child(note(() -> projectorOr("native.ui.updates_only_the_plan_does_not_build", "确认后更新当前规划。")));
         content.child(
             note(
                 () -> ui.config.resetCalibration()
@@ -1222,8 +1210,8 @@ final class HologramEditorConfigurationDialogs {
             tooltipBuilder(
                 t -> t.addLine(
                     inventoryStack(row) == null ? projectorOr("native.ui.empty", "空")
-                        : inventoryStack(row).getDisplayName() + (" "
-                            + projectorOr("native.ui.click_to_select_a_sample_or_drag", "· 点击选择样本，或拖到预览格；不消耗物品。"))));
+                        : inventoryStack(row).getDisplayName()
+                            + (" " + projectorOr("native.ui.click_to_select_a_sample_or_drag", "· 点选样本，或将它拖到预览格。"))));
             tooltipAutoUpdate(true);
         }
 
@@ -1232,7 +1220,8 @@ final class HologramEditorConfigurationDialogs {
         }
 
         private int choice() {
-            return ui.preview.sourceTargets() ? ui.preview.sourceOffset + row : row / 9 == 3 ? row % 9 : 9 + row;
+            return ui.preview.sourceTargets() ? ui.preview.sourceOffset + row
+                : HologramPaletteChoices.inventorySlot(row);
         }
 
         private boolean selected() {

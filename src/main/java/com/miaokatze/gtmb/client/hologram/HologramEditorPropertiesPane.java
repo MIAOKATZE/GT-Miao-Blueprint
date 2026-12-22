@@ -162,8 +162,7 @@ final class HologramEditorPropertiesPane {
                 112,
                 () -> projectorOr("native.ui.copy", "复制"),
                 () -> ui.session.editable() && ui.session.selectedCell() != null,
-                () -> projectorOr("native.ui.copy_selected_targets_using_the_current_mode", "复制所选目标；沿用当前模式的剪贴板语义。"))
-                    .expanded());
+                () -> projectorOr("native.ui.copy_selected_targets_using_the_current_mode", "复制所选目标及其配置。")).expanded());
         edit.child(
             action(
                 113,
@@ -183,9 +182,7 @@ final class HologramEditorPropertiesPane {
                     .isEmpty(),
                 () -> ui.config.nativeController() ? nativeRestoreTip()
                     : authorOverview()
-                        ? projectorOr(
-                            "native.ui.delete_the_author_selection_using_the_existing",
-                            "删除当前作者选区，沿用原结构完整性和锚点校验。")
+                        ? projectorOr("native.ui.delete_the_author_selection_using_the_existing", "从蓝图中移除所选内容。")
                         : projectorOr("native.ui.restore_the_source_declaration_s_default_target", "按来源声明恢复默认目标。"))
                             .expanded());
         materialTarget.child(
@@ -193,7 +190,7 @@ final class HologramEditorPropertiesPane {
                 61,
                 () -> projectorOr("native.ui.inventory_materials", "背包选材"),
                 () -> ui.session.editable() && ui.config.targetEditingMode(),
-                () -> projectorOr("native.ui.select_a_real_item_sample_to_replace", "选择真实物品样本，替换全部所选格；不消耗物品。"))
+                () -> projectorOr("native.ui.select_a_real_item_sample_to_replace", "选一个物品样本，替换所有选中格的目标。"))
                     .widthRelOffset(.5f, -1)
                     .onUpdateListener(w -> w.setEnabled(!ui.config.nativeController()), true));
         target.child(materialTarget);
@@ -280,7 +277,7 @@ final class HologramEditorPropertiesPane {
                     () -> nativeController ? ui.host.parent()
                         .nativeActionSelectionBlocker(action)
                         : ui.session.configurationEditable()
-                            ? projectorOr("native.ui.blueprints_build_only", "蓝图仅支持建造；施工须另行核对材料。")
+                            ? projectorOr("native.ui.blueprints_build_only", "蓝图使用建造模式。")
                             : ui.session.editingReason()).expanded());
         }
         source.child(modes);
@@ -439,9 +436,7 @@ final class HologramEditorPropertiesPane {
                 () -> ui.session.editable() && ui.preview.previewInteractive()
                     && ui.session.state().data.getBoolean("target")
                     && ui.session.state().data.getBoolean("supported"),
-                () -> projectorOr(
-                    "native.ui.uses_the_existing_reset_confirmation_does_not",
-                    "沿用原重置 / 校准确认；不施工、不删除已保存预设。")));
+                () -> projectorOr("native.ui.uses_the_existing_reset_confirmation_does_not", "查看重置或校准会改变哪些自定义目标。")));
         materials.child(
             label(
                 () -> ui.session.state().data.getBoolean("localStandardController") ? ui.host.parent()
@@ -557,7 +552,7 @@ final class HologramEditorPropertiesPane {
                     .nativeControllerState()
                     .action());
         if (ui.session.state().nativeViewport != null)
-            return projectorOr("native.ui.view_materials_for_the_current_blueprint_version", "按当前蓝图版本查看材料，不提交施工。");
+            return projectorOr("native.ui.view_materials_for_the_current_blueprint_version", "查看这版蓝图的材料清单。");
         if (finishedWholeNativePlacement()) return "";
         if (ui.review.nativeMaterialInspectionReady())
             return ui.session.nativeConstructionEditable(ui.config.configuration()) ? ""
