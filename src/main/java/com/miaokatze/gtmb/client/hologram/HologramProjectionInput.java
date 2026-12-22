@@ -53,16 +53,15 @@ final class HologramProjectionInput {
         double obstacle) {
         double limit = reach(range, obstacle);
         if (limit <= 0 || !site && LOCAL.anchor() == null) return null;
+        var hit = pick(state, site, new RayInterval(ray, 0, limit), HeightSlice.disabled());
+        return hit != null && hit.distance + .0001 < obstacle ? hit : null;
+    }
+
+    static HologramAdjustPick.Pick pick(HologramState state, boolean site, RayInterval ray, HeightSlice slice) {
         int[] at = site
             ? new int[] { state.data.getInteger("x"), state.data.getInteger("y"), state.data.getInteger("z") }
             : LOCAL.anchor();
-        var hit = HologramAdjustPick.pick(
-            state,
-            at,
-            site ? IDENTITY : LOCAL.previewPose(),
-            new RayInterval(ray, 0, limit),
-            HeightSlice.disabled());
-        return hit != null && hit.distance + .0001 < obstacle ? hit : null;
+        return HologramAdjustPick.pick(state, at, site ? IDENTITY : LOCAL.previewPose(), ray, slice);
     }
 
     static boolean firstPerson(Minecraft mc, int button) {
@@ -90,15 +89,32 @@ final class HologramProjectionInput {
         }
         if (empty) HologramFieldScreen.beginEmpty();
         else HologramFieldScreen.begin();
-        if (HologramFieldScreen.open()) select(state, site, hit);
+        if (HologramFieldScreen.open() && select(state, site, hit)) HologramFieldScreen.follow(state, site, hit);
         return true;
     }
 
     static boolean select(HologramState state, boolean site, HologramAdjustPick.Pick hit) {
-        if (site) return HologramIsoSite.interactCell(state, hit, false);
-        var editor = HologramIsoStructure.INSTANCE;
-        if (!editor.available()) return false;
-        editor.pickFromWorld(hit, null);
+        var tray = HologramHatchTrayModel.WORLD;
+        if (tray.armed()) {
+            var target = site ? HologramIsoSite.get() : null;
+            if (target == null ? tray.defer(hit.x, hit.y, hit.z)
+                : tray.defer(hit.x - target.x, hit.y - target.y, hit.z - target.z)) return false;
+        }
+        if (site) {
+            if (!HologramIsoSite.interactCell(state, hit, false)) return false;
+        } else {
+            var editor = HologramIsoStructure.INSTANCE;
+            if (!editor.available()) return false;
+            editor.pickFromWorld(hit, null);
+        }
+        if (tray.armed()) {
+            var selection = site ? HologramIsoSite.get().editor.selection() : HologramIsoStructure.INSTANCE.selection();
+            var picked = selection == null ? null : selection.primary();
+            if (picked == null || (site ? picked.x : picked.dx) != hit.x
+                || (site ? picked.y : picked.dy) != hit.y
+                || (site ? picked.z : picked.dz) != hit.z) return false;
+            tray.apply(-1);
+        }
         return true;
     }
 

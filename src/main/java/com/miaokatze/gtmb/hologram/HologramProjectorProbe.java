@@ -1160,9 +1160,19 @@ final class HologramProjectorProbe {
     }
 
     int facingMask(HologramProjectorSimulation.Position p, ItemStack sample) {
-        if (!hatch(sample)) return 0;
+        return probeFacing(p, sample, false);
+    }
+
+    // The default is what placement produced before exploring valid rotations, not the first allowed side.
+    int defaultFacing(HologramProjectorSimulation.Position p, ItemStack sample) {
+        return probeFacing(p, sample, true);
+    }
+
+    private int probeFacing(HologramProjectorSimulation.Position p, ItemStack sample, boolean automatic) {
+        int missing = automatic ? -1 : 0;
+        if (!hatch(sample)) return missing;
         boolean candidate = !HologramValues.sameMaterial(material(p), sample);
-        if (candidate && simulation.elements.get(p) == null) return 0;
+        if (candidate && simulation.elements.get(p) == null && !(automatic && rawSeeds.containsKey(p))) return missing;
         Block block = candidate ? simulation.world.getBlock(p.x(), p.y(), p.z()) : null;
         int meta = candidate ? simulation.world.getBlockMetadata(p.x(), p.y(), p.z()) : 0;
         NBTTagCompound tile = candidate ? savedTile(p) : null;
@@ -1176,8 +1186,18 @@ final class HologramProjectorProbe {
         try {
             if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
             simulation.controller.setWorldObj(simulation.world);
-            if (candidate && !place(sample, p)) return 0;
-            if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)) return 0;
+            if (candidate) {
+                boolean raw = automatic && simulation.elements.get(p) == null;
+                if (!(raw ? placeRaw(sample, p) : place(sample, p))) return missing;
+                if (automatic && simulation.nativePreset != null && !orientOutward(p)) return missing;
+            }
+            if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt))
+                return missing;
+            if (automatic) {
+                int face = gt.getFrontFacing()
+                    .ordinal();
+                return face < 6 ? face : -1;
+            }
             placed = gt;
             original = gt.getFrontFacing();
             for (int direction = 0; direction < 6; direction++)

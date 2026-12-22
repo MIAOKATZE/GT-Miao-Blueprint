@@ -96,6 +96,7 @@ final class HologramFieldInput implements AutoCloseable {
         long pressNs, releaseNs;
         volatile long dispatchTick;
         boolean mouseReleased, pauseCancelled, leakedIsoKey, fieldIntent;
+        boolean second;
         JsonObject ray, result;
 
         WorldAction(WorldGesture gesture, ItemStack tool, int slot, HologramIsoSite site, int key, long requestedTick) {
@@ -318,7 +319,13 @@ final class HologramFieldInput implements AutoCloseable {
     }
 
     void queueSiteUse(ItemStack tool, int slot) throws ReflectiveOperationException {
-        queueWorld(new WorldAction(WorldGesture.SITE_USE, tool, slot, null, Keyboard.KEY_LSHIFT, clientTick));
+        queueSiteUse(tool, slot, false);
+    }
+
+    void queueSiteUse(ItemStack tool, int slot, boolean second) throws ReflectiveOperationException {
+        WorldAction action = new WorldAction(WorldGesture.SITE_USE, tool, slot, null, Keyboard.KEY_LSHIFT, clientTick);
+        action.second = second;
+        queueWorld(action);
     }
 
     void queueSiteEscape(ItemStack tool, int slot, HologramIsoSite site) throws ReflectiveOperationException {
@@ -369,9 +376,9 @@ final class HologramFieldInput implements AutoCloseable {
             "World input requires the original projector, expected focused mode and idle native queues");
         if (action.usesController()) require(
             HologramIsoSite.idleInput() && !HologramIsoSite.hasTarget()
-                && HologramFieldFixtures.rayOnA(mc) != null
+                && HologramFieldFixtures.rayOn(mc, action.second) != null
                 && mc.gameSettings.keyBindUseItem.getKeyCode() == RIGHT_BUTTON - 100,
-            "Expected idle projector with its actual right button and the vanilla ray on controller A");
+            "Expected idle projector with its actual right button and the vanilla ray on the requested controller");
     }
 
     private boolean stableMainIso() {
@@ -386,7 +393,14 @@ final class HologramFieldInput implements AutoCloseable {
 
     /** Only stage edges at START. Minecraft.runTick owns the mouse and keyboard dispatch and their order. */
     void worldTick(boolean start) {
-        if (start) clientTick++;
+        if (start) {
+            clientTick++;
+            // SDL refreshes modifier state on the private desktop. Hold the physical sample until
+            // release, leaving the player's movementInput and game key bindings to vanilla.
+            if (movement != null && movement.up == null && ownsClient()) {
+                movement.physical.put(movement.index, (byte) 1);
+            }
+        }
         var action = worldAction;
         if (action == null || action.result != null || worldFailure != null) return;
         try {
@@ -458,7 +472,8 @@ final class HologramFieldInput implements AutoCloseable {
         if (Mouse.getEventNanoseconds() != action.mouseTimes[event.buttonstate ? 0 : 1]) return;
         if (event.buttonstate) {
             if (event.isCanceled()) selectedByWorldInput = HologramIsoSite.get(); // owned failure cleanup, too
-            if (event.isCanceled() && HologramClient.shiftHeld()) action.ray = HologramFieldFixtures.rayOnA(mc);
+            if (event.isCanceled() && HologramClient.shiftHeld())
+                action.ray = HologramFieldFixtures.rayOn(mc, action.second);
         } else action.mouseReleased = true;
     }
 
@@ -506,7 +521,7 @@ final class HologramFieldInput implements AutoCloseable {
                     && (int) mouseCount.invoke(mouseQueue) == 0
                     && (int) mouseCurrent.invoke(mouseQueue) == action.mousePositions[1]
                     && action.useBinding.idle(),
-                "Missing canceled native Shift+right press, matching release or controller A ray");
+                "Missing canceled native Shift+right press, matching release or requested controller ray");
         } else if (action.toFieldFromIso()) {
             require(
                 action.fieldIntent && !action.leakedIsoKey && HologramKeyBindings.modifiers() == 2,
@@ -659,7 +674,9 @@ final class HologramFieldInput implements AutoCloseable {
                 code > 0 && queue.size() == 1
                     && !Keyboard.isKeyDown(code)
                     && actor.movementInput.moveForward == 0
-                    && actor.movementInput.moveStrafe == 0,
+                    && actor.movementInput.moveStrafe == 0
+                    && !actor.movementInput.jump
+                    && !actor.movementInput.sneak,
                 "Expected idle physical and player movement inputs");
             position(mc.currentScreen, x, y);
             var physical = (java.nio.ByteBuffer) shim.getField("sdlKeyPressedArray")
@@ -676,33 +693,73 @@ final class HologramFieldInput implements AutoCloseable {
             movement.proof.addProperty("x", x);
             movement.proof.addProperty("y", y);
             movement.proof.addProperty("startTick", movement.startTick);
+            movement.proof.addProperty("startY", actor.posY);
+            movement.proof.addProperty("startX", actor.posX);
+            movement.proof.addProperty("startZ", actor.posZ);
             moveEdge(movement, true);
+            movement.proof.addProperty("pressNs", movement.edgeNs);
             return null;
         }
         MoveKey m = movement;
-        require(
-            m.code == code && System.nanoTime() - m.startNs < 3_000_000_000L,
-            "No matching native player movement/release in Field: " + direction);
-        if (queue.size() != 1 || Keyboard.getEventNanoseconds() != m.edgeNs) return null;
+        if (m.code != code || System.nanoTime() - m.startNs >= 3_000_000_000L) {
+            throw new IllegalStateException(
+                "Field input timeout " + direction
+                    + " key="
+                    + code
+                    + " down="
+                    + Keyboard.isKeyDown(code)
+                    + " tick="
+                    + actor.ticksExisted
+                    + "/"
+                    + m.pressedTick
+                    + " released="
+                    + (m.up != null)
+                    + " queue="
+                    + queue.size()
+                    + " observed="
+                    + (Keyboard.getEventNanoseconds() == m.edgeNs)
+                    + " jump="
+                    + actor.movementInput.jump
+                    + " sneak="
+                    + actor.movementInput.sneak);
+        }
+        // SDL can append a modifier event after our Shift edge in the same tick.
+        // Wait for the queue to drain, then check the held key and vanilla player input together.
+        if (queue.size() != 1) return null;
         float f = actor.movementInput.moveForward, s = actor.movementInput.moveStrafe;
-        if (m.pressedTick < 0) {
-            if (actor.ticksExisted <= m.startTick || (f == 0 && s == 0)) return null;
+        boolean jump = actor.movementInput.jump, sneak = actor.movementInput.sneak;
+        if (m.up == null) {
+            if (actor.ticksExisted <= m.startTick || (f == 0 && s == 0 && !jump && !sneak)) return null;
             boolean expected = switch (direction) {
                 case "forward" -> f > 0 && s == 0;
                 case "back" -> f < 0 && s == 0;
                 case "left" -> s > 0 && f == 0;
                 case "right" -> s < 0 && f == 0;
+                case "jump" -> jump && !sneak && f == 0 && s == 0;
+                case "sneak" -> sneak && !jump && f == 0 && s == 0;
                 default -> false;
             };
-            require(expected, "Incorrect player movement axis or sign for " + direction);
-            m.pressedTick = actor.ticksExisted;
+            require(expected && Keyboard.isKeyDown(code), "Incorrect native player movement for " + direction);
+            if (m.pressedTick < 0) m.pressedTick = actor.ticksExisted;
+            // Hold across actual ticks and at least one video sampling interval.
+            if (actor.ticksExisted - m.pressedTick < 3) return null;
+            m.proof.addProperty("heldTick", actor.ticksExisted);
+            m.proof.addProperty("heldY", actor.posY);
+            m.proof.addProperty("heldX", actor.posX);
+            m.proof.addProperty("heldZ", actor.posZ);
+            m.proof.addProperty("jump", jump);
+            m.proof.addProperty("sneak", sneak);
             m.proof.addProperty("downTick", m.pressedTick);
             m.proof.addProperty("forward", f);
             m.proof.addProperty("strafe", s);
             moveEdge(m, false);
+            m.proof.addProperty("releaseNs", m.edgeNs);
             return null;
         }
-        if (actor.ticksExisted <= m.pressedTick || f != 0 || s != 0) return null;
+        if (actor.ticksExisted <= m.proof.get("heldTick")
+            .getAsInt() || f != 0 || s != 0 || jump || sneak || Keyboard.isKeyDown(code)) return null;
+        m.proof.addProperty("releasedJump", jump);
+        m.proof.addProperty("releasedSneak", sneak);
         m.proof.addProperty("upTick", actor.ticksExisted);
         m.proof.addProperty("releasedForward", f);
         m.proof.addProperty("releasedStrafe", s);

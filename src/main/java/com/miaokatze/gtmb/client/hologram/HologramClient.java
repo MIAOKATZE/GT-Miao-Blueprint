@@ -159,11 +159,21 @@ public final class HologramClient {
 
     private HologramClient() {}
 
+    static boolean hatchRecords = true;
+
     public static void install() {
         if (installed) return;
         installed = true;
         // This client-only initialization precedes opening any editor; no file lookup in an action or frame.
         var directory = Minecraft.getMinecraft().mcDataDir;
+        if (directory != null) {
+            var config = new net.minecraftforge.common.config.Configuration(
+                new java.io.File(directory, "config/gtmb/client-blueprint.cfg"));
+            config.load();
+            hatchRecords = config.get("editor", "hatchRecords", true, "Show saved hatches above the inventory.")
+                .getBoolean(true);
+            if (config.hasChanged()) config.save();
+        }
         privateEditPreset = HologramPrivateEditPerformance.load(directory == null ? null : directory.toPath());
         net.minecraft.client.resources.IResourceManager resources = Minecraft.getMinecraft()
             .getResourceManager();

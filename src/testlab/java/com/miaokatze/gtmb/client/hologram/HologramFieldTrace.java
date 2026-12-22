@@ -28,7 +28,7 @@ final class HologramFieldTrace {
             throw new IllegalArgumentException("Not a 5D measurement run");
         this.mode = mode;
         this.trace = trace;
-        trace.addProperty("v", 6);
+        trace.addProperty("v", 7);
         trace.addProperty("mode", mode);
         trace.addProperty("runId", runId);
         trace.add("windows", windows);

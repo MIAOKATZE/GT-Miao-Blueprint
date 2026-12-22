@@ -4,6 +4,7 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import java.io.IOException;
+import java.util.BitSet;
 import java.util.Collections;
 
 import net.minecraft.item.ItemStack;
@@ -22,6 +23,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     private NBTTagCompound previous, requested;
     private Boolean traveling;
     private HologramControllerSelection selection;
+    private final HologramPaletteChoices.Sample sample = new HologramPaletteChoices.Sample();
     private int[] offsets = new int[0];
 
     void restoreOnLoad(int[] seed) {
@@ -83,15 +85,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         cancel();
         selection = null;
         if (source != null) {
-            if (requested != null) {
-                var accepted = site.screen.isoSiteSettings();
-                if (accepted != null && HologramScreen.sameControllerTargetInput(accepted, requested)) {
-                    if (traveling == null) history.record(previous);
-                    else history.travel(traveling, previous);
-                }
-                requested = previous = null;
-                traveling = null;
-            }
+            if (requested != null) acknowledgeDraft(site.screen.isoSiteSettings());
             normalize(1);
             selection = new HologramControllerSelection(source, site.screen.ui.preview.selection(), offsets);
             try {
@@ -100,6 +94,16 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                 cell = null;
             }
         }
+    }
+
+    void acknowledgeDraft(NBTTagCompound accepted) {
+        if (requested == null) return;
+        if (accepted != null && HologramScreen.sameControllerTargetInput(accepted, requested)) {
+            if (traveling == null) history.record(previous);
+            else history.travel(traveling, previous);
+        }
+        requested = previous = null;
+        traveling = null;
     }
 
     private ItemStack model() {
@@ -326,16 +330,21 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         if (next != null) submit((NBTTagCompound) next.copy(), forward);
     }
 
-    private void submit(NBTTagCompound settings, Boolean direction) {
+    private boolean submit(NBTTagCompound settings, Boolean direction) {
         var before = site.screen.isoSiteSettings();
-        if (requested != null || before == null || HologramScreen.sameControllerTargetInput(before, settings)) return;
-        if (site.screen.applyIsoSiteDraft(settings)) {
-            previous = before;
-            traveling = direction;
-            requested = settings;
-            site.impact.begin(source);
-            site.dirty = true;
-        }
+        if (requested != null || before == null) return false;
+        if (HologramScreen.sameControllerTargetInput(before, settings)) return true;
+        long revision = site.screen.nativeControllerState()
+            .targetRevision();
+        if (!site.screen.applyIsoSiteDraft(settings) || revision == site.screen.nativeControllerState()
+            .targetRevision() && !HologramScreen.sameControllerTargetInput(settings, site.screen.isoSiteSettings()))
+            return false;
+        previous = before;
+        traveling = direction;
+        requested = settings;
+        site.impact.begin(source);
+        site.dirty = true;
+        return true;
     }
 
     @Override
@@ -381,8 +390,8 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         try {
             var next = source.cells.get(rank);
             if (next.anchor) return;
-            selection.pick(rank, HologramWorldTools.sameHeld(), HologramClient.controlHeld());
-            selectionChanged();
+            if (HologramWorldTools.point(selection, rank, HologramWorldTools.sameHeld(), HologramClient.controlHeld())
+                || cell == null) selectionChanged();
             if (cell == null) return;
             HologramIsoSite.interacted(source);
             oldFacing = facing;
@@ -447,13 +456,51 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         facing = cell == null ? -1 : cell.hatchFacing;
     }
 
+    boolean sampleReady() {
+        pull();
+        return source != null && site.editable()
+            && requested == null
+            && !site.screen.heldPending()
+            && !pendingChannel();
+    }
+
+    BitSet incompatibleSampleIndices() {
+        return sample.incompatible(site.displayed(), selection == null ? null : selection.cells);
+    }
+
+    void clearSampleConflicts() {
+        sample.clear();
+    }
+
+    boolean replaceSample(ItemStack stack, int facing) {
+        return sampleReady() && applyPalette(null, stack, facing);
+    }
+
     boolean paletteApply(HologramPaletteDetail detail) {
+        return applyPalette(detail, null, -1);
+    }
+
+    private boolean applyPalette(HologramPaletteDetail detail, ItemStack stack, int requestedFacing) {
         if (!site.editable() || requested != null || source == null || source != site.displayed()) return false;
         var before = site.screen.isoSiteSettings();
         if (before == null) return false;
         var draft = (NBTTagCompound) before.copy();
         try {
-            switch (detail.kind) {
+            if (detail == null || detail.kind == HologramPaletteDetail.Kind.SAMPLE) {
+                if (detail != null) stack = detail.verifiedSample(source);
+                if (selection == null || !sample.merge(
+                    draft,
+                    source,
+                    selection.cells,
+                    stack,
+                    requestedFacing,
+                    site.screen::nativeDeclarationRow,
+                    site.screen::siteFacings)) {
+                    if (detail == null) return false;
+                    throw HologramIsoDeclaration.invalidChoice();
+                }
+                offsets = selection.cells.controllerOffsets(source);
+            } else switch (detail.kind) {
                 case BASIC, CUSTOM, CLEAR -> detail.writePreset(draft, source, palettePresets());
                 case RESTORE -> {
                     if (selection == null) return false;
@@ -464,40 +511,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                         site.screen::nativeDeclarationRow,
                         site.screen::paletteDefaultCasing);
                 }
-                case SAMPLE -> {
-                    var stack = detail.verifiedSample(source);
-                    if (cell == null) return false;
-                    if (!HologramLocalControllerEdits.isNativeHatch(stack)) {
-                        HologramPaletteChoices
-                            .material(draft, source, selection.cells, stack, site.screen::nativeDeclarationRow);
-                    } else if (selection.multi()) {
-                        HologramHatchBatch.merge(
-                            draft,
-                            source,
-                            selection.cells,
-                            stack,
-                            site.screen::nativeDeclarationRow,
-                            site.screen::siteFacings);
-                    } else {
-                        var fresh = site.screen.nativeDeclarationRow(source.cells.get(cell.index));
-                        if (fresh == null || fresh.index != cell.index
-                            || fresh.dx != cell.dx
-                            || fresh.dy != cell.dy
-                            || fresh.dz != cell.dz
-                            || HologramPaletteDetail.candidate(fresh, stack) < 0)
-                            throw HologramIsoDeclaration.invalidChoice();
-                        int face = HologramLocalControllerEdits.matchesCandidate(fresh.targetStack, stack)
-                            ? fresh.hatchFacing
-                            : -1;
-                        var legal = site.screen.siteFacings(fresh, stack);
-                        if (!HologramHatchBatch.compatible(legal, face)) throw HologramIsoDeclaration.invalidChoice();
-                        var row = HologramLocalControllerEdits.hatchPlacementRow(fresh, stack, face, legal);
-                        HologramLocalControllerEdits.mergeNativeChoices(
-                            draft,
-                            Collections.singletonList(new HologramState.Cell(fresh.index, row)),
-                            false);
-                    }
-                }
+
                 default -> {
                     return false;
                 }
@@ -512,15 +526,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                     site.screen.inheritReplacementChannel(draft, cap.getString("id"));
                 } else if (!HologramIsoDeclaration.setChannel(draft, cap, option)) return false;
             }
-            if (HologramScreen.sameControllerTargetInput(before, draft)) return true;
-            // Same local history and receipt as submit(), without a construction-status notice for a preset.
-            if (!site.screen.applyIsoSiteDraft(draft)) return false;
-            previous = before;
-            traveling = null;
-            requested = draft;
-            site.impact.begin(source);
-            site.dirty = true;
-            return true;
+            return submit(draft, null);
         } catch (IOException | RuntimeException | LinkageError rejected) {
             HologramClient.selectionNotice(HologramNativeUiText.reason(rejected.getMessage()));
             return false;

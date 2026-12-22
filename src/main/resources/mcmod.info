@@ -18,14 +18,14 @@
         "gregtech",
         "structurelib",
         "appliedenergistics2",
-        "miaokatzecore@[1.0.19,)",
+        "miaokatzecore@[1.0.20,)",
         "modularui2"
       ],
       "dependencies": [
         "gregtech",
         "structurelib",
         "appliedenergistics2",
-        "miaokatzecore@[1.0.19,)",
+        "miaokatzecore@[1.0.20,)",
         "modularui2"
       ],
       "useDependencyInformation": false

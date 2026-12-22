@@ -82,7 +82,7 @@ final class HologramFieldFixtures {
         largeLive = false;
     }
 
-    /** Run before the first field key on this fixture. The camera is never adjusted during input tests. */
+    /** Stage A before its input; selecting either controller still requires a real ray and vanilla input. */
     JsonObject stageServer() {
         caseOnly();
         require(!rigLive, "EBF already staged");
@@ -126,11 +126,15 @@ final class HologramFieldFixtures {
 
     /** Real vanilla ray and loaded local EBF identity. A block present before its tile sync is not a valid negative. */
     static JsonObject rayOnA(Minecraft client) {
+        return rayOn(client, false);
+    }
+
+    static JsonObject rayOn(Minecraft client, boolean second) {
         var hit = client.objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
-            || hit.blockX != HologramIsoSiteRig.X
+            || hit.blockX != (second ? HologramIsoSiteRig.BX : HologramIsoSiteRig.X)
             || hit.blockY != HologramIsoSiteRig.Y
-            || hit.blockZ != HologramIsoSiteRig.Z
+            || hit.blockZ != (second ? HologramIsoSiteRig.BZ : HologramIsoSiteRig.Z)
             || hit.sideHit < 0
             || hit.sideHit >= 6
             || !client.theWorld.blockExists(hit.blockX, hit.blockY, hit.blockZ)

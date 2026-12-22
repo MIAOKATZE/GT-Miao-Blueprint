@@ -220,6 +220,12 @@ public final class HologramBackpackMaterialRegression {
             settings.main = true;
             var combined = new HologramMaterials.Context(player, settings);
             SimpleAssert.eq(3L, combined.countLong(sample, Long.MAX_VALUE), "main and backpack sources aggregate");
+            var details = new NBTTagCompound();
+            SimpleAssert.that(
+                combined.stockCount(sample, details) == 3 && details.getLong("main") == 1
+                    && details.getLong("containers") == 2
+                    && !details.hasKey("ae"),
+                "same real backpack UUID contributes once, separately from the carried unit");
             settings.containers = false;
             var mainOnly = new HologramMaterials.Context(player, settings);
             SimpleAssert

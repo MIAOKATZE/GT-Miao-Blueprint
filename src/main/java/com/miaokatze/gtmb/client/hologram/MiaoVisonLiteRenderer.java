@@ -83,7 +83,8 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     private boolean requestedMoveActive;
     private java.util.Iterator<Integer> moveCursor;
     private java.util.BitSet pendingMoveOrdinals;
-    java.util.BitSet channelCells;
+    net.minecraft.world.gen.structure.StructureBoundingBox rangeBox;
+    java.util.BitSet channelCells, sampleConflicts;
     HologramHatchPlacementDraft hatchPlacement;
     java.util.BitSet hatchCompatibility;
     private Set<HologramRegionCache.Key> pendingMoveRegions, pendingMoveHalo;
@@ -947,11 +948,13 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             GL11.glEnable(GL11.GL_DEPTH_TEST);
             used = 0;
         }
+        HologramWorldTools.range(rangeBox, 0, 0, 0);
         for (int index : marked) if (index >= 0 && index < state.cells.size()) {
             var cell = state.cells.get(index);
             if (!HologramNativeDifference.visible(difference, cell, visibleView == 1)) continue;
             used = reserveOutline(t, used, limit);
-            if (used == 24) t.setColorRGBA_F(1, .85f, .35f, .95f);
+            if (sampleConflicts != null && sampleConflicts.get(index)) t.setColorRGBA_F(1, .25f, .21f, 1);
+            else t.setColorRGBA_F(1, .85f, .35f, .95f);
             emitWorldOutline(t, cell, movingPreviewActive && movingOrdinals.get(index) ? moveOffset : null);
         }
         if (used != 0) t.draw();

@@ -34,6 +34,23 @@ final class HologramConfigurationPresets {
     private final Path file;
     private final Path legacy;
     private NBTTagCompound data = new NBTTagCompound();
+    private long hatchBarRevision;
+
+    long hatchBarRevision() {
+        return hatchBarRevision;
+    }
+
+    NBTTagCompound hatchBar() {
+        return (NBTTagCompound) data.getCompoundTag("hatchBar")
+            .copy();
+    }
+
+    void saveHatchBar(NBTTagCompound bar) throws IOException {
+        NBTTagCompound next = (NBTTagCompound) data.copy();
+        next.setTag("hatchBar", bar);
+        persist(next);
+        hatchBarRevision++;
+    }
 
     HologramConfigurationPresets(File file) {
         this(file.toPath(), null);

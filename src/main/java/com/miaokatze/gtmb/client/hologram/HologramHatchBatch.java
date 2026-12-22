@@ -6,7 +6,7 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import java.io.IOException;
-import java.util.ArrayList;
+import java.util.List;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -25,11 +25,35 @@ final class HologramHatchBatch {
     int changes, matching, modelConflicts, facingConflicts;
 
     void check(HologramState.Cell cell, ItemStack model, Facings facings) throws IOException {
-        if (cell.anchor || !HologramLocalControllerEdits.canPinNativeTarget(cell, model)
-            || cell.candidateIndex(model) < 0) modelConflicts++;
-        else if (HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model)) matching++;
-        else if (!compatible(facings.read(cell, model), preservedFacing(cell))) facingConflicts++;
-        else changes++;
+        stage(cell, model, -1, facings, null);
+    }
+
+    boolean stage(HologramState.Cell cell, ItemStack model, int requested, Facings facings,
+        List<HologramState.Cell> rows) throws IOException {
+        if (cell.anchor || HologramPaletteDetail.candidate(cell, model) < 0) {
+            modelConflicts++;
+            return false;
+        }
+        boolean same = HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model);
+        if (same && requested == -1) {
+            matching++;
+            return true;
+        }
+        int face = requested == -1 ? preservedFacing(cell) : requested;
+        int[] legal = facings.read(cell, model);
+        if (!compatible(legal, face)) {
+            facingConflicts++;
+            return false;
+        }
+        if (same && requested == cell.hatchFacing) matching++;
+        else {
+            changes++;
+            if (rows != null) rows.add(
+                new HologramState.Cell(
+                    cell.index,
+                    HologramLocalControllerEdits.hatchPlacementRow(cell, model, face, legal)));
+        }
+        return true;
     }
 
     /** Refresh each offer by position. Only merge into the private draft after the entire selection passes. */
@@ -41,27 +65,8 @@ final class HologramHatchBatch {
         if (selected.size() < 2 || !HologramLocalControllerEdits.isNativeHatch(model))
             throw HologramIsoDeclaration.invalidChoice();
         var check = new HologramHatchBatch();
-        var rows = new ArrayList<HologramState.Cell>();
-        for (int index : selected.indices()) {
-            var before = source.cells.get(index);
-            var cell = details.read(before);
-            if (cell == null || cell.index != index
-                || cell.x != before.x
-                || cell.y != before.y
-                || cell.z != before.z
-                || HologramNativeDifference.removedFromTarget(cell)) throw HologramIsoDeclaration.invalidChoice();
-            check.check(cell, model, (target, stack) -> {
-                int[] legal = facings.read(target, stack);
-                int facing = preservedFacing(target);
-                if (compatible(legal, facing)) rows.add(
-                    new HologramState.Cell(
-                        target.index,
-                        HologramLocalControllerEdits.hatchPlacementRow(target, stack, facing, legal)));
-                return legal;
-            });
-        }
-        if (!check.ready()) throw new IOException(check.note());
-        HologramLocalControllerEdits.mergeNativeChoices(settings, rows, false);
+        if (!new HologramPaletteChoices.Sample().merge(settings, source, selected, model, -1, details, facings, check)
+            || !check.ready()) throw new IOException(check.note());
     }
 
     static int preservedFacing(HologramState.Cell cell) {

@@ -22,6 +22,10 @@ final class HologramChoicePanel implements CameraOverlay {
     static final HologramChoicePanel INSTANCE = new HologramChoicePanel();
     private static final int CHANNELS = -2, CELLS = -3, GROUP = -4, PREV = -5, NEXT = -6, APPLY = -7;
     private static final int ROLE = -8, TIER = -9, MODELS = -10, SAMPLES = -11, PRESETS = -12, DISCARD = -13;
+    private static final int INVENTORY = -14;
+    private static final HologramHatchTrayModel INVENTORY_MODEL = HologramHatchTrayModel.WORLD;
+    private final HologramHatchTray tray = new HologramHatchTray();
+    private boolean inventory;
     private final HologramPaletteDetail detail = new HologramPaletteDetail();
     private WeakReference<Object> owner = new WeakReference<>(null);
     private HologramPaletteChoices choices;
@@ -41,7 +45,17 @@ final class HologramChoicePanel implements CameraOverlay {
 
     private HologramChoicePanel() {}
 
+    boolean inventoryVisible() {
+        return inventory && height > 0;
+    }
+
+    private void closeInventory() {
+        if (inventory) INVENTORY_MODEL.close();
+        inventory = false;
+    }
+
     void hide() {
+        closeInventory();
         cancel();
         source = null;
         cell = null;
@@ -80,8 +94,10 @@ final class HologramChoicePanel implements CameraOverlay {
         var editing = target == null ? carried.selection() : target.editor.presented(state);
         int size = editing == null ? 0 : editing.cells.size();
         Object identity = target == null ? carried.paletteOwner() : target.screen;
+        if (identity instanceof HologramIsoDeclaration) identity = ((HologramIsoDeclaration) identity).history;
         int version = editing == null ? -1 : editing.cells.version();
         if (owner.get() != identity) {
+            closeInventory();
             detail.reset();
             owner = new WeakReference<>(identity);
         } else
@@ -124,6 +140,17 @@ final class HologramChoicePanel implements CameraOverlay {
         if (!layout(w, h, HologramFieldScreen.panelTop(), dock.x(), dock.y(), dock.shownHeight())) return false;
         if (changed || previous != current) offset = current < 0 ? 0 : current / rows * rows;
         offset = Math.max(0, Math.min(offset, Math.max(0, count - rows)));
+        if (inventory) {
+            HologramDockPainter.withTheme(() -> {
+                paint(x, y);
+                int slot = tray.hit(x - trayX(), y - top - 23, INVENTORY_MODEL.records());
+                if (slot >= 0 && contains(x, y)) {
+                    var tip = HologramHatchTray.tooltip(INVENTORY_MODEL, slot);
+                    if (!tip.isEmpty()) HologramDockPainter.trayTip(tip, left + width + 3, y, w, h);
+                }
+            });
+            return site != null;
+        }
         int facing = site == null ? carried.facing() : site.editor.facing();
         caption = hatch
             ? batch ? HologramUiText.projectorOr("native.palette.batch", "%s 格 · 保留各自朝向", size)
@@ -151,10 +178,16 @@ final class HologramChoicePanel implements CameraOverlay {
         return site != null;
     }
 
+    static int columnWidth(int w) {
+        return Math.min(Math.min(214, Math.max(176, w / 3)), Math.max(100, w - HologramDockFace.WIDTH - 28));
+    }
+
     boolean layout(int w, int h, int inset, int dockX, int dockY, int dockHeight) {
-        width = Math.min(Math.min(214, Math.max(144, w / 3)), Math.max(100, w - HologramDockFace.WIDTH - 28));
+        width = columnWidth(w);
         left = 8;
         top = Math.max(40, inset);
+        if (inventory && inset == 0)
+            top = Math.min(top, Math.max(4, h - 36 - 28 - tray.height(INVENTORY_MODEL.records())));
         int bottom = h - 36;
         if (dockHeight > 0 && dockX < left + width
             && dockX + HologramDockFace.WIDTH > left
@@ -165,6 +198,15 @@ final class HologramChoicePanel implements CameraOverlay {
             if (above - top >= bottom - below) bottom = above;
             else top = below;
         }
+        if (inventory && width >= HologramHatchTray.WIDTH + 8) {
+            int needed = 28 + tray.height(INVENTORY_MODEL.records());
+            if (bottom - top >= needed) {
+                height = needed;
+                rows = 1;
+                return true;
+            }
+        }
+        if (inventory) closeInventory();
         final int overhead = hatch ? 98 : 79;
         if (bottom - top < overhead + 19) {
             // Do not cover the hotbar or slide over the miniature when no row fits.
@@ -296,11 +338,23 @@ final class HologramChoicePanel implements CameraOverlay {
         return top + height - 13;
     }
 
+    private int trayX() {
+        return left + (width - HologramHatchTray.WIDTH) / 2;
+    }
+
+    private boolean fitsTray() {
+        return width >= HologramHatchTray.WIDTH + 8;
+    }
+
     private int hit(int x, int y) {
         x -= left;
         y -= top;
         if (x < 4 || x >= width - 4 || y < 4 || y >= height - 4) return -1;
-        if (y < 21) return x < width / 2 ? CHANNELS : CELLS;
+        if (y < 21) {
+            if (!fitsTray()) return x < width / 2 ? CHANNELS : CELLS;
+            return x < width / 3 ? CHANNELS : x < width * 2 / 3 ? CELLS : INVENTORY;
+        }
+        if (inventory) return -1;
         if (y >= 23 && y < 40) {
             if (hatch && !detailed() && x < width / 3) return ROLE;
             if (hatch && !detailed() && x >= width - width / 3) return TIER;
@@ -345,8 +399,23 @@ final class HologramChoicePanel implements CameraOverlay {
     private void paint(int x, int y) {
         HologramEditorTheme.PANEL.draw((float) left, top, width, height);
         int hover = hit(x, y);
-        button(CHANNELS, 4, 4, width / 2 - 5, text("channel", "信道"), null, hover, !hatch);
-        button(CELLS, width / 2 + 1, 4, width / 2 - 5, text("replace", "替换"), null, hover, hatch);
+        int split = fitsTray() ? width / 3 : width / 2;
+        int end = fitsTray() ? width * 2 / 3 : width - 4;
+        button(CHANNELS, 4, 4, split - 5, text("channel", "信道"), null, hover, !hatch && !inventory);
+        button(CELLS, split, 4, end - split - 1, text("replace", "替换"), null, hover, hatch && !inventory);
+        if (fitsTray()) button(
+            INVENTORY,
+            end,
+            4,
+            width - end - 4,
+            HologramUiText.projectorOr("native.tray.inventory", "物品栏"),
+            null,
+            hover,
+            inventory);
+        if (inventory) {
+            tray.draw(INVENTORY_MODEL, trayX(), top + 23, x, y, 0);
+            return;
+        }
         if (hatch && !detailed()) {
             int third = width / 3;
             String role = choices == null || cell == null ? text("detail.type", "类型")
@@ -487,26 +556,56 @@ final class HologramChoicePanel implements CameraOverlay {
 
     @Override
     public void press(int x, int y, int button) {
+        if (button == 1 && inventory) INVENTORY_MODEL.cancel();
         pressed = button == 0 && live() ? hit(x, y) : -1;
+        if (inventory && live() && y >= top + 23) tray.press(INVENTORY_MODEL, x - trayX(), y - top - 23, button);
+    }
+
+    @Override
+    public void drag(int x, int y) {
+        if (inventory) tray.drag(x - trayX(), y - top - 23);
     }
 
     @Override
     public void cancel() {
+        tray.cancel();
         pressed = -1;
     }
 
     @Override
     public void scroll(int x, int y, int delta) {
         cancel();
+        if (inventory) {
+            if (INVENTORY_MODEL.records()) tray.scroll(x - trayX(), y - top - 23, delta);
+            return;
+        }
         if (live()) offset = Math.max(0, Math.min(offset - Integer.signum(delta), count - rows));
     }
 
     @Override
     public void release(int x, int y, int button) {
         int id = pressed;
+        if (inventory && id == -1 && live()) {
+            tray.release(INVENTORY_MODEL, x - trayX(), y - top - 23, button);
+            HologramDockActions.interacted();
+        }
         cancel();
         if (button != 0 || !live() || id != hit(x, y) || !enabled(id)) return;
         HologramDockActions.interacted();
+        if (id == INVENTORY) {
+            if (inventory) closeInventory();
+            else {
+                if (!hatch) {
+                    if (site == null) carried.openTool(false);
+                    else site.editor.action(HologramDockFace.Action.SITE_HATCH);
+                }
+                inventory = true;
+                source = null;
+            }
+            suspendInput();
+            return;
+        }
+        if (inventory) closeInventory();
         if (id == PREV || id == NEXT) {
             offset = Math.max(0, Math.min(offset + (id == NEXT ? rows : -rows), count - rows));
         } else if (id == MODELS || id == SAMPLES || id == PRESETS) {

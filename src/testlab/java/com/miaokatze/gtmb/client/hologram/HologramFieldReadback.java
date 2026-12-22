@@ -284,31 +284,112 @@ final class HologramFieldReadback {
     }
 
     JsonObject compactLayout(Object box, int screenWidth, int screenHeight) throws IllegalAccessException {
+        return layout(box, screenWidth, screenHeight, false);
+    }
+
+    JsonObject layout(Object box, int screenWidth, int screenHeight, boolean large) throws IllegalAccessException {
         Bounds b = bounds(box);
         Minecraft mc = Minecraft.getMinecraft();
         int factor = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
         int pw = pixelWidth.getInt(box), ph = pixelHeight.getInt(box);
         WorldInset world = world(box);
         MiaoVisonLiteTarget target = world == null ? null : (MiaoVisonLiteTarget) renderTarget.get(world);
+        double resolution = Math.min(factor, 1024D / Math.max(b.width(), b.height()));
+        int column = HologramChoicePanel.columnWidth(screenWidth);
+        boolean palette = HologramFieldScreen.open()
+            && (HologramIsoStructure.INSTANCE.active() || HologramIsoSite.hasTarget());
+        int reserved = palette
+            ? 8 + 34
+                + 28
+                + HologramHatchTray.BAG
+                + 36
+                + (HologramChoicePanel.INSTANCE.inventoryVisible() ? HologramHatchTray.RECORDS : 0)
+            : 104;
         require(
             target != null && world.ready()
                 && target.sizeMatches(pw, ph)
-                && pw == b.width() * factor
-                && ph == b.height() * factor
-                && b.height() == b.width() * 9 / 16
+                && pw == Math.round(b.width() * resolution)
+                && ph == Math.round(b.height() * resolution)
                 && b.width() >= 80
-                && b.top() == 8
-                && b.left() >= 0
-                && b.left() <= 8
-                && b.left() + b.width() + 12 < screenWidth / 2
-                && b.top() + b.height() + 28 <= screenHeight,
+                && b.height() > 0
+                && b.top() + b.height() + 28 <= screenHeight
+                && (large
+                    ? b.left() >= column + 8 && b.top() > 8
+                        && b.left() + b.width() + 12 <= screenWidth - HologramDockFace.WIDTH
+                    : b.height() == Math.min(b.width() * 9 / 16, screenHeight - reserved) && b.top() == 8
+                        && b.left() == 8
+                        && b.left() + b.width() + 12 < screenWidth / 2),
             "Inset not fully visible at the physical GUI resolution, or live framebuffer mismatch");
         var proof = b.evidence(screenWidth, screenHeight);
+        if (!large) proof.addProperty("reservedBelow", reserved);
+        proof.addProperty("columnWidth", column);
+        proof.addProperty("dockWidth", HologramDockFace.WIDTH);
         proof.addProperty("scaleFactor", factor);
         proof.addProperty("bufferWidth", pw);
         proof.addProperty("bufferHeight", ph);
         proof.addProperty("targetSizeMatches", target.sizeMatches(pw, ph));
         return proof;
+    }
+
+    // Independent forward projection of a known exposed top cell; production picking casts the inverse ray.
+    JsonObject topCell(HologramIsoSite site) throws IllegalAccessException {
+        Object box = mini();
+        var b = bounds(box);
+        var view = view(box);
+        var state = site.displayed();
+        var geometry = new HologramRenderGeometry(state);
+        var prior = site.editor.selectedCell();
+        int y = site.y + 3;
+        double yaw = view.get("yawRad")
+            .getAsDouble(),
+            pitch = view.get("pitchRad")
+                .getAsDouble();
+        double span = view.get("span")
+            .getAsDouble(), halfH = span * pixelHeight.getInt(box) / pixelWidth.getInt(box);
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -3; dz <= 3; dz++) {
+            int x = site.x + dx, z = site.z + dz, rank = geometry.ordinalAt(x, y, z);
+            if (rank < 0 || prior != null && prior.index == rank || state.cells.get(rank).anchor) continue;
+            double rx = x + .5
+                - view.get("centerX")
+                    .getAsDouble(),
+                ry = y + .99
+                    - view.get("centerY")
+                        .getAsDouble(),
+                rz = z + .5
+                    - view.get("centerZ")
+                        .getAsDouble();
+            double right = rx * Math.cos(yaw) - rz * Math.sin(yaw);
+            double up = ry * Math.cos(pitch) - (rx * Math.sin(yaw) + rz * Math.cos(yaw)) * Math.sin(pitch);
+            int px = b.gridX() + (int) Math.floor((1 + right / span) * b.width() * .5);
+            int py = b.gridY() + (int) Math.floor((1 - up / halfH) * b.height() * .5);
+            if (px < b.gridX() || px >= b.gridX() + b.width()
+                || py < b.gridY()
+                || py >= b.gridY() + b.height()
+                || HologramDock.INSTANCE.contains(px, py)) continue;
+            var row = new JsonObject();
+            row.addProperty("x", x);
+            row.addProperty("y", y);
+            row.addProperty("z", z);
+            row.addProperty("px", px);
+            row.addProperty("py", py);
+            row.addProperty("priorRank", prior == null ? -1 : prior.index);
+            row.addProperty("expectedRank", rank);
+            return row;
+        }
+        throw new IllegalStateException("No independently projected top cell inside controller B's enlarged image");
+    }
+
+    // Full-fit comes from the full ISO geometry; measured scale comes independently from Core's submitted frustum.
+    JsonObject scale(Object box, HologramState state, int[] anchor, float playerYaw) throws IllegalAccessException {
+        double[] b = HologramWorldMesh.projectionBounds(state, anchor);
+        int w = pixelWidth.getInt(box), h = pixelHeight.getInt(box);
+        var row = new JsonObject();
+        row.addProperty(
+            "fit",
+            HologramIsometricCamera.fitScale(HologramIsometricCamera.entryPose(playerYaw, b), b, w, h, h / 7.5));
+        row.addProperty("bufferWidth", w);
+        row.addProperty("span", span.getDouble(world(box)));
+        return row;
     }
 
     /** Bounds and input targets in the actual GuiScreen, after layout, never guessed framebuffer pixels. */
@@ -339,8 +420,8 @@ final class HologramFieldReadback {
             return left + width - 3;
         }
 
-        int sizeX(boolean grow) {
-            return foldX() - (grow ? 19 : 38);
+        int titleControl(int index) {
+            return foldX() - 19 * (index - 1);
         }
 
         int foldY() {

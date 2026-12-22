@@ -310,7 +310,7 @@ final class HologramFieldSite {
                         && editor.pending() == pending
                         && site.screen.nativeControllerState()
                             .targetRevision() == pickRevision,
-                    "Read-only inset selected a hatch or altered the native draft");
+                    "Compact inset selected a hatch or altered the native draft");
                 receipt.addProperty("monitorKeptSiteSelection", true);
                 input.key(isoKey, false);
                 return go(Step.PICK_ISO, 0, null);
@@ -327,7 +327,7 @@ final class HologramFieldSite {
                 require(
                     rank >= 0 && rank < coils.cells.size() && !coils.cells.get(rank).anchor,
                     "Declared fixed hatch missing");
-                // Aim at the fixed top block in the main viewport, not the read-only inset or a direct editor mutator.
+                // Aim at the fixed top block in the main viewport, not the compact inset or a direct editor mutator.
                 for (double dy : new double[] { .9, .5 }) {
                     var point = frame.project(intent.x() + .5, intent.y() + dy, intent.z() + .5);
                     int x = (int) ((1 + point.ndcX()) * frame.scaledWidth() / 2);

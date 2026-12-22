@@ -11,6 +11,7 @@ final class HologramUiModules {
     private final String panelGraphSuffix = "__tutorial_graph_" + NEXT_PANEL_GRAPH.incrementAndGet();
 
     final HologramUiHost host;
+    final HologramHatchTrayModel tray;
     final HologramUiAeReview ae;
     final HologramUiAnnotations annotations;
     final HologramUiNetworkBindings bindings;
@@ -72,6 +73,7 @@ final class HologramUiModules {
         tools = new HologramEditorTools(this);
         guide = new HologramEditorGuide(this);
         tutorial = new HologramEditorTutorial(this);
+        tray = new HologramHatchTrayModel(this);
         shell = new HologramEditorShell(this);
     }
 }

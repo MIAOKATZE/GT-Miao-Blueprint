@@ -45,6 +45,8 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     private HologramIsoWorldEditProbe world;
     private HologramIsoControllerProbe controller;
     private HologramIsoSiteProbe physical;
+    private HologramIsoHatchTrayProbe trayProbe;
+    private JsonObject trayRun;
     private HologramScreen screen;
     private String session;
     private long revision;
@@ -80,10 +82,30 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
     public String advance() throws Exception {
         if (physical != null) {
             try {
-                return physical.advance();
+                if (trayProbe != null) {
+                    if (!trayProbe.advance()) return trayProbe.takeShot();
+                    closeTraySite();
+                    trayRun.addProperty("restored", true);
+                    return "physicalDone";
+                }
+                if (trayRun != null) return null;
+                String shot = physical.advance();
+                if ("physicalDone".equals(shot) && "1".equals(System.getenv("GTMB_TESTLAB_ISO_HATCH_TRAY"))) {
+                    // The original chapter (including cleanup) really finished. Keep its own film and receipts.
+                    physical.close();
+                    trayRun = new JsonObject();
+                    receipt.add("hatchTray", trayRun);
+                    trayProbe = new HologramIsoHatchTrayProbe(trayRun);
+                    return null;
+                }
+                return shot;
             } catch (Exception | Error failure) {
                 try {
-                    physical.close();
+                    try {
+                        closeTraySite();
+                    } finally {
+                        physical.close();
+                    }
                 } catch (Exception | Error cleanup) {
                     failure.addSuppressed(cleanup);
                 }
@@ -281,10 +303,19 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
         return controller.captureEveryFrame();
     }
 
+    private void closeTraySite() throws Exception {
+        if (trayProbe != null) trayProbe.close();
+        trayProbe = null;
+    }
+
     @Override
     public void close() throws Exception {
         try {
-            if (physical != null) physical.close();
+            try {
+                closeTraySite();
+            } finally {
+                if (physical != null) physical.close();
+            }
             if (controller != null) controller.close();
         } finally {
             if (world != null) world.close();

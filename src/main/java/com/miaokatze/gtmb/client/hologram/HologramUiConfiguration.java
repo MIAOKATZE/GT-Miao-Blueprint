@@ -62,6 +62,38 @@ final class HologramUiConfiguration {
     private CandidateSelection nativeCandidateSelection;
     private int checkedHatch = -1;
     private HologramHatchBatch hatchBatch;
+    private final HologramPaletteChoices.Sample sample = new HologramPaletteChoices.Sample();
+    private final HologramEditHistory<SampleVersion> sampleHistory = new HologramEditHistory<>();
+    private long sampleHistoryRevision = -1, pendingSampleRevision = -1;
+    private SampleVersion sampleBefore, sampleRequested;
+    private int[] sampleOffsets;
+    private Boolean sampleDirection;
+
+    @Desugar
+    private record SamplePoint(int x, int y, int z, ItemStack model, int face) {
+
+        HologramState.Cell at(HologramState state) {
+            return HologramIsoDeclaration.selectedAt(state, x, y, z);
+        }
+
+        boolean matches(HologramState state) {
+            var cell = at(state);
+            return cell != null && !cell.excluded
+                && !HologramNativeDifference.removedFromTarget(cell)
+                && (model == null ? cell.targetStack == null
+                    : HologramLocalControllerEdits.matchesCandidate(cell.targetStack, model))
+                && (face < 0 ? !HologramLocalControllerEdits.isNativeHatch(model) : face == cell.targetFacing);
+        }
+    }
+
+    @Desugar
+    private record SampleVersion(NBTTagCompound settings, List<SamplePoint> points) {
+
+        boolean matches(HologramState state) {
+            for (var point : points) if (!point.matches(state)) return false;
+            return !points.isEmpty();
+        }
+    }
 
     @Desugar
     private record CandidateSelection(List<HologramState.Cell> structure, int selectionVersion, int primary,
@@ -612,6 +644,161 @@ final class HologramUiConfiguration {
         checkedHatch = index;
         hatchBatch = check;
         return false;
+    }
+
+    boolean sampleReady() {
+        return sampleRequested == null && nativeController()
+            && ui.session.editable()
+            && !ui.library.browsePreviewActive()
+            && ui.session.state().data.getBoolean("nativeTargetReady")
+            && ui.host.parent()
+                .nativeCandidatesReady();
+    }
+
+    BitSet incompatibleSampleIndices() {
+        return sample.incompatible(ui.session.state(), ui.preview.selection());
+    }
+
+    void clearSampleConflicts() {
+        sample.clear();
+    }
+
+    boolean replaceSample(ItemStack stack, int facing) {
+        if (!sampleReady()) return false;
+        HologramScreen root = ui.host.parent();
+        var before = configuration();
+        var draft = (NBTTagCompound) before.copy();
+        try {
+            if (!sample.merge(
+                draft,
+                ui.session.state(),
+                ui.preview.selection(),
+                stack,
+                facing,
+                root::nativeDeclarationRow,
+                root::candidateFacings)) return false;
+            return submitSample(before, new SampleVersion(draft, selectedSample(stack, facing)), null);
+        } catch (IOException | RuntimeException | LinkageError rejected) {
+            ui.session.notice = HologramNativeUiText.reason(rejected.getMessage());
+            return false;
+        }
+    }
+
+    private List<SamplePoint> selectedSample(ItemStack stack, int facing) throws IOException {
+        var desired = new ArrayList<SamplePoint>();
+        var model = stack.copy();
+        for (int pos : ui.preview.selection()
+            .indices()) {
+            var cell = ui.session.state().cells.get(pos);
+            int face = facing;
+            if (face < 0 && HologramLocalControllerEdits.isNativeHatch(model)) {
+                face = HologramHatchBatch.preservedFacing(cell);
+                // Keep the sparse request automatic. Only the receipt needs the resolved direction.
+                if (face < 0) face = ui.host.parent()
+                    .nativeSampleDefaultFacing(cell, model);
+            }
+            desired.add(new SamplePoint(cell.dx, cell.dy, cell.dz, model, face));
+        }
+        return desired;
+    }
+
+    boolean canTravelSample(boolean forward) {
+        return sampleReady() && sampleHistoryAt(
+            forward,
+            ui.host.parent()
+                .nativeControllerState()
+                .targetRevision(),
+            ui.session.state().data.getLong("nativeTargetRevision"));
+    }
+
+    private boolean sampleHistoryAt(boolean forward, long ownerRevision, long publishedRevision) {
+        return sampleHistoryRevision == ownerRevision && sampleHistoryRevision == publishedRevision
+            && sampleHistory.peek(forward) != null;
+    }
+
+    boolean travelSample(boolean forward) {
+        if (!canTravelSample(forward)) return false;
+        var target = sampleHistory.peek(forward);
+        var before = configuration();
+        var draft = (NBTTagCompound) before.copy();
+        // Undo just the sparse choices, not material-source preferences changed since the sample.
+        for (String key : new String[] { "nativeHatchChoices", HologramStockNativeWire.REPLACEMENT_CHOICES }) {
+            if (target.settings.hasKey(key)) draft.setTag(
+                key,
+                target.settings.getTag(key)
+                    .copy());
+            else draft.removeTag(key);
+        }
+        return submitSample(before, new SampleVersion(draft, target.points), forward);
+    }
+
+    // Capture the inverse from the actual projection, not from sparse overrides: undo can restore an unpinned casing.
+    private SampleVersion inverseSample(NBTTagCompound before, List<SamplePoint> points) {
+        var inverse = new ArrayList<SamplePoint>(points.size());
+        for (var point : points) {
+            var cell = point.at(ui.session.state());
+            if (cell == null || cell.excluded || HologramNativeDifference.removedFromTarget(cell)) return null;
+            int face = HologramLocalControllerEdits.isNativeHatch(cell.targetStack) ? cell.targetFacing : -1;
+            inverse.add(new SamplePoint(point.x, point.y, point.z, ItemStack.copyItemStack(cell.targetStack), face));
+        }
+        return new SampleVersion(before, inverse);
+    }
+
+    private boolean submitSample(NBTTagCompound before, SampleVersion draft, Boolean direction) {
+        if (HologramScreen.sameControllerTargetInput(before, draft.settings)) return draft.matches(ui.session.state());
+        var inverse = inverseSample(before, draft.points);
+        if (inverse == null || inverse.points.isEmpty()) return false;
+        HologramScreen root = ui.host.parent();
+        long revision = root.nativeControllerState()
+            .targetRevision();
+        if (sampleHistoryRevision != revision) sampleHistory.clear();
+        int[] offsets = ui.preview.selection()
+            .controllerOffsets(ui.session.state());
+        root.refreshLocalController(draft.settings);
+        long next = root.nativeControllerState()
+            .targetRevision();
+        if (revision == next) return false;
+        sampleBefore = inverse;
+        sampleRequested = draft;
+        sampleDirection = direction;
+        sampleOffsets = offsets;
+        pendingSampleRevision = next;
+        // A prepared declaration may publish synchronously; a rebuild acknowledges through acknowledgeEdits.
+        return acknowledgeSample(ui.session.state()) || sampleRequested != null;
+    }
+
+    boolean acknowledgeSample(HologramState next) {
+        if (sampleRequested == null) return false;
+        boolean nativeTarget = next.data.getBoolean("localStandardController");
+        long revision = next.data.getLong("nativeTargetRevision");
+        if (nativeTarget && revision < pendingSampleRevision) return false; // An older receipt does not own this edit.
+        boolean current = nativeTarget && revision == pendingSampleRevision;
+        boolean ready = next.data.getBoolean("nativeTargetReady");
+        if (current && (next.data.getBoolean("capturePending")
+            || !ready && next.data.getInteger("nativeAction") == Operation.REPLACE.uiIndex()
+                && projectorOr("native.ui.updating_the_complete_target", "正在更新当前完整目标。")
+                    .equals(next.data.getString("nativeTargetReason"))))
+            return true;
+        boolean accepted = current && ready
+            && HologramScreen.sameControllerTargetInput(
+                sampleRequested.settings,
+                ui.host.parent()
+                    .isoSiteSettings())
+            && sampleRequested.matches(next);
+        if (accepted) {
+            if (sampleDirection == null) sampleHistory.record(sampleBefore);
+            else sampleHistory.travel(sampleDirection, sampleBefore);
+            sampleHistoryRevision = pendingSampleRevision;
+            var selected = ui.preview.selection();
+            if (!java.util.Arrays.equals(sampleOffsets, selected.controllerOffsets(next)))
+                selected.restoreController(next, sampleOffsets);
+            ui.preview.selected = selected.first();
+        }
+        sampleBefore = sampleRequested = null;
+        sampleOffsets = null;
+        sampleDirection = null;
+        pendingSampleRevision = -1;
+        return accepted;
     }
 
     boolean pinCandidate(int index) {

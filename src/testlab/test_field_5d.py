@@ -46,7 +46,8 @@ def visual_trace(trace, meta):
     times = meta["framesNs"]
     def event_at_frame(i):
         return times[i-1] + 50_000_000
-    for label, key, button in (("field-left-held", "leftGesture", 0), ("field-right-held", "rightGesture", 1)):
+    first = ("field-pan-held", "panGesture", 2) if "field-pan-held" in meta else ("field-left-held", "leftGesture", 0)
+    for label, key, button in (first, ("field-right-held", "rightGesture", 1)):
         middle = meta[label]
         trace[key] = dict(button=button, startX=20, startY=25, pressNs=event_at_frame(middle-3),
                           motions=[dict(x=20+i, y=25+i, ns=event_at_frame(middle+i-3)) for i in range(1, 7)],
@@ -280,6 +281,51 @@ def v6_capture_receipt():
     return r, meta, size
 
 
+def v7_capture_receipt():
+    # Reader-only synthetic witnesses. Never substitute these frames for footage.
+    receipt, _, _ = v6_capture_receipt()
+    t = receipt["checks"]["field5d"]
+    m, size, marks = clip(reader.SHOTS_V7)
+    m["runId"] = receipt["runId"]
+    times = m["framesNs"]
+    at = lambda k, offset=0: times[m["field-" + k]+offset]
+    visual_trace(t, m)
+    start = t["initialView"]
+    pan = dict(start, centerX=start["centerX"]+2)
+    turn = dict(pan, yawRad=pan["yawRad"]-.2, pitchRad=pan["pitchRad"]+.04)
+    zoom = dict(turn, span=turn["span"]/1.18)
+    rows = zip(("pan","turn","wheel","sliceOn","sliceOff","unfold"), (pan,turn,zoom,dict(zoom, ceiling="32"),zoom,zoom))
+    large = dict(t["layout"], left=227, top=38, right=482, bottom=326, gridCenterY=190,
+                 columnWidth=213, dockWidth=144, bufferWidth=486, bufferHeight=520)
+    for k in ("layout","unfoldedLayout","passiveLayout","siteLayout"):
+        t[k]["reservedBelow"] = 195 if k != "passiveLayout" else 104
+    t.update(v=7, marks=marks, rgbaFrames=len(times), monitorInputs=[dict(input=n,view=v,anchor=t["largeAnchor"],planUnchanged=True) for n,v in rows],
+             defaultScale=dict(fit=320/start["span"], span=start["span"], bufferWidth=320),
+             enlargedLayout=large, reopenedLarge=dict(large), bLargeLayout=dict(large), restoredLayout=t["layout"],
+             largeFoldedBounds=dict(t["layout"],titleHit=True,imageHit=False), beforePlayerTurn=turn, whilePlayerTurned=dict(turn),
+             beforePlayerPresents=10, turnedPlayerPresents=14, turnedPlayer=dict(t["firstPerson"],guiClosed=False,yaw=t["firstPerson"]["yaw"]+95),
+             filmUnfoldClickNs=at("unfold-first",-1)+1)
+    for key, shot in (("sliceOnKey","xray-on"),("sliceOffKey","xray-off")):
+        t[key] = dict(key=45,route="GuiScreen",released=True,shift=False,ns=at(shot)-1)
+    t["centerPick"].update(pressNs=at("center-ready")+1,drainedNs=at("center-pick")-1)
+    t["movement"] += [dict(name=n,key=k,forward=0,strafe=0,x=94,y=75) for n,k in (("jump",57),("sneak",42))]
+    for i,row in enumerate(t["movement"]):
+        n = row["name"]
+        row.update(startTick=i*10,downTick=i*10+1,heldTick=i*10+4,upTick=i*10+5,pressNs=at("move-"+n,-4)+1,
+                   releaseNs=at("move-"+n,-1),startX=0,startY=8,startZ=0,heldX=.1,heldY=8.4,heldZ=0,
+                   jump=n=="jump",sneak=n=="sneak",releasedForward=0,releasedStrafe=0,releasedJump=False,releasedSneak=False)
+    b = t["beforeWorld"]["B"]
+    selection = t["secondPick"] = copy.deepcopy(t["siteModes"][2])
+    for tgt in (selection["site"],selection["input"]["ray"]):
+        tgt.update(x=b["x"],y=b["y"],z=b["z"],facing=b["extendedFacing"])
+    n = at("b-aim")+1
+    selection["input"].update(requestedNs=n,keyPressNs=n+1,keyReleaseNs=n+2,drainedNs=n+3)
+    t["bCellPick"] = dict(px=320,py=140,x=b["x"],y=b["y"]+3,z=b["z"],priorRank=-1,selectedRank=32,
+                         expectedRank=32,worldInteractions=0,releaseNs=at("b-cell-pick")-1)
+    t["bEscaped"] = dict(t["siteModes"][-1]["input"],requestedNs=at("b-cell-pick")+1,drainedNs=at("restored")-1)
+    return receipt, m, size
+
+
 def historical_compact_layout():
     return dict(left=8, top=8, right=180, bottom=156, gridCenterY=75,
                 screenWidth=640, screenHeight=360, bufferWidth=448, bufferHeight=252)
@@ -299,6 +345,137 @@ def publish(path, receipt):
 
 
 class FieldEvidenceTest(unittest.TestCase):
+
+    def test_v7_capture_requires_actual_actions_and_retains_old_evidence_gates(self):
+        r, m, _ = v7_capture_receipt()
+        t = r["checks"]["field5d"]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            stride = m["width"]*m["height"]*4
+            pixels = bytes((i//4)%251 for i in range(stride))
+            frames = [pixels[i:]+pixels[:i] for i in range(t["rgbaFrames"])]
+            before = frames[m["field-xray-off"]]
+            frames[m["field-unfold-first"]] = frames[m["field-unfolded"]] = before
+            (root/"field-5d.rgba").write_bytes(b"".join(frames))
+            (root/"field-5d.json").write_text(json.dumps(m),encoding="utf8")
+            publish(root,r)
+            result = reader.verify(root)
+            self.assertEqual(result["captureActions"]["sizeWidths"], [160,243,160])
+            self.assertEqual(len(result["captureActions"]["movementKeys"]),6)
+            self.assertEqual(result["captureActions"]["heldMoves"]["jump"]["heldTicks"],3)
+            self.assertEqual(result["captureActions"]["defaultFitFraction"],.5)
+            for key, i, field, value in (
+                ("defaultScale",None,"fit",10), ("monitorInputs",0,"view",t["initialView"]),
+                ("monitorInputs",1,"view",t["monitorInputs"][0]["view"]), ("monitorInputs",2,"view",t["monitorInputs"][1]["view"]),
+                ("monitorInputs",3,"view",t["monitorInputs"][2]["view"]), ("turnedPlayer",None,"yaw",t["firstPerson"]["yaw"]),
+                ("whilePlayerTurned",None,"yawRad",0), ("largeFoldedBounds",None,"imageHit",True),
+                ("panGesture",None,"button",0), ("movement",0,"heldTick",2), ("movement",3,"heldX",0), ("movement",4,"heldY",8),
+                ("movement",5,"releasedSneak",True), ("sliceOnKey",None,"key",1),
+                ("secondPick",None,"site",t["siteModes"][2]["site"]), ("bCellPick",None,"expectedRank",28),
+                ("bEscaped",None,"pauseCancelled",False)):
+                with self.subTest(key=key, i=i, field=field):
+                    altered = copy.deepcopy(r)
+                    row = altered["checks"]["field5d"][key]
+                    (row if i is None else row[i])[field] = value
+                    publish(root,altered)
+                    with self.assertRaises(ValueError):
+                        reader.verify(root)
+
+    def test_v7_unfold_retains_actual_framing_even_with_independent_json_objects(self):
+        receipt, _, _ = v7_capture_receipt()
+        raw = json.dumps(receipt["checks"]["field5d"])  # No Python object aliases survive an actual receipt.
+        trace = json.loads(raw)
+        before, after = [row["view"] for row in trace["monitorInputs"][-2:]]
+        after["centerX"] += before["span"] / trace["layout"]["bufferWidth"]  # Half a submitted texel while pan settles.
+        reader.check_v7_camera(trace)
+        for field, value in (("centerX",128),("centerY",-4),("centerZ",170),("yawRad",.4),("pitchRad",.4),
+                             ("span",100),("ceiling","18")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                trace = json.loads(raw)
+                view = trace["monitorInputs"][-1]["view"]
+                view[field] = value if field == "ceiling" else view[field] + value
+                reader.check_v7_camera(trace)
+
+    def test_v7_both_unfold_images_compare_to_the_pre_fold_interior_not_each_other(self):
+        r,m,size = v7_capture_receipt()
+        t = r["checks"]["field5d"]; m.update(width=160,height=96)  # also exercise the real 3x3-patch path
+        stride = m["width"]*m["height"]*4
+        size = t["rgbaFrames"]*stride
+        index = reader.film_index(m,size,t["marks"],reader.SHOTS_V7)
+        pixels = bytes((i//4)%251 for i in range(stride))
+        frames = {i:pixels[i:]+pixels[:i] for i in (v["frame"] for v in index.values())}
+        b,f,s = (m[k] for k in ("field-xray-off","field-unfold-first","field-unfolded"))
+        inverse = bytes(255-v if i%4!=3 else v for i,v in enumerate(frames[b]))
+        changed = bytearray(frames[b])
+        changed[:stride//2] = inverse[:stride//2]  # Entire lower main viewport changes: not inset evidence.
+        for y in range(73,76):  # A local entity changes inside the miniature.
+            pos = 4*(y*m["width"]+14)
+            changed[pos:pos+12] = inverse[pos:pos+12]
+        with TemporaryDirectory() as directory:
+            raw = Path(directory)/"field.rgba"
+            with raw.open("wb") as fp:
+                fp.truncate(size)
+                for i,image in frames.items(): fp.seek(i*stride); fp.write(image)
+            for bad in ((),(f,),(s,),(f,s)):
+                with raw.open("r+b") as fp:
+                    for i,good in ((f,changed),(s,frames[b])):
+                        fp.seek(i*stride); fp.write(inverse if i in bad else good)
+                with self.subTest(bad=bad):
+                    if bad:
+                        with self.assertRaisesRegex(ValueError,"pre-fold"):
+                            reader.picture_sanity(raw,m,index,t)
+                    else:
+                        reader.picture_sanity(raw,m,index,t)
+
+    def test_v7_move_windows_bind_press_hold_release_to_each_own_milestone(self):
+        r,m,size = v7_capture_receipt()
+        t = r["checks"]["field5d"]; raw = json.dumps(t); times = m["framesNs"]
+        index = reader.film_index(m,size,t["marks"],reader.SHOTS_V7)
+        marks = {s["name"]: s["ns"] for s in t["marks"]}
+        rows = reader.capture_v6(t,m,index)["heldMoves"]
+        previous = m["field-independent"]
+        for name, row in rows.items():
+            p,h,u = (row[k] for k in ("pressFrame","heldFrame","releaseFrame"))
+            self.assertTrue(previous < p < h < u <= m["field-move-"+name])
+            previous = m["field-move-"+name]
+        for bad in ("reused", "early first", "between marks", "late release", "no held frame"):
+            trace = json.loads(raw); a,b,*tail = trace["movement"]; edge = m["field-move-back"]
+            if bad == "reused":
+                for v in (b,*tail): v.update(pressNs=a["pressNs"],releaseNs=a["releaseNs"])
+            elif bad == "early first": a["pressNs"] = times[m["field-independent"]]
+            elif bad == "between marks": b["pressNs"] = times[m["field-move-forward"]]-1
+            elif bad == "late release": b["releaseNs"] = marks["field-move-back"]+1
+            else: b["pressNs"],b["releaseNs"] = times[edge-4]+1,times[edge-3]+1
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError,"retained|marker"):
+                reader.capture_v6(trace,m,index)
+
+    def test_v7_short_screen_height_budget_keeps_inventory_above_the_bottom_bar(self):
+        b = dict(compact_layout(),screenHeight=250,reservedBelow=234,bottom=52,gridCenterY=38,bufferHeight=32)
+        self.assertEqual(reader.layout(dict(v=7,layout=b))["bottom"],52)
+        b.update(bottom=126,gridCenterY=75,bufferHeight=180)
+        with self.assertRaises(ValueError):
+            reader.layout(dict(v=7,layout=b))
+
+    def test_v7_timing_rejects_terrain_only_drag_and_accepts_submitted_rotation(self):
+        r = v6_timing_receipt()
+        t = r["checks"]["field5d"]
+        for k in ("layout","passiveLayout"):
+            t[k]["reservedBelow"] = 104
+        t.update(v=7,defaultScale=dict(fit=320/12,span=12,bufferWidth=320))
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            publish(root,r)
+            with self.assertRaisesRegex(ValueError, "rotation"):
+                reader.verify(root)
+            for s in [*t["windows"][3]["insetFrames"][5:], t["expanded-dragEnd"]["inset"]]:
+                s[reader.COLUMNS_V6.index("yawRad")] += .12
+                s[reader.COLUMNS_V6.index("view")] += 1
+            publish(root,r)
+            self.assertEqual(reader.verify(root)["windows"]["expanded-drag"]["gestureRedraws"]["camera"],1)
+            t["windows"][3]["insetFrames"][5][reader.COLUMNS_V6.index("centerX")] += 1
+            publish(root,r)
+            with self.assertRaises(ValueError):
+                reader.verify(root)
 
     def test_v6_retained_unfold_has_separate_clocks_without_a_quiet_cut(self):
         r = v6_timing_receipt()

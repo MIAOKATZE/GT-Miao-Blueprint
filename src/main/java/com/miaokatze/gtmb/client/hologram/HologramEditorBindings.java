@@ -105,8 +105,8 @@ class HologramEditorBindings {
         add("editUndo", "撤销规划", "undo", 108, Keyboard.KEY_Z, 1, false, "只撤销规划编辑，不回滚已施工世界。");
         add("editRedo", "重做规划", "redo", 109, Keyboard.KEY_Y, 1, false, "重做已有规划编辑。");
         add("selectAll", "选择全部", "select", -1, Keyboard.KEY_A, 1, false, "选择当前快照中的全部格。");
-        add("sameType", "同种全选 / 同种拾取", "select", -1, Keyboard.KEY_T, 0, true, "按下选择相关部件；按住点击执行原同种拾取。");
-        add("sameTypeAdd", "补选同种", "select", -1, Keyboard.KEY_T, 1, false, "将相关部件加入已有选择。");
+        add("sameType", "同种全选 / 同种拾取", "select", -1, Keyboard.KEY_T, 0, true, "按住再点选方块，选中所有同种方块。");
+        add("sameTypeAdd", "补选同种", "select", -1, Keyboard.KEY_T, 1, false, "按住再点选，把同种方块加入选区。");
         add("clearSelection", "取消选择", "cancel", 69, Keyboard.KEY_D, 1, false, "清除选择；与取消施工或删除目标不同。");
         add("moveHandles", "显示 / 隐藏移动轴", "move", 147, Keyboard.KEY_G, 0, false, "仅在原几何编辑允许的完整选区使用；控制器坐标不能搬移，不影响其目标编辑。");
         add("air", "空气拾取", "box-select", -1, Keyboard.KEY_LMENU, 0, true, "按住此键，沿原预览拾取空气位置。");

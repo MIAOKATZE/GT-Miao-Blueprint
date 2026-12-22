@@ -22,7 +22,7 @@ final class HologramWorldTools implements CameraOverlay {
     private HologramControllerSelection captured;
     private int from, startX, startY, endX, endY;
     private long revision;
-    private boolean additive;
+    private boolean additive, sample;
     private static boolean layerOwned;
     private static int priorLayer;
 
@@ -49,17 +49,29 @@ final class HologramWorldTools implements CameraOverlay {
     private static HologramControllerSelection live(HologramIsoSite site) {
         var carried = HologramIsoStructure.INSTANCE;
         if (site != null) return site.editable() ? site.editor.selection() : null;
-        return carried.ready() ? carried.selection() : null;
+        return carried.ready() || HologramHatchTrayModel.WORLD.armed() && carried.state() != null ? carried.selection()
+            : null;
     }
 
-    private static void changed(HologramIsoSite site) {
+    static boolean changed(HologramIsoSite site) {
         HologramDockActions.interacted();
         try {
             if (site == null) HologramIsoStructure.INSTANCE.selectionChanged();
             else site.editor.selectionChanged();
+            return true;
         } catch (IOException invalid) {
             HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
+            return false;
         }
+    }
+
+    // A second press on the same cell starts a facing drag with the pending model.
+    static boolean point(HologramControllerSelection selection, int rank, boolean same, boolean additive) {
+        if (HologramHatchTrayModel.WORLD.armed()) selection.pick(rank, false, false);
+        else if (!same && HologramClient.shiftHeld()) selection.range(rank, additive);
+        else if (!same && !additive && !selection.multi() && selection.cells.first() == rank) return false;
+        else selection.pick(rank, same, additive);
+        return true;
     }
 
     static boolean key(int key) {
@@ -69,6 +81,7 @@ final class HologramWorldTools implements CameraOverlay {
         if (site == null ? !carried.available() : !site.editable()) return false;
         String command = HologramEditorBindings.shared()
             .match(key, HologramKeyBindings.modifiers());
+        if ("sameType".equals(command) || "sameTypeAdd".equals(command)) return true;
         boolean channels = "channels".equals(command);
         if (channels || "candidates".equals(command)) {
             if (site != null) site.editor
@@ -123,7 +136,7 @@ final class HologramWorldTools implements CameraOverlay {
     }
 
     /** The mesh owner has installed the precise projection transform and saves GL state. */
-    static void outline(HologramState rendered, int layer) {
+    static void outline(HologramState rendered, int layer, boolean inset) {
         var local = HologramLocalPlacement.INSTANCE;
         var site = HologramIsoSite.get();
         var carried = HologramIsoStructure.INSTANCE;
@@ -133,8 +146,9 @@ final class HologramWorldTools implements CameraOverlay {
             if (mc.thePlayer.getHeldItem() == null
                 || HologramLocalControllerEdits.isNativeHatch(mc.thePlayer.getHeldItem())
                 || (placed ? site != null : local.activeHeld())) {
-                var hit = HologramFieldScreen.open() ? HologramFieldScreen.hover(rendered)
-                    : HologramProjectionInput.aim(mc, rendered, placed);
+                var hit = inset ? HologramFieldScreen.insetHover(rendered)
+                    : HologramFieldScreen.open() ? HologramFieldScreen.hover(rendered)
+                        : HologramProjectionInput.aim(mc, rendered, placed);
                 if (hit != null) {
                     prepareLines();
                     GL11.glColor4f(.56f, 1f, .87f, .97f);
@@ -142,6 +156,18 @@ final class HologramWorldTools implements CameraOverlay {
                     tess.startDrawing(GL11.GL_LINES);
                     MiaoVisonLiteRenderer.emitSelectionEdges(tess, hit.x, hit.y, hit.z, 0xfff);
                     tess.draw();
+                    if (HologramClient.shiftHeld() && !HologramHatchTrayModel.WORLD.armed()) {
+                        var state = placed ? rendered : carried.state();
+                        var selection = placed ? site == null ? null : site.editor.presented(rendered)
+                            : carried.selection();
+                        if (selection != null && state != null) {
+                            int ox = placed ? 0 : state.data.getInteger("x");
+                            int oy = placed ? 0 : state.data.getInteger("y");
+                            int oz = placed ? 0 : state.data.getInteger("z");
+                            int rank = new HologramRenderGeometry(state).ordinalAt(hit.x + ox, hit.y + oy, hit.z + oz);
+                            range(selection.cells.rangeBounds(state, rank), ox, oy, oz);
+                        }
+                    }
                 }
             }
         }
@@ -170,6 +196,41 @@ final class HologramWorldTools implements CameraOverlay {
                 .emitSelectionEdges(tess, x + lines[i], y + lines[i + 1], z + lines[i + 2], lines[i + 3]);
         }
         tess.draw();
+        if (cap != null) return;
+        var conflicts = placed ? site.editor.incompatibleSampleIndices() : carried.incompatibleSampleIndices();
+        if (conflicts.isEmpty()) return;
+        var state = placed ? rendered : carried.state();
+        GL11.glColor4f(1, .25f, .21f, 1);
+        GL11.glLineWidth(3f);
+        tess.startDrawing(GL11.GL_LINES);
+        int batch = 0;
+        for (int i = conflicts.nextSetBit(0); i >= 0; i = conflicts.nextSetBit(i + 1)) {
+            var cell = state.cells.get(i);
+            if (layer != Integer.MAX_VALUE && cell.dy != layer) continue;
+            if (batch++ == 4096) {
+                tess.draw();
+                tess.startDrawing(GL11.GL_LINES);
+                batch = 1;
+            }
+            MiaoVisonLiteRenderer.emitSelectionEdges(tess, x + cell.dx, y + cell.dy, z + cell.dz, 0xfff);
+        }
+        tess.draw();
+    }
+
+    static void range(net.minecraft.world.gen.structure.StructureBoundingBox box, int x, int y, int z) {
+        if (box == null) return;
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslated(box.minX - x, box.minY - y, box.minZ - z);
+            GL11.glScaled(box.maxX - box.minX + 1, box.maxY - box.minY + 1, box.maxZ - box.minZ + 1);
+            var tess = Tessellator.instance;
+            tess.startDrawing(GL11.GL_LINES);
+            tess.setColorRGBA_F(.56f, 1f, .87f, .90f);
+            MiaoVisonLiteRenderer.emitSelectionEdges(tess, 0, 0, 0, 0xfff);
+            tess.draw();
+        } finally {
+            GL11.glPopMatrix();
+        }
     }
 
     private static void prepareLines() {
@@ -191,7 +252,9 @@ final class HologramWorldTools implements CameraOverlay {
 
     @Override
     public boolean contains(int x, int y) {
-        return false;
+        var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
+        var site = HologramIsoSite.get();
+        return frame != null && live(site) != null && rank(frame, x, y, site) >= 0;
     }
 
     @Override
@@ -206,6 +269,7 @@ final class HologramWorldTools implements CameraOverlay {
         startX = endX = x;
         startY = endY = y;
         captured = live(site);
+        sample = HologramHatchTrayModel.WORLD.armed();
         additive = HologramClient.controlHeld();
     }
 
@@ -216,7 +280,7 @@ final class HologramWorldTools implements CameraOverlay {
     }
 
     void drawBox() {
-        if (captured == null) return;
+        if (captured == null || sample) return;
         int x0 = Math.min(startX, endX), y0 = Math.min(startY, endY);
         int x1 = Math.max(startX, endX) + 1, y1 = Math.max(startY, endY) + 1;
         int line = 0xe265e9db;
@@ -237,8 +301,18 @@ final class HologramWorldTools implements CameraOverlay {
         if (frame == null || frame.transformRevision() != revision || before != live(site)) return;
         int to = rank(frame, x, y, site);
         if (to < 0) return;
-        before.box(from, to, additive);
-        changed(site);
+        var tray = HologramHatchTrayModel.WORLD;
+        boolean click = Math.abs(x - startX) + Math.abs(y - startY) <= 3;
+        if (sample) {
+            if (!click || !tray.armed() || to != from) return;
+            var state = site == null ? HologramIsoStructure.INSTANCE.state() : site.displayed();
+            var cell = state.cells.get(to);
+            if (tray.defer(cell.dx, cell.dy, cell.dz)) return;
+            before.pick(to, false, false);
+        } else if (click) before.range(to, additive);
+        else before.box(from, to, additive);
+        if (!changed(site)) return;
+        if (sample && before.primary() != null && before.primary().index == to) tray.apply(-1);
     }
 
     @Override

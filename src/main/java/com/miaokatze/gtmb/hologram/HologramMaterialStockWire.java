@@ -17,6 +17,7 @@ public final class HologramMaterialStockWire {
 
     static final String MARKER = "carriedMaterialStock";
     public static final int MAX_ROWS = 1024;
+    public static final int MAX_SOURCE_ROWS = 36;
     private static final HologramRequestGate pending = new HologramRequestGate(2, 32);
     private static final Map<HologramWorkspace.ActionEndpoint, Long> last = new WeakHashMap<>();
     private static volatile java.util.function.BiConsumer<NBTTagCompound, Object> receiver;
@@ -150,9 +151,8 @@ public final class HologramMaterialStockWire {
         var settings = decode(tag.getInteger("sources"));
         var stock = new HologramMaterials.Context(player, settings, player.inventory.currentItem);
         NBTTagList items = requestedItems(tag.getTagList("items", 10));
-        NBTTagList rows = quoteItems(items, stock);
-        reply.setTag("rows", rows);
         String operation = tag.getString("operation");
+        reply.setTag("rows", quoteItems(items, stock, "stock".equals(operation)));
         if ("order".equals(operation)) {
             if (!settings.me) reply.setString("statusKey", "stock.enable_ae");
             else {
@@ -186,12 +186,19 @@ public final class HologramMaterialStockWire {
     }
 
     static NBTTagList quoteItems(NBTTagList items, HologramMaterials.Context stock) {
+        return quoteItems(items, stock, false);
+    }
+
+    static NBTTagList quoteItems(NBTTagList items, HologramMaterials.Context stock, boolean includeSources) {
+        // Larger ordinary bills retain their previous reply size; the marker bar can ask for at most 36 identities.
+        includeSources &= items.tagCount() <= MAX_SOURCE_ROWS;
         NBTTagList result = new NBTTagList();
         for (int i = 0; i < items.tagCount(); i++) {
             var row = items.getCompoundTagAt(i);
             var item = HologramMaterialQuote.readItem(row);
-            var fresh = HologramMaterialQuote
-                .itemRow(item, row.getLong("required"), stock.countLong(item, Long.MAX_VALUE));
+            NBTTagCompound sources = includeSources ? new NBTTagCompound() : null;
+            var fresh = HologramMaterialQuote.itemRow(item, row.getLong("required"), stock.stockCount(item, sources));
+            if (sources != null) fresh.setTag("stockSources", sources);
             fresh.setBoolean("availableKnown", true);
             result.appendTag(fresh);
         }

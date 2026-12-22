@@ -216,7 +216,7 @@ final class HologramWorldMesh implements AutoCloseable {
                 mesh.drawDynamic(pass, partialTicks, sectionVisible);
             }
             drawProblems(sectionVisible);
-            if (!inset && lists > 0 && position.same(transform)) HologramWorldTools.outline(state, layer);
+            if (lists > 0 && position.same(transform)) HologramWorldTools.outline(state, layer, inset);
         }
         return lists;
     }

@@ -81,10 +81,15 @@ final class HologramEditorCommands extends HologramEditorBindings {
     boolean visible(String name) {
         if (!ui.config.nativeController()) return true;
         return switch (name) {
-            case "editCopy", "editCut", "editPaste", "editUndo", "editRedo", "rotateCell", "rotateTextVertical", "moveHandles", "inventory", "structure", "overview" -> false;
+            case "editCopy", "editCut", "editPaste", "rotateCell", "rotateTextVertical", "moveHandles", "inventory", "structure", "overview" -> false;
             case "hatchPreset" -> ui.config.presetEditingMode() || ui.config.customPresetManagerAvailable();
             default -> true;
         };
+    }
+
+    private boolean historyAvailable(boolean forward) {
+        return ui.config.nativeController() ? ui.config.canTravelSample(forward)
+            : ui.session.state().data.getBoolean(forward ? "editCanRedo" : "editCanUndo");
     }
 
     private boolean viewContextAvailable() {
@@ -175,11 +180,9 @@ final class HologramEditorCommands extends HologramEditorBindings {
                 : "";
             case "moveHandles" -> ui.preview.canMoveSelection() ? "" : ui.preview.moveHandleReason();
             case "editUndo" -> !editable ? ui.session.editingReason()
-                : ui.session.state().data.getBoolean("editCanUndo") ? ""
-                    : projectorOr("native.ui.no_planning_edit_to_undo", "当前没有可撤销的规划编辑");
+                : historyAvailable(false) ? "" : projectorOr("native.ui.no_planning_edit_to_undo", "当前没有可撤销的规划编辑");
             case "editRedo" -> !editable ? ui.session.editingReason()
-                : ui.session.state().data.getBoolean("editCanRedo") ? ""
-                    : projectorOr("native.ui.no_planning_edit_to_redo", "当前没有可重做的规划编辑");
+                : historyAvailable(true) ? "" : projectorOr("native.ui.no_planning_edit_to_redo", "当前没有可重做的规划编辑");
             case "editCopy", "rotateCell" -> !editable ? ui.session.editingReason()
                 : cell == null ? projectorOr("native.ui.select_target_cells_first", "先选择目标格") : "";
             case "editCut", "restoreCell" -> !editable ? ui.session.editingReason()

@@ -316,6 +316,20 @@ final class HologramDockPainter {
             label(lines.get(i), left + 7, top + 5 + 11 * i, width - 14, 11, HologramEditorTheme.TEXT);
     }
 
+    static void trayTip(java.util.List<String> lines, int x, int y, int w, int h) {
+        int width = 0;
+        for (String line : lines) width = Math.max(width, Minecraft.getMinecraft().fontRenderer.getStringWidth(line));
+        // Core reserves one pixel when fitting a line, in addition to the two seven-pixel margins.
+        width = Math.min(w, width + 15);
+        int height = 10 + lines.size() * 11;
+        x = Math.min(w - width, x);
+        y = Math.max(0, Math.min(h - height, y - height / 2));
+        GL11.glColor4f(1, 1, 1, 1);
+        HologramEditorTheme.PANEL.draw((float) x, y, width, height);
+        for (int i = 0; i < lines.size(); i++)
+            label(lines.get(i), x + 7, y + 5 + i * 11, width - 14, 11, HologramEditorTheme.TEXT);
+    }
+
     static void label(String title, int x, int y, int w, int h, int ink) {
         UiBehaviors.drawFittedSingleLine(title, x, y, w, h, ink, false, Alignment.CenterLeft);
     }

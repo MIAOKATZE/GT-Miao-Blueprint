@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
@@ -142,28 +143,88 @@ final class HologramPaletteChoices {
     /** Material samples use the same declaration rows as the full-screen pin action. Merge all or none. */
     static void material(NBTTagCompound draft, HologramState state, HologramSelection selection, ItemStack expected,
         HologramLocalControllerEdits.DeclarationDetails refresh) throws java.io.IOException {
-        List<HologramState.Cell> rows = new ArrayList<>();
-        int[] ranks = selection.indices();
-        if (ranks.length == 0
-            || ranks.length > com.miaokatze.gtmb.hologram.HologramStockNativeWire.MAX_EXPLICIT_CHOICES)
+        if (HologramLocalControllerEdits.isNativeHatch(expected)
+            || !new Sample().merge(draft, state, selection, expected, -1, refresh, null))
             throw HologramIsoDeclaration.invalidChoice();
-        for (int rank : ranks) {
-            if (rank < 0 || rank >= state.cells.size()) throw HologramIsoDeclaration.invalidChoice();
-            var old = state.cells.get(rank);
-            var fresh = refresh.read(old);
-            int i = HologramPaletteDetail.candidate(fresh, expected);
-            if (old.anchor || fresh == null
-                || fresh.index != rank
-                || fresh.dx != old.dx
-                || fresh.dy != old.dy
-                || fresh.dz != old.dz
-                || i < 0) throw HologramIsoDeclaration.invalidChoice();
-            var intent = new NBTTagCompound();
-            intent.setInteger("selected", fresh.index);
-            intent.setInteger("choiceindex", i);
-            rows.add(
-                new HologramState.Cell(rank, HologramLocalControllerEdits.selectedRow(fresh, fresh, "pin", intent)));
+    }
+
+    /** One sample transaction per editor. Failed candidates are ranks in this selection and this snapshot only. */
+    static final class Sample {
+
+        private final BitSet conflicts = new BitSet();
+        private Object snapshot;
+        private int selectionVersion;
+
+        void clear() {
+            snapshot = null;
+            conflicts.clear();
         }
-        HologramLocalControllerEdits.mergeNativeChoices(draft, rows, false);
+
+        BitSet incompatible(HologramState state, HologramSelection selection) {
+            if (state == null || selection == null
+                || snapshot != state.identity
+                || selectionVersion != selection.version()) clear();
+            return (BitSet) conflicts.clone();
+        }
+
+        boolean merge(NBTTagCompound draft, HologramState state, HologramSelection selected, ItemStack stack, int face,
+            HologramLocalControllerEdits.DeclarationDetails refresh, HologramHatchBatch.Facings facings)
+            throws java.io.IOException {
+            return merge(draft, state, selected, stack, face, refresh, facings, new HologramHatchBatch());
+        }
+
+        boolean merge(NBTTagCompound draft, HologramState state, HologramSelection selected, ItemStack stack, int face,
+            HologramLocalControllerEdits.DeclarationDetails refresh, HologramHatchBatch.Facings facings,
+            HologramHatchBatch batch) throws java.io.IOException {
+            clear();
+            if (selected == null || selected.size() == 0
+                || selected.size() > com.miaokatze.gtmb.hologram.HologramStockNativeWire.MAX_EXPLICIT_CHOICES
+                || stack == null
+                || stack.getItem() == null) return false;
+            boolean hatch = HologramLocalControllerEdits.isNativeHatch(stack);
+            var rows = new ArrayList<HologramState.Cell>();
+            for (int index : selected.indices()) {
+                if (index < 0 || index >= state.cells.size()) return false;
+                var old = state.cells.get(index);
+                var cell = old.anchor || old.excluded || HologramNativeDifference.removedFromTarget(old) ? null
+                    : refresh.read(old);
+                if (cell == null || cell.index != index
+                    || cell.dx != old.dx
+                    || cell.dy != old.dy
+                    || cell.dz != old.dz
+                    || cell.x != old.x
+                    || cell.y != old.y
+                    || cell.z != old.z
+                    || cell.anchor
+                    || cell.excluded
+                    || HologramNativeDifference.removedFromTarget(cell)) {
+                    conflicts.set(index);
+                    continue;
+                }
+                if (hatch) {
+                    if (face < -1 || face > 5 || !batch.stage(cell, stack, face, facings, rows)) conflicts.set(index);
+                } else {
+                    int choice = HologramPaletteDetail.candidate(cell, stack);
+                    if (choice < 0 || face != -1) {
+                        conflicts.set(index);
+                        continue;
+                    }
+                    var request = new NBTTagCompound();
+                    request.setInteger("selected", index);
+                    request.setInteger("choiceindex", choice);
+                    rows.add(
+                        new HologramState.Cell(
+                            index,
+                            HologramLocalControllerEdits.selectedRow(cell, cell, "pin", request)));
+                }
+            }
+            if (!conflicts.isEmpty()) {
+                snapshot = state.identity;
+                selectionVersion = selected.version();
+                return false;
+            }
+            if (!rows.isEmpty()) HologramLocalControllerEdits.mergeNativeChoices(draft, rows, false);
+            return true;
+        }
     }
 }

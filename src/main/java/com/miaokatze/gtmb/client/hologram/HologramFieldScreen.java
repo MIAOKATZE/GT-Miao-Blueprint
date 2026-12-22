@@ -259,6 +259,11 @@ final class HologramFieldScreen extends HudPointerScreen {
     @Override
     protected void keyTyped(char character, int key) {
         if (!open() || Keyboard.isRepeatEvent()) return;
+        if (key == Keyboard.KEY_ESCAPE && HologramHatchTrayModel.WORLD.armed()) {
+            HologramHatchTrayModel.WORLD.cancel();
+            return;
+        }
+        if (mini != null && mini.key(key)) return;
         var camera = HologramIsometricCamera.INSTANCE;
         if (camera.toggleKey(key) && HologramKeyBindings.modifiers() == 0) {
             enterIso();
@@ -294,9 +299,12 @@ final class HologramFieldScreen extends HudPointerScreen {
     }
 
     @Override
-    public void updateScreen() {
-        super.updateScreen();
-        if (open() && pointerFocused()) cursor.track(mc);
+    protected boolean extendedMovement() {
+        return open();
+    }
+
+    static void follow(HologramState state, boolean site, HologramAdjustPick.Pick hit) {
+        if (open()) owner.cursor.follow(state, site, hit);
     }
 
     static void capture(HologramState state, float partial) {
@@ -311,6 +319,10 @@ final class HologramFieldScreen extends HudPointerScreen {
             x,
             y,
             owner.overlayAt(x, y) == owner.cursor ? owner.pointerRay(eye.xCoord, eye.yCoord, eye.zCoord) : null);
+    }
+
+    static HologramAdjustPick.Pick insetHover(HologramState state) {
+        return open() && mini != null ? mini.hover(state) : null;
     }
 
     static HologramAdjustPick.Pick hover(HologramState state) {
@@ -342,6 +354,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (!open()) return;
         var resolution = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight);
         long now = System.nanoTime();
+        if (pointerFocused()) cursor.track(mc, partialTicks);
         inset(mc).draw(width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
         String keys = HologramClient.text("field.keys", "%s: ISO · Esc: close panel")
@@ -350,11 +363,31 @@ final class HologramFieldScreen extends HudPointerScreen {
         int room = width - left - 8;
         if (fontRendererObj.getStringWidth(keys) > room)
             keys = HologramIsometricCamera.INSTANCE.toggleLabel() + "  ISO · Esc";
-        drawCenteredString(
-            fontRendererObj,
-            keys,
-            Math.max(width / 2, left + fontRendererObj.getStringWidth(keys) / 2),
-            9,
-            0xfff3da);
+        hint(keys, left, room, 8);
+        if (mini.overImage()) {
+            hint(
+                HologramClient.text("field.camera", "Wheel zoom · RMB orbit · MMB pan · X slice · Alt+wheel depth"),
+                left,
+                room,
+                21);
+        } else if (HologramHatchTrayModel.WORLD.armed()) {
+            hint(HologramClient.text("field.paint", "Click to replace · Ctrl repeat"), left, room, 21);
+        } else if (HologramIsoSite.hasTarget() || HologramLocalPlacement.INSTANCE.carried()) {
+            hint(
+                HologramClient.text("field.points", "%s + click same type · Ctrl select · Shift range")
+                    .replace(
+                        "%s",
+                        HologramEditorBindings.shared()
+                            .shortcut("sameType")),
+                left,
+                room,
+                21);
+        }
+    }
+
+    private void hint(String line, int left, int room, int y) {
+        int length = fontRendererObj.getStringWidth(line);
+        if (length > room) return;
+        drawCenteredString(fontRendererObj, line, Math.max(width / 2, left + length / 2), y, 0xfff3da);
     }
 }

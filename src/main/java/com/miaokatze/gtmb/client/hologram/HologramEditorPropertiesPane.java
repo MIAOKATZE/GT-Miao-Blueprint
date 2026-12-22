@@ -280,7 +280,7 @@ final class HologramEditorPropertiesPane {
                             ? projectorOr("native.ui.blueprints_build_only", "蓝图使用建造模式。")
                             : ui.session.editingReason()).expanded());
         }
-        source.child(modes);
+        if (!nativeController) source.child(modes);
         if (nativeController) {
             Flow comparison = section();
             comparison.setEnabledIf(w -> HologramNativeDifference.available(ui.session.state().data));
@@ -340,16 +340,17 @@ final class HologramEditorPropertiesPane {
                     .isEmpty(),
                 () -> projectorOr("native.ui.keep_accepted_member_settings_and_return", "保留已接受的成员配置并返回。")));
         source.child(back);
-        source.child(
-            action(
-                60,
-                () -> projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道"),
-                () -> !ui.session.state().data.getBoolean("virtual")
-                    || !ui.session.state().data.getString("activeStructure")
-                        .isEmpty(),
-                () -> projectorOr(
-                    "native.ui.main_value_dynamic_capabilities_named_channels_and",
-                    "当前来源结构的主值、动态能力、具名信道及继承值。")));
+        var channels = action(
+            60,
+            () -> projectorOr("native.ui.structure_tier_channels", "结构等级 / 信道"),
+            () -> !ui.session.state().data.getBoolean("virtual")
+                || !ui.session.state().data.getString("activeStructure")
+                    .isEmpty(),
+            () -> projectorOr(
+                "native.ui.main_value_dynamic_capabilities_named_channels_and",
+                "当前来源结构的主值、动态能力、具名信道及继承值。"));
+        if (!nativeController) source.child(channels);
+        if (nativeController && ui.host.parent().height > 0 && ui.host.parent().height < 432) sourceExpanded = false;
         list.child(
             group(
                 "source",
@@ -357,12 +358,23 @@ final class HologramEditorPropertiesPane {
                 () -> sourceExpanded,
                 () -> sourceExpanded = !sourceExpanded,
                 source));
+        if (nativeController) {
+            list.child(modes);
+            list.child(channels);
+        }
         list.child(
             action(
                 94,
                 () -> projectorOr("native.ui.hatch_presets", "仓室预设"),
                 this::canHatchPreset,
                 this::hatchPresetReason));
+        if (nativeController) {
+            Flow inventory = section();
+            inventory.setEnabledIf(w -> ui.config.nativeController());
+            sizingSections.add(inventory);
+            inventory.child(new HologramHatchTrayWidget(ui.tray));
+            list.child(inventory);
+        }
         structureRoot = pane(list);
         return structureRoot;
     }

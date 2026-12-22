@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms: see AGPL-ADDITIONAL-TERMS.md in the project root.
+
+package com.miaokatze.gtmb.client.hologram;
+
+import com.miaokatze.miaokatzecore.api.camera.CameraPose;
+import com.miaokatze.miaokatzecore.client.camera.CameraSmoothing;
+import com.miaokatze.miaokatzecore.client.camera.hud.InsetFrustum;
+
+/** A projection-relative pan survives edits. Only the first view samples the player's heading. */
+final class HologramInsetView {
+
+    private CameraPose start;
+    private int zoom;
+    private long last;
+    private double dx, dy, dz;
+    private int cut;
+    private boolean sliced;
+
+    double x, y, z, yaw, pitch, scale;
+    double ceiling = Double.POSITIVE_INFINITY;
+
+    void focus() {
+        dx = dy = dz = 0;
+        zoom = 0;
+        if (start != null) {
+            yaw = -Math.toRadians(start.yawDegrees());
+            pitch = Math.toRadians(start.pitchDegrees());
+        }
+    }
+
+    void rotate(int mx, int my) {
+        yaw -= Math.toRadians(mx * .55);
+        pitch = Math.max(.05, Math.min(Math.PI * .5, pitch + Math.toRadians(my * .45)));
+    }
+
+    void pan(InsetFrustum image, int mx, int my, int width, int height) {
+        var delta = image.pixelDelta(mx, my, width, height);
+        dx -= delta.xCoord;
+        dy -= delta.yCoord;
+        dz -= delta.zCoord;
+    }
+
+    void toggleSlice() {
+        sliced = !sliced;
+    }
+
+    void scroll(int steps, boolean depth) {
+        if (depth) {
+            sliced = true;
+            cut = Math.max(-256, Math.min(256, cut + steps));
+        } else zoom = Math.max(-6, Math.min(18, zoom + steps));
+    }
+
+    InsetFrustum frame(float playerYaw, double[] b, int width, int height, long now) {
+        double ax = (b[0] + b[3]) * .5, ay = (b[1] + b[4]) * .5, az = (b[2] + b[5]) * .5;
+        if (start == null) {
+            start = HologramIsometricCamera.entryPose(playerYaw, b);
+            focus();
+            x = ax;
+            y = ay;
+            z = az;
+        }
+        double dt = Math.max(0, now - last) * 1e-9;
+        last = now;
+        x = follow(x, ax + dx, dt);
+        y = follow(y, ay + dy, dt);
+        z = follow(z, az + dz, dt);
+        scale = HologramIsometricCamera.fitScale(start, b, width, height, height / 7.5) * .5 * Math.pow(1.18, zoom);
+        ceiling = sliced ? Math.max(1, Math.min(256, Math.floor(ay) + 1 + cut)) : Double.POSITIVE_INFINITY;
+        return new InsetFrustum(x, y, z, width * .5 / scale, height * .5 / scale, yaw, pitch, ceiling);
+    }
+
+    private static double follow(double from, double to, double dt) {
+        return Math.abs(to - from) < .001 ? to : CameraSmoothing.approach(from, to, dt, .065);
+    }
+}

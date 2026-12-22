@@ -93,6 +93,11 @@ public final class HologramMaterialStockRegression {
                     wire.last.getBoolean("stockKnown") && counted.getLong("available") == 6
                         && counted.getLong("missing") == 3,
                     "real server stock replaces client availability and missing claims");
+                var contribution = counted.getCompoundTag("stockSources");
+                SimpleAssert.that(
+                    contribution.getLong("main") == 6 && !contribution.hasKey("containers")
+                        && !contribution.hasKey("aeAccessible"),
+                    "registered stock reply includes only queried sources");
                 SimpleAssert.that(
                     wire.ask(2, tool, 0, "stock", items) && wire.last.getTagList("rows", 10)
                         .getCompoundTagAt(0)

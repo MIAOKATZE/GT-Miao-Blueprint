@@ -267,9 +267,7 @@ final class HologramIsoHatchBatchProbe {
                 return screen.hatchPlacementFacings(c, model);
             }
         };
-        ItemStack[] models = { ItemList.Hatch_Energy_LV.get(1), ItemList.Hatch_Input_LV.get(1),
-            ItemList.Hatch_Input_Bus_LV.get(1), ItemList.Hatch_Output_Bus_LV.get(1),
-            ItemList.Hatch_Maintenance.get(1) };
+        ItemStack[] models = sampleModels();
         for (ItemStack old : models) {
             for (ItemStack replacement : models) {
                 if (matches(old, replacement)) continue;
@@ -324,6 +322,12 @@ final class HologramIsoHatchBatchProbe {
         out.addProperty("oldGtId", oldModel.getItemDamage());
         out.addProperty("newGtId", newModel.getItemDamage());
         screen.openCarriedController(ebf, seed);
+    }
+
+    static ItemStack[] sampleModels() {
+        return new ItemStack[] { ItemList.Hatch_Energy_LV.get(1), ItemList.Hatch_Input_LV.get(1),
+            ItemList.Hatch_Input_Bus_LV.get(1), ItemList.Hatch_Output_Bus_LV.get(1),
+            ItemList.Hatch_Maintenance.get(1) };
     }
 
     private boolean presented(HologramState state) {

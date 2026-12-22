@@ -120,7 +120,7 @@ final class HologramClientMaterialStock {
     private final AtomicReference<NBTTagCompound> inbox = new AtomicReference<>();
     private Object world, connection, player;
     private String tool;
-    private int slot;
+    private int slot, dimension;
     private long request, sent;
     private NBTTagCompound observed, demand;
     private int sourceKey = -1;
@@ -138,6 +138,15 @@ final class HologramClientMaterialStock {
     }
 
     void tick(NBTTagCompound theory, HologramMaterials.Settings settings) {
+        tick(theory, settings, true);
+    }
+
+    // A passive observer never schedules further requests on account of somebody else's AE order.
+    void tickReadOnly(NBTTagCompound theory, HologramMaterials.Settings settings) {
+        tick(theory, settings, false);
+    }
+
+    private void tick(NBTTagCompound theory, HologramMaterials.Settings settings, boolean watchOrder) {
         if (closed) return;
         var client = Minecraft.getMinecraft();
         if (client == null || client.thePlayer == null || client.theWorld == null) return;
@@ -148,7 +157,8 @@ final class HologramClientMaterialStock {
             connection = client.getNetHandler();
             player = client.thePlayer;
             slot = client.thePlayer.inventory.currentItem;
-            tool = HologramLibraryClient.projectorId(client.thePlayer.getHeldItem());
+            dimension = client.thePlayer.dimension;
+            tool = identity;
         }
         if (!current(client)) {
             close();
@@ -177,16 +187,29 @@ final class HologramClientMaterialStock {
             message = HologramUiText.projectorOr("stock.sources_unavailable", "Material sources unavailable");
         }
         // The standalone stock pane still receives the existing active AE order's progress here.
-        if (request == 0 && (quoteNeeded || ordering() && now - sent >= 1_000_000_000L)) {
+        if (request == 0 && (quoteNeeded || watchOrder && ordering() && now - sent >= 1_000_000_000L)) {
             quoteNeeded = false;
             send(theory, settings, "stock");
         }
+    }
+
+    boolean validFor(Minecraft client) {
+        return !closed && client != null
+            && client.thePlayer != null
+            && client.theWorld != null
+            && (world == null || current(client));
+    }
+
+    /** Package-local read-only view. Never expose a reply after a world/player/connection/tool change. */
+    NBTTagCompound observation(Minecraft client) {
+        return ready() && validFor(client) ? observed : null;
     }
 
     private boolean current(Minecraft client) {
         return world == client.theWorld && connection == client.getNetHandler()
             && player == client.thePlayer
             && slot == client.thePlayer.inventory.currentItem
+            && dimension == client.thePlayer.dimension
             && tool.equals(HologramLibraryClient.projectorId(client.thePlayer.getHeldItem()));
     }
 
@@ -243,7 +266,7 @@ final class HologramClientMaterialStock {
         if (closed || !current(client) || request != 0) return;
         NBTTagList requested = new NBTTagList();
         NBTTagList rows = theory.getTagList("rows", 10);
-        java.util.Map<String, NBTTagCompound> identities = new java.util.LinkedHashMap<>();
+        java.util.Map<NBTTagCompound, NBTTagCompound> identities = new java.util.LinkedHashMap<>();
         for (int i = 0; !"cancelOrder".equals(operation) && i < rows.tagCount(); i++) {
             var row = rows.getCompoundTagAt(i);
             if (!"item".equals(row.getString("kind"))) continue;
@@ -252,11 +275,12 @@ final class HologramClientMaterialStock {
             BigInteger amount = new BigInteger(HologramMaterialReview.amount(row, "required"));
             if (amount.signum() <= 0) continue;
             amount = amount.min(BigInteger.valueOf(Long.MAX_VALUE));
-            var input = HologramMaterialQuote.itemRow(item, amount.longValueExact(), 0);
-            String identity = input.getString("itemRegistry") + ":" + input.getCompoundTag("item");
+            // Quantities belong only to the outgoing row, never to the structural NBT key.
+            var identity = HologramMaterialQuote.itemIdentity(item);
             var prior = identities.get(identity);
-            if (prior == null) identities.put(identity, input);
-            else {
+            if (prior == null) {
+                identities.put(identity, HologramMaterialQuote.itemRow(item, amount.longValueExact(), 0));
+            } else {
                 long total = amount.add(BigInteger.valueOf(prior.getLong("required")))
                     .min(BigInteger.valueOf(Long.MAX_VALUE))
                     .longValueExact();

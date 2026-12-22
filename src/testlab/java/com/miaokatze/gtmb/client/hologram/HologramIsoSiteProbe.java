@@ -99,16 +99,37 @@ final class HologramIsoSiteProbe implements AutoCloseable {
     }
 
     private boolean button(CameraFrame frame, Action a) throws Exception {
-        if (frame == null || !dock.visible()
-            || !dock.face()
-                .enabled(a))
-            return false;
+        if (frame == null) return false;
+        var palette = HologramChoicePanel.INSTANCE;
+        if (a == Action.SITE_APPLY) return paletteButton(frame, palette.centerX(), palette.applyY());
+        if (!dock.visible() || !dock.face()
+            .enabled(a)) return false;
         pointer.dockPoint(frame, a);
         pointer.event(0, true, 0);
         require(WorldCameraHooks.pointerCaptured(), "HUD click missed: " + a);
         pointer.event(0, false, 0);
         require(!WorldCameraHooks.pointerCaptured(), "HUD click leaked to the world");
         return true;
+    }
+
+    private boolean paletteButton(CameraFrame frame, int x, int y) throws Exception {
+        if (frame == null || !HologramChoicePanel.INSTANCE.contains(x, y)) return false;
+        pointer.gui(frame, x, y);
+        pointer.event(0, true, 0);
+        require(WorldCameraHooks.pointerCaptured(), "Left palette did not capture the click");
+        pointer.event(0, false, 0);
+        require(!WorldCameraHooks.pointerCaptured(), "Left palette kept the pointer");
+        return true;
+    }
+
+    private boolean paletteRow(CameraFrame frame, int index) throws Exception {
+        var panel = HologramChoicePanel.INSTANCE;
+        int y = panel.rowY(index);
+        if (y < 0) {
+            paletteButton(frame, panel.pageX(y == -2), panel.applyY());
+            return false;
+        }
+        return y > 0 && paletteButton(frame, panel.centerX(), y);
     }
 
     private boolean pickAnchor(CameraFrame f) throws Exception {
@@ -254,10 +275,28 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 if (cap == null || !cap.getString("id")
                     .equals("coil")) {
                     require(groups++ < 50, "No editable coil group on physical EBF");
-                    button(f, Action.SITE_GROUP);
+                    var panel = HologramChoicePanel.INSTANCE;
+                    if (!(Boolean) field(panel, "groups")) {
+                        paletteButton(f, panel.centerX(), panel.facingY());
+                        return null;
+                    }
+                    var caps = site.displayed().data.getTagList("capabilities", 10);
+                    for (int i = 0; i < caps.tagCount(); i++) if ("coil".equals(
+                        caps.getCompoundTagAt(i)
+                            .getString("id"))) {
+                                paletteRow(f, i);
+                                break;
+                            }
                     return null;
                 }
-                if (!button(f, Action.SITE_STEP)) return null;
+                var options = cap.getTagList("options", 10);
+                for (int i = 0; i < options.tagCount(); i++) {
+                    var row = options.getCompoundTagAt(i);
+                    if (row.getBoolean("present") && row.getInteger("value") == 3) {
+                        if (!paletteRow(f, i)) return null;
+                        break;
+                    }
+                }
                 int opt = (Integer) field(site.editor, "option");
                 var choice = cap.getTagList("options", 10)
                     .getCompoundTagAt(opt);
@@ -313,7 +352,12 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 if (model == null || cell == null) return null;
                 if (model.getItemDamage() != intended.id()) {
                     require(models++ < cell.candidates.size(), "Fixed GT hatch model 12737 not available");
-                    button(f, Action.SITE_STEP);
+                    for (int i = 0; i < cell.candidates.size(); i++) {
+                        if (cell.candidates.get(i)
+                            .getItemDamage() != intended.id()) continue;
+                        paletteRow(f, i);
+                        break;
+                    }
                     return null;
                 }
                 require(
@@ -340,7 +384,7 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                         actualCounter == counter[0] && Arrays.stream(legal)
                             .anyMatch(i -> i == actualCounter)
                             && !intended.matches(cell.x, cell.y, cell.z, model.getItemDamage(), actualCounter),
-                        "Independent oracle accepted a legal but non-intended actual drag");
+                        "Alternative hatch drag expected " + counter[0] + ", received " + actualCounter);
                     var negative = new JsonObject();
                     negative.addProperty("observedLegalFront", actualCounter);
                     negative.addProperty("screenDx", counter[1]);
@@ -842,7 +886,10 @@ final class HologramIsoSiteProbe implements AutoCloseable {
             }
             case 58 -> {
                 if (!dock.face().siteCanApply) {
-                    button(f, Action.SITE_STEP);
+                    var cap = (net.minecraft.nbt.NBTTagCompound) invoke(site.editor, "capability");
+                    int count = cap.getTagList("options", 10)
+                        .tagCount();
+                    paletteRow(f, ((Integer) field(site.editor, "option") + 1) % count);
                     return null;
                 }
                 require(

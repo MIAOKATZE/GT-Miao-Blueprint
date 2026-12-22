@@ -878,13 +878,25 @@ public final class HologramMaterialQuote {
         if (!existing.equals(path)) row.setString("nbtKey", existing.isEmpty() ? path : existing + ", " + path);
     }
 
+    /** Portable, detached sample. It contains no inventory amount, price, or presentation. */
+    public static NBTTagCompound itemIdentity(ItemStack sample) {
+        ItemStack identity = sample.copy();
+        identity.stackSize = 1;
+        return encodeIdentity(identity);
+    }
+
+    private static NBTTagCompound encodeIdentity(ItemStack identity) {
+        NBTTagCompound row = new NBTTagCompound();
+        row.setTag("item", identity.writeToNBT(new NBTTagCompound()));
+        row.setString("itemRegistry", String.valueOf(Item.itemRegistry.getNameForObject(identity.getItem())));
+        return row;
+    }
+
     public static NBTTagCompound itemRow(ItemStack sample, long required, long available) {
         ItemStack identity = sample.copy();
         identity.stackSize = 1;
-        NBTTagCompound row = new NBTTagCompound();
+        NBTTagCompound row = encodeIdentity(identity);
         row.setString("kind", "item");
-        row.setTag("item", identity.writeToNBT(new NBTTagCompound()));
-        row.setString("itemRegistry", String.valueOf(Item.itemRegistry.getNameForObject(identity.getItem())));
         row.setString("label", identity.getDisplayName());
         row.setString("unit", "个");
         row.setString("nbtKey", "");

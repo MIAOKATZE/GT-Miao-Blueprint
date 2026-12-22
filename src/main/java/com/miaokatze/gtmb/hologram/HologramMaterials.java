@@ -771,28 +771,46 @@ public final class HologramMaterials {
         }
 
         private long countLong(ItemStack stack, long limit, boolean fuzzy, boolean raw, boolean fullLocalStock) {
+            return countLong(stack, limit, fuzzy, raw, fullLocalStock, null);
+        }
+
+        /** The carried-stock quote observes the same capped, simulated passes, never a second inventory read. */
+        long stockCount(ItemStack stack, NBTTagCompound sources) {
+            return countLong(stack, Long.MAX_VALUE, false, false, false, sources);
+        }
+
+        private long countLong(ItemStack stack, long limit, boolean fuzzy, boolean raw, boolean fullLocalStock,
+            NBTTagCompound sources) {
             if (stack == null || stack.getItem() == null || limit <= 0) return 0;
             Predicate<ItemStack> predicate = fuzzy ? shellPredicate(stack)
                 : raw ? ItemStackPredicate.from(stack, ItemStackPredicate.NBTMode.EXACT) : paymentPredicate(stack);
             int kind = fuzzy || raw ? -1 : HologramGtswnPlacementMaterials.supplyKind(stack);
             long total = kind < 0 ? 0 : Math.min(limit, HologramGtswnPlacementMaterials.supplyCount(player, kind));
+            if (sources != null && kind >= 0) sources.setLong("prepaid", total);
             if (total >= limit) return total;
             Map<ItemStack, Integer> local = new LinkedHashMap<>();
             long localLimit = fullLocalStock ? limit - total : Math.min(Integer.MAX_VALUE, limit - total);
             if (settings.main) fromMain(predicate, true, (int) Math.min(Integer.MAX_VALUE, localLimit), local);
             int carried = amount(local);
+            if (sources != null && settings.main) sources.setLong("main", carried);
             total += carried;
-            if (settings.containers && carried < localLimit) total += fromContainers(
-                predicate,
-                !raw && (fuzzy || coordinatePayment(stack) || kind >= 0) ? null : stack,
-                true,
-                localLimit - carried,
-                null,
-                null,
-                null);
-            if (total >= limit || !settings.me || !terminalAvailable()) return total;
-            IMEMonitor<IAEItemStack> monitor = terminal.getItemInventory();
+            if (settings.containers && carried < localLimit) {
+                long containers = fromContainers(
+                    predicate,
+                    !raw && (fuzzy || coordinatePayment(stack) || kind >= 0) ? null : stack,
+                    true,
+                    localLimit - carried,
+                    null,
+                    null,
+                    null);
+                if (sources != null) sources.setLong("containers", containers);
+                total += containers;
+            }
+            if (total >= limit || !settings.me) return total;
+            IMEMonitor<IAEItemStack> monitor = terminalAvailable() ? terminal.getItemInventory() : null;
+            if (sources != null) sources.setBoolean("aeAccessible", monitor != null);
             if (monitor == null) return total;
+            long beforeMe = total;
             List<IAEItemStack> requests = new ArrayList<>();
             java.util.Set<HologramBlueprintResources.ExactKey> unique = new java.util.HashSet<>();
             boolean exact = raw || !fuzzy && !coordinatePayment(stack) && kind < 0;
@@ -802,7 +820,12 @@ public final class HologramMaterials {
                 if (entry.getStackSize() > 0 && predicate.test(entry.getItemStack())
                     && unique.add(HologramValues.stackKey(entry.getItemStack()))) requests.add(entry.copy());
             for (IAEItemStack request : requests) {
-                if (request == null || total >= limit || !terminalAvailable()) break;
+                if (request == null) return total; // No measurable AE row for this identity.
+                if (total >= limit) break;
+                if (!terminalAvailable()) {
+                    if (sources != null) sources.setBoolean("aeAccessible", false);
+                    return total;
+                }
                 request.setStackSize(limit - total);
                 IAEItemStack simulated = simulatePoweredExtraction(
                     energySource(null),
@@ -811,6 +834,7 @@ public final class HologramMaterials {
                     new PlayerSource(player, terminal));
                 if (simulated != null) total += Math.max(0L, Math.min(limit - total, simulated.getStackSize()));
             }
+            if (sources != null) sources.setLong("ae", total - beforeMe);
             return total;
         }
 

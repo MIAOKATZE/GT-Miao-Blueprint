@@ -10,6 +10,7 @@ import static net.minecraft.client.gui.GuiScreen.isCtrlKeyDown;
 import static net.minecraft.client.gui.GuiScreen.isShiftKeyDown;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 
@@ -105,7 +106,7 @@ final class HologramUiPreview {
 
     private boolean gizmoCopy;
 
-    private boolean boxAdditive;
+    private boolean boxAdditive, boxMoved;
 
     private int[] emptyVoxelPreview;
 
@@ -233,6 +234,12 @@ final class HologramUiPreview {
             }
             HologramState display = configureControllerSiteDisplay(viewport, snapshot);
             viewport.channelCells = display == snapshot ? channelScope.visible(ui) : null;
+            viewport.rangeBox = display == snapshot && hovered >= 0
+                && isShiftKeyDown()
+                && !boxSelecting
+                && !ui.tray.armed() ? selection.rangeBounds(snapshot, hovered) : null;
+            viewport.sampleConflicts = display == snapshot && ui.config.nativeController() ? incompatibleSampleIndices()
+                : null;
             // Fit into the visible space beside the modal without changing the user's camera or selection.
             int available = viewportWidth();
             int screen = ui.host.screenWidth();
@@ -268,6 +275,8 @@ final class HologramUiPreview {
                 drawGizmo(mx, my);
         } finally {
             viewport.channelCells = null;
+            viewport.sampleConflicts = null;
+            viewport.rangeBox = null;
             viewport.hatchPlacement = null;
             viewport.hatchCompatibility = null;
             GL11.glPopAttrib();
@@ -934,6 +943,22 @@ final class HologramUiPreview {
         ui.session.send(this.sourceTargets ? "sourcePin" : "customPin", n, true);
     }
 
+    boolean sampleReady() {
+        return ui.config.sampleReady();
+    }
+
+    boolean replaceSample(ItemStack stack, int facing) {
+        return ui.config.replaceSample(stack, facing);
+    }
+
+    BitSet incompatibleSampleIndices() {
+        return ui.config.incompatibleSampleIndices();
+    }
+
+    void clearSampleConflicts() {
+        ui.config.clearSampleConflicts();
+    }
+
     boolean canInventoryPin() {
         HologramState.Cell cell = ui.session.selectedCell();
         return !ui.config.nativeController() && cell != null && !cell.anchor && ui.config.targetEditingMode();
@@ -1167,6 +1192,10 @@ final class HologramUiPreview {
     void editAction(String action) {
         if (ui.library.browsePreviewActive() || ui.library.openingLocalSource()) return;
         boolean history = "editUndo".equals(action) || "editRedo".equals(action);
+        if (history && ui.config.nativeController()) {
+            ui.config.travelSample("editRedo".equals(action));
+            return;
+        }
         HologramState.Cell cell = ui.session.selectedCell();
         if (!history && cell == null) return;
         if (ui.session.pendingSequence() >= 0 && !ui.session.state().data.getBoolean("capturePending")
@@ -1494,6 +1523,10 @@ final class HologramUiPreview {
     }
 
     boolean consumeViewportRightMouse(int mx, int my, int button) {
+        if (button == 1 && ui.tray.armed() && ui.canvas.inViewport(mx, my)) {
+            ui.tray.cancel();
+            return true;
+        }
         if (ui.library.browsePreviewActive())
             return button == 1 && ui.canvas.inViewport(mx, my) && !previewBlockedAt(mx, my);
         if (button == 1 && blueprintCameraControls()
@@ -1645,9 +1678,14 @@ final class HologramUiPreview {
                     ui.preview.selectEmptyVoxel(mx, my);
                     return true;
                 }
-                if (!ui.hatchPlacement.active() && isShiftKeyDown() && !ui.preview.sameTypeSelectionHeld()) {
+                if (!ui.tray.armed() && !ui.hatchPlacement.active()
+                    && isShiftKeyDown()
+                    && !ui.preview.sameTypeSelectionHeld()) {
                     int target = HologramRenderer.pick(mx, my);
                     this.boxStart = target;
+                    this.dragX = mx;
+                    this.dragY = my;
+                    boxMoved = false;
                     this.boxAdditive = ui.preview.controlSelectionHeld();
                     this.boxSelecting = this.boxStart >= 0;
                     return true;
@@ -1800,6 +1838,8 @@ final class HologramUiPreview {
             return;
         }
         if (this.boxSelecting) {
+            if (!boxMoved && Math.abs(ui.canvas.localX(x) - dragX) + Math.abs(ui.canvas.localY(y) - dragY) <= 3) return;
+            boxMoved = true;
             this.selection.box(
                 ui.session.state(),
                 this.boxStart,
@@ -1884,11 +1924,9 @@ final class HologramUiPreview {
         }
         if (button == 0 && this.boxSelecting) {
             this.boxSelecting = false;
-            this.selection.box(
-                ui.session.state(),
-                this.boxStart,
-                HologramRenderer.pick(ui.canvas.localX(x), ui.canvas.localY(y)),
-                this.boxAdditive);
+            int target = HologramRenderer.pick(ui.canvas.localX(x), ui.canvas.localY(y));
+            if (boxMoved || target != boxStart) selection.box(ui.session.state(), boxStart, target, boxAdditive);
+            else selection.pickRange(ui.session.state(), target, boxAdditive);
             selectionChangedByPlayer();
             return;
         }
@@ -1912,6 +1950,17 @@ final class HologramUiPreview {
                     if (target >= 0) ui.hatchPlacement.pick(target);
                     return;
                 }
+                if (ui.tray.armed()) {
+                    this.dragging = false;
+                    if (target >= 0 && !ui.session.state().cells.get(target).anchor) {
+                        var cell = ui.session.state().cells.get(target);
+                        if (ui.tray.defer(cell.dx, cell.dy, cell.dz)) return;
+                        selection.pickCell(ui.session.state(), target, false);
+                        selectionChangedByPlayer();
+                        ui.tray.apply(-1);
+                    }
+                    return;
+                }
                 String structure = target >= 0 && ui.session.state().data
                     .getBoolean(com.miaokatze.gtmb.hologram.HologramStockNativeWire.REPLACEMENT_FULL) ? ""
                         : HologramRenderer.pickStructure(ui.canvas.localX(x), ui.canvas.localY(y));
@@ -1921,7 +1970,10 @@ final class HologramUiPreview {
                     this.dragging = false;
                     return;
                 }
-                this.selection
+                if (target >= 0 && ui.config.nativeController()) {
+                    if (whole) selection.pickSameType(ui.session.state(), target, ui.preview.controlSelectionHeld());
+                    else selection.pickCell(ui.session.state(), target, ui.preview.controlSelectionHeld());
+                } else this.selection
                     .previewClick(ui.session.state(), target, structure, whole, ui.preview.controlSelectionHeld());
                 selectionChangedByPlayer();
                 if (target >= 0 && (ui.session.state().cells.get(target).missingBlock
@@ -1932,6 +1984,7 @@ final class HologramUiPreview {
     }
 
     void resetSession(HologramState next) {
+        ui.tray.cancel();
         selection.bindMaterials(next);
         gizmo.cancel();
         selection.load(
@@ -2002,6 +2055,7 @@ final class HologramUiPreview {
     }
 
     void acknowledgeEdits(HologramState next) {
+        ui.config.acknowledgeSample(next);
         if (queuedDispatchSequence >= 0 && next.data.getLong("uiSequence") >= queuedDispatchSequence) {
             queuedDispatchSequence = -1;
             ui.session.notice = "";

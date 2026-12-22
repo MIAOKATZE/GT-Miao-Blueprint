@@ -2702,6 +2702,11 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             : new int[0];
     }
 
+    int nativeSampleDefaultFacing(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
+        var declaration = usesPreparedReplacement() ? replacementDeclaration : localController;
+        return declaration == null ? -1 : declaration.defaultHatchFacing(cell.dx, cell.dy, cell.dz, model);
+    }
+
     int[] candidateFacings(HologramState.Cell cell, ItemStack model) throws java.io.IOException {
         if (!nativeCandidatesReady() || !localMaterialOwnerCurrent(ui)) return new int[0];
         if (!usesPreparedReplacement()) return hatchPlacementFacings(cell, model);
@@ -3314,6 +3319,10 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 return true;
             }
             return ui.review.materialDialogOpen();
+        }
+        if (escape && ui.tray.armed()) {
+            ui.tray.cancel();
+            return true;
         }
         if (back && HologramControllerPicker.back(this)) return true;
         if (controllerRequest > 0) {

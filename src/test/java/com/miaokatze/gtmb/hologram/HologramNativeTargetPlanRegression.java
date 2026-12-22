@@ -1294,6 +1294,31 @@ final class HologramNativeTargetPlanRegression {
                             PORT_ID,
                             HologramHatchPreferences.machineItem(),
                             "raw_port"))));
+            var sampleWorld = HologramResourceWorld.declarations(GregTechAPI.sBlockMachines, 0);
+            var sampleTile = new BaseMetaTileEntity();
+            sampleTile.yCoord = 128;
+            sampleTile.setWorldObj(sampleWorld);
+            sampleWorld.tile = sampleTile;
+            sampleTile.setInitialValuesAsNBT(null, (short) RAW_ID);
+            sampleWorld.isRemote = true;
+            var previousReject = GregTechAPI.METATILEENTITIES[REJECT_ID];
+            try {
+                prototype(
+                    REJECT_ID,
+                    new gregtech.api.metatileentity.implementations.MTEHatchOutput(
+                        "sample_upgraded_output",
+                        2,
+                        new String[0],
+                        new ITexture[0][][]));
+                com.miaokatze.gtmb.client.hologram.HologramSampleReplacementRegression.declared(
+                    new ItemStack(GregTechAPI.sBlockMachines, 1, RAW_ID),
+                    sampleTile,
+                    preset.getCompoundTag("hatchProfile"),
+                    PORT_ID,
+                    new ItemStack(GregTechAPI.sBlockMachines, 1, REJECT_ID));
+            } finally {
+                GregTechAPI.METATILEENTITIES[REJECT_ID] = previousReject;
+            }
             HologramNativeTargetPlan.Offset optional, required;
             try (var stocked = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, preset)) {
                 optional = hatchOffset(stocked, PORT_ID);

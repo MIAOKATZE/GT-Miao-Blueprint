@@ -156,6 +156,7 @@ final class HologramEditorTools {
         if (nativeTools.consumeDialogKey(character, key)) return true;
         if (pointerCaptured()) return true;
         String command = commands.match(key, HologramKeyBindings.modifiers());
+        if (ui.config.nativeController() && ("sameType".equals(command) || "sameTypeAdd".equals(command))) return true;
         if (commands.workspaceCommand(command)) return commands.execute(command);
         if ("shortcuts".equals(command) && ui.workspaces.emptyProjection()) return commands.execute(command);
         if (ui.workspaces.isCut()) return key != Keyboard.KEY_ESCAPE && key != Keyboard.KEY_E;

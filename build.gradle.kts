@@ -120,6 +120,9 @@ restartStages.forEachIndexed { index, stage ->
 tasks.named("check") { dependsOn("runPrepaidRestartReplay") }
 
 mapOf(
+    "runHatchBarRegression" to "com.miaokatze.gtmb.client.hologram.HologramHatchBarRegression",
+    "runHatchSourcesRegression" to "com.miaokatze.gtmb.hologram.HologramHatchBarSourcesRegression",
+    "runHatchTrayRegression" to "com.miaokatze.gtmb.client.hologram.HologramHatchTrayTest",
     "runConstructionSoundRegression" to "com.miaokatze.gtmb.hologram.HologramConstructionSoundRegression",
     "runNativeSiteSnapshotRegression" to "com.miaokatze.gtmb.hologram.HologramNativeSiteSnapshotRegression",
     "runNativeTopologyRegression" to "com.miaokatze.gtmb.hologram.HologramNativeTopologyRegression",

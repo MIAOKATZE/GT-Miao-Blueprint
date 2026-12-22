@@ -246,6 +246,10 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
             .iterator();
     }
 
+    int defaultFacing(int x, int y, int z, ItemStack sample) {
+        return simulation.probe.defaultFacing(new HologramProjectorSimulation.Position(x, y, z), sample);
+    }
+
     int facingMask(int x, int y, int z, ItemStack sample) {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);

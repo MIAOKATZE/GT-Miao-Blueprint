@@ -1188,6 +1188,14 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return !retainedTiles.isEmpty() && retainedTiles.contains(new Offset(dx, dy, dz));
     }
 
+    int defaultFacing(int dx, int dy, int dz, ItemStack sample) {
+        if (controller == null) return -1;
+        int x = controller.xCoord + dx, y = controller.yCoord + dy, z = controller.zCoord + dz;
+        if (nativeRun != null) return nativeRun.defaultFacing(x, y, z, sample);
+        if (retainedSimulation == null) return -1;
+        return retainedSimulation.probe.defaultFacing(new HologramProjectorSimulation.Position(x, y, z), sample);
+    }
+
     int facingMask(int dx, int dy, int dz, ItemStack sample) throws IOException {
         if (controller == null || HologramCellPolicy.hatchTier(sample) == Integer.MAX_VALUE) return 0;
         if (nativeRun == null) {

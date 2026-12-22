@@ -101,7 +101,7 @@ public final class HologramDock implements CameraOverlay {
     public CameraOverlay worldGesture(int button) {
         if (button != 0 || !visible()) return null;
         var site = HologramIsoSite.get();
-        if (HologramClient.shiftHeld()
+        if (HologramHatchTrayModel.WORLD.armed() || HologramClient.shiftHeld()
             && (HologramIsoStructure.INSTANCE.ready() || site != null && site.page == HologramIsoSite.Page.HATCH))
             return HologramWorldTools.BOX;
         if (HologramIsoStructure.INSTANCE.active()) return HologramIsoStructure.INSTANCE;
@@ -120,7 +120,9 @@ public final class HologramDock implements CameraOverlay {
 
     @SubscribeEvent
     public void hiddenTick(TickEvent.ClientTickEvent event) {
-        if (event.phase == TickEvent.Phase.END && context != Context.NONE && !visible()) hide();
+        if (event.phase != TickEvent.Phase.END) return;
+        if (context != Context.NONE && !visible()) hide();
+        else if (HologramChoicePanel.INSTANCE.inventoryVisible()) HologramHatchTrayModel.WORLD.tick();
     }
 
     void hide() {
@@ -270,6 +272,10 @@ public final class HologramDock implements CameraOverlay {
 
     @Override
     public void drag(int x, int y) {
+        if (!grabbed) {
+            HologramChoicePanel.INSTANCE.drag(x, y);
+            return;
+        }
         if (face.pressed == Action.NONE) return;
         if (Math.abs(startX - x) + Math.abs(startY - y) > 3) dragged = true;
         if (!face.field && dragged && (face.pressed == Action.HEADER || face.collapsed)) dock.drag(x, y);

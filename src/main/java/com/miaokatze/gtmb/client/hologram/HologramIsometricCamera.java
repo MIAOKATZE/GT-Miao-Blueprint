@@ -328,6 +328,10 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         if (event > 0 && escapeKeyDown && event == consumedEscapeNanos) return;
         escapeKeyDown = true;
         consumedEscapeNanos = event;
+        if (HologramHatchTrayModel.WORLD.armed()) {
+            HologramHatchTrayModel.WORLD.cancel();
+            return;
+        }
         if (HologramIsoStructure.INSTANCE.escape()) return;
         if (HologramAdjust.INSTANCE.escape()) return;
         if (HologramIsoSite.get() != null && !HologramFieldScreen.retainsSite()) {
@@ -633,16 +637,21 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
     boolean visibleSiteCell(CameraFrame frame, RayInterval interval, HologramAdjustPick.Pick pick, int x, int y) {
         if (frame == null || interval == null || pick == null || !sameFrame(frame, navigationFrame())) return false;
+        int pixelX = (int) Math.floor((x + .5) * frame.displayWidth() / frame.scaledWidth());
+        int pixelY = frame.displayHeight() - 1
+            - (int) Math.floor((y + .5) * frame.displayHeight() / frame.scaledHeight());
+        return visibleSiteCell(interval, pick, frame.displayedSlice(), pixelX, pixelY);
+    }
+
+    boolean visibleSiteCell(RayInterval interval, HologramAdjustPick.Pick pick, HeightSlice slice, int pixelX,
+        int pixelY) {
         double end = Math.min(interval.maxDistance(), pick.distance + .002);
         if (end <= interval.minDistance()) return false;
         var previous = hit;
         try {
-            int pixelX = (int) Math.floor((x + .5) * frame.displayWidth() / frame.scaledWidth());
-            int pixelY = frame.displayHeight() - 1
-                - (int) Math.floor((y + .5) * frame.displayHeight() / frame.scaledHeight());
             boolean visible = trace(
                 new RayInterval(interval.ray(), interval.minDistance(), end),
-                frame.displayedSlice(),
+                slice,
                 pixelX,
                 pixelY);
             return visible && (hit == null || hit.blockX == pick.x && hit.blockY == pick.y && hit.blockZ == pick.z);

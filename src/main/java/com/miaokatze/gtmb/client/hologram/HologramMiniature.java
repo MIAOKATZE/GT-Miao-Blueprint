@@ -7,22 +7,39 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.ScaledResolution;
 
+import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
+import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
 import com.miaokatze.miaokatzecore.client.camera.hud.InsetFrustum;
 import com.miaokatze.miaokatzecore.client.camera.hud.WorldInset;
 
-/** Read-only ISO monitor. Core caches the world and GTMB shares the primary projection's draw lists. */
+/** Projection camera. Core caches the world and GTMB shares the primary projection's draw lists. */
 final class HologramMiniature implements CameraOverlay {
 
-    private final int left = 8, top = 8;
+    private int left = 8, top = 8;
     private int width, height, pixelWidth, pixelHeight, redraws;
     private boolean folded;
-    private int pressed, sizeStep, zoom, maxWidth;
+    private int pressed, gesture = -1, mx, my;
+    private boolean enlarged, large;
+    private long titleClick;
+    private HologramInsetView camera = new HologramInsetView();
+    private InsetFrustum image;
+    private int[] renderedAnchor;
+    private boolean over;
+    private HologramAdjustPick.Pick hovered;
+    private HologramControllerSelection selected;
+    private int selectionVersion = -1;
+    private boolean rangeShown;
+    private HeightSlice displayedSlice = HeightSlice.disabled();
+
+    HologramAdjustPick.Pick hover(HologramState state) {
+        return state == source ? hovered : null;
+    }
 
     int right() {
-        return width < 80 ? 0 : left + width + 12;
+        return large || width < 80 ? 0 : left + width + 12;
     }
 
     private WorldInset texture;
@@ -38,13 +55,19 @@ final class HologramMiniature implements CameraOverlay {
     }
 
     int panelTop() {
-        return width < 80 ? top : top + (folded ? 30 : height + 34);
+        return large || width < 80 ? 0 : top + (folded ? 30 : height + 34);
     }
 
     void close() {
         cancel();
         if (texture != null) texture.close();
         texture = null;
+        camera = new HologramInsetView();
+        image = null;
+        renderedAnchor = null;
+        selected = null;
+        hovered = null;
+        over = false;
         source = null;
         observedSite = null;
         compiled = -1;
@@ -63,28 +86,37 @@ final class HologramMiniature implements CameraOverlay {
 
     void draw(int w, int h, int x, int y, long now, float partial) {
         boolean panel = HologramFieldScreen.open();
-        maxWidth = Math.min(w / 2 - 22, (h - 104) * 16 / 9);
-        if (panel && (HologramIsoStructure.INSTANCE.active() || HologramIsoSite.hasTarget()))
-            maxWidth = Math.min(maxWidth, (h - 184) * 16 / 9);
         var mc = Minecraft.getMinecraft();
         int factor = new ScaledResolution(mc, mc.displayWidth, mc.displayHeight).getScaleFactor();
-        maxWidth = logicalWidth(maxWidth, factor);
-        int base = Math.min(256, w / 3);
-        sizeStep = Math.max(Math.floorDiv(110 - base, 40), Math.min(-Math.floorDiv(base - maxWidth, 40), sizeStep));
-        width = Math.min(maxWidth, Math.max(110, base + 40 * sizeStep));
+        int margin = HologramChoicePanel.columnWidth(w) + 14;
+        int room = w - margin - HologramDockFace.WIDTH - 26;
+        large = panel && enlarged && !folded && room >= 96;
+        left = large ? margin : 8;
+        top = large ? 38 : 8;
+        boolean palette = panel && (HologramIsoStructure.INSTANCE.active() || HologramIsoSite.hasTarget());
+        int limit = h - (palette ? HologramChoicePanel.INSTANCE.inventoryVisible() ? 234 : 195 : 104);
+        width = large ? room : logicalWidth(Math.min(Math.min(256, w / 3), Math.max(112, limit * 16 / 9)), factor);
         if (width < 80) {
-            if (texture != null) close();
+            over = false;
             return;
         }
-        height = width * 9 / 16;
+        height = large ? h - top - 62 : Math.min(limit, width * 9 / 16);
+        if (height < 16) {
+            width = 0;
+            return;
+        }
+        over = insideImage(x, y);
         if (!folded) {
             var site = HologramIsoSite.get();
-            int pw = width * factor, ph = height * factor;
+            double resolution = Math.min(factor, 1024.0 / Math.max(width, height));
+            int pw = (int) Math.round(width * resolution), ph = (int) Math.round(height * resolution);
             if (texture == null) texture = new WorldInset(pw, ph);
             if (pw != pixelWidth || ph != pixelHeight || site != observedSite) {
                 pixelWidth = pw;
                 pixelHeight = ph;
                 texture.resize(pw, ph);
+                if (site != observedSite) camera = new HologramInsetView();
+                image = null;
                 observedSite = site;
                 compiled = -1;
                 nextSample = 0;
@@ -92,14 +124,14 @@ final class HologramMiniature implements CameraOverlay {
             // Reuse the main projection's lists. Camera motion and edits can present on this very HUD frame.
             if (now >= nextSample || !texture.settled()
                 || revision != MiaoVisonLiteRenderer.nativeWorldMesh.insetRevision()) {
-                update(mc, now, partial);
+                update(mc, now, partial, x, y);
                 nextSample = now + 16_000_000L;
             }
         }
         HologramDockPainter.withTheme(() -> paint(panel, x, y));
     }
 
-    private void update(Minecraft mc, long now, float partial) {
+    private void update(Minecraft mc, long now, float partial, int x, int y) {
         var local = HologramLocalPlacement.INSTANCE;
         var site = observedSite;
         var state = local.worldDisplay(now);
@@ -110,32 +142,37 @@ final class HologramMiniature implements CameraOverlay {
         var anchor = carried ? local.anchor() : null;
         if (carried && anchor == null) return;
         double[] b = HologramWorldMesh.projectionBounds(state, anchor);
-        var pose = HologramIsometricCamera.entryPose(mc.thePlayer.rotationYaw, b);
-        double cx = pose.anchorX(), cy = pose.anchorY(), cz = pose.anchorZ();
-        // WorldInset applies -yaw, the full viewport applies +yaw.
-        double azimuth = -Math.toRadians(pose.yawDegrees());
-        double pitch = Math.toRadians(pose.pitchDegrees());
-        double scale = HologramIsometricCamera.fitScale(pose, b, pixelWidth, pixelHeight, pixelHeight / 7.5)
-            * Math.pow(1.18, zoom);
-        double ceiling = Double.POSITIVE_INFINITY;
-        var view = new InsetFrustum(
-            cx,
-            cy,
-            cz,
-            pixelWidth * .5 / scale,
-            pixelHeight * .5 / scale,
-            azimuth,
-            pitch,
-            ceiling);
+        var view = camera.frame(mc.thePlayer.rotationYaw, b, pixelWidth, pixelHeight, now);
+        double cx = camera.x, cy = camera.y, cz = camera.z;
         var mesh = MiaoVisonLiteRenderer.nativeWorldMesh;
         int count = mesh.prepareInset(state, view);
         if (count < 0 && source == state && texture.ready()) return;
-        boolean refresh = source != state || count != compiled || revision != mesh.insetRevision();
-        if (!texture.render(cx, cy, cz, scale, azimuth, pitch, ceiling, partial, refresh, () -> {
-            if (count >= 0) mesh.drawInset(view, cx, cy, cz, partial);
-            if (site != null) HologramIsoSiteOverlay.draw(site, cx, cy, cz);
-        })) return;
-        yaw = azimuth;
+        var selection = carried ? HologramIsoStructure.INSTANCE.selection()
+            : site == null ? null : site.editor.presented(state);
+        int version = selection == null ? -1 : selection.cells.version();
+        boolean range = large && over && HologramClient.shiftHeld();
+        var slice = Double.isFinite(camera.ceiling) ? HeightSlice.below((int) camera.ceiling, 1)
+            : HeightSlice.disabled();
+        var next = count >= 0 && large && over && gesture < 1 && source == state ? target(view, slice, x, y) : null;
+        boolean refresh = source != state || count != compiled
+            || revision != mesh.insetRevision()
+            || rangeShown != range
+            || selected != selection
+            || selectionVersion != version
+            || !same(hovered, next);
+        hovered = next;
+        if (!texture
+            .render(cx, cy, cz, camera.scale, camera.yaw, camera.pitch, camera.ceiling, partial, refresh, () -> {
+                if (count >= 0) mesh.drawInset(view, cx, cy, cz, partial);
+                if (site != null) HologramIsoSiteOverlay.draw(site, cx, cy, cz);
+            })) return;
+        rangeShown = range;
+        selected = selection;
+        selectionVersion = version;
+        displayedSlice = slice;
+        image = view;
+        renderedAnchor = anchor == null ? null : anchor.clone();
+        yaw = camera.yaw;
         source = state;
         compiled = count;
         revision = mesh.insetRevision();
@@ -155,8 +192,9 @@ final class HologramMiniature implements CameraOverlay {
                 int px = a + width - 18 - (i - 1) * 19;
                 HologramEditorNativeTheme.background(true, pressed == i, control(mx, my) == i, false)
                     .draw((float) px, top + 5, 18, 16);
-                String label = i == 1 ? (folded ? "v" : "^") : (i == 2 ? "+" : "−");
-                HologramDockPainter.label(label, px + 6, top + 5, 12, 16, HologramEditorTheme.PALETTE.textOnButton());
+                String icon = i == 1 ? (folded ? "collapse-down" : "collapse-up")
+                    : i == 2 ? (large ? "back" : "detach") : "reset-view";
+                HologramEditorIcons.draw(icon, px + 3, top + 7, 12, false, true, pressed == i, control(mx, my) == i);
             }
         }
         if (folded) return;
@@ -192,32 +230,112 @@ final class HologramMiniature implements CameraOverlay {
         return fromRight >= 0 && fromRight < (folded ? 18 : 56) && fromRight % 19 < 18 ? 1 + fromRight / 19 : 0;
     }
 
+    private boolean insideImage(int x, int y) {
+        return !folded && width >= 80
+            && x >= left + 6
+            && x < left + 6 + width
+            && y >= top + 22
+            && y < top + 22 + height;
+    }
+
+    boolean overImage() {
+        return over && !folded;
+    }
+
+    boolean key(int key) {
+        if (key == Keyboard.KEY_ESCAPE && large) {
+            enlarged = false;
+        } else if (over && key == Keyboard.KEY_X) camera.toggleSlice();
+        else if (over && key == Keyboard.KEY_F) camera.focus();
+        else return false;
+        nextSample = 0;
+        return true;
+    }
+
+    private static boolean same(HologramAdjustPick.Pick a, HologramAdjustPick.Pick b) {
+        return a == b || a != null && b != null && a.x == b.x && a.y == b.y && a.z == b.z;
+    }
+
+    private HologramAdjustPick.Pick target(InsetFrustum view, HeightSlice slice, int x, int y) {
+        double u = x - left - 6 + .5, v = y - top - 22 + .5;
+        var ray = view.textureRay(u, v, width, height);
+        boolean site = observedSite != null;
+        var hit = HologramProjectionInput.pick(source, site, ray, slice);
+        if (hit != null && site
+            && !HologramIsometricCamera.INSTANCE.visibleSiteCell(
+                ray,
+                hit,
+                slice,
+                (int) (u * pixelWidth / width),
+                pixelHeight - 1 - (int) (v * pixelHeight / height)))
+            return null;
+        return hit;
+    }
+
+    private void pick(int x, int y) {
+        if (!large || image == null || source == null || compiled < 0) return;
+        var local = HologramLocalPlacement.INSTANCE;
+        boolean site = observedSite != null;
+        if (site ? observedSite != HologramIsoSite.get() || source != HologramIsoSite.retainedDisplay()
+            : !local.locked() || !local.carried()
+                || local.display() != source
+                || !java.util.Arrays.equals(renderedAnchor, local.anchor()))
+            return;
+        var hit = target(image, displayedSlice, x, y);
+        if (hit != null && HologramProjectionInput.select(source, site, hit))
+            HologramFieldScreen.follow(source, site, hit);
+    }
+
     @Override
     public void press(int x, int y, int button) {
         pressed = button == 0 ? control(x, y) : 0;
+        mx = x;
+        my = y;
+        if (insideImage(x, y)) {
+            gesture = button;
+            titleClick = 0;
+        } else if (button == 0 && pressed == 0 && y < top + 22) {
+            long now = System.nanoTime();
+            if (titleClick != 0 && now - titleClick < 350_000_000L) {
+                if (folded) folded = false;
+                else enlarged = !enlarged;
+                titleClick = 0;
+            } else titleClick = now;
+        }
+    }
+
+    @Override
+    public void drag(int x, int y) {
+        if (gesture < 1 || image == null || x == mx && y == my) return;
+        if (gesture == 1) camera.rotate(x - mx, y - my);
+        if (gesture == 2) camera.pan(image, x - mx, y - my, width, height);
+        mx = x;
+        my = y;
+        nextSample = 0;
     }
 
     @Override
     public void release(int x, int y, int button) {
         if (pressed != 0 && button == 0 && control(x, y) == pressed) {
             if (pressed == 1) folded = !folded;
-            else if (pressed == 2 && width < maxWidth) sizeStep++;
-            else if (pressed == 3 && width > 110) sizeStep--;
+            else if (pressed == 2) enlarged = !enlarged;
+            else camera.focus();
             nextSample = 0;
-        }
+        } else if (gesture == 0 && button == 0 && Math.abs(mx - x) + Math.abs(my - y) <= 3 && insideImage(x, y))
+            pick(x, y);
         cancel();
     }
 
     @Override
     public void scroll(int x, int y, int delta) {
-        if (!folded && contains(x, y) && y >= top + 22 && HologramClient.controlHeld()) {
-            zoom = Math.max(-4, Math.min(10, zoom + Integer.signum(delta)));
-            nextSample = 0;
-        }
+        if (!insideImage(x, y)) return;
+        camera.scroll(Integer.signum(delta), HologramClient.altHeld());
+        nextSample = 0;
     }
 
     @Override
     public void cancel() {
         pressed = 0;
+        gesture = -1;
     }
 }

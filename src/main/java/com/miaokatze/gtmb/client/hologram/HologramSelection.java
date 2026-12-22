@@ -3,10 +3,13 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+
+import net.minecraft.world.gen.structure.StructureBoundingBox;
 
 /** Client selection only; server actions carry explicit indices and validate every edit. */
 public final class HologramSelection {
@@ -17,7 +20,15 @@ public final class HologramSelection {
     private HologramLocalMaterialIndex materialIndex;
     private HologramLocalMaterialIndex.Selection materialSelection;
     private HologramLocalMaterialIndex.Result materialResult;
-    private final Set<Integer> indices = new LinkedHashSet<Integer>() {
+    private final Indices indices = new Indices();
+
+    private final class Indices extends LinkedHashSet<Integer> {
+
+        /** The same cells in a different primary order have identical totals and center. */
+        void reorder(Collection<Integer> picked) {
+            super.clear();
+            for (Integer i : picked) super.add(i);
+        }
 
         @Override
         public boolean add(Integer index) {
@@ -35,6 +46,7 @@ public final class HologramSelection {
 
         @Override
         public void clear() {
+            if (!isEmpty()) centerIdentity = null;
             super.clear();
             if (materialSelection != null) materialSelection.clear();
             if (nativeMaterials != null) nativeMaterials.clear();
@@ -61,9 +73,17 @@ public final class HologramSelection {
             }
             return changed;
         }
-    };
+    }
 
     void bindMaterials(HologramState state) {
+        if (materialState != null && materialState != state) {
+            if (!HologramDraftNameMemory.sameSource(materialState.data, state.data)) clear();
+            else {
+                if (!sameCoordinates(materialState, state))
+                    pointAnchor = materialState.matchingIndex(state, pointAnchor);
+                if (!carryCenter(state)) centerIdentity = null;
+            }
+        }
         materialState = state;
         if (materialIndex == state.localMaterialIndex && nativeOwner == state.nativeViewport) return;
         nativeOwner = state.nativeViewport;
@@ -78,6 +98,7 @@ public final class HologramSelection {
     }
 
     private void changeMaterial(int index, int delta) {
+        centerIdentity = null;
         if (nativeMaterials != null && index >= 0 && index < materialState.cells.size())
             nativeMaterials.change(index, delta);
         if (materialSelection != null && index >= 0 && index < materialState.cells.size())
@@ -99,6 +120,11 @@ public final class HologramSelection {
     private final java.util.BitSet selectedBits = new java.util.BitSet();
     private int selectedBitsVersion = -1;
     private int corner = -1;
+    // A restored primary or a drag corner is not an explicit point pick.
+    private int pointAnchor = -1;
+    // Snapshot identity is an opaque token; the centroid cache does not pin a retired projection.
+    private Object centerIdentity;
+    private Center center;
     private String clickedStructureId = "";
     private int version, mobilityVersion = -1;
     private HologramState mobilityState;
@@ -116,37 +142,140 @@ public final class HologramSelection {
     public void clear() {
         version++;
         indices.clear();
-        corner = -1;
+        pointAnchor = corner = -1;
         clickedStructureId = "";
         finishMaterials();
     }
 
     public void click(int index, boolean additive) {
         version++;
-        if (!additive) clear();
+        if (!additive && (index < 0 || size() != 1 || !indices.contains(index))) clear();
         clickedStructureId = "";
         if (index < 0) return;
         if (additive && indices.contains(index)) indices.remove(index);
         else indices.add(index);
-        corner = index;
+        pointAnchor = corner = index;
         finishMaterials();
     }
 
+    /** One projection rank, never a structure edge or implicit family. Ctrl toggles just this cell. */
+    void pickCell(HologramState state, int index, boolean additive) {
+        bindMaterials(state);
+        click(valid(state, index) ? index : -1, additive);
+    }
+
+    /** T matches exact effective identity throughout the supplied projection; Ctrl+T is a union, not a toggle. */
+    void pickSameType(HologramState state, int index, boolean additive) {
+        bindMaterials(state);
+        if (!valid(state, index)) {
+            if (!additive) clear();
+            return;
+        }
+        HologramState.Cell source = state.cells.get(index);
+        Set<Integer> matches = new LinkedHashSet<>();
+        matches.add(index);
+        for (HologramState.Cell cell : state.cells) if (sameType(source, cell)) matches.add(cell.index);
+        setPicked(matches, additive);
+        pointAnchor = corner = index;
+    }
+
+    /** Repeated ranges use the last explicit hit, even if Ctrl toggled that hit out of the selection. */
+    void pickRange(HologramState state, int index, boolean additive) {
+        bindMaterials(state);
+        if (!valid(state, index)) return;
+        if (!valid(state, pointAnchor)) pointAnchor = index;
+        box(state, pointAnchor, index, additive);
+    }
+
+    /** Inclusive world block coordinates; querying a Shift hover never chooses an anchor or changes selection. */
+    StructureBoundingBox rangeBounds(HologramState state, int index) {
+        if (!valid(state, index)) return null;
+        int from = pointAnchor;
+        if (from >= 0 && materialState != null && materialState != state) {
+            if (!HologramDraftNameMemory.sameSource(materialState.data, state.data)) from = -1;
+            else if (!sameCoordinates(materialState, state)) from = materialState.matchingIndex(state, from);
+        }
+        HologramState.Cell b = state.cells.get(index), a = valid(state, from) ? state.cells.get(from) : b;
+        return new StructureBoundingBox(
+            Math.min(a.x, b.x),
+            Math.min(a.y, b.y),
+            Math.min(a.z, b.z),
+            Math.max(a.x, b.x),
+            Math.max(a.y, b.y),
+            Math.max(a.z, b.z));
+    }
+
+    private static boolean valid(HologramState state, int index) {
+        return index >= 0 && index < state.cells.size();
+    }
+
+    private static boolean sameCoordinates(HologramState before, HologramState after) {
+        return before.cells == after.cells || after.follows(before) && !after.topologyChanged;
+    }
+
+    /** Immutable world-space center of the selected cell centers, not the midpoint of their bounds. */
+    static final class Center {
+
+        final double x, y, z;
+
+        Center(double x, double y, double z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+
+    private boolean carryCenter(HologramState state) {
+        if (centerIdentity == state.identity) return true;
+        if (centerIdentity == null) return false;
+        boolean sharedCells = materialState != null && centerIdentity == materialState.identity
+            && state.cells == materialState.cells;
+        if (!sharedCells) {
+            if (state.parentIdentity != centerIdentity) return false;
+            if (state.topologyChanged) {
+                // Changes list additions/replacements; removed tail ranks appear only in the previous cells.
+                for (int i : state.changedIndices) if (indices.contains(i)) return false;
+                for (HologramState.Cell old : state.changedPreviousCells)
+                    if (old.index >= state.cells.size() && indices.contains(old.index)) return false;
+            }
+        }
+        centerIdentity = state.identity;
+        return true;
+    }
+
+    Center center(HologramState state) {
+        if (centerIdentity == state.identity) return center;
+        if (indices.isEmpty() || materialState != null && materialState != state
+            && !HologramDraftNameMemory.sameSource(materialState.data, state.data)) return null;
+        if (carryCenter(state)) return center;
+        long x = 0, y = 0, z = 0;
+        int count = 0;
+        for (int index : indices) if (valid(state, index)) {
+            HologramState.Cell cell = state.cells.get(index);
+            x += cell.x;
+            y += cell.y;
+            z += cell.z;
+            count++;
+        }
+        center = count == 0 ? null
+            : new Center(.5 + (double) x / count, .5 + (double) y / count, .5 + (double) z / count);
+        centerIdentity = state.identity;
+        return center;
+    }
+
     void load(int[] supplied, int primary, int size) {
-        clear();
-        for (int index : supplied) if (index >= 0 && index < size) indices.add(index);
-        if (indices.isEmpty() && primary >= 0 && primary < size) indices.add(primary);
-        corner = indices.isEmpty() ? -1 : first();
-        finishMaterials();
+        Set<Integer> loaded = new LinkedHashSet<>();
+        for (int index : supplied) if (index >= 0 && index < size) loaded.add(index);
+        if (loaded.isEmpty() && primary >= 0 && primary < size) loaded.add(primary);
+        if (pointAnchor >= size || loaded.isEmpty() && !indices.isEmpty()) pointAnchor = -1;
+        setPicked(loaded, false);
+        corner = first();
     }
 
     void box(HologramState state, int from, int to, boolean additive) {
         bindMaterials(state);
         if (from < 0 || to < 0 || from >= state.cells.size() || to >= state.cells.size()) return;
         HologramState.Cell a = state.cells.get(from), b = state.cells.get(to);
-        version++;
-        clickedStructureId = "";
-        if (!additive) indices.clear();
         java.util.List<Integer> matched = new java.util.ArrayList<>();
         for (Map.Entry<HologramRegionCache.Key, java.util.List<HologramState.Cell>> entry : state.regions.regions
             .entrySet()) {
@@ -160,8 +289,32 @@ public final class HologramSelection {
                 if (inside(cell.dx, cell.dy, cell.dz, a.dx, a.dy, a.dz, b.dx, b.dy, b.dz)) matched.add(cell.index);
         }
         java.util.Collections.sort(matched);
-        indices.addAll(matched);
+        setPicked(matched, additive);
         corner = from;
+    }
+
+    private void setPicked(Collection<Integer> picked, boolean additive) {
+        version++; // The explicit anchor or clicked group can change even with identical members.
+        clickedStructureId = "";
+        if (additive) {
+            if (!indices.addAll(picked)) return;
+        } else {
+            if (indices.size() == picked.size()) {
+                java.util.Iterator<Integer> old = indices.iterator();
+                boolean ordered = true;
+                for (int i : picked) if (old.next() != i) {
+                    ordered = false;
+                    break;
+                }
+                if (ordered) return;
+                if (indices.containsAll(picked)) {
+                    indices.reorder(picked);
+                    return;
+                }
+            }
+            indices.clear();
+            indices.addAll(picked);
+        }
         finishMaterials();
     }
 
@@ -176,11 +329,12 @@ public final class HologramSelection {
 
     void structure(HologramState state, String id, boolean additive) {
         bindMaterials(state);
-        version++;
-        if (!additive) clear();
-        if (!id.isEmpty()) indices.addAll(state.structureMembers.getOrDefault(id, java.util.Collections.emptyList()));
+        if (!additive) pointAnchor = corner = -1;
+        setPicked(
+            id.isEmpty() ? java.util.Collections.emptyList()
+                : state.structureMembers.getOrDefault(id, java.util.Collections.emptyList()),
+            additive);
         clickedStructureId = knownStructure(state, id) ? id : "";
-        finishMaterials();
     }
 
     /** Grade families expand only on explicit T input, inside the clicked structure. */
@@ -207,9 +361,7 @@ public final class HologramSelection {
         }
         String active = state.data.getString("activeStructure");
         String scope = clicked.belongsToStructure(active) ? active : clicked.structureId;
-        if (!additive) clear();
-        version++;
-        clickedStructureId = "";
+        if (!additive) pointAnchor = -1;
         Set<Integer> matched = new LinkedHashSet<>();
         matched.add(index);
         for (int member : state.structureMembers.getOrDefault(scope, java.util.Collections.emptyList())) {
@@ -218,10 +370,13 @@ public final class HologramSelection {
                 : clicked.family.equals(cell.family);
             if (matches) matched.add(cell.index);
         }
-        if (additive && indices.containsAll(matched)) indices.removeAll(matched);
-        else indices.addAll(matched);
+        if (additive && indices.containsAll(matched)) {
+            version++;
+            clickedStructureId = "";
+            indices.removeAll(matched);
+            finishMaterials();
+        } else setPicked(matched, additive);
         corner = index;
-        finishMaterials();
     }
 
     /** Existing hatch targets keep their independent device identity when casing grades are selected. */
@@ -308,14 +463,15 @@ public final class HologramSelection {
     }
 
     void restoreController(HologramState state, int[] xyz) {
-        clear();
         bindMaterials(state);
+        Set<Integer> restored = new LinkedHashSet<>();
         for (int i = 0; i + 2 < xyz.length; i += 3) {
             var cell = HologramIsoDeclaration.selectedAt(state, xyz[i], xyz[i + 1], xyz[i + 2]);
-            if (cell != null && !cell.excluded) indices.add(cell.index);
+            if (cell != null && !cell.excluded) restored.add(cell.index);
         }
+        // Restoring offsets is not a new pick. bindMaterials already remapped or discarded the explicit point.
+        setPicked(restored, false);
         corner = first();
-        finishMaterials();
     }
 
     void selectRelated(HologramState state, boolean additive) {
@@ -330,7 +486,9 @@ public final class HologramSelection {
                 && sameActualIdentity(a.actualStack, b.actualStack);
         if (!a.exactIdentity.isEmpty() || !b.exactIdentity.isEmpty())
             return !a.exactIdentity.isEmpty() && a.exactIdentity.equals(b.exactIdentity);
-        return a.wantId.equals(b.wantId) && a.wantMeta == b.wantMeta;
+        // Native GT machines share a block and metadata. Their item damage identifies the actual hatch.
+        return a.wantId.equals(b.wantId) && a.wantMeta == b.wantMeta
+            && sameActualIdentity(a.targetStack, b.targetStack);
     }
 
     private static boolean sameActualIdentity(net.minecraft.item.ItemStack a, net.minecraft.item.ItemStack b) {
@@ -403,16 +561,20 @@ public final class HologramSelection {
         version++;
         indices.removeIf(i -> i < 0 || i >= size);
         if (corner >= size) corner = -1;
+        if (pointAnchor >= size) pointAnchor = -1;
         if (indices.isEmpty()) clickedStructureId = "";
         finishMaterials();
     }
 
     void all(HologramState state) {
         bindMaterials(state);
-        clear();
-        for (HologramState.Cell cell : state.cells) indices.add(cell.index);
+        // The anonymous membership is the native lazy range [0, cell count); no cell decoding or second set.
+        setPicked(
+            HologramState.anonymousMembers(state.cells.size())
+                .getOrDefault("", java.util.Collections.emptyList()),
+            false);
+        pointAnchor = -1;
         corner = first();
-        finishMaterials();
     }
 
     public boolean contains(int index) {
