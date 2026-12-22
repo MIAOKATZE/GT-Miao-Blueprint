@@ -111,10 +111,19 @@ final class HologramChoicePanel implements CameraOverlay {
             || site != target
             || replace != hatch
             || (replace ? selection != cell : channel != cap);
+        boolean keepPage = changed && source != null
+            && state != null
+            && state.follows(source)
+            && !state.topologyChanged
+            && target == site
+            && replace == hatch
+            && selectedCount == size
+            && cell != null
+            && selection != null
+            && cell.index == selection.index;
         if (changed) {
             cancel();
-            groups = false;
-            offset = 0;
+            if (!keepPage) groups = false;
             selectionVersion = version;
             selectedCount = size;
             batch = size > 1;
@@ -138,7 +147,7 @@ final class HologramChoicePanel implements CameraOverlay {
         }
         var dock = HologramDock.INSTANCE;
         if (!layout(w, h, HologramFieldScreen.panelTop(), dock.x(), dock.y(), dock.shownHeight())) return false;
-        if (changed || previous != current) offset = current < 0 ? 0 : current / rows * rows;
+        if (!keepPage && (changed || previous != current)) offset = current < 0 ? 0 : current / rows * rows;
         offset = Math.max(0, Math.min(offset, Math.max(0, count - rows)));
         if (inventory) {
             HologramDockPainter.withTheme(() -> {

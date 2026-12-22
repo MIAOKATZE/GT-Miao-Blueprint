@@ -329,7 +329,14 @@ final class HologramMiniature implements CameraOverlay {
     @Override
     public void scroll(int x, int y, int delta) {
         if (!insideImage(x, y)) return;
-        camera.scroll(Integer.signum(delta), HologramClient.altHeld());
+        camera.scrollAt(
+            image,
+            x - left - 6,
+            y - top - 22,
+            width,
+            height,
+            Integer.signum(delta),
+            HologramClient.altHeld());
         nextSample = 0;
     }
 

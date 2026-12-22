@@ -1440,15 +1440,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
                 }
                 if (request.getIntArray("selectedIndices").length > 128) throw new java.io.IOException(
                     projectorOr("native.ui.at_most_128_explicit_hatch_positions_may", "单次最多配置128个显式仓室位置。"));
-                var changed = new java.util.ArrayList<HologramState.Cell>();
-                HologramLocalControllerEdits.apply(
+                var changed = HologramLocalControllerEdits.editedCells(
                     current,
                     localControllerBaseline,
                     operation,
                     request,
                     this::nativeDeclarationRow,
-                    this::candidateFacings,
-                    changed::add);
+                    this::candidateFacings);
                 NBTTagCompound settings = ui.config.configuration();
                 boolean restore = "restoreCell".equals(operation) || "clearPin".equals(operation);
                 if (restore && nativeControllerState().action() == Operation.BUILD
@@ -1807,7 +1805,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         if (sameControllerTargetInput(settings, nativeTargetSettings)) return false;
         if (nativeControllerState().action() != Operation.BUILD || heldPlan != null) return false;
         var live = HologramLocalControllerCapture.toolSettings(tool);
-        if (revisePreparedPreset(source, settings, live))
+        if (revisePreparedChoices(source, settings, live))
             return sameControllerTargetInput(settings, nativeTargetSettings);
         // Some machines have no incremental preset. Prepare their native declaration beside the last verified view.
         var next = new HologramLocalControllerCapture(
@@ -1993,7 +1991,6 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             nativeTargetSettings,
             nativeControllerState().metadata()
                 .getBoolean("nativeTargetReady"));
-        if (geometryChanged) ui.preview.view(0);
         if (!geometryChanged && nativeControllerState().metadata()
             .getBoolean("nativeTargetReady")) {
             nativeTargetSettings = (NBTTagCompound) settings.copy();
@@ -2003,7 +2000,7 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             else pendingControllerToolSettings = live;
             return;
         }
-        if (revisePreparedPreset(previous, settings, live)) return;
+        if (revisePreparedChoices(previous, settings, live)) return;
         HologramState fallback = previous;
         if (!previous.data.getBoolean("nativeTargetReady") && localControllerPrevious != null
             && (localControllerPrevious.data.getBoolean("nativeTargetReady") || localControllerTarget == null))
@@ -2056,33 +2053,23 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         }
     }
 
-    private boolean revisePreparedPreset(HologramState previous, NBTTagCompound settings, NBTTagCompound live) {
+    private boolean revisePreparedChoices(HologramState previous, NBTTagCompound settings, NBTTagCompound live) {
         if (localController == null || !sameLocalControllerTarget(previous)
             || remoteTargetInstalled
-            || !localController.canReviseNativePreset()
             || nativeTargetSettings == null
             || !nativeControllerState().metadata()
                 .getBoolean("nativeTargetReady")
             || stockNativePending()) return false;
-        for (String key : new String[] { "main", "channels", "noHatches", HologramStockNativeWire.REPLACEMENT_CHOICES })
-            if (!java.util.Objects.equals(settings.getTag(key), nativeTargetSettings.getTag(key))) return false;
-        NBTTagCompound patch;
+        HologramState target;
         try {
-            patch = localController.reviseNativePreset(settings);
+            target = HologramLocalControllerEdits.revise(localController, previous, nativeTargetSettings, settings);
+            if (target == null) return false;
         } catch (java.io.IOException | RuntimeException | LinkageError failure) {
             updateState(previous);
             localControllerEditFailure = localControllerFailureMessage(failure);
             ui.session.notice = localControllerEditFailure;
             return true;
         }
-        patch.setBoolean("partial", true);
-        patch.setString("session", previous.session);
-        patch.setString("generation", previous.data.getString("generation"));
-        patch.setInteger("cellCount", previous.cells.size());
-        patch.setLong("baseRevision", previous.data.getLong("planRevision"));
-        patch.setLong("planRevision", previous.data.getLong("planRevision") + 1);
-        patch.setBoolean("nativeBuildSatisfied", false);
-        HologramState target = HologramState.apply(previous, patch);
         for (String key : NATIVE_TARGET_FIELDS) if (!settings.hasKey(key)) target.data.removeTag(key);
         HologramStockNativeWire.Key oldPrepared = preparedNativeKey;
         preparedNativeKey = null;
@@ -2221,6 +2208,13 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
 
     boolean siteToolCurrent() {
         return openingController != null && carriedControllerStack == null && controllerContextCurrent();
+    }
+
+    // Presentation only. Pending declarations must never be used for editing, review or construction.
+    HologramState siteFrame() {
+        if (siteReady()) return ui.session.state();
+        return localController != null && pendingNativeTargetSettings != null
+            && ui.session.state().data.getBoolean("capturePending") ? localControllerPrevious : null;
     }
 
     boolean siteReady() {
@@ -2753,8 +2747,12 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             controllerOptionsFallback = null;
             NBTTagCompound publishedMeta = withNativeControllerState(mergeNativeTargetMetadata(state.data));
             publishedMeta.setString("status", nativeControllerState().statusCaption());
-            state = state.withMetadata(publishedMeta);
-            ui.preview.view(0);
+            var decorated = state.withMetadata(publishedMeta);
+            if (state.follows(ui.session.state())) state = decorated.withPublication(state);
+            else {
+                state = decorated;
+                ui.preview.view(0);
+            }
             updateState(state);
             String selection = state.data.getString("presetReason");
             if (selection.startsWith(com.miaokatze.gtmb.hologram.HologramHatchPreferences.RESULT_PREFIX))

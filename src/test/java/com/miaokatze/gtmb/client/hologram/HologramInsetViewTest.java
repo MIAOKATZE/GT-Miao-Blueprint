@@ -57,6 +57,18 @@ class HologramInsetViewTest {
     }
 
     @Test
+    void wheelKeepsThePickedWorldPointAtThePointer() {
+        var camera = new HologramInsetView();
+        var frame = camera.frame(75, BOX, W, H, 0);
+        for (int step : new int[] { 1, 1, -1, 30, -30 }) {
+            var hit = onPlane(frame.textureRay(253.5, 32.5, W, H));
+            camera.scrollAt(frame, 253, 32, W, H, step, false);
+            frame = camera.frame(-10, BOX, W, H, 50_000_000);
+            assertArrayEquals(hit, onPlane(frame.textureRay(253.5, 32.5, W, H)), EPS);
+        }
+    }
+
+    @Test
     void middleDragFollowsThePointerSmoothlyAndSurvivesEnlargement() throws Exception {
         var hud = new HologramMiniature();
         var camera = (HologramInsetView) get(hud, "camera");

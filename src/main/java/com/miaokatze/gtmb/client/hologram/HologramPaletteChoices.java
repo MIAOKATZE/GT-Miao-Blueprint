@@ -167,6 +167,28 @@ final class HologramPaletteChoices {
             return (BitSet) conflicts.clone();
         }
 
+        boolean edit(NBTTagCompound draft, HologramState state, HologramSelection selection,
+            HologramPaletteDetail detail, ItemStack stack, int facing, boolean presets,
+            HologramLocalControllerEdits.DeclarationDetails details, HologramHatchBatch.Facings facings,
+            Function<Offset, ItemStack> casing) throws java.io.IOException {
+            if (detail == null || detail.kind == HologramPaletteDetail.Kind.SAMPLE) {
+                if (selection != null && merge(draft, state, selection, stack, facing, details, facings)) return true;
+                if (detail != null) throw HologramIsoDeclaration.invalidChoice();
+                return false;
+            }
+            switch (detail.kind) {
+                case BASIC, CUSTOM, CLEAR -> detail.writePreset(draft, state, presets);
+                case RESTORE -> {
+                    if (selection == null) return false;
+                    restore(draft, state, selection, details, casing);
+                }
+                default -> {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         boolean merge(NBTTagCompound draft, HologramState state, HologramSelection selected, ItemStack stack, int face,
             HologramLocalControllerEdits.DeclarationDetails refresh, HologramHatchBatch.Facings facings)
             throws java.io.IOException {

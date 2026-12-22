@@ -69,7 +69,7 @@ final class HologramIsoDeclaration {
 
     static final class Plan implements AutoCloseable {
 
-        private final HologramLocalControllerCapture capture;
+        private HologramLocalControllerCapture capture;
         private final NBTTagCompound carriedSettings;
         private HologramState.Preparation preparation;
         private HologramCompactViewport viewport;
@@ -87,6 +87,23 @@ final class HologramIsoDeclaration {
             carriedSettings = null;
             capture = site;
             collect();
+        }
+
+        private Plan(Plan previous, HologramState updated, NBTTagCompound settings) {
+            state = updated;
+            carriedSettings = settings;
+            capture = previous.capture;
+            previous.capture = null;
+        }
+
+        Plan edit(HologramIsoDeclaration next, ItemStack tool) throws IOException {
+            if (!HologramLocalControllerCapture.validSettings(next.settings)) throw unavailable();
+            var updated = HologramLocalControllerEdits.revise(capture, state, carriedSettings, next.settings);
+            return updated == null ? new Plan(next, tool) : new Plan(this, updated, next.settings);
+        }
+
+        boolean transferred() {
+            return capture == null;
         }
 
         private void collect() {
@@ -187,7 +204,7 @@ final class HologramIsoDeclaration {
 
         @Override
         public void close() {
-            capture.close();
+            if (capture != null) capture.close();
             viewport = null;
             preparation = null;
             state = null;

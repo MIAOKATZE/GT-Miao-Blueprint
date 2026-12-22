@@ -18,6 +18,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.hologram.HologramControllerTarget;
+import com.miaokatze.gtmb.hologram.HologramPreviewHatchFacings;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
@@ -456,7 +457,7 @@ public final class HologramControllerDetailsRegression {
             NBTTagCompound sample = new NBTTagCompound();
             sample.setInteger("selected", 0);
             sample.setTag("expectedSample", unknown.writeToNBT(new NBTTagCompound()));
-            HologramState custom = HologramLocalControllerEdits.apply(turned, baseline, "customPin", sample);
+            HologramState custom = edit(turned, baseline, "customPin", sample);
             SimpleAssert.eq(
                 0,
                 custom.cells.get(0)
@@ -485,18 +486,6 @@ public final class HologramControllerDetailsRegression {
                 !HologramLocalControllerEdits.handles("hatchPreset")
                     && !HologramLocalControllerEdits.handles("clearHatchPreset"),
                 "the native preset no longer uses the deprecated row-by-row operation");
-            HologramState kept = HologramLocalControllerEdits.replaceNativePreset(
-                turned,
-                baseline,
-                java.util.Collections.singleton(0),
-                java.util.Collections.emptyList(),
-                0,
-                false);
-            SimpleAssert.eq(5, kept.cells.get(0).targetFacing, "clear preset never overwrites a manual pin");
-            SimpleAssert.that(
-                !kept.data.getBoolean("presetActive") && !kept.data.getBoolean("nativePresetExact")
-                    && kept.data.getInteger("hatchTier") == -1,
-                "clearing a preset returns to the explicit unselected state");
             HologramState original = edit(turned, baseline, "restoreCell", "selected", 0);
             SimpleAssert.that(
                 original.cells.get(0).targetStack.getItem() == Item.getItemFromBlock(Blocks.stone)
@@ -526,6 +515,20 @@ public final class HologramControllerDetailsRegression {
         SimpleAssert.that(
             choice.getInteger("id") == 101 && choice.getInteger("facing") == 5,
             "the existing native choice carries the selected model and explicit legal facing");
+
+        var kept = new NBTTagCompound();
+        kept.setBoolean("presetActive", true);
+        kept.setInteger("hatchTier", 1);
+        kept.setTag("nativeHatchChoices", list((NBTTagCompound) choice.copy()));
+        HologramLocalControllerEdits.clearNativePreset(kept);
+        SimpleAssert.eq(
+            choice,
+            kept.getTagList("nativeHatchChoices", 10)
+                .getCompoundTagAt(0),
+            "clear preset preserves the manual hatch and facing");
+        SimpleAssert.that(
+            !kept.getBoolean("presetActive") && kept.getInteger("hatchTier") == -1,
+            "clearing a preset returns to the explicit unselected state");
 
         NBTTagCompound replayed = (NBTTagCompound) row.copy();
         replayed.removeTag("hatchFacing");
@@ -657,7 +660,14 @@ public final class HologramControllerDetailsRegression {
         request.setTag("expectedSample", hatchSample);
         HologramHatchBatchRegression.run(source, request, hatch);
         List<HologramState.Cell> changed = new ArrayList<>();
-        HologramLocalControllerEdits.apply(nativeTarget, nativeTarget, "pin", request, changed::add);
+        changed.addAll(
+            HologramLocalControllerEdits.editedCells(
+                nativeTarget,
+                nativeTarget,
+                "pin",
+                request,
+                c -> c,
+                (c, model) -> HologramPreviewHatchFacings.forCandidate(c.tag(), model)));
         SimpleAssert.that(
             changed.size() == 2 && changed.get(0).chosenChoice == 0
                 && changed.get(1).chosenChoice == 1
@@ -740,7 +750,14 @@ public final class HologramControllerDetailsRegression {
         HologramState incompatible = new HologramState(source);
         changed.clear();
         try {
-            HologramLocalControllerEdits.apply(incompatible, incompatible, "pin", request, changed::add);
+            changed.addAll(
+                HologramLocalControllerEdits.editedCells(
+                    incompatible,
+                    incompatible,
+                    "pin",
+                    request,
+                    c -> c,
+                    (c, model) -> HologramPreviewHatchFacings.forCandidate(c.tag(), model)));
             throw new AssertionError("A target missing from one selected position was accepted");
         } catch (IOException expected) {
             SimpleAssert.that(changed.isEmpty(), "one incompatible cell cancels the entire native selection edit");
@@ -753,7 +770,7 @@ public final class HologramControllerDetailsRegression {
         request.setInteger("selected", row);
         request.setInteger("inventorySlot", slot);
         request.setTag("expectedSample", backpack[slot].writeToNBT(new NBTTagCompound()));
-        return HologramLocalControllerEdits.apply(state, baseline, "customPin", request);
+        return edit(state, baseline, "customPin", request);
     }
 
     private static void wholeNativeTargetContract(NBTTagCompound original) {
@@ -850,12 +867,26 @@ public final class HologramControllerDetailsRegression {
             "formed demolition uses its dedicated scope confirmation instead of a material estimate");
     }
 
+    private static HologramState edit(HologramState state, HologramState baseline, String op, NBTTagCompound request)
+        throws IOException {
+        var changed = HologramLocalControllerEdits.editedCells(
+            state,
+            baseline,
+            op,
+            request,
+            c -> c,
+            (c, model) -> HologramPreviewHatchFacings.forCandidate(c.tag(), model));
+        var rows = new NBTTagList();
+        for (var cell : changed) rows.appendTag(cell.tag());
+        return HologramLocalControllerEdits.applySelectedRows(state, rows, state.data.getLong("planRevision") + 1);
+    }
+
     private static HologramState edit(HologramState state, HologramState baseline, String op, String key, int value)
         throws IOException {
         NBTTagCompound request = new NBTTagCompound();
         request.setInteger("selected", 0);
         request.setInteger(key, value);
-        return HologramLocalControllerEdits.apply(state, baseline, op, request);
+        return edit(state, baseline, op, request);
     }
 
     /** Materializes only the one exact option used by this fixture, never a global detail stage. */
@@ -1196,7 +1227,7 @@ public final class HologramControllerDetailsRegression {
         selection.setInteger("selected", 3);
         selection.setIntArray("selectedIndices", new int[] { 3, 1 });
         try {
-            HologramLocalControllerEdits.apply(target, sourceState, "restoreCell", selection);
+            edit(target, sourceState, "restoreCell", selection);
             throw new AssertionError("A mixed staged edit changed a removed coordinate");
         } catch (IOException refused) {
             SimpleAssert.that(
@@ -1208,7 +1239,7 @@ public final class HologramControllerDetailsRegression {
         try {
             SimpleAssert.eq(
                 3,
-                HologramLocalControllerEdits.apply(target, sourceState, "restoreCell", selection).cells.get(3).x,
+                edit(target, sourceState, "restoreCell", selection).cells.get(3).x,
                 "new target selection edits at its coordinate even when the source has no such row");
         } catch (IOException failure) {
             throw new AssertionError(failure);

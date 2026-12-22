@@ -11,6 +11,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
+import com.miaokatze.gtmb.hologram.HologramPreviewHatchFacings;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 
 final class HologramHatchBatchRegression {
@@ -44,13 +45,21 @@ final class HologramHatchBatchRegression {
             "one conflicting face blocks both cells");
         List<HologramState.Cell> changed = new ArrayList<>();
         try {
-            HologramLocalControllerEdits
-                .apply(state, state, "pin", request, c -> c, (c, model) -> new int[] { 2 }, changed::add);
+            changed.addAll(
+                HologramLocalControllerEdits
+                    .editedCells(state, state, "pin", request, c -> c, (c, model) -> new int[] { 2 }));
             throw new AssertionError("incompatible second facing accepted");
         } catch (IOException expected) {
             SimpleAssert.that(changed.isEmpty(), "rechecking the batch publishes no partial patch");
         }
-        HologramLocalControllerEdits.apply(state, state, "pin", request, changed::add);
+        changed.addAll(
+            HologramLocalControllerEdits.editedCells(
+                state,
+                state,
+                "pin",
+                request,
+                c -> c,
+                (c, model) -> HologramPreviewHatchFacings.forCandidate(c.tag(), model)));
         SimpleAssert.that(
             changed.size() == 2 && changed.get(0).hatchFacing == 2 && changed.get(1).hatchFacing == 3,
             "each model retains its own proven direction even with reversed option order");

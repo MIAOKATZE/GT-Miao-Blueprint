@@ -106,6 +106,13 @@ def verify(receipt):
         changed(old, new, want, model)
         picked(ops[label]["actual"],want)
         old = new
+    if "bursts" in t:
+        check(len(t["bursts"]) == 5 and t["generation"], "missing rapid pair")
+        for i, pair in enumerate(t["bursts"]):
+            check(pair["generation"] == t["generation"] and min(pair["firstNs"], pair["secondNs"]) > 0,
+                  "recaptured controller or missing input timings")
+            expected = ops["bag-second-repeat" if i % 2 == 0 else "selection-first-batch"]["plan"]
+            check(pair["plan"] == expected, "rapid replacement diverged from individual edits")
     same_type = {p for p, item in old.items() if item[:2] == old[a][:2]}
     check(same_type == {a,b}, "T witness did not contain exactly two sample hatches")
     for label, want in (("record-selected",{a}),("repeat-target",{b}),("release-pick",{c}),

@@ -1637,7 +1637,6 @@ gtmb.hologram.projector.native.ui.list_entry=List entry #
 gtmb.hologram.projector.native.ui.load_blueprint_content_first=Load blueprint content first
 gtmb.hologram.projector.native.ui.local_estimate_no_materials_consumed=Estimated materials
 gtmb.hologram.projector.native.ui.local_hatch_preset_deleted=Local hatch preset deleted
-gtmb.hologram.projector.native.ui.local_structure_plan_updated=Local structure plan updated
 gtmb.hologram.projector.native.ui.locally_saved_exact_devices_tiers_and_counts=Locally saved exact devices, tiers and counts, without coordinates.
 gtmb.hologram.projector.native.ui.main_inventory=Main inventory:
 gtmb.hologram.projector.native.ui.main_inventory_363=Main inventory

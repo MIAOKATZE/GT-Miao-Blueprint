@@ -52,6 +52,21 @@ final class HologramInsetView {
         } else zoom = Math.max(-6, Math.min(18, zoom + steps));
     }
 
+    void scrollAt(InsetFrustum image, int px, int py, int width, int height, int steps, boolean depth) {
+        int before = zoom;
+        scroll(steps, depth);
+        if (image == null || before == zoom) return;
+        var offset = image.pixelDelta(px + .5 - width * .5, py + .5 - height * .5, width, height);
+        double shift = 1 - Math.pow(1.18, before - zoom);
+        // Shift both ends of the follow animation so the point under the pointer stays put.
+        x += offset.xCoord * shift;
+        y += offset.yCoord * shift;
+        z += offset.zCoord * shift;
+        dx += offset.xCoord * shift;
+        dy += offset.yCoord * shift;
+        dz += offset.zCoord * shift;
+    }
+
     InsetFrustum frame(float playerYaw, double[] b, int width, int height, long now) {
         double ax = (b[0] + b[3]) * .5, ay = (b[1] + b[4]) * .5, az = (b[2] + b[5]) * .5;
         if (start == null) {

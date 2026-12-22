@@ -4,10 +4,11 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.client.hologram.HologramUiText.projectorOr;
+import static com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.choicesByOffset;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-import com.miaokatze.gtmb.hologram.HologramNativePresetIndex;
+import com.miaokatze.gtmb.hologram.HologramLocalControllerCapture;
 import com.miaokatze.gtmb.hologram.HologramNativeTargetPlan.Offset;
 import com.miaokatze.gtmb.hologram.HologramPreviewHatchFacings;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire;
@@ -41,32 +42,14 @@ final class HologramLocalControllerEdits {
         };
     }
 
-    static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request)
-        throws IOException {
-        return apply(base, initial, operation, request, null);
-    }
-
-    static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request,
-        java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
-        return apply(
-            base,
-            initial,
-            operation,
-            request,
-            cell -> cell,
-            (cell, model) -> HologramPreviewHatchFacings.forCandidate(cell.tag(), model),
-            onEdit);
-    }
-
     @FunctionalInterface
     interface DeclarationDetails {
 
         HologramState.Cell read(HologramState.Cell cell) throws IOException;
     }
 
-    static HologramState apply(HologramState base, HologramState initial, String operation, NBTTagCompound request,
-        DeclarationDetails details, HologramHatchBatch.Facings facings,
-        java.util.function.Consumer<HologramState.Cell> onEdit) throws IOException {
+    static List<HologramState.Cell> editedCells(HologramState base, HologramState initial, String operation,
+        NBTTagCompound request, DeclarationDetails details, HologramHatchBatch.Facings facings) throws IOException {
         boolean reshaped = base.data.getBoolean(HologramStockNativeWire.REPLACEMENT_FULL);
         if (initial == null || !reshaped && base.cells.size() != initial.cells.size()
             || base.data.getBoolean("capturePending"))
@@ -86,7 +69,7 @@ final class HologramLocalControllerEdits {
             }
         }
         ItemStack picked = ItemStack.loadItemStackFromNBT(request.getCompoundTag("expectedSample"));
-        NBTTagList rows = new NBTTagList();
+        List<HologramState.Cell> rows = new ArrayList<>(indices.size());
         for (int index : indices) {
             HologramState.Cell current = base.cells.get(index);
             if (HologramNativeDifference.removedFromTarget(current))
@@ -103,15 +86,7 @@ final class HologramLocalControllerEdits {
             if (restore) {
                 row = original;
             } else if ("hatchFacing".equals(operation)) {
-                int facing = request.getInteger("facing");
-                if (!request.hasKey("facing", 3) || facing < -1
-                    || facing > 5
-                    || current.targetStack == null
-                    || !(current.targetStack.getItem() instanceof ItemMachines)
-                    || facing >= 0 && !allowsFacing(row, facing))
-                    throw new IOException(
-                        projectorOr("native.ui.this_structure_cell_does_not_support_the", "该结构格不支持所选方向"));
-                setFacing(row, original, current.targetStack, facing);
+                row = selectedRow(current, captured, operation, request);
             } else if (pinCandidate) {
                 int choice = request.hasKey("choiceindex", 3) ? request.getInteger("choiceindex")
                     : request.getInteger("choice");
@@ -133,24 +108,9 @@ final class HologramLocalControllerEdits {
                 pin(row, original, picked, -1, "manual");
             }
             row.setInteger("index", index);
-            rows.appendTag(row);
+            rows.add(new HologramState.Cell(index, row));
         }
-        NBTTagCompound patch = new NBTTagCompound();
-        patch.setBoolean("partial", true);
-        patch.setString("session", base.session);
-        patch.setString("generation", base.data.getString("generation"));
-        patch.setInteger("cellCount", base.cells.size());
-        patch.setLong("baseRevision", base.data.getLong("planRevision"));
-        patch.setLong("planRevision", base.data.getLong("planRevision") + 1);
-        patch.setTag("cells", rows);
-        patch.setBoolean("nativeBuildSatisfied", false);
-        patch.setString("status", projectorOr("native.ui.local_structure_plan_updated", "已更新本地结构规划"));
-        HologramState result = HologramState.apply(base, patch);
-        if (onEdit != null) for (int i = 0; i < rows.tagCount(); i++) onEdit.accept(
-            result.cells.get(
-                rows.getCompoundTagAt(i)
-                    .getInteger("index")));
-        return result;
+        return rows;
     }
 
     static boolean selectedOnly(String operation) {
@@ -230,15 +190,6 @@ final class HologramLocalControllerEdits {
         clearNativePreset(settings);
         putChoices(settings, "nativeHatchChoices", hatches);
         return true;
-    }
-
-    static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {
-        Map<Offset, NBTTagCompound> result = new LinkedHashMap<>();
-        for (int i = 0; i < rows.tagCount(); i++) {
-            NBTTagCompound row = rows.getCompoundTagAt(i);
-            result.put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
-        }
-        return result;
     }
 
     static void putChoices(NBTTagCompound settings, String key, Map<Offset, NBTTagCompound> choices) {
@@ -322,7 +273,34 @@ final class HologramLocalControllerEdits {
     }
 
     static HologramState applySelectedRows(HologramState base, NBTTagList rows, long revision) {
-        if (rows.tagCount() == 0) return base;
+        return rows.tagCount() == 0 ? base : HologramState.apply(base, partial(base, rows, revision));
+    }
+
+    /** Share the declaration and untouched pages. Only the owner may publish the new revision. */
+    static HologramState revise(HologramLocalControllerCapture capture, HologramState base, NBTTagCompound previous,
+        NBTTagCompound settings) throws IOException {
+        if (previous.getInteger("main") != settings.getInteger("main")
+            || previous.getBoolean("noHatches") != settings.getBoolean("noHatches")
+            || !previous.getCompoundTag("channels")
+                .equals(settings.getCompoundTag("channels")))
+            return null;
+        var patch = capture.reviseChoices(previous, settings);
+        if (patch == null) return null;
+        var delta = partial(base, patch.getTagList("cells", 10), base.data.getLong("planRevision") + 1);
+        delta.setString("presetReason", patch.getString("presetReason"));
+        delta.setBoolean("nativeBuildSatisfied", false);
+        var result = HologramState.apply(base, delta);
+        for (String key : new String[] { "nativeHatchChoices", HologramStockNativeWire.REPLACEMENT_CHOICES }) {
+            if (settings.hasKey(key)) result.data.setTag(
+                key,
+                settings.getTag(key)
+                    .copy());
+            else result.data.removeTag(key);
+        }
+        return result;
+    }
+
+    static NBTTagCompound partial(HologramState base, NBTTagList rows, long revision) {
         NBTTagCompound patch = new NBTTagCompound();
         patch.setBoolean("partial", true);
         patch.setString("session", base.session);
@@ -331,56 +309,7 @@ final class HologramLocalControllerEdits {
         patch.setLong("baseRevision", base.data.getLong("planRevision"));
         patch.setLong("planRevision", revision);
         patch.setTag("cells", rows);
-        return HologramState.apply(base, patch);
-    }
-
-    static HologramState replaceNativePreset(HologramState base, HologramState initial, Set<Integer> previous,
-        java.util.List<HologramNativePresetIndex.Choice> choices, int tier, boolean enabled) throws IOException {
-        if (initial == null || !initial.session.equals(base.session) || initial.cells.size() != base.cells.size())
-            throw new IOException(projectorOr("native.ui.the_structure_target_changed", "结构目标已变化"));
-        java.util.Map<Integer, NBTTagCompound> changed = new java.util.LinkedHashMap<>();
-        for (int index : previous) {
-            HologramState.Cell current = base.cells.get(index);
-            if (!"preset".equals(current.pinScope)) continue;
-            NBTTagCompound row = initial.cells.get(index)
-                .tag();
-            row.setInteger("index", index);
-            changed.put(index, row);
-        }
-        for (var pick : choices) {
-            int i = pick.index(), id = pick.itemId(), direction = pick.facing();
-            if (i < 0 || i >= base.cells.size()
-                || id < 0
-                || id >= GregTechAPI.METATILEENTITIES.length
-                || direction < -1
-                || direction > 5
-                || GregTechAPI.METATILEENTITIES[id] == null)
-                throw new IOException(projectorOr("native.ui.invalid_hatch_target", "仓室目标无效"));
-            var current = base.cells.get(i);
-            if (current.anchor || "manual".equals(current.pinScope)) throw new IOException(
-                projectorOr("native.ui.hatch_target_conflicts_with_a_manual_position", "仓室目标与手选位置冲突"));
-            NBTTagCompound original = initial.cells.get(i)
-                .tag(), row = (NBTTagCompound) original.copy();
-            ItemStack stack = GregTechAPI.METATILEENTITIES[id].getStackForm(1);
-            if (stack == null || !(stack.getItem() instanceof ItemMachines)
-                || stack.hasTagCompound()
-                || stack.getItemDamage() != id)
-                throw new IOException(projectorOr("native.ui.hatch_identity_changed", "仓室身份已变化"));
-            pin(row, original, stack, -1, "preset");
-            if (direction >= 0) row.setIntArray("hatchFacings", new int[] { direction });
-            setFacing(row, original, stack, direction);
-            row.setInteger("index", i);
-            changed.put(i, row);
-        }
-        NBTTagList rows = new NBTTagList();
-        for (NBTTagCompound row : changed.values()) rows.appendTag(row);
-        HologramState result = applySelectedRows(base, rows, base.data.getLong("planRevision") + 1);
-        NBTTagCompound metadata = new NBTTagCompound();
-        metadata.setBoolean("presetActive", enabled);
-        metadata.setBoolean("nativePresetExact", enabled);
-        metadata.setBoolean("nativeBuildSatisfied", false);
-        metadata.setInteger("hatchTier", enabled ? tier : -1);
-        return result.withMetadata(metadata);
+        return patch;
     }
 
     private static void pin(NBTTagCompound row, NBTTagCompound original, ItemStack sample, int choice, String scope)

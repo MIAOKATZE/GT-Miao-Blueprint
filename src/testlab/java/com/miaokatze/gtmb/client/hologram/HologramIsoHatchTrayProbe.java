@@ -117,6 +117,43 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
         pointer = new HologramIsoPointer(out);
     }
 
+    private String generation;
+    private int pairs;
+    private final JsonArray bursts = new JsonArray();
+
+    private void pair(CameraFrame frame) throws Exception {
+        int model = (pairs + 1) % 2;
+        var first = pairs % 2 == 0 ? a : b;
+        var second = first == a ? b : a;
+        long begin = System.nanoTime();
+        var previous = state();
+        ctrl.set(true);
+        item(frame, slots[model] - 9);
+        long click = System.nanoTime();
+        require(
+            tray.armed() && present(first, models[model]) && state().follows(previous),
+            "Inventory replacement must immediately patch its selection");
+        if (pairs == 0) checkPlan("bag-first-repeat", a);
+        var middle = state();
+        pick(frame, second); // Same input turn, without waiting for a tick, a redraw or a ready flag.
+        long end = System.nanoTime();
+        require(
+            present(first, models[model]) && present(second, models[model])
+                && state().follows(middle)
+                && state().changedIndices.length == 1
+                && state().changedIndices[0] == second.index
+                && middle.changedIndices.length == 1
+                && middle.changedIndices[0] == first.index,
+            "Ctrl pair lost a click or refreshed unrelated cells");
+        JsonObject row = new JsonObject();
+        row.addProperty("firstNs", click - begin);
+        row.addProperty("secondNs", end - click);
+        row.addProperty("generation", state().data.getString("generation"));
+        row.add("plan", wire(plan()));
+        bursts.add(row);
+        ++pairs;
+    }
+
     boolean advance() throws Exception {
         long limit = step <= 0 ? 12_000_000_000L : 3_000_000_000L;
         if (System.nanoTime() - started > limit) throw new AssertionError(
@@ -174,6 +211,9 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
                 "Selected the wrong original controller");
         }
         require(site == HologramIsoSite.get(), "Physical EBF ownership changed");
+        if (step >= 3) require(
+            site.displayed() != null && generation.equals(state().data.getString("generation")),
+            "An ordinary hatch edit hid the projection or recaptured the controller");
         if (step == 5 || step == 6) ctrl.set(true);
         if (frame == null || !site.editable() || !site.editor.sampleReady()) return false;
         // A native replay can complete before the new selection reaches the drawn palette.
@@ -195,6 +235,9 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
             case 2 -> {
                 if (!panel.inventoryVisible()) return false;
                 findTargets(frame);
+                generation = state().data.getString("generation");
+                out.addProperty("generation", generation);
+                out.add("bursts", bursts);
                 require(site.editor.selection().cells.size() == 0, "New site already had a selection");
                 onServer(() -> {
                     loan();
@@ -229,18 +272,12 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
                 checkPlan("record-single", a);
                 selection("record-selected", names(a));
                 require(!tray.armed(), "Plain replacement unexpectedly kept the sample");
-                ctrl.set(true);
-                item(frame, slots[1] - 9); // First Ctrl click replaces the selected slot.
-                require(
-                    tray.armed(),
-                    "First Ctrl click did not arm repeat; conflicts=" + site.editor.incompatibleSampleIndices());
+                pair(frame);
             }
             case 5 -> {
-                if (!present(a, models[1])) return false;
-                checkPlan("bag-first-repeat", a);
-                ctrl.set(true);
                 require(tray.armed(), "Ctrl did not retain the inventory sample");
-                pick(frame, b);
+                pair(frame);
+                if (pairs < 5) return false;
             }
             case 6 -> {
                 if (!present(b, models[1])) return false;
@@ -272,6 +309,10 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
             case 10 -> {
                 if (!present(a, models[0]) || !present(b, models[0])) return false;
                 checkPlan("selection-first-batch", a, b);
+                site.editor.travel(false);
+                require(present(a, models[1]) && present(b, models[1]), "Batch undo did not restore both hatches");
+                site.editor.travel(true);
+                require(present(a, models[0]) && present(b, models[0]), "Batch redo did not restore both hatches");
                 require(!tray.armed(), "Plain batch unexpectedly armed");
                 withT(() -> {
                     pick(frame, a);

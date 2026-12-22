@@ -904,29 +904,69 @@ final class HologramProjectorProbe {
         void accept(Set<HologramProjectorSimulation.Position> positions) throws IOException;
     }
 
-    void reviseNativePreset(NBTTagCompound config, PresetPatch patch) throws IOException {
+    private void remember(HologramProjectorSimulation.Position at) {
+        presetRollback.put(
+            at,
+            new SavedPlacement(
+                simulation.world.getBlock(at.x(), at.y(), at.z()),
+                simulation.world.getBlockMetadata(at.x(), at.y(), at.z()),
+                savedTile(at),
+                material(at)));
+    }
+
+    private boolean reviseSlots(Map<HologramNativeTargetPlan.Offset, NBTTagCompound> changes) throws IOException {
+        for (var entry : changes.entrySet()) {
+            var at = entry.getKey();
+            var p = new HologramProjectorSimulation.Position(
+                simulation.controller.xCoord + at.x(),
+                simulation.controller.yCoord + at.y(),
+                simulation.controller.zCoord + at.z());
+            var element = simulation.elements.get(p);
+            var casing = casings.get(p);
+            if (element == null || casing == null || rawSeeds.containsKey(p) || !slots.containsKey(p)) return false;
+            remember(p);
+            var row = entry.getValue();
+            if (row == null || !row.hasKey("id", 3)) {
+                if (row != null) selectShell(element, p, simulation.signalAt(p), row);
+                else if (!accepts(element, p, casing) || !place(casing, p)) return false;
+                pinnedPositions.remove(p);
+            } else {
+                var stack = pinnedStack(row);
+                int face = row.hasKey("facing", 3) ? row.getInteger("facing") : -1;
+                if (!accepts(element, p, stack, face) || !place(stack, p)) return false;
+                if (face >= 0) orient(p, face);
+                if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)
+                    || gt.getMetaTileID() != stack.getItemDamage()
+                    || !HologramValues.sameMaterial(material(p), stack)) return false;
+                pinnedPositions.add(p);
+            }
+        }
+        return true;
+    }
+
+    boolean reviseChoices(NBTTagCompound config, Map<HologramNativeTargetPlan.Offset, NBTTagCompound> changes,
+        PresetPatch patch) throws IOException {
         if (presetRollback != null) throw new IllegalStateException("Native preset already being revised");
         Set<HologramProjectorSimulation.Position> previous = new LinkedHashSet<>(pinnedPositions);
         presetRollback = new LinkedHashMap<>();
         long started = HologramStockActionTrace.detailed() ? System.nanoTime() : 0L;
         boolean accepted = false;
         try {
-            for (var at : previous) {
-                presetRollback.put(
-                    at,
-                    new SavedPlacement(
-                        simulation.world.getBlock(at.x(), at.y(), at.z()),
-                        simulation.world.getBlockMetadata(at.x(), at.y(), at.z()),
-                        savedTile(at),
-                        material(at)));
-                if (!place(casings.get(at), at)) throw new IOException("原生仓位无法还原为外壳 " + relative(at) + "。");
+            if (changes != null) {
+                if (!reviseSlots(changes)) return false;
+            } else {
+                for (var at : previous) {
+                    remember(at);
+                    if (!place(casings.get(at), at)) throw new IOException("原生仓位无法还原为外壳 " + relative(at) + "。");
+                }
+                pinnedPositions.clear();
+                applyStage = pinCursor = presetCursor = installedCursor = 0;
+                if (!applyNativePreset(config, config.getTagList("nativeHatchChoices", 10), Long.MAX_VALUE))
+                    throw new IOException("原生仓室预设未完整应用。");
             }
-            pinnedPositions.clear();
-            applyStage = pinCursor = presetCursor = installedCursor = 0;
-            if (!applyNativePreset(config, config.getTagList("nativeHatchChoices", 10), Long.MAX_VALUE))
-                throw new IOException("原生仓室预设未完整应用。");
             patch.accept(presetRollback.keySet());
             accepted = true;
+            return true;
         } finally {
             if (started != 0L) HologramStockActionTrace.checkpoint(
                 "preset.local",

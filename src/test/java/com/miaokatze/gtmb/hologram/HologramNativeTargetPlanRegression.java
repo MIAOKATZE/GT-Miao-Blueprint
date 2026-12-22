@@ -1237,7 +1237,6 @@ final class HologramNativeTargetPlanRegression {
 
         prototype(RAW_ID, new Controller(16));
         try (var plan = HologramNativeTargetPlan.compile(RAW_ID, ExtendedFacing.DEFAULT, signal, config)) {
-            SimpleAssert.that(plan.canRevisePreset(), "fixture follows the native slot adapter");
             SimpleAssert.eq(1L, selectedPorts(plan), "a native requirement of two still auto-places one exact model");
             SimpleAssert.eq(
                 HologramHatchPreferences.RESULT_PREFIX + "1 0",
@@ -1255,9 +1254,12 @@ final class HologramNativeTargetPlanRegression {
             }
             NBTTagCompound manual = (NBTTagCompound) config.copy();
             manual.setTag("nativeHatchChoices", rows);
-            plan.revisePreset(manual, ignored -> {});
+            SimpleAssert.that(
+                plan.reviseChoices(manual, config, ignored -> {}),
+                "native slot adapter accepts manual overrides");
             SimpleAssert.eq(2L, selectedPorts(plan), "the native adapter retains both explicit positions");
-            plan.revisePreset(config, ignored -> {});
+            SimpleAssert
+                .that(plan.reviseChoices(config, manual, ignored -> {}), "native slot adapter restores the profile");
             SimpleAssert.eq(1L, selectedPorts(plan), "recomputing a preset restores surplus optional casings");
         }
         var shell = new HologramNativeTargetPlan.Offset(1, 0, 0);

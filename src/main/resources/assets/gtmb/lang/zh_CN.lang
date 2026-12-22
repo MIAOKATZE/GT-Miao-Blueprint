@@ -1638,7 +1638,6 @@ gtmb.hologram.projector.native.ui.list_entry=清单条目 #
 gtmb.hologram.projector.native.ui.load_blueprint_content_first=先载入蓝图内容
 gtmb.hologram.projector.native.ui.local_estimate_no_materials_consumed=预计用料
 gtmb.hologram.projector.native.ui.local_hatch_preset_deleted=本机仓室搭配已删除
-gtmb.hologram.projector.native.ui.local_structure_plan_updated=已更新本地结构规划
 gtmb.hologram.projector.native.ui.locally_saved_exact_devices_tiers_and_counts=本机保存的具体设备、等级与数量组合，不含坐标。
 gtmb.hologram.projector.native.ui.main_inventory=主物品栏：
 gtmb.hologram.projector.native.ui.main_inventory_363=主背包

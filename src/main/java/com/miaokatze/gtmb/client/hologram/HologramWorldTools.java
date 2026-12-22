@@ -48,7 +48,10 @@ final class HologramWorldTools implements CameraOverlay {
 
     private static HologramControllerSelection live(HologramIsoSite site) {
         var carried = HologramIsoStructure.INSTANCE;
-        if (site != null) return site.editable() ? site.editor.selection() : null;
+        if (site != null) {
+            if (site.editable()) return site.editor.selection();
+            return HologramHatchTrayModel.WORLD.armed() ? site.editor.presented(site.displayed()) : null;
+        }
         return carried.ready() || HologramHatchTrayModel.WORLD.armed() && carried.state() != null ? carried.selection()
             : null;
     }

@@ -35,7 +35,7 @@ python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/field-5d.
 
 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 可让同一登记 `iso-projection` 专测第十段现场电力高炉，仍需真实私有集成世界、专用客户端与恢复。未设置时完整跑十段。专测不是旧 ISO 九段的回归证明。
 
-同时设置 `GTMB_TESTLAB_ISO_HATCH_TRAY=1` 可在双炉还原后加测物品栏与记录栏。隐藏桌面仅在 ISO 测试持有鼠标时模拟窗口焦点。用 `python -B -X utf8 src/testlab/verify_iso_hatch_tray.py <client/receipt.json>` 核对拖入、单换、Ctrl 连换、T 同种、Shift 跨选、批换冲突和恢复。脚本对比每格的方块、型号、朝向，并检查借用物品、账户记录和炉体足迹是否恢复。
+同时设置 `GTMB_TESTLAB_ISO_HATCH_TRAY=1` 可在双炉还原后加测物品栏与记录栏。隐藏桌面仅在 ISO 测试持有鼠标时模拟窗口焦点。用 `python -B -X utf8 src/testlab/verify_iso_hatch_tray.py <client/receipt.json>` 核对拖入、单换、Ctrl 连换、T 同种、Shift 跨选、批换冲突和恢复。连续替换另测五组，每组在同一轮输入内改两格，逐次核对投影代次与目标格，再检查批量撤销和重做。脚本对比每格的方块、型号、朝向，并检查借用物品、账户记录和炉体足迹是否恢复。
 
 测试对象和背包控制器分开：手持投影仪进入 ISO，经画面上的原生鼠标射线分别点两台**已经安放、位置与朝向不同**的电力高炉。先取 B 的初始原位方案和材料核对，退回，再在 A 实际应用整组信道和单格仓室。A 未付款退出，随后点 B；B 两次方案与材料行必须完全相同，服务器两处足迹、控制器和每个背包/护甲栏都不变。确认普通入口的按机型记忆没被 A 创建或覆盖。检查未调整的信道、仓室→差异和已调整后的影响提示；退出时仍待完成的草案不能回写。
 

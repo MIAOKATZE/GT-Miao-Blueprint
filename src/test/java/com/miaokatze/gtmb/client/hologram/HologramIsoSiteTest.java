@@ -83,7 +83,7 @@ class HologramIsoSiteTest {
         pins.add(HologramIsoSiteDifference.Kind.UNKNOWN, 8, 3, -9);
         assertArrayEquals(new int[] { 8, 1, 1 }, pins.count);
         assertArrayEquals(new int[] { -8, 3, 9 }, pins.xyz[1][0]);
-        pins.clear();
+        pins.clear(0);
         assertArrayEquals(new int[] { 0, 0, 0 }, pins.count);
     }
 

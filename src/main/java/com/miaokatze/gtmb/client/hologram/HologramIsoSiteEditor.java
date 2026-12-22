@@ -344,6 +344,8 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         requested = settings;
         site.impact.begin(source);
         site.dirty = true;
+        // A synchronous patch must advance history before the next input, even within this same frame.
+        if (site.screen.siteReady()) pull();
         return true;
     }
 
@@ -486,36 +488,20 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         if (before == null) return false;
         var draft = (NBTTagCompound) before.copy();
         try {
-            if (detail == null || detail.kind == HologramPaletteDetail.Kind.SAMPLE) {
-                if (detail != null) stack = detail.verifiedSample(source);
-                if (selection == null || !sample.merge(
-                    draft,
-                    source,
-                    selection.cells,
-                    stack,
-                    requestedFacing,
-                    site.screen::nativeDeclarationRow,
-                    site.screen::siteFacings)) {
-                    if (detail == null) return false;
-                    throw HologramIsoDeclaration.invalidChoice();
-                }
-                offsets = selection.cells.controllerOffsets(source);
-            } else switch (detail.kind) {
-                case BASIC, CUSTOM, CLEAR -> detail.writePreset(draft, source, palettePresets());
-                case RESTORE -> {
-                    if (selection == null) return false;
-                    HologramPaletteChoices.restore(
-                        draft,
-                        source,
-                        selection.cells,
-                        site.screen::nativeDeclarationRow,
-                        site.screen::paletteDefaultCasing);
-                }
-
-                default -> {
-                    return false;
-                }
-            }
+            if (detail != null && detail.kind == HologramPaletteDetail.Kind.SAMPLE)
+                stack = detail.verifiedSample(source);
+            if (!sample.edit(
+                draft,
+                source,
+                selection == null ? null : selection.cells,
+                detail,
+                stack,
+                requestedFacing,
+                palettePresets(),
+                site.screen::nativeDeclarationRow,
+                site.screen::siteFacings,
+                site.screen::paletteDefaultCasing)) return false;
+            if (stack != null) offsets = selection.cells.controllerOffsets(source);
             if (pendingChannel()) {
                 var cap = capability();
                 var value = cap.getTagList("options", 10)

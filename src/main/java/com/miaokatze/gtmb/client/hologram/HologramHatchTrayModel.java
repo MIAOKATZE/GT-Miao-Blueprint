@@ -175,7 +175,7 @@ final class HologramHatchTrayModel implements HologramHatchTray.Model, AutoClose
         boolean applied = ui != null ? ui.preview.replaceSample(unit, facing)
             : site != null ? site.editor.replaceSample(unit, facing)
                 : HologramIsoStructure.INSTANCE.replaceSample(unit, facing);
-        if (applied && (ctrl && !released || !pending.isEmpty())) repeating = true;
+        if (ctrl && !released || !pending.isEmpty()) repeating = true;
         else cancel();
         return applied;
     }
@@ -188,7 +188,8 @@ final class HologramHatchTrayModel implements HologramHatchTray.Model, AutoClose
     // A controller rebuild can reorder its cells. Retain only coordinates, never the old selection or its rank.
     boolean defer(int dx, int dy, int dz) {
         if (!repeating || pending.isEmpty() && ready(site())) return false;
-        pending.addLast(new int[] { dx, dy, dz });
+        int[] last = pending.peekLast();
+        if (last == null || last[0] != dx || last[1] != dy || last[2] != dz) pending.addLast(new int[] { dx, dy, dz });
         return true;
     }
 

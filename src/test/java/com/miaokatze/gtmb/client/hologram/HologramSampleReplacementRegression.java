@@ -516,6 +516,29 @@ public final class HologramSampleReplacementRegression {
             offsets = selected.controllerOffsets(p.state);
             history.record(base);
         }
+        // The same retained declaration must produce exactly the fresh target, including both explicit faces.
+        var tool = new ItemStack(net.minecraft.init.Items.stick);
+        try (var p = open(controller, base);
+            var pair = p.edit(new HologramIsoDeclaration(controller, draft), tool);
+            var fresh = open(controller, draft)) {
+            check(
+                pair.state != null && pair.state.follows(p.state) && pair.state.changedIndices.length == 2,
+                "two declared slots must use one local patch");
+            for (int dx : new int[] { 1, 2, 3 }) {
+                var actual = pair.at(dx, 0, 0);
+                var expected = fresh.at(dx, 0, 0);
+                check(
+                    ItemStack.areItemStacksEqual(actual.targetStack, expected.targetStack)
+                        && actual.targetFacing == expected.targetFacing,
+                    "sparse model and face match native plan");
+            }
+            try (var undo = pair.edit(new HologramIsoDeclaration(controller, base), tool)) {
+                check(undo.state != null && undo.state.follows(pair.state), "undo uses the same native slots");
+                for (int dx : new int[] { 1, 2 }) check(
+                    ItemStack.areItemStacksEqual(p.at(dx, 0, 0).targetStack, undo.at(dx, 0, 0).targetStack),
+                    "undo restores original casing");
+            }
+        }
         try (var p = open(controller, draft)) {
             selected.restoreController(p.state, offsets);
             var a = p.at(1, 0, 0);

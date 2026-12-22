@@ -194,15 +194,16 @@ public final class HologramNativeStructurePreview implements AutoCloseable {
         return inspectDeclaration(() -> simulation.probe.hatchPlacementCandidates(stack));
     }
 
-    void reviseNativePreset(net.minecraft.nbt.NBTTagCompound configuration, HologramProjectorProbe.PresetPatch patch)
-        throws IOException {
+    boolean reviseChoices(net.minecraft.nbt.NBTTagCompound configuration,
+        java.util.Map<HologramNativeTargetPlan.Offset, net.minecraft.nbt.NBTTagCompound> changes,
+        HologramProjectorProbe.PresetPatch patch) throws IOException {
         World previous = simulation.controller.getWorldObj();
         boolean recording = simulation.world.edit(true);
         boolean updates = HologramGtMachineUpdates.isCurrentThreadEnabled();
         try {
             simulation.controller.setWorldObj(simulation.world);
             if (updates) HologramGtMachineUpdates.setCurrentThreadEnabled(false);
-            simulation.probe.reviseNativePreset(configuration, patch);
+            return simulation.probe.reviseChoices(configuration, changes, patch);
         } finally {
             simulation.world.edit(recording);
             simulation.controller.setWorldObj(previous);

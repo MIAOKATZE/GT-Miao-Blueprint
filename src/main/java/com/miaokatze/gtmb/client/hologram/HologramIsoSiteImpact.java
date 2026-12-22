@@ -44,6 +44,15 @@ final class HologramIsoSiteImpact {
 
     void step(HologramState updated) {
         if (before == null || updated == null || before == updated || complete) return;
+        if (updated.follows(before) && !updated.topologyChanged) {
+            for (int rank : updated.changedIndices) {
+                var c = updated.cells.get(rank);
+                if (!c.anchor) bounds.add(c.x, c.y, c.z);
+            }
+            complete = true;
+            before = null;
+            return;
+        }
         if (after == null) {
             after = updated;
             oldGeometry = new HologramRenderGeometry(before);

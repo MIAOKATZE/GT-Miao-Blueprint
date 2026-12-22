@@ -418,19 +418,12 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         return targetPublished ? executionDemand : null;
     }
 
-    public boolean canReviseNativePreset() {
-        return targetPublished && executionDemand != null
-            && targetCells != null
-            && nativeTarget != null
-            && nativeTarget.canRevisePreset();
-    }
-
-    /** Changes only finalized optional-hatch rows. Previously offered execution lists stay immutable. */
-    public NBTTagCompound reviseNativePreset(NBTTagCompound candidate) throws IOException {
+    /** Returns null for declarations requiring a new plan. Published execution lists stay immutable. */
+    public NBTTagCompound reviseChoices(NBTTagCompound previous, NBTTagCompound candidate) throws IOException {
+        if (!targetPublished || executionDemand == null || targetCells == null || nativeTarget == null) return null;
         checkStep(1, 1);
-        if (!canReviseNativePreset()) throw new IOException("当前原生仓室预设尚未就绪。");
         NBTTagList rows = new NBTTagList();
-        nativeTarget.revisePreset(candidate, changed -> {
+        boolean revisedLocally = nativeTarget.reviseChoices(candidate, previous, changed -> {
             var revised = HologramNativeMaterialDelta.Builder
                 .revisePrepared(executionDemand, nativeTarget.executionCells(), changed);
             var viewChanges = new LinkedHashMap<Integer, HologramControllerTarget.Cell>();
@@ -462,6 +455,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
             });
             executionDemand = revised.seal();
         });
+        if (!revisedLocally) return null;
         var patch = new NBTTagCompound();
         patch.setTag("cells", rows);
         patch.setString("presetReason", nativeTarget.selectionResult(candidate));

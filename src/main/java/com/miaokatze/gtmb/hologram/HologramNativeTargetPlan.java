@@ -6,7 +6,9 @@ package com.miaokatze.gtmb.hologram;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.block.Block;
@@ -126,7 +128,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
     private final List<Cell> cells = new ArrayList<>();
     private final HologramNativeExecutionRows execution = new HologramNativeExecutionRows();
     private final List<Cell> executionView = execution.view();
-    private final java.util.Map<Offset, Integer> presetIndices = new java.util.HashMap<>();
+    private final java.util.Map<Offset, Integer> slotIndices = new java.util.HashMap<>();
     private java.util.Map<Integer, Cell> revisedPresetCells = Collections.emptyMap();
     private List<Cell> revisedExecution;
     private java.util.function.Consumer<Cell> finalizedRow;
@@ -189,11 +191,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         collectExecution = !topology && !formedDisplay
             && !configuration.getBoolean("footprintOnly")
             && !configuration.getBoolean("rangeOnly");
-        NBTTagList choices = configuration.getTagList("nativeHatchChoices", 10);
-        for (int index = 0; index < choices.tagCount(); index++) {
-            NBTTagCompound row = choices.getCompoundTagAt(index);
-            siteChoices.put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
-        }
+        siteChoices.putAll(choicesByOffset(configuration.getTagList("nativeHatchChoices", 10)));
         validation = formedDisplay ? null
             : new HologramNativePreviewItems(configuration, Collections.emptySet(), Collections::emptyMap);
         facing = orientation;
@@ -950,8 +948,8 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         Offset offset = new Offset(x - controller.xCoord, y - controller.yCoord, z - controller.zCoord);
         Cell cell = readTargetCell(x, y, z, offset, siteChoices.get(offset), placement, true);
         if (cell == null) return;
-        if (nativeRun.hasNativePreset() && nativeRun.hatchSlotAt(x, y, z))
-            presetIndices.put(new Offset(cell.dx(), cell.dy(), cell.dz()), cells.size());
+        if ((finalizedRow != null || nativeRun.hasNativePreset()) && nativeRun.hatchSlotAt(x, y, z))
+            slotIndices.put(offset, cells.size());
         if (validation != null) validation.recordConfiguredChoice(cell);
         appendCell(cell);
         HologramBlueprintLimits.require(1L + cells.size());
@@ -1090,19 +1088,38 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         return complete() ? revisedExecution == null ? executionView : revisedExecution : Collections.emptyList();
     }
 
-    boolean canRevisePreset() {
-        return complete() && !closed && nativeRun != null && nativeRun.hasNativePreset() && !presetIndices.isEmpty();
+    public static Map<Offset, NBTTagCompound> choicesByOffset(NBTTagList rows) {
+        Map<Offset, NBTTagCompound> result = new LinkedHashMap<>();
+        for (int i = 0; i < rows.tagCount(); i++) {
+            NBTTagCompound row = rows.getCompoundTagAt(i);
+            result.put(new Offset(row.getInteger("x"), row.getInteger("y"), row.getInteger("z")), row);
+        }
+        return result;
     }
 
-    void revisePreset(NBTTagCompound settings, java.util.function.Consumer<java.util.Map<Integer, Cell>> install)
-        throws IOException {
-        var requested = new java.util.HashMap<Offset, NBTTagCompound>();
-        var pins = settings.getTagList("nativeHatchChoices", 10);
-        for (int i = 0; i < pins.tagCount(); i++) {
-            var pin = pins.getCompoundTagAt(i);
-            requested.put(new Offset(pin.getInteger("x"), pin.getInteger("y"), pin.getInteger("z")), pin);
-        }
-        nativeRun.reviseNativePreset(settings, positions -> {
+    // Only explicit choices on independent, declared slots can bypass automatic allocation.
+    boolean reviseChoices(NBTTagCompound settings, NBTTagCompound previous,
+        java.util.function.Consumer<Map<Integer, Cell>> install) throws IOException {
+        if (!complete() || closed || nativeRun == null || slotIndices.isEmpty()) return false;
+        var requested = choicesByOffset(settings.getTagList("nativeHatchChoices", 10));
+        Map<Offset, NBTTagCompound> changes = null;
+        if (!nativeRun.hasNativePreset()) {
+            if (previous == null || !collectExecution
+                || previous.getBoolean("presetActive")
+                || settings.getBoolean("presetActive")) return false;
+            var before = explicitChoices(previous);
+            var after = explicitChoices(settings);
+            changes = new LinkedHashMap<>();
+            for (var at : before.keySet()) if (!after.containsKey(at)) changes.put(at, null);
+            for (var entry : after.entrySet()) {
+                if (!entry.getValue()
+                    .equals(before.get(entry.getKey()))) changes.put(entry.getKey(), entry.getValue());
+            }
+            if (changes.isEmpty() || !slotIndices.keySet()
+                .containsAll(changes.keySet())) return false;
+        } else if (previous != null && !previous.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10)
+            .equals(settings.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10))) return false;
+        return nativeRun.reviseChoices(settings, changes, positions -> {
             java.util.Map<Integer, Cell> changed = new java.util.LinkedHashMap<>();
             java.util.Map<Integer, Cell> next = new java.util.HashMap<>(revisedPresetCells);
             for (var at : positions) {
@@ -1110,7 +1127,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
                     at.x() - controller.xCoord,
                     at.y() - controller.yCoord,
                     at.z() - controller.zCoord);
-                Integer index = presetIndices.get(offset);
+                Integer index = slotIndices.get(offset);
                 if (index == null) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
                 Cell cell = readTargetCell(at.x(), at.y(), at.z(), offset, requested.get(offset), null, false);
                 if (cell == null || cell.requiredAir()) throw new IOException("原生仓室更新改变了已定稿的结构范围。");
@@ -1132,6 +1149,12 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
         });
     }
 
+    private static Map<Offset, NBTTagCompound> explicitChoices(NBTTagCompound settings) {
+        var all = choicesByOffset(settings.getTagList("nativeHatchChoices", 10));
+        all.putAll(choicesByOffset(settings.getTagList(HologramStockNativeWire.REPLACEMENT_CHOICES, 10)));
+        return all;
+    }
+
     private static List<Cell> replaceCells(List<Cell> base, java.util.Map<Integer, Cell> replacements) {
         return Collections.unmodifiableList(new java.util.AbstractList<Cell>() {
 
@@ -1150,7 +1173,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
 
     String diagnostics() {
         return nativeRun == null ? "retainedSite=true cells=" + cells.size()
-            : nativeRun.diagnostics() + " cells=" + cells.size() + " nativeSlots=" + presetIndices.size();
+            : nativeRun.diagnostics() + " cells=" + cells.size() + " nativeSlots=" + slotIndices.size();
     }
 
     public java.util.Set<Offset> footprint() {

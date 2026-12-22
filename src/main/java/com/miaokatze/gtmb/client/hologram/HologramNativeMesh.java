@@ -114,6 +114,8 @@ final class HologramNativeMesh implements AutoCloseable {
     private final float nodeOpacity;
     private final boolean editorOverlays;
     private final Map<HologramRegionCache.Key, Section> sections = new LinkedHashMap<>();
+    // Only an already drawn section gets a successor. At most one unpublished replacement per key.
+    private final Map<HologramRegionCache.Key, Section> rebuilding = new LinkedHashMap<>();
     private final ArrayDeque<Section> pending = new ArrayDeque<>();
     private final Entry[] entryScratch = new Entry[CELLS_PER_BATCH];
     private final List<Entry> batchEntries = new ArrayList<>(CELLS_PER_BATCH);
@@ -189,7 +191,7 @@ final class HologramNativeMesh implements AutoCloseable {
             int size = geometry.sectionSize(section.key);
             int count = Math.min(CELLS_PER_BATCH, Math.min(size - section.offset, maximumCells - consumed));
             if (count <= 0) {
-                pending.remove();
+                publish(pending.remove());
                 continue;
             }
             try {
@@ -202,7 +204,7 @@ final class HologramNativeMesh implements AutoCloseable {
             section.offset += count;
             compiledCells += count;
             consumed += count;
-            if (section.offset >= size) pending.remove();
+            if (section.offset >= size) publish(pending.remove());
         }
         if (began != 0) {
             long finished = System.nanoTime();
@@ -442,7 +444,7 @@ final class HologramNativeMesh implements AutoCloseable {
                 list.finish();
                 var batch = new Batch(section, pass, list);
                 section.batches.add(batch);
-                if (pass == 1) {
+                if (pass == 1 && !section.staged) {
                     alphaOrder.add(batch);
                     alphaDirty = true;
                 }
@@ -549,7 +551,7 @@ final class HologramNativeMesh implements AutoCloseable {
             boolean dynamic = tile != null && TileEntityRendererDispatcher.instance.getSpecialRenderer(tile) != null;
             if (dynamic) {
                 section.dynamic.put(key(entry.x, entry.y, entry.z), tile);
-                dynamicSections.add(section);
+                if (!section.staged) dynamicSections.add(section);
             }
             ISimpleBlockRenderingHandler registered = null;
             if (adapter != null) {
@@ -756,6 +758,30 @@ final class HologramNativeMesh implements AutoCloseable {
         }
     }
 
+    private void retire(Section old) {
+        pending.remove(old);
+        dynamicSections.remove(old);
+        compiledCells -= old.offset;
+        compiledVisibleCells -= old.visible;
+        compiledNativeCells -= old.nativeCells;
+        compiledGTCells -= old.gtCells;
+        residentBatches -= old.batches.size();
+        old.close();
+    }
+
+    private void publish(Section section) {
+        if (!section.staged) return;
+        rebuilding.remove(section.key);
+        section.staged = false;
+        var old = sections.put(section.key, section);
+        alphaOrder.removeIf(batch -> batch.section == old);
+        retire(old);
+        for (var batch : section.batches) if (batch.pass == 1) alphaOrder.add(batch);
+        if (!section.dynamic.isEmpty()) dynamicSections.add(section);
+        alphaDirty = true;
+        markerCache = problemCache = null;
+    }
+
     void invalidate(Set<HologramRegionCache.Key> dirty, HologramRenderGeometry replacement) {
         requireOwner();
         geometry = replacement;
@@ -763,23 +789,24 @@ final class HologramNativeMesh implements AutoCloseable {
         if (dirty.isEmpty()) return;
         traceStart = advanceNanos = recordNanos = 0;
         recordedSlices = recordedPasses = skippedAlphaPasses = 0;
-        alphaOrder.removeIf(batch -> dirty.contains(batch.section.key));
         for (HologramRegionCache.Key key : dirty) {
-            Section old = sections.remove(key);
-            if (old != null) {
-                pending.remove(old);
-                dynamicSections.remove(old);
-                compiledCells -= old.offset;
-                compiledVisibleCells -= old.visible;
-                compiledNativeCells -= old.nativeCells;
-                compiledGTCells -= old.gtCells;
-                residentBatches -= old.batches.size();
-                old.close();
+            Section superseded = rebuilding.remove(key);
+            if (superseded != null) retire(superseded);
+            Section old = sections.get(key);
+            boolean exists = replacement.sections()
+                .contains(key);
+            if (old != null && (!exists || old.batches.isEmpty() && old.dynamic.isEmpty())) {
+                sections.remove(key);
+                alphaOrder.removeIf(batch -> batch.section == old);
+                retire(old);
             }
-            if (replacement.sections()
-                .contains(key)) {
+            if (exists) {
                 Section next = new Section(key, sectionOrder++);
-                sections.put(key, next);
+                if (sections.containsKey(key)) {
+                    pending.remove(old);
+                    next.staged = true;
+                    rebuilding.put(key, next);
+                } else sections.put(key, next);
                 pending.add(next);
             }
         }
@@ -907,6 +934,8 @@ final class HologramNativeMesh implements AutoCloseable {
         requireOwner();
         for (Section section : sections.values()) section.close();
         sections.clear();
+        for (Section staged : rebuilding.values()) staged.close();
+        rebuilding.clear();
         pending.clear();
         alphaOrder.clear();
         dynamicSections.clear();
@@ -954,6 +983,7 @@ final class HologramNativeMesh implements AutoCloseable {
         final List<Marker> problemMarkers = new ArrayList<>();
         final Map<String, TileEntity> dynamic = new LinkedHashMap<>();
         int offset, visible, nativeCells, gtCells;
+        boolean staged;
 
         Section(HologramRegionCache.Key key, long order) {
             this.key = key;

@@ -99,9 +99,12 @@ final class HologramFieldCursor implements CameraOverlay {
     /** Both the world pointer and the inset call this after their own pick has been accepted. */
     void follow(HologramState state, boolean site, HologramAdjustPick.Pick picked) {
         var owner = site ? HologramIsoSite.get() : null;
-        if (state == null || picked == null
-            || (site ? owner == null || state != owner.displayed() : state != LOCAL.display() || !LOCAL.locked()))
-            return;
+        if (state == null || picked == null) return;
+        if (site) {
+            var displayed = owner == null ? null : owner.displayed();
+            if (displayed == null || displayed != state && !displayed.follows(state)) return;
+            state = displayed;
+        } else if (state != LOCAL.display() || !LOCAL.locked()) return;
         stopTracking();
         trackingSite = site;
         frameNanos = System.nanoTime();

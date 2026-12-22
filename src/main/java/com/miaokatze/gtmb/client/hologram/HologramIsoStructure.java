@@ -279,57 +279,15 @@ final class HologramIsoStructure implements CameraOverlay {
                         if (ticket != epoch) return;
                         if (direction == null) prior.history.record(prior.settings);
                         else prior.history.travel(direction, prior.settings);
-                        boolean reopen = !direct();
-                        finish();
-                        if (reopen) {
-                            toggle();
-                            openingChannels = channels;
-                        }
-                        HologramClient.selectionNotice(tr("updated", "投影已更新。"));
+                        if (direct()) finish();
+                        else adopt(channels);
                     },
                     error -> { if (ticket == epoch) rejected(HologramNativeUiText.reason(error)); });
                 return;
             }
             if (plan.state == null) {
                 plan.step();
-                if (plan.state != null) {
-                    var caps = state().data.getTagList("capabilities", 10);
-                    for (int i = 0; i < caps.tagCount(); i++) if (allowed(caps.getCompoundTagAt(i))) {
-                        channel = i;
-                        break;
-                    }
-                    resetOption();
-                    message = tr("pick", "左键选格；拖动仓室可改变朝向。");
-                    selection = new HologramControllerSelection(
-                        state(),
-                        new HologramSelection(),
-                        original.selectedOffsets);
-                    if (pendingPick != null) {
-                        var hit = pendingPick;
-                        var hatch = pendingHatch;
-                        pendingPick = null;
-                        pendingHatch = null;
-                        selectCell(hit.x, hit.y, hit.z, pendingSame, pendingAdd);
-                        if (clearing) {
-                            ItemStack casing = plan.casing(cell);
-                            int index = casing == null ? -1 : cell.candidateIndex(casing);
-                            if (index < 0) throw HologramIsoDeclaration.invalidChoice();
-                            choose(false, index);
-                        } else if (hatch != null) offer(hatch);
-                        if (direct()) {
-                            if (!candidateDirty()) {
-                                finish();
-                                HologramClient.selectionNotice(
-                                    HologramUiText.projectorOr("native.selection.batch_same", "所选 %s 格已是此型号。", 1));
-                                return;
-                            }
-                            apply();
-                        }
-                    } else if (selection.primary() != null) {
-                        selectionChanged();
-                        openTool(openingChannels);
-                    }
-                }
+                if (plan.state != null) restoreSelection();
             }
         } catch (IOException | RuntimeException | LinkageError e) {
             String notice = reason(e);
@@ -340,8 +298,67 @@ final class HologramIsoStructure implements CameraOverlay {
         }
     }
 
+    private void restoreSelection() throws IOException {
+        var caps = state().data.getTagList("capabilities", 10);
+        for (int i = 0; i < caps.tagCount(); i++) if (allowed(caps.getCompoundTagAt(i))) {
+            channel = i;
+            break;
+        }
+        resetOption();
+        message = tr("pick", "左键选格；拖动仓室可改变朝向。");
+        selection = new HologramControllerSelection(state(), new HologramSelection(), original.selectedOffsets);
+        if (pendingPick != null) {
+            var hit = pendingPick;
+            var hatch = pendingHatch;
+            pendingPick = null;
+            pendingHatch = null;
+            selectCell(hit.x, hit.y, hit.z, pendingSame, pendingAdd);
+            if (clearing) {
+                ItemStack casing = plan.casing(cell);
+                int index = casing == null ? -1 : cell.candidateIndex(casing);
+                if (index < 0) throw HologramIsoDeclaration.invalidChoice();
+                choose(false, index);
+            } else if (hatch != null) offer(hatch);
+            if (direct()) {
+                if (!candidateDirty()) {
+                    finish();
+                    HologramClient
+                        .selectionNotice(HologramUiText.projectorOr("native.selection.batch_same", "所选 %s 格已是此型号。", 1));
+                    return;
+                }
+                apply();
+            }
+        } else if (selection.primary() != null) {
+            selectionChanged();
+            openTool(openingChannels);
+        }
+    }
+
+    private void adopt(boolean channels) {
+        var receipt = local.freeze(HologramLocalPlacement.reviewOptions());
+        if (receipt == null || receipt.source() != source.get() || !receipt.draftCurrent()) {
+            finish();
+            return;
+        }
+        plan.close();
+        plan = replay;
+        replay = null;
+        frozen = receipt;
+        installing = false;
+        traveling = null;
+        revised = null;
+        originalSelection();
+        openingChannels = channels;
+        hatchTab = !channels;
+        try {
+            restoreSelection();
+        } catch (IOException invalid) {
+            message = reason(invalid);
+        }
+    }
+
     private void rejected(String why) {
-        if (direct()) {
+        if (direct() || plan != null && plan.transferred()) {
             finish();
             HologramClient.selectionNotice(why);
             return;
@@ -394,7 +411,7 @@ final class HologramIsoStructure implements CameraOverlay {
         if (settings == null) return;
         try {
             var next = new HologramIsoDeclaration(original.controller, settings);
-            replay = new HologramIsoDeclaration.Plan(next, local.draftProjector());
+            replay = plan.edit(next, local.draftProjector());
             revised = next;
             traveling = forward;
         } catch (IOException | RuntimeException e) {
@@ -409,7 +426,7 @@ final class HologramIsoStructure implements CameraOverlay {
         else if (candidateDirty()) plan.choose(next.settings, cell, model(), facing);
         if (channelDirty() && !HologramIsoDeclaration.setChannel(next.settings, capability(), option))
             throw HologramIsoDeclaration.invalidChoice();
-        replay = new HologramIsoDeclaration.Plan(next, local.draftProjector());
+        replay = plan.edit(next, local.draftProjector());
         revised = next;
         message = tr("checking", "正在更新投影…");
     }
@@ -725,39 +742,23 @@ final class HologramIsoStructure implements CameraOverlay {
         try {
             var next = new HologramIsoDeclaration(original.controller, original.settings);
             var state = state();
-            if (detail == null || detail.kind == HologramPaletteDetail.Kind.SAMPLE) {
-                if (detail != null) stack = detail.verifiedSample(state);
-                if (selection == null || !sample.merge(
-                    next.settings,
-                    state,
-                    selection.cells,
-                    stack,
-                    requestedFacing,
-                    c -> plan.details(c.dx, c.dy, c.dz, original.settings),
-                    (c, model) -> sampleFacings(c, model, requestedFacing))) {
-                    if (detail == null) return false;
-                    throw HologramIsoDeclaration.invalidChoice();
-                }
-            } else switch (detail.kind) {
-                case BASIC, CUSTOM, CLEAR -> detail.writePreset(next.settings, state, palettePresets());
-                case RESTORE -> {
-                    if (selection == null) return false;
-                    HologramPaletteChoices.restore(
-                        next.settings,
-                        state,
-                        selection.cells,
-                        c -> plan.details(c.dx, c.dy, c.dz, original.settings),
-                        plan::paletteDefaultCasing);
-                }
-
-                default -> {
-                    return false;
-                }
-            }
+            if (detail != null && detail.kind == HologramPaletteDetail.Kind.SAMPLE)
+                stack = detail.verifiedSample(state);
+            if (!sample.edit(
+                next.settings,
+                state,
+                selection == null ? null : selection.cells,
+                detail,
+                stack,
+                requestedFacing,
+                palettePresets(),
+                c -> plan.details(c.dx, c.dy, c.dz, original.settings),
+                (c, model) -> sampleFacings(c, model, requestedFacing),
+                plan::paletteDefaultCasing)) return false;
             if (channelDirty() && !HologramIsoDeclaration.setChannel(next.settings, capability(), option))
                 throw HologramIsoDeclaration.invalidChoice();
             if (HologramScreen.sameControllerTargetInput(original.settings, next.settings)) return true;
-            var pending = new HologramIsoDeclaration.Plan(next, local.draftProjector());
+            var pending = plan.edit(next, local.draftProjector());
             paletteDiscard();
             if (stack != null) {
                 replaySample = stack.copy();

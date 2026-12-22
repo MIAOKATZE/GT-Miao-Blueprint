@@ -288,11 +288,9 @@ final class HologramIsoSite {
     }
 
     private HologramState preparedDisplay() {
-        if (!screen.siteReady()) return null;
-        var target = screen.ui.session.state();
-        return !target.cells.isEmpty() && sameAnchor(target.data, context.dimension(), x, y, z, declaration.facing())
-            ? target
-            : null;
+        var target = screen.siteFrame();
+        return target != null && !target.cells.isEmpty()
+            && sameAnchor(target.data, context.dimension(), x, y, z, declaration.facing()) ? target : null;
     }
 
     static boolean sameAnchor(net.minecraft.nbt.NBTTagCompound d, int dimension, int x, int y, int z, int facing) {
