@@ -251,6 +251,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
         opening.setBoolean("carriedController", true);
         opening.setString("status", nativeState.statusCaption());
         updateState(new HologramState(opening));
+        // The picker can reuse a workspace whose initial camera predates the machine's facing.
+        ui.preview.resetCamera();
     }
 
     boolean ownsCarriedPlacement(HologramState source) {

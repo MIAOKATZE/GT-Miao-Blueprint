@@ -18,6 +18,7 @@ import net.minecraft.item.ItemStack;
 
 import org.lwjgl.opengl.Display;
 
+import com.cleanroommc.modularui.api.MCHelper;
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
 
 /** Binds display slots to one pane's read-only stock observer and the current draft's own transaction. */
@@ -245,9 +246,9 @@ final class HologramHatchTrayModel implements HologramHatchTray.Model, AutoClose
     List<String> tooltip(int index) {
         ItemStack stack = item(index);
         if (stack == null) return Collections.emptyList();
-        if (index < BAG) return Collections.singletonList(stack.getDisplayName());
-        List<String> lines = new ArrayList<>();
-        lines.add(stack.getDisplayName());
+        List<String> lines = new ArrayList<>(MCHelper.getItemToolTip(stack));
+        if (lines.isEmpty()) lines.add(stack.getDisplayName());
+        if (index < BAG) return lines;
         long total = count(index);
         lines.add(total < 0 ? projector("native.tray.unknown") : projector("native.tray.total", total));
         if (total >= 0) {

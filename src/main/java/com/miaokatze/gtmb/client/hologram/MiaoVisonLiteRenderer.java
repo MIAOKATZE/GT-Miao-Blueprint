@@ -140,10 +140,10 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
     private static final int LARGE_BROWSE_CELLS = 32_768;
     static int lastPreviewBuiltRegions, lastSnapshotDirtyRegions;
     private List<RoleMarker> cachedMarkers = new ArrayList<>();
-    private double cachedExtent = 1;
     private static final MiaoVisonLiteSession<Object, Object> WORLD_SESSION = new MiaoVisonLiteSession<>();
 
     private HologramState boundsState;
+    private HologramDimensionRulers rulers;
     private double boundsX, boundsY, boundsZ, boundsExtent;
     int[] moveOffset = new int[3];
 
@@ -656,7 +656,12 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             movingOrdinals.clear();
             movingRegions = movingHalo = java.util.Collections.emptySet();
             nativeReadyReported = nativeFirstReported = false;
+        }
+        boolean resized = boundsState != state;
+        if (resized) {
+            boundsState = state;
             int[] b = nativeGeometry.bounds();
+            if (!cleanCapture) rulers = new HologramDimensionRulers(b);
             boundsX = ((double) b[0] + b[3]) / 2 - state.data.getInteger("x");
             boundsY = ((double) b[1] + b[4]) / 2 - state.data.getInteger("y");
             boundsZ = ((double) b[2] + b[5]) / 2 - state.data.getInteger("z");
@@ -683,35 +688,55 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
                 settings.ambientOcclusion = ambientOcclusion;
             }
         }
-        cachedExtent = boundsExtent;
-        projectedFrame = new HologramEditorCameraFrame(
-            x,
-            y,
-            width,
-            height,
-            yaw,
-            pitch,
-            zoom,
-            boundsX + panX,
-            boundsY + panY,
-            boundsZ + panZ,
-            boundsExtent);
-        projectedRequest = new PreviewRequest(
-            state,
-            x,
-            y,
-            width,
-            height,
-            yaw,
-            pitch,
-            zoom,
-            panX,
-            panY,
-            panZ,
-            layer,
-            view,
-            showEmptyCells,
-            cleanCapture);
+        if (resized || projectedFrame == null
+            || projectedRequest == null
+            || !projectedRequest.matches(
+                state,
+                x,
+                y,
+                width,
+                height,
+                yaw,
+                pitch,
+                zoom,
+                panX,
+                panY,
+                panZ,
+                layer,
+                view,
+                showEmptyCells,
+                cleanCapture)) {
+            projectedFrame = new HologramEditorCameraFrame(
+                x,
+                y,
+                width,
+                height,
+                yaw,
+                pitch,
+                cleanCapture ? zoom : zoom * rulers.fit(width, height, boundsExtent),
+                boundsX + panX,
+                boundsY + panY,
+                boundsZ + panZ,
+                boundsExtent);
+            projectedRequest = new PreviewRequest(
+                state,
+                x,
+                y,
+                width,
+                height,
+                yaw,
+                pitch,
+                zoom,
+                panX,
+                panY,
+                panZ,
+                layer,
+                view,
+                showEmptyCells,
+                cleanCapture);
+            if (!cleanCapture)
+                rulers.prepare(Minecraft.getMinecraft().fontRenderer, projectedFrame, boundsX, boundsY, boundsZ);
+        }
         buildStructureBoxes(state);
         Minecraft mc = Minecraft.getMinecraft();
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -761,6 +786,7 @@ final class MiaoVisonLiteRenderer implements AutoCloseable {
             } finally {
                 GL11.glPopMatrix();
             }
+            if (!cleanCapture) rulers.draw(mc.fontRenderer, projectedFrame, factor);
             if (!cleanCapture && hatchPlacement == null) drawNativeMarkers(state, x, y, width, height);
             else cachedMarkers.clear();
         } finally {

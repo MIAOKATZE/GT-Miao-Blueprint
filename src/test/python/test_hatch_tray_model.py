@@ -21,6 +21,14 @@ SOURCES = {
             public String getDisplayName(){return id;}
             public ItemStack copy(){return new ItemStack(id,tag,stackSize,damage,hatch);}
         }""",
+    "com.cleanroommc.modularui.api.MCHelper": """
+        public class MCHelper {
+            public static boolean advanced;
+            public static java.util.List<String> getItemToolTip(net.minecraft.item.ItemStack item) {
+                return advanced ? java.util.Arrays.asList(item.id, "tier " + item.damage)
+                    : java.util.Collections.singletonList(item.id);
+            }
+        }""",
     "net.minecraft.client.Minecraft": """
         import net.minecraft.item.ItemStack;
         public class Minecraft {
@@ -138,6 +146,10 @@ SOURCES = {
                     "per-source non-zero readings, including AE");
                 bar.stock[17]=0L;
                 ok(m.tooltip(35).equals(Collections.singletonList("hatch")) && m.tooltip(71).isEmpty(),"bag/empty tip");
+                com.cleanroommc.modularui.api.MCHelper.advanced=true;
+                ok(m.tooltip(35).get(1).equals("tier "+m.item(35).damage)
+                    && m.tooltip(53).get(1).equals("tier "+m.item(53).damage)
+                    && m.tooltip(53).get(2).equals("native.tray.total[0]"), "native lines before stock");
                 System.out.println("PASS 36 slots; drag/swap/remove; NBT markers; observed source counts; zero vs unread");
 
                 HologramClient.hatchRecords=false;

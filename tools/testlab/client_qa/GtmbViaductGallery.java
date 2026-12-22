@@ -64,11 +64,14 @@ public final class GtmbViaductGallery {
     private Object preview, oldHud, oldFov, oldClouds, oldDistance;
     private int index, settle, renders, surveyTicks;
     private boolean attached;
+    private final boolean editorOnly = "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
 
     public GtmbViaductGallery(HostClientQa qa) {
         host=qa;
         iso="iso-projection".equals(host.profile);
         fieldMode=iso?System.getProperty("gtmb.testlab.field5d",""):"";
+        require(!editorOnly || iso && fieldMode.isEmpty() && !"1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")),
+            "Select one ISO chapter");
         require(fieldMode.isEmpty() || ("capture".equals(fieldMode) || "timing".equals(fieldMode))
             && !"1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")), "Invalid 5D mode");
         require("gtmb".equals(host.module) && (iso || "viaduct-showcase".equals(host.profile)) && host.ownedIntegrated(),
@@ -125,12 +128,16 @@ public final class GtmbViaductGallery {
         try {
             if(!fieldMode.isEmpty()) { fieldTick(); return; }
             if(editorProbe!=null) { editorTick(); return; }
-            if(iso && index==0 && "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY"))) {
+            if(iso && index==0 && (editorOnly || "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")))) {
                 Object settings=field(host.mc,"gameSettings|field_71474_y");
                 set(settings,"hideGUI|field_74319_N",false);
                 if(!Boolean.TRUE.equals(call(type(CLIENT+"HologramClient"),"projectorWorld")))return;
                 JsonObject editor=new JsonObject();host.result.add("editor",editor);
                 editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
+                if(editorOnly) {
+                    call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
+                    return;
+                }
                 call(editorProbe,"beginPhysicalOnly");
                 beginFilm("iso-site-controller");
                 JsonObject physical=editor.getAsJsonObject("physicalSite");
@@ -319,6 +326,10 @@ public final class GtmbViaductGallery {
             finishFilm(EDITOR);
             host.check("gallery.editor",photos.size()==before+EDITOR.length && site.ledger.size()==1,
                 "Carried EBF channel list, coil choices, back, ISO lesson and Escape. No edit or placement requested.");
+            if(editorOnly) {
+                site.stop=true;
+                return;
+            }
             beginFilm("iso-hatch-batch");
             clip.add("pointer",host.result.getAsJsonObject("editor").getAsJsonObject("hatchBatch").get("pointer"));
         } else if("batchDone".equals(shot)) {

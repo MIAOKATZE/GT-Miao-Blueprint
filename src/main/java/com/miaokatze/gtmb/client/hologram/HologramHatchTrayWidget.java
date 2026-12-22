@@ -19,10 +19,9 @@ final class HologramHatchTrayWidget extends Widget<HologramHatchTrayWidget> impl
         name("editor_hatch_tray");
         widthRel(1f);
         height(tray.height(model.records()));
-        tooltipBuilder(t -> {
-            int slot = tray.hit(getContext().getMouseX() - left(), getContext().getMouseY(), model.records());
-            if (slot >= 0) for (String line : HologramHatchTray.tooltip(model, slot)) t.addLine(line);
-        }).tooltipAutoUpdate(true);
+        tooltipBuilder(
+            t -> tray.tooltip(model)
+                .forEach(t::addLine)).tooltipAutoUpdate(true);
     }
 
     private boolean visible;

@@ -157,11 +157,7 @@ final class HologramChoicePanel implements CameraOverlay {
         if (inventory) {
             HologramDockPainter.withTheme(() -> {
                 paint(x, y);
-                int slot = tray.hit(x - trayX(), y - top - 23, INVENTORY_MODEL.records());
-                if (slot >= 0 && contains(x, y)) {
-                    var tip = HologramHatchTray.tooltip(INVENTORY_MODEL, slot);
-                    if (!tip.isEmpty()) HologramDockPainter.trayTip(tip, left + width + 3, y, w, h);
-                }
+                if (contains(x, y)) HologramDockPainter.trayTip(tray.tooltip(INVENTORY_MODEL), x, y, w, h);
             });
             return site != null;
         }

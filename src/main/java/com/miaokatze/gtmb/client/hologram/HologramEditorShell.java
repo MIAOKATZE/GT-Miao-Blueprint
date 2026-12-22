@@ -198,7 +198,7 @@ final class HologramEditorShell {
         // A teaching session has its own scene, even when hosted by a carried controller.
         if (!ui.session.isTutorial()) {
             viewport.child(
-                chooseControllerButton().leftRel(.5f, 0, .5f)
+                chooseControllerButton().left(10)
                     .top(31)
                     .setEnabledIf(
                         w -> ui.host.parent()
@@ -207,7 +207,7 @@ final class HologramEditorShell {
                                 .carriedControllerMode()));
             viewport.child(
                 chooseControllerButton().name("picker.change")
-                    .leftRel(.5f, 0, .5f)
+                    .left(10)
                     .top(54)
                     .setEnabledIf(
                         w -> ui.host.parent()
@@ -223,7 +223,7 @@ final class HologramEditorShell {
                             () -> ui.host.parent()
                                 .projectHere()))
                     .size(116, 21)
-                    .leftRel(.5f, 0, .5f)
+                    .left(10)
                     .top(31)
                     .setEnabledIf(
                         w -> ui.workspaces.projection() && !ui.host.parent()
@@ -243,7 +243,7 @@ final class HologramEditorShell {
                         () -> ui.host.parent()
                             .canPrepareCarriedPlacement())
                     .size(116, 21)
-                    .leftRel(.5f, 0, .5f)
+                    .left(10)
                     .top(31)
                     .setEnabledIf(
                         w -> ui.workspaces.projection() && ui.host.parent()

@@ -31,6 +31,10 @@ python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/field-5d.
 
 保留 `receipt.json`；画面轮另保留原始 `field-5d.json`、`field-5d.rgba` 和 `screenshots/iso-field-*.png`。只复用一个 RGBA 读回缓冲（1280×720 为 3.52 MiB），原片最多 900 帧、3.09 GiB；等待与拖动不另开像素读回。验读器按动作后**首幅实录帧**给出帧号和原始秒数，另列返栏实际留帧、两段拖动中间帧、两次重算停顿与小图几何。用 `video_view` 实看 MP4，报告关键帧和时间，核准星、窗内外转动、折叠还原、B 炉与选格高亮、连续移动和松键；由实机执行人核对实际观感。15 fps 复核片可跳过采样间画面；用原始数据查单帧，不把静态或读回通过当作已看片。
 
+## 蓝图编辑器
+
+在 `iso-projection` 下单独设置 `GTMB_TESTLAB_ISO_EDITOR_ONLY=1`，从空工作区首次载入工业高炉，检查相机位于机器正面，并录制信道、线圈和教程开关。查看 `iso-editor.json` 与 `screenshots/iso-rail.png` 核对标尺和正面。此入口与现场控制器专测、5D 小窗场景互斥。
+
 ## 现场控制器（5C）
 
 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 可让同一登记 `iso-projection` 专测第十段现场电力高炉，仍需真实私有集成世界、专用客户端与恢复。未设置时完整跑十段。专测不是旧 ISO 九段的回归证明。

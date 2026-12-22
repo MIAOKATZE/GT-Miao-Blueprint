@@ -316,18 +316,28 @@ final class HologramDockPainter {
             label(lines.get(i), left + 7, top + 5 + 11 * i, width - 14, 11, HologramEditorTheme.TEXT);
     }
 
+    // ISO has no active GuiScreen. Draw the MUI tooltip in the same HUD pass as its slots.
     static void trayTip(java.util.List<String> lines, int x, int y, int w, int h) {
+        if (lines.isEmpty()) return;
+        var font = Minecraft.getMinecraft().fontRenderer;
         int width = 0;
-        for (String line : lines) width = Math.max(width, Minecraft.getMinecraft().fontRenderer.getStringWidth(line));
-        // Core reserves one pixel when fitting a line, in addition to the two seven-pixel margins.
-        width = Math.min(w, width + 15);
-        int height = 10 + lines.size() * 11;
-        x = Math.min(w - width, x);
-        y = Math.max(0, Math.min(h - height, y - height / 2));
-        GL11.glColor4f(1, 1, 1, 1);
-        HologramEditorTheme.PANEL.draw((float) x, y, width, height);
-        for (int i = 0; i < lines.size(); i++)
-            label(lines.get(i), x + 7, y + 5 + i * 11, width - 14, 11, HologramEditorTheme.TEXT);
+        for (String line : lines) width = Math.max(width, font.getStringWidth(line));
+        int height = lines.size() * 10;
+        float scale = Math.min(1f, Math.min((w - 12f) / Math.max(1, width), (h - 12f) / height));
+        int left = x + 12 + width * scale <= w - 6 ? x + 12 : Math.max(6, x - 12 - (int) Math.ceil(width * scale));
+        int top = Math.max(6, Math.min(y - 12, h - 6 - (int) Math.ceil(height * scale)));
+        GL11.glPushMatrix();
+        try {
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glTranslatef(left, top, 0);
+            GL11.glScalef(scale, scale, 1);
+            GuiDraw.drawTooltipBackground(null, lines, 0, 0, width, height, null);
+            for (int i = 0; i < lines.size(); i++)
+                font.drawStringWithShadow(lines.get(i), 0, i * 10 + (i == 0 ? 0 : 2), 0xffffffff);
+        } finally {
+            GL11.glPopMatrix();
+        }
     }
 
     static void label(String title, int x, int y, int w, int h, int ink) {

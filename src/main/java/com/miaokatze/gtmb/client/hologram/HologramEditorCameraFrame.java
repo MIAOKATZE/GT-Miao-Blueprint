@@ -13,6 +13,7 @@ import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 /** One editor viewport's immutable camera, in blueprint-relative block and root logical UI coordinates. */
 final class HologramEditorCameraFrame {
 
+    static final double FILL = .72;
     final ViewportCoordinates coordinates;
     final CameraPose pose;
     final CameraBasis basis;
@@ -26,7 +27,7 @@ final class HologramEditorCameraFrame {
         // Legacy GUI yaw has the opposite sign to Core/OpenGL Ry; pitch has the same sign.
         pose = new CameraPose(anchorX, anchorY, anchorZ, -Math.toDegrees(yaw), Math.toDegrees(pitch));
         basis = new CameraBasis(pose);
-        scale = Math.min(width, height) * .72 / extent * zoom;
+        scale = Math.min(width, height) * FILL / extent * zoom;
         double depth = extent * 4 + 1;
         projection = new OrthographicProjection(width / scale / 2, height / scale / 2, depth, .05, depth * 2);
         centerX = x + width / 2.0;

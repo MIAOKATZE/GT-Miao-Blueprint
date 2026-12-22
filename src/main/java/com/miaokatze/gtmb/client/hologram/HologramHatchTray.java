@@ -41,7 +41,11 @@ final class HologramHatchTray {
         void remove(int marker);
     }
 
-    static java.util.List<String> tooltip(HologramHatchTrayModel model, int index) {
+    private int hovered = -1;
+
+    java.util.List<String> tooltip(HologramHatchTrayModel model) {
+        if (hovered < 0 || dragging) return java.util.Collections.emptyList();
+        int index = hovered;
         var base = model.tooltip(index);
         if (base.isEmpty()) return base;
         var lines = new java.util.ArrayList<>(base);
@@ -132,19 +136,20 @@ final class HologramHatchTray {
 
     void draw(Model model, int x, int y, int mx, int my, int z) {
         boolean records = model.records();
-        int hover = hit(mx - x, my - y, records);
+        // Foreground tooltips run after the widget-local mouse transform has been popped.
+        hovered = hit(mx - x, my - y, records);
         if (records) {
             title(projectorOr("native.tray.records", "仓室记录"), x, y, WIDTH - 62);
             String range = (first + 1) + "–" + (first + COLUMNS) + "/" + MARKERS;
             var font = Minecraft.getMinecraft().fontRenderer;
             font.drawString(range, x + WIDTH - font.getStringWidth(range), y + 3, HologramEditorTheme.MUTED);
-            row(model, MARKERS + first, x, y + HEADER, hover, z);
+            row(model, MARKERS + first, x, y + HEADER, hovered, z);
             TRACK.draw((float) x, y + 33, WIDTH, 4);
             HANDLE.draw((float) x + thumbX(), y + 33, THUMB, 4);
             y += RECORDS;
         }
         title(projectorOr("native.tray.inventory", "物品栏"), x, y, WIDTH);
-        for (int i = 0; i < 4; i++) row(model, i * COLUMNS, x, y + HEADER + i * 18 + (i == 3 ? 3 : 0), hover, z);
+        for (int i = 0; i < 4; i++) row(model, i * COLUMNS, x, y + HEADER + i * 18 + (i == 3 ? 3 : 0), hovered, z);
         if (dragging && payload != null) GuiDraw.drawItem(payload, mx - 8, my - 8, 16, 16, z + 100);
     }
 

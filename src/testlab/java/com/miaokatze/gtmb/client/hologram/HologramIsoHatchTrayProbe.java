@@ -64,6 +64,7 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
     private HologramState.Cell a, b, third, bad;
     private Map<String, NBTTagCompound> before;
     private NBTTagCompound rejectSettings;
+    private long hoverUntil;
     private long rejectRevision, started = System.nanoTime();
     private int step = -3;
     private String shot;
@@ -248,21 +249,32 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
                 if (!stock.equals(main(mc.thePlayer.inventory.mainInventory))) return false;
                 require(HologramIsoProjectionProbe.inputFocused(), "Lost private ISO pointer ownership");
                 out.addProperty("nativeWindowActive", org.lwjgl.opengl.Display.isActive());
-                require(tray.records() && tray.item(36 + marker) == null, "Expected empty visible marker");
-                int[] from = slotPoint(slots[0] - 9), to = slotPoint(-1);
-                touchedMarker = true;
-                pointer.gui(frame, from[0], from[1]);
-                pointer.event(0, true, 0);
-                pointer.gui(frame, to[0], to[1]);
-                pointer.event(-1, false, 0);
-                pointer.event(0, false, 0);
-                var persisted = HologramConfigurationPresets.forPlayer(mc.mcDataDir, mc.thePlayer.getUniqueID())
-                    .hatchBar()
-                    .getCompoundTag(Integer.toString(marker));
-                require(
-                    same(models[0], HologramMaterialQuote.readItem(persisted)) && !tray.armed(),
-                    "Drag did not record exact sample without applying");
-                checkPlan("drag-no-edit");
+                // Leave both native item tooltips visible in the film before the next click.
+                if (System.nanoTime() < hoverUntil) return false;
+                if (!touchedMarker) {
+                    require(tray.records() && tray.item(36 + marker) == null, "Expected empty visible marker");
+                    int[] from = slotPoint(slots[0] - 9), to = slotPoint(-1);
+                    if (hoverUntil == 0) {
+                        pointer.gui(frame, from[0], from[1]);
+                        hoverUntil = System.nanoTime() + 550_000_000L;
+                        return false;
+                    }
+                    touchedMarker = true;
+                    pointer.gui(frame, from[0], from[1]);
+                    pointer.event(0, true, 0);
+                    pointer.gui(frame, to[0], to[1]);
+                    pointer.event(-1, false, 0);
+                    pointer.event(0, false, 0);
+                    var persisted = HologramConfigurationPresets.forPlayer(mc.mcDataDir, mc.thePlayer.getUniqueID())
+                        .hatchBar()
+                        .getCompoundTag(Integer.toString(marker));
+                    require(
+                        same(models[0], HologramMaterialQuote.readItem(persisted)) && !tray.armed(),
+                        "Drag did not record exact sample without applying");
+                    checkPlan("drag-no-edit");
+                    hoverUntil = System.nanoTime() + 550_000_000L;
+                    return false;
+                }
                 item(frame, -1);
                 require(tray.selected(36 + marker), "Click did not arm the persisted marker");
                 pick(frame, a);

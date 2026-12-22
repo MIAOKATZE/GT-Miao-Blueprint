@@ -169,6 +169,8 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
                 || ui.shell.hasModalPanel()
                 || ui.shell.targetBounds("rail.channels") == null) return null;
             var original = ui.session.state();
+            require(Math.cos(ui.preview.yaw) < -.6, "First carried furnace preview faces away");
+            receipt.addProperty("initialYaw", ui.preview.yaw);
             session = original.session;
             revision = original.data.getLong("planRevision");
             channels = (NBTTagCompound) original.data.getCompoundTag("channels")

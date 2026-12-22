@@ -29,6 +29,7 @@ import com.miaokatze.miaokatzecore.client.miaovisonlite.MiaoVisonLiteRenderScope
 /** World projection owner for the same resident native section backend used by UI and captures. */
 final class HologramWorldMesh implements AutoCloseable {
 
+    private static final float ACTIVE_ALPHA = .72f;
     private static final long BUILD_NANOS = 3_000_000L;
     private static final int BUILD_CELLS = 256;
     private HologramState state;
@@ -119,8 +120,8 @@ final class HologramWorldMesh implements AutoCloseable {
                 return false;
             });
         }
-        for (var copy : copies) drawInstance(copy.position, copy.visible, px, py, pz, partialTicks, .27f, false);
-        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, .44f, false);
+        for (var copy : copies) drawInstance(copy.position, copy.visible, px, py, pz, partialTicks, .38f, false);
+        drawnLists = drawInstance(position, primary, px, py, pz, partialTicks, ACTIVE_ALPHA, false);
         generation++;
         MiaoVisonLiteRenderer.lastWorldGhosts = mesh.compiledVisibleCells();
         MiaoVisonLiteRenderer.lastWorldGeometry = mesh.compiledVisibleCells();
@@ -187,7 +188,15 @@ final class HologramWorldMesh implements AutoCloseable {
             partialTicks,
             .34f,
             true);
-        drawInstance(transform, key -> inView(view, transform, sectionBounds, key), x, y, z, partialTicks, .72f, true);
+        drawInstance(
+            transform,
+            key -> inView(view, transform, sectionBounds, key),
+            x,
+            y,
+            z,
+            partialTicks,
+            ACTIVE_ALPHA,
+            true);
     }
 
     private int drawInstance(MiaoVisonLiteRenderer.WorldTransform position,
@@ -207,11 +216,16 @@ final class HologramWorldMesh implements AutoCloseable {
             GL11.glEnable(GL11.GL_ALPHA_TEST);
             GL11.glAlphaFunc(GL11.GL_GREATER, .01f);
             GL11.glEnable(GL11.GL_DEPTH_TEST);
-            GL11.glDepthMask(inset);
+            // Only the active solid shell occludes its interior. Queued copies stay see-through.
+            GL11.glDepthMask(inset || position.same(transform));
             GL11.glEnable(GL11.GL_BLEND);
             GL14.glBlendColor(1, 1, 1, alpha);
             GL11.glBlendFunc(0x8003, 0x8004);
             for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) {
+                    GL11.glDepthMask(false);
+                    GL14.glBlendColor(1, 1, 1, alpha * .68f);
+                }
                 lists += mesh.draw(pass, cameraPoint[0], cameraPoint[1], cameraPoint[2], sectionVisible);
                 mesh.drawDynamic(pass, partialTicks, sectionVisible);
             }
@@ -241,7 +255,7 @@ final class HologramWorldMesh implements AutoCloseable {
                 state.data.getInteger("mode") == 2,
                 this::include,
                 true,
-                .44f,
+                ACTIVE_ALPHA,
                 false);
             insetRevision++;
             meshBuilds++;
