@@ -156,7 +156,12 @@ final class HologramMiniature implements CameraOverlay {
         var slice = Double.isFinite(camera.ceiling) ? HeightSlice.below((int) camera.ceiling, 1)
             : HeightSlice.disabled();
         var next = count >= 0 && large && over && gesture < 1 && source == state ? target(view, slice, x, y) : null;
-        boolean refresh = source != state || count != compiled
+        // Core coalesces terrain uploads while chunks stream in. A pointer or slice change must
+        // present its image, compass and picking frustum together, even during that interval.
+        boolean refresh = nextSample == 0 || camera.yaw != yaw
+            || camera.pitch != pitch
+            || source != state
+            || count != compiled
             || revision != mesh.insetRevision()
             || rangeShown != range
             || selected != selection
