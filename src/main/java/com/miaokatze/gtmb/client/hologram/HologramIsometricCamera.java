@@ -793,6 +793,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             && Keyboard.isCreated()
             && Keyboard.getEventKeyState()
             && !Keyboard.isRepeatEvent()) {
+            if (HologramChoicePanel.INSTANCE.key(Keyboard.getEventCharacter(), keyCode)) return false;
             if (keyCode == Keyboard.KEY_ESCAPE) {
                 escapeFromKey();
             } else if (!transitioning() && fieldKey(keyCode)) {

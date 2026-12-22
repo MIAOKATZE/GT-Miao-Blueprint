@@ -122,7 +122,7 @@ public final class HologramDock implements CameraOverlay {
     public void hiddenTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         if (context != Context.NONE && !visible()) hide();
-        else if (HologramChoicePanel.INSTANCE.inventoryVisible()) HologramHatchTrayModel.WORLD.tick();
+        else HologramChoicePanel.INSTANCE.tick();
     }
 
     void hide() {
@@ -195,10 +195,8 @@ public final class HologramDock implements CameraOverlay {
         if (face.editing) face.step = HologramAdjust.INSTANCE.stepLabel();
         face.groupSize = face.editing ? HologramAdjust.INSTANCE.groupSize() : 0;
         face.context = context.name();
-        if (context == Context.SITE) {
-            var site = HologramIsoSite.get();
-            if (site != null) site.editor.populate(face);
-        }
+        var site = HologramIsoSite.get();
+        if (context == Context.SITE && site != null) site.editor.populate(face);
         face.canUnlock = context.canUnlock();
         if (!grabbed) face.canPrimary = HologramDockActions.canPrimary(context);
         face.anchor = HologramDockActions.anchor(context);
@@ -222,6 +220,8 @@ public final class HologramDock implements CameraOverlay {
             top += (int) Math.round(4 * (1 - FloatingDock.ease(now - contextStart, FOLD_NS)));
         // The structure panel chooses the free side using this frame's presented bounds.
         HologramWorldTools.BOX.drawBox();
+        if (site != null) site.editor.drawDrag();
+        else structure.drawDrag();
         if (face.structureActive) structure.draw();
         var palette = HologramChoicePanel.INSTANCE;
         if (face.collapsed) palette.hide();

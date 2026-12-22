@@ -4,12 +4,8 @@ package com.miaokatze.gtmb.client.hologram;
 
 import static com.miaokatze.gtmb.hologram.TestLabCommonOps.require;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 
 import org.lwjgl.input.Keyboard;
 
@@ -50,12 +46,13 @@ final class HologramFieldSite {
         CHOOSE_HATCH,
         APPLY_HATCH,
         WAIT_HATCH,
+        WAIT_RESTORE,
         OPEN_OVERVIEW,
         EDITED,
         DONE;
 
         boolean rebuilding() {
-            return this == WAIT_COIL || this == WAIT_HATCH;
+            return this == WAIT_COIL || this == WAIT_HATCH || this == WAIT_RESTORE;
         }
     }
 
@@ -76,12 +73,9 @@ final class HologramFieldSite {
     }
 
     private final HologramIsoSiteRig.HatchIntent intent = HologramIsoSiteRig.INTENDED_HATCH;
-    private final Method capability = watch("capability"), candidate = watch("model");
-    private final Field option = HologramFieldReadback.field(HologramIsoSiteEditor.class, "option"),
-        facing = HologramFieldReadback.field(HologramIsoSiteEditor.class, "facing");
     private HologramState start, coils;
     private Step stage = Step.OPEN_CHANNEL;
-    private int options, groups, models, facings, rank;
+    private int hatchRow, facings, rank;
     private long since = System.nanoTime(), earliest;
     private JsonObject pending, modeInput;
     private HologramState draft;
@@ -104,12 +98,6 @@ final class HologramFieldSite {
         this.hotbar = hotbar;
         this.isoKey = isoKey;
         receipt.add("nativeRebuilds", rebuilds);
-    }
-
-    private static Method watch(String name) throws ReflectiveOperationException {
-        var method = HologramIsoSiteEditor.class.getDeclaredMethod(name);
-        method.setAccessible(true);
-        return method;
     }
 
     static boolean dock(HologramFieldInput input, Action action) throws Exception {
@@ -142,15 +130,6 @@ final class HologramFieldSite {
         require(HologramIsoSite.get() == site, "5D " + stage + ": original physical site was lost or replaced");
     }
 
-    private boolean selectedCoil(NBTTagCompound cap) throws IllegalAccessException {
-        if (cap == null || !"coil".equals(cap.getString("id"))) return false;
-        int index = option.getInt(site.editor);
-        var choices = cap.getTagList("options", 10);
-        if (index < 0 || index >= choices.tagCount()) return false;
-        var choice = choices.getCompoundTagAt(index);
-        return choice.getBoolean("present") && choice.getInteger("value") == 3 && cap.getInteger("current") != 3;
-    }
-
     private boolean selectedHatch(ItemStack stack) {
         return stack != null && stack.getItem() instanceof ItemMachines && stack.getItemDamage() == intent.id();
     }
@@ -168,13 +147,17 @@ final class HologramFieldSite {
         return true;
     }
 
-    private boolean requestRebuild(String name, HologramState before) throws Exception {
+    @FunctionalInterface
+    private interface Edit {
+
+        void run() throws Exception;
+    }
+
+    private void requestRebuild(String name, HologramState before, Edit edit) throws Exception {
         long revision = site.screen.nativeControllerState()
             .targetRevision();
         long sent = System.nanoTime();
-        var palette = HologramChoicePanel.INSTANCE;
-        if (!palette.contains(palette.centerX(), palette.applyY())) return false;
-        input.click(palette.centerX(), palette.applyY());
+        edit.run();
         guardOwner();
         long updated = site.screen.nativeControllerState()
             .targetRevision();
@@ -188,7 +171,6 @@ final class HologramFieldSite {
         pending.addProperty("admittedRevision", updated);
         pending.addProperty("sawUnready", !site.screen.siteReady());
         rebuilds.add(name, pending);
-        return true;
     }
 
     private void finishRebuild() {
@@ -228,47 +210,29 @@ final class HologramFieldSite {
             }
             case CHOOSE_COIL -> {
                 if (site.page != HologramIsoSite.Page.CHANNEL) return null;
-                var cap = (NBTTagCompound) capability.invoke(editor);
-                if (cap == null || !"coil".equals(cap.getString("id"))) {
-                    var palette = HologramChoicePanel.INSTANCE;
-                    if (!palette.contains(palette.centerX(), palette.facingY())) return null;
-                    require(++groups <= 40, "No real coil channel in the left panel");
-                    if (!HologramFieldReadback.field(HologramChoicePanel.class, "groups")
-                        .getBoolean(palette)) {
-                        input.click(palette.centerX(), palette.facingY());
+                var palette = HologramChoicePanel.INSTANCE;
+                var caps = state.data.getTagList("capabilities", 10);
+                for (int row = 0; row < caps.tagCount(); row++) {
+                    if (!"coil".equals(
+                        caps.getCompoundTagAt(row)
+                            .getString("id")))
+                        continue;
+                    int y = palette.rowY(row);
+                    if (y < 0) {
+                        paletteClick(row);
                         return null;
                     }
-                    var caps = state.data.getTagList("capabilities", 10);
-                    for (int row = 0; row < caps.tagCount(); row++) {
-                        if ("coil".equals(
-                            caps.getCompoundTagAt(row)
-                                .getString("id"))) {
-                            if (paletteClick(row)) break;
-                        }
-                    }
-                    return null;
+                    if (y == 0) return null;
+                    input.click(palette.channelX(0), y);
+                    return go(Step.APPLY_COIL, DWELL_NS, "field-channel-choice");
                 }
-                int i = option.getInt(editor);
-                var choices = cap.getTagList("options", 10);
-                if (i < 0 || i >= choices.tagCount()) return null;
-                if (!selectedCoil(cap)) {
-                    for (int row = 0; row < choices.tagCount(); row++) {
-                        var choice = choices.getCompoundTagAt(row);
-                        if (choice.getBoolean("present") && choice.getInteger("value") == 3 && paletteClick(row)) {
-                            require(++options <= choices.tagCount(), "No different tier-3 coil");
-                            break;
-                        }
-                    }
-                    return null;
-                }
-                return go(Step.APPLY_COIL, DWELL_NS, "field-channel-choice");
+                throw new AssertionError("No editable coil channel");
             }
             case APPLY_COIL -> {
-                require(
-                    site.page == HologramIsoSite.Page.CHANNEL && state != null
-                        && selectedCoil((NBTTagCompound) capability.invoke(editor)),
-                    "Tier-3 coil changed before Apply");
-                if (!requestRebuild("channel", state)) return null;
+                requestRebuild("channel", state, () -> {
+                    input.key(Keyboard.KEY_3, false);
+                    input.key(Keyboard.KEY_RETURN, false);
+                });
                 return go(Step.WAIT_COIL, DWELL_NS, "field-channel-apply");
             }
             case WAIT_COIL -> {
@@ -388,43 +352,56 @@ final class HologramFieldSite {
             }
             case CHOOSE_HATCH -> {
                 var selected = editor.selectedCell();
-                var stack = (ItemStack) candidate.invoke(editor);
                 require(
                     selected != null && selected.index == rank,
                     "Lost the hatch slot picked in the main ISO viewport");
-                if (!selectedHatch(stack)) {
-                    for (int row = 0; row < selected.candidates.size(); row++) {
-                        if (selectedHatch(selected.candidates.get(row)) && paletteClick(row)) {
-                            require(++models <= selected.candidates.size(), "No fixed real GT hatch candidate 12737");
-                            break;
-                        }
-                    }
-                    return null;
+                for (int row = 0; row < selected.candidates.size(); row++) {
+                    if (!selectedHatch(selected.candidates.get(row))) continue;
+                    int y = HologramChoicePanel.INSTANCE.rowY(row);
+                    if (y < 0) paletteClick(row);
+                    if (y <= 0) return null;
+                    hatchRow = row;
+                    return go(Step.APPLY_HATCH, DWELL_NS, "field-hatch-choice");
                 }
-                if (facing.getInt(editor) != intent.facing()) {
-                    var palette = HologramChoicePanel.INSTANCE;
-                    input.click(palette.centerX(), palette.facingY());
-                    require(++facings <= 7, "Fixed hatch facing DOWN not selectable");
-                    return null;
-                }
-                return go(Step.APPLY_HATCH, DWELL_NS, "field-hatch-choice");
+                throw new AssertionError("No fixed real GT hatch candidate 12737");
             }
             case APPLY_HATCH -> {
-                var selected = editor.selectedCell();
-                require(
-                    state != null && site.page == HologramIsoSite.Page.HATCH
-                        && selected != null
-                        && selected.index == rank
-                        && selectedHatch((ItemStack) candidate.invoke(editor))
-                        && facing.getInt(editor) == intent.facing(),
-                    "The fixed hatch selection changed before Apply");
-                if (!requestRebuild("hatch", state)) return null;
+                requestRebuild("hatch", state, () -> require(paletteClick(hatchRow), "model row"));
                 return go(Step.WAIT_HATCH, DWELL_NS, "field-hatch-apply");
+            }
+            case WAIT_RESTORE -> {
+                if (state == null || !read.presented(state) || changed(coils, state) != 0) return null;
+                require(
+                    state.data.getTagList("nativeHatchChoices", 10)
+                        .tagCount() == 0,
+                    "Delete left a pin");
+                receipt.addProperty("deleteRestoredCasing", true);
+                require(paletteClick(hatchRow), "Cannot reapply after restoring casing");
+                return go(Step.WAIT_HATCH, DWELL_NS, null);
             }
             case WAIT_HATCH -> {
                 if (state == null || state == coils || !read.presented(state)) return null;
                 var actual = at(state, intent.x(), intent.y(), intent.z());
                 if (actual == null || actual.targetStack == null) return null;
+                require(selectedHatch(actual.targetStack), "Model did not refresh the selected cell");
+                // The EBF definition chains both hatch rings to casing page 0, index 11.
+                var skin = actual.display(false);
+                require(
+                    skin != null && skin.hasKey("texturePage", 3)
+                        && skin.getInteger("texturePage") == 0
+                        && skin.getInteger("textureIndex") == 11,
+                    "Missing EBF casing on the model change");
+                receipt.addProperty("hatchCasing", skin.getInteger("textureIndex"));
+                if (!receipt.has("deleteRestoredCasing")) {
+                    input.key(Keyboard.KEY_DELETE, false);
+                    return go(Step.WAIT_RESTORE, DWELL_NS, null);
+                }
+                if (actual.targetFacing != intent.facing()) {
+                    var palette = HologramChoicePanel.INSTANCE;
+                    require(++facings <= 7, "Fixed hatch facing DOWN not selectable");
+                    input.click(palette.centerX(), palette.facingY());
+                    return null;
+                }
                 require(
                     state.data.getTagList("nativeHatchChoices", 10)
                         .tagCount() == 1 && changed(coils, state) == 1

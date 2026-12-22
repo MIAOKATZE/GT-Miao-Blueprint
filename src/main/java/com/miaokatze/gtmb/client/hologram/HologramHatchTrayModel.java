@@ -143,6 +143,10 @@ final class HologramHatchTrayModel implements HologramHatchTray.Model, AutoClose
         return index >= 0 && chosen == index && armed();
     }
 
+    ItemStack armedSample() {
+        return armed() ? sample : null;
+    }
+
     boolean armed() {
         return chosen >= 0 && current(site()) && !released;
     }

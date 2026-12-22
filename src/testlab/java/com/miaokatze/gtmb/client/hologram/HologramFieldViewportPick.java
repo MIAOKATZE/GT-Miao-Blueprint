@@ -123,6 +123,14 @@ final class HologramFieldViewportPick implements AutoCloseable {
         row.addProperty("selectedRank", selected.index);
         row.addProperty("selectedSlot", slot);
         row.addProperty("drainedNs", System.nanoTime());
+        input.click(px, py);
+        require(
+            read.foreground() && read.owner() == screen
+                && site.editor.selectedCell() == null
+                && site.displayed() == state
+                && data.equals(state.data),
+            "Second click did not clear only the selection");
+        row.addProperty("deselectedInPlace", true);
         return row;
     }
 

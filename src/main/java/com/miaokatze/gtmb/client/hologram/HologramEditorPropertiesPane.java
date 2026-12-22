@@ -212,6 +212,7 @@ final class HologramEditorPropertiesPane {
         targetGroup.setEnabledIf(w -> ui.session.selectedCell() != null);
         sizingSections.add(targetGroup);
         list.child(targetGroup);
+        inventory(list);
         selectionRoot = pane(list);
         return selectionRoot;
     }
@@ -368,15 +369,16 @@ final class HologramEditorPropertiesPane {
                 () -> projectorOr("native.ui.hatch_presets", "仓室预设"),
                 this::canHatchPreset,
                 this::hatchPresetReason));
-        if (nativeController) {
-            Flow inventory = section();
-            inventory.setEnabledIf(w -> ui.config.nativeController());
-            sizingSections.add(inventory);
-            inventory.child(new HologramHatchTrayWidget(ui.tray));
-            list.child(inventory);
-        }
+        inventory(list);
         structureRoot = pane(list);
         return structureRoot;
+    }
+
+    private void inventory(ListWidget<IWidget, ?> list) {
+        Flow inventory = section().setEnabledIf(w -> ui.config.nativeController());
+        sizingSections.add(inventory);
+        inventory.child(new HologramHatchTrayWidget(ui.tray));
+        list.child(inventory);
     }
 
     private ButtonWidget<?> nativeDifferenceFilter(int index) {

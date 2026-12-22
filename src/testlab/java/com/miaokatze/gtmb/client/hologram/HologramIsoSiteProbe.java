@@ -31,7 +31,7 @@ import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 /**
  * Tenth gallery chapter. Only fixtures/readback run on the server. All ISO interactions go through Core mouse events.
  */
-final class HologramIsoSiteProbe implements AutoCloseable {
+public final class HologramIsoSiteProbe implements AutoCloseable {
 
     private final Minecraft mc = Minecraft.getMinecraft();
     private final HologramIsometricCamera camera = HologramIsometricCamera.INSTANCE;
@@ -46,7 +46,7 @@ final class HologramIsoSiteProbe implements AutoCloseable {
     private HologramScreen abandoned;
     private NBTTagCompound ordinaryWitness;
     private String cleanDifferenceTip;
-    private int stage, groups, coilValue, models, clickX, clickY;
+    private int dragFrames, stage, groups, coilValue, models, clickX, clickY;
     private long since = System.nanoTime(), pause;
     private int wheelSteps, navX, navY, navShift, savedGuiScale = -1, beforeCompactWidth, beforeCompactHeight;
     private double initialHalfWidth, initialYaw;
@@ -63,6 +63,18 @@ final class HologramIsoSiteProbe implements AutoCloseable {
         rig = new HologramIsoSiteRig(mc.thePlayer.getUniqueID());
         pointer = new HologramIsoPointer(log);
         future = server(rig::stage);
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+    }
+
+    // SDL polls real buttons every frame. Send the held synthetic motion on every game tick too,
+    // so the camera sees the same physical button until the recorded release.
+    @cpw.mods.fml.common.eventhandler.SubscribeEvent
+    public void holdDrag(cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent event)
+        throws ReflectiveOperationException {
+        if (dragFrames > 0 && event.phase == cpw.mods.fml.common.gameevent.TickEvent.Phase.END
+            && HologramIsoProjectionProbe.inputFocused()) pointer.event(-1, false, 0);
     }
 
     private static <T> CompletableFuture<T> server(Callable<T> fn) {
@@ -100,8 +112,6 @@ final class HologramIsoSiteProbe implements AutoCloseable {
 
     private boolean button(CameraFrame frame, Action a) throws Exception {
         if (frame == null) return false;
-        var palette = HologramChoicePanel.INSTANCE;
-        if (a == Action.SITE_APPLY) return paletteButton(frame, palette.centerX(), palette.applyY());
         if (!dock.visible() || !dock.face()
             .enabled(a)) return false;
         pointer.dockPoint(frame, a);
@@ -275,11 +285,6 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 if (cap == null || !cap.getString("id")
                     .equals("coil")) {
                     require(groups++ < 50, "No editable coil group on physical EBF");
-                    var panel = HologramChoicePanel.INSTANCE;
-                    if (!(Boolean) field(panel, "groups")) {
-                        paletteButton(f, panel.centerX(), panel.facingY());
-                        return null;
-                    }
                     var caps = site.displayed().data.getTagList("capabilities", 10);
                     for (int i = 0; i < caps.tagCount(); i++) if ("coil".equals(
                         caps.getCompoundTagAt(i)
@@ -289,28 +294,18 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                             }
                     return null;
                 }
-                var options = cap.getTagList("options", 10);
-                for (int i = 0; i < options.tagCount(); i++) {
-                    var row = options.getCompoundTagAt(i);
-                    if (row.getBoolean("present") && row.getInteger("value") == 3) {
-                        if (!paletteRow(f, i)) return null;
-                        break;
-                    }
+                if (!site.editable()) return null;
+                int value = cap.getInteger("current");
+                if (!log.has("initialCoil")) log.addProperty("initialCoil", value);
+                if (value != 3) {
+                    var panel = HologramChoicePanel.INSTANCE;
+                    int row = site.editor.selected(true), y = panel.rowY(row);
+                    if (y < 0) paletteRow(f, row);
+                    else if (y > 0) paletteButton(f, panel.channelX(value > 3 ? -1 : 1), y);
+                    return null;
                 }
-                int opt = (Integer) field(site.editor, "option");
-                var choice = cap.getTagList("options", 10)
-                    .getCompoundTagAt(opt);
-                // Inheritance and the first explicit coil can denote the same physical tier.
-                // Select a genuinely different, non-default group by real button events.
-                if (!choice.getBoolean("present") || choice.getInteger("value") != 3
-                    || choice.getInteger("value") == cap.getInteger("current")) return null;
-                coilValue = choice.getInteger("value");
+                coilValue = 3;
                 log.addProperty("requestedCoil", coilValue);
-                log.addProperty("initialCoil", cap.getInteger("current"));
-                return next(7, null);
-            }
-            case 7 -> {
-                if (!button(f, Action.SITE_APPLY)) return null;
                 return next(8, null);
             }
             case 8 -> {
@@ -400,7 +395,16 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 var model = (net.minecraft.item.ItemStack) invoke(site.editor, "model");
                 var cell = (HologramState.Cell) field(site.editor, "cell");
                 require(model != null && cell != null, "Fixed slot was unexpectedly reset");
-                drag(f, 0, 25);
+                if (!site.editable()) return null;
+                if (dragFrames == 0) {
+                    pointer.gui(f, clickX, clickY);
+                    pointer.event(0, true, 0);
+                    pointer.gui(f, clickX, clickY + 25);
+                    pointer.event(-1, false, 0);
+                }
+                if (++dragFrames < 6) return null;
+                dragFrames = 0;
+                pointer.event(0, false, 0);
                 int selected = (Integer) field(site.editor, "facing");
                 require(
                     intended.matches(cell.x, cell.y, cell.z, model.getItemDamage(), selected),
@@ -414,7 +418,7 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 return next(11, "site-facing");
             }
             case 11 -> {
-                if (!button(f, Action.SITE_APPLY)) return null;
+                if (!site.editable()) return null;
                 return next(12, null);
             }
             case 12 -> {
@@ -885,13 +889,12 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                 return next(58, null);
             }
             case 58 -> {
-                if (!dock.face().siteCanApply) {
-                    var cap = (net.minecraft.nbt.NBTTagCompound) invoke(site.editor, "capability");
-                    int count = cap.getTagList("options", 10)
-                        .tagCount();
-                    paletteRow(f, ((Integer) field(site.editor, "option") + 1) % count);
-                    return null;
-                }
+                var cap = (NBTTagCompound) invoke(site.editor, "capability");
+                var panel = HologramChoicePanel.INSTANCE;
+                int index = site.editor.selected(true);
+                int y = panel.rowY(index);
+                if (y < 0) paletteRow(f, index);
+                if (y <= 0) return null;
                 require(
                     typePreference(site.declaration).equals(new NBTTagCompound()),
                     "A's fully applied preview created a previously absent workbench preference");
@@ -908,7 +911,13 @@ final class HologramIsoSiteProbe implements AutoCloseable {
                     "Could not seed a newer normal preference in the private test fixture");
                 log.addProperty("ordinaryPreferenceSeededWhileAOpen", 2);
                 // Queue another preview, then leave before that capture is eligible for a display tick.
-                require(button(f, Action.SITE_APPLY), "No pending edit in A");
+                require(
+                    paletteButton(
+                        f,
+                        panel.channelX(
+                            HologramChannelChoices.adjacentValue(cap, site.editor.selected(false), 1) >= 0 ? 1 : -1),
+                        y),
+                    "No inline control in A");
                 abandoned = site.screen;
                 require(!abandoned.siteReady(), "Expected an unresolved local draft");
                 require(button(f, Action.SITE_LEAVE), "Could not leave pending A");
@@ -1219,6 +1228,9 @@ final class HologramIsoSiteProbe implements AutoCloseable {
     public void close() throws Exception {
         if (closed) return;
         closed = true;
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .unregister(this);
         if (mc.currentScreen instanceof HologramIsoMaterialReviewScreen modal && modal.site() == site)
             modal.returnToWorld();
         if (savedGuiScale >= 0) {

@@ -80,6 +80,8 @@ final class HologramUiPreview {
     private boolean allLayers = true;
 
     private boolean dragging;
+    private HologramHatchDrag trayDrag;
+    private HologramState traySource;
 
     private boolean moved;
 
@@ -271,6 +273,7 @@ final class HologramUiPreview {
             ui.textBoxes.draw();
             drawEmptyVoxelPreview(mx, my);
             ui.hatchPlacement.drawDrag();
+            if (trayDrag != null) trayDrag.draw();
             if (!ui.hatchPlacement.active() && moveHandles && canMoveSelection() && previewInteractive())
                 drawGizmo(mx, my);
         } finally {
@@ -283,8 +286,43 @@ final class HologramUiPreview {
         }
     }
 
+    private boolean startTrayDrag(int mx, int my) {
+        ItemStack sample = ui.tray.armedSample();
+        if (!HologramLocalControllerEdits.isNativeHatch(sample) || !ui.session.previewSelectionAvailable())
+            return false;
+        int rank = HologramRenderer.pick(mx, my);
+        var state = ui.session.state();
+        if (rank < 0 || rank >= state.cells.size()) return false;
+        var cell = state.cells.get(rank);
+        if (cell.anchor) return false;
+        try {
+            int[] legal = ui.host.parent()
+                .candidateFacings(cell, sample);
+            if (legal.length == 0) return false;
+            trayDrag = new HologramHatchDrag(rank, mx, my, yaw, pitch, legal);
+            traySource = state;
+            return true;
+        } catch (java.io.IOException denied) {
+            return false;
+        }
+    }
+
+    private void applyTray(int target, int facing) {
+        if (target < 0 || !ui.tray.armed()) return;
+        var cell = ui.session.state().cells.get(target);
+        if (cell.anchor || ui.tray.defer(cell.dx, cell.dy, cell.dz)) return;
+        selection.pickCell(ui.session.state(), target, false);
+        selectionChangedByPlayer();
+        ui.tray.apply(facing);
+    }
+
+    private void cancelTrayDrag() {
+        trayDrag = null;
+        traySource = null;
+    }
+
     void scrollNativeScene(int wheel) {
-        if (ui.hatchPlacement.dragging()) return;
+        if (trayDrag != null || ui.hatchPlacement.dragging()) return;
         if (ui.library.browsePreviewActive()) zoom(browseZoom * (wheel > 0 ? 1.1 : 1 / 1.1));
         else if (ui.library.openingLocalSource()) {
             HologramOpeningPreview opening = navigableOpening();
@@ -1524,6 +1562,7 @@ final class HologramUiPreview {
 
     boolean consumeViewportRightMouse(int mx, int my, int button) {
         if (button == 1 && ui.tray.armed() && ui.canvas.inViewport(mx, my)) {
+            cancelTrayDrag();
             ui.tray.cancel();
             return true;
         }
@@ -1559,7 +1598,7 @@ final class HologramUiPreview {
 
     /** Integer pointer poses may pause between moves; avoid new screen captures for the whole owned camera gesture. */
     boolean cameraGestureActive() {
-        return navigationButton >= 0 || dragging;
+        return navigationButton >= 0 || dragging || trayDrag != null;
     }
 
     /** During loading only a presented frame can navigate. A short editor right release still opens the menu. */
@@ -1690,6 +1729,7 @@ final class HologramUiPreview {
                     this.boxSelecting = this.boxStart >= 0;
                     return true;
                 }
+                if (!ui.hatchPlacement.active() && startTrayDrag(mx, my)) return true;
                 if (ui.hatchPlacement.active() && ui.hatchPlacement.press(HologramRenderer.pick(mx, my), mx, my))
                     return true;
                 this.dragging = true;
@@ -1762,6 +1802,10 @@ final class HologramUiPreview {
     }
 
     void mouseClickMove(int x, int y, int button, long elapsed) {
+        if (button == 0 && trayDrag != null) {
+            trayDrag.update(ui.canvas.localX(x), ui.canvas.localY(y));
+            return;
+        }
         if (button == 0 && ui.hatchPlacement.dragging()) {
             if (previewInteractive()) ui.hatchPlacement.move(ui.canvas.localX(x), ui.canvas.localY(y));
             else ui.hatchPlacement.cancelDrag();
@@ -1874,6 +1918,16 @@ final class HologramUiPreview {
     }
 
     void mouseMovedOrUp(int x, int y, int button) {
+        if (button == 0 && trayDrag != null) {
+            var drag = trayDrag;
+            boolean live = traySource == ui.session.state() && previewInteractive();
+            cancelTrayDrag();
+            int mx = ui.canvas.localX(x), my = ui.canvas.localY(y);
+            int face = drag.update(mx, my);
+            if (live && face != HologramHatchDrag.CANCEL && ui.canvas.inViewport(mx, my) && !previewBlockedAt(mx, my))
+                applyTray(drag.index, face);
+            return;
+        }
         if (button == 0 && ui.hatchPlacement.dragging()) {
             if (previewInteractive()) ui.hatchPlacement.release(ui.canvas.localX(x), ui.canvas.localY(y));
             else ui.hatchPlacement.cancelDrag();
@@ -1952,13 +2006,7 @@ final class HologramUiPreview {
                 }
                 if (ui.tray.armed()) {
                     this.dragging = false;
-                    if (target >= 0 && !ui.session.state().cells.get(target).anchor) {
-                        var cell = ui.session.state().cells.get(target);
-                        if (ui.tray.defer(cell.dx, cell.dy, cell.dz)) return;
-                        selection.pickCell(ui.session.state(), target, false);
-                        selectionChangedByPlayer();
-                        ui.tray.apply(-1);
-                    }
+                    applyTray(target, -1);
                     return;
                 }
                 String structure = target >= 0 && ui.session.state().data
@@ -2000,6 +2048,7 @@ final class HologramUiPreview {
         navigationButton = -1;
         editQueue.clear();
         queuedDispatchSequence = -1;
+        cancelTrayDrag();
         dragging = boxSelecting = inventoryDragging = false;
         gizmo.cancel();
     }
@@ -2032,6 +2081,7 @@ final class HologramUiPreview {
 
     private void cancelGeometryDrag() {
         ui.hatchPlacement.cancelDrag();
+        cancelTrayDrag();
         dragging = boxSelecting = inventoryDragging = false;
         gizmo.cancel();
         ui.textBoxes.cancelDrag();
@@ -2246,6 +2296,7 @@ final class HologramUiPreview {
         sourceSample = ItemStack.loadItemStackFromNBT(state.getCompoundTag("sourceSample"));
         // Pointer gestures and queued edits are intentionally never replayed on a new widget tree.
         navigationButton = -1;
+        cancelTrayDrag();
         dragging = boxSelecting = inventoryDragging = false;
         gizmo.cancel();
         ui.config.syncTargetSelectors();

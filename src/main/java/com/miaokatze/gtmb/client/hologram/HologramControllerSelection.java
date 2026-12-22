@@ -103,6 +103,11 @@ final class HologramControllerSelection {
         return true;
     }
 
+    void clear() {
+        cells.clear();
+        changed();
+    }
+
     void pick(int rank, boolean same, boolean additive) {
         if (same) cells.pickSameType(state, rank, additive);
         else cells.pickCell(state, rank, additive);

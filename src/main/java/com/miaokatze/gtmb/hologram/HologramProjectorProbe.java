@@ -428,23 +428,31 @@ final class HologramProjectorProbe {
         NBTTagCompound tile = savedTile(p);
         ItemStack paid = material(p);
         try {
-            if (simulation.context instanceof MTEMultiBlockBase machine) machine.clearHatches();
-            if (!place(stack, p)) return false;
-            if (direction >= 0) {
-                if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)
-                    || direction > 5
-                    || gt.getMetaTileEntity() == null
-                    || !gt.getMetaTileEntity()
-                        .isFacingValid(ForgeDirection.getOrientation(direction)))
-                    return false;
-                gt.setFrontFacing(ForgeDirection.getOrientation(direction));
-            }
-            return element.check(simulation.context, simulation.world, p.x(), p.y(), p.z());
+            return placeChecked(element, p, stack, direction);
         } catch (RuntimeException | LinkageError unavailable) {
             return false;
         } finally {
             restore(p, original, meta, tile, paid);
         }
+    }
+
+    // StructureLib's hatch adder assigns the casing texture to the tile it actually checks.
+    // Publish that tile, rather than replacing it with a second, unconfigured copy.
+    @SuppressWarnings({ "rawtypes", "unchecked" })
+    private boolean placeChecked(IStructureElement element, HologramProjectorSimulation.Position p, ItemStack stack,
+        int direction) {
+        if (simulation.context instanceof MTEMultiBlockBase machine) machine.clearHatches();
+        if (!place(stack, p)) return false;
+        if (direction >= 0) {
+            if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)
+                || direction > 5
+                || gt.getMetaTileEntity() == null
+                || !gt.getMetaTileEntity()
+                    .isFacingValid(ForgeDirection.getOrientation(direction)))
+                return false;
+            gt.setFrontFacing(ForgeDirection.getOrientation(direction));
+        }
+        return element.check(simulation.context, simulation.world, p.x(), p.y(), p.z());
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -933,10 +941,11 @@ final class HologramProjectorProbe {
             } else {
                 var stack = pinnedStack(row);
                 int face = row.hasKey("facing", 3) ? row.getInteger("facing") : -1;
-                if (!accepts(element, p, stack, face) || !place(stack, p)) return false;
-                if (face >= 0) orient(p, face);
+                if (!placeChecked(element, p, stack, face)) return false;
                 if (!(simulation.world.getTileEntity(p.x(), p.y(), p.z()) instanceof IGregTechTileEntity gt)
                     || gt.getMetaTileID() != stack.getItemDamage()
+                    || face >= 0 && gt.getFrontFacing()
+                        .ordinal() != face
                     || !HologramValues.sameMaterial(material(p), stack)) return false;
                 pinnedPositions.add(p);
             }

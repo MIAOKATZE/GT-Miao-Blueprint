@@ -182,6 +182,8 @@ public class HologramHatchTrayTest {
             set(HologramHatchTrayModel.WORLD, "bar", bar);
             set(panel, "inventory", true);
             assertTrue(panel.layout(800, 480, 94, 0, 0, 0));
+            assertEquals(28 + tray.height(true) + 19, (int) get(panel, "height"));
+            assertTrue(panel.inventoryY() < 480 - 36);
             var worldTray = (HologramHatchTray) get(panel, "tray");
             int x = 8 + (HologramChoicePanel.columnWidth(800) - 162) / 2, y = 94 + 23;
             panel.scroll(x - 1, y + 14, -120);
@@ -212,7 +214,8 @@ public class HologramHatchTrayTest {
                 assertEquals(89, tray.height(model.records()));
                 assertEquals(0, tray.hit(0, 14, model.records()));
                 assertTrue(panel.layout(800, 480, 94, 0, 0, 0));
-                assertEquals(28 + 89, (int) get(panel, "height"));
+                assertEquals(28 + 89 + 19, (int) get(panel, "height"));
+                assertTrue(panel.inventoryY() > y + tray.height(false), "Inventory toggle must be below the last row");
                 panel.scroll(x, y + 14, -120);
                 assertEquals(0, worldTray.hit(0, 14, HologramHatchTrayModel.WORLD.records()));
             } finally {

@@ -94,7 +94,24 @@ final class HologramProjectionInput {
     }
 
     static boolean select(HologramState state, boolean site, HologramAdjustPick.Pick hit) {
+        return select(state, site, hit, -1);
+    }
+
+    private static boolean select(HologramState state, boolean site, HologramAdjustPick.Pick hit, int facing) {
         var tray = HologramHatchTrayModel.WORLD;
+        if (!tray.armed() && HologramFieldScreen.open()
+            && !HologramWorldTools.sameHeld()
+            && !HologramClient.controlHeld()
+            && !HologramClient.shiftHeld()
+            && !HologramClient.altHeld()) {
+            var owner = site ? HologramIsoSite.get() : null;
+            var selected = owner == null ? HologramIsoStructure.INSTANCE.selection() : owner.editor.selection();
+            if (selected != null && !selected.multi() && matches(selected.primary(), site, hit)) {
+                selected.clear();
+                HologramWorldTools.changed(owner);
+                return false;
+            }
+        }
         if (tray.armed()) {
             var target = site ? HologramIsoSite.get() : null;
             if (target == null ? tray.defer(hit.x, hit.y, hit.z)
@@ -110,12 +127,99 @@ final class HologramProjectionInput {
         if (tray.armed()) {
             var selection = site ? HologramIsoSite.get().editor.selection() : HologramIsoStructure.INSTANCE.selection();
             var picked = selection == null ? null : selection.primary();
-            if (picked == null || (site ? picked.x : picked.dx) != hit.x
-                || (site ? picked.y : picked.dy) != hit.y
-                || (site ? picked.z : picked.dz) != hit.z) return false;
-            tray.apply(-1);
+            if (!matches(picked, site, hit)) return false;
+            tray.apply(facing);
         }
         return true;
+    }
+
+    private static boolean matches(HologramState.Cell cell, boolean site, HologramAdjustPick.Pick hit) {
+        return cell != null && (site ? cell.x : cell.dx) == hit.x
+            && (site ? cell.y : cell.dy) == hit.y
+            && (site ? cell.z : cell.dz) == hit.z;
+    }
+
+    static boolean restoreHatch(HologramAdjustPick.Pick hit) {
+        var site = HologramIsoSite.get();
+        var carried = HologramIsoStructure.INSTANCE;
+        if (!HologramFieldScreen.open() || (site == null ? !carried.ready() : !site.editable())) return false;
+        var selection = site == null ? carried.selection() : site.editor.selection();
+        if (selection == null || selection.cells.size() == 0) return false;
+        var state = site == null ? carried.state() : site.displayed();
+        boolean found = hit == null;
+        for (int index : selection.cells.indices()) {
+            var cell = state.cells.get(index);
+            if (!HologramLocalControllerEdits.isNativeHatch(cell.targetStack)) return false;
+            if (hit != null && matches(cell, site != null, hit)) found = true;
+        }
+        if (!found) return false;
+        var detail = new HologramPaletteDetail();
+        detail.pickSample(-1, state);
+        HologramHatchTrayModel.WORLD.cancel();
+        if (site == null) carried.paletteApply(detail);
+        else site.editor.paletteApply(detail);
+        return true;
+    }
+
+    /** Field and inset use different cameras but commit the exact cell captured on press. */
+    static final class Stroke {
+
+        private HologramHatchDrag drag;
+        private HologramState source;
+        private HologramAdjustPick.Pick target;
+        private HologramIsoSite site;
+        private Object lock;
+
+        boolean begin(HologramState state, boolean onSite, HologramAdjustPick.Pick hit, int x, int y, double yaw,
+            double pitch) {
+            cancel();
+            var sample = HologramHatchTrayModel.WORLD.armedSample();
+            if (sample == null || hit == null) return false;
+            var owner = onSite ? HologramIsoSite.get() : null;
+            if (onSite && owner == null) return false;
+            var cell = owner == null
+                ? HologramIsoDeclaration.selectedAt(HologramIsoStructure.INSTANCE.state(), hit.x, hit.y, hit.z)
+                : HologramIsoDeclaration.selectedAt(state, hit.x - owner.x, hit.y - owner.y, hit.z - owner.z);
+            drag = HologramHatchDrag.world(owner, cell, sample, x, y, yaw, pitch);
+            if (drag == null) return false;
+            source = state;
+            target = hit;
+            site = owner;
+            lock = onSite ? owner : LOCAL.dockIdentity();
+            return true;
+        }
+
+        void move(int x, int y) {
+            if (drag != null) drag.update(x, y);
+        }
+
+        void draw() {
+            if (drag != null) drag.draw();
+        }
+
+        void cancel() {
+            drag = null;
+            source = null;
+            target = null;
+            site = null;
+            lock = null;
+        }
+
+        boolean finish(int x, int y) {
+            if (drag == null) return false;
+            try {
+                int face = drag.update(x, y);
+                if (face == HologramHatchDrag.CANCEL || !HologramHatchTrayModel.WORLD.armed()
+                    || HologramDock.INSTANCE.contains(x, y)) return true;
+                if (site != null ? site != HologramIsoSite.get() || source != site.displayed()
+                    : source != LOCAL.display() || lock != LOCAL.dockIdentity() || !LOCAL.locked()) return true;
+                if (select(source, site != null, target, face))
+                    HologramFieldScreen.follow(source, site != null, target);
+                return true;
+            } finally {
+                cancel();
+            }
+        }
     }
 
     static boolean doubleClick(Object prior, Object identity, long remaining, int dx, int dy) {

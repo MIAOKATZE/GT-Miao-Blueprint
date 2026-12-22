@@ -161,13 +161,35 @@ class HologramIsoStructureTest {
     @Test
     void dragsOnlySelectVisibleLegalAxesAndIgnoreTremor() {
         int[] legal = { 1, 2, 5, 9 };
-        double[] x = { 0, 0, 0, 0, -5, 5 }, y = { 0, -6, 0, 2, 0, 0 };
-        assertEquals(-1, HologramIsoStructure.dragFacing(2, -2, legal, x, y));
-        assertEquals(1, HologramIsoStructure.dragFacing(0, -8, legal, x, y));
-        assertEquals(5, HologramIsoStructure.dragFacing(19, 3, legal, x, y));
-        assertEquals(-1, HologramIsoStructure.dragFacing(-15, 0, legal, x, y));
-        assertEquals(-1, HologramIsoStructure.dragFacing(0, 8, legal, x, y));
-        assertEquals(-1, HologramIsoStructure.dragFacing(20, 0, new int[0], x, y));
+        var drag = new HologramHatchDrag(0, 0, 0, 0, 0, legal);
+        assertEquals(HologramHatchDrag.CLICK, drag.update(2, -2));
+        assertEquals(1, drag.update(0, -8));
+        assertEquals(5, drag.update(19, 3));
+        assertEquals(HologramHatchDrag.CANCEL, drag.update(-15, 0));
+        assertEquals(HologramHatchDrag.CANCEL, drag.update(0, 8));
+        assertEquals(HologramHatchDrag.CANCEL, new HologramHatchDrag(0, 0, 0, 0, 0, new int[0]).update(20, 0));
+    }
+
+    @Test
+    void inlineChannelStepsFollowSignalsNotOptionOrder() {
+        var cap = new NBTTagCompound();
+        cap.setInteger("current", 3);
+        var options = new NBTTagList();
+        options.appendTag(new NBTTagCompound());
+        for (int value : new int[] { 9, 1, 5, 3 }) {
+            var row = new NBTTagCompound();
+            row.setBoolean("present", true);
+            row.setInteger("value", value);
+            options.appendTag(row);
+        }
+        cap.setTag("options", options);
+        assertEquals(0, HologramChannelChoices.selected(cap));
+        assertEquals(3, HologramChannelChoices.value(cap, 0));
+        assertEquals(3, HologramChannelChoices.adjacentValue(cap, 0, 1));
+        assertEquals(2, HologramChannelChoices.adjacentValue(cap, 0, -1));
+        assertEquals(-1, HologramChannelChoices.adjacentValue(cap, 1, 1));
+        assertEquals(0, HologramChannelChoices.adjacentValue(cap, 2, -1));
+        assertEquals(-1, HologramChannelChoices.find(cap, 2));
     }
 
     @Test

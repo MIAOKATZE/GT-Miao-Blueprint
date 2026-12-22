@@ -249,7 +249,8 @@ final class HologramFieldInput implements AutoCloseable {
     private void keyEdge(GuiScreen screen, int code, boolean down) throws Exception {
         Object current = queue.element();
         String[] names = { "key", "keyNonScancode", "codepoint", "state", "nano" };
-        Object[] saved = new Object[names.length], value = { code, code, 0, down ? press : release, System.nanoTime() };
+        Object[] saved = new Object[names.length], value = { code, code, down && code == Keyboard.KEY_3 ? (int) '3' : 0,
+            down ? press : release, System.nanoTime() };
         Field[] fields = new Field[names.length];
         for (int i = 0; i < names.length; i++) {
             fields[i] = rowType.getField(names[i]);

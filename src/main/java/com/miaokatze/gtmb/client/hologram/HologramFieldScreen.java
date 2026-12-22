@@ -258,7 +258,12 @@ final class HologramFieldScreen extends HudPointerScreen {
 
     @Override
     protected void keyTyped(char character, int key) {
-        if (!open() || Keyboard.isRepeatEvent()) return;
+        if (!open() || HologramChoicePanel.INSTANCE.key(character, key) || Keyboard.isRepeatEvent()) return;
+        if (key == mc.gameSettings.keyBindInventory.getKeyCode()) {
+            finish();
+            return;
+        }
+        if (key == Keyboard.KEY_DELETE && HologramProjectionInput.restoreHatch(null)) return;
         if (key == Keyboard.KEY_ESCAPE && HologramHatchTrayModel.WORLD.armed()) {
             HologramHatchTrayModel.WORLD.cancel();
             return;
@@ -270,12 +275,7 @@ final class HologramFieldScreen extends HudPointerScreen {
         } else if (camera.fieldKey(key)) {
             finish();
         } else if (key == Keyboard.KEY_ESCAPE) {
-            if (HologramIsoStructure.INSTANCE.escape() || HologramAdjust.INSTANCE.escape()) return;
-            var site = HologramIsoSite.get();
-            if (site != null && site.page != HologramIsoSite.Page.OVERVIEW) {
-                site.page = HologramIsoSite.Page.OVERVIEW;
-                return;
-            }
+            if (HologramAdjust.INSTANCE.escape()) return;
             finish();
         } else if (HologramWorldTools.key(key)) return;
         else if (key == Keyboard.KEY_R) {
@@ -357,7 +357,12 @@ final class HologramFieldScreen extends HudPointerScreen {
         if (pointerFocused()) cursor.track(mc, partialTicks);
         inset(mc).draw(width, height, x, y, now, partialTicks);
         HologramDock.INSTANCE.draw(resolution, now);
-        String keys = HologramClient.text("field.keys", "%s: ISO · Esc: close panel")
+        cursor.stroke.draw();
+        String keys = HologramClient.text("field.keys", "%s: ISO · Esc/%2$s: close panel")
+            .replace(
+                "%2$s",
+                net.minecraft.client.settings.GameSettings
+                    .getKeyDisplayString(mc.gameSettings.keyBindInventory.getKeyCode()))
             .replace("%s", HologramIsometricCamera.INSTANCE.toggleLabel());
         int left = insetRight() + 6;
         int room = width - left - 8;
@@ -388,6 +393,9 @@ final class HologramFieldScreen extends HudPointerScreen {
     private void hint(String line, int left, int room, int y) {
         int length = fontRendererObj.getStringWidth(line);
         if (length > room) return;
-        drawCenteredString(fontRendererObj, line, Math.max(width / 2, left + length / 2), y, 0xfff3da);
+        int center = Math.max(width / 2, left + length / 2);
+        int half = (length + 1) / 2 + 5;
+        drawRect(center - half, y - 2, center + half, y + 11, 0xa8191715);
+        drawCenteredString(fontRendererObj, line, center, y, 0xfff3da);
     }
 }

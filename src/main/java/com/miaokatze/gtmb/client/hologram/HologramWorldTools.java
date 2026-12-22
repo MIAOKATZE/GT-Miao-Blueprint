@@ -23,6 +23,7 @@ final class HologramWorldTools implements CameraOverlay {
     private int from, startX, startY, endX, endY;
     private long revision;
     private boolean additive, sample;
+    private HologramHatchDrag gesture;
     private static boolean layerOwned;
     private static int priorLayer;
 
@@ -272,17 +273,25 @@ final class HologramWorldTools implements CameraOverlay {
         startX = endX = x;
         startY = endY = y;
         captured = live(site);
+        HologramChoicePanel.INSTANCE.blur();
         sample = HologramHatchTrayModel.WORLD.armed();
+        if (sample) {
+            var state = site == null ? HologramIsoStructure.INSTANCE.state() : site.displayed();
+            gesture = HologramHatchDrag
+                .iso(frame, site, state.cells.get(from), HologramHatchTrayModel.WORLD.armedSample(), x, y);
+        }
         additive = HologramClient.controlHeld();
     }
 
     @Override
     public void drag(int x, int y) {
+        if (gesture != null) gesture.update(x, y);
         endX = x;
         endY = y;
     }
 
     void drawBox() {
+        if (gesture != null) gesture.draw();
         if (captured == null || sample) return;
         int x0 = Math.min(startX, endX), y0 = Math.min(startY, endY);
         int x1 = Math.max(startX, endX) + 1, y1 = Math.max(startY, endY) + 1;
@@ -297,17 +306,20 @@ final class HologramWorldTools implements CameraOverlay {
     @Override
     public void release(int x, int y, int button) {
         var before = captured;
+        var drag = gesture;
         cancel();
         if (before == null || button != 0 || HologramDock.INSTANCE.contains(x, y)) return;
         var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
         var site = HologramIsoSite.get();
         if (frame == null || frame.transformRevision() != revision || before != live(site)) return;
-        int to = rank(frame, x, y, site);
+        int facing = drag == null ? -1 : drag.update(x, y);
+        if (facing == HologramHatchDrag.CANCEL) return;
+        int to = drag == null ? rank(frame, x, y, site) : from;
         if (to < 0) return;
         var tray = HologramHatchTrayModel.WORLD;
         boolean click = Math.abs(x - startX) + Math.abs(y - startY) <= 3;
         if (sample) {
-            if (!click || !tray.armed() || to != from) return;
+            if (drag == null && !click || !tray.armed() || to != from) return;
             var state = site == null ? HologramIsoStructure.INSTANCE.state() : site.displayed();
             var cell = state.cells.get(to);
             if (tray.defer(cell.dx, cell.dy, cell.dz)) return;
@@ -315,11 +327,12 @@ final class HologramWorldTools implements CameraOverlay {
         } else if (click) before.range(to, additive);
         else before.box(from, to, additive);
         if (!changed(site)) return;
-        if (sample && before.primary() != null && before.primary().index == to) tray.apply(-1);
+        if (sample && before.primary() != null && before.primary().index == to) tray.apply(facing);
     }
 
     @Override
     public void cancel() {
+        gesture = null;
         captured = null;
     }
 }

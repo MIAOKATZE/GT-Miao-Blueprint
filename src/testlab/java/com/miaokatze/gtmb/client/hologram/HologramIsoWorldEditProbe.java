@@ -123,8 +123,7 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
             return next("world-selected");
         }
         if (step == 4) {
-            pointer.gui(frame, palette.centerX(), palette.applyY());
-            click();
+            if (local.display() == source) return null;
             return next("world-facing");
         }
         if (step == 5) {

@@ -1014,6 +1014,10 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             if (data != null) for (String name : new String[] { "texturePage", "textureIndex", "color" })
                 if (display.hasKey(name, 3)) data.setInteger(name, display.getInteger(name));
         }
+        if (display != null && !nativeRun.hasNativePreset()
+            && tile instanceof IGregTechTileEntity gt
+            && gt.getMetaTileEntity() instanceof gregtech.api.metatileentity.implementations.MTEHatch)
+            HologramDisplaySnapshot.applyCasing(element, display);
         return new Cell(
             p.x(),
             p.y(),

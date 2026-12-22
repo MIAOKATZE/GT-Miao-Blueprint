@@ -23,12 +23,43 @@ final class HologramChannelChoices {
     }
 
     static int effective(NBTTagCompound cap) {
-        NBTTagList options = cap.getTagList("options", 10);
+        return find(cap, cap.getInteger("current"));
+    }
+
+    static int find(NBTTagCompound cap, int value) {
+        var options = cap.getTagList("options", 10);
         for (int i = 0; i < options.tagCount(); i++) {
-            NBTTagCompound option = options.getCompoundTagAt(i);
-            if (option.getBoolean("present") && option.getInteger("value") == cap.getInteger("current")) return i;
+            var entry = options.getCompoundTagAt(i);
+            if (entry.getBoolean("present") && entry.getInteger("value") == value) return i;
         }
         return -1;
+    }
+
+    static int value(NBTTagCompound cap, int option) {
+        var chosen = cap.getTagList("options", 10)
+            .getCompoundTagAt(Math.max(0, option));
+        return option >= 0 && chosen.getBoolean("present") ? chosen.getInteger("value") : cap.getInteger("current");
+    }
+
+    static int adjacentValue(NBTTagCompound cap, int index, int direction) {
+        int from = value(cap, index), best = -1;
+        long nearest = Long.MAX_VALUE;
+        var options = cap.getTagList("options", 10);
+        for (int i = 0; i < options.tagCount(); i++) {
+            var row = options.getCompoundTagAt(i);
+            if (!row.getBoolean("present")) continue;
+            long delta = ((long) row.getInteger("value") - from) * direction;
+            if (delta > 0 && delta < nearest) {
+                nearest = delta;
+                best = i;
+            }
+        }
+        if (best < 0 && direction < 0
+            && index > 0
+            && !options.getCompoundTagAt(0)
+                .getBoolean("present"))
+            return 0;
+        return best;
     }
 
     static int step(NBTTagCompound cap, int delta) {

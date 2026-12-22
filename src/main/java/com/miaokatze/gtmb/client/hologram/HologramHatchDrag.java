@@ -4,8 +4,13 @@
 package com.miaokatze.gtmb.client.hologram;
 
 import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.item.ItemStack;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.lwjgl.opengl.GL11;
+
+import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 
 /** One pointer gesture. A dragged pointer returning to the dead zone cancels instead of becoming a click. */
 final class HologramHatchDrag {
@@ -17,6 +22,11 @@ final class HologramHatchDrag {
     private int facing = CLICK;
 
     HologramHatchDrag(int index, int x, int y, double yaw, double pitch, int[] legal) {
+        this(index, x, y, yaw, pitch, legal, null);
+    }
+
+    private HologramHatchDrag(int index, int x, int y, double yaw, double pitch, int[] legal,
+        HologramPreviewPose pose) {
         this.index = index;
         this.x = x;
         this.y = y;
@@ -25,12 +35,54 @@ final class HologramHatchDrag {
         for (int face : legal) {
             if (face < 0 || face > 5) continue;
             // Forge pairs down/up, north/south, west/east. The gizmo projects the positive X, Y, Z axes.
-            double[] end = axes.end((face / 2 + 1) % 3);
+            int shown = face;
+            if (pose != null) {
+                var d = ForgeDirection.getOrientation(face);
+                int[] v = pose.apply(d.offsetX, d.offsetY, d.offsetZ);
+                shown = v[0] != 0 ? (v[0] > 0 ? 5 : 4) : v[1] != 0 ? (v[1] > 0 ? 1 : 0) : (v[2] > 0 ? 3 : 2);
+            }
+            double[] end = axes.end((shown / 2 + 1) % 3);
             double length = Math.hypot(end[0], end[1]);
             if (length < 8) continue;
-            double sign = face % 2 == 0 ? -1 : 1;
+            double sign = shown % 2 == 0 ? -1 : 1;
             right[face] = sign * end[0] / length;
             down[face] = sign * end[1] / length;
+        }
+    }
+
+    static HologramHatchDrag iso(CameraFrame frame, HologramIsoSite site, HologramState.Cell cell, ItemStack model,
+        int x, int y) {
+        return world(
+            site,
+            cell,
+            model,
+            x,
+            y,
+            -Math.toRadians(
+                frame.pose()
+                    .yawDegrees()),
+            Math.toRadians(
+                frame.pose()
+                    .pitchDegrees()));
+    }
+
+    static HologramHatchDrag world(HologramIsoSite site, HologramState.Cell cell, ItemStack model, int x, int y,
+        double yaw, double pitch) {
+        if (cell == null || cell.anchor || !HologramLocalControllerEdits.isNativeHatch(model)) return null;
+        try {
+            int[] legal = site == null ? HologramIsoStructure.INSTANCE.dragFacings(cell, model)
+                : site.screen.siteFacings(cell, model);
+            if (legal.length == 0) return null;
+            return new HologramHatchDrag(
+                cell.index,
+                x,
+                y,
+                yaw,
+                pitch,
+                legal,
+                site == null ? HologramLocalPlacement.INSTANCE.previewPose() : null);
+        } catch (java.io.IOException unavailable) {
+            return null;
         }
     }
 
@@ -61,12 +113,14 @@ final class HologramHatchDrag {
         try {
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glLineWidth(2);
             Tessellator t = Tessellator.instance;
             t.startDrawing(GL11.GL_LINES);
             for (int i = 0; i < 6; i++) {
                 double dx = right[i], dy = down[i];
-                if (dx == 0 && dy == 0) continue;
+                if (dx == 0 && dy == 0 || facing >= 0 && facing != i) continue;
                 int length = facing == i ? 38 : 26;
                 double tx = x + length * dx, ty = y + length * dy;
                 t.setColorOpaque_I(facing == i ? 0xffd469 : 0x82dfe4);
@@ -78,6 +132,17 @@ final class HologramHatchDrag {
                 }
             }
             t.draw();
+            if (facing >= 0) {
+                double dx = right[facing], dy = down[facing];
+                t.startDrawing(GL11.GL_TRIANGLES);
+                t.setColorOpaque_I(0xffcf54);
+                for (int sign : new int[] { -1, 1 }) {
+                    t.addVertex(x + 42 * dx, y + 42 * dy, 23);
+                    t.addVertex(x + 30 * dx + sign * 6 * dy, y + 30 * dy - sign * 6 * dx, 23);
+                    t.addVertex(x + 33 * dx, y + 33 * dy, 23);
+                }
+                t.draw();
+            }
         } finally {
             GL11.glPopAttrib();
         }

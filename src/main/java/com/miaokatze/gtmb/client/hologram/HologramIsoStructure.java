@@ -11,7 +11,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraftforge.common.util.ForgeDirection;
 
 import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
@@ -79,7 +78,8 @@ final class HologramIsoStructure implements CameraOverlay {
     private boolean pendingAdd, pendingSame;
     private boolean openingChannels;
     private Boolean traveling;
-    private int candidate = -1, facing = -1, channel, option = -1, pressX, pressY;
+    final HologramChannelDraft channels = new HologramChannelDraft();
+    private int candidate = -1, facing = -1, channel;
     private int startFacing;
     boolean hatchTab;
     private HologramAdjustPick.Pick pendingPick;
@@ -107,7 +107,8 @@ final class HologramIsoStructure implements CameraOverlay {
 
     private volatile long epoch; // The worker may observe cancellation, never client/world objects.
     private long frameRevision;
-    private boolean capturing, installing;
+    private HologramHatchDrag gesture;
+    private boolean installing;
     private String message = "";
 
     private HologramIsoStructure() {}
@@ -214,7 +215,8 @@ final class HologramIsoStructure implements CameraOverlay {
 
     private void originalSelection() {
         cell = null;
-        candidate = facing = option = -1;
+        channels.clear();
+        candidate = facing = -1;
         channel = 0;
         hatchTab = false;
         pendingPick = null;
@@ -242,7 +244,7 @@ final class HologramIsoStructure implements CameraOverlay {
                 replay.step();
                 if (replay.state == null) return;
                 if (replaySample != null && !sampleReplayed()) throw HologramIsoDeclaration.invalidChoice();
-                if (channelDirty() && !HologramIsoDeclaration.channelReplayed(replay.state.data, capability(), option))
+                if (channels.dirty() && !channels.replayed(replay.state.data))
                     throw HologramIsoDeclaration.invalidChoice();
                 if (candidateDirty() && selection.multi()) {
                     for (int index : selection.cells.indices()) {
@@ -304,7 +306,7 @@ final class HologramIsoStructure implements CameraOverlay {
             channel = i;
             break;
         }
-        resetOption();
+        channels.clear();
         message = tr("pick", "左键选格；拖动仓室可改变朝向。");
         selection = new HologramControllerSelection(state(), new HologramSelection(), original.selectedOffsets);
         if (pendingPick != null) {
@@ -395,16 +397,6 @@ final class HologramIsoStructure implements CameraOverlay {
         return channel >= 0 && channel < caps.tagCount() ? caps.getCompoundTagAt(channel) : null;
     }
 
-    private void resetOption() {
-        var cap = capability();
-        option = cap == null ? -1 : HologramChannelChoices.selected(cap);
-    }
-
-    private boolean channelDirty() {
-        var cap = capability();
-        return cap != null && option >= 0 && option != HologramChannelChoices.selected(cap);
-    }
-
     void travel(boolean forward) {
         if (!ready() || dirty() || !current(epoch)) return;
         var settings = original.history.peek(forward);
@@ -420,12 +412,11 @@ final class HologramIsoStructure implements CameraOverlay {
     }
 
     private void apply() throws IOException {
-        if (!current(epoch) || !candidateDirty() && !channelDirty()) return;
+        if (!current(epoch) || !candidateDirty() && !channels.dirty()) return;
         var next = new HologramIsoDeclaration(original.controller, original.settings);
         if (candidateDirty() && selection.multi()) plan.batch(next.settings, selection.cells, model());
         else if (candidateDirty()) plan.choose(next.settings, cell, model(), facing);
-        if (channelDirty() && !HologramIsoDeclaration.setChannel(next.settings, capability(), option))
-            throw HologramIsoDeclaration.invalidChoice();
+        if (channels.dirty() && !channels.write(next.settings, null)) throw HologramIsoDeclaration.invalidChoice();
         replay = plan.edit(next, local.draftProjector());
         revised = next;
         message = tr("checking", "正在更新投影…");
@@ -448,7 +439,7 @@ final class HologramIsoStructure implements CameraOverlay {
         if (!active()) return;
         openingChannels = channels;
         hatchTab = !channels;
-        if (channels && selection != null && !channelDirty()) {
+        if (channels && selection != null && !this.channels.dirty()) {
             int index = selection.uniqueChannel();
             if (index >= 0) choose(true, index);
         }
@@ -497,13 +488,12 @@ final class HologramIsoStructure implements CameraOverlay {
         var hit = HologramWorldTools.hit(frame, x, y, null);
         if (hit == null || !dirty() && HologramProjectionInput.moveGesture(frame.ownerEpoch(), x, y)
             || plan.state == null) return;
-        pressX = x;
-        pressY = y;
+        HologramChoicePanel.INSTANCE.blur();
         frameRevision = frame.transformRevision();
         try {
             selectCell(hit.x, hit.y, hit.z, HologramWorldTools.sameHeld(), HologramClient.controlHeld());
             startFacing = facing;
-            capturing = !selection.multi() && model() != null && HologramLocalControllerEdits.isNativeHatch(model());
+            gesture = selection.multi() ? null : HologramHatchDrag.iso(frame, null, cell, model(), x, y);
         } catch (IOException | RuntimeException e) {
             message = reason(e);
         }
@@ -515,64 +505,32 @@ final class HologramIsoStructure implements CameraOverlay {
             cancel();
             return;
         }
-        if (capturing) drag(x, y);
-        capturing = false;
-        cancel();
+        drag(x, y);
+        boolean commit = gesture != null && gesture.facing() >= 0 && startFacing != facing;
+        gesture = null;
+        if (commit) control(true);
     }
 
     @Override
     public void cancel() {
-        if (capturing) facing = startFacing;
-        capturing = false;
+        if (gesture != null) facing = startFacing;
+        gesture = null;
+    }
+
+    void drawDrag() {
+        if (gesture != null) gesture.draw();
     }
 
     @Override
     public void drag(int x, int y) {
-        if (!capturing || !active() || cell == null || model() == null) return;
-        var f = HologramIsometricCamera.INSTANCE.navigationFrame();
-        if (f == null || f.transformRevision() != frameRevision) {
+        if (gesture == null) return;
+        var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
+        if (!active() || frame == null || frame.transformRevision() != frameRevision) {
             cancel();
             return;
         }
-        try {
-            int[] legal = plan.facings(cell, model());
-            int[] at = local.anchor();
-            var viewport = new ViewportCoordinates(0, 0, f.scaledWidth(), f.scaledHeight());
-            var center = f.project(at[0] + .5, at[1] + .5, at[2] + .5);
-            double[] sx = new double[6], sy = new double[6];
-            for (int direction : legal) {
-                if (direction < 0 || direction >= 6) continue;
-                var face = ForgeDirection.getOrientation(direction);
-                int[] v = local.previewPose()
-                    .apply(face.offsetX, face.offsetY, face.offsetZ);
-                var end = f.project(at[0] + .5 + v[0], at[1] + .5 + v[1], at[2] + .5 + v[2]);
-                sx[direction] = viewport.screenX(end.ndcX()) - viewport.screenX(center.ndcX());
-                sy[direction] = viewport.screenY(end.ndcY()) - viewport.screenY(center.ndcY());
-            }
-            int choice = dragFacing(x - pressX, y - pressY, legal, sx, sy);
-            if (choice >= 0) facing = choice;
-        } catch (IOException | RuntimeException e) {
-            message = reason(e);
-        }
-    }
-
-    // Only a deliberate gesture near a visible projected axis can select a declared direction.
-    static int dragFacing(int dx, int dy, int[] legal, double[] sx, double[] sy) {
-        double length = Math.hypot(dx, dy);
-        if (length < 6) return -1;
-        int chosen = -1;
-        double best = .72;
-        for (int f : legal) {
-            if (f < 0 || f >= 6) continue;
-            double magnitude = Math.hypot(sx[f], sy[f]);
-            if (magnitude < .5) continue;
-            double dot = (dx * sx[f] + dy * sy[f]) / (length * magnitude);
-            if (dot > best + .0001) {
-                chosen = f;
-                best = dot;
-            }
-        }
-        return chosen;
+        int result = gesture.update(x, y);
+        facing = result < 0 ? startFacing : result;
     }
 
     HologramState state() {
@@ -596,7 +554,7 @@ final class HologramIsoStructure implements CameraOverlay {
     }
 
     boolean dirty() {
-        return candidateDirty() || channelDirty();
+        return candidateDirty() || channels.dirty();
     }
 
     boolean allowed(NBTTagCompound cap) {
@@ -607,20 +565,19 @@ final class HologramIsoStructure implements CameraOverlay {
     }
 
     int selected(boolean groups) {
-        return groups ? channel : hatchTab ? candidate : option;
+        return groups ? channel : hatchTab ? candidate : channels.selected(capability());
     }
 
     void choose(boolean groups, int index) {
         if (!ready()) return;
         if (groups) {
             channel = index;
-            resetOption();
         } else if (hatchTab) {
             if (cell == null || index < 0 || index >= cell.candidates.size()) return;
             batchSelected = selection.multi();
             candidate = index;
             facing = HologramLocalControllerEdits.matchesCandidate(model(), cell.targetStack) ? initialFacing() : -1;
-        } else if (allowed(capability())) option = index;
+        } else if (allowed(capability())) channels.choose(capability(), index);
         message = "";
     }
 
@@ -637,6 +594,7 @@ final class HologramIsoStructure implements CameraOverlay {
             int index = -1;
             for (int i = 0; i < legal.length; i++) if (legal[i] == facing) index = i;
             facing = index + 1 < legal.length ? legal[index + 1] : -1;
+            apply();
         } catch (IOException | RuntimeException | LinkageError e) {
             message = reason(e);
         }
@@ -689,7 +647,11 @@ final class HologramIsoStructure implements CameraOverlay {
 
     /** Check before picking the next point. Busy calls never change selection or enqueue a stale rank. */
     boolean sampleReady() {
-        return ready() && !direct() && current(epoch) && !channelDirty();
+        return ready() && !direct() && current(epoch) && !channels.dirty();
+    }
+
+    int[] dragFacings(HologramState.Cell target, ItemStack model) throws IOException {
+        return ready() ? plan.facings(target, model) : new int[0];
     }
 
     int[] sampleFacings(HologramState.Cell target, ItemStack model, int requested) throws IOException {
@@ -755,8 +717,7 @@ final class HologramIsoStructure implements CameraOverlay {
                 c -> plan.details(c.dx, c.dy, c.dz, original.settings),
                 (c, model) -> sampleFacings(c, model, requestedFacing),
                 plan::paletteDefaultCasing)) return false;
-            if (channelDirty() && !HologramIsoDeclaration.setChannel(next.settings, capability(), option))
-                throw HologramIsoDeclaration.invalidChoice();
+            if (channels.dirty() && !channels.write(next.settings, null)) throw HologramIsoDeclaration.invalidChoice();
             if (HologramScreen.sameControllerTargetInput(original.settings, next.settings)) return true;
             var pending = plan.edit(next, local.draftProjector());
             paletteDiscard();

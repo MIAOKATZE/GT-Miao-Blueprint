@@ -230,7 +230,7 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
             case 1 -> {
                 if (site.page != HologramIsoSite.Page.HATCH || !panel.contains(panel.centerX(), panel.facingY()))
                     return false;
-                gesture(frame, panel.pageX(true), panel.facingY() - 18, 0);
+                gesture(frame, panel.centerX(), panel.inventoryY(), 0);
             }
             case 2 -> {
                 if (!panel.inventoryVisible()) return false;

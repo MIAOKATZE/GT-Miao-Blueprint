@@ -46,7 +46,9 @@ final class HologramMiniature implements CameraOverlay {
     private HologramState source;
     private HologramIsoSite observedSite;
     private int compiled = -1;
-    private double yaw;
+    private double yaw, pitch;
+    private int pressX, pressY;
+    private final HologramProjectionInput.Stroke stroke = new HologramProjectionInput.Stroke();
     private String dimensions = "";
     private long nextSample, revision;
 
@@ -94,7 +96,7 @@ final class HologramMiniature implements CameraOverlay {
         left = large ? margin : 8;
         top = large ? 38 : 8;
         boolean palette = panel && (HologramIsoStructure.INSTANCE.active() || HologramIsoSite.hasTarget());
-        int limit = h - (palette ? HologramChoicePanel.INSTANCE.inventoryVisible() ? 234 : 195 : 104);
+        int limit = h - (palette ? HologramChoicePanel.INSTANCE.inventoryVisible() ? 253 : 214 : 104);
         width = large ? room : logicalWidth(Math.min(Math.min(256, w / 3), Math.max(112, limit * 16 / 9)), factor);
         if (width < 80) {
             over = false;
@@ -173,6 +175,7 @@ final class HologramMiniature implements CameraOverlay {
         image = view;
         renderedAnchor = anchor == null ? null : anchor.clone();
         yaw = camera.yaw;
+        pitch = camera.pitch;
         source = state;
         compiled = count;
         revision = mesh.insetRevision();
@@ -210,6 +213,7 @@ final class HologramMiniature implements CameraOverlay {
             return;
         }
         texture.present(a, b, width, height);
+        stroke.draw();
         var font = Minecraft.getMinecraft().fontRenderer;
         font.drawStringWithShadow(
             "N",
@@ -289,9 +293,12 @@ final class HologramMiniature implements CameraOverlay {
     @Override
     public void press(int x, int y, int button) {
         pressed = button == 0 ? control(x, y) : 0;
-        mx = x;
-        my = y;
+        pressX = mx = x;
+        pressY = my = y;
         if (insideImage(x, y)) {
+            HologramChoicePanel.INSTANCE.blur();
+            if (button == 0 && large && image != null && source != null && compiled >= 0)
+                stroke.begin(source, observedSite != null, target(image, displayedSlice, x, y), x, y, yaw, pitch);
             gesture = button;
             titleClick = 0;
         } else if (button == 0 && pressed == 0 && y < top + 22) {
@@ -306,6 +313,7 @@ final class HologramMiniature implements CameraOverlay {
 
     @Override
     public void drag(int x, int y) {
+        stroke.move(x, y);
         if (gesture < 1 || image == null || x == mx && y == my) return;
         if (gesture == 1) camera.rotate(x - mx, y - my);
         if (gesture == 2) camera.pan(image, x - mx, y - my, width, height);
@@ -316,6 +324,20 @@ final class HologramMiniature implements CameraOverlay {
 
     @Override
     public void release(int x, int y, int button) {
+        if (button == 0 && stroke.finish(x, y)) {
+            cancel();
+            return;
+        }
+        if (gesture == 1 && button == 1
+            && large
+            && image != null
+            && compiled >= 0
+            && source != null
+            && insideImage(x, y)
+            && Math.abs(pressX - x) + Math.abs(pressY - y) <= 3) {
+            var hit = target(image, displayedSlice, x, y);
+            if (hit != null) HologramProjectionInput.restoreHatch(hit);
+        }
         if (pressed != 0 && button == 0 && control(x, y) == pressed) {
             if (pressed == 1) folded = !folded;
             else if (pressed == 2) enlarged = !enlarged;
@@ -342,6 +364,7 @@ final class HologramMiniature implements CameraOverlay {
 
     @Override
     public void cancel() {
+        stroke.cancel();
         pressed = 0;
         gesture = -1;
     }

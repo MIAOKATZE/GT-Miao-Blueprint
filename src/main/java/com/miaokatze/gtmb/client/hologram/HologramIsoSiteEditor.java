@@ -9,9 +9,7 @@ import java.util.Collections;
 
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraftforge.common.util.ForgeDirection;
 
-import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
 
 /** HUD selections are private pending choices. Apply only rebuilds the native declaration. */
@@ -41,9 +39,11 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     }
 
     private HologramState.Cell cell;
-    private int group, option = -1, candidate = -1, facing = -1, pressX, pressY, oldFacing;
+    final HologramChannelDraft channels = new HologramChannelDraft();
+    private int group, candidate = -1, facing = -1, oldFacing;
     private long revision;
-    private boolean capture, batchSelected;
+    private HologramHatchDrag gesture;
+    private boolean batchSelected;
 
     HologramIsoSiteEditor(HologramIsoSite site) {
         this.site = site;
@@ -67,19 +67,17 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         if (source == null) return;
         var caps = source.data.getTagList("capabilities", 10);
         for (int i = 0; i < caps.tagCount(); i++) {
-            if (allowed(capability())) {
-                option = HologramChannelChoices.selected(capability());
-                return;
-            }
+            if (allowed(capability())) return;
             group = Math.floorMod(group + direction, caps.tagCount());
         }
-        option = -1;
+
     }
 
     private void pull() {
         var now = site.displayed();
         if (now == source) return;
         source = now;
+        channels.clear();
         cell = null;
         candidate = facing = -1;
         cancel();
@@ -121,7 +119,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     }
 
     private boolean pendingChannel() {
-        return allowed(capability()) && option >= 0 && HologramChannelChoices.selected(capability()) != option;
+        return channels.dirty();
     }
 
     private boolean pendingHatch() {
@@ -132,7 +130,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
     }
 
     int selected(boolean groups) {
-        return groups ? group : site.page == HologramIsoSite.Page.HATCH ? candidate : option;
+        return groups ? group : site.page == HologramIsoSite.Page.HATCH ? candidate : channels.selected(capability());
     }
 
     int facing() {
@@ -145,7 +143,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             group = index;
             normalize(1);
         } else if (site.page == HologramIsoSite.Page.CHANNEL && allowed(capability())) {
-            option = index;
+            channels.choose(capability(), index);
         } else if (site.page == HologramIsoSite.Page.HATCH && cell != null
             && index >= 0
             && index < cell.candidates.size()) {
@@ -190,6 +188,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             face.siteAux = allowed(cap) ? site.screen.ui.config.capabilityLabel(cap)
                 : HologramIsoSite.tr("none", "无可用项");
             var options = cap == null ? null : cap.getTagList("options", 10);
+            int option = channels.selected(cap);
             face.siteNext = options != null && option >= 0 && option < options.tagCount()
                 ? site.screen.ui.config.capabilityOptionLabel(options.getCompoundTagAt(option))
                 : HologramIsoSite.tr("option", "候选");
@@ -229,6 +228,8 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                     if (!site.editable() || source == null) return;
                     if (site.page == HologramIsoSite.Page.CHANNEL) channelControl(action);
                     if (site.page == HologramIsoSite.Page.HATCH) hatchControl(action);
+                    if (action != HologramDockFace.Action.SITE_GROUP || site.page == HologramIsoSite.Page.HATCH)
+                        apply();
                 }
                 case SITE_APPLY -> apply();
                 default -> {}
@@ -250,7 +251,9 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         } else if (allowed(cap)) {
             int count = cap.getTagList("options", 10)
                 .tagCount();
-            option = Math.floorMod(option + (action == HologramDockFace.Action.SITE_BACK ? -1 : 1), count);
+            channels.choose(
+                cap,
+                Math.floorMod(channels.selected(cap) + (action == HologramDockFace.Action.SITE_BACK ? -1 : 1), count));
         }
     }
 
@@ -283,15 +286,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         var settings = site.screen.isoSiteSettings();
         if (settings == null) return;
         if (site.page == HologramIsoSite.Page.CHANNEL) {
-            var cap = capability();
-            if (!allowed(cap)) return;
-            var choice = cap.getTagList("options", 10)
-                .getCompoundTagAt(option);
-            if (!choice.getBoolean("present") && site.screen.ui.config.replacementEditing()) {
-                if (!source.data.getCompoundTag("siteChannels")
-                    .hasKey(cap.getString("id"), 3)) return;
-                site.screen.inheritReplacementChannel(settings, cap.getString("id"));
-            } else if (!HologramIsoDeclaration.setChannel(settings, cap, option)) return;
+            if (!channels.write(settings, site)) return;
         } else if (selection.multi()) {
             HologramHatchBatch.merge(
                 settings,
@@ -397,10 +392,11 @@ final class HologramIsoSiteEditor implements CameraOverlay {
             if (cell == null) return;
             HologramIsoSite.interacted(source);
             oldFacing = facing;
-            pressX = x;
-            pressY = y;
             revision = transform;
-            capture = !selection.multi() && model() != null && HologramLocalControllerEdits.isNativeHatch(model());
+            HologramChoicePanel.INSTANCE.blur();
+            var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
+            gesture = frame == null || selection.multi() ? null
+                : HologramHatchDrag.iso(frame, site, cell, model(), x, y);
         } catch (IOException unavailable) {
             HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
         }
@@ -408,40 +404,36 @@ final class HologramIsoSiteEditor implements CameraOverlay {
 
     @Override
     public void drag(int x, int y) {
-        if (!capture || !site.editable()) return;
+        if (gesture == null) return;
         var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
-        if (frame == null || frame.transformRevision() != revision || source != site.displayed()) {
+        if (!site.editable() || frame == null || frame.transformRevision() != revision || source != site.displayed()) {
             cancel();
             return;
         }
-        try {
-            int[] legal = site.screen.siteFacings(cell, model());
-            var viewport = new ViewportCoordinates(0, 0, frame.scaledWidth(), frame.scaledHeight());
-            var center = frame.project(cell.x + .5, cell.y + .5, cell.z + .5);
-            double[] sx = new double[6], sy = new double[6];
-            for (int i : legal) if (i >= 0 && i < 6) {
-                var d = ForgeDirection.getOrientation(i);
-                var tip = frame.project(cell.x + .5 + d.offsetX, cell.y + .5 + d.offsetY, cell.z + .5 + d.offsetZ);
-                sx[i] = viewport.screenX(tip.ndcX()) - viewport.screenX(center.ndcX());
-                sy[i] = viewport.screenY(tip.ndcY()) - viewport.screenY(center.ndcY());
-            }
-            int direction = HologramIsoStructure.dragFacing(x - pressX, y - pressY, legal, sx, sy);
-            if (direction >= 0) facing = direction;
-        } catch (IOException unavailable) {
-            cancel();
-        }
+        int result = gesture.update(x, y);
+        facing = result < 0 ? oldFacing : result;
+    }
+
+    void drawDrag() {
+        if (gesture != null) gesture.draw();
     }
 
     @Override
     public void release(int x, int y, int button) {
-        if (capture && button == 0) drag(x, y);
-        capture = false;
+        if (button != 0) {
+            cancel();
+            return;
+        }
+        drag(x, y);
+        boolean commit = gesture != null && gesture.facing() >= 0 && oldFacing != facing;
+        gesture = null;
+        if (commit) action(HologramDockFace.Action.SITE_APPLY);
     }
 
     @Override
     public void cancel() {
-        if (capture) facing = oldFacing;
-        capture = false;
+        if (gesture != null) facing = oldFacing;
+        gesture = null;
     }
 
     boolean palettePresets() {
@@ -502,16 +494,7 @@ final class HologramIsoSiteEditor implements CameraOverlay {
                 site.screen::siteFacings,
                 site.screen::paletteDefaultCasing)) return false;
             if (stack != null) offsets = selection.cells.controllerOffsets(source);
-            if (pendingChannel()) {
-                var cap = capability();
-                var value = cap.getTagList("options", 10)
-                    .getCompoundTagAt(option);
-                if (!value.getBoolean("present") && site.screen.ui.config.replacementEditing()) {
-                    if (!source.data.getCompoundTag("siteChannels")
-                        .hasKey(cap.getString("id"), 3)) return false;
-                    site.screen.inheritReplacementChannel(draft, cap.getString("id"));
-                } else if (!HologramIsoDeclaration.setChannel(draft, cap, option)) return false;
-            }
+            if (!channels.write(draft, site)) return false;
             return submit(draft, null);
         } catch (IOException | RuntimeException | LinkageError rejected) {
             HologramClient.selectionNotice(HologramNativeUiText.reason(rejected.getMessage()));

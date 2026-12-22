@@ -20,6 +20,7 @@ final class HologramFieldCursor implements CameraOverlay {
     private HologramState source;
     private HologramAdjustPick.Pick hit;
     private boolean site;
+    final HologramProjectionInput.Stroke stroke = new HologramProjectionInput.Stroke();
     private int px, py;
     private boolean trackingSite, rightDown, turning;
     private int lastX, lastY;
@@ -38,6 +39,7 @@ final class HologramFieldCursor implements CameraOverlay {
     }
 
     void reset() {
+        stroke.cancel();
         hit = null;
         source = null;
         stopTracking();
@@ -76,7 +78,19 @@ final class HologramFieldCursor implements CameraOverlay {
             downHit = witnessed(x, y) ? hit : null;
             downSource = source;
             downLock = downHit == null ? null : identity(site);
-        } else if (button == 0 && witnessed(x, y)) select();
+        } else if (button == 0) {
+            HologramChoicePanel.INSTANCE.blur();
+            if (!witnessed(x, y)) return;
+            var player = Minecraft.getMinecraft().thePlayer;
+            if (!stroke.begin(
+                source,
+                site,
+                hit,
+                x,
+                y,
+                Math.PI - Math.toRadians(player.rotationYaw),
+                Math.toRadians(player.rotationPitch))) select();
+        }
     }
 
     private boolean witnessed(int x, int y) {
@@ -203,6 +217,7 @@ final class HologramFieldCursor implements CameraOverlay {
 
     @Override
     public void drag(int x, int y) {
+        stroke.move(x, y);
         if (!rightDown) return;
         int dx = x - lastX, dy = y - lastY;
         if (dx == 0 && dy == 0) return;
@@ -227,6 +242,10 @@ final class HologramFieldCursor implements CameraOverlay {
 
     @Override
     public void release(int x, int y, int button) {
+        if (button == 0) {
+            stroke.finish(x, y);
+            return;
+        }
         if (button != 1 || !rightDown) return;
         drag(x, y); // A fast release may carry the last (or only) movement sample.
         boolean click = !turning && downHit != null
@@ -239,7 +258,7 @@ final class HologramFieldCursor implements CameraOverlay {
             && downHit.z == hit.z
             && witnessed(x, y);
         endDrag();
-        if (click) select();
+        if (click && !HologramProjectionInput.restoreHatch(hit)) select();
     }
 
     private void stopTracking() {
