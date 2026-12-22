@@ -31,6 +31,34 @@ final class HologramHatchPresetCatalog {
         HatchElement.InputHatch, HatchElement.OutputHatch, HatchElement.Energy, HatchElement.Dynamo,
         HatchElement.Maintenance, HatchElement.Muffler };
 
+    /** Filter labels only. Optional add-ons inherit their base model's purpose, never its placement rules. */
+    static String purpose(ItemStack stack, String declared) {
+        var hatch = HologramUiConfiguration.hatchPrototype(stack);
+        if (hatch == null) return declared;
+        for (Class<?> type = hatch.getClass(); type != MTEHatch.class; type = type.getSuperclass()) {
+            String kind = switch (type.getSimpleName()) {
+                case "MTEHatchInputME" -> "me_in";
+                case "MTEHatchInputBusME" -> "me_bus_in";
+                case "MTEHatchOutputME" -> "me_out";
+                case "MTEHatchOutputBusME" -> "me_bus_out";
+                case "MTEHatchCraftingInputME", "MTEHatchCraftingInputSlave" -> "me_crafting";
+                case "MTEHatchPressureSteamInput", "MTESteamInputHatchGeneric", "MTESteamHubInputHatch", "MTEOverpressureTurbineInputHatch" -> "steam_in";
+                case "MTESteamOutputHatch", "MTESteamHubOutputHatch", "MTESteamOutputHatchGeneric" -> "steam_out";
+                case "MTESteamCoolingHatch" -> "cooling";
+                case "MTEGTSRRedstoneHatch" -> "redstone";
+                case "WirelessLinkDynamoHatch" -> "wireless";
+                case "MTEHatchDynamoMulti" -> "multi_dynamo";
+                case "MTEHatchEnergyMulti" -> "multi_energy";
+                default -> null;
+            };
+            if (kind != null) return "gtmb.hologram.projector.native.palette.kind." + kind;
+        }
+        if (!declared.isEmpty() && !"仓室".equals(declared)) return declared;
+        for (HatchElement role : COMMON)
+            if (HologramHatchPolicy.matchesHatch(role, hatch)) return role.getDisplayName();
+        return declared;
+    }
+
     final List<Kind> common;
     final List<Kind> all;
 

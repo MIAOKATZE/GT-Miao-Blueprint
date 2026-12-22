@@ -25,6 +25,8 @@ final class HologramChoicePanel implements CameraOverlay {
     private static final int INVENTORY = -14;
     private static final HologramHatchTrayModel INVENTORY_MODEL = HologramHatchTrayModel.WORLD;
     private final HologramHatchTray tray = new HologramHatchTray();
+    private HologramHoldMenu menu;
+    private int[] directions;
     private boolean inventory;
     private final HologramChannelInput input = new HologramChannelInput();
     private ItemStack casing;
@@ -184,7 +186,10 @@ final class HologramChoicePanel implements CameraOverlay {
         }
         if (hatch && detail.page == HologramPaletteDetail.Page.PRESETS) hint = text("detail.all", "作用范围：整张蓝图");
         else if (hatch && size > 0) hint = HologramUiText.projectorOr("native.palette.detail.scope", "作用范围：%s 格", size);
-        HologramDockPainter.withTheme(() -> paint(x, y));
+        HologramDockPainter.withTheme(() -> {
+            paint(x, y);
+            if (menu != null) menu.draw(x, y, System.nanoTime());
+        });
         return site != null;
     }
 
@@ -499,7 +504,8 @@ final class HologramChoicePanel implements CameraOverlay {
         if (detailed()) button(APPLY, 24, footer() - 21, width - 48, text("apply", "更新投影"), null, hover, false);
         else {
             String line;
-            if (!hatch) line = HologramUiText.projectorOr("native.channel.quick", "右键恢复继承");
+            if (cycles(hover) && enabled(hover)) line = text("detail.hold", "长按展开，滑动选择");
+            else if (!hatch) line = HologramUiText.projectorOr("native.channel.quick", "右键恢复继承");
             else if (cell == null) line = "";
             else if (batch) line = caption;
             else if (HologramFieldScreen.open() && HologramLocalControllerEdits.isNativeHatch(cell.targetStack))
@@ -648,10 +654,72 @@ final class HologramChoicePanel implements CameraOverlay {
         return height > 0 && x >= left && x < left + width && y >= top && y < top + height;
     }
 
+    private boolean cycles(int id) {
+        return id == ROLE || id == TIER
+            || id == GROUP && hatch && (!detailed() || detail.page == HologramPaletteDetail.Page.PRESETS);
+    }
+
+    private void openCycle(int id) {
+        var labels = new ArrayList<String>();
+        int active;
+        if (id == ROLE) {
+            active = detail.role;
+            labels.add(choices.roles.get(0));
+            for (int i = 1; i < choices.roles.size(); i++)
+                labels.add(HologramUiConfiguration.roleLabel(choices.roles.get(i)));
+        } else if (id == TIER) {
+            active = levels.indexOf(detail.tier) + 1;
+            labels.add(text("detail.tier", "等级"));
+            for (int level : levels) labels.add(HologramPaletteChoices.tierName(level));
+        } else if (detailed()) {
+            active = detail.downgrade ? 1 : 0;
+            labels.add(text("detail.exact", "指定等级"));
+            labels.add(text("detail.down", "可降级"));
+        } else {
+            try {
+                directions = site == null ? carried.facingOptions() : site.editor.facingOptions();
+            } catch (java.io.IOException invalid) {
+                HologramClient.selectionNotice(HologramNativeUiText.reason(invalid.getMessage()));
+                return;
+            }
+            if (directions.length == 0) return;
+            int facing = site == null ? carried.facing() : site.editor.facing();
+            active = 0;
+            labels.add(HologramIsoStructure.faceName(-1));
+            for (int side : directions) {
+                if (side == facing) active = labels.size();
+                labels.add(HologramIsoStructure.faceName(side));
+            }
+        }
+        menu = new HologramHoldMenu(labels, active, left + 4, top + 42, width - 8, height - 46, System.nanoTime());
+    }
+
+    private void commitCycle(int id, int index) {
+        if (index < 0 || index == menu.current) return;
+        if (id == GROUP) {
+            if (detailed()) detail.downgrade = index == 1;
+            else {
+                int face = index == 0 ? -1 : directions[index - 1];
+                if (site == null) carried.chooseFacing(face);
+                else site.editor.chooseFacing(face);
+                applyEdit();
+            }
+            return;
+        }
+        if (id == ROLE) {
+            detail.role = index;
+            detail.tier = -1;
+        } else detail.tier = index == 0 ? -1 : levels.get(index - 1);
+        offset = 0;
+        rebuild();
+    }
+
     @Override
     public void press(int x, int y, int button) {
         if (button == 1 && inventory) INVENTORY_MODEL.cancel();
-        pressed = live() && (button == 0 || button == 1 && !hatch && !inventory && hit(x, y) >= 0) ? hit(x, y) : -1;
+        int id = hit(x, y);
+        pressed = live() && (button == 0 || button == 1 && (cycles(id) || !hatch && !inventory && id >= 0)) ? id : -1;
+        if (cycles(pressed) && enabled(pressed)) openCycle(pressed);
         if (input.focused()) blur();
         if (inventory && live() && y >= top + 23) tray.press(INVENTORY_MODEL, x - trayX(), y - top - 23, button);
     }
@@ -663,12 +731,18 @@ final class HologramChoicePanel implements CameraOverlay {
 
     @Override
     public void cancel() {
+        menu = null;
+        directions = null;
         tray.cancel();
         pressed = -1;
     }
 
     @Override
     public void scroll(int x, int y, int delta) {
+        if (menu != null) {
+            menu.scroll(delta);
+            return;
+        }
         cancel();
         if (inventory) {
             if (INVENTORY_MODEL.records()) tray.scroll(x - trayX(), y - top - 23, delta);
@@ -681,6 +755,17 @@ final class HologramChoicePanel implements CameraOverlay {
     @Override
     public void release(int x, int y, int button) {
         int id = pressed;
+        if (cycles(id)) {
+            try {
+                if (menu != null && live() && enabled(id)) {
+                    HologramDockActions.interacted();
+                    commitCycle(id, menu.release(x, y, button, id == hit(x, y), System.nanoTime()));
+                }
+            } finally {
+                cancel();
+            }
+            return;
+        }
         if (inventory && id == -1 && live()) {
             tray.release(INVENTORY_MODEL, x - trayX(), y - top - 23, button);
             HologramDockActions.interacted();
@@ -718,18 +803,6 @@ final class HologramChoicePanel implements CameraOverlay {
             if (detailed()) detail.clear();
             else if (site == null) carried.paletteDiscard();
             else site.editor.paletteDiscard();
-        } else if (id == ROLE || id == TIER) {
-            if (id == ROLE) {
-                detail.role = (detail.role + 1) % choices.roles.size();
-                detail.tier = -1;
-            } else {
-                int next = levels.indexOf(detail.tier) + 1;
-                detail.tier = next == levels.size() ? -1 : levels.get(next);
-            }
-            offset = 0;
-            rebuild();
-        } else if (id == GROUP && detailed()) {
-            if (detail.page == HologramPaletteDetail.Page.PRESETS) detail.downgrade = !detail.downgrade;
         } else if (id == APPLY && detailed()) {
             boolean accepted = site == null ? carried.paletteApply(detail) : site.editor.paletteApply(detail);
             if (accepted) detail.clear();
@@ -747,9 +820,6 @@ final class HologramChoicePanel implements CameraOverlay {
                 HologramDock.INSTANCE.sitePalettePageChanged();
             }
             source = null; // Rebind next frame even when re-entering the same tool. Keep the old input rectangle.
-        } else if (id == GROUP) {
-            if (site == null) carried.control(false);
-            else site.editor.action(HologramDockFace.Action.SITE_GROUP);
         } else if (!hatch) editChannel(id, x, button);
         else {
             if (site == null) carried.choose(false, indices[id]);

@@ -1885,6 +1885,8 @@ public final class HologramScreen extends HologramMuiCanvasScreen implements Hol
             publishLocalController(next, HologramRuntimeMetrics.LoadStage.CLIENT_CONTROLLER_TARGET);
             advanceLocalControllerConfiguration();
         } catch (java.io.IOException | RuntimeException | LinkageError rejected) {
+            if (heldCell != null) HologramWorldTools
+                .reject(heldSource, new HologramAdjustPick.Pick(heldCell.x, heldCell.y, heldCell.z, 0));
             releaseHeldPlan();
             HologramClient.selectionNotice(HologramIsoSite.tr("recheck", "候选或现场已变化，请重新选择。"));
         }

@@ -202,6 +202,7 @@ final class HologramIsoSite {
                 site.impact.begin(state);
                 site.interacted();
             } catch (java.io.IOException | RuntimeException unavailable) {
+                HologramWorldTools.reject(state, hit);
                 HologramClient.selectionNotice(tr("recheck", "候选或现场已变化，请重新选择。"));
             }
         }

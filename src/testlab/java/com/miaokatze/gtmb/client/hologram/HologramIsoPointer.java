@@ -18,7 +18,7 @@ import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 
 /** Substitute only the current LWJGL3ify event in the private client. Never enqueue input or move the OS cursor. */
-final class HologramIsoPointer implements AutoCloseable {
+public final class HologramIsoPointer implements AutoCloseable {
 
     private final Class<?> shim = Class.forName("org.lwjglx.input.Mouse", false, Mouse.class.getClassLoader());
     private final Field x = field("x"), y = field("y"), latestX = field("latestX"), latestY = field("latestY"),
@@ -41,6 +41,33 @@ final class HologramIsoPointer implements AutoCloseable {
         current.setAccessible(true);
         trace = receipt == null ? null : new JsonArray();
         if (trace != null) receipt.add("pointer", trace);
+    }
+
+    private boolean dragging;
+
+    void hold() throws ReflectiveOperationException {
+        event(0, true, 0);
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .register(this);
+        dragging = true;
+    }
+
+    private void endDrag() {
+        if (!dragging) return;
+        dragging = false;
+        cpw.mods.fml.common.FMLCommonHandler.instance()
+            .bus()
+            .unregister(this);
+    }
+
+    // SDL polls real buttons every frame. Send the held synthetic motion on every game tick too,
+    // so the camera sees the same physical button until the recorded release.
+    @cpw.mods.fml.common.eventhandler.SubscribeEvent
+    public void holdDrag(cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent event)
+        throws ReflectiveOperationException {
+        if (dragging && event.phase == cpw.mods.fml.common.gameevent.TickEvent.Phase.END
+            && HologramIsoProjectionProbe.inputFocused()) this.event(-1, false, 0);
     }
 
     private Field field(String name) throws ReflectiveOperationException {
@@ -85,6 +112,7 @@ final class HologramIsoPointer implements AutoCloseable {
     }
 
     void event(int button, boolean down, int delta) throws ReflectiveOperationException {
+        if (button == 0 && !down) endDrag();
         post(button, down, delta, false, false);
     }
 
@@ -155,6 +183,7 @@ final class HologramIsoPointer implements AutoCloseable {
 
     @Override
     public void close() throws IllegalAccessException {
+        endDrag();
         flags.setInt(null, oldButtons);
         x.setInt(null, originalX);
         y.setInt(null, originalY);

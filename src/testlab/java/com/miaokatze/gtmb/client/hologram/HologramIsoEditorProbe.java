@@ -124,6 +124,7 @@ public final class HologramIsoEditorProbe implements AutoCloseable {
                 "Expected an idle private workbench");
             progress = HologramEditorPreferences.get(client.mcDataDir)
                 .outcome("iso");
+            if ("1".equals(System.getenv("GTMB_TESTLAB_TURBINE"))) HologramTurbineProbe.verify(receipt);
             screen = HologramScreen.localWorkspace(client.thePlayer.getHeldItem(), client.thePlayer.dimension);
             screen.openFrom(null);
             screen.openCarriedController(ItemList.Machine_Multi_BlastFurnace.get(1), null);

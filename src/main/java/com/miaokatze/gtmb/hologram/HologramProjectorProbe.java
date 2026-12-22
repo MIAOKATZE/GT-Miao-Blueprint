@@ -45,7 +45,6 @@ import gregtech.common.tileentities.machines.multi.beamcrafting.MTELargeHadronCo
 final class HologramProjectorProbe {
 
     private final HologramProjectorSimulation simulation;
-    private boolean discovered;
     private java.util.Iterator<HologramProjectorSimulation.Position> discovery;
     private final Set<HologramProjectorSimulation.Position> validated = new LinkedHashSet<>();
     private final Map<IStructureElement<?>, Map<String, ItemStack>> casingProposals = new IdentityHashMap<>();
@@ -162,17 +161,19 @@ final class HologramProjectorProbe {
             boolean candidate;
             if (rawSeeds.containsKey(position)) {
                 candidate = rawModelMatches(position, stack);
-            } else if (simulation.nativePreset == null || validated.contains(position)) {
-                candidate = entry.getValue()
-                    .stream()
-                    .anyMatch(value -> HologramValues.sameMaterial(value, stack));
-            } else {
-                var element = simulation.elements.get(position);
-                candidate = declarations.computeIfAbsent(element, ignored -> new HashMap<>())
-                    .computeIfAbsent(
-                        signature(simulation.signalAt(position)),
-                        ignored -> accepts(element, position, stack));
-            }
+            } else if (entry.getValue()
+                .stream()
+                .anyMatch(value -> HologramValues.sameMaterial(value, stack))) {
+                    candidate = true;
+                } else if (validated.contains(position)) {
+                    candidate = false;
+                } else {
+                    var element = simulation.elements.get(position);
+                    candidate = declarations.computeIfAbsent(element, ignored -> new HashMap<>())
+                        .computeIfAbsent(
+                            signature(simulation.signalAt(position)),
+                            ignored -> accepts(element, position, stack));
+                }
             if (candidate) result.add(
                 new HologramNativeTargetPlan.Offset(
                     position.x() - simulation.controller.xCoord,
@@ -243,7 +244,6 @@ final class HologramProjectorProbe {
         if (discovery.hasNext()) return false;
         if (simulation.construction && !simulation.option("footprintOnly")) discoverRawSeeds();
         discovery = null;
-        discovered = true;
         return true;
     }
 
@@ -271,7 +271,6 @@ final class HologramProjectorProbe {
         }
         if (discovery.hasNext()) return false;
         discovery = null;
-        discovered = true;
         return true;
     }
 
@@ -336,7 +335,7 @@ final class HologramProjectorProbe {
     List<ItemStack> offers(IStructureElement<?> element, HologramProjectorSimulation.Position p, ItemStack signal) {
         if (simulation.nativePreset != null && slots.containsKey(p)) return nativeOffers(element, p);
         List<ItemStack> known = slots.get(p);
-        if (discovered && validated.contains(p)) return known == null ? Collections.emptyList() : copies(known);
+        if (validated.contains(p)) return copies(known);
         if (element == null) {
             ItemStack seed = rawSeeds.get(p);
             return seed == null ? Collections.emptyList() : Collections.singletonList(seed.copy());
@@ -344,38 +343,35 @@ final class HologramProjectorProbe {
         if (known == null) known = proposals(element, p, query(element, p, signal));
         List<ItemStack> result = new ArrayList<>();
         for (ItemStack candidate : known) if (accepts(element, p, candidate)) add(result, candidate);
-        if (discovered) {
-            slots.put(p, result);
-            validated.add(p);
-        }
         return result;
     }
 
     private List<ItemStack> nativeOffers(IStructureElement<?> element, HologramProjectorSimulation.Position p) {
-        if (validated.add(p)) {
+        if (!validated.contains(p)) {
+            // Builder proposals are bounded and can exclude legal manual placements. Pay for an
+            // exhaustive native check once at the selected coordinate, never per cell during discovery.
             List<ItemStack> candidates = new ArrayList<>();
-            for (ItemStack stack : simulation.items.hatches()) {
-                if (accepts(element, p, stack)) candidates.add(stack);
-                if (candidates.size() >= 128) break;
-            }
+            for (ItemStack stack : simulation.items.hatches()) if (accepts(element, p, stack)) candidates.add(stack);
+            for (ItemStack stack : slots.get(p))
+                if (stack.hasTagCompound() && accepts(element, p, stack)) add(candidates, stack);
             slots.put(p, candidates);
+            validated.add(p);
         }
         return copies(slots.get(p));
     }
 
     List<ItemStack> selectedOffers(IStructureElement<?> element, HologramProjectorSimulation.Position at,
         ItemStack signal) {
-        var result = new ArrayList<>(offers(element, at, signal));
+        var result = element != null && slots.containsKey(at) ? nativeOffers(element, at)
+            : new ArrayList<>(offers(element, at, signal));
         ItemStack casing = casings.get(at);
         if (casing != null && casing.getItem() instanceof ItemBlock
             && !(casing.getItem() instanceof ItemMachines)
             && !casing.hasTagCompound()) {
-            if (result.size() >= 128) result.remove(result.size() - 1);
             add(result, casing);
         }
         if (element == null || !(simulation.context instanceof MTEEnhancedMultiBlockBase<?>machine)) return result;
         for (var candidate : materialDeclarations(element, at, signal, machine).stacks) {
-            if (result.size() >= 128) break;
             if (candidate.getItem() instanceof ItemBlock && !(candidate.getItem() instanceof ItemMachines)
                 && accepts(element, at, candidate)) add(result, candidate);
         }

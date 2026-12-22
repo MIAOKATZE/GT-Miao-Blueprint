@@ -133,6 +133,16 @@ final class HologramIsoSiteEditor implements CameraOverlay {
         return groups ? group : site.page == HologramIsoSite.Page.HATCH ? candidate : channels.selected(capability());
     }
 
+    int[] facingOptions() throws IOException {
+        return site.editable() && source == site.displayed() && cell != null && model() != null && !selection.multi()
+            ? site.screen.siteFacings(cell, model())
+            : new int[0];
+    }
+
+    void chooseFacing(int side) {
+        if (site.editable() && source == site.displayed() && cell != null && !selection.multi()) facing = side;
+    }
+
     int facing() {
         return facing;
     }

@@ -704,7 +704,7 @@ public final class HologramLocalControllerCapture implements AutoCloseable {
         if (capture != null && cell.candidates == null) {
             if (sourceCandidates == null) {
                 HologramNativePreviewItems items = new HologramNativePreviewItems();
-                sourceCandidates = new HologramNativeHatchChooser(items::catalog, () -> (element, x, y, z, signal) -> {
+                sourceCandidates = new HologramNativeHatchChooser(items::hatches, () -> (element, x, y, z, signal) -> {
                     @SuppressWarnings("rawtypes")
                     var nativeElement = (com.gtnewhorizon.structurelib.structure.IStructureElement) element;
                     return nativeElement.getBlocksToPlace(

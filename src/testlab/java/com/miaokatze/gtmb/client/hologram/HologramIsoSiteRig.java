@@ -26,6 +26,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.gtnewhorizon.structurelib.alignment.IAlignment;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
+import com.miaokatze.gtmb.hologram.HologramService;
 import com.miaokatze.gtmb.register.ProjectorRegistry;
 import com.miaokatze.miaokatzecore.testlab.LabWorldPolicy;
 
@@ -129,6 +130,13 @@ final class HologramIsoSiteRig {
         player = (EntityPlayerMP) server.getConfigurationManager().playerEntityList.get(0);
         held = player.getHeldItem();
         owns();
+        // The fixture may stage before the projector's first inventory tick. Snapshot its assigned ID too.
+        HologramService.initializeHeldProjectorIdentity(player, world, player.inventory.currentItem, held);
+        require(
+            held.hasTagCompound() && !held.getTagCompound()
+                .getString("gtitHologramToolId")
+                .isEmpty(),
+            "Expected a registered projector before measuring inventory");
         requireEmpty(X, Z);
         requireEmpty(BX, BZ);
         require(controllerCount() == 0, "Test must begin without any carried EBF");

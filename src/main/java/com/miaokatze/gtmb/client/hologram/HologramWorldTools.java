@@ -139,6 +139,21 @@ final class HologramWorldTools implements CameraOverlay {
         return pick != null && HologramIsometricCamera.INSTANCE.visibleSiteCell(frame, ray, pick, x, y) ? pick : null;
     }
 
+    private static java.lang.ref.WeakReference<HologramState> rejected;
+    private static HologramAdjustPick.Pick rejectedCell;
+    private static long rejectedUntil;
+
+    static void clearRejection() {
+        rejected = null;
+        rejectedCell = null;
+    }
+
+    static void reject(HologramState state, HologramAdjustPick.Pick hit) {
+        rejected = new java.lang.ref.WeakReference<>(state);
+        rejectedCell = hit;
+        rejectedUntil = System.nanoTime() + 1_200_000_000L;
+    }
+
     /** The mesh owner has installed the precise projection transform and saves GL state. */
     static void outline(HologramState rendered, int layer, boolean inset) {
         var local = HologramLocalPlacement.INSTANCE;
@@ -174,6 +189,16 @@ final class HologramWorldTools implements CameraOverlay {
                     }
                 }
             }
+        }
+        if (rejected != null && System.nanoTime() >= rejectedUntil) clearRejection();
+        if (rejected != null && rejected.get() == rendered) {
+            prepareLines();
+            GL11.glLineWidth(3f);
+            GL11.glColor4f(1f, .22f, .18f, 1f);
+            var t = Tessellator.instance;
+            t.startDrawing(GL11.GL_LINES);
+            MiaoVisonLiteRenderer.emitSelectionEdges(t, rejectedCell.x, rejectedCell.y, rejectedCell.z, 0xfff);
+            t.draw();
         }
         if (placed && site == null) return;
         if (!placed && (local.display() != rendered || !local.locked())) return;

@@ -1276,6 +1276,10 @@ final class HologramUiConfiguration {
 
     static String roleLabel(String role) {
         switch (role) {
+            case "仓室":
+                return projectorOr("native.palette.kind.other", "其他仓室");
+            case "外壳/方块":
+                return projectorOr("native.palette.kind.casing", "外壳与方块");
             case "Energy Hatch":
                 return projectorOr("native.ui.energy_input_hatch", "能源仓");
             case "Dynamo Hatch":

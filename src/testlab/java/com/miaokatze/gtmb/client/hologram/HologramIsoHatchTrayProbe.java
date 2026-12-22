@@ -161,7 +161,7 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
             "Tray step " + step
                 + " stalled"
                 + " live="
-                + inventoryReady()
+                + panelReady()
                 + " armed="
                 + tray.armed()
                 + " choices="
@@ -218,7 +218,7 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
         if (step == 5 || step == 6) ctrl.set(true);
         if (frame == null || !site.editable() || !site.editor.sampleReady()) return false;
         // A native replay can complete before the new selection reaches the drawn palette.
-        if (step >= 2 && !inventoryReady()) return false;
+        if (step >= 2 && (panel.inventoryVisible() != (step <= 13) || !panelReady())) return false;
 
         switch (step) {
             case 0 -> {
@@ -417,9 +417,32 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
                 gesture(frame, p[0], p[1], 1);
                 require(tray.item(36 + marker) == null && savedBar.equals(store.hatchBar()), "Marker removal failed");
                 out.addProperty("stockUnchanged", true);
-                out.addProperty("verified", true);
             }
             case 13 -> {
+                gesture(frame, panel.centerX(), panel.inventoryY(), 0);
+                pick(frame, a);
+            }
+            case 14 -> {
+                if (site.editor.presented(state()).cells.size() != 1) return false;
+                pointer.gui(frame, panel.pageX(false) + 8, panel.facingY());
+                pointer.hold();
+            }
+            case 15 -> {
+                if (System.nanoTime() - started < 550_000_000L) return false;
+                pointer.gui(frame, panel.centerX(), panel.facingY() + 36);
+                pointer.event(-1, false, 0);
+            }
+            case 16 -> {
+                if (System.nanoTime() - started < 450_000_000L) return false;
+                pointer.event(0, false, 0);
+                var field = HologramChoicePanel.class.getDeclaredField("detail");
+                field.setAccessible(true);
+                var detail = (HologramPaletteDetail) field.get(panel);
+                require(detail.role == 1, "Slide release did not select the second role");
+                gesture(frame, panel.pageX(false) + 8, panel.facingY(), 1);
+                require(detail.role == 0, "Reverse tap did not return to all types");
+                out.addProperty("holdMenu", true);
+                out.addProperty("verified", true);
                 return true;
             }
             default -> throw new AssertionError(step);
@@ -429,8 +452,7 @@ final class HologramIsoHatchTrayProbe implements AutoCloseable {
         return false;
     }
 
-    private boolean inventoryReady() throws ReflectiveOperationException {
-        if (!panel.inventoryVisible()) return false;
+    private boolean panelReady() throws ReflectiveOperationException {
         var method = HologramChoicePanel.class.getDeclaredMethod("live");
         method.setAccessible(true);
         return (boolean) method.invoke(panel);

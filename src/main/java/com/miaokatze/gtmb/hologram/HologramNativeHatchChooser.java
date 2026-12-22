@@ -19,7 +19,7 @@ import com.gtnewhorizon.structurelib.structure.IStructureElement;
 /** Additional manual chooser offers, following the native browser's unfilled-controller item query. */
 final class HologramNativeHatchChooser {
 
-    private static final int MAX_OPTIONS = 128, MAX_CATALOG_ROWS = 65_536;
+    private static final int MAX_CATALOG_ROWS = 65_536;
     private final Supplier<List<ItemStack>> catalog;
     private final QueryFactory factory;
     private Query query;
@@ -65,7 +65,7 @@ final class HologramNativeHatchChooser {
         if (listed != null) {
             int listedRows = 0;
             for (ItemStack stack : listed) {
-                if (++listedRows > MAX_OPTIONS) break;
+                if (++listedRows > MAX_CATALOG_ROWS) break;
                 if (stack == null || stack.getItem() == null
                     || HologramCellPolicy.hatchTier(stack) == Integer.MAX_VALUE) continue;
                 ItemStack copy = stack.copy();
@@ -78,7 +78,7 @@ final class HologramNativeHatchChooser {
         if (predicate == null) return;
         int rows = 0, failures = 0;
         for (ItemStack candidate : catalog.get()) {
-            if (rows++ >= MAX_CATALOG_ROWS || result.size() >= MAX_OPTIONS) break;
+            if (rows++ >= MAX_CATALOG_ROWS) break;
             if (HologramCellPolicy.hatchTier(candidate) == Integer.MAX_VALUE) continue;
             try {
                 ItemStack sample = HologramNativePreviewItems.match(predicate, candidate);

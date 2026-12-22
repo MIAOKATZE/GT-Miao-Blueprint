@@ -80,6 +80,7 @@ final class HologramProjectionInput {
             || !site && !java.util.Arrays.equals(shown.anchor(), LOCAL.anchor())) return false;
         var hit = aim(mc, state, site);
         if (hit == null) return false;
+        HologramWorldTools.clearRejection();
         if (hatch) return site ? HologramIsoSite.interactCell(state, hit, true)
             : HologramIsoStructure.INSTANCE.useHatch(hit, held);
         if (!site && !HologramIsoStructure.INSTANCE.available() && !empty) return false;

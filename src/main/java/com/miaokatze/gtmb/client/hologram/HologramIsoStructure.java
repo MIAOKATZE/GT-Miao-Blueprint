@@ -33,6 +33,7 @@ final class HologramIsoStructure implements CameraOverlay {
     private ItemStack replaySample;
     private int replayFacing;
     private ItemStack directHatch;
+    private HologramAdjustPick.Pick directHit;
     private boolean clearing;
 
     boolean removeHatch(HologramAdjustPick.Pick hit) {
@@ -61,6 +62,7 @@ final class HologramIsoStructure implements CameraOverlay {
             directHatch = null;
             return false;
         }
+        directHit = hit;
         pickFromWorld(hit, held.copy());
         if (frozen == null) directHatch = null;
         return true;
@@ -203,6 +205,7 @@ final class HologramIsoStructure implements CameraOverlay {
         if (plan != null) plan.close();
         if (replay != null) replay.close();
         directHatch = null;
+        directHit = null;
         clearing = false;
         frozen = null;
         originalSelection();
@@ -360,6 +363,7 @@ final class HologramIsoStructure implements CameraOverlay {
     }
 
     private void rejected(String why) {
+        if (directHit != null) HologramWorldTools.reject(local.display(), directHit);
         if (direct() || plan != null && plan.transferred()) {
             finish();
             HologramClient.selectionNotice(why);
@@ -539,6 +543,15 @@ final class HologramIsoStructure implements CameraOverlay {
 
     HologramState.Cell selectedCell() {
         return cell;
+    }
+
+    int[] facingOptions() throws IOException {
+        return ready() && cell != null && model() != null && !selection.multi() ? plan.facings(cell, model())
+            : new int[0];
+    }
+
+    void chooseFacing(int side) {
+        if (ready() && cell != null && !selection.multi()) facing = side;
     }
 
     int facing() {

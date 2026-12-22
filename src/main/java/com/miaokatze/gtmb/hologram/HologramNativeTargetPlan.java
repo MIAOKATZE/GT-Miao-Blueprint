@@ -1293,9 +1293,7 @@ public final class HologramNativeTargetPlan implements AutoCloseable {
             controller.xCoord + dx,
             controller.yCoord + dy,
             controller.zCoord + dz);
-        return retainedSimulation.probe.selectedOffers(retainedSimulation.elements.get(p), p, trigger)
-            .stream()
-            .anyMatch(candidate -> HologramValues.sameMaterial(candidate, stack));
+        return retainedSimulation.probe.acceptsHatchChoice(p, stack);
     }
 
     ItemStack defaultCasingAt(int dx, int dy, int dz) {

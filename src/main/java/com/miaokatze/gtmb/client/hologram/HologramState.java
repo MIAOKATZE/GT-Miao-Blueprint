@@ -1860,12 +1860,19 @@ final class HologramState {
             return nativeOffers != null ? nativeOffers.hatchFacings() : tag().getIntArray("hatchFacings");
         }
 
+        private List<String> purposes;
+
         List<String> candidateRoles() {
-            if (nativeOffers != null) return nativeOffers.roles();
-            NBTTagList labels = tag().getTagList("candidateRoles", 8);
-            List<String> roles = new ArrayList<>(labels.tagCount());
-            for (int i = 0; i < labels.tagCount(); i++) roles.add(labels.getStringTagAt(i));
-            return roles;
+            if (purposes != null) return purposes;
+            var nativeRoles = nativeOffers == null ? null : nativeOffers.roles();
+            NBTTagList labels = nativeRoles == null ? tag().getTagList("candidateRoles", 8) : null;
+            List<String> roles = new ArrayList<>(candidates.size());
+            for (int i = 0; i < candidates.size(); i++) {
+                String declared = nativeRoles == null ? labels.getStringTagAt(i) : nativeRoles.get(i);
+                roles.add(HologramHatchPresetCatalog.purpose(candidates.get(i), declared));
+            }
+            purposes = java.util.Collections.unmodifiableList(roles);
+            return purposes;
         }
 
         Block block(boolean current) {

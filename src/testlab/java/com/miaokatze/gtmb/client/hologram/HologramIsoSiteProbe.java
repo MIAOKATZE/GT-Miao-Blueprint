@@ -63,18 +63,6 @@ public final class HologramIsoSiteProbe implements AutoCloseable {
         rig = new HologramIsoSiteRig(mc.thePlayer.getUniqueID());
         pointer = new HologramIsoPointer(log);
         future = server(rig::stage);
-        cpw.mods.fml.common.FMLCommonHandler.instance()
-            .bus()
-            .register(this);
-    }
-
-    // SDL polls real buttons every frame. Send the held synthetic motion on every game tick too,
-    // so the camera sees the same physical button until the recorded release.
-    @cpw.mods.fml.common.eventhandler.SubscribeEvent
-    public void holdDrag(cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent event)
-        throws ReflectiveOperationException {
-        if (dragFrames > 0 && event.phase == cpw.mods.fml.common.gameevent.TickEvent.Phase.END
-            && HologramIsoProjectionProbe.inputFocused()) pointer.event(-1, false, 0);
     }
 
     private static <T> CompletableFuture<T> server(Callable<T> fn) {
@@ -398,7 +386,7 @@ public final class HologramIsoSiteProbe implements AutoCloseable {
                 if (!site.editable()) return null;
                 if (dragFrames == 0) {
                     pointer.gui(f, clickX, clickY);
-                    pointer.event(0, true, 0);
+                    pointer.hold();
                     pointer.gui(f, clickX, clickY + 25);
                     pointer.event(-1, false, 0);
                 }
@@ -1228,9 +1216,6 @@ public final class HologramIsoSiteProbe implements AutoCloseable {
     public void close() throws Exception {
         if (closed) return;
         closed = true;
-        cpw.mods.fml.common.FMLCommonHandler.instance()
-            .bus()
-            .unregister(this);
         if (mc.currentScreen instanceof HologramIsoMaterialReviewScreen modal && modal.site() == site)
             modal.returnToWorld();
         if (savedGuiScale >= 0) {
