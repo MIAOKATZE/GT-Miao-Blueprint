@@ -24,7 +24,7 @@ final class HologramCutNameScreen extends HologramMuiScreen {
     private final Object world, connection;
     private final UUID player;
     private final int dimension, slot;
-    private final StringValue draft = new StringValue(text("default"));
+    private final StringValue draft = new StringValue("");
     private boolean finished;
     private String error = "";
 

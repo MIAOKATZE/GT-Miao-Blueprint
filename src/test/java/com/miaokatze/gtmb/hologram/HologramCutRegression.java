@@ -130,12 +130,19 @@ public final class HologramCutRegression {
                 "native network identity retained");
             SimpleAssert.eq(10, tile.getInteger("x"), "original tile snapshot remains immutable");
             NBTTagCompound entry = new NBTTagCompound();
+            entry = HologramCutEntry.directory(entry);
+            SimpleAssert.eq(false, entry.hasKey("name"), "capture must not invent a name before numbering");
             entry.setLong("sequence", 7);
+            NBTTagCompound automatic = HologramCutEntry.wireSummary(entry);
+            SimpleAssert.eq(false, automatic.hasKey("name"), "client localizes automatic names");
+            SimpleAssert.eq(7L, automatic.getLong("sequence"), "automatic name uses the final sequence");
+            entry.setString("name", "剪切 #0");
             SimpleAssert.eq(
-                "剪切 #7",
+                "剪切 #0",
                 HologramCutEntry.wireSummary(entry)
                     .getString("name"),
-                "old entries retain automatic names");
+                "never rewrite an explicit name that resembles a legacy default");
+            entry.removeTag("name");
             SimpleAssert.eq("缓存", HologramCutNaming.checkedName("  缓存  "), "names trim surrounding whitespace");
             SimpleAssert.eq(
                 64,

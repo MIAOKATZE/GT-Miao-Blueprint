@@ -80,7 +80,7 @@ def client_mode(args, config, preparing, blockers):
                 or args.registry.resolve() != host.REGISTRY.resolve() or getattr(args, 'heap_mib', 4096) != 4096
                 or any(getattr(args, p, False) for p in
                        ('remote_linux', 'client_plan', 'client_resource_packs', 'spark', 'opis', 'flamegraph'))):
-            blockers.append('Viaduct projection requires the registered prepared local client, fixed scene and bundle')
+            blockers.append('World projection requires the registered prepared local client, fixed scene and bundle')
     if args.case == GIANT_CASE:
         try:
             giant_fixture()

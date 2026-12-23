@@ -52,7 +52,16 @@ final class GtmbViaductSite {
     volatile boolean stop, restored;
     volatile Throwable failure;
 
-    GtmbViaductSite(HostClientQa owner) {
+    private final PersonalRoad plot;
+    volatile boolean plotReady;
+    private volatile int dimension;
+
+    boolean atPlot(Object localPlayer) throws Exception {
+        return dimension != 0 && n(field(localPlayer,"dimension|field_71093_bK")) == dimension;
+    }
+
+    GtmbViaductSite(HostClientQa owner, boolean editorOnly) {
+        plot=editorOnly ? new PersonalRoad(owner) : null;
         host = owner;
         paris="iso-projection".equals(host.profile);
         if(paris)return;
@@ -125,7 +134,7 @@ final class GtmbViaductSite {
     private boolean authority() {
         try {
             return player != null && world == field(player,"worldObj|field_70170_p")
-                && call(host.integratedServer,"worldServerForDimension|func_71218_a",0)==world
+                && call(host.integratedServer,"worldServerForDimension|func_71218_a",dimension)==world
                 && Boolean.TRUE.equals(call(type("com.miaokatze.miaokatzecore.testlab.LabWorldPolicy"),"owns",world))
                 && UUID.fromString(System.getProperty("miaotest.host.actorUuid")).equals(call(player,"getUniqueID|func_110124_au"))
                 && !Boolean.TRUE.equals(field(field(player,"capabilities|field_71075_bZ"),"isCreativeMode|field_75098_d"))
@@ -133,10 +142,41 @@ final class GtmbViaductSite {
         } catch (Exception e) { throw new IllegalStateException(e); }
     }
 
+    // The held item is a copy of the compatible model verified by the batch test.
+    private volatile Object requestedHatch;
+    private double[] viewpoint;
+    volatile int hatchSlot=-1;
+    private int projectorSlot;
+    private Object sample;
+
+    void requestHatch(Object stack,double x,double y,double z,float yaw,float pitch) {
+        viewpoint=new double[]{x,y,z,yaw,pitch};
+        requestedHatch=stack;
+    }
+
+    private void supplyHatch() throws Exception {
+        require(plot!=null && authority() && sample==null,"Invalid hatch fixture owner");
+        projectorSlot=n(field(inventory,"currentItem|field_70461_c"));
+        int target=free(true);
+        sample=requestedHatch;
+        call(inventory,"setInventorySlotContents|func_70299_a",target,sample);
+        call(inventory,"markDirty|func_70296_d");
+        call(field(player,"playerNetServerHandler|field_71135_a"),"setPlayerLocation|func_147364_a",
+            viewpoint[0],viewpoint[1],viewpoint[2],(float)viewpoint[3],(float)viewpoint[4]);
+        requestedHatch=null;
+        hatchSlot=target;
+    }
+
     void advance() throws Exception {
         if (restored) return;
         if (stop) { restore(); return; }
         if (world==null) { setup(); return; }
+        if (plot!=null && !borrowedActor) {
+            if (!plotReady)return;
+            equip();
+            return;
+        }
+        if (requestedHatch!=null) { supplyHatch(); return; }
         if (requested==ready) return;
         require(authority(), "Owned actor no longer holds the registered projector");
         int end=Math.min(cursor+12,MARKS[requested]);
@@ -187,6 +227,20 @@ final class GtmbViaductSite {
         originalZ=((Number)field(player,"posZ|field_70161_v")).doubleValue();
         originalYaw=((Number)field(player,"rotationYaw|field_70177_z")).floatValue();originalPitch=((Number)field(player,"rotationPitch|field_70125_A")).floatValue();
         inventory=field(player,"inventory|field_71071_by");slot=n(field(inventory,"currentItem|field_70461_c"));
+        if(plot!=null) {
+            Object target=plot.create(player);
+            plot.enter(165,7,183);
+            world=target;
+            dimension=plot.dimension();
+            moved=true;
+            return;
+        }
+        equip();
+    }
+
+    private void equip() throws Exception {
+        require(field(player,"worldObj|field_70170_p")==world && inventory==field(player,"inventory|field_71071_by"),
+            "World or inventory changed while joining the plot");
         int project=free(true);
         tool=ctor("net.minecraft.item.ItemStack",type("net.minecraft.item.Item"),field(type("com.miaokatze.gtmb.register.ProjectorRegistry"),"projector"),int.class,1,int.class,0);
         call(inventory,"setInventorySlotContents|func_70299_a",project,tool);
@@ -198,6 +252,7 @@ final class GtmbViaductSite {
             call(inventory,"setInventorySlotContents|func_70299_a",free(false),
                 stack(material(e.getKey()),Math.min(64,left),e.getKey().equals("stained_glass")?3:0));
         call(inventory,"markDirty|func_70296_d");
+        if(plot!=null)return;
         call(world,"setWorldTime|func_72877_b",4200L);
         if(paris) {
             // The owned integrated save is discarded in its entirety after the client disconnects.
@@ -243,7 +298,17 @@ final class GtmbViaductSite {
     }
     private void restore() throws Exception {
         if(world!=null && borrowedActor) {
+            if(sample!=null && field(player,"inventory|field_71071_by")==inventory
+                && call(player,"getHeldItem|func_70694_bm")==sample
+                && call(inventory,"getStackInSlot|func_70301_a",projectorSlot)==tool)
+                set(inventory,"currentItem|field_70461_c",projectorSlot);
             require(authority(),"Unexpected actor in cleanup");
+            if (dimension!=0) {
+                plot.leave((int)Math.floor(originalX),(int)Math.floor(originalY),(int)Math.floor(originalZ));
+                dimension=0;
+                world=call(host.integratedServer,"worldServerForDimension|func_71218_a",0);
+                require(authority(),"Unexpected actor after leaving PersonalSpace");
+            }
             if (moved) call(field(player,"playerNetServerHandler|field_71135_a"),"setPlayerLocation|func_147364_a",
                 originalX,originalY,originalZ,originalYaw,originalPitch);
             for(int i=0;i<cursor;i++) {

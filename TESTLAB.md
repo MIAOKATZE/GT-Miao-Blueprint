@@ -33,7 +33,7 @@ python -B -X utf8 GT-Miao-Blueprint/src/testlab/encode_iso_film.py "$c/field-5d.
 
 ## 蓝图编辑器
 
-在 `iso-projection` 下单独设置 `GTMB_TESTLAB_ISO_EDITOR_ONLY=1`，从空工作区首次载入工业高炉，检查相机位于机器正面，并录制信道、线圈和教程开关。查看 `iso-editor.json` 与 `screenshots/iso-rail.png` 核对标尺和正面。此入口与现场控制器专测、5D 小窗场景互斥。
+在 `iso-projection` 下单独设置 `GTMB_TESTLAB_ISO_EDITOR_ONLY=1`，从空工作区首次载入工业高炉，检查相机位于机器正面，并录制信道、线圈和教程开关。查看 `iso-editor.json` 与 `screenshots/iso-rail.png` 核对标尺和正面。编辑器实景默认使用 PersonalSpace 常昼道路地块。设置 `GTMB_TESTLAB_ISO_EDITOR_ONLY=hatches` 还会录制批量换仓和世界中点选投影仓室、调整朝向的过程，检查 `iso-hatch-batch.json` 、`iso-world-edit.json` 和 `held-hatch.json`。第一人称阶段由专用快捷栏切换到能源仓，准星命中后走原生右击处理，读回目标仓位的型号与锁定落点。此入口与现场控制器专测、5D 小窗场景互斥。
 
 验证巨型蒸汽轮机机组时，在上述编辑器场景追加 `GTMB_TESTLAB_TURBINE=1`，并将 GTSR、GTSWN 普通运行包纳入测试依赖。用真实控制器比对原生判定、手选列表与可用朝向，再同时替换七种仓室。重载后按控制器相对坐标核对型号与物品标签，查看回执 `checks.editor.turbine`。
 

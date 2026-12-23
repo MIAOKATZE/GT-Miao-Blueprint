@@ -168,8 +168,6 @@ final class HologramCutEntry {
                 entry.getTag(key)
                     .copy());
         }
-        if (result.getString("name")
-            .isEmpty()) result.setString("name", "剪切 #" + entry.getLong("sequence"));
         return result;
     }
 
@@ -186,7 +184,7 @@ final class HologramCutEntry {
         } catch (IOException invalid) {
             name = "";
         }
-        result.setString("name", name.isEmpty() ? "剪切 #" + sequence : name);
+        if (!name.isEmpty()) result.setString("name", name);
         for (String key : new String[] { "x", "y", "z", "dimension", "sizeX", "sizeY", "sizeZ", "blocks",
             "selectedCells" }) {
             if (entry.hasKey(key, 3)) result.setInteger(key, entry.getInteger(key));

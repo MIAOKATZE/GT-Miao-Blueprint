@@ -50,6 +50,8 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
         int[] pivot = local.pivot(), at = local.anchor();
         for (var cell : plan.state.cells) {
             if (!HologramLocalControllerEdits.isNativeHatch(cell.targetStack) || cell.dy != 0 || cell.dz != 2) continue;
+            // On a second visit the order of the two EBF hatches can change after rebuilding the plan.
+            if (hatch != null && (cell.dx != hatch.dx || cell.dy != hatch.dy || cell.dz != hatch.dz)) continue;
             var delta = local.previewPose()
                 .apply(cell.dx - pivot[0], cell.dy - pivot[1], cell.dz - pivot[2]);
             var projected = frame.project(at[0] + delta[0] + .5, at[1] + delta[1] + .5, at[2] + delta[2] + .5);
@@ -64,10 +66,12 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
             if (hit == null || hit.x != cell.dx || hit.y != cell.dy || hit.z != cell.dz) continue;
             pointer.gui(frame, x, y);
             click();
+            boolean revisit = hatch != null;
             hatch = (HologramState.Cell) read("cell");
             require(
                 hatch != null && hatch.dx == hit.x && hatch.dy == hit.y && hatch.dz == hit.z,
                 "Picked wrong EBF hatch " + hit.x + "/" + hit.y + "/" + hit.z + " " + read("message"));
+            if (revisit) return true;
             oldFacing = (int) read("facing");
             log.addProperty("oldFacing", oldFacing);
             log.addProperty("offset", hatch.dx + "/" + hatch.dy + "/" + hatch.dz);

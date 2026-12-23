@@ -1,0 +1,163 @@
+[English](./README.md) · 简体中文
+
+<p align="center">
+  <a href="README/GTMB.png"><img src="README/GTMB.png" width="640" alt="猫猫蓝图 GTMB"></a>
+</p>
+
+<h1 align="center">GT-Miao-Blueprint</h1>
+<p align="center"><strong><em>猫猫蓝图 · GTNH 等距视角编辑、多方块结构预览、图文蓝图与生存施工模组</em></strong></p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="代码许可 AGPL-3.0" src="https://img.shields.io/badge/License-AGPL--3.0-blue.svg"></a>
+  <img alt="Minecraft 1.7.10" src="https://img.shields.io/badge/Minecraft-1.7.10-blue.svg">
+  <img alt="Forge 10.13.4.1614" src="https://img.shields.io/badge/Forge-10.13.4.1614-blue.svg">
+  <img alt="GTMB 最新版本" src="https://img.shields.io/github/v/release/MIAOKATZE/GT-Miao-Blueprint?label=GTMB&amp;color=green">
+  <a href="https://github.com/GTNewHorizons/GT-New-Horizons-Modpack"><img alt="GTNH 2.9.0-2.9.3" src="https://img.shields.io/badge/GTNH-2.9.0--2.9.3-orange.svg"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases/latest">下载最新版</a> ·
+  <a href="https://miaokatze.com/guide/gtmb">中文 Wiki</a> ·
+  <a href="https://miaokatze.com/blueprints">喵猫蓝图站</a> ·
+  <a href="API.md">公开 API</a>
+</p>
+
+## 基本信息
+
+| 项目 | 说明 |
+| --- | --- |
+| **源码版本** | [`v1.0.44`](https://github.com/MIAOKATZE/GT-Miao-Blueprint/tree/v1.0.44) |
+| **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**，2.9.0–2.9.2 静态兼容核对） |
+| **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
+| **运行环境** | 客户端与服务端 |
+| **必需前置** | **[MIAOKATZE Core 1.0.22+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
+
+---
+
+## 投影仪与三种工作模式
+
+<p align="center">
+  <a href="README/items/neko_hologram_projector.webp"><img src="README/items/neko_hologram_projector.webp" height="68" alt="猫猫蓝图全息投影仪"></a>&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="README/items/decoration_voucher.webp"><img src="README/items/decoration_voucher.webp" height="68" alt="猫猫装饰抵用券"></a><br>
+  <em>猫猫蓝图全息投影仪 · 猫猫装饰抵用券</em>
+</p>
+
+**猫猫蓝图（GTMB）** 用一把全息投影仪完成多方块设计、厂区规划和生存施工。从一台工业高炉到整座基地，投影都能与现场方块逐格对照。
+
+| 模式 | 用途 |
+| --- | --- |
+| **蓝图** | 采集建筑、编辑多方块结构、核对材料，按投影建造或改建。 |
+| **剪切** | 连同机器配置和库存暂存选区，整片搬迁或恢复原位。 |
+| **拆除** | 自上而下拆解选区，按指定去向回收掉落物。 |
+
+<p align="center">
+  <a href="README/scenes/campus.png"><img src="README/scenes/campus.png" width="840" alt="厂区与道路布局（主基地蓝图由 Nxer 制作）"></a><br>
+  <em>厂区与道路布局（主基地蓝图由 Nxer 制作）</em>
+</p>
+
+## 区域蓝图与等距视角
+
+第一人称和等距视角共用同一份投影。第一人称小窗可以独立取景，等距视角能同时看到建筑轮廓、道路和区块边界。透视切片可逐层查看外墙内的机器、管道和线缆。
+
+<p align="center">
+  <a href="README/scenes/large-first.png"><img src="README/scenes/large-first.png" width="48%" alt="跨区块蓝图投影"></a>
+  <a href="README/scenes/large-slice.png"><img src="README/scenes/large-slice.png" width="48%" alt="透视切片下的内部布局"></a><br>
+  <em>跨区块蓝图投影 · 透视切片下的内部布局</em>
+</p>
+
+<p align="center">
+  <a href="README/scenes/small-first.png"><img src="README/scenes/small-first.png" width="48%" alt="第一人称落位"></a>
+  <a href="README/scenes/small-iso.png"><img src="README/scenes/small-iso.png" width="48%" alt="等距视角下的同一投影"></a><br>
+  <em>第一人称落位 · 等距视角下的同一投影</em>
+</p>
+
+- **复合选区**　长方体与多边形选区支持连续加选、减选、合并去重、撤销和重做，可单独保留不规则厂房或绕开已有产线。
+- **三维编辑**　支持多选、框选、剪切复制、沿轴移动、水平和垂直旋转，以及批量替换方块与材质。
+- **编组排布**　可核验且未封存的本地蓝图可同时排布最多 **8 份**（含原件）。整组支持移动、旋转、等距排列和边缘吸附，标尺显示尺寸与区块跨度。各份投影独立核对材料和施工进度。
+
+## 多方块结构与仓室
+
+MUI2 工作台支持按类别和名称检索控制器，也能读取现场机器。原位投影沿用控制器的位置与朝向，区分缺失、冲突和尚未判定的方块，列出改建所需材料。
+
+<p align="center">
+  <a href="README/ui/controller-picker-zh.png"><img src="README/ui/controller-picker-zh.png" width="840" alt="多方块控制器"></a><br>
+  <em>多方块控制器</em>
+</p>
+
+### 结构信道
+
+整机等级与各部件信道可以联动，也能分别指定。工业高炉的加热线圈信道覆盖两层共 **16 格**线圈，预览同步显示材质与影响范围。
+
+<p align="center">
+  <a href="README/scenes/coil.png"><img src="README/scenes/coil.png" width="840" alt="工业高炉的加热线圈信道"></a><br>
+  <em>工业高炉的加热线圈信道</em>
+</p>
+
+### 事件模式下的投影交互
+
+第一人称下，锁定的结构投影支持点选仓位、更换或清除仓室。手持兼容仓室时，可以直接把它应用到投影格。等距视角支持从物品栏或 **36 格仓室记录栏** 取用仓室，连续替换多个位置。变更先显示在投影中，现场机器在施工前保持原状。
+
+<p align="center">
+  <a href="README/scenes/world-hatch.png"><img src="README/scenes/world-hatch.png" width="840" alt="工业高炉投影上的仓室选择与朝向调整"></a><br>
+  <em>工业高炉投影上的仓室选择与朝向调整</em>
+</p>
+
+### 仓室与预设
+
+仓室可按 ME 输入、蒸汽输出、无线链路等用途筛选，支持从背包直接替换和单格定向。批量替换会检查型号与朝向是否兼容，并保留每个仓室原有的朝向。常用搭配可保存为 **64 套**预设，每套最多 **128 种、512 个**仓室。
+
+<p align="center">
+  <a href="README/scenes/hatches.png"><img src="README/scenes/hatches.png" width="48%" alt="批量替换仓室"></a>
+  <a href="README/scenes/furnace.png"><img src="README/scenes/furnace.png" width="48%" alt="保留各仓室的朝向"></a><br>
+  <em>批量替换仓室 · 保留各仓室的朝向</em>
+</p>
+
+## 剪切搬迁与拆除回收
+
+**剪切暂存**按玩家和存档独立保存，最多 **64 项**。每项都有独立的三维预览，机器的方块实体数据、配置和库存随结构保留。粘贴时，选区中的空气也会覆盖目标方块，成功放置或恢复原位后消耗这份暂存。
+
+<p align="center">
+  <a href="README/scenes/storage.png"><img src="README/scenes/storage.png" width="840" alt="剪切暂存与三维预览"></a><br>
+  <em>剪切暂存与三维预览</em>
+</p>
+
+<p align="center">
+  <a href="README/scenes/original.png"><img src="README/scenes/original.png" width="48%" alt="搬迁前"></a>
+  <a href="README/scenes/relocated.png"><img src="README/scenes/relocated.png" width="48%" alt="橙色模块从左侧移到右侧"></a><br>
+  <em>搬迁前 · 橙色模块从左侧移到右侧</em>
+</p>
+
+**拆除**保留不可破坏的方块，掉落物可送往物品栏、背包容器或 AE 网络。网络断开时拆除暂停，未送达的物品会保留。剩余任务可随时取消。
+
+<p align="center">
+  <a href="README/scenes/destination.png"><img src="README/scenes/destination.png" width="48%" alt="回收去向"></a>
+  <a href="README/scenes/salvaged.png"><img src="README/scenes/salvaged.png" width="48%" alt="拆除后保留相邻模块"></a><br>
+  <em>回收去向 · 拆除后保留相邻模块</em>
+</p>
+
+## 材料核对与生存施工
+
+- **供料与合成**　材料清单汇总背包、相邻容器和已绑定 ME 网络中的库存，列出缺口与替代材料。可合成的缺料支持直接向 AE2 下单。
+- **装饰抵扣**　猫猫装饰抵用券可抵扣符合条件的建筑装饰材料。机器、管道、流体与能量仍按实际需求消耗。
+- **施工反馈**　服务端核验领地权限和材料。受理后才播放建造动画，受阻位置会单独标记，连续施工保留当前取景。异常中断时可核对施工记录，恢复已扣材料或暂存状态。
+
+## 图文蓝图与蓝图库
+
+LittleTiles 小瓷砖支持立体文字、厂区标牌和像素画。文字蓝图可调整字体、字号、颜色与排版，图片蓝图保留像素细节。两者都可随建筑保存与搬迁。
+
+<p align="center">
+  <a href="README/ui/lettering-zh.png"><img src="README/ui/lettering-zh.png" width="48%" alt="文字蓝图"></a>
+  <a href="README/ui/picture-zh.png"><img src="README/ui/picture-zh.png" width="48%" alt="图片蓝图"></a><br>
+  <em>文字蓝图 · 图片蓝图</em>
+</p>
+
+蓝图库支持本地收藏、三维预览和服务器共享。私用蓝图与公开蓝图分开管理，公开导出会过滤敏感坐标、玩家身份与私有网络配置。剪切暂存独立保存在原存档中。
+
+## 许可与来源
+
+代码采用 [AGPLv3](LICENSE) 及[合理附加条款](AGPL-ADDITIONAL-TERMS.zh-CN.md)，指定独立素材采用 [CC BY-NC-ND 4.0](ASSET-LICENSE.zh-CN.md)。两项许可自 v0.3.21 起分别适用，既有有效授权不受影响。[署名、第三方例外与合规声明](NOTICE.zh-CN.md) · [素材范围](LICENSES/asset-scope.json)
+
+猫猫蓝图源自 [GT-Interesting-Thing](https://github.com/MIAOKATZE/GT-Interesting-Thing)，现由 GTMB 独立维护。
+
+[社区扩展与公开 API](API.md) · [版本记录](https://github.com/MIAOKATZE/GT-Miao-Blueprint/releases)

@@ -217,7 +217,7 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
                     return true;
                 });
             row.tooltipBuilder(t -> {
-                t.addLine(entry.getString("name"));
+                t.addLine(displayName(entry));
                 t.addLine(details(entry));
                 t.addLine(id);
             });
@@ -234,13 +234,19 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
         }
     }
 
+    private static String displayName(NBTTagCompound entry) {
+        String name = entry.getString("name");
+        return "#" + entry.getLong("sequence")
+            + "  "
+            + (name.isEmpty() ? HologramCutClient.text("name.default") : name);
+    }
+
     private String rowText(NBTTagCompound entry) {
         int width = Math.max(
             24,
             embedded ? list.getArea()
                 .w() - 16 : (panelWidth - 34) * 34 / 100 - 24);
-        return trim("#" + entry.getLong("sequence") + "  " + entry.getString("name"), width) + "\n"
-            + trim(details(entry), width);
+        return trim(displayName(entry), width) + "\n" + trim(details(entry), width);
     }
 
     private NBTTagCompound selectedEntry() {
@@ -251,7 +257,7 @@ final class HologramCutStorageBrowserView extends ParentWidget<HologramCutStorag
 
     private String selectedName() {
         NBTTagCompound entry = selectedEntry();
-        return entry == null ? "" : "#" + entry.getLong("sequence") + "  " + entry.getString("name");
+        return entry == null ? "" : displayName(entry);
     }
 
     private static String details(NBTTagCompound entry) {

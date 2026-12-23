@@ -64,7 +64,8 @@ public final class GtmbViaductGallery {
     private Object preview, oldHud, oldFov, oldClouds, oldDistance;
     private int index, settle, renders, surveyTicks;
     private boolean attached;
-    private final boolean editorOnly = "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
+    private final boolean hatchEdit = "hatches".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
+    private final boolean editorOnly = hatchEdit || "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
 
     public GtmbViaductGallery(HostClientQa qa) {
         host=qa;
@@ -76,7 +77,7 @@ public final class GtmbViaductGallery {
             && !"1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")), "Invalid 5D mode");
         require("gtmb".equals(host.module) && (iso || "viaduct-showcase".equals(host.profile)) && host.ownedIntegrated(),
             "Only the registered integrated viaduct gallery may enter this driver");
-        site=new GtmbViaductSite(host);
+        site=new GtmbViaductSite(host,editorOnly);
     }
 
     @SuppressWarnings({"unchecked","rawtypes"})
@@ -124,8 +125,12 @@ public final class GtmbViaductGallery {
                 "Client projection of fixed blueprint + actual survival placement kernel. No claim about GUI commands, throughput or automation.");
             host.finish(error);return;
         }
+        // The respawn packet resets the active slot. Equip only after the client has joined the new world.
+        if(editorOnly && !site.plotReady && player!=null && world!=null && site.atPlot(player)
+            && field(mc,"currentScreen|field_71462_r")==null)site.plotReady=true;
         if(site.stop || site.ready!=index || world==null || player==null)return;
         try {
+            if(editorOnly && editorProbe==null && (!site.atPlot(player) || ++settle<60))return;
             if(!fieldMode.isEmpty()) { fieldTick(); return; }
             if(editorProbe!=null) { editorTick(); return; }
             if(iso && index==0 && (editorOnly || "1".equals(System.getenv("GTMB_TESTLAB_ISO_SITE_ONLY")))) {
@@ -316,6 +321,7 @@ public final class GtmbViaductGallery {
     }
 
     private void editorTick() throws Exception {
+        if(heldStep!=0) { heldTick(); return; }
         String shot=(String)call(editorProbe,"advance");
         if(shot==null)return;
         if("editor".equals(shot)) {
@@ -326,7 +332,7 @@ public final class GtmbViaductGallery {
             finishFilm(EDITOR);
             host.check("gallery.editor",photos.size()==before+EDITOR.length && site.ledger.size()==1,
                 "Carried EBF channel list, coil choices, back, ISO lesson and Escape. No edit or placement requested.");
-            if(editorOnly) {
+            if(editorOnly && !hatchEdit) {
                 site.stop=true;
                 return;
             }
@@ -345,6 +351,7 @@ public final class GtmbViaductGallery {
             finishFilm(new String[]{"world-selected","world-facing","world-updated"});
             host.check("gallery.world-edit",host.result.getAsJsonObject("editor").getAsJsonObject("worldEdit").get("replayedInPlace").getAsBoolean(),
                 "ISO clicked a visible hatch, changed its facing and replayed the EBF at the same pose.");
+            if(hatchEdit)startHeld();
         } else if("controllerBuild".equals(shot)) {
             beginFilm("iso-controller-build");
             JsonObject build=host.result.getAsJsonObject("editor").getAsJsonObject("controllerBuild");
@@ -410,6 +417,115 @@ public final class GtmbViaductGallery {
         } else {
             require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
             clip.addProperty(shot,framesNs.size()-1);
+        }
+    }
+
+    private int heldStep, toolSlot;
+    private long heldSince;
+    private Object placement, beforeHeld, hatchModel;
+    private int hx,hy,hz,inspectionTurns;
+
+    private void heldNext() {
+        heldSince=System.nanoTime();
+        System.out.println("GTMB held hatch step "+(++heldStep));
+    }
+
+    private void startHeld() throws Exception {
+        Object probe=field(editorProbe,"world"), cell=field(probe,"hatch");
+        placement=field(probe,"local");
+        call(field(probe,"panel"),"finish");
+        call(field(probe,"camera"),"close");
+        beforeHeld=call(placement,"display");
+        int[] pivot=(int[])call(placement,"pivot"), at=(int[])call(placement,"anchor");
+        hx=n(field(cell,"dx"));hy=n(field(cell,"dy"));hz=n(field(cell,"dz"));
+        int[] d=(int[])call(call(placement,"previewPose"),"apply",hx-pivot[0],hy-pivot[1],hz-pivot[2]);
+        int[] normal=(int[])call(call(placement,"previewPose"),"apply",0,0,1);
+        hatchModel=field(field(editorProbe,"batch"),"oldModel");
+        double yaw=Math.toDegrees(Math.atan2(normal[0],-normal[2]));
+        site.requestHatch(call(hatchModel,"copy|func_77946_l"),at[0]+d[0]+.5+normal[0]*4.25,
+            at[1]+d[1],at[2]+d[2]+.5+normal[2]*4.25,(float)yaw,(float)Math.toDegrees(Math.atan2(.96,4.25)));
+        heldNext();
+    }
+
+    private void heldTick() throws Exception {
+        long ms=(System.nanoTime()-heldSince)/1000000;
+        require(ms<12000,"No held hatch progress at "+heldStep);
+        Object mc=host.mc, actor=field(mc,"thePlayer|field_71439_g"), bag=field(actor,"inventory|field_71071_by");
+        Class<?> input=type(CLIENT+"HologramProjectionInput");
+        if(heldStep==1) {
+            if(site.hatchSlot<0 || ms<900 || call(bag,"getStackInSlot|func_70301_a",site.hatchSlot)==null)return;
+            toolSlot=n(field(bag,"currentItem|field_70461_c"));
+            call(type(CLIENT+"HologramIsoProjectionProbe"),"editFocus",true);
+            set(field(mc,"gameSettings|field_71474_y"),"fovSetting|field_74334_X",96f);
+            beginFilm("held-hatch");
+            heldNext();
+        } else if(heldStep==2 && ms>1800) {
+            set(bag,"currentItem|field_70461_c",site.hatchSlot);
+            clip.addProperty("equipped",framesNs.size()-1);
+            heldNext();
+        } else if(heldStep==3 && ms>2100) {
+            Object held=call(actor,"getHeldItem|func_70694_bm");
+            require(Boolean.TRUE.equals(call(hatchModel,"isItemEqual|func_77969_a",held)),"Hatch slot changed");
+            Object hit=call(input,"aim",mc,call(placement,"worldDisplay",mc,System.nanoTime()),false);
+            require(hit!=null && n(field(hit,"x"))==hx && n(field(hit,"y"))==hy && n(field(hit,"z"))==hz,
+                "Crosshair missed EBF hatch: "+hit);
+            require(Boolean.TRUE.equals(call(input,"firstPerson",mc,1)),"Native right-click was rejected");
+            clip.addProperty("applied",framesNs.size()-1);
+            heldNext();
+        } else if(heldStep==4 && ms>900) {
+            Object updated=call(placement,"display");
+            if(beforeHeld==updated)return;
+            boolean matched=false;
+            for(Object c:(List<?>)field(updated,"cells")) {
+                if(n(field(c,"dx"))==hx && n(field(c,"dy"))==hy && n(field(c,"dz"))==hz)
+                    matched=Boolean.TRUE.equals(call(hatchModel,"isItemEqual|func_77969_a",field(c,"targetStack")));
+            }
+            host.check("gallery.held-hatch",matched && !Boolean.TRUE.equals(call(placement,"submitting"))
+                && Boolean.TRUE.equals(call(placement,"locked")) && call(placement,"spot").equals(field(field(editorProbe,"world"),"spot")),
+                "Native first-person right-click changed the aimed EBF cell in the same locked projection.");
+            clip.addProperty("verified",framesNs.size()-1);
+            heldNext();
+        } else if(heldStep==5 && ms>2200) {
+            set(bag,"currentItem|field_70461_c",toolSlot);
+            heldNext();
+        } else if(heldStep>=6 && ms>1100) {
+            inspectHeld(ms);
+        }
+    }
+
+    // Reuse the normal ISO pointer and candidate panel to show the readback on the private desktop.
+    private void inspectHeld(long ms) throws Exception {
+        Object probe=field(editorProbe,"world"), camera=field(probe,"camera");
+        if(heldStep==6) {
+            call(camera,"open");
+            heldNext();
+            return;
+        }
+        Object frame=call(camera,"navigationFrame");
+        if(frame==null || !Boolean.TRUE.equals(call(frame,"pickReady")))return;
+        if(heldStep==7) {
+            call(call(camera,"controls"),"zoom",2.2);
+            call(field(probe,"pointer"),"dockPoint",frame,field(type(CLIENT+"HologramDockFace$Action"),"STRUCTURE"));
+            call(probe,"click");
+            heldNext();
+        } else if(heldStep==8) {
+            Object plan=field(field(probe,"panel"),"plan");
+            if(plan==null || field(plan,"state")==null)return;
+            if (!Boolean.TRUE.equals(call(probe,"aimAtHatch",frame,plan))) {
+                require(++inspectionTurns<4,"Replaced hatch hidden from every angle");
+                call(call(camera,"controls"),"rotate",90,0);
+                heldSince=System.nanoTime();
+                return;
+            }
+            Object c=field(probe,"hatch");
+            require(n(field(c,"dx"))==hx && n(field(c,"dy"))==hy && n(field(c,"dz"))==hz
+                && Boolean.TRUE.equals(call(hatchModel,"isItemEqual|func_77969_a",field(c,"targetStack"))),
+                "Inspected hatch does not match the applied stack");
+            heldNext();
+        } else if(heldStep==9 && ms>2900) {
+            clip.addProperty("inspected",framesNs.size()-1);
+            finishFilm(new String[]{"equipped","applied","verified","inspected"});
+            site.stop=true;
         }
     }
 
