@@ -363,9 +363,12 @@ public final class HologramClientSavedPlacementRegression {
                             newerLease = field(HologramLocalPlacement.class, "nativeLease").get(placement);
                             newProjection = true;
                         }
-                        HologramClientRemoteNativePlacement.tick(client);
+                        // The second server drain can also emit NEED. In the replacement round, let the
+                        // next iteration replace the file before the client can read its first frame.
+                        if (round != 6 || superseded) HologramClientRemoteNativePlacement.tick(client);
                         Thread.sleep(1);
                     }
+                    if (round == 6) SimpleAssert.that(superseded, "source replaced on the first cache miss");
                     server.serverQueue();
                     bridge.tick();
                     client.drain();
