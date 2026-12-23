@@ -85,7 +85,7 @@ public final class GtmbEbfActionsProbe {
     }
 
     public static boolean ebfSlice(String profile) {
-        return EBF_COLD_PROFILE.equals(profile) || EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile)
+        return "gtnl-steam-extruder".equals(profile) || EBF_COLD_PROFILE.equals(profile) || EBF_REOPEN_PROFILE.equals(profile) || EBF_SHARED_PROFILE.equals(profile)
             || EBF_DEMOLITION_PREVIEW_PROFILE.equals(profile) || EBF_DEMOLITION_EXECUTION_PROFILE.equals(profile)
             || EBF_DEMOLITION_DISCONNECT_PROFILE.equals(profile)
             || coilProfile(profile);

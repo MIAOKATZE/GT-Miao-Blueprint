@@ -40,7 +40,7 @@ public final class HologramInstalledNativeTargetMatrix {
     public HologramInstalledNativeTargetMatrix() {
         for (int modules = 1; modules <= 4; modules++)
             cases.add(new Case(COLLIDER, ExtendedFacing.NORTH_NORMAL_NONE, modules, 0));
-        for (HologramFourMachineSpec spec : HologramFourMachineSpec.values())
+        for (HologramFourMachineSpec spec : HologramFourMachineSpec.standardMachines())
             for (ExtendedFacing facing : spec.orientations()) cases.add(new Case(spec.className, facing, 1, 0));
         for (ExtendedFacing facing : new ExtendedFacing[] { ExtendedFacing.NORTH_NORMAL_NONE,
             ExtendedFacing.EAST_NORMAL_NONE }) {

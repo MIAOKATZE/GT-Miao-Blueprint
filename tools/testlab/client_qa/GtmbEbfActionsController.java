@@ -196,6 +196,9 @@ public final class GtmbEbfActionsController {
                 host.check(host.profile, demolitionReopened && report.has("ebfDemolitionDisconnectPassed")
                     && report.get("ebfDemolitionDisconnectPassed").getAsBoolean() && report.get("passed").getAsBoolean(),
                     "Ordinary logout after seven real removals, same actor with a new connection, no replay or delivery");
+            } else if ("gtnl-steam-extruder".equals(host.profile)) {
+                host.check(host.profile, report.has("gtnlBuildPassed") && report.get("gtnlBuildPassed").getAsBoolean()
+                    && report.get("passed").getAsBoolean(), "Existing controller, 155 paid blocks including 36 reinforced glass");
             } else if (GtmbEbfActionsProbe.coilProfile(host.profile)) {
                 boolean baseline = "ebf-coil-replace-baseline".equals(host.profile);
                 String proof = baseline ? "ebfCoilBaselineRefusalPassed" : "ebfCoilReplacementPassed";

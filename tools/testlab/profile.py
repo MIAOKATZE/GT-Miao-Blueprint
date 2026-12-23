@@ -18,7 +18,7 @@ TEXT_EDITOR_CASE = 'text-editor-v8'
 GIANT_CASE = 'giant-native-edit'
 VIADUCT_CASE = 'viaduct-showcase'
 ISO_CASE = 'iso-projection'
-CLIENT_CASES = ('client-ui', VIADUCT_CASE, ISO_CASE, 'world-projection-events', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
+CLIENT_CASES = ('client-ui', VIADUCT_CASE, ISO_CASE, 'world-projection-events', 'gtnl-steam-extruder', 'ebf-actions', *EBF_COIL_CASES, EBF_COLD_CASE, EBF_REOPEN_CASE, EBF_SHARED_CASE,
                 EBF_DEMOLITION_PREVIEW_CASE, EBF_DEMOLITION_EXECUTION_CASE, EBF_DEMOLITION_DISCONNECT_CASE,
                 NATIVE_STRUCTURE_ACTIONS_CASE, TEXT_EDITOR_CASE, GIANT_CASE,
                 'preview-performance',
@@ -139,6 +139,9 @@ def client_details(mode):
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode == EBF_DEMOLITION_DISCONNECT_CASE:
         return {'topology': 'native-integrated-world-GT-demolition-disconnect-relogin', 'ownedIntegrated': True,
+                'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
+    if mode == 'gtnl-steam-extruder':
+        return {'topology': 'native-integrated-world-GTNL-steam-extruder', 'ownedIntegrated': True,
                 'businessRecoveryRequired': True, 'controller': 'miaotest.host.GtmbEbfActionsController'}
     if mode in ('ebf-actions', 'preview-performance', 'center-construction-timing'):
         return {'topology': 'native-integrated-world-GT-three-actions', 'ownedIntegrated': True,

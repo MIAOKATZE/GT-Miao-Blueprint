@@ -219,18 +219,8 @@ public final class HologramClientStockNative {
                 waitForServer(attempt);
                 return true;
             }
-            if (active == attempt && attempt.placing()
-                && attempt.owner.view instanceof HologramScreen screen
-                && attempt.owner.visible.getAsBoolean())
-                HologramAssemblyAnimation.approach(
-                    issued.key()
-                        .request(),
-                    issued.key()
-                        .sequence(),
-                    screen.ui.session.state(),
-                    false);
             HologramStockActionTrace.event("client.sent", issued.key(), "BEGIN");
-            if (attempt.owner.visible.getAsBoolean()) attempt.owner.notice
+            if (active == attempt && !attempt.started && attempt.owner.visible.getAsBoolean()) attempt.owner.notice
                 .accept(projectorOr("stock.submitted", "已提交%1$s请求，等待服务器确认。", attempt.operationLabel()));
             return true;
         }
@@ -264,6 +254,14 @@ public final class HologramClientStockNative {
             if (!attempt.started && (reply.phase() == Phase.ACCEPTED || reply.phase() == Phase.ACTIVE
                 || reply.phase() == Phase.COMPLETE)) {
                 attempt.started = true;
+                // Retain the preview before the acceptance callback closes the material window.
+                // BEGIN alone can still be refused, in which case nothing should appear to move.
+                if (reply.phase() == Phase.ACCEPTED && !attempt.stopSent
+                    && attempt.placing()
+                    && attempt.owner.view instanceof HologramScreen screen
+                    && attempt.owner.visible.getAsBoolean())
+                    HologramAssemblyAnimation
+                        .approach(attempt.key.request(), attempt.key.sequence(), screen.ui.session.state(), false);
                 attempt.owner.started.run();
             }
             int previous = attempt.placed;
@@ -310,6 +308,7 @@ public final class HologramClientStockNative {
                     "%1$s结果待核定，已确认 %2$s 格。",
                     attempt.operationLabel(),
                     attempt.placed) + (reason.isEmpty() ? "" : " " + reason);
+                case REFUSED -> reason.isEmpty() ? projectorOr("stock.submit_failed", "未提交施工，请检查当前状态后重试。") : reason;
                 default -> reason;
             };
             rememberTerminal(attempt.context, status, now);

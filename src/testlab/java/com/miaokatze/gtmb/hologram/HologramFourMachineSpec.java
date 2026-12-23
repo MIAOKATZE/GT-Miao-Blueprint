@@ -24,7 +24,13 @@ public enum HologramFourMachineSpec {
     EXTRUDER("extruder", 15549, "gregtech.common.tileentities.machines.multi.MTEIndustrialExtruder", 9, 4, 4),
     FLUID_EXTRACTOR("fluid-extractor", 2730, "gregtech.common.tileentities.machines.multi.MTELargeFluidExtractor", 5, 9,
         5),
-    PRECISE_ASSEMBLER("precise-assembler", 32018, "goodgenerator.blocks.tileEntity.MTEPreciseAssembler", 9, 5, 5);
+    PRECISE_ASSEMBLER("precise-assembler", 32018, "goodgenerator.blocks.tileEntity.MTEPreciseAssembler", 9, 5, 5),
+    GTNL_EXTRUDER("gtnl-steam-extruder", 21086, "com.science.gtnl.common.machine.multiblock.steam.LargeSteamExtruder",
+        5, 8, 5);
+
+    public static List<HologramFourMachineSpec> standardMachines() {
+        return Arrays.asList(EBF, EXTRUDER, FLUID_EXTRACTOR, PRECISE_ASSEMBLER);
+    }
 
     public static final int MAX_TARGET_CELLS = 512;
     public static final int MAX_SEEDED_ITEMS = 8192;

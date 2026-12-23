@@ -62,7 +62,7 @@ final class HologramFourMachineRuntimeProbe {
     private final Path save, output;
     private final UUID actorId;
     private final boolean fullMatrix, ebfRepairSlice, ebfActionsSlice, coilSlice, coilBaseline;
-    private final boolean coldEbfSlice;
+    private final boolean coldEbfSlice, steamExtruder;
     private com.miaokatze.gtmb.hologram.HologramColdEbfFixture coldEbf;
     private final boolean formedReopenSlice;
     private final boolean sharedCoilSlice;
@@ -163,6 +163,7 @@ final class HologramFourMachineRuntimeProbe {
     HologramFourMachineRuntimeProbe(Path save, Path output, UUID actorId, Map<String, Object> parent) throws Exception {
         require(enabled() && Boolean.getBoolean("miaotest.host.environment"), "Exact isolated host opt-in required");
         String slice = System.getProperty("gtmb.testlab.fourMachineSlice", "ebf");
+        steamExtruder = HologramFourMachineSpec.GTNL_EXTRUDER.key.equals(slice);
         coilBaseline = "ebf-coil-replace-baseline".equals(slice);
         coilSlice = coilBaseline || "ebf-coil-replace".equals(slice);
         coldEbfSlice = "ebf-formed-cold-timing".equals(slice);
@@ -173,7 +174,8 @@ final class HologramFourMachineRuntimeProbe {
         demolitionExecutionSlice = demolitionDisconnectSlice
             || HologramEbfDemolitionExecutionProbe.PROFILE.equals(slice);
         require(
-            coldEbfSlice || formedReopenSlice
+            steamExtruder || coldEbfSlice
+                || formedReopenSlice
                 || coilSlice
                 || sharedCoilSlice
                 || demolitionPreviewSlice
@@ -186,8 +188,10 @@ final class HologramFourMachineRuntimeProbe {
         fullMatrix = "all".equals(slice);
         ebfRepairSlice = "ebf-repair".equals(slice);
         ebfActionsSlice = "ebf-actions".equals(slice);
-        if (fullMatrix) for (HologramFourMachineSpec spec : HologramFourMachineSpec.values())
+        if (fullMatrix) for (HologramFourMachineSpec spec : HologramFourMachineSpec.standardMachines())
             for (ExtendedFacing facing : spec.orientations()) cases.add(new MachineCase(spec, facing));
+        else if (steamExtruder)
+            cases.add(new MachineCase(HologramFourMachineSpec.GTNL_EXTRUDER, ExtendedFacing.EAST_NORMAL_NONE));
         else cases.add(new MachineCase(HologramFourMachineSpec.EBF, ExtendedFacing.NORTH_NORMAL_NONE));
         this.save = save;
         this.output = output;
@@ -196,17 +200,18 @@ final class HologramFourMachineRuntimeProbe {
         report.put("slice", slice);
         report.put(
             "scope",
-            formedReopenSlice ? "Naturally formed LV EBF, real native right-click to complete workbench draw"
-                : coilSlice
-                    ? (coilBaseline ? "Formed EBF coil edit with the old native REPLACE capability disabled"
-                        : "One real formed EBF, only the 16 native coil positions, finite inventory and recovery")
-                    : fullMatrix
-                        ? "Four live native machine action matrix including NORTH/EAST, inventory and finite AE"
-                        : ebfActionsSlice
-                            ? "One EBF: real GUI initialization, UNFORMED BUILD, native FORMED gate, unchanged REPLACE and FORMED DEMOLISH; other matrix NOT_RUN"
-                            : ebfRepairSlice
-                                ? "EBF damaged-body BUILD slice: explicit fixture clearing, real conflict BUILD rejection, natural UNFORMED to FORMED; remaining matrix NOT_RUN"
-                                : "EBF vertical slice: default BUILD and LV preset BUILD with explicit fixture clearing; remaining matrix NOT_RUN");
+            steamExtruder ? "Installed GTNL steam extruder, bronze, casings and reinforced glass"
+                : formedReopenSlice ? "Naturally formed LV EBF, real native right-click to complete workbench draw"
+                    : coilSlice
+                        ? (coilBaseline ? "Formed EBF coil edit with the old native REPLACE capability disabled"
+                            : "One real formed EBF, only the 16 native coil positions, finite inventory and recovery")
+                        : fullMatrix
+                            ? "Four live native machine action matrix including NORTH/EAST, inventory and finite AE"
+                            : ebfActionsSlice
+                                ? "One EBF: real GUI initialization, UNFORMED BUILD, native FORMED gate, unchanged REPLACE and FORMED DEMOLISH; other matrix NOT_RUN"
+                                : ebfRepairSlice
+                                    ? "EBF damaged-body BUILD slice: explicit fixture clearing, real conflict BUILD rejection, natural UNFORMED to FORMED; remaining matrix NOT_RUN"
+                                    : "EBF vertical slice: default BUILD and LV preset BUILD with explicit fixture clearing; remaining matrix NOT_RUN");
         if (ebfRepairSlice) report.put(
             "remainingMatrix",
             "NOT_RUN: MV replacement, formed/unformed demolition, other machines/orientations, AE and preset-clear matrix; this EBF slice cannot satisfy four-machine acceptance");
@@ -553,6 +558,15 @@ final class HologramFourMachineRuntimeProbe {
         switch (phase) {
             case 1 -> {
                 if (!targetReady("UNFORMED")) return false;
+                if (steamExtruder && editPhase == 0) {
+                    var glassChannel = screen.ui.config.capability("glass");
+                    require(screen.ui.config.canConfigureChannel(glassChannel), "GTNL glass selector unavailable");
+                    int glass = gregtech.api.util.GlassTier.getGlassChannelValue(GregTechAPI.sBlockGlass1, 10);
+                    require(glass > 0, "Reinforced glass channel missing");
+                    screen.ui.config.applyRawChannel("glass", Integer.toString(glass));
+                    editPhase++;
+                    return false;
+                }
                 if (!present("control.1720")) {
                     click("launcher.3");
                     return false;
@@ -570,7 +584,8 @@ final class HologramFourMachineRuntimeProbe {
                         !screen.nativeActionBlocker(action)
                             .isEmpty(),
                         "Controller-only non-build action enabled: " + action);
-                if (!survivalPreflight && !coilSlice
+                if (!steamExtruder && !survivalPreflight
+                    && !coilSlice
                     && !formedReopenSlice
                     && !sharedCoilSlice
                     && !demolitionPreviewSlice
@@ -595,6 +610,14 @@ final class HologramFourMachineRuntimeProbe {
                         + " cells="
                         + target.size());
                 else require(hatchCount == 0 && materials > 0, "Default optional-free native target differs");
+                if (steamExtruder) {
+                    long glass = target.stream()
+                        .filter(c -> c.item != null && ItemList.ReinforcedGlass.isStackEqual(c.item, true, true))
+                        .count();
+                    require(
+                        materials == 155 && glass == 36,
+                        "GTNL bill mismatch: " + materials + " materials, glass=" + glass);
+                }
                 record("controller-only-default", targetTag(target));
                 if (ebfActionsSlice) defaultEbfTarget = target;
                 if (survivalPreflight) {
@@ -661,6 +684,17 @@ final class HologramFourMachineRuntimeProbe {
                 record("default-build-world", lastAudit);
                 compareWorld(lastAudit, target);
                 compareResources(before, lastAudit.getCompoundTag("resources"), plannedDelta);
+                if (steamExtruder) {
+                    require(
+                        wire.failure()
+                            .isEmpty(),
+                        wire.failure());
+                    report.put("wire", wire.snapshot());
+                    report.put("gtnlBuildPassed", true);
+                    done = true;
+                    write();
+                    return true;
+                }
                 if (aeOnlyBuild()) {
                     compareAeOnly(before, lastAudit.getCompoundTag("resources"), plannedDelta, "AE-only default BUILD");
                     report.put("aeOnlyBuildPaid", true);
@@ -3252,6 +3286,7 @@ final class HologramFourMachineRuntimeProbe {
                 && Boolean.TRUE.equals(report.get("aeReplacementRecovered"))
                 && Boolean.TRUE.equals(report.get("presetClearedToCasing"))
                 && Boolean.TRUE.equals(report.get("presetRepairedAfterClear"))
+                || steamExtruder && Boolean.TRUE.equals(report.get("gtnlBuildPassed"))
                 || ebfRepairSlice && Boolean.TRUE.equals(report.get("ebfRepairSlicePassed"))
                 || ebfActionsSlice && centerUiVerified && Boolean.TRUE.equals(report.get("ebfActionsSlicePassed"))
                 || coilSlice && Boolean.TRUE

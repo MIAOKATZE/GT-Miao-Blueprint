@@ -252,6 +252,7 @@ final class HologramStockNativeServer {
         }
         var ingress = HologramStockNativeEntry.inspect(endpoint, request.confirmation(), request.command());
         if (ingress.submission() == null) {
+            HologramStockActionTrace.event("server.reject", key, ingress.refusal());
             emit(endpoint, new Reply(key, Phase.REFUSED, 0, ingress.refusal()));
             return true;
         }
@@ -260,7 +261,7 @@ final class HologramStockNativeServer {
                 waiting.observation = HologramStockNativeEntry.beginObservation(ingress.submission());
                 return advanceObservation(waiting, deadline);
             } catch (IOException | RuntimeException | LinkageError failure) {
-                emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+                emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(key, failure)));
                 return true;
             }
         }
@@ -282,7 +283,7 @@ final class HologramStockNativeServer {
                 preparing.put(endpoint.actor, waiting);
                 return advancePreparation(waiting, deadline);
             } catch (IOException | RuntimeException | LinkageError failure) {
-                emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+                emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(key, failure)));
                 return true;
             }
         }
@@ -310,7 +311,7 @@ final class HologramStockNativeServer {
             reporting.put(endpoint.actor, new Owned(endpoint, key, entry));
             emit(endpoint, new Reply(key, Phase.ACCEPTED, 0, ""));
         } catch (IOException | RuntimeException | LinkageError failure) {
-            remember(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+            remember(endpoint, new Reply(key, Phase.REFUSED, 0, detail(key, failure)));
         }
         return true;
     }
@@ -334,8 +335,8 @@ final class HologramStockNativeServer {
             var observation = waiting.preparation.observation();
             publishPrepared(waiting, waiting.preparation.target(), observation, waiting.preparation.snapshot());
         } catch (IOException | RuntimeException | LinkageError failure) {
-            if (waiting.beginOnReady) remember(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
-            else emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(failure)));
+            if (waiting.beginOnReady) remember(endpoint, new Reply(key, Phase.REFUSED, 0, detail(key, failure)));
+            else emit(endpoint, new Reply(key, Phase.REFUSED, 0, detail(key, failure)));
         }
         return true;
     }
@@ -391,12 +392,21 @@ final class HologramStockNativeServer {
                 waiting.endpoint,
                 new Reply(waiting.request.key(), Phase.CAPABLE, 0, "", waiting.observation.result()));
         } catch (IOException | RuntimeException | LinkageError failure) {
-            emit(waiting.endpoint, new Reply(waiting.request.key(), Phase.REFUSED, 0, detail(failure)));
+            emit(
+                waiting.endpoint,
+                new Reply(waiting.request.key(), Phase.REFUSED, 0, detail(waiting.request.key(), failure)));
         }
         return true;
     }
 
-    private static String detail(Throwable failure) {
+    private static String detail(HologramStockNativeWire.Key key, Throwable failure) {
+        // External exception messages can include inventory or player data. Log only the failing call site.
+        for (var frame : failure.getStackTrace()) {
+            if (!frame.getClassName()
+                .startsWith("com.miaokatze.gtmb.hologram.")) continue;
+            HologramStockActionTrace.event("server.reject", key, frame.toString());
+            break;
+        }
         return failure.getMessage() == null ? "无法开始施工。" : failure.getMessage();
     }
 

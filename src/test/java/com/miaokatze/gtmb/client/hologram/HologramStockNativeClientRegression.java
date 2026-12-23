@@ -705,7 +705,16 @@ public final class HologramStockNativeClientRegression {
                 exits[0]++;
                 visible[0] = false;
             });
-        var confirmation = flowIntent(1);
+        var refused = flowIntent(1);
+        SimpleAssert.that(flow.submit(refused, context, owner, 0), "controller build submitted");
+        flow.receive(new Reply(refused.key(), Phase.REFUSED, 0, ""), handler, context, 0);
+        SimpleAssert.that(
+            exits[0] == 0 && receipts.isEmpty()
+                && !flow.pendingHere(context)
+                && !flow.worldStatus(context, 0)
+                    .isEmpty(),
+            "empty refusal keeps the quote open with feedback and permits retry");
+        var confirmation = flowIntent(2);
         SimpleAssert.that(
             flow.submit(confirmation, context, owner, 0) && exits[0] == 0,
             "submit is one BEGIN; GUI remains until authoritative acceptance");
@@ -724,9 +733,9 @@ public final class HologramStockNativeClientRegression {
             !flow.pendingHere(context) && receipts.size() == 1 && exits[0] == 1,
             "one terminal callback retires the job without reopening the GUI");
         SimpleAssert.eq(
-            java.util.Arrays.asList(Command.BEGIN, Command.STOP),
+            java.util.Arrays.asList(Command.BEGIN, Command.BEGIN, Command.STOP),
             sent,
-            "one explicit BEGIN and one exact STOP; no cold handshake");
+            "one refused BEGIN, one manual retry and one exact STOP");
     }
 
     static HologramClientStockNative.Flow flow(List<Command> sent, boolean sends) {
