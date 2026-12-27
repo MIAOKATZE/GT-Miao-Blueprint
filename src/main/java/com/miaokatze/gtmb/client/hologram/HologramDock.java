@@ -212,8 +212,17 @@ public final class HologramDock implements CameraOverlay {
         // Fold towards the title bar. The handle stays under the pointer even when docked on the right.
         // Core dispatches to the overlay first. Leave its default height strip reachable on a left-docked HUD.
         if (!face.field && face.slice && (sliceBar == null || resized)) {
-            var policy = camera.settings().hud();
-            var bar = new CameraHudLayout(w, h, policy.panelX(), policy.panelY(), policy.panelWidth(), false, true, true);
+            var policy = camera.settings()
+                .hud();
+            var bar = new CameraHudLayout(
+                w,
+                h,
+                policy.panelX(),
+                policy.panelY(),
+                policy.panelWidth(),
+                false,
+                true,
+                true);
             sliceBar = new ViewportCoordinates(bar.x, bar.y, bar.width, bar.height);
         } else if (!face.slice || face.field) sliceBar = null;
         var avoid = sliceBar != null && dockedLeft ? sliceBar : minimap.sample(w, h);

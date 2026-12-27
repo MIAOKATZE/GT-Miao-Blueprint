@@ -21,7 +21,8 @@ class HologramOcclusionTest {
         return new CameraBasis(new CameraPose(.5, 64.5, .5, yaw, pitch));
     }
 
-    private static int survey(CameraBasis basis, double[] target, boolean sliced, HologramAssemblyField.Occupied solid) {
+    private static int survey(CameraBasis basis, double[] target, boolean sliced,
+        HologramAssemblyField.Occupied solid) {
         return HologramOcclusion.ceiling(basis, VIEW, target, sliced, 256, LOADED, solid);
     }
 
@@ -60,23 +61,33 @@ class HologramOcclusionTest {
     @Test
     void neverReadsPastAnUnloadedGapOrThroughAnUnloadedOrigin() {
         for (int gap : new int[] { 64, 69 }) {
-            int result = HologramOcclusion.ceiling(looking(0, 90), VIEW, null, false, 256, (x, y, z) -> y != gap,
-                (x, y, z) -> {
+            int result = HologramOcclusion
+                .ceiling(looking(0, 90), VIEW, null, false, 256, (x, y, z) -> y != gap, (x, y, z) -> {
                     assertTrue(y < gap);
                     return y == 70;
                 });
             assertEquals(-1, result);
         }
-        assertEquals(70, HologramOcclusion.ceiling(looking(0, 90), VIEW, null, false, 256,
-            (x, y, z) -> x >= 0, (x, y, z) -> y == 70));
+        assertEquals(
+            70,
+            HologramOcclusion
+                .ceiling(looking(0, 90), VIEW, null, false, 256, (x, y, z) -> x >= 0, (x, y, z) -> y == 70));
     }
 
     @Test
     void respectsTheViewportNearPlaneWorldAndWorkBudget() {
         var overhead = looking(0, 90);
         double[] outside = { 100, 50, 2, 101, 68, 4 };
-        assertEquals(0, HologramOcclusion.ceiling(overhead, VIEW, outside, false, 256,
-            (x, y, z) -> { throw new AssertionError("Off-screen terrain read"); }, (x, y, z) -> true));
+        assertEquals(
+            0,
+            HologramOcclusion.ceiling(
+                overhead,
+                VIEW,
+                outside,
+                false,
+                256,
+                (x, y, z) -> { throw new AssertionError("Off-screen terrain read"); },
+                (x, y, z) -> true));
         var shortView = new OrthographicProjection(10, 10, 3, .05, 512);
         assertEquals(0, HologramOcclusion.ceiling(overhead, shortView, null, false, 256, LOADED, (x, y, z) -> y > 68));
         assertEquals(0, HologramOcclusion.ceiling(overhead, VIEW, null, false, 65, LOADED, (x, y, z) -> true));
@@ -88,5 +99,28 @@ class HologramOcclusionTest {
             }));
             assertTrue(reads[0] > 0 && reads[0] <= 9 * (3 + Math.ceil(Math.sqrt(3) * HologramOcclusion.RANGE)));
         }
+    }
+
+    @Test
+    void stableVotesPublishOnceAndAChangedTargetCannotStayClipped() {
+        var decision = new HologramAutoSlice.Decision();
+        decision.observe(85, 0, 74, 0);
+        decision.observe(0, 0, 74, 100_000_000L);
+        assertEquals(-1, decision.poll(300_000_000L));
+        decision.observe(85, 0, 74, 400_000_000L);
+        decision.observe(85, 0, 74, 500_000_000L);
+        assertEquals(-1, decision.poll(599_999_999L));
+        assertEquals(85, decision.poll(600_000_000L));
+        assertEquals(-1, decision.poll(700_000_000L));
+        decision.observe(0, 85, 74, 800_000_000L);
+        assertEquals(-1, decision.poll(1_100_000_000L));
+        decision.observe(-1, 85, 74, 1_100_000_000L);
+        assertEquals(-1, decision.poll(1_300_000_000L));
+        decision.observe(0, 85, 74, 1_400_000_000L);
+        assertEquals(0, decision.poll(1_800_000_000L));
+        decision.observe(-1, 85, 89, 2_000_000_000L);
+        assertEquals(0, decision.poll(2_000_000_000L));
+        decision.observe(98, 85, 89, 2_100_000_000L);
+        assertEquals(98, decision.poll(2_100_000_000L));
     }
 }

@@ -21,7 +21,13 @@ final class HologramOcclusion {
 
     /** Exclusive upper Y for HeightSlice.below, zero for no cut, or -1 when unloaded terrain could change the vote. */
     static int ceiling(CameraFrame frame, World world, double[] bounds, boolean sliced) {
-        return ceiling(frame.basis(), frame.projection(), bounds, sliced, world.getHeight(), world::blockExists,
+        return ceiling(
+            frame.basis(),
+            frame.projection(),
+            bounds,
+            sliced,
+            world.getHeight(),
+            world::blockExists,
             (x, y, z) -> {
                 var block = world.getBlock(x, y, z);
                 // Fast graphics can make leaves opaque. Do not let graphics settings turn a tree into a roof.
@@ -29,8 +35,8 @@ final class HologramOcclusion {
             });
     }
 
-    static int ceiling(CameraBasis basis, OrthographicProjection projection, double[] bounds, boolean sliced, int height,
-        HologramLoadedRayTrace.Loaded loaded, HologramAssemblyField.Occupied opaque) {
+    static int ceiling(CameraBasis basis, OrthographicProjection projection, double[] bounds, boolean sliced,
+        int height, HologramLoadedRayTrace.Loaded loaded, HologramAssemblyField.Occupied opaque) {
         var pose = basis.pose();
         int top = bounds == null ? (int) Math.floor(pose.anchorY()) + 1 : (int) Math.ceil(bounds[4]);
         if (top <= 0 || top >= height || basis.forwardY() >= 0) return 0;
@@ -52,14 +58,24 @@ final class HologramOcclusion {
                 unknown++;
                 continue;
             }
-            CameraRay ray = new CameraRay(x + .5, top - .5, z + .5, -basis.forwardX(), -basis.forwardY(),
+            CameraRay ray = new CameraRay(
+                x + .5,
+                top - .5,
+                z + .5,
+                -basis.forwardX(),
+                -basis.forwardY(),
                 -basis.forwardZ());
             double near = (point.ndcZ() + 1) * .5 * (projection.far() - projection.near());
             double end = Math.min(RANGE, Math.min(near, (height - ray.originY()) / ray.directionY()));
             if (end <= 0) continue;
-            var result = HologramLoadedRayTrace.trace(ray, 0, end, loaded,
+            var result = HologramLoadedRayTrace.trace(
+                ray,
+                0,
+                end,
+                loaded,
                 (bx, by, bz, from, to) -> by >= top && to - from > 1e-7 && opaque.at(bx, by, bz)
-                    ? new ChunkPosition(bx, by, bz) : null);
+                    ? new ChunkPosition(bx, by, bz)
+                    : null);
             if (!result.available) unknown++;
             else if (result.hit != null) {
                 hits++;

@@ -182,7 +182,12 @@ public final class HologramIsometricCameraRegression {
         SimpleAssert.that(
             800 / (2 * camera.sample(0, 800, 600).projection.halfWidth()) == .4,
             "zoom-out commands reach the shared engineering minimum without changing the default fit");
+        camera.resumeAutomatic();
+        controls.requestSlice(HeightSlice.disabled());
+        SimpleAssert.that(!camera.automaticSlice(), "same-value manual input overrides automatic decisions");
+        camera.resumeAutomatic();
         camera.toggleSlice();
+        SimpleAssert.that(!camera.automaticSlice(), "manual X-ray owns the rest of this lease");
         HeightSlice defaultSlice = camera.settings()
             .slice();
         SimpleAssert.that(
@@ -205,9 +210,13 @@ public final class HologramIsometricCameraRegression {
         SimpleAssert.eq(slice, sliced.slice(), "Core's slice request reaches the consumer's next sample");
         controls.requestSlice(HeightSlice.between(60, 80, 2));
         SimpleAssert.that(camera.settings() == sliced, "equivalent slice requests preserve settings identity");
-        controls.requestSlice(HeightSlice.disabled());
+        camera.resumeAutomatic();
+        SimpleAssert.that(camera.automaticSlice() && !camera.sliceEnabled(), "rearm clears an inverted manual cut");
         camera.close();
+        SimpleAssert
+            .that(!camera.automaticSlice() && !camera.sliceEnabled(), "closing discards the previous selection");
         SimpleAssert.that(!camera.active(), "closing an inactive camera is safe");
+        HologramSliceRegression.run();
         System.out.println("HologramIsometricCameraRegression passed");
     }
 

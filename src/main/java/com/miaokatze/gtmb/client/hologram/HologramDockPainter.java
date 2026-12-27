@@ -272,7 +272,7 @@ final class HologramDockPainter {
             case REMOVE, PASTE, UNDO, REDO, SNAP -> text(
                 "tip." + face.hover.name()
                     .toLowerCase(java.util.Locale.ROOT));
-            case SLICE -> text("tip.slice");
+            case SLICE -> text(HologramIsometricCamera.INSTANCE.automaticSlice() ? "tip.sliceAuto" : "tip.slice");
             case UNLOCK -> text(
                 face.count > 1 ? "tip.keep" : "CUT_LOCKED".equals(face.context) ? "tip.move" : "tip.unlock");
             case PRIMARY -> face.canPrimary ? text("tip." + face.context) : waiting(face, true);

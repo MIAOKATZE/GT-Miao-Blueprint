@@ -196,9 +196,7 @@ final class HologramDockFace {
             || action == Action.ISO
             || action == Action.PRIMARY
             || action == Action.REPEAT && repeatable;
-        if (field
-            && (action == Action.FOCUS || action == Action.TOP || action == Action.PLANE))
-            return false;
+        if (field && (action == Action.FOCUS || action == Action.TOP || action == Action.PLANE)) return false;
         if (field && editing && switch (action) {
             case FOCUS, TOP, ISO, REMOVE, COPY, PASTE, GROUP, UNGROUP -> true;
             default -> false;
