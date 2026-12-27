@@ -77,6 +77,11 @@ public final class HologramDockFaceRegression {
     }
 
     private static void verifyPixels(HologramDockFace face, int w, int h) {
+        if (!face.field && !face.collapsed) {
+            SimpleAssert.that(face.enabled(Action.SLICE), "x-ray remains reachable in every isometric mode");
+            if (face.canRotate || "SITE".equals(face.context))
+                SimpleAssert.eq(Action.SLICE, face.hit(108, 13), "x-ray beside fold button");
+        }
         Action[][] pixels = new Action[h][w];
         for (Action action : Action.values()) {
             int left = face.left(action), top = face.top(action);
@@ -112,7 +117,7 @@ public final class HologramDockFaceRegression {
                         case FOLD -> true;
                         case LOWER -> level > 0;
                         case RAISE -> level >= 0 && level < 255;
-                        case SLICE -> !face.canRotate;
+                        case SLICE -> true;
                         case ROTATE -> face.canRotate;
                         case UNLOCK -> face.canUnlock;
                         case PRIMARY -> ready;

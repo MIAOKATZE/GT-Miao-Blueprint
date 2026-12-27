@@ -14,6 +14,7 @@ import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
 import com.miaokatze.gtmb.hologram.HologramAnimationConfig;
 import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
+import com.miaokatze.miaokatzecore.client.camera.hud.CameraHudLayout;
 import com.miaokatze.miaokatzecore.client.camera.hud.CameraPointerCapture;
 import com.miaokatze.miaokatzecore.client.camera.hud.FloatingDock;
 import com.miaokatze.miaokatzecore.client.camera.hud.MinimapBounds;
@@ -30,11 +31,12 @@ public final class HologramDock implements CameraOverlay {
     private final HologramDockFace face = new HologramDockFace();
     private final FloatingDock dock = new FloatingDock();
     private final MinimapBounds minimap = new MinimapBounds();
+    private ViewportCoordinates sliceBar;
     private Context context = Context.NONE;
     private Object identity, pressedIdentity;
     private int screenW, screenH, left, top, startX, startY;
     private boolean initialized, narrow, manual, grabbed, dragged, folded, animating, watchingVisibility;
-    private boolean showingTip;
+    private boolean showingTip, dockedLeft;
     private long hoverSince, foldStart, contextStart;
     private int reveal = HologramDockFace.HEIGHT;
 
@@ -169,7 +171,8 @@ public final class HologramDock implements CameraOverlay {
         face.editing = face.adjustable && HologramAdjust.INSTANCE.active();
         int expanded = face.expandedHeight();
         boolean changed = context != next;
-        if (changed || w != screenW || h != screenH) {
+        boolean resized = w != screenW || h != screenH;
+        if (changed || resized) {
             cancel();
             if (changed) contextStart = now;
             context = next;
@@ -207,7 +210,14 @@ public final class HologramDock implements CameraOverlay {
         face.planeKey = camera.planeLabel();
 
         // Fold towards the title bar. The handle stays under the pointer even when docked on the right.
-        dock.layout(w, h, HologramDockFace.WIDTH, Math.min(h, expanded), minimap.sample(w, h), now);
+        // Core dispatches to the overlay first. Leave its default height strip reachable on a left-docked HUD.
+        if (!face.field && face.slice && (sliceBar == null || resized)) {
+            var policy = camera.settings().hud();
+            var bar = new CameraHudLayout(w, h, policy.panelX(), policy.panelY(), policy.panelWidth(), false, true, true);
+            sliceBar = new ViewportCoordinates(bar.x, bar.y, bar.width, bar.height);
+        } else if (!face.slice || face.field) sliceBar = null;
+        var avoid = sliceBar != null && dockedLeft ? sliceBar : minimap.sample(w, h);
+        dock.layout(w, h, HologramDockFace.WIDTH, Math.min(h, expanded), avoid, now);
         double eased = animating ? FloatingDock.ease(now - foldStart, FOLD_NS) : 1;
         if (eased >= 1) animating = false;
         face.collapsed = folded && !animating;
@@ -296,7 +306,10 @@ public final class HologramDock implements CameraOverlay {
             && pressedIdentity != null
             && pressedIdentity == HologramDockActions.identity(context);
         boolean moved = dragged;
-        if (!face.field && moved && (action == Action.HEADER || face.collapsed)) dock.release(x, y, System.nanoTime());
+        if (!face.field && moved && (action == Action.HEADER || face.collapsed)) {
+            dock.release(x, y, System.nanoTime());
+            dockedLeft = dock.x() + HologramDockFace.WIDTH / 2 < screenW / 2;
+        }
         cancel();
         if (!commit || moved && face.collapsed) return;
         var camera = HologramIsometricCamera.INSTANCE;

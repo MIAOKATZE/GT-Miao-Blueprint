@@ -107,7 +107,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     private double[] entryBounds, framedBounds;
     private double framingLimit;
     private CameraSettings modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
-    private boolean closing, displaced, sliceKeyDown, toggleKeyDown, escapeKeyDown, previousContext, previousFocus;
+    private boolean closing, displaced, toggleKeyDown, escapeKeyDown, previousContext, previousFocus;
     private Object inputWorld;
     private CameraFrame tracedFrame;
     private int tracedPixelX, tracedPixelY;
@@ -192,10 +192,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             if (requested == null || slice.equals(requested)) return;
             placementPointer.resume();
             HologramDockActions.interacted();
-            slice = requested;
-            if (slice.enabled()) lastSlice = slice;
-            settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
-            modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
+            if (requested.enabled()) lastSlice = requested;
+            publishSlice(requested);
         }
     };
 
@@ -262,19 +260,43 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             if (toField) HologramFieldScreen.returnAfterIso(mc);
             closeFromKey();
         } else if (context && togglePressed && mc.thePlayer != null && !mc.thePlayer.isDead) openFromKey();
-        boolean pressed = Keyboard.isCreated() && Keyboard.isKeyDown(Keyboard.KEY_X);
-        if (focused && !contextChanged
-            && active()
-            && !transitioning()
-            && pressed
-            && !sliceKeyDown
-            && HologramKeyBindings.modifiers() == 0) toggleSlice();
-        sliceKeyDown = pressed;
+        if (active() && focused && !transitioning()) {
+            CameraFrame frame = WorldCameraHooks.frame(OWNER, world);
+            if (frame != null && slice.enabled() && frame.requestedSlice().equals(slice) && !frame.sliceSupported()) {
+                unavailable(frame);
+                publishSlice(HeightSlice.disabled());
+            }
+        }
+    }
+
+    private static void unavailable(CameraFrame frame) {
+        String reason = frame.sliceUnavailableReason();
+        String message = reason.contains("Iris")
+            ? HologramClient.text("camera.sliceShaders", "Turn off the Iris shader pack to use X-ray")
+            : reason.contains("SDL")
+                ? HologramClient.text("camera.sliceSdl", "X-ray is unavailable with SDL GPU")
+                : HologramClient.text("camera.sliceRenderer", "X-ray is unavailable. Check the Angelica renderer");
+        HologramClient.localPlacementNotice(message);
+    }
+
+    private void publishSlice(HeightSlice requested) {
+        if (slice.equals(requested)) return;
+        slice = requested;
+        settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
+        modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
     }
 
     void toggleSlice() {
-        if (slice.enabled()) controls.requestSlice(HeightSlice.disabled());
-        else controls.requestSlice(
+        if (slice.enabled()) {
+            controls.requestSlice(HeightSlice.disabled());
+            return;
+        }
+        CameraFrame frame = active() ? WorldCameraHooks.frame(OWNER, world) : null;
+        if (frame != null && !frame.sliceSupported()) {
+            unavailable(frame);
+            return;
+        }
+        controls.requestSlice(
             lastSlice == null ? HeightSlice.below(Math.max(1, Math.min(256, (int) Math.floor(y) + 1)), 1)
                 .withFeatheredCaps(true)
                 .withLightCompensation(true) : lastSlice);
@@ -807,7 +829,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
                     && keyCode != toggle.getKeyCode()
                     && HologramKeyBindings.modifiers() == 0) {
                         // Local to the exclusive camera. Registering global bindings would steal keys from other tools.
-                        if (keyCode == Keyboard.KEY_F) focusTarget();
+                        if (keyCode == Keyboard.KEY_X) toggleSlice();
+                        else if (keyCode == Keyboard.KEY_F) focusTarget();
                         else if (keyCode == Keyboard.KEY_G) HologramClient.toggleCameraPlane();
                         else if (keyCode == Keyboard.KEY_HOME) standardView();
                         else if (keyCode == Keyboard.KEY_END) overheadView();

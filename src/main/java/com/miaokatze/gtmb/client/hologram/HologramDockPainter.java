@@ -81,7 +81,7 @@ final class HologramDockPainter {
             state,
             x + 24,
             y + 5,
-            93,
+            face.width(Action.HEADER) - 27,
             16,
             face.canUnlock ? HologramEditorTheme.PAPER_NEXT : HologramEditorTheme.TITLE);
         int[] at = face.anchor;
@@ -176,9 +176,10 @@ final class HologramDockPainter {
             default -> null;
         };
         if (icon != null) {
-            int left = action == Action.FOLD ? (w - 12) / 2 : 5;
+            boolean iconOnly = action == Action.FOLD || action == Action.SLICE && face.sliceInHeader();
+            int left = iconOnly ? (w - 12) / 2 : 5;
             HologramEditorIcons.draw(icon, x + left, y + (h - 12) / 2, 12, primary, enabled, active || down, hover);
-            if (action == Action.FOLD) return;
+            if (iconOnly) return;
         }
         String title = switch (action) {
             case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_LEAVE, SITE_REVIEW, SITE_APPLY -> text(

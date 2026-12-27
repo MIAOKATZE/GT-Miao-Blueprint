@@ -19,6 +19,10 @@ final class HologramIsoPanelProbe implements AutoCloseable {
     private enum Step {
 
         WARMUP(null),
+        OPEN_SLICE(Action.SLICE),
+        HEIGHT(null),
+        DIRECTION(null),
+        CLOSE_SLICE(Action.SLICE),
         FOLD(Action.FOLD),
         EXPAND(Action.FOLD),
         DRAG(Action.HEADER),
@@ -101,7 +105,33 @@ final class HologramIsoPanelProbe implements AutoCloseable {
                 .halfWidth();
             receipt.addProperty("startX", dock.x());
             receipt.addProperty("startY", dock.y());
-            return next(Step.FOLD, "panel");
+            return next(Step.OPEN_SLICE, "panel");
+        }
+        if (step == Step.HEIGHT || step == Step.DIRECTION) {
+            if (elapsed < 500 || !frame.pickReady()) return null;
+            require(frame.sliceSupported(), frame.sliceUnavailableReason());
+            var slice = frame.displayedSlice();
+            require(slice.enabled() && slice.hasUpper(), "Expected the Core height bar");
+            var hud = camera.settings().hud();
+            var bar = new com.miaokatze.miaokatzecore.client.camera.hud.CameraHudLayout(
+                frame.scaledWidth(), frame.scaledHeight(), hud.panelX(), hud.panelY(), hud.panelWidth(), false, true, true);
+            pointer.gui(frame, bar.x + 36 * bar.scale, bar.y + (step == Step.HEIGHT ? 150 : 30) * bar.scale);
+            pointer.event(0, true, 0);
+            captured();
+            if (step == Step.HEIGHT) {
+                int initial = camera.settings().slice().maximumY();
+                pointer.gui(frame, bar.x + 36 * bar.scale, bar.y + 84 * bar.scale);
+                pointer.event(-1, false, 0);
+                require(camera.settings().slice().maximumY() > initial + 80, "Height drag was swallowed");
+            }
+            pointer.event(0, false, 0);
+            require(!WorldCameraHooks.pointerCaptured(), "Core height bar retained capture");
+            if (step == Step.HEIGHT) {
+                receipt.addProperty("dragCeiling", camera.settings().slice().maximumY());
+                return next(Step.DIRECTION, null);
+            }
+            require(slice.maximumY() == receipt.get("dragCeiling").getAsInt(), "Height not displayed");
+            return next(Step.CLOSE_SLICE, null);
         }
         if (step == Step.END) return elapsed < 550 ? null : "panelDone";
         if (step == Step.DRAG && down != 0) return drag(frame);
@@ -162,7 +192,18 @@ final class HologramIsoPanelProbe implements AutoCloseable {
 
     private String verify(CameraFrame frame) {
         switch (step) {
+            case OPEN_SLICE -> {
+                require(!camera.sliceEnabled(), "Unexpected cut over the open cathedral site");
+                return null;
+            }
+            case CLOSE_SLICE -> {
+                require(frame.displayedSlice().hasLower(), "Direction button did not flip the cut");
+                return null;
+            }
             case FOLD -> {
+                require(!frame.displayedSlice().enabled() && Arrays.equals(local.anchor(), anchor),
+                    "Closing the slice failed or moved the locked projection");
+                receipt.addProperty("sliceControls", true);
                 require(!dock.face().collapsed && local.locked(), "Unexpected initial panel");
                 return "expanded";
             }
