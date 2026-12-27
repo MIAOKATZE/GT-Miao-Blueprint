@@ -912,8 +912,12 @@ public final class HologramNativeSavedWorldRegression {
             handler.onMessage(next, incoming);
             for (int i = 0; i < 4; i++) world.serverQueue();
             require(
-                complete == commits + 7 && failed == refusals + 1 && next.id.equals(lastFailure.id)
-                    && lastFailure.seq > 1 && world.writes() == writes && world.stock() == stock && !world.pendingPayment(),
+                complete == commits + 7 && failed == refusals + 1
+                    && next.id.equals(lastFailure.id)
+                    && lastFailure.seq > 1
+                    && world.writes() == writes
+                    && world.stock() == stock
+                    && !world.pendingPayment(),
                 "a saturated new BEGIN receives its own refusal without a second charge or write");
         }
 

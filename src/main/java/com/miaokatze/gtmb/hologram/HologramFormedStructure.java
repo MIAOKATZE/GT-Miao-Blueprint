@@ -106,18 +106,28 @@ public final class HologramFormedStructure {
 
         private static boolean sameDeclaration(StructureDefinition<?> original, StructureDefinition<?> live) {
             // A generated skip character is local to its builder. Equal shape strings alone do not prove offsets.
-            if (!original.getShapes().equals(live.getShapes())
-                || !original.getElements().keySet().equals(live.getElements().keySet())) return false;
-            for (var entry : original.getElements().entrySet()) {
+            if (!original.getShapes()
+                .equals(live.getShapes())
+                || !original.getElements()
+                    .keySet()
+                    .equals(
+                        live.getElements()
+                            .keySet()))
+                return false;
+            for (var entry : original.getElements()
+                .entrySet()) {
                 var before = entry.getValue();
-                var after = live.getElements().get(entry.getKey());
+                var after = live.getElements()
+                    .get(entry.getKey());
                 if (before == after) continue;
                 if (after == null || before.getClass() != after.getClass()
                     || before.isNavigating() != after.isNavigating()) return false;
                 if (before.isNavigating()) {
                     if (before.getStepA() != after.getStepA() || before.getStepB() != after.getStepB()
-                        || before.getStepC() != after.getStepC() || before.resetA() != after.resetA()
-                        || before.resetB() != after.resetB() || before.resetC() != after.resetC()) return false;
+                        || before.getStepC() != after.getStepC()
+                        || before.resetA() != after.resetA()
+                        || before.resetB() != after.resetB()
+                        || before.resetC() != after.resetC()) return false;
                 } else if (!sameRole(before, after)) return false;
             }
             return true;
@@ -131,22 +141,24 @@ public final class HologramFormedStructure {
                 var a = left.get(i);
                 var b = right.get(i);
                 if (a == b) continue;
-                if (a.getClass() != b.getClass() || a == StructureUtility.isAir() || b == StructureUtility.isAir()
-                    || a == StructureUtility.notAir() || b == StructureUtility.notAir()) return false;
+                if (a.getClass() != b.getClass() || a == StructureUtility.isAir()
+                    || b == StructureUtility.isAir()
+                    || a == StructureUtility.notAir()
+                    || b == StructureUtility.notAir()) return false;
                 var factory = HologramDeclarationWrappers.factory(a.getClass());
                 if (factory == null || factory.getDeclaringClass() != StructureUtility.class) continue;
                 try {
-                    if ("withChannel".equals(factory.getName()) && !Objects.equals(
-                        HologramDeclarationWrappers.channel(a),
-                        HologramDeclarationWrappers.channel(b))) return false;
-                    if ("ofBlocksTiered".equals(factory.getName())
-                        && !Objects.equals(
-                            HologramDeclarationWrappers.captured(a, "val$hints"),
-                            HologramDeclarationWrappers.captured(b, "val$hints"))) return false;
-                    if ("ofBlock".equals(factory.getName())
-                        && (HologramDeclarationWrappers.captured(a, "val$block") != HologramDeclarationWrappers
-                            .captured(b, "val$block") || !HologramDeclarationWrappers.captured(a, "val$meta")
-                                .equals(HologramDeclarationWrappers.captured(b, "val$meta")))) return false;
+                    if ("withChannel".equals(factory.getName()) && !Objects
+                        .equals(HologramDeclarationWrappers.channel(a), HologramDeclarationWrappers.channel(b)))
+                        return false;
+                    if ("ofBlocksTiered".equals(factory.getName()) && !Objects.equals(
+                        HologramDeclarationWrappers.captured(a, "val$hints"),
+                        HologramDeclarationWrappers.captured(b, "val$hints"))) return false;
+                    if ("ofBlock".equals(factory.getName()) && (HologramDeclarationWrappers.captured(a, "val$block")
+                        != HologramDeclarationWrappers.captured(b, "val$block")
+                        || !HologramDeclarationWrappers.captured(a, "val$meta")
+                            .equals(HologramDeclarationWrappers.captured(b, "val$meta"))))
+                        return false;
                 } catch (ReflectiveOperationException unavailable) {
                     return false;
                 }
@@ -239,7 +251,8 @@ public final class HologramFormedStructure {
     static void requireSameStockLayout(HologramProjectorSimulation detached, Layout source) throws IOException {
         if (!(detached.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw new IOException(UNAVAILABLE);
         // A fresh controller may accept the same piece names at the same anchors but declare fewer cells.
-        if (source.definition().getClass() == StructureDefinition.class) source.requireDefinition(machine);
+        if (source.definition()
+            .getClass() == StructureDefinition.class) source.requireDefinition(machine);
         var previous = DETACHED_CHECK.get();
         var tracker = new Tracker();
         tracker.begin();

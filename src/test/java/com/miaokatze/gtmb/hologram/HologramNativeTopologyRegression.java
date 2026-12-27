@@ -174,7 +174,8 @@ public final class HologramNativeTopologyRegression {
             layout.requireDefinition(machine);
             throw new AssertionError("same piece name and generated skip character concealed a moved structure");
         } catch (IOException changed) {
-            SimpleAssert.eq(HologramFormedStructure.CHANGED_FOOTPRINT, changed.getMessage(), "check navigation offsets");
+            SimpleAssert
+                .eq(HologramFormedStructure.CHANGED_FOOTPRINT, changed.getMessage(), "check navigation offsets");
         }
         machine.shift = false;
         var offsets = new int[4][3];
@@ -193,13 +194,31 @@ public final class HologramNativeTopologyRegression {
                 if ((edit & 2) != 0) channels.put("glass", 14);
                 var operation = demolition ? Operation.DEMOLISH : Operation.REPLACE;
                 var request = new HologramStockNativeEntry.Intent(
-                    new Key(UUID.randomUUID(), 1), 0, ANCHOR_Y, 0, 2, 0, FACING.ordinal(), main ? 2 : 1, main, false, 1,
+                    new Key(UUID.randomUUID(), 1),
+                    0,
+                    ANCHOR_Y,
+                    0,
+                    2,
+                    0,
+                    FACING.ordinal(),
+                    main ? 2 : 1,
+                    main,
+                    false,
+                    1,
                     new Projection(REBUILT, operation, channels, Collections.emptyList(), 0, 1));
-                try (var preparation = new HologramFormedActionPreparation(base, machine, request, new NBTTagCompound())) {
+                try (var preparation = new HologramFormedActionPreparation(
+                    base,
+                    machine,
+                    request,
+                    new NBTTagCompound())) {
                     while (!preparation.advance(Long.MAX_VALUE)) {}
                     if (demolition) {
                         var plan = preparation.demolition();
-                        SimpleAssert.eq(5, plan.members().size(), "rebuilt source admits only the four parts and anchor");
+                        SimpleAssert.eq(
+                            5,
+                            plan.members()
+                                .size(),
+                            "rebuilt source admits only the four parts and anchor");
                         plan.requireFirstWrite(machine);
                         machine.rename = true;
                         try {
@@ -214,7 +233,11 @@ public final class HologramNativeTopologyRegression {
                     var plan = preparation.replacement();
                     boolean casing = tier == 1 && (main || channels.containsKey("machine_casing"));
                     boolean glass = main || channels.containsKey("glass");
-                    SimpleAssert.eq((casing ? 2 : 0) + (glass ? 2 : 0), preparation.rows().size(), "exact edits only");
+                    SimpleAssert.eq(
+                        (casing ? 2 : 0) + (glass ? 2 : 0),
+                        preparation.rows()
+                            .size(),
+                        "exact edits only");
                     for (int i = 0; i < offsets.length; i++) {
                         var expected = (i < 2 ? casing : glass) ? HologramNativeReplacementPlan.Action.REPLACE
                             : HologramNativeReplacementPlan.Action.RETAIN;
@@ -245,7 +268,8 @@ public final class HologramNativeTopologyRegression {
     }
 
     /** Two material families on one channel and independent, mixed glass behind a GT trigger transform. */
-    private static final class RebuildingMachine extends MTEDistillationTower implements HologramFormedStructure.Tracked {
+    private static final class RebuildingMachine extends MTEDistillationTower
+        implements HologramFormedStructure.Tracked {
 
         private final HologramFormedStructure.Tracker tracker = new HologramFormedStructure.Tracker();
         private int builds;
@@ -274,12 +298,16 @@ public final class HologramNativeTopologyRegression {
             var gear = tiered(Blocks.stonebrick, Blocks.gold_block);
             var glazing = StructureUtility.<MTEDistillationTower, Integer>ofBlocksTiered(
                 (block, meta) -> block == Blocks.stained_glass ? meta : null,
-                glass, -1, (t, m) -> {}, t -> -1);
+                glass,
+                -1,
+                (t, m) -> {},
+                t -> -1);
             return StructureDefinition.<MTEDistillationTower>builder()
                 .addShape("main", new String[][] { { shift ? "~ ABCC" : "~ABCC" } })
                 .addElement(
                     'A',
-                    StructureUtility.withChannel("machine_casing",
+                    StructureUtility.withChannel(
+                        "machine_casing",
                         StructureUtility.ofChain(StructureUtility.onElementPass(t -> {}, casing))))
                 .addElement('B', StructureUtility.withChannel(rename ? "gear" : "machine_casing", gear))
                 .addElement(
@@ -293,13 +321,15 @@ public final class HologramNativeTopologyRegression {
         private static IStructureElement<MTEDistillationTower> tiered(Block low, Block high) {
             return StructureUtility.ofBlocksTiered(
                 (block, meta) -> block == low ? Integer.valueOf(1) : block == high ? Integer.valueOf(2) : null,
-                java.util.Arrays.asList(Pair.of(low, 0), Pair.of(high, 0)), -1, (t, m) -> {}, t -> -1);
+                java.util.Arrays.asList(Pair.of(low, 0), Pair.of(high, 0)),
+                -1,
+                (t, m) -> {},
+                t -> -1);
         }
 
         @Override
         public void checkMachine(IGregTechTileEntity tile, ItemStack stack, List<StructureError> errors) {
-            if (checkPiece("main", 0, 0, 0, errors))
-                HologramFormedStructure.recordDetachedPiece(this, "main", 0, 0, 0);
+            if (checkPiece("main", 0, 0, 0, errors)) HologramFormedStructure.recordDetachedPiece(this, "main", 0, 0, 0);
         }
 
         @Override

@@ -328,7 +328,8 @@ public final class HologramClientSavedPlacementRegression {
                     if (round == 5) {
                         // The retry PREPARE is still queued. Force the replacement CANCEL, PREPARE and
                         // BEGIN onto that same connection before the next server tick, regardless of I/O speed.
-                        worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+                        worker.submit(() -> {})
+                            .get(5, TimeUnit.SECONDS);
                         client.drain();
                         SimpleAssert.that(
                             bridge.cancels == cancelsBefore + 1 && bridge.prepares == preparesBefore + 1
@@ -383,7 +384,8 @@ public final class HologramClientSavedPlacementRegression {
                     if (round == 6) SimpleAssert.that(superseded, "source replaced on the first cache miss");
                     server.serverQueue();
                     bridge.tick();
-                    if (round == 4) worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+                    if (round == 4) worker.submit(() -> {})
+                        .get(5, TimeUnit.SECONDS);
                     client.drain();
                     if (round == 4) SimpleAssert.that(
                         bridge.prepares == preparesBefore + 2,

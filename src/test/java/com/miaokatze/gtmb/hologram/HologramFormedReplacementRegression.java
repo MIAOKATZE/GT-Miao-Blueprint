@@ -87,7 +87,8 @@ final class HologramFormedReplacementRegression {
         plan.requireOutsideOccupancies();
         section.setExtBlockMetadata(2, 0, 0, 10);
         SimpleAssert.that(!plan.current(sourceOnly), "a remove guard protects exact raw source metadata");
-        plan.requireOutsideOccupancies(); // The independent first-write pass visits only the target outside the old shape.
+        plan.requireOutsideOccupancies(); // The independent first-write pass visits only the target outside the old
+                                          // shape.
         for (int x : new int[] { 1, 3, 4 }) {
             section.func_150818_a(x, 0, 0, Blocks.obsidian);
             try {
