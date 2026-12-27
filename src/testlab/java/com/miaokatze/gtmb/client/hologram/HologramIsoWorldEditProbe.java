@@ -120,6 +120,7 @@ final class HologramIsoWorldEditProbe implements AutoCloseable {
             return next(null);
         }
         if (step == 3) {
+            require(palette.contains(palette.centerX(), palette.facingY()), "EBF facing control hidden by dock");
             pointer.gui(frame, palette.centerX(), palette.facingY());
             click();
             newFacing = (int) read("facing");

@@ -33,6 +33,7 @@ import com.miaokatze.gtmb.util.ServerTaskScheduler;
 final class HologramPrivateNativeServer implements AutoCloseable {
 
     private static final int PROGRESS_INTERVAL_TICKS = 5;
+    private static final String QUEUE_FULL = "服务器原生蓝图队列已满";
 
     interface Sink {
 
@@ -62,7 +63,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         });
     }
 
-    static void receive(HologramWorkspace.ActionEndpoint ep, Request m) {
+    static void receive(HologramWorkspace.ActionEndpoint ep, Request m, boolean busy) {
         if (!HologramWorkspace.currentActionEndpoint(ep)) return;
         if (live == null) {
             if (m == null || m.op != PREPARE || !toolCurrent(ep, m)) {
@@ -83,7 +84,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                 () -> svc.config().nativeCacheSlots,
                 HologramPrivateNativeWire::reply);
         }
-        live.accept(ep, m);
+        live.accept(ep, m, busy);
     }
 
     static void tickLive() {
@@ -173,7 +174,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         return cache;
     }
 
-    void accept(HologramWorkspace.ActionEndpoint ep, Request m) {
+    private void accept(HologramWorkspace.ActionEndpoint ep, Request m, boolean busy) {
         if (closed || m == null || m.id == null || !HologramWorkspace.currentActionEndpoint(ep)) return;
         Active a = requests.get(ep.actor);
         if (m.op == PREPARE) {
@@ -200,19 +201,18 @@ final class HologramPrivateNativeServer implements AutoCloseable {
         if (m.op == BEGIN) {
             Seen seen = recent.computeIfAbsent(ep, unused -> new Seen());
             if (m.id.equals(seen.rejectedPreparation)) return;
-            if (m.id.equals(seen.id) && m.intent == seen.intent) {
-                if (seen.reply != null) send.reply(ep.player, seen.reply);
+            if (m.id.equals(seen.id)) {
+                if (m.intent == seen.intent && seen.reply != null) send.reply(ep.player, seen.reply);
                 return;
             }
-            if (a == null || a.ep != ep
-                || !a.source.id.equals(m.id)
-                || a.begin != null
-                || !a.source.tool.equals(m.tool)
-                || m.intent <= seen.intent
-                || !allowed(ep, m)) {
-                if (a != null && a.ep == ep && a.source.id.equals(m.id) && a.begin == null)
-                    end(a, FAILED, 0, 0, 0, "无施工权限、目标越界或料源已改变");
-                else send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, "原生蓝图准备已失效"));
+            if (a == null || a.ep != ep || !a.source.id.equals(m.id)) {
+                send.reply(ep.player, new Reply(FAILED, m.id, 0, 0, 0, 0, 1, busy ? QUEUE_FULL : "原生蓝图准备已失效"));
+                return;
+            }
+            if (a.begin != null) return;
+            // Refuse only the exact unconfirmed pin, with a sequence newer than any READY already sent.
+            if (busy || !a.source.tool.equals(m.tool) || m.intent <= seen.intent || !allowed(ep, m)) {
+                end(a, FAILED, 0, 0, 0, busy ? QUEUE_FULL : "无施工权限、目标越界或料源已改变");
                 return;
             }
             seen.intent = m.intent;
@@ -288,7 +288,7 @@ final class HologramPrivateNativeServer implements AutoCloseable {
                 }
             });
         } catch (RejectedExecutionException full) {
-            end(a, FAILED, 0, 0, 0, "服务器原生蓝图队列已满");
+            end(a, FAILED, 0, 0, 0, QUEUE_FULL);
         }
     }
 

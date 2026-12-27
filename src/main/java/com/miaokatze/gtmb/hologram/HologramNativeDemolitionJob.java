@@ -139,6 +139,7 @@ final class HologramNativeDemolitionJob implements HologramConstructionJobs.Sour
 
     @Override
     public void before(Target cell) throws IOException {
+        if (!removedAny) plan.requireFirstWrite(machine);
         if (selected != cell || !member.chunkCurrent(world, chunks) || !member.originalInChunk())
             throw new IOException("机器有部件已变化，拆除已停止。");
         member.requireAccess(submission.endpoint.player);

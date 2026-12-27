@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import net.minecraft.block.Block;
@@ -24,12 +25,18 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 
+import org.apache.commons.lang3.tuple.Pair;
+
 import com.gtnewhorizon.gtnhlib.util.CoordinatePacker;
 import com.gtnewhorizon.structurelib.StructureEvent.StructureElementVisitedEvent;
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
 import com.gtnewhorizon.structurelib.structure.IStructureWalker;
+import com.gtnewhorizon.structurelib.structure.ISurvivalBuildEnvironment;
+import com.gtnewhorizon.structurelib.structure.StructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Command;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Confirmation;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.HatchChoice;
@@ -57,6 +64,7 @@ import gregtech.api.metatileentity.implementations.MTEHatchMaintenance;
 import gregtech.api.metatileentity.implementations.MTEHatchOutput;
 import gregtech.api.structure.StructureChecker;
 import gregtech.api.structure.error.StructureError;
+import gregtech.api.util.GTStructureUtility;
 import gregtech.common.blocks.ItemMachines;
 import gregtech.common.misc.GTStructureChannels;
 import gregtech.common.tileentities.machines.multi.MTEDistillationTower;
@@ -66,6 +74,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 public final class HologramNativeTopologyRegression {
 
     private static final int TOWER = 32640, INPUT = 32641, ENERGY = 32642, MAINTENANCE = 32643, OUTPUT = 32644;
+    private static final int REBUILT = 32645;
     private static final int ANCHOR_Y = 128;
     private static final ExtendedFacing FACING = ExtendedFacing.NORTH_NORMAL_NONE;
 
@@ -116,9 +125,11 @@ public final class HologramNativeTopologyRegression {
         Block.blockRegistry.addObject(id, "gtmb:native_topology_test_machine", machines);
         Item.itemRegistry.addObject(id, "gtmb:native_topology_test_machine", new ItemMachines(machines));
         GregTechAPI.sBlockMachines = machines;
+        TileEntity.addMapping(BaseMetaTileEntity.class, "gtmb:native_topology_test_machine");
         var description = new String[0];
         var textures = new ITexture[0][][];
         prototype(TOWER, new TrackedTower());
+        prototype(REBUILT, new RebuildingMachine());
         prototype(INPUT, new MTEHatchInput("native_topology_input", 1, description, textures));
         prototype(ENERGY, new MTEHatchEnergy("native_topology_energy", 1, description, textures));
         prototype(MAINTENANCE, new MTEHatchMaintenance("native_topology_maintenance", 1, description, textures, false));
@@ -135,9 +146,199 @@ public final class HologramNativeTopologyRegression {
         list.register(bus, EventPriority.NORMAL, visits);
         try {
             checkTower();
+            checkRebuiltDefinition(unsafe);
         } finally {
             list.unregister(bus, visits);
             gregtech.GTMod.proxy = previousProxy;
+        }
+    }
+
+    private static void checkRebuiltDefinition(sun.misc.Unsafe unsafe) throws Exception {
+        var world = HologramLoadedFixtureWorld.create(unsafe, 0, 0);
+        var chunks = HologramFormedMember.loadedIndex(world);
+        var base = HologramNativeTargetPlan.freshController(REBUILT, FACING);
+        var machine = (RebuildingMachine) base.getMetaTileEntity();
+        seed(world, chunks, 0, ANCHOR_Y, 0, GregTechAPI.sBlockMachines, 0, base);
+        machine.mMachine = true;
+        machine.mStructureChanged = false;
+        machine.tracker.begin();
+        machine.tracker.checked("main", 0, 0, 0);
+        machine.tracker.finish(true, FACING);
+        var layout = HologramFormedStructure.layout(machine);
+        int builds = machine.builds;
+        for (int i = 0; i < 100; i++) SimpleAssert.that(layout.current(machine), "equivalent stock proof remains live");
+        SimpleAssert.eq(builds, machine.builds, "work slices never rebuild the live definition");
+        layout.requireDefinition(machine);
+        machine.shift = true;
+        try {
+            layout.requireDefinition(machine);
+            throw new AssertionError("same piece name and generated skip character concealed a moved structure");
+        } catch (IOException changed) {
+            SimpleAssert
+                .eq(HologramFormedStructure.CHANGED_FOOTPRINT, changed.getMessage(), "check navigation offsets");
+        }
+        machine.shift = false;
+        var offsets = new int[4][3];
+        for (int i = 0; i < offsets.length; i++) FACING.getWorldOffset(new int[] { i + 1, 0, 0 }, offsets[i]);
+        for (int tier = 1; tier <= 2; tier++) {
+            var blocks = new Block[] { tier == 1 ? Blocks.brick_block : Blocks.iron_block,
+                tier == 1 ? Blocks.stonebrick : Blocks.gold_block, Blocks.stained_glass, Blocks.stained_glass };
+            int[] metas = { 0, 0, 4, 8 };
+            for (int i = 0; i < offsets.length; i++)
+                seed(world, chunks, offsets[i][0], ANCHOR_Y, offsets[i][2], blocks[i], metas[i], null);
+            for (int edit = 0; edit <= 4; edit++) {
+                boolean demolition = edit == 0;
+                boolean main = edit == 4;
+                Map<String, Integer> channels = new java.util.HashMap<>();
+                if ((edit & 1) != 0) channels.put("machine_casing", 2);
+                if ((edit & 2) != 0) channels.put("glass", 14);
+                var operation = demolition ? Operation.DEMOLISH : Operation.REPLACE;
+                var request = new HologramStockNativeEntry.Intent(
+                    new Key(UUID.randomUUID(), 1),
+                    0,
+                    ANCHOR_Y,
+                    0,
+                    2,
+                    0,
+                    FACING.ordinal(),
+                    main ? 2 : 1,
+                    main,
+                    false,
+                    1,
+                    new Projection(REBUILT, operation, channels, Collections.emptyList(), 0, 1));
+                try (var preparation = new HologramFormedActionPreparation(
+                    base,
+                    machine,
+                    request,
+                    new NBTTagCompound())) {
+                    while (!preparation.advance(Long.MAX_VALUE)) {}
+                    if (demolition) {
+                        var plan = preparation.demolition();
+                        SimpleAssert.eq(
+                            5,
+                            plan.members()
+                                .size(),
+                            "rebuilt source admits only the four parts and anchor");
+                        plan.requireFirstWrite(machine);
+                        machine.rename = true;
+                        try {
+                            plan.requireFirstWrite(machine);
+                            throw new AssertionError("changed channel admitted before demolition");
+                        } catch (IOException changed) {
+                            SimpleAssert.eq(HologramFormedStructure.CHANGED_FOOTPRINT, changed.getMessage(), "channel");
+                        }
+                        machine.rename = false;
+                        continue;
+                    }
+                    var plan = preparation.replacement();
+                    boolean casing = tier == 1 && (main || channels.containsKey("machine_casing"));
+                    boolean glass = main || channels.containsKey("glass");
+                    SimpleAssert.eq(
+                        (casing ? 2 : 0) + (glass ? 2 : 0),
+                        preparation.rows()
+                            .size(),
+                        "exact edits only");
+                    for (int i = 0; i < offsets.length; i++) {
+                        var expected = (i < 2 ? casing : glass) ? HologramNativeReplacementPlan.Action.REPLACE
+                            : HologramNativeReplacementPlan.Action.RETAIN;
+                        SimpleAssert.eq(expected, plan.action(offsets[i][0], ANCHOR_Y, offsets[i][2]), "channel scope");
+                        SimpleAssert.eq(blocks[i], world.getBlock(offsets[i][0], ANCHOR_Y, offsets[i][2]), "no writes");
+                        SimpleAssert.eq(
+                            metas[i],
+                            world.getBlockMetadata(offsets[i][0], ANCHOR_Y, offsets[i][2]),
+                            "the source keeps its actual tier");
+                    }
+                    for (var cell : preparation.rows()) if (cell.block() == Blocks.stained_glass)
+                        SimpleAssert.eq(main ? 1 : 13, cell.metadata(), "master fallback or explicit glass index 14");
+                    plan.requireFirstWrite();
+                    machine.swap = true;
+                    try {
+                        plan.requireFirstWrite();
+                        throw new AssertionError("changed material table admitted under the same shape");
+                    } catch (IOException changed) {
+                        SimpleAssert.eq(HologramFormedStructure.CHANGED_FOOTPRINT, changed.getMessage(), "stale tiers");
+                    }
+                    machine.swap = false;
+                }
+            }
+        }
+        machine.tracker.begin();
+        machine.tracker.finish(false, FACING);
+        SimpleAssert.that(!layout.current(machine), "loss of native proof retires the frozen layout");
+    }
+
+    /** Two material families on one channel and independent, mixed glass behind a GT trigger transform. */
+    private static final class RebuildingMachine extends MTEDistillationTower
+        implements HologramFormedStructure.Tracked {
+
+        private final HologramFormedStructure.Tracker tracker = new HologramFormedStructure.Tracker();
+        private int builds;
+        private boolean shift, swap, rename;
+
+        RebuildingMachine() {
+            super("native_topology_rebuilt");
+        }
+
+        @Override
+        public IMetaTileEntity newMetaEntity(IGregTechTileEntity tile) {
+            return new RebuildingMachine();
+        }
+
+        @Override
+        public HologramFormedStructure.Tracker gtmbFormationTracker() {
+            return tracker;
+        }
+
+        @Override
+        public IStructureDefinition<MTEDistillationTower> getStructureDefinition() {
+            builds++;
+            var glass = new ArrayList<Pair<Block, Integer>>();
+            for (int meta = 0; meta < 14; meta++) glass.add(Pair.of(Blocks.stained_glass, meta));
+            var casing = tiered(Blocks.brick_block, swap ? Blocks.dirt : Blocks.iron_block);
+            var gear = tiered(Blocks.stonebrick, Blocks.gold_block);
+            var glazing = StructureUtility.<MTEDistillationTower, Integer>ofBlocksTiered(
+                (block, meta) -> block == Blocks.stained_glass ? meta : null,
+                glass,
+                -1,
+                (t, m) -> {},
+                t -> -1);
+            return StructureDefinition.<MTEDistillationTower>builder()
+                .addShape("main", new String[][] { { shift ? "~ ABCC" : "~ABCC" } })
+                .addElement(
+                    'A',
+                    StructureUtility.withChannel(
+                        "machine_casing",
+                        StructureUtility.ofChain(StructureUtility.onElementPass(t -> {}, casing))))
+                .addElement('B', StructureUtility.withChannel(rename ? "gear" : "machine_casing", gear))
+                .addElement(
+                    'C',
+                    GTStructureUtility.triggerItemTransform(
+                        ItemStack::copy,
+                        StructureUtility.withChannel("glass", StructureUtility.lazy(t -> glazing))))
+                .build();
+        }
+
+        private static IStructureElement<MTEDistillationTower> tiered(Block low, Block high) {
+            return StructureUtility.ofBlocksTiered(
+                (block, meta) -> block == low ? Integer.valueOf(1) : block == high ? Integer.valueOf(2) : null,
+                java.util.Arrays.asList(Pair.of(low, 0), Pair.of(high, 0)),
+                -1,
+                (t, m) -> {},
+                t -> -1);
+        }
+
+        @Override
+        public void checkMachine(IGregTechTileEntity tile, ItemStack stack, List<StructureError> errors) {
+            if (checkPiece("main", 0, 0, 0, errors)) HologramFormedStructure.recordDetachedPiece(this, "main", 0, 0, 0);
+        }
+
+        @Override
+        public int survivalConstruct(ItemStack stack, int budget, ISurvivalBuildEnvironment env) {
+            // Relay the ChannelDataAccessor return hook absent in the headless test bootstrap.
+            for (String key : new String[] { "machine_casing", "glass" })
+                HologramChannelTrace.record(stack, key, ChannelDataAccessor.withChannel(stack, key).stackSize, 1);
+            buildPiece("main", stack, false, 0, 0, 0);
+            return -1;
         }
     }
 

@@ -31,6 +31,9 @@ public final class HologramPrivateNativeWire {
     public static final int VERSION = 2;
     private static volatile SimpleNetworkWrapper channel;
     private static final HologramRequestGate pending = new HologramRequestGate(3, 64);
+    // Replacing a preview can send PREPARE, CANCEL, PREPARE, BEGIN in one tick. Keep a single FIFO.
+    private static final HologramRequestGate cancellations = new HologramRequestGate(2, 64);
+    private static final HologramRequestGate refusals = new HologramRequestGate(1, 256);
     private static volatile java.util.function.BiConsumer<Reply, INetHandler> receiver;
 
     public static class Request implements IMessage {
@@ -232,17 +235,26 @@ public final class HologramPrivateNativeWire {
         if (channel != null) channel.sendTo(m, p);
     }
 
+    static void reset() {
+        pending.clear();
+        cancellations.clear();
+        refusals.clear();
+    }
+
     public static class Server implements IMessageHandler<Request, IMessage> {
 
         public IMessage onMessage(Request m, MessageContext c) {
             var handler = c.getServerHandler();
-            var permit = pending.acquire(handler);
+            var admission = (m.op == CANCEL ? cancellations : pending).acquire(handler);
+            // Only one confirmed submission can be waiting per connection. Unlike an upload, a sent
+            // BEGIN cannot safely time out on the client. Resolve its identity on the server thread.
+            boolean busy = admission == null;
+            var permit = busy && m.op == BEGIN ? refusals.acquire(handler) : admission;
             if (permit == null) return null;
             ServerTaskScheduler.scheduleServerTask(() -> {
-                try {
-                    HologramPrivateNativeServer.receive(HologramWorkspace.captureActionEndpoint(handler), m);
-                } finally {
-                    permit.close();
+                try (permit) {
+                    if (permit.active())
+                        HologramPrivateNativeServer.receive(HologramWorkspace.captureActionEndpoint(handler), m, busy);
                 }
             });
             return null;

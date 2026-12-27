@@ -27,6 +27,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.gtnewhorizon.structurelib.alignment.constructable.ChannelDataAccessor;
 import com.gtnewhorizon.structurelib.alignment.constructable.IConstructable;
 import com.gtnewhorizon.structurelib.structure.AutoPlaceEnvironment;
 import com.gtnewhorizon.structurelib.structure.IStructureElement;
@@ -48,6 +49,7 @@ final class HologramProjectorProbe {
     private java.util.Iterator<HologramProjectorSimulation.Position> discovery;
     private final Set<HologramProjectorSimulation.Position> validated = new LinkedHashSet<>();
     private final Map<IStructureElement<?>, Map<String, ItemStack>> casingProposals = new IdentityHashMap<>();
+    private final Map<IStructureElement<?>, List<ItemStack>> inheritedVariants = new IdentityHashMap<>();
     private int applyStage, pinCursor;
     private int materialCursor;
     private Set<HologramProjectorSimulation.Position> selectedShells;
@@ -560,7 +562,8 @@ final class HologramProjectorProbe {
         boolean hatch = member.metaTile() instanceof MTEHatch;
         if (hatch && simulation.nativePreset != null) {
             if (!slots.containsKey(at) || !accepts(element, at, sample, member.facing())) return false;
-        } else if (!offersTopologyMember(element, at, sample) && !(hatch && slots.containsKey(at))) return false;
+        } else if (!offersTopologyMember(element, at, sample) && !(hatch && slots.containsKey(at))
+            && !(member.tile() == null && inheritsMaterial(element, at, sample))) return false;
         var world = simulation.world;
         if (member.tile() != null && !hatch) return inheritTopologyTile(element, at, member);
         world.materialSelected(sample, true);
@@ -585,6 +588,41 @@ final class HologramProjectorProbe {
             world.materialSelected(sample, false);
         }
         return false;
+    }
+
+    /**
+     * The stock formation tracker knows pieces, not the installed material tiers. A default master of one
+     * must not downgrade an unrelated tiered slot. Keep only variants of this very declaration, on the
+     * detached target, before its whole-machine check. No inferred value is written back to the trigger.
+     */
+    private boolean inheritsMaterial(IStructureElement<?> element, HologramProjectorSimulation.Position at,
+        ItemStack installed) {
+        if (simulation.option("mainExplicit") || simulation.world.getTileEntity(at.x(), at.y(), at.z()) != null)
+            return false;
+        var variants = inheritedVariants.computeIfAbsent(element, this::unselectedVariants);
+        if (variants.isEmpty()) return false;
+        var proposed = material(at);
+        boolean source = false, target = false;
+        for (var variant : variants) {
+            source |= HologramValues.sameMaterial(variant, installed);
+            target |= HologramValues.sameMaterial(variant, proposed);
+            if (source && target) return true;
+        }
+        return false;
+    }
+
+    private List<ItemStack> unselectedVariants(IStructureElement<?> element) {
+        // getChannels on the outer wrapper alone misses e.g. GT's transformed glass trigger.
+        try {
+            for (var part : HologramElementCatalog.parts(element, false)) {
+                var channel = HologramDeclarationWrappers.channel(part);
+                if (channel != null && ChannelDataAccessor.hasSubChannel(simulation.trigger, channel))
+                    return Collections.emptyList();
+            }
+            return HologramDeclarationWrappers.materials(element);
+        } catch (ReflectiveOperationException unavailable) {
+            return Collections.emptyList();
+        }
     }
 
     @SuppressWarnings("unchecked")

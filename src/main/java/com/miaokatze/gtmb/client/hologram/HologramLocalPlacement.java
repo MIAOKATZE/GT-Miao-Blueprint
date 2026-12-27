@@ -257,6 +257,11 @@ final class HologramLocalPlacement {
         if (!locked && lastAim == null) anchor();
     }
 
+    /** Last resolved target, read-only. A survey must not cast another placement ray through the cut. */
+    int[] presentedAnchor() {
+        return locked ? anchor : lastAim;
+    }
+
     int[] anchor() {
         if (!active()) return null;
         if (locked) return anchor == null ? null : anchor.clone();

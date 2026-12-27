@@ -401,6 +401,11 @@ final class HologramCutClient {
         return selecting() ? selection : lockedBounds == null ? pose : lockedBounds;
     }
 
+    /** Read-only world corners from the last rendered clipboard pose. */
+    int[] presentedBox() {
+        return !selecting() && displayedPose == pose ? displayedBox : null;
+    }
+
     int[] dockAnchor() {
         if (stage == HologramCutInput.Stage.LOCKED && locked != null) return locked.clone();
         return stage == HologramCutInput.Stage.MOVING && displayedPose == pose && displayedBox != null

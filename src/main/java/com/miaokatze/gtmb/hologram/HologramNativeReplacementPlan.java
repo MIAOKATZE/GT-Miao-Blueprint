@@ -117,10 +117,15 @@ final class HologramNativeReplacementPlan {
     }
 
     void requireFirstWrite() throws IOException {
+        layout.requireDefinition((MTEEnhancedMultiBlockBase<?>) controller.metaTile());
         if (coilGuard != null) {
             coilGuard.requireIntact();
             coilGuard.requireUnshared();
         }
+        requireOutsideOccupancies();
+    }
+
+    void requireOutsideOccupancies() throws IOException {
         for (var group : guards.outside.values()) {
             var first = group.get(0);
             if (!first.chunkCurrent(world, chunks)) throw at(

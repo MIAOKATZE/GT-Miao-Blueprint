@@ -48,6 +48,10 @@ final class HologramNativeDemolitionPlan {
         if (members.size() <= 128) for (var member : members) requireOriginal(member, world, chunks);
     }
 
+    void requireFirstWrite(MTEEnhancedMultiBlockBase<?> machine) throws IOException {
+        layout.requireDefinition(machine);
+    }
+
     static void requireOriginal(HologramFormedMember member, WorldServer world, LongHashMap chunks) throws IOException {
         if (!member.chunkCurrent(world, chunks)) throw HologramFormedMember.unloaded();
         if (!member.originalInChunk()) throw HologramFormedMember.changed();
