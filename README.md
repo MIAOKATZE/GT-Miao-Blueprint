@@ -30,7 +30,7 @@ English · [简体中文](./README.zh-CN.md)
 | **Target Modpack** | GTNH **2.9.0–2.9.3** (tested on **2.9.3**, 2.9.0–2.9.2 statically verified) |
 | **Minecraft / Forge** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **Environment** | Client and server |
-| **Required Dependencies** | **[MIAOKATZE Core 1.0.22+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
+| **Required Dependencies** | **[MIAOKATZE Core 1.0.28+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**, GregTech, StructureLib, Applied Energistics 2, GTNHLib, ModularUI, ModularUI2 |
 | **Optional Integration** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing) (exchangeable in the Neko Vending Machine) |
 
 ---
@@ -59,6 +59,10 @@ English · [简体中文](./README.zh-CN.md)
 ## Area blueprints and isometric view
 
 First-person and isometric views share the same projection. An independent inset keeps the wider site in view during close work. The orthographic camera shows the footprint against roads and chunk boundaries, while X-ray slices reveal machinery, pipes and cables behind walls.
+
+Open the **gear in the upper right** to change the placement view, automatic cutaway, material sources and recovery destination. When terrain or a broad ceiling blocks the player and the surrounding area, the camera cuts across the entire view at one height. In a small room only the roof fades. You can limit this to terrain or turn it off. **X** takes over with a manual world slice. **Shift+X** resumes automatic cutaways.
+
+The projection panel has a separate **blueprint layer ruler**. Drag it or scroll over it to fade higher layers. Click the layer mode to isolate the selected layer, or **All** to restore the full blueprint.
 
 <p align="center">
   <a href="README/scenes/large-first.png"><img src="README/scenes/large-first.png" width="48%" alt="Multi-chunk projection"></a>

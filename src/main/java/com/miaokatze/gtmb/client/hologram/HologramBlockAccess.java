@@ -31,6 +31,12 @@ final class HologramBlockAccess implements IBlockAccess {
     private boolean loadingTile;
     private HologramRenderWorld renderWorld;
     private Block renderingBlock;
+    private boolean layerFaces;
+
+    void exposeLayerFaces() {
+        layerFaces = true;
+    }
+
     private int renderingX, renderingY, renderingZ, renderingMetadata;
 
     @FunctionalInterface
@@ -137,6 +143,14 @@ final class HologramBlockAccess implements IBlockAccess {
             return naturalNeighbor(x, y, z) ? lightWorld.getBlock(originX + x, y, originZ + z) : Blocks.air;
         }
         Block block = cell.block(actual(cell));
+        // Keep the vertical cap of each opaque layer available when the adjacent layer is hidden.
+        if (layerFaces && renderingBlock != null
+            && x == renderingX
+            && z == renderingZ
+            && y != renderingY
+            && block != null
+            && block.isOpaqueCube()
+            && renderingBlock.isOpaqueCube()) return Blocks.air;
         return block == null ? Blocks.air : block;
     }
 

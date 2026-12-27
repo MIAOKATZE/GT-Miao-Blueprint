@@ -12,10 +12,11 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
+import com.miaokatze.miaokatzecore.api.camera.VoxelRay;
 
 public final class HologramWorkPlaneRegression {
 
-    private static final HologramLoadedRayTrace.Loaded LOADED = (x, y, z) -> true;
+    private static final VoxelRay.Loaded LOADED = (x, y, z) -> true;
 
     private HologramWorkPlaneRegression() {}
 

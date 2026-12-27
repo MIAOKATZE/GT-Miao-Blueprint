@@ -68,6 +68,10 @@ final class HologramInsetView {
     }
 
     InsetFrustum frame(float playerYaw, double[] b, int width, int height, long now) {
+        return frame(playerYaw, b, width, height, now, false);
+    }
+
+    InsetFrustum frame(float playerYaw, double[] b, int width, int height, long now, boolean projection) {
         double ax = (b[0] + b[3]) * .5, ay = (b[1] + b[4]) * .5, az = (b[2] + b[5]) * .5;
         if (start == null) {
             start = HologramIsometricCamera.entryPose(playerYaw, b);
@@ -83,7 +87,15 @@ final class HologramInsetView {
         z = follow(z, az + dz, dt);
         scale = HologramIsometricCamera.fitScale(start, b, width, height, height / 7.5) * .5 * Math.pow(1.18, zoom);
         ceiling = sliced ? Math.max(1, Math.min(256, Math.floor(ay) + 1 + cut)) : Double.POSITIVE_INFINITY;
-        return new InsetFrustum(x, y, z, width * .5 / scale, height * .5 / scale, yaw, pitch, ceiling);
+        return new InsetFrustum(
+            x,
+            y,
+            z,
+            width * .5 / scale,
+            height * .5 / scale,
+            yaw,
+            pitch,
+            projection ? Double.POSITIVE_INFINITY : ceiling);
     }
 
     private static double follow(double from, double to, double dt) {

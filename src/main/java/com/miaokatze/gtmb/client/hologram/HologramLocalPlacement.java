@@ -38,6 +38,8 @@ final class HologramLocalPlacement {
     private Ticket transportTicket;
     private long dockGeneration = -1;
     private Object dockIdentity;
+    // Pose edits retire a captured gesture, but keep the same blueprint layer selection.
+    private Object layerIdentity;
     // A completed item may retain its pinned source, never its anchor, review or payment authorization.
     private boolean parked, repeatRevoked;
     private int reviewedSources;
@@ -148,6 +150,10 @@ final class HologramLocalPlacement {
 
     long flightToken(HologramState preview) {
         return admitted != null && admitted.display() == preview && transportTicket != null ? transportTicket.token : 0;
+    }
+
+    Object layerIdentity() {
+        return active() ? layerIdentity : null;
     }
 
     Object dockIdentity() {
@@ -373,6 +379,7 @@ final class HologramLocalPlacement {
         toolSlot = mc.thePlayer.inventory.currentItem;
         unlinkedTool = toolId.isEmpty() ? held : null;
         display = displayForPlacement(model, dimension);
+        layerIdentity = new Object();
         // Applying a new declaration in Field replaces the locked ghost under the existing pointer lease.
         if (!HologramFieldScreen.open()) mc.displayGuiScreen(null);
     }
@@ -412,6 +419,7 @@ final class HologramLocalPlacement {
             || HologramFieldScreen.open()
             || mc.currentScreen instanceof HologramLibraryMaterialReviewScreen
             || mc.currentScreen instanceof HologramQuickControllerScreen
+            || mc.currentScreen instanceof HologramSettingsScreen
             || HologramIsoStructure.INSTANCE.active()
             || HologramAdjust.INSTANCE.active();
         switch (lifetime.tick(now, protectedWork)) {
@@ -844,6 +852,7 @@ final class HologramLocalPlacement {
         if (display != null) HologramRenderer.releaseWorldFor(display);
         retireSource();
         display = null;
+        layerIdentity = null;
         continuousController = null;
         toolId = "";
         toolSlot = -1;

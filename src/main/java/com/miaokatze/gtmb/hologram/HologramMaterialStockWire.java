@@ -68,13 +68,15 @@ public final class HologramMaterialStockWire {
         } catch (IllegalArgumentException invalid) {
             return false;
         }
-        if (("sources".equals(tag.getString("operation")) || "cancelOrder".equals(tag.getString("operation")))
+        if (("sources".equals(tag.getString("operation")) || "preferences".equals(tag.getString("operation"))
+            || "cancelOrder".equals(tag.getString("operation")))
             && tag.getTagList("items", 10)
                 .tagCount() != 0)
             return false;
         return "stock".equals(tag.getString("operation")) || "order".equals(tag.getString("operation"))
             || "cancelOrder".equals(tag.getString("operation"))
-            || "sources".equals(tag.getString("operation"));
+            || "sources".equals(tag.getString("operation"))
+            || "preferences".equals(tag.getString("operation"));
     }
 
     public static HologramMaterials.Settings decode(int mask) {
@@ -124,13 +126,14 @@ public final class HologramMaterialStockWire {
             reply.setString("statusKey", "stock.owner_changed");
             return;
         }
-        if ("sources".equals(tag.getString("operation"))) {
+        boolean sourcesOnly = "sources".equals(tag.getString("operation"));
+        if (sourcesOnly || "preferences".equals(tag.getString("operation"))) {
             if (HologramWorkspace.legacyConstructionRefusal(player) != null || HologramDemolition.active(player)) {
                 reply.setString("statusKey", "stock.sources_busy");
                 return;
             }
             var selected = decode(tag.getInteger("sources"));
-            selected.recoveryDestination = HologramMaterials.read(tool).recoveryDestination;
+            if (sourcesOnly) selected.recoveryDestination = HologramMaterials.read(tool).recoveryDestination;
             HologramMaterials.write(tool, selected);
             player.inventory.markDirty();
             if (player.inventoryContainer != null) player.inventoryContainer.detectAndSendChanges();

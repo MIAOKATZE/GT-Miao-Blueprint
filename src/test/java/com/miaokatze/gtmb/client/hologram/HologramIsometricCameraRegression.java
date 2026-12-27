@@ -184,10 +184,10 @@ public final class HologramIsometricCameraRegression {
             "zoom-out commands reach the shared engineering minimum without changing the default fit");
         camera.resumeAutomatic();
         controls.requestSlice(HeightSlice.disabled());
-        SimpleAssert.that(!camera.automaticSlice(), "same-value manual input overrides automatic decisions");
+        SimpleAssert.that(camera.automaticSlice(), "disabled manual requests respect the automatic preference");
         camera.resumeAutomatic();
         camera.toggleSlice();
-        SimpleAssert.that(!camera.automaticSlice(), "manual X-ray owns the rest of this lease");
+        SimpleAssert.that(!camera.automaticSlice(), "manual X-ray temporarily overrides automatic cutaway");
         HeightSlice defaultSlice = camera.settings()
             .slice();
         SimpleAssert.that(
@@ -200,6 +200,7 @@ public final class HologramIsometricCameraRegression {
                 .slice()
                 .enabled(),
             "X disables the entire X-ray height strip");
+        SimpleAssert.that(camera.automaticSlice(), "automatic resumes after manual X-ray closes");
         HeightSlice slice = HeightSlice.between(60, 80, 2);
         controls.requestSlice(slice);
         CameraSettings sliced = camera.settings();

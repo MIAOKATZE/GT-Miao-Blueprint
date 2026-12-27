@@ -53,15 +53,20 @@ final class HologramProjectionInput {
         double obstacle) {
         double limit = reach(range, obstacle);
         if (limit <= 0 || !site && LOCAL.anchor() == null) return null;
-        var hit = pick(state, site, new RayInterval(ray, 0, limit), HeightSlice.disabled());
+        var hit = pick(state, site, new RayInterval(ray, 0, limit));
         return hit != null && hit.distance + .0001 < obstacle ? hit : null;
     }
 
-    static HologramAdjustPick.Pick pick(HologramState state, boolean site, RayInterval ray, HeightSlice slice) {
+    static HologramAdjustPick.Pick pick(HologramState state, boolean site, RayInterval ray) {
+        return pick(state, site, ray, HologramProjectionLayers.WORLD.layer(state));
+    }
+
+    static HologramAdjustPick.Pick pick(HologramState state, boolean site, RayInterval ray, int layer) {
         int[] at = site
             ? new int[] { state.data.getInteger("x"), state.data.getInteger("y"), state.data.getInteger("z") }
             : LOCAL.anchor();
-        return HologramAdjustPick.pick(state, at, site ? IDENTITY : LOCAL.previewPose(), ray, slice);
+        return HologramAdjustPick
+            .pick(state, at, site ? IDENTITY : LOCAL.previewPose(), ray, HeightSlice.disabled(), layer);
     }
 
     static boolean firstPerson(Minecraft mc, int button) {

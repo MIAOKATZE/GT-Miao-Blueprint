@@ -11,6 +11,8 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
 import com.miaokatze.gtmb.hologram.HologramPreviewPose;
+import com.miaokatze.miaokatzecore.api.camera.Cutaway;
+import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
 
@@ -24,13 +26,10 @@ final class HologramWorldTools implements CameraOverlay {
     private long revision;
     private boolean additive, sample;
     private HologramHatchDrag gesture;
-    private static boolean layerOwned;
-    private static int priorLayer;
 
     static void releaseLayer() {
-        if (!layerOwned || HologramLocalPlacement.INSTANCE.active() || HologramIsoSite.hasTarget()) return;
-        HologramRenderer.projectionLayer = priorLayer;
-        layerOwned = false;
+        if (!HologramLocalPlacement.INSTANCE.active() && !HologramIsoSite.hasTarget())
+            HologramProjectionLayers.WORLD.bind(null, 0, 0);
     }
 
     private HologramWorldTools() {}
@@ -55,6 +54,27 @@ final class HologramWorldTools implements CameraOverlay {
         }
         return carried.ready() || HologramHatchTrayModel.WORLD.armed() && carried.state() != null ? carried.selection()
             : null;
+    }
+
+    /** Only confirmed locks and selections qualify. A moving cursor must never steer terrain removal. */
+    static Cutaway.Focus workFocus() {
+        var site = HologramIsoSite.get();
+        if (site != null) {
+            var selection = site.editor.selection();
+            var cell = selection == null ? null : selection.primary();
+            return cell == null ? new Cutaway.Focus(site.x, site.y, site.z) : new Cutaway.Focus(cell.x, cell.y, cell.z);
+        }
+        var local = HologramLocalPlacement.INSTANCE;
+        if (!local.locked() || !local.activeHeld()) return null;
+        int[] at = local.presentedAnchor();
+        if (at == null) return null;
+        var selection = HologramIsoStructure.INSTANCE.selection();
+        var cell = selection == null ? null : selection.primary();
+        if (cell == null) return new Cutaway.Focus(at[0], at[1], at[2]);
+        var pivot = local.pivot();
+        var offset = local.previewPose()
+            .apply(cell.dx - pivot[0], cell.dy - pivot[1], cell.dz - pivot[2]);
+        return new Cutaway.Focus(at[0] + offset[0], at[1] + offset[1], at[2] + offset[2]);
     }
 
     static boolean changed(HologramIsoSite site) {
@@ -82,9 +102,20 @@ final class HologramWorldTools implements CameraOverlay {
         if (HologramAdjust.INSTANCE.active() || HologramBackgroundTasks.busy()) return false;
         var site = HologramIsoSite.get();
         var carried = HologramIsoStructure.INSTANCE;
-        if (site == null ? !carried.available() : !site.editable()) return false;
         String command = HologramEditorBindings.shared()
             .match(key, HologramKeyBindings.modifiers());
+        if (("layerUp".equals(command) || "layerDown".equals(command)
+            || "allLayers".equals(command) && (site != null && site.editable() || carried.ready()))
+            && HologramFieldScreen.layerControls()
+                .bindCurrent()) {
+            var target = live(site);
+            var cell = target == null ? null : target.primary();
+            HologramFieldScreen.layerControls()
+                .command(command, cell == null ? null : cell.dy);
+            HologramDockActions.interacted();
+            return true;
+        }
+        if (site == null ? !carried.available() : !site.editable()) return false;
         if ("sameType".equals(command) || "sameTypeAdd".equals(command)) return true;
         boolean channels = "channels".equals(command);
         if (channels || "candidates".equals(command)) {
@@ -100,13 +131,6 @@ final class HologramWorldTools implements CameraOverlay {
             boolean forward = "editRedo".equals(command);
             if (site == null) carried.travel(forward);
             else site.editor.travel(forward);
-            HologramDockActions.interacted();
-            return true;
-        }
-        if ("allLayers".equals(command) || "layerUp".equals(command) || "layerDown".equals(command)) {
-            if (!layerOwned) priorLayer = HologramRenderer.projectionLayer;
-            layerOwned = true;
-            HologramRenderer.projectionLayer = selection.layer(HologramRenderer.projectionLayer, command);
             HologramDockActions.interacted();
             return true;
         }
@@ -132,10 +156,10 @@ final class HologramWorldTools implements CameraOverlay {
             var local = HologramLocalPlacement.INSTANCE;
             if (!local.locked() || !local.activeHeld()) return null;
             return HologramAdjustPick
-                .pick(local.display(), local.anchor(), local.previewPose(), ray, frame.displayedSlice());
+                .pick(local.display(), local.anchor(), local.previewPose(), ray, HeightSlice.disabled());
         }
         var pick = HologramAdjustPick
-            .pick(site.displayed(), new int[] { site.x, site.y, site.z }, IDENTITY, ray, frame.displayedSlice());
+            .pick(site.displayed(), new int[] { site.x, site.y, site.z }, IDENTITY, ray, HeightSlice.disabled());
         return pick != null && HologramIsometricCamera.INSTANCE.visibleSiteCell(frame, ray, pick, x, y) ? pick : null;
     }
 

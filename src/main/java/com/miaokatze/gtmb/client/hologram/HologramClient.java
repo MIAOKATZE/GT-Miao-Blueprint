@@ -32,7 +32,6 @@ import com.miaokatze.gtmb.hologram.HologramService;
 import com.miaokatze.gtmb.hologram.HologramSnapshotAssembly;
 import com.miaokatze.gtmb.hologram.HologramSnapshotCodec;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
-import com.miaokatze.miaokatzecore.client.camera.slice.SliceBackend;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.EventPriority;
@@ -1290,7 +1289,8 @@ public final class HologramClient {
         }
         if (placement.isEmpty() && HologramBackgroundTasks.ownedPlacementVisible())
             placement = HologramBackgroundTasks.ownedPlacementStatus();
-        if (placement.isEmpty() && (mc.currentScreen != null || HologramIsometricCamera.INSTANCE.transitioning())) {
+        if (placement.isEmpty() && (mc.currentScreen != null || HologramIsometricCamera.INSTANCE.transitioning()
+            || HologramIsometricCamera.INSTANCE.blocksVanillaTarget())) {
             invalidateHudCache();
             return;
         }
@@ -3110,9 +3110,8 @@ public final class HologramClient {
             HologramAreaOverlay.clearRenderWitness();
             return;
         }
-        try (SliceBackend.Scope scope = SliceBackend.worldPreview()) {
-            renderWorldPreview(event);
-        }
+        // A virtual projection has its own layer ruler. World cutaways affect native terrain and tiles only.
+        renderWorldPreview(event);
     }
 
     static boolean ownsNativeRenderSnapshot(HologramUiModules ui) {

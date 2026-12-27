@@ -60,6 +60,10 @@ final class HologramClientMaterialStock {
 
     /** A source preference is a held-tool operation, not a blueprint edit or a stock-query side effect. */
     static boolean changePreferences(NBTTagCompound request) {
+        return changePreferences(request, false);
+    }
+
+    static boolean changePreferences(NBTTagCompound request, boolean includeRecovery) {
         Minecraft client = Minecraft.getMinecraft();
         if (client == null || client.thePlayer == null || client.theWorld == null) return false;
         var settings = HologramMaterials.read(client.thePlayer.getHeldItem());
@@ -68,6 +72,8 @@ final class HologramClientMaterialStock {
         if (request.hasKey("materialContainers")) settings.containers = request.getBoolean("materialContainers");
         if (request.hasKey("materialMe")) settings.me = request.getBoolean("materialMe");
         if (request.hasKey("materialPriority")) settings.priority = request.getInteger("materialPriority");
+        if (includeRecovery && request.hasKey("recoveryDestination"))
+            settings.recoveryDestination = request.getInteger("recoveryDestination");
         if (before == HologramProjectedMainPolicy.structurePlacementKey(settings, true)) return false;
         if (preferencesPending()) return true;
         var change = new SourceChange(client, settings);
@@ -80,7 +86,7 @@ final class HologramClientMaterialStock {
                 change.slot,
                 client.thePlayer.dimension,
                 change.mask,
-                "sources",
+                includeRecovery ? "preferences" : "sources",
                 new NBTTagList(),
                 "")) sourceChange = null;
         } catch (RuntimeException | LinkageError unavailable) {

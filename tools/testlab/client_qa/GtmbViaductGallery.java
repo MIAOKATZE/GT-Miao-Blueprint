@@ -65,7 +65,9 @@ public final class GtmbViaductGallery {
     private int index, settle, renders, surveyTicks;
     private boolean attached;
     private final boolean hatchEdit = "hatches".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
-    private final boolean editorOnly = hatchEdit || "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
+    private volatile Object cutawayProbe;
+    private final boolean cutaway = "cutaway".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
+    private final boolean editorOnly = cutaway || hatchEdit || "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
 
     public GtmbViaductGallery(HostClientQa qa) {
         host=qa;
@@ -138,7 +140,10 @@ public final class GtmbViaductGallery {
                 set(settings,"hideGUI|field_74319_N",false);
                 if(!Boolean.TRUE.equals(call(type(CLIENT+"HologramClient"),"projectorWorld")))return;
                 JsonObject editor=new JsonObject();host.result.add("editor",editor);
-                editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
+                if(cutaway) {
+                    editorProbe=ctor(CLIENT+"HologramCutawayProbe",JsonObject.class,editor);
+                    cutawayProbe=editorProbe;
+                } else editorProbe=ctor(CLIENT+"HologramIsoEditorProbe",JsonObject.class,editor);
                 if(editorOnly) {
                     call(field(host.mc,"guiAchievement|field_71458_u"),"clearAchievements|func_146257_b");
                     return;
@@ -324,6 +329,19 @@ public final class GtmbViaductGallery {
         if(heldStep!=0) { heldTick(); return; }
         String shot=(String)call(editorProbe,"advance");
         if(shot==null)return;
+        if(cutaway) {
+            if("done".equals(shot)) {
+                verifyCutawayTextures();
+                host.check("gallery.cutaway",host.result.getAsJsonObject("editor").get("verified").getAsBoolean(),
+                    "Player occlusion, settings, independent layer selection and mesh reuse");
+                site.stop=true;
+            } else {
+                String path="cutaway-"+shot+".png";
+                host.captureFramebuffer(path);
+                photo(path);
+            }
+            return;
+        }
         if("editor".equals(shot)) {
             beginFilm("iso-editor");
             clip.add("pointer",host.result.getAsJsonObject("editor").get("pointer"));
@@ -418,6 +436,53 @@ public final class GtmbViaductGallery {
             require(recording!=null && !framesNs.isEmpty(),"Missing editor film");
             clip.addProperty(shot,framesNs.size()-1);
         }
+    }
+
+    // Same locked camera on the registered 1280 x 720 client. Measure wood grain over a plain floor,
+    // unaffected bricks and the projection top over asphalt. Differences remove broad changes in illumination.
+    private void verifyCutawayTextures() throws Exception {
+        Path folder=host.out.resolve("screenshots");
+        BufferedImage solid=ImageIO.read(folder.resolve("cutaway-house-solid.png").toFile());
+        BufferedImage fade=ImageIO.read(folder.resolve("cutaway-house-fade.png").toFile());
+        // A flat, untextured part of the road beneath the removed stone. A coplanar underside
+        // used to leak through in broken one-pixel stripes, including with local fading off.
+        for(String scene:new String[]{"mountain-clear","combined"}) {
+            BufferedImage ground=ImageIO.read(folder.resolve("cutaway-"+scene+".png").toFile());
+            int leaks=0;
+            for(int y=185;y<267;y++)for(int x=130;x<325;x++) {
+                int here=ground.getRGB(x,y)>>8&255;
+                int up=here-(ground.getRGB(x,y-1)>>8&255);
+                int down=here-(ground.getRGB(x,y+1)>>8&255);
+                if(up*down>0 && Math.min(Math.abs(up),Math.abs(down))>12)leaks++;
+            }
+            host.result.getAsJsonObject("editor").addProperty(scene+"Leaks",leaks);
+            host.check("gallery.cutaway."+scene+".seam",leaks==0,"Unexpected isolated pixels under cut "+leaks);
+        }
+        texture("roof",solid,fade,584,246,695,327,.16,.62,.64);
+        texture("bricks",solid,fade,814,105,927,180,.8,1.2,.9);
+        texture("upper",ImageIO.read(folder.resolve("cutaway-blueprint-all.png").toFile()),
+            ImageIO.read(folder.resolve("cutaway-blueprint-fade.png").toFile()),432,124,564,218,.09,.45,.4);
+    }
+
+    private static int edge(BufferedImage frame,int x,int y) {
+        return (frame.getRGB(x,y)>>8&255)-(frame.getRGB(x+1,y)>>8&255);
+    }
+
+    private void texture(String id,BufferedImage before,BufferedImage after,int x0,int y0,int x1,int y1,
+        double min,double max,double threshold) {
+        require(before.getWidth()==1280 && before.getHeight()==720
+            && after.getWidth()==1280 && after.getHeight()==720,"Unexpected cutaway fixture resolution");
+        double xx=0,xy=0,yy=0;
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++) {
+            int a=edge(before,x,y), b=edge(after,x,y);
+            xx+=a*a;xy+=a*b;yy+=b*b;
+        }
+        double gain=xx==0?0:xy/xx, correlation=xx*yy==0?0:xy/Math.sqrt(xx*yy);
+        JsonObject row=new JsonObject();
+        row.addProperty("gain",gain);row.addProperty("correlation",correlation);
+        host.result.getAsJsonObject("editor").add(id+"Texture",row);
+        host.check("gallery.cutaway."+id,gain>=min && gain<=max && correlation>=threshold,
+            "Retained texture contrast and alignment "+id+" "+row);
     }
 
     private int heldStep, toolSlot;
@@ -629,6 +694,8 @@ public final class GtmbViaductGallery {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public void record(TickEvent.RenderTickEvent event) {
         if(site.stop)return;
+        if(cutawayProbe!=null && event.phase==TickEvent.Phase.END)
+            ((java.util.function.LongConsumer)cutawayProbe).accept(System.nanoTime());
         if("timing".equals(fieldMode)){
             if(fieldTiming!=null && event.phase==TickEvent.Phase.END)try{fieldTiming.accept(System.nanoTime());}
                 catch(Throwable error){fail(error);}
@@ -778,6 +845,7 @@ public final class GtmbViaductGallery {
                     try{call(fieldProbe,"serverTick",true);}catch(Throwable cleanup){error.addSuppressed(cleanup);}
                 }
             }
+            if(cutawayProbe!=null)call(cutawayProbe,"serverTick",site.stop);
             site.advance();
         }
         catch(Throwable t) {

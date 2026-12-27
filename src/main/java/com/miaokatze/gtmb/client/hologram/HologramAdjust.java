@@ -15,6 +15,7 @@ import com.miaokatze.gtmb.client.hologram.HologramAdjustGizmo.Handle;
 import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
 import com.miaokatze.gtmb.client.hologram.HologramPlacementQueue.Spot;
 import com.miaokatze.gtmb.hologram.HologramWorldFlow;
+import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
@@ -301,7 +302,7 @@ final class HologramAdjust implements CameraOverlay {
     }
 
     // Core suspends world picking during pointer capture. The owning overlay still has the
-    // displayed navigation frame and must use its exact pixel center and slice, including on press.
+    // displayed navigation frame. The projection ray is uncut; only real terrain uses the world slice.
     static RayInterval interval(CameraFrame f, int x, int y) {
         if (!SliceBackend.canPick(f)) return null;
         int px = (int) ((x + .5) * f.displayWidth() / f.scaledWidth());
@@ -312,7 +313,7 @@ final class HologramAdjust implements CameraOverlay {
             f.projection()
                 .far()
                 - f.projection()
-                    .near()).clip(f.displayedSlice());
+                    .near());
     }
 
     private void place(CameraFrame f, int x, int y) {
@@ -356,13 +357,13 @@ final class HologramAdjust implements CameraOverlay {
         boolean shift = HologramClient.shiftHeld();
         if (hit == Handle.NONE || hit == Handle.BODY) {
             RayInterval ray = interval(frame, x, y);
-            double nearest = HologramAdjustPick.hit(local, ray, frame.displayedSlice());
+            double nearest = HologramAdjustPick.hit(local, ray, HeightSlice.disabled());
             int index = -1;
             var others = local.queue()
                 .others();
             for (int i = 0; i < others.size(); i++) {
                 Spot s = others.get(i);
-                double distance = HologramAdjustPick.hit(source, s.anchor(), s.pose(), ray, frame.displayedSlice());
+                double distance = HologramAdjustPick.hit(source, s.anchor(), s.pose(), ray, HeightSlice.disabled());
                 if (Double.isFinite(distance) && (!Double.isFinite(nearest) || distance < nearest)) {
                     index = i;
                     nearest = distance;

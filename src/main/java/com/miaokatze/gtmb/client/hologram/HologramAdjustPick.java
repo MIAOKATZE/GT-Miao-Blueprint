@@ -10,6 +10,7 @@ import com.miaokatze.miaokatzecore.api.camera.CameraIntersections;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
+import com.miaokatze.miaokatzecore.api.camera.VoxelRay;
 
 /** Pick the first drawn projection voxel without scanning its sections or reading the terrain. */
 final class HologramAdjustPick {
@@ -58,13 +59,17 @@ final class HologramAdjustPick {
     /** Source-space coordinates of the actual drawn voxel, not the native palette/descriptor ordinal. */
     static Pick pick(HologramState state, int[] anchor, HologramPreviewPose pose, RayInterval interval,
         HeightSlice slice) {
+        return pick(state, anchor, pose, interval, slice, HologramProjectionLayers.WORLD.layer(state));
+    }
+
+    static Pick pick(HologramState state, int[] anchor, HologramPreviewPose pose, RayInterval interval,
+        HeightSlice slice, int layer) {
         if (state == null || anchor == null || pose == null || interval == null) return null;
         var position = transform(state, anchor, pose);
         var geometry = new HologramRenderGeometry(state);
-        int layer = HologramRenderer.projectionLayer;
         boolean current = state.data.getInteger("mode") == 2;
         HologramNativeMesh.CellFilter visible = (ordinal, x, y, z, cell) -> {
-            if (!cell.anchor && layer != Integer.MAX_VALUE && y - state.data.getInteger("y") != layer) return false;
+            if (layer != Integer.MAX_VALUE && y - state.data.getInteger("y") != layer) return false;
             if (cell.anchor && !state.data.getBoolean("virtual")) return false;
             if (HologramJobVisuals.completed(state, ordinal, cell) || !current && cell.status.equals("removed"))
                 return false;
@@ -107,7 +112,7 @@ final class HologramAdjustPick {
         double start = CameraIntersections
             .aabb(local, b[0], b[1], b[2], b[3], b[4], b[5], clipped.minDistance(), clipped.maxDistance());
         if (Double.isNaN(start)) return null;
-        return HologramLoadedRayTrace.trace(
+        return VoxelRay.trace(
             local,
             start,
             clipped.maxDistance(),

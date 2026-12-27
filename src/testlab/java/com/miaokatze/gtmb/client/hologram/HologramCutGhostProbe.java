@@ -17,68 +17,74 @@ import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 /** Original ghost framebuffer readback/comparison, isolated from ordinary renderer output. */
-final class HologramCutGhostProbe extends HologramCutGhostDiagnostics {
+final class HologramCutGhostProbe extends HologramProjectionComposite {
 
-    private final float OPACITY;
-    private final float[] TINT;
+    private final boolean readback = Boolean.getBoolean("gtmb.hologram.cutNativeClient")
+        || "cutaway".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"))
+            && "iso-projection".equals(System.getProperty("miaotest.host.profile"));
     private int width, height;
-    private long sampleChecks, sampleMismatches, depthChecks, depthMismatches, backgroundPixels, depthCopyChecks,
-        depthCopyMismatches;
+    private long sampleChecks, translucentChecks, sampleMismatches, depthChecks, depthMismatches, backgroundPixels,
+        depthCopyChecks, depthCopyMismatches;
     private String depthBefore = "", depthCopied = "", depthAfter = "";
     private final NBTTagList pixelEvidence = new NBTTagList();
     private boolean sampled, depthPending;
     private List<Sample> samples = new ArrayList<Sample>();
 
     HologramCutGhostProbe(float opacity, float[] tint) {
-        OPACITY = opacity;
-        TINT = tint.clone();
+        super(opacity, tint);
     }
 
-    static HologramCutGhostDiagnostics create(float opacity, float[] tint) {
+    static HologramProjectionComposite create(float opacity, float[] tint) {
         return new HologramCutGhostProbe(opacity, tint);
     }
 
-    void beforeDepthCopy(int destination, int width, int height) {
+    @Override
+    protected void beforeDepthCopy(int destination, int width, int height) {
         this.width = width;
         this.height = height;
-        if (!sampled && Boolean.getBoolean("gtmb.hologram.cutNativeClient")) {
+        if (!sampled && readback) {
             OpenGlHelper.func_153171_g(0x8ca8, destination);
             pixelStore();
             depthBefore = sceneDepthDigest();
         }
     }
 
-    void afterDepthCopy() {
-        if (!sampled && Boolean.getBoolean("gtmb.hologram.cutNativeClient")) {
+    @Override
+    protected void afterDepthCopy() {
+        if (!sampled && readback) {
             depthCopied = sceneDepthDigest();
             depthCopyChecks++;
             if (!depthBefore.equals(depthCopied)) depthCopyMismatches++;
         }
     }
 
-    void sampleLayer() {
+    @Override
+    protected void sampleLayer() {
         samples = samples();
     }
 
-    void beforeComposite() {
+    @Override
+    protected void beforeComposite() {
         for (Sample sample : samples) sample.before = pixel(sample.x, sample.y);
     }
 
-    void afterComposite() {
+    @Override
+    protected void afterComposite() {
         for (Sample sample : samples) {
             byte[] after = pixel(sample.x, sample.y);
-            float alpha = (sample.rgba[3] & 255) / 255f * OPACITY;
+            float alpha = (sample.rgba[3] & 255) / 255f * opacity;
             boolean mismatch = after[3] != sample.before[3];
             boolean differsFromBackground = false, differsFromOpaqueModel = false;
             for (int channel = 0; channel < 3; channel++) {
-                float expected = (sample.rgba[channel] & 255) * TINT[channel] * alpha
+                float expected = (sample.rgba[channel] & 255) * tint[channel] * opacity
                     + (sample.before[channel] & 255) * (1 - alpha);
                 if (Math.abs((after[channel] & 255) - expected) > 3) mismatch = true;
                 if (Math.abs((after[channel] & 255) - (sample.before[channel] & 255)) > 8) differsFromBackground = true;
-                if (Math.abs((after[channel] & 255) - (sample.rgba[channel] & 255) * TINT[channel]) > 8)
+                if (Math.abs((after[channel] & 255) - (sample.rgba[channel] & 255) * tint[channel]) > 8)
                     differsFromOpaqueModel = true;
             }
             sampleChecks++;
+            if ((sample.rgba[3] & 255) < 240) translucentChecks++;
             if (mismatch) sampleMismatches++;
             if (differsFromBackground && differsFromOpaqueModel) backgroundPixels++;
             NBTTagCompound row = new NBTTagCompound();
@@ -99,21 +105,28 @@ final class HologramCutGhostProbe extends HologramCutGhostDiagnostics {
     /** Opt-in readback measures the actual composite, before borders, rather than treating draw calls as pixels. */
     private List<Sample> samples() {
         List<Sample> result = new ArrayList<>();
-        if (sampled || !Boolean.getBoolean("gtmb.hologram.cutNativeClient")) return result;
+        if (sampled || !readback) return result;
         GL11.glReadBuffer(0x8ce0);
         ByteBuffer image = BufferUtils.createByteBuffer(width * height * 4);
         pixelStore();
         GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, image);
-        // Spread native-covered samples across the frame, including fully opaque native pixels.
-        for (int y = 0; y < height && result.size() < 16; y += Math.max(1, height / 64))
-            for (int x = 0; x < width && result.size() < 16; x += Math.max(1, width / 64)) {
+        // Cover both original solid surfaces and partially transparent native glass.
+        collect(result, image, 240, 255, 16);
+        collect(result, image, 24, 220, 4);
+        return result;
+    }
+
+    private void collect(List<Sample> result, ByteBuffer image, int min, int max, int count) {
+        int limit = result.size() + count;
+        for (int y = 0; y < height && result.size() < limit; y += Math.max(1, height / 64))
+            for (int x = 0; x < width && result.size() < limit; x += Math.max(1, width / 64)) {
                 int offset = (y * width + x) * 4;
-                if ((image.get(offset + 3) & 255) < 240) continue;
+                int alpha = image.get(offset + 3) & 255;
+                if (alpha < min || alpha > max) continue;
                 byte[] rgba = new byte[4];
                 for (int channel = 0; channel < 4; channel++) rgba[channel] = image.get(offset + channel);
                 result.add(new Sample(x, y, rgba));
             }
-        return result;
     }
 
     private static byte[] pixel(int x, int y) {
@@ -147,6 +160,7 @@ final class HologramCutGhostProbe extends HologramCutGhostDiagnostics {
         }
     }
 
+    @Override
     void finishFrame() {
         if (!depthPending) return;
         // Includes both the native layer and the subsequent real-world edge pass.
@@ -156,11 +170,14 @@ final class HologramCutGhostProbe extends HologramCutGhostDiagnostics {
         depthPending = false;
     }
 
+    @Override
     void inspect(NBTTagCompound out) {
+        super.inspect(out);
         out.setLong("ghostDepthCopyChecks", depthCopyChecks);
         out.setLong("ghostDepthCopyMismatches", depthCopyMismatches);
         out.setString("ghostCopiedSceneDepthSha256", depthCopied);
         out.setLong("ghostPixelChecks", sampleChecks);
+        out.setLong("ghostTranslucentChecks", translucentChecks);
         out.setLong("ghostPixelMismatches", sampleMismatches);
         out.setLong("ghostVisibleBackgroundPixels", backgroundPixels);
         out.setTag("ghostPixelEvidence", pixelEvidence.copy());
@@ -170,7 +187,8 @@ final class HologramCutGhostProbe extends HologramCutGhostDiagnostics {
         out.setString("ghostSceneDepthAfterSha256", depthAfter);
     }
 
-    void reset() {
+    @Override
+    protected void reset() {
         sampled = false;
     }
 

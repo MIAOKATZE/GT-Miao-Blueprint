@@ -10,7 +10,6 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.MovingObjectPosition;
-import net.minecraft.util.Vec3;
 
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -20,15 +19,19 @@ import com.miaokatze.miaokatzecore.api.camera.CameraBasis;
 import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.CardinalHeading;
+import com.miaokatze.miaokatzecore.api.camera.Cutaway;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.OrthographicMove;
 import com.miaokatze.miaokatzecore.api.camera.OrthographicProjection;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
+import com.miaokatze.miaokatzecore.api.camera.VoxelRay;
 import com.miaokatze.miaokatzecore.api.camera.ZoomMotion;
+import com.miaokatze.miaokatzecore.client.camera.CameraBlockPick;
 import com.miaokatze.miaokatzecore.client.camera.CameraControl;
 import com.miaokatze.miaokatzecore.client.camera.CameraControls;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.CameraSettings;
+import com.miaokatze.miaokatzecore.client.camera.CameraSettings.Automatic;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameraHooks;
 import com.miaokatze.miaokatzecore.client.camera.WorldCameras;
 
@@ -103,7 +106,8 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     private HologramWorldTarget.Target planeHit;
     private HeightSlice slice = HeightSlice.disabled();
     private HeightSlice lastSlice;
-    private HologramAutoSlice automatic;
+    private Automatic automatic = Automatic.TERRAIN_AND_ROOFS;
+    private long lastDisplayed = -1;
     private CameraSettings settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
     private double[] entryBounds, framedBounds;
     private double framingLimit;
@@ -125,6 +129,16 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         public boolean supports(CameraControl control) {
             return !transitioning() && (!HologramClient.controlHeld()
                 || control != CameraControl.PAN && control != CameraControl.YAW && control != CameraControl.PITCH);
+        }
+
+        @Override
+        public boolean supportsSettings() {
+            return active() && !transitioning() && Minecraft.getMinecraft().currentScreen == null;
+        }
+
+        @Override
+        public void openSettings() {
+            if (supportsSettings()) new HologramSettingsScreen(null).openFrom(null);
         }
 
         @Override
@@ -190,8 +204,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
 
         @Override
         public void requestSlice(HeightSlice requested) {
-            if (requested == null) return;
-            stopAutomatic();
+            if (requested == null || requested.automatic()) return;
             if (requested.enabled()) lastSlice = requested;
             if (slice.equals(requested)) return;
             placementPointer.resume();
@@ -223,7 +236,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     boolean blocksVanillaTarget() {
-        return !active() && (transitioning() || WorldCameraHooks.orthographicActive());
+        // The render candidate has already been retired by the time Forge draws the HUD.
+        return !active()
+            && (transitioning() || WorldCameraHooks.orthographicActive() || WorldCameraHooks.frame() != null);
     }
 
     boolean blocksWorldInput() {
@@ -270,41 +285,52 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             if (!frame.sliceSupported()) {
                 if (slice.enabled()) {
                     unavailable(frame);
-                    stopAutomatic();
                     publishSlice(HeightSlice.disabled());
                 }
-            } else if (automatic != null && frame.pickReady()
-                && move == null
-                && !WorldCameraHooks.pointerCaptured()
-                && !HologramClient.altHeld()) {
-                    int ceiling = automatic
-                        .update(frame, mc.theWorld, slice.enabled() ? slice.maximumY() : 0, System.nanoTime());
-                    if (ceiling >= 0) {
-                        // Keep the exact last placement under a stationary cursor. Only user input renews its lifetime.
-                        if (HologramClient.cameraPositioning())
-                            placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
-                        publishSlice(
-                            ceiling == 0 ? HeightSlice.disabled()
-                                : HeightSlice.below(ceiling, 0)
-                                    .withLightCompensation(true));
-                    }
-                }
+            } else if (frame.displayedRevision() != lastDisplayed) {
+                // Preserve the last placement when the aperture changes under a stationary cursor.
+                if (lastDisplayed >= 0 && HologramClient.cameraPositioning() && Mouse.isCreated())
+                    placementPointer.hold(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY());
+                lastDisplayed = frame.displayedRevision();
+            }
         }
     }
 
     boolean automaticSlice() {
-        return automatic != null;
+        return !slice.enabled() && automatic != Automatic.OFF;
     }
 
-    private void stopAutomatic() {
-        if (automatic != null) automatic.detach();
-        automatic = null;
+    static Automatic nextAutomatic(Automatic mode) {
+        return switch (mode) {
+            case TERRAIN_AND_ROOFS -> Automatic.TERRAIN;
+            case TERRAIN -> Automatic.OFF;
+            case OFF -> Automatic.TERRAIN_AND_ROOFS;
+        };
+    }
+
+    void applyVisibility(Automatic mode, boolean manual) {
+        automatic = mode;
+        if (manual != slice.enabled()) toggleSlice();
+        publishSlice(slice);
     }
 
     void resumeAutomatic() {
-        stopAutomatic();
+        if (automatic == Automatic.OFF) {
+            automatic = Automatic.TERRAIN_AND_ROOFS;
+            if (active()) HologramEditorPreferences.get(Minecraft.getMinecraft().mcDataDir)
+                .automatic(automatic);
+        }
         publishSlice(HeightSlice.disabled());
-        automatic = new HologramAutoSlice();
+    }
+
+    @Override
+    public boolean holdCutaway() {
+        return move != null || HologramClient.altHeld() || Minecraft.getMinecraft().currentScreen != null;
+    }
+
+    @Override
+    public Cutaway.Focus cutawayFocus() {
+        return HologramWorldTools.workFocus();
     }
 
     private static void unavailable(CameraFrame frame) {
@@ -317,7 +343,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void publishSlice(HeightSlice requested) {
-        if (slice.equals(requested)) return;
+        if (slice.equals(requested) && settings.automatic() == automatic) return;
         slice = requested;
         settings = settingsFor(slice, WorldCameras.GuiPolicy.RELEASE);
         modalSettings = settingsFor(slice, WorldCameras.GuiPolicy.KEEP);
@@ -369,7 +395,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             displaced = !closing;
         });
         if (lease != null) {
-            resumeAutomatic();
+            automatic = HologramEditorPreferences.get(mc.mcDataDir)
+                .automatic();
+            publishSlice(HeightSlice.disabled());
             entryBounds = HologramIsoSite.get() == null ? HologramClient.lockedProjectionBounds()
                 : HologramClient.focusBounds();
         } else {
@@ -429,7 +457,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     private void clearTrace() {
-        stopAutomatic();
+        HologramProjectionLayers.WORLD.bind(null, 0, 0);
+        lastDisplayed = -1;
+        automatic = Automatic.OFF;
         publishSlice(HeightSlice.disabled());
         lastSlice = null;
         HologramDock.INSTANCE.close();
@@ -448,7 +478,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     /** Passive preview follows the displayed target; a captured camera drag preserves its last position. */
     HologramWorldTarget.Target placementTarget(boolean floating, int distance, int[] feet) {
         Minecraft mc = Minecraft.getMinecraft();
-        boolean overPanel = HologramDock.INSTANCE.overPointer();
+        boolean overPanel = HologramDock.INSTANCE.overPointer() || mc.currentScreen instanceof HologramSettingsScreen;
         boolean holding = placementPointer.held()
             && placementPointer.holding(Mouse.getX(), Mouse.getY(), HologramClient.cameraPlaneY(), floating);
         int[] at = placementPointer.preview(
@@ -466,8 +496,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             || at[1] < 0
             || at[1] >= mc.theWorld.getHeight()
             || !mc.theWorld.blockExists(at[0], at[1], at[2])
-            || (holding || overPanel) && (frame == null || !frame.displayedSlice()
-                .containsBlockY(at[1])))
+            || (holding || overPanel) && !(mc.currentScreen instanceof HologramSettingsScreen)
+                && (frame == null || !frame.displayedSlice()
+                    .containsBlockY(at[1])))
             return new HologramWorldTarget.Target(null, false);
         return new HologramWorldTarget.Target(at.clone(), false);
     }
@@ -649,7 +680,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
             double targetDistance = base - distance;
             if (targetDistance < interval.minDistance() || targetDistance > interval.maxDistance())
                 return new HologramWorldTarget.Target(null, false);
-            if (!HologramLoadedRayTrace.trace(
+            if (!VoxelRay.trace(
                 ray,
                 Math.min(base, targetDistance),
                 Math.max(base, targetDistance),
@@ -674,33 +705,9 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     /** Skip near-plane void, then trace only the first continuous loaded region of the displayed ray. */
     private boolean trace(RayInterval interval, HeightSlice displayedSlice, int pixelX, int pixelY) {
         net.minecraft.world.World level = Minecraft.getMinecraft().theWorld;
-        interval = interval.clip(HeightSlice.between(0, level.getHeight(), 0));
-        if (interval == null) return false;
-        CameraRay ray = interval.ray();
-        HologramLoadedRayTrace.Result<MovingObjectPosition> result = HologramLoadedRayTrace
-            .trace(ray, interval.minDistance(), interval.maxDistance(), level::blockExists, (bx, by, bz, from, to) -> {
-                // Match vanilla's non-liquid block collision policy, without reading an unverified voxel.
-                if (!displayedSlice.containsBlockY(by)) return null;
-                net.minecraft.block.Block block = level.getBlock(bx, by, bz);
-                if (!block.canCollideCheck(level.getBlockMetadata(bx, by, bz), false)) return null;
-                return HologramWorldTarget.firstVisibleNativeSurface(
-                    ray,
-                    from,
-                    to,
-                    displayedSlice,
-                    pixelX,
-                    pixelY,
-                    (a, b) -> block.collisionRayTrace(level, bx, by, bz, along(ray, a), along(ray, b)));
-            });
-        hit = result.hit;
-        return result.available;
-    }
-
-    private static Vec3 along(CameraRay ray, double distance) {
-        return Vec3.createVectorHelper(
-            ray.originX() + ray.directionX() * distance,
-            ray.originY() + ray.directionY() * distance,
-            ray.originZ() + ray.directionZ() * distance);
+        var result = CameraBlockPick.trace(level, interval, displayedSlice, pixelX, pixelY);
+        hit = result == null ? null : result.hit;
+        return result != null && result.available;
     }
 
     boolean visibleSiteCell(CameraFrame frame, RayInterval interval, HologramAdjustPick.Pick pick, int x, int y) {
@@ -715,13 +722,12 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         int pixelY) {
         double end = Math.min(interval.maxDistance(), pick.distance + .002);
         if (end <= interval.minDistance()) return false;
+        RayInterval foreground = new RayInterval(interval.ray(), interval.minDistance(), end);
+        // A projection above a manual ceiling has no visible terrain in front of it.
+        if (foreground.clip(slice) == null) return true;
         var previous = hit;
         try {
-            boolean visible = trace(
-                new RayInterval(interval.ray(), interval.minDistance(), end),
-                slice,
-                pixelX,
-                pixelY);
+            boolean visible = trace(foreground, slice, pixelX, pixelY);
             return visible && (hit == null || hit.blockX == pick.x && hit.blockY == pick.y && hit.blockZ == pick.z);
         } finally {
             hit = previous;
@@ -824,7 +830,7 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     }
 
     boolean keepsGui(GuiScreen screen) {
-        return screen instanceof HologramIsoMaterialReviewScreen
+        return screen instanceof HologramSettingsScreen || screen instanceof HologramIsoMaterialReviewScreen
             || screen instanceof HologramLibraryMaterialReviewScreen
             || screen instanceof HologramQuickControllerScreen
             || screen instanceof HologramPlacementLoadingScreen
@@ -889,13 +895,14 @@ final class HologramIsometricCamera implements WorldCameras.Source {
         return false;
     }
 
-    private static CameraSettings settingsFor(HeightSlice slice, WorldCameras.GuiPolicy guiPolicy) {
+    private CameraSettings settingsFor(HeightSlice slice, WorldCameras.GuiPolicy guiPolicy) {
         return CameraSettings.builder()
             .render(RENDER)
             .input(INPUT)
             .hud(HUD)
             .navigation(NAVIGATION)
             .guiPolicy(guiPolicy)
+            .automatic(automatic)
             .slice(slice)
             .build();
     }

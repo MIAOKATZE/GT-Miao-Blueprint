@@ -10,6 +10,7 @@ import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
+import com.miaokatze.miaokatzecore.api.camera.VoxelRay;
 
 /** Loaded-world traversal contracts; no Minecraft world, chunk loading or OpenGL required. */
 public final class HologramLoadedRayTraceRegression {
@@ -24,7 +25,7 @@ public final class HologramLoadedRayTraceRegression {
     static void run() {
         slicedInterval();
         List<Integer> visited = new ArrayList<>();
-        HologramLoadedRayTrace.Result<Integer> visible = HologramLoadedRayTrace.trace(
+        VoxelRay.Result<Integer> visible = VoxelRay.trace(
             new CameraRay(.5, 64.5, .5, 1, 0, 0),
             0,
             200,
@@ -41,7 +42,7 @@ public final class HologramLoadedRayTraceRegression {
             .eq(Integer.valueOf(144), visited.get(0), "no collision lookup occurs before entering loaded space");
 
         visited.clear();
-        HologramLoadedRayTrace.Result<Integer> gap = HologramLoadedRayTrace.trace(
+        VoxelRay.Result<Integer> gap = VoxelRay.trace(
             new CameraRay(.1, 64.5, .15, 1, 0, 1),
             0,
             4,
@@ -55,7 +56,7 @@ public final class HologramLoadedRayTraceRegression {
             "a missing interval shorter than the former half-block sampling step blocks the later target");
         SimpleAssert.eq(1, visited.size(), "collision lookup never crosses an intermediate unloaded gap");
 
-        HologramLoadedRayTrace.Result<Integer> negative = HologramLoadedRayTrace.trace(
+        VoxelRay.Result<Integer> negative = VoxelRay.trace(
             new CameraRay(160, 64.5, .5, -1, 0, 0),
             0,
             30,
@@ -67,7 +68,7 @@ public final class HologramLoadedRayTraceRegression {
                 return x == 148 ? x : null;
             });
         SimpleAssert.eq(Integer.valueOf(148), negative.hit, "negative rays skip the leading unloaded region correctly");
-        HologramLoadedRayTrace.Result<Integer> absent = HologramLoadedRayTrace.trace(
+        VoxelRay.Result<Integer> absent = VoxelRay.trace(
             new CameraRay(0, 64.5, 0, 1, 0, 0),
             0,
             16,
@@ -80,7 +81,7 @@ public final class HologramLoadedRayTraceRegression {
         CameraRay ray = new CameraRay(.5, 100, .5, 0, -1, 0);
         RayInterval interval = new RayInterval(ray, 0, 100).clip(HeightSlice.between(60, 80, 1));
         List<Integer> layers = new ArrayList<>();
-        HologramLoadedRayTrace.Result<Integer> result = HologramLoadedRayTrace.trace(
+        VoxelRay.Result<Integer> result = VoxelRay.trace(
             interval.ray(),
             interval.minDistance(),
             interval.maxDistance(),

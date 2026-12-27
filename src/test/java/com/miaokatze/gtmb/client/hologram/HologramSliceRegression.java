@@ -6,13 +6,10 @@ package com.miaokatze.gtmb.client.hologram;
 import static com.miaokatze.gtmb.testutil.SimpleAssert.eq;
 import static com.miaokatze.gtmb.testutil.SimpleAssert.that;
 
-import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.resources.LanguageManager;
 import net.minecraft.client.settings.GameSettings;
-import net.minecraft.init.Blocks;
-import net.minecraft.world.IWorldAccess;
 
 import com.miaokatze.miaokatzecore.api.camera.CameraPose;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
@@ -104,21 +101,27 @@ final class HologramSliceRegression {
         var flipped = pointer(frame, scale, 42, 0, false);
         that(flipped.hasLower() && flipped.minimumY() == 251, "direction preserves the displayed layer");
 
-        var auto = new HologramAutoSlice();
-        level.roof = true;
-        eq(-1, auto.update(frame, level, 0, 0), "wait for entry debounce");
-        eq(141, auto.update(frame, level, 0, 200_000_000L), "roof above camera target");
-        int reads = level.reads;
-        level.access.markBlockForUpdate(4096, 141, 4096);
-        for (int i = 0; i < 500; i++)
-            eq(-1, auto.update(frame, level, 141, 300_000_000L + i * 50_000_000L), "no repeated cut");
-        eq(reads, level.reads, "unchanged scene and distant updates perform no terrain reads");
-        level.roof = false;
-        level.access.markBlockForUpdate(0, 141, 0);
-        eq(-1, auto.update(frame, level, 141, 30_000_000_000L), "debounce removal");
-        eq(0, auto.update(frame, level, 141, 30_500_000_000L), "restore open sky");
-        auto.detach();
-        that(level.access == null, "no world listener after exit");
+        var terrain = com.miaokatze.miaokatzecore.client.camera.CameraSettings.Automatic.TERRAIN;
+        camera.applyVisibility(terrain, true);
+        that(
+            camera.settings()
+                .slice()
+                .equals(flipped),
+            "automatic preference never moves manual layer");
+        camera.applyVisibility(terrain, false);
+        that(
+            camera.automaticSlice() && !camera.settings()
+                .slice()
+                .enabled(),
+            "resume without persisting an automatic height");
+        camera.applyVisibility(HologramIsometricCamera.nextAutomatic(terrain), false);
+        that(!camera.automaticSlice(), "both policies can be disabled");
+        camera.applyVisibility(terrain, true);
+        that(
+            camera.settings()
+                .slice()
+                .equals(flipped),
+            "manual height survives changing automatic preference");
     }
 
     private static HeightSlice pointer(CameraFrame frame, int scale, int y, int button, boolean down) {
@@ -133,10 +136,6 @@ final class HologramSliceRegression {
 
     private static final class Level extends WorldClient {
 
-        int reads;
-        IWorldAccess access;
-        boolean roof;
-
         private Level() {
             super(null, null, 0, null, null);
         }
@@ -146,27 +145,5 @@ final class HologramSliceRegression {
             return 256;
         }
 
-        @Override
-        public void addWorldAccess(IWorldAccess listener) {
-            that(access == null, "one listener per lease");
-            access = listener;
-        }
-
-        @Override
-        public void removeWorldAccess(IWorldAccess listener) {
-            that(access == listener, "release only own listener");
-            access = null;
-        }
-
-        @Override
-        public boolean blockExists(int x, int y, int z) {
-            return y >= 0 && y < 256;
-        }
-
-        @Override
-        public Block getBlock(int x, int y, int z) {
-            reads++;
-            return y == 141 && roof ? Blocks.stone : Blocks.air;
-        }
     }
 }

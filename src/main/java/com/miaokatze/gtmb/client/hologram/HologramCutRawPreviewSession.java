@@ -75,7 +75,7 @@ final class HologramCutRawPreviewSession {
     private long textureChecks, textureMismatches;
     private int observedActiveTexture, observedClientTexture, observedTexture, expectedTexture, observedMatrixMode;
     private int nonAir, tilePayloads, pending;
-    private HologramCutRawPreviewGhost ghost = new HologramCutRawPreviewGhost();
+    private HologramProjectionComposite ghost = HologramProjectionComposite.cut();
     private String ghostFailure = "";
     private long outlineCells, stateChecks, stateMismatches;
     private static final Field DRAWING = ReflectionHelper.findField(Tessellator.class, "isDrawing", "field_78415_z");
@@ -239,7 +239,11 @@ final class HologramCutRawPreviewSession {
             GL11.glAlphaFunc(GL11.GL_GREATER, .1f);
             GL11.glEnable(GL11.GL_BLEND);
             GL14.glBlendEquation(GL14.GL_FUNC_ADD);
-            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL14.glBlendFuncSeparate(
+                GL11.GL_SRC_ALPHA,
+                GL11.GL_ONE_MINUS_SRC_ALPHA,
+                GL11.GL_ONE,
+                GL11.GL_ONE_MINUS_SRC_ALPHA);
             RenderHelper.disableStandardItemLighting();
             // RenderWorldLast can follow the particle pass with the lightmap disabled. Use Minecraft's own
             // secondary-unit binding and matrix setup, then return to the terrain unit before native rendering.
@@ -751,8 +755,8 @@ final class HologramCutRawPreviewSession {
     }
 
     public void release() {
-        ghost.release();
-        ghost = new HologramCutRawPreviewGhost();
+        ghost.close();
+        ghost = HologramProjectionComposite.cut();
         ghostFailure = "";
         outlineCells = stateChecks = stateMismatches = 0;
         for (Region region : REGIONS.values()) region.clear();

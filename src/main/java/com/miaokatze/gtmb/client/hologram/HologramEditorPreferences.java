@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Properties;
 
+import com.miaokatze.miaokatzecore.client.camera.CameraSettings.Automatic;
+
 /** Small, client-only presentation preferences; no world, draft, library or inventory data. */
 final class HologramEditorPreferences {
 
@@ -41,6 +43,18 @@ final class HologramEditorPreferences {
 
     void collapsed(boolean value) {
         put("guide.collapsed", Boolean.toString(value));
+    }
+
+    Automatic automatic() {
+        return switch (values.getProperty("camera.automatic", "")) {
+            case "OFF" -> Automatic.OFF;
+            case "TERRAIN" -> Automatic.TERRAIN;
+            default -> Automatic.TERRAIN_AND_ROOFS;
+        };
+    }
+
+    void automatic(Automatic value) {
+        put("camera.automatic", value.name());
     }
 
     boolean selectionDiscardSuppressed() {

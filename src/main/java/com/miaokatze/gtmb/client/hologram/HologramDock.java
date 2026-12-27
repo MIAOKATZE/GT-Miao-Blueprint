@@ -96,7 +96,13 @@ public final class HologramDock implements CameraOverlay {
     }
 
     boolean overPointer() {
-        return visible() && (grabbed || contains(mouseX(), mouseY()));
+        if (!visible()) return false;
+        int x = mouseX(), y = mouseY();
+        if (grabbed || contains(x, y) || sliceBar != null && sliceBar.contains(x, y)) return true;
+        if (face.field) return false;
+        var frame = HologramIsometricCamera.INSTANCE.navigationFrame();
+        return frame != null && com.miaokatze.miaokatzecore.client.camera.hud.CameraHud
+            .settingsButton(frame, HologramIsometricCamera.INSTANCE.controls(), x, y) != null;
     }
 
     private int mouseX() {
@@ -177,6 +183,15 @@ public final class HologramDock implements CameraOverlay {
         // On short screens swap the camera presets for layout tools while editing.
         face.compactEdit = h < HologramDockFace.HEIGHT + 42;
         face.editing = face.adjustable && HologramAdjust.INSTANCE.active();
+        var layers = HologramFieldScreen.layerControls();
+        face.layers = (next == Context.MOVING || next == Context.LOCKED || next == Context.SITE) && layers.bindCurrent()
+            && h >= face.baseHeight() + (face.field ? 56 : 34);
+        if (face.layers) {
+            face.mode = layers.mode()
+                .name();
+            face.layer = layers.selected();
+            face.fraction = layers.fraction();
+        }
         int expanded = face.expandedHeight();
         boolean changed = context != next;
         boolean resized = w != screenW || h != screenH;
@@ -294,6 +309,7 @@ public final class HologramDock implements CameraOverlay {
         pressedIdentity = identity;
         startX = x;
         startY = y;
+        if (action == Action.LAYER_RULER) seekLayer(x);
         if (!face.field && (action == Action.HEADER || face.collapsed)) dock.begin(x, y);
     }
 
@@ -304,6 +320,7 @@ public final class HologramDock implements CameraOverlay {
             return;
         }
         if (face.pressed == Action.NONE) return;
+        if (face.pressed == Action.LAYER_RULER) seekLayer(x);
         if (Math.abs(startX - x) + Math.abs(startY - y) > 3) dragged = true;
         if (!face.field && dragged && (face.pressed == Action.HEADER || face.collapsed)) dock.drag(x, y);
     }
@@ -332,6 +349,11 @@ public final class HologramDock implements CameraOverlay {
         var camera = HologramIsometricCamera.INSTANCE;
         if (HologramFieldScreen.action(action)) return;
         switch (action) {
+            case LAYER_MODE -> HologramFieldScreen.layerControls()
+                .cycle();
+            case LAYER_ALL -> HologramFieldScreen.layerControls()
+                .showAll();
+            case LAYER_RULER -> {}
             case FOLD -> {
                 if (screenH >= face.expandedHeight()) {
                     manual = true;
@@ -394,8 +416,22 @@ public final class HologramDock implements CameraOverlay {
         HologramChoicePanel.INSTANCE.suspendInput();
     }
 
+    private void seekLayer(int x) {
+        if (face.layers && pressedIdentity != null && pressedIdentity == HologramDockActions.identity(context))
+            HologramFieldScreen.layerControls()
+                .seek((x - left - 10) / 124.0);
+    }
+
     @Override
     public void scroll(int x, int y, int delta) {
+        if (!animating && delta != 0
+            && face.layers
+            && identity == HologramDockActions.identity(context)
+            && hitPresented(x, y) == Action.LAYER_RULER) {
+            HologramFieldScreen.layerControls()
+                .command(delta > 0 ? "layerUp" : "layerDown", null);
+            return;
+        }
         if (!onDock(x, y) && HologramChoicePanel.INSTANCE.contains(x, y)) {
             HologramChoicePanel.INSTANCE.scroll(x, y, delta);
             return;

@@ -201,7 +201,8 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
         @ForAll @IntRange(min = 0, max = 8) int slot, @ForAll @IntRange(min = -100, max = 100) int dimension,
         @ForAll("validSourceMasks") int sourcesMask, @ForAll("validOperations") String operation,
         @ForAll @IntRange(min = 0, max = 5) int itemCount) {
-        boolean mustBeEmptyItems = "sources".equals(operation) || "cancelOrder".equals(operation);
+        boolean mustBeEmptyItems = "sources".equals(operation) || "preferences".equals(operation)
+            || "cancelOrder".equals(operation);
         int validItems = mustBeEmptyItems ? 0 : itemCount;
         String toolUuid = UUID.randomUUID()
             .toString();
@@ -258,7 +259,7 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
         badOp.setString("operation", "deleteAll");
         assertFalse(HologramMaterialStockWire.valid(badOp));
 
-        // 8. Non-empty items on "sources" or "cancelOrder" rejected.
+        // 8. Non-empty items on settings or cancellation requests are rejected.
         if (mustBeEmptyItems) {
             NBTTagCompound nonEmpty = buildEnvelope(id, toolUuid, slot, dimension, sourcesMask, operation, 1);
             assertFalse(HologramMaterialStockWire.valid(nonEmpty));
@@ -373,6 +374,6 @@ class BlueprintAreaSelectionAndStockWirePropertyTest {
 
     @Provide
     Arbitrary<String> validOperations() {
-        return Arbitraries.of("stock", "order", "cancelOrder", "sources");
+        return Arbitraries.of("stock", "order", "cancelOrder", "sources", "preferences");
     }
 }

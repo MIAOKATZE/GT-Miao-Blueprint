@@ -5,6 +5,7 @@ package com.miaokatze.gtmb.client.hologram;
 
 import java.util.Arrays;
 
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import net.minecraftforge.common.util.ForgeDirection;
@@ -13,6 +14,7 @@ import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.gtmb.testutil.SimpleAssert;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
+import com.miaokatze.miaokatzecore.client.camera.CameraBlockPick;
 
 /** Tests the production resolver used by red area cursors, area packets and moving green previews. */
 public final class HologramWorldTargetRegression {
@@ -89,6 +91,35 @@ public final class HologramWorldTargetRegression {
             "Alt confirmation retains the same forced floating green target");
         orthographic(feet, hit);
         sliceSurfaces();
+        roundedVoxelBoundaries();
+    }
+
+    private static void roundedVoxelBoundaries() {
+        AxisAlignedBB cube = AxisAlignedBB.getBoundingBox(0, 64, 0, 1, 65, 1);
+        // Exact DDA parameters used to reconstruct a segment just inside the cube: miss or west exit.
+        for (double x : new double[] { 100.208, 100.6 }) {
+            CameraRay ray = new CameraRay(x, 165.1, 100.75, -1, -1, -1);
+            double from = (65 - ray.originY()) / ray.directionY();
+            double to = -ray.originX() / ray.directionX();
+            MovingObjectPosition hit = CameraBlockPick.firstVisibleNativeSurface(
+                ray,
+                from,
+                to,
+                HeightSlice.disabled(),
+                0,
+                0,
+                (a, b) -> cube.calculateIntercept(point(ray, a), point(ray, b)));
+            SimpleAssert.that(
+                hit != null && hit.sideHit == ForgeDirection.UP.ordinal(),
+                "rounding at voxel boundaries must preserve the native top face");
+        }
+    }
+
+    private static Vec3 point(CameraRay ray, double t) {
+        return Vec3.createVectorHelper(
+            ray.originX() + t * ray.directionX(),
+            ray.originY() + t * ray.directionY(),
+            ray.originZ() + t * ray.directionZ());
     }
 
     private static void sliceSurfaces() {
@@ -100,7 +131,7 @@ public final class HologramWorldTargetRegression {
             ForgeDirection.UP.ordinal(),
             Vec3.createVectorHelper(2.5, 80, 3.5));
         for (int pixelX = 0; pixelX < 4; pixelX++) for (int pixelY = 0; pixelY < 4; pixelY++) SimpleAssert.that(
-            HologramWorldTarget.visibleSurface(slice, cap, pixelX, pixelY),
+            CameraBlockPick.visibleSurface(slice, cap, pixelX, pixelY),
             "a real native upper boundary face stays pickable at every coverage sample");
         MovingObjectPosition side = new MovingObjectPosition(
             2,
@@ -109,8 +140,7 @@ public final class HologramWorldTargetRegression {
             ForgeDirection.EAST.ordinal(),
             Vec3.createVectorHelper(3, 79.75, 3.5));
         SimpleAssert.that(
-            HologramWorldTarget.visibleSurface(slice, side, 0, 0)
-                && !HologramWorldTarget.visibleSurface(slice, side, 0, 3),
+            CameraBlockPick.visibleSurface(slice, side, 0, 0) && !CameraBlockPick.visibleSurface(slice, side, 0, 3),
             "native side-face picks use the same displayed-pixel feather coverage as rendering");
         MovingObjectPosition hidden = new MovingObjectPosition(
             2,
@@ -119,10 +149,10 @@ public final class HologramWorldTargetRegression {
             ForgeDirection.DOWN.ordinal(),
             Vec3.createVectorHelper(2.5, 80, 3.5));
         SimpleAssert.that(
-            !HologramWorldTarget.visibleSurface(slice, hidden, 0, 0),
+            !CameraBlockPick.visibleSurface(slice, hidden, 0, 0),
             "a hidden block cannot be picked through its boundary face");
         SimpleAssert.that(
-            !HologramWorldTarget.visibleSurface(slice, null, 0, 0),
+            !CameraBlockPick.visibleSurface(slice, null, 0, 0),
             "crossing a slice plane does not synthesize a collision face");
         CameraRay ray = new CameraRay(0, 80, 0, 1, -1, 0);
         MovingObjectPosition front = new MovingObjectPosition(
@@ -138,7 +168,7 @@ public final class HologramWorldTargetRegression {
             ForgeDirection.EAST.ordinal(),
             Vec3.createVectorHelper(ray.directionX() * .7, 80 + ray.directionY() * .7, 0));
         int[] calls = { 0 };
-        MovingObjectPosition revealed = HologramWorldTarget
+        MovingObjectPosition revealed = CameraBlockPick
             .firstVisibleNativeSurface(ray, 0, 1, slice, 0, 0, (from, to) -> {
                 calls[0]++;
                 return from < .1 ? front : back;

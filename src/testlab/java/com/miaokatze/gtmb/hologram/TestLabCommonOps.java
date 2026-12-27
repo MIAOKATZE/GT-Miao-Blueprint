@@ -10,7 +10,9 @@ import java.lang.reflect.Method;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.Teleporter;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.EmptyChunk;
@@ -56,6 +58,22 @@ public final class TestLabCommonOps {
                     && actor.inventory.armorInventory == armor,
                 "Slot restoration replaced the installed inventory layout");
         }
+    }
+
+    /** Change dimension without spawning a portal in the registered test save. */
+    public static void transfer(EntityPlayerMP player, final WorldServer target, final double x, final double y,
+        final double z) {
+        if (player.dimension != target.provider.dimensionId) MinecraftServer.getServer()
+            .getConfigurationManager()
+            .transferPlayerToDimension(player, target.provider.dimensionId, new Teleporter(target) {
+
+                @Override
+                public void placeInPortal(net.minecraft.entity.Entity entity, double ox, double oy, double oz,
+                    float yaw) {
+                    entity.setLocationAndAngles(x, y, z, entity.rotationYaw, entity.rotationPitch);
+                }
+            });
+        player.playerNetServerHandler.setPlayerLocation(x, y, z, player.rotationYaw, player.rotationPitch);
     }
 
     /** Resolve the actual 3x3 pad before the first fixture write. EmptyChunk can acknowledge a lost write. */

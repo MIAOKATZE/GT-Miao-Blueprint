@@ -33,6 +33,8 @@ final class HologramMiniature implements CameraOverlay {
     private int selectionVersion = -1;
     private boolean rangeShown;
     private HeightSlice displayedSlice = HeightSlice.disabled();
+    final HologramProjectionLayers layers = new HologramProjectionLayers();
+    private HologramProjectionLayers.View displayedLayers = HologramProjectionLayers.View.FULL;
 
     HologramAdjustPick.Pick hover(HologramState state) {
         return state == source ? hovered : null;
@@ -62,6 +64,8 @@ final class HologramMiniature implements CameraOverlay {
 
     void close() {
         cancel();
+        layers.bind(null, 0, 0);
+        displayedLayers = HologramProjectionLayers.View.FULL;
         if (texture != null) texture.close();
         texture = null;
         camera = new HologramInsetView();
@@ -144,7 +148,7 @@ final class HologramMiniature implements CameraOverlay {
         var anchor = carried ? local.anchor() : null;
         if (carried && anchor == null) return;
         double[] b = HologramWorldMesh.projectionBounds(state, anchor);
-        var view = camera.frame(mc.thePlayer.rotationYaw, b, pixelWidth, pixelHeight, now);
+        var view = camera.frame(mc.thePlayer.rotationYaw, b, pixelWidth, pixelHeight, now, true);
         double cx = camera.x, cy = camera.y, cz = camera.z;
         var mesh = MiaoVisonLiteRenderer.nativeWorldMesh;
         int count = mesh.prepareInset(state, view);
@@ -155,13 +159,17 @@ final class HologramMiniature implements CameraOverlay {
         boolean range = large && over && HologramClient.shiftHeld();
         var slice = Double.isFinite(camera.ceiling) ? HeightSlice.below((int) camera.ceiling, 1)
             : HeightSlice.disabled();
-        var next = count >= 0 && large && over && gesture < 1 && source == state ? target(view, slice, x, y) : null;
+        layers.bindCurrent();
+        var projection = displayedLayers.select(layers.layer(state), state.data.getInteger("y"), layers.fading(state));
+        var next = count >= 0 && large && over && gesture < 1 && source == state ? target(view, slice, projection, x, y)
+            : null;
         // Core coalesces terrain uploads while chunks stream in. A pointer or slice change must
         // present its image, compass and picking frustum together, even during that interval.
         boolean refresh = nextSample == 0 || camera.yaw != yaw
             || camera.pitch != pitch
             || source != state
             || count != compiled
+            || projection != displayedLayers
             || revision != mesh.insetRevision()
             || rangeShown != range
             || selected != selection
@@ -170,13 +178,21 @@ final class HologramMiniature implements CameraOverlay {
         hovered = next;
         if (!texture
             .render(cx, cy, cz, camera.scale, camera.yaw, camera.pitch, camera.ceiling, partial, refresh, () -> {
-                if (count >= 0) mesh.drawInset(view, cx, cy, cz, partial);
-                if (site != null) HologramIsoSiteOverlay.draw(site, cx, cy, cz);
+                // The terrain ceiling belongs to the real world. The projection has its own layer control.
+                boolean clipped = GL11.glIsEnabled(GL11.GL_CLIP_PLANE0);
+                if (clipped) GL11.glDisable(GL11.GL_CLIP_PLANE0);
+                try {
+                    if (count >= 0) mesh.drawInset(view, cx, cy, cz, partial, projection);
+                    if (site != null) HologramIsoSiteOverlay.draw(site, cx, cy, cz);
+                } finally {
+                    if (clipped) GL11.glEnable(GL11.GL_CLIP_PLANE0);
+                }
             })) return;
         rangeShown = range;
         selected = selection;
         selectionVersion = version;
         displayedSlice = slice;
+        displayedLayers = projection;
         image = view;
         renderedAnchor = anchor == null ? null : anchor.clone();
         yaw = camera.yaw;
@@ -265,11 +281,12 @@ final class HologramMiniature implements CameraOverlay {
         return a == b || a != null && b != null && a.x == b.x && a.y == b.y && a.z == b.z;
     }
 
-    private HologramAdjustPick.Pick target(InsetFrustum view, HeightSlice slice, int x, int y) {
+    private HologramAdjustPick.Pick target(InsetFrustum view, HeightSlice slice,
+        HologramProjectionLayers.View projection, int x, int y) {
         double u = x - left - 6 + .5, v = y - top - 22 + .5;
         var ray = view.textureRay(u, v, width, height);
         boolean site = observedSite != null;
-        var hit = HologramProjectionInput.pick(source, site, ray, slice);
+        var hit = HologramProjectionInput.pick(source, site, ray, projection.relative);
         if (hit != null && site
             && !HologramIsometricCamera.INSTANCE.visibleSiteCell(
                 ray,
@@ -290,7 +307,7 @@ final class HologramMiniature implements CameraOverlay {
                 || local.display() != source
                 || !java.util.Arrays.equals(renderedAnchor, local.anchor()))
             return;
-        var hit = target(image, displayedSlice, x, y);
+        var hit = target(image, displayedSlice, displayedLayers, x, y);
         if (hit != null && HologramProjectionInput.select(source, site, hit))
             HologramFieldScreen.follow(source, site, hit);
     }
@@ -302,8 +319,14 @@ final class HologramMiniature implements CameraOverlay {
         pressY = my = y;
         if (insideImage(x, y)) {
             HologramChoicePanel.INSTANCE.blur();
-            if (button == 0 && large && image != null && source != null && compiled >= 0)
-                stroke.begin(source, observedSite != null, target(image, displayedSlice, x, y), x, y, yaw, pitch);
+            if (button == 0 && large && image != null && source != null && compiled >= 0) stroke.begin(
+                source,
+                observedSite != null,
+                target(image, displayedSlice, displayedLayers, x, y),
+                x,
+                y,
+                yaw,
+                pitch);
             gesture = button;
             titleClick = 0;
         } else if (button == 0 && pressed == 0 && y < top + 22) {
@@ -340,7 +363,7 @@ final class HologramMiniature implements CameraOverlay {
             && source != null
             && insideImage(x, y)
             && Math.abs(pressX - x) + Math.abs(pressY - y) <= 3) {
-            var hit = target(image, displayedSlice, x, y);
+            var hit = target(image, displayedSlice, displayedLayers, x, y);
             if (hit != null) HologramProjectionInput.restoreHatch(hit);
         }
         if (pressed != 0 && button == 0 && control(x, y) == pressed) {

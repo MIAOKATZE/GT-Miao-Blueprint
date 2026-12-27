@@ -119,6 +119,11 @@ class HologramInsetViewTest {
         var sliced = camera.frame(90, BOX, W, H, 1)
             .textureRay(W / 2, H / 2, W, H);
         assertTrue(sliced.minDistance() > 0);
+        var projection = camera.frame(90, BOX, W, H, 1, true)
+            .textureRay(W / 2, H / 2, W, H);
+        assertEquals(0, projection.minDistance(), "Projection keeps the full ray behind the manual world ceiling");
+        assertEquals(sliced.maxDistance(), projection.maxDistance(), EPS);
+        assertEquals(28, camera.ceiling, EPS);
         assertEquals(
             28,
             sliced.ray()

@@ -87,6 +87,10 @@ final class HologramFieldScreen extends HudPointerScreen {
         return mini;
     }
 
+    static HologramProjectionLayers layerControls() {
+        return open() && mini != null ? mini.layers : HologramProjectionLayers.WORLD;
+    }
+
     private static void retireInset() {
         if (mini != null) mini.close();
         mini = null;

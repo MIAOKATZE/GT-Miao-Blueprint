@@ -3,31 +3,81 @@
 
 package com.miaokatze.gtmb.client.hologram;
 
+import java.util.Locale;
+import java.util.function.Supplier;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
-import com.miaokatze.gtmb.hologram.HologramNetwork;
+import org.lwjgl.input.Keyboard;
 
-/** The shared tool settings menu uses only server supplied preset identifiers. */
+import com.miaokatze.gtmb.common.items.hologram.ItemNekoHologramProjector;
+import com.miaokatze.gtmb.hologram.HologramMaterials;
+import com.miaokatze.gtmb.hologram.HologramNetwork;
+import com.miaokatze.gtmb.hologram.HologramProjectedMainPolicy;
+import com.miaokatze.miaokatzecore.client.camera.CameraSettings.Automatic;
+
+/** A local camera page and a held-projector page share the same view. ISO never opens an editor session. */
 final class HologramSettingsScreen extends HologramMuiScreen {
 
+    private static final int WIDTH = 304;
+    private final boolean iso;
+    private final int slot, openedMask;
+    private final String tool;
+    private final HologramMaterials.Settings materials = new HologramMaterials.Settings();
     private HologramState state;
-    private boolean main, containers, me, downgrade;
-    private int priority, recovery, presetIndex = -1;
+    private boolean downgrade, manual;
+    private int presetIndex = -1;
     private long sequence;
     private long pendingSequence = -1;
     private final HologramProgress.Tracker progress = new HologramProgress.Tracker();
     private String progressNotice = "";
     private HologramPlacementView.Entry defaultView;
+    private Automatic automatic;
 
     HologramSettingsScreen(HologramState snapshot) {
-        super("settings", 300, 282);
-        var prefs = HologramEditorPreferences.get(net.minecraft.client.Minecraft.getMinecraft().mcDataDir);
+        super("settings", WIDTH, snapshot == null ? 226 : 249);
+        var client = Minecraft.getMinecraft();
+        var prefs = HologramEditorPreferences.get(client.mcDataDir);
+        automatic = prefs.automatic();
         defaultView = prefs.fixedView() ? prefs.entry() : null;
-        updateState(snapshot);
+        iso = snapshot == null;
+        if (iso) {
+            manual = HologramIsometricCamera.INSTANCE.sliceEnabled();
+            var player = client.thePlayer;
+            var held = player.getHeldItem();
+            slot = player.inventory.currentItem;
+            tool = ItemNekoHologramProjector.isProjector(held) ? HologramLibraryClient.projectorId(held) : "";
+            var live = HologramMaterials.read(held);
+            materials.main = live.main;
+            materials.containers = live.containers;
+            materials.me = live.me;
+            materials.priority = live.priority;
+            materials.recoveryDestination = live.recoveryDestination;
+            openedMask = key(live);
+        } else {
+            tool = "";
+            slot = openedMask = -1;
+            updateState(snapshot);
+        }
+    }
+
+    private static int key(HologramMaterials.Settings settings) {
+        return HologramProjectedMainPolicy.structurePlacementKey(settings, true);
+    }
+
+    private boolean hasTool() {
+        if (!iso) return true;
+        var player = Minecraft.getMinecraft().thePlayer;
+        return player != null && player.inventory.currentItem == slot
+            && !tool.isEmpty()
+            && ItemNekoHologramProjector.isProjector(player.getHeldItem())
+            && tool.equals(HologramLibraryClient.projectorId(player.getHeldItem()));
     }
 
     void updateState(HologramState snapshot) {
+        if (iso) return;
         progressNotice = "";
         if (state != null && state.session.equals(snapshot.session)
             && pendingSequence >= 0
@@ -36,26 +86,22 @@ final class HologramSettingsScreen extends HologramMuiScreen {
         state = snapshot;
         if (snapshot.data.getLong("uiSequence") >= pendingSequence) pendingSequence = -1;
         sequence = Math.max(sequence, snapshot.data.getLong("uiSequence"));
-        main = snapshot.data.getBoolean("materialMain");
-        containers = snapshot.data.getBoolean("materialContainers");
-        me = snapshot.data.getBoolean("materialMe");
+        materials.main = !snapshot.data.hasKey("materialMain") || snapshot.data.getBoolean("materialMain");
+        materials.containers = !snapshot.data.hasKey("materialContainers")
+            || snapshot.data.getBoolean("materialContainers");
+        materials.me = !snapshot.data.hasKey("materialMe") || snapshot.data.getBoolean("materialMe");
         downgrade = snapshot.data.getBoolean("hatchDowngrade");
-        priority = Math.max(0, Math.min(2, snapshot.data.getInteger("materialPriority")));
-        recovery = Math.max(0, Math.min(2, snapshot.data.getInteger("recoveryDestination")));
+        materials.priority = Math.max(0, Math.min(2, snapshot.data.getInteger("materialPriority")));
+        materials.recoveryDestination = Math.max(0, Math.min(2, snapshot.data.getInteger("recoveryDestination")));
         presetIndex = -1;
         NBTTagList presets = presets();
         for (int i = 0; i < presets.tagCount(); i++) if (presets.getCompoundTagAt(i)
             .getString("id")
             .equals(snapshot.data.getString("selectedPresetId"))) presetIndex = i;
-
     }
 
     private NBTTagList presets() {
         return state.data.getTagList("presets", 10);
-    }
-
-    private String on(boolean enabled) {
-        return text(enabled ? "on" : "off");
     }
 
     private static String text(String key, Object... args) {
@@ -64,95 +110,171 @@ final class HologramSettingsScreen extends HologramMuiScreen {
 
     @Override
     protected void buildPanel() {
-        HologramMuiTheme.header(panel(), () -> text("title"), 300);
-        for (int id = 0; id <= 6; id++) {
-            final int action = id;
+        HologramMuiTheme.header(panel(), () -> text("title"), WIDTH);
+        heading("view", 32);
+        button(
+            14,
+            47,
+            136,
+            () -> text(
+                "automatic." + automatic.name()
+                    .toLowerCase(Locale.ROOT)),
+            () -> automatic = HologramIsometricCamera.nextAutomatic(automatic),
+            false);
+        button(
+            154,
+            47,
+            136,
+            () -> text(
+                "placement",
+                defaultView == null ? HologramPlacementView.text("ask", "每次询问")
+                    : defaultView.view()
+                        .label()),
+            this::nextView,
+            false);
+        if (iso) {
+            button(14, 70, 136, () -> text(manual ? "manual.on" : "manual.off"), () -> manual = !manual, false);
             panel().child(
-                HologramMuiTheme.button(() -> label(action), 20, 34 + id * 21, 260, 19, () -> activate(action))
-                    .setEnabledIf(widget -> pendingSequence < 0 && (action != 5 || presets().tagCount() > 0)));
+                HologramMuiTheme
+                    .label(() -> text(manual ? "manual.pause" : "manual.hint"), 158, 70, 132, 20, 0xffbacbd1));
+        } else {
+            button(
+                14,
+                70,
+                136,
+                () -> text("downgrade", text(downgrade ? "on" : "off")),
+                () -> downgrade = !downgrade,
+                false);
+            panel().child(
+                HologramMuiTheme
+                    .button(
+                        () -> text(
+                            "preset",
+                            presetIndex < 0 ? text("none")
+                                : presets().getCompoundTagAt(presetIndex)
+                                    .getString("name")),
+                        154,
+                        70,
+                        136,
+                        20,
+                        () -> presetIndex = (presetIndex + 1) % presets().tagCount())
+                    .setEnabledIf(widget -> pendingSequence < 0 && presets().tagCount() > 0));
         }
+        heading("supply", 96);
+        for (int i = 0; i < 3; i++) {
+            int source = i;
+            button(14 + 93 * i, 111, 90, () -> sourceLabel(source), () -> toggleSource(source), true);
+        }
+        button(
+            14,
+            134,
+            136,
+            () -> text("first", sourceName(materials.priority)),
+            () -> materials.priority = (materials.priority + 1) % 3,
+            true);
+        button(154, 134, 136, () -> text("return", sourceName(switch (materials.recoveryDestination) {
+            case 1 -> 2;
+            case 2 -> 1;
+            default -> 0;
+        })), () -> materials.recoveryDestination = (materials.recoveryDestination + 1) % 3, true);
+        panel().child(HologramMuiTheme.label(this::supplyHint, 15, 156, 274, 20, 0xffbacbd1));
+        int actions = iso ? 181 : 204;
+        if (!iso) panel().child(HologramMuiTheme.label(this::status, 14, 178, 276, 20, 0xffe5c488));
         panel().child(
-            HologramMuiTheme.button(
-                () -> HologramPlacementView.text("default", "放置方式") + "  "
-                    + (defaultView == null ? HologramPlacementView.text("ask", "每次询问")
-                        : defaultView.view()
-                            .label()),
-                20,
-                181,
-                260,
-                19,
-                () -> {
-                    var modes = HologramPlacementView.values();
-                    int next = defaultView == null ? 0
-                        : defaultView.view()
-                            .ordinal() + 1;
-                    defaultView = next < modes.length ? modes[next].entry : null;
-                })
+            HologramMuiTheme
+                .primaryButton(
+                    () -> text(pendingSequence >= 0 ? "saving" : "save"),
+                    14,
+                    actions,
+                    136,
+                    22,
+                    () -> deferAction(this::save))
                 .setEnabledIf(widget -> pendingSequence < 0));
-        panel().child(
-            HologramMuiTheme.primaryButton(() -> text("save"), 20, 208, 126, 20, () -> activate(7))
-                .setEnabledIf(widget -> pendingSequence < 0));
-        panel().child(
-            HologramMuiTheme.button(() -> text("back"), 154, 208, 126, 20, () -> activate(8))
-                .setEnabledIf(widget -> pendingSequence < 0));
-        panel().child(HologramMuiTheme.label(() -> text("recovery_hint"), 12, 234, 276, 20, 0xffbacbd1));
-        panel().child(HologramMuiTheme.label(this::status, 12, 254, 276, 20, 0xffe5c488));
+        button(
+            154,
+            actions,
+            136,
+            () -> text(iso ? "cancel" : "back"),
+            () -> deferAction(iso ? this::closeIso : HologramClient::openSettings),
+            false);
     }
 
-    private String label(int id) {
-        return switch (id) {
-            case 0 -> text("source_inventory", on(main));
-            case 1 -> text("source_containers", on(containers));
-            case 2 -> text("source_ae", on(me));
-            case 3 -> text("priority", text("source_name_" + priority));
-            case 4 -> text("downgrade", on(downgrade));
-            case 5 -> text(
-                "preset",
-                presetIndex < 0 ? text("none")
-                    : presets().getCompoundTagAt(presetIndex)
-                        .getString("name"));
-            default -> net.minecraft.client.resources.I18n.format(
-                "gtmb.hologram.projector.stock.recovery_default",
-                net.minecraft.client.resources.I18n.format("gtmb.hologram.projector.stock." + switch (recovery) {
-                case 1 -> "recover_ae";
-                case 2 -> "recover_backpack";
-                default -> "recover_inventory";
-                }));
+    private void heading(String key, int top) {
+        panel().child(HologramMuiTheme.label(() -> text(key), 15, top, 274, 13, 0xffe5c488));
+    }
+
+    private void button(int x, int y, int width, Supplier<String> label, Runnable action, boolean toolOnly) {
+        panel().child(
+            HologramMuiTheme.button(label, x, y, width, 20, action)
+                .setEnabledIf(widget -> pendingSequence < 0 && (!toolOnly || hasTool())));
+    }
+
+    private void nextView() {
+        var modes = HologramPlacementView.values();
+        int next = defaultView == null ? 0
+            : defaultView.view()
+                .ordinal() + 1;
+        defaultView = next < modes.length ? modes[next].entry : null;
+    }
+
+    private static String sourceName(int source) {
+        return text("source_name_" + source);
+    }
+
+    private String sourceLabel(int source) {
+        boolean enabled = switch (source) {
+            case 0 -> materials.main;
+            case 1 -> materials.containers;
+            default -> materials.me;
         };
+        return sourceName(source) + "  " + (hasTool() ? text(enabled ? "on" : "off") : "—");
     }
 
-    private void activate(int id) {
-        if (pendingSequence >= 0 || id == 5 && presets().tagCount() == 0) return;
-        switch (id) {
-            case 0 -> main = !main;
-            case 1 -> containers = !containers;
-            case 2 -> me = !me;
-            case 3 -> priority = (priority + 1) % 3;
-            case 4 -> downgrade = !downgrade;
-            case 5 -> presetIndex = (presetIndex + 1) % presets().tagCount();
-            case 6 -> recovery = (recovery + 1) % 3;
-            case 7 -> save();
-            case 8 -> HologramClient.openSettings();
-            default -> {}
+    private void toggleSource(int source) {
+        switch (source) {
+            case 0 -> materials.main = !materials.main;
+            case 1 -> materials.containers = !materials.containers;
+            default -> materials.me = !materials.me;
         }
+    }
+
+    private String supplyHint() {
+        if (!progressNotice.isEmpty()) return progressNotice;
+        if (!hasTool()) return text("need_tool");
+        if (!materials.main && !materials.containers && !materials.me) return text("no_sources");
+        return text("recovery_hint");
     }
 
     private void save() {
-        var prefs = HologramEditorPreferences.get(mc.mcDataDir);
-        prefs.view(defaultView == null ? prefs.entry() : defaultView, defaultView != null);
+        if (pendingSequence >= 0) return;
         NBTTagCompound request = new NBTTagCompound();
+        request.setBoolean("materialMain", materials.main);
+        request.setBoolean("materialContainers", materials.containers);
+        request.setBoolean("materialMe", materials.me);
+        request.setInteger("materialPriority", materials.priority);
+        request.setInteger("recoveryDestination", materials.recoveryDestination);
+        progressNotice = "";
+        if (iso) {
+            if (key(materials) == openedMask) {
+                acceptView();
+                return;
+            }
+            if (!hasTool() || key(HologramMaterials.read(mc.thePlayer.getHeldItem())) != openedMask
+                || HologramClientMaterialStock.preferencesPending()) {
+                progressNotice = text("changed");
+                return;
+            }
+            HologramClientMaterialStock.changePreferences(request, true);
+            pendingSequence = key(materials);
+            return;
+        }
+        acceptView();
         request.setString("op", "settings");
         request.setString("session", state.session);
         request.setLong("uiSequence", ++sequence);
         pendingSequence = sequence;
-        progressNotice = "";
         progress.update(state.session + ":" + sequence, "settings", 0, 0, "", false, System.nanoTime());
-        request.setBoolean("materialMain", main);
-        request.setBoolean("materialContainers", containers);
-        request.setBoolean("materialMe", me);
-        request.setInteger("materialPriority", priority);
         request.setBoolean("hatchDowngrade", downgrade);
-        request.setInteger("recoveryDestination", recovery);
         request.setString(
             "selectedPresetId",
             presetIndex < 0 ? ""
@@ -162,8 +284,44 @@ final class HologramSettingsScreen extends HologramMuiScreen {
         HologramNetwork.sendAction(request);
     }
 
+    @Override
+    public void updateScreen() {
+        super.updateScreen();
+        if (!iso || mc.currentScreen != this) return;
+        if (!HologramIsometricCamera.INSTANCE.active()) {
+            closeIso();
+            return;
+        }
+        if (pendingSequence < 0 || HologramClientMaterialStock.preferencesPending()) return;
+        if (hasTool() && key(HologramMaterials.read(mc.thePlayer.getHeldItem())) == pendingSequence) acceptView();
+        else progressNotice = text("changed");
+        pendingSequence = -1;
+    }
+
+    private void acceptView() {
+        var prefs = HologramEditorPreferences.get(mc.mcDataDir);
+        prefs.automatic(automatic);
+        prefs.view(defaultView == null ? prefs.entry() : defaultView, defaultView != null);
+        if (iso) {
+            HologramIsometricCamera.INSTANCE.applyVisibility(automatic, manual);
+            closeIso();
+        }
+    }
+
+    @Override
+    protected boolean muiKey(char character, int key) {
+        if (!iso || key != Keyboard.KEY_ESCAPE) return false;
+        if (pendingSequence < 0) deferEscapeAction(this::closeIso);
+        return true;
+    }
+
+    private void closeIso() {
+        if (mc.currentScreen == this) mc.displayGuiScreen(null);
+    }
+
     void transportRejected(NBTTagCompound event) {
-        if (!state.session.equals(event.getString("session")) || pendingSequence < 0
+        if (iso || !state.session.equals(event.getString("session"))
+            || pendingSequence < 0
             || pendingSequence != event.getLong("uiSequence")) return;
         pendingSequence = -1;
         progress.clear();
@@ -174,8 +332,7 @@ final class HologramSettingsScreen extends HologramMuiScreen {
         HologramProgress waiting = progress.view(System.nanoTime());
         if (waiting != null) return HologramProgressView.summary(waiting, System.nanoTime());
         String error = state.data.getString("presetConfigError");
-        return !progressNotice.isEmpty() ? progressNotice
-            : error.isEmpty() ? state.data.getString("status") : text("preset_error", error);
+        return error.isEmpty() ? state.data.getString("status") : text("preset_error", error);
     }
 
     @Override

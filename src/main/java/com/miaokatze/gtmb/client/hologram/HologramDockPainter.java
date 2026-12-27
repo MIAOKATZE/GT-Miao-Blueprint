@@ -22,7 +22,8 @@ final class HologramDockPainter {
         Action.REMOVE, Action.COPY, Action.PASTE, Action.UNDO, Action.REDO, Action.SNAP, Action.STRUCTURE, Action.GROUP,
         Action.UNGROUP, Action.CENTER, Action.CROSSING, Action.STEP, Action.REPEAT, Action.SITE_OVERVIEW,
         Action.SITE_CHANNEL, Action.SITE_HATCH, Action.SITE_DIFFERENCE, Action.SITE_GROUP, Action.SITE_NEXT,
-        Action.SITE_BACK, Action.SITE_STEP, Action.SITE_APPLY, Action.SITE_LEAVE, Action.SITE_REVIEW };
+        Action.SITE_BACK, Action.SITE_STEP, Action.SITE_APPLY, Action.SITE_LEAVE, Action.SITE_REVIEW, Action.LAYER_MODE,
+        Action.LAYER_ALL };
 
     private HologramDockPainter() {}
 
@@ -102,6 +103,15 @@ final class HologramDockPainter {
         GuiDraw.drawRect(x + 7, y + 38, 130, 1, HologramEditorTheme.PALETTE.divider());
         for (Action action : BUTTONS) {
             if (face.width(action) > 0) button(face, action, x + face.left(action), y + face.top(action));
+        }
+        if (face.layers) {
+            int track = y + face.top(Action.LAYER_RULER);
+            int progress = (int) Math.round(124 * face.fraction);
+            int ink = face.hover == Action.LAYER_RULER || face.pressed == Action.LAYER_RULER ? HologramEditorTheme.TEXT
+                : HologramEditorTheme.MUTED;
+            GuiDraw.drawRect(x + 10, track + 5, 124, 2, HologramEditorTheme.PALETTE.divider());
+            GuiDraw.drawRect(x + 10, track + 5, progress, 2, ink);
+            GuiDraw.drawRect(x + 7 + progress, track + 1, 6, 10, ink);
         }
         if ("SITE".equals(face.context)) {
             if (face.sitePaletteVisible() || "OVERVIEW".equals(face.sitePage) || "DIFFERENCE".equals(face.sitePage)) {
@@ -212,6 +222,8 @@ final class HologramDockPainter {
             case REMOVE, COPY, PASTE, UNDO, REDO, SNAP -> text(
                 action.name()
                     .toLowerCase(java.util.Locale.ROOT));
+            case LAYER_MODE -> text("layer." + face.mode) + ("ALL".equals(face.mode) ? "" : " " + face.layer);
+            case LAYER_ALL -> text("layer.restore");
             case SLICE -> text("slice");
             case UNLOCK -> text("unlock");
             case PRIMARY -> text("primary." + face.context);
@@ -272,6 +284,9 @@ final class HologramDockPainter {
             case REMOVE, PASTE, UNDO, REDO, SNAP -> text(
                 "tip." + face.hover.name()
                     .toLowerCase(java.util.Locale.ROOT));
+            case LAYER_MODE -> text("tip.layerMode");
+            case LAYER_ALL -> text("tip.layerAll");
+            case LAYER_RULER -> text("tip.layerRuler");
             case SLICE -> text(HologramIsometricCamera.INSTANCE.automaticSlice() ? "tip.sliceAuto" : "tip.slice");
             case UNLOCK -> text(
                 face.count > 1 ? "tip.keep" : "CUT_LOCKED".equals(face.context) ? "tip.move" : "tip.unlock");

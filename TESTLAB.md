@@ -2,6 +2,12 @@
 
 共享宿主（CodeGT 工作区 `../tools/testlab/README.md`）管登记、预检、租约和恢复；本仓客户端场景清单见 [profile.py](tools/testlab/profile.py)。双端入口为 [dedicated_construction.py](tools/testlab/dedicated_construction.py)，付费诊断可加 `--motion-trace timing`（录帧改用 `capture`）。诊断包与正式计时分列。
 
+## ISO 自动避挡、蓝图分层与设置
+
+在登记的 `iso-projection` 私有集成客户端上单独设置 `GTMB_TESTLAB_ISO_EDITOR_ONLY=cutaway`，使用当前 GTMB 和 Core 的配对包。要联测工厂模式，另设 `GTMB_TESTLAB_CUTAWAY_FACTORY=1` 并在同一个 bundle 的 `runtimeDependencies` 登记 GTSWN 普通包。不要同时选择现场控制器和 5D 场景。
+
+场景从空地开始，点击齿轮并保存取料回收去向，在同一机位依次比较相邻房间、单层和双层薄屋顶、厚岩层与手动世界切层。固定画面核对木纹、隔壁砖纹与蓝图上层纹理。主视图和小窗分别读回淡化前后的像素、深度副本和场景深度。联测会切换到工厂视角，从齿轮打开「操作」并切换自动避挡。清场后拖动蓝图层尺、滚轮微调、隔离单层并恢复全部，检查定位、点选与模型编译次数。最后前往临时存档的原生下界，在低矮洞道和开阔洞厅分别拍摄同机位开关对照，核对全屏切层高度与脚下地形，再返回原地。查看 `client/receipt.json` 的编辑器记录和 `screenshots/cutaway-*.png`。退出后核对临时方块、物品、配置和运行包恢复记录。
+
 ## 第一人称侧栏与迷你 ISO（5D 独立专测）
 
 5D 使用登记的 `iso-projection` 私有集成客户端，显式选择 `GTMB_TESTLAB_FIELD_5D=capture` 或 `timing`；不设置时仍走原十段，不与 `GTMB_TESTLAB_ISO_SITE_ONLY=1` 叠加。夹具复用锁定的巴黎圣母院和两台不同朝向的真实电力高炉。此专测直接进入 `fieldTick`，不执行平炉回归，配对 GTMB 和 Core 即可。录像和计时使用同一份 bundle。服务端只核实原玩家、验空、布置和恢复。输入走原生 FML/GuiScreen；遮蔽反例入真实队列由后续客户端 tick 读出。焦点适配仅在拥有该 Testlab 玩家、世界和渲染线程时生效，回执分列系统窗口、模拟焦点和原生鼠标抓获；不替代实体键鼠、系统窗口焦点或听音验证。

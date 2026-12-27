@@ -159,8 +159,17 @@ def extra_changes(root, client, physical):
     if not client:
         return []
     path = Path(root) / 'config/gtmb-editor-guide.properties'
-    return [{'path': str(path), 'kind': 'gtmb-guide-seen', 'fixture': 'gtmb/client-ui',
-        'properties': {'tutorial.v2.blueprint': 'skipped'},
+    cutaway = os.getenv('GTMB_TESTLAB_ISO_EDITOR_ONLY') == 'cutaway'
+    paired = cutaway and os.getenv('GTMB_TESTLAB_CUTAWAY_FACTORY') == '1'
+    return [*[{'path': str(Path(root) / 'config/gtswn' / name), 'kind': 'gtmb-factory-defaults',
+               'fixture': 'gtmb/cutaway', 'reason': 'Exercise the factory camera with fresh client preferences, then restore them'}
+              for name in ('factory_display_client.cfg', 'factory_controls_client.cfg', 'factory_shortcuts_client.cfg') if paired],
+        *[{'path': str(Path(root) / 'config/gtswn' / name), 'kind': 'gtmb-runtime-protected',
+           'fixture': 'gtmb/cutaway', 'reason': 'Restore factory configuration and hint state after the paired camera run'}
+          for name in ('device_visual_client.cfg', 'factory_dashboard_client.cfg', 'factory_entry_client.cfg',
+                       'gtswn.cfg', 'gtswn_ae.cfg', 'gtswn_network.cfg') if paired],
+        {'path': str(path), 'kind': 'gtmb-guide-seen', 'fixture': 'gtmb/client-ui',
+        'properties': {'tutorial.v2.blueprint': 'skipped', **({'camera.automatic': 'TERRAIN_AND_ROOFS'} if cutaway else {})},
         'reason': 'Temporary normally skipped tutorial prerequisite before preference singleton loads; original progress bytes restored'},
         {'path': str(path) + '.pending', 'kind': 'gtmb-guide-pending', 'fixture': 'gtmb/client-ui',
         'reason': 'Back up original pending middleware before temporarily removing it; restore its exact original existence and bytes'},
@@ -179,7 +188,7 @@ def prepared_bytes(entry, original):
         return original
     if entry['kind'] == 'gtmb-diagnostics-enabled':
         return b'diagnostics {\n    B:detailedCheckpoints=true\n}\n'
-    if entry['kind'] == 'gtmb-guide-pending':
+    if entry['kind'] in ('gtmb-guide-pending', 'gtmb-factory-defaults'):
         return None
     # Preserve Java Properties duplicate-key and trailing-continuation semantics.
     properties = entry.get('properties', {'tutorial.v2.blueprint': 'skipped'})

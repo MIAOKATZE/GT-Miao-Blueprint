@@ -114,6 +114,7 @@ public final class HologramDockFaceRegression {
                     boolean available = switch (action) {
                         case NONE, ADJUST, SPIN, UNDO, REDO, SNAP, REMOVE, COPY, PASTE, STRUCTURE, GROUP, UNGROUP, CENTER, CROSSING, STEP, REPEAT -> false;
                         case SITE_OVERVIEW, SITE_DIFFERENCE, SITE_CHANNEL, SITE_HATCH, SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_LEAVE, SITE_REVIEW -> false;
+                        case LAYER_MODE, LAYER_RULER, LAYER_ALL -> face.layers;
                         case FOLD -> true;
                         case LOWER -> level > 0;
                         case RAISE -> level >= 0 && level < 255;

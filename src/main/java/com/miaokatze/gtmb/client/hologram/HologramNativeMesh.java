@@ -117,6 +117,7 @@ final class HologramNativeMesh implements AutoCloseable {
     // Only an already drawn section gets a successor. At most one unpublished replacement per key.
     private final Map<HologramRegionCache.Key, Section> rebuilding = new LinkedHashMap<>();
     private final ArrayDeque<Section> pending = new ArrayDeque<>();
+    private boolean splitByLayer;
     private final Entry[] entryScratch = new Entry[CELLS_PER_BATCH];
     private final List<Entry> batchEntries = new ArrayList<>(CELLS_PER_BATCH);
     private final Map<String, String> failures = new LinkedHashMap<>();
@@ -163,6 +164,15 @@ final class HologramNativeMesh implements AutoCloseable {
         }
     }
 
+    /** World previews can change layers without invalidating geometry or replaying native block factories. */
+    HologramNativeMesh splitLayers() {
+        requireOwner();
+        if (compiledCells != 0) throw new IllegalStateException("Layer policy must precede native compilation");
+        splitByLayer = true;
+        access.exposeLayerFaces();
+        return this;
+    }
+
     void requireCaptureMaterials() {
         requireOwner();
         if (compiledCells != 0) throw new IllegalStateException("Capture policy must precede native compilation");
@@ -196,7 +206,8 @@ final class HologramNativeMesh implements AutoCloseable {
             }
             try {
                 geometry.visit(section.key, section.offset, count, this::acceptEntry);
-                compile(section, batchEntries);
+                if (splitByLayer) compileLayers(section);
+                else compile(section, batchEntries);
             } finally {
                 for (Entry entry : batchEntries) entry.release();
                 batchEntries.clear();
@@ -255,6 +266,21 @@ final class HologramNativeMesh implements AutoCloseable {
         }));
         pending.clear();
         pending.addAll(order);
+    }
+
+    private static int layerOf(Entry entry) {
+        return entry.cell.anchor ? Integer.MIN_VALUE : entry.y;
+    }
+
+    private void compileLayers(Section section) {
+        batchEntries.sort(Comparator.comparingInt(HologramNativeMesh::layerOf));
+        for (int start = 0; start < batchEntries.size();) {
+            int y = layerOf(batchEntries.get(start));
+            int end = start + 1;
+            while (end < batchEntries.size() && layerOf(batchEntries.get(end)) == y) end++;
+            compile(section, batchEntries.subList(start, end));
+            start = end;
+        }
     }
 
     private void compile(Section section, List<Entry> entries) {
@@ -442,7 +468,7 @@ final class HologramNativeMesh implements AutoCloseable {
             if (list != null) {
                 GL11.glPopMatrix();
                 list.finish();
-                var batch = new Batch(section, pass, list);
+                var batch = new Batch(section, pass, list, splitByLayer ? layerOf(entries.get(0)) : Integer.MIN_VALUE);
                 section.batches.add(batch);
                 if (pass == 1 && !section.staged) {
                     alphaOrder.add(batch);
@@ -671,6 +697,10 @@ final class HologramNativeMesh implements AutoCloseable {
     }
 
     int draw(int pass, double x, double y, double z, SectionFilter visible) {
+        return draw(pass, x, y, z, visible, layer -> true);
+    }
+
+    int draw(int pass, double x, double y, double z, SectionFilter visible, java.util.function.IntPredicate layers) {
         requireOwner();
         if (pass == 1 && alphaOrder.isEmpty()) return 0;
         boolean cameraChanged = x != cameraX || y != cameraY || z != cameraZ;
@@ -688,13 +718,13 @@ final class HologramNativeMesh implements AutoCloseable {
         try (MiaoVisonLiteRenderScope ignored = MiaoVisonLiteRenderScope.enter()) {
             prepareTexture();
             if (pass == 1) for (Batch batch : alphaOrder) {
-                if (visible.visible(batch.section.key)) {
+                if (layers.test(batch.layer) && visible.visible(batch.section.key)) {
                     batch.draw();
                     drawn++;
                 }
             }
-            else for (Section section : sections.values())
-                for (Batch batch : section.batches) if (batch.pass == pass && visible.visible(section.key)) {
+            else for (Section section : sections.values()) for (Batch batch : section.batches)
+                if (batch.pass == pass && layers.test(batch.layer) && visible.visible(section.key)) {
                     batch.draw();
                     drawn++;
                 }
@@ -1021,7 +1051,10 @@ final class HologramNativeMesh implements AutoCloseable {
         final MiaoVisonLiteDisplayList commands;
         int owners = 1;
 
-        Batch(Section section, int pass, MiaoVisonLiteDisplayList commands) {
+        final int layer;
+
+        Batch(Section section, int pass, MiaoVisonLiteDisplayList commands, int layer) {
+            this.layer = layer;
             this.section = section;
             this.pass = pass;
             this.commands = commands;

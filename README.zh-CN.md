@@ -30,7 +30,7 @@
 | **目标整包** | GTNH **2.9.0–2.9.3**（主测 **2.9.3**，2.9.0–2.9.2 静态兼容核对） |
 | **游戏与加载器** | Minecraft **1.7.10** · Forge **10.13.4.1614** |
 | **运行环境** | 客户端与服务端 |
-| **必需前置** | **[MIAOKATZE Core 1.0.22+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
+| **必需前置** | **[MIAOKATZE Core 1.0.28+](https://github.com/MIAOKATZE/MIAOKATZE-Core)**，以及 GregTech、StructureLib、Applied Energistics 2、GTNHLib、ModularUI、ModularUI2 |
 | **可选联动** | [GT-Interesting-Thing (GTIT)](https://github.com/MIAOKATZE/GT-Interesting-Thing)（猫猫售货机兑换投影仪） |
 
 ---
@@ -59,6 +59,10 @@
 ## 区域蓝图与等距视角
 
 第一人称和等距视角共用同一份投影。第一人称小窗可以独立取景，等距视角能同时看到建筑轮廓、道路和区块边界。透视切片可逐层查看外墙内的机器、管道和线缆。
+
+点击等距视角**右上角的齿轮**，可以设置默认放置方式、自动避挡、取料来源和回收去向。当山体或大片顶板遮住玩家和周围区域时，默认会在整个画面中按高度移开上方的方块。进小屋时只淡化所在房间的屋顶。可以选择仅移开山体或关闭避挡。**X** 切换手动世界切层，**Shift+X** 恢复自动避挡。
+
+蓝图有独立的**层尺**。拖动层尺或在上面滚动鼠标滚轮，选定工作层并淡化上方投影。点击模式按钮可以只看当前层，点击「全部」恢复整份蓝图。
 
 <p align="center">
   <a href="README/scenes/large-first.png"><img src="README/scenes/large-first.png" width="48%" alt="跨区块蓝图投影"></a>

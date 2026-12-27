@@ -19,7 +19,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.world.Teleporter;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayer;
@@ -112,7 +111,8 @@ final class TestLabActor {
                         bank.y + 1.01,
                         bank.z + actorZ + 0.8))
                 .isEmpty()) throw new IllegalStateException("Composite actor platform has no supporting collision");
-            transfer(world, bank.x + 2.5, bank.y + 1, bank.z + actorZ + 0.5);
+            com.miaokatze.gtmb.hologram.TestLabCommonOps
+                .transfer(player, world, bank.x + 2.5, bank.y + 1, bank.z + actorZ + 0.5);
         } else {
             id = UUID.nameUUIDFromBytes(("gtmb-testlab-agent:" + owner).getBytes(StandardCharsets.UTF_8));
             for (Object online : MinecraftServer.getServer()
@@ -190,7 +190,7 @@ final class TestLabActor {
                 .getConfigurationManager().playerEntityList.contains(player) && player.playerNetServerHandler != null
                 && player.playerNetServerHandler.netManager.isChannelOpen();
             if (online) {
-                transfer(target, originalX, originalY, originalZ);
+                com.miaokatze.gtmb.hologram.TestLabCommonOps.transfer(player, target, originalX, originalY, originalZ);
                 player.playerNetServerHandler
                     .setPlayerLocation(originalX, originalY, originalZ, originalYaw, originalPitch);
             } else restoreDisconnected(target);
@@ -234,20 +234,6 @@ final class TestLabActor {
                 "Disconnected test actor restoration did not persist native playerdata",
                 failure);
         }
-    }
-
-    private void transfer(final WorldServer target, final double x, final double y, final double z) {
-        if (player.dimension != target.provider.dimensionId) MinecraftServer.getServer()
-            .getConfigurationManager()
-            .transferPlayerToDimension(player, target.provider.dimensionId, new Teleporter(target) {
-
-                @Override
-                public void placeInPortal(net.minecraft.entity.Entity entity, double ox, double oy, double oz,
-                    float yaw) {
-                    entity.setLocationAndAngles(x, y, z, entity.rotationYaw, entity.rotationPitch);
-                }
-            });
-        player.playerNetServerHandler.setPlayerLocation(x, y, z, player.rotationYaw, player.rotationPitch);
     }
 
     NBTTagCompound tag() {

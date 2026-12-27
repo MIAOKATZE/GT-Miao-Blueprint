@@ -11,7 +11,7 @@ import com.miaokatze.gtmb.hologram.HologramWorldFlow;
 import com.miaokatze.miaokatzecore.api.camera.CameraRay;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.api.camera.RayInterval;
-import com.miaokatze.miaokatzecore.api.camera.SliceSurfaceRule;
+import com.miaokatze.miaokatzecore.api.camera.VoxelRay;
 
 /** Area marks and moving previews share block-first aiming, with Alt forcing the floating view ray. */
 final class HologramWorldTarget {
@@ -25,8 +25,7 @@ final class HologramWorldTarget {
     }
 
     /** A fixed layer picks voxel centers in Y. Selection and placement address the exact same cell. */
-    static Target horizontal(RayInterval interval, HeightSlice slice, int y, int height,
-        HologramLoadedRayTrace.Loaded loaded) {
+    static Target horizontal(RayInterval interval, HeightSlice slice, int y, int height, VoxelRay.Loaded loaded) {
         if (y < 0 || y >= height || !slice.containsBlockY(y)) return new Target(null, false);
         RayInterval visible = interval.clip(HeightSlice.between(0, height, 0));
         if (visible != null) visible = visible.clip(slice);
@@ -38,15 +37,10 @@ final class HologramWorldTarget {
         int z = (int) Math.floor(ray.originZ() + distance * ray.directionZ());
         if (!HologramWorldFlow.worldPosition(x, y, z, height) || !loaded.test(x, y, z)) return new Target(null, false);
         // Ignore solid occluders, but never bridge an unloaded gap behind the visible world.
-        if (distance > visible.minDistance() && !HologramLoadedRayTrace
-            .trace(ray, visible.minDistance(), distance, loaded, (bx, by, bz, from, to) -> null).available)
+        if (distance > visible.minDistance()
+            && !VoxelRay.trace(ray, visible.minDistance(), distance, loaded, (bx, by, bz, from, to) -> null).available)
             return new Target(null, false);
         return new Target(new int[] { x, y, z }, false);
-    }
-
-    interface NativeFaces {
-
-        MovingObjectPosition trace(double from, double to);
     }
 
     static final class Target {
@@ -58,34 +52,6 @@ final class HologramWorldTarget {
             this.anchor = anchor;
             this.atPlayer = atPlayer;
         }
-    }
-
-    /** Filters an actual native collision face; never synthesizes a surface at the slice plane. */
-    static boolean visibleSurface(HeightSlice slice, MovingObjectPosition hit, int pixelX, int pixelY) {
-        if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
-            || hit.hitVec == null
-            || !slice.containsBlockY(hit.blockY)) return false;
-        ForgeDirection face = ForgeDirection.getOrientation(hit.sideHit);
-        return face != ForgeDirection.UNKNOWN
-            && SliceSurfaceRule.keeps(slice, hit.hitVec.yCoord, face.offsetY, pixelX, pixelY);
-    }
-
-    /** A feather-discarded entrance can reveal a real exit face of the same native collision shape. */
-    static MovingObjectPosition firstVisibleNativeSurface(CameraRay ray, double start, double end, HeightSlice slice,
-        int pixelX, int pixelY, NativeFaces faces) {
-        double from = start;
-        for (int attempt = 0; attempt < 16 && from <= end; attempt++) {
-            MovingObjectPosition candidate = faces.trace(from, end);
-            if (candidate == null || candidate.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
-                || candidate.hitVec == null) return null;
-            double distance = (candidate.hitVec.xCoord - ray.originX()) * ray.directionX()
-                + (candidate.hitVec.yCoord - ray.originY()) * ray.directionY()
-                + (candidate.hitVec.zCoord - ray.originZ()) * ray.directionZ();
-            if (!Double.isFinite(distance) || distance < from - 1.0E-7 || distance > end + 1.0E-7) return null;
-            if (visibleSurface(slice, candidate, pixelX, pixelY)) return candidate;
-            from = Math.max(from + 1.0E-6, distance + 1.0E-6);
-        }
-        return null;
     }
 
     /** Positive offsets float toward the camera; negative offsets enter the space behind the real hit. */

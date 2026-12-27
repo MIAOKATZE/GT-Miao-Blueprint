@@ -13,6 +13,9 @@ final class HologramDockFace {
         NONE(0, 0, 0, 0),
         HEADER(0, 0, 120, 22),
         FOLD(120, 5, 18, 16),
+        LAYER_MODE(7, 0, 85, 17),
+        LAYER_ALL(95, 0, 42, 17),
+        LAYER_RULER(7, 0, 130, 12),
         PLANE(7, 44, 86, 18),
         LOWER(96, 44, 19, 18),
         RAISE(118, 44, 19, 18),
@@ -72,6 +75,10 @@ final class HologramDockFace {
     String message, step = "1";
     int[] anchor;
     int planeY = -1;
+    boolean layers;
+    int layer;
+    double fraction;
+    String mode = "ALL";
     String context = "NONE", toggleKey = "", planeKey = "";
     Action hover = Action.NONE, pressed = Action.NONE;
 
@@ -90,6 +97,10 @@ final class HologramDockFace {
     }
 
     int expandedHeight() {
+        return baseHeight() + (layers ? 34 : 0);
+    }
+
+    int baseHeight() {
         if (field && !canRotate && !"SITE".equals(context)) return repeatable ? 132 : 110;
         if (field && adjustable && editing) return HEIGHT;
         // Keep tabs and the confirmation row stationary when switching site pages.
@@ -122,6 +133,8 @@ final class HologramDockFace {
 
     int top(Action action) {
         if (collapsed || !visible(action)) return 0;
+        if (action == Action.LAYER_MODE || action == Action.LAYER_ALL) return baseHeight() - 1;
+        if (action == Action.LAYER_RULER) return baseHeight() + 17;
         if (action == Action.SLICE && sliceInHeader()) return Action.FOLD.y;
         if (field && "SITE".equals(context)) return switch (action) {
             case SITE_NEXT, SITE_BACK, SITE_STEP, SITE_APPLY, SITE_LEAVE, SITE_REVIEW -> action.y + 20;
@@ -182,6 +195,7 @@ final class HologramDockFace {
     }
 
     private boolean visible(Action action) {
+        if (action == Action.LAYER_MODE || action == Action.LAYER_ALL || action == Action.LAYER_RULER) return layers;
         boolean site = "SITE".equals(context);
         if (action.name()
             .startsWith("SITE_")) {
@@ -252,6 +266,7 @@ final class HologramDockFace {
         return switch (action) {
             case SITE_GROUP, SITE_NEXT, SITE_BACK, SITE_STEP, SITE_REVIEW -> siteCanEdit;
             case SITE_APPLY -> siteCanEdit && siteCanApply;
+            case LAYER_ALL -> !"ALL".equals(mode);
             case STRUCTURE -> structureActive || structureAvailable && !pending;
             case GROUP -> groupSize > 1 && !pending;
             case UNGROUP -> groupSize > 1 && !pending;

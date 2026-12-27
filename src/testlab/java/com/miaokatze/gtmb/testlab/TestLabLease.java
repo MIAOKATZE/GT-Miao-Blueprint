@@ -13,10 +13,27 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.ForgeChunkManager;
 
 import com.miaokatze.gtmb.main.GTMiaoBlueprint;
+import com.miaokatze.gtmb.util.ProbeChunkTickets;
+import com.miaokatze.miaokatzecore.testlab.LabWorldPolicy;
 import com.miaokatze.miaokatzecore.testlab.runtime.ChunkTicketGuard;
 
 /** Own transient tickets only via Core ChunkTicketGuard. Never deletes region files or touches other dimensions. */
-final class TestLabLease {
+public final class TestLabLease {
+
+    /** Keep the original private world instance alive through a round trip to another dimension. */
+    public static Runnable pinReturn(WorldServer world, int x, int z) {
+        if (!LabWorldPolicy.owns(world)) throw new IllegalStateException("Foreign return world");
+        ProbeChunkTickets.ensureRegistered();
+        ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket> ticket = new ChunkTicketGuard<>(
+            createForgeBridge(null, System.getProperty("miaotest.host.runId")),
+            1,
+            "gtmb");
+        ticket.ensureAnchor(world, x >> 4, z >> 4);
+        return () -> {
+            ticket.releaseAll();
+            if (ticket.activeTicketCount() != 0) throw new IllegalStateException("Leaked return ticket");
+        };
+    }
 
     private final ChunkTicketGuard<WorldServer, ForgeChunkManager.Ticket> guard;
     private final Set<ChunkCoordIntPair> chunks = new LinkedHashSet<>();
