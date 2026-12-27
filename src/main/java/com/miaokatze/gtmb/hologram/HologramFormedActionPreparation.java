@@ -665,6 +665,7 @@ final class HologramFormedActionPreparation implements AutoCloseable {
     }
 
     private void finishDemolition() throws IOException {
+        layout.requireDefinition(machine);
         requireCurrent();
         if (demolitionMembers.isEmpty()) throw new IOException(HologramFormedStructure.UNAVAILABLE);
         demolitionMembers.add(anchor);
@@ -755,6 +756,7 @@ final class HologramFormedActionPreparation implements AutoCloseable {
     }
 
     private void finishReplacement() throws IOException {
+        layout.requireDefinition(machine);
         requireCurrent();
         var difference = new Difference(sourceCells, topology ? targetCells : sourceCells, removed, added, changed);
         var counts = difference.tag();

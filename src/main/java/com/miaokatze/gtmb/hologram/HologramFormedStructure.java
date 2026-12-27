@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 
 import net.minecraft.nbt.NBTTagCompound;
@@ -19,6 +20,9 @@ import net.minecraft.util.ChunkCoordinates;
 import com.github.bsideup.jabel.Desugar;
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 import com.gtnewhorizon.structurelib.structure.IStructureDefinition;
+import com.gtnewhorizon.structurelib.structure.IStructureElement;
+import com.gtnewhorizon.structurelib.structure.StructureDefinition;
+import com.gtnewhorizon.structurelib.structure.StructureUtility;
 import com.miaokatze.gtmb.hologram.HologramStockNativeWire.Stage;
 
 import gregtech.api.metatileentity.BaseMetaTileEntity;
@@ -80,12 +84,74 @@ public final class HologramFormedStructure {
     record Layout(IStructureDefinition<?> definition, ExtendedFacing facing, Proof proof, List<Piece> pieces) {
 
         boolean current(MTEEnhancedMultiBlockBase<?> machine) throws IOException {
-            if (!machine.mMachine || machine.mStructureChanged
-                || machine.getExtendedFacing() != facing
-                || machine.getStructureDefinition() != definition) return false;
+            if (!machine.mMachine || machine.mStructureChanged || machine.getExtendedFacing() != facing) return false;
+            // The tracker retains the very same list across equivalent checks and retires it on unform.
+            // A StructureLib builder may return a fresh graph on every call. Never rebuild it per work slice.
+            if (definition.getClass() != StructureDefinition.class && machine.getStructureDefinition() != definition)
+                return false;
             if (proof != null) return proof.sameFormation(HologramFormedStructure.current(machine));
             var tracker = tracker(machine);
             return tracker != null && tracker.pieces(facing) == pieces;
+        }
+
+        /** Recheck the live declaration at publication and before the first world write, never per member. */
+        void requireDefinition(MTEEnhancedMultiBlockBase<?> machine) throws IOException {
+            var live = supportedDefinition(machine);
+            if (live == definition) return;
+            if (live == null || live.getClass() != StructureDefinition.class
+                || definition.getClass() != StructureDefinition.class
+                || !sameDeclaration((StructureDefinition<?>) definition, (StructureDefinition<?>) live))
+                throw new IOException(CHANGED_FOOTPRINT);
+        }
+
+        private static boolean sameDeclaration(StructureDefinition<?> original, StructureDefinition<?> live) {
+            // A generated skip character is local to its builder. Equal shape strings alone do not prove offsets.
+            if (!original.getShapes().equals(live.getShapes())
+                || !original.getElements().keySet().equals(live.getElements().keySet())) return false;
+            for (var entry : original.getElements().entrySet()) {
+                var before = entry.getValue();
+                var after = live.getElements().get(entry.getKey());
+                if (before == after) continue;
+                if (after == null || before.getClass() != after.getClass()
+                    || before.isNavigating() != after.isNavigating()) return false;
+                if (before.isNavigating()) {
+                    if (before.getStepA() != after.getStepA() || before.getStepB() != after.getStepB()
+                        || before.getStepC() != after.getStepC() || before.resetA() != after.resetA()
+                        || before.resetB() != after.resetB() || before.resetC() != after.resetC()) return false;
+                } else if (!sameRole(before, after)) return false;
+            }
+            return true;
+        }
+
+        private static boolean sameRole(IStructureElement<?> before, IStructureElement<?> after) {
+            var left = HologramElementCatalog.parts(before, false);
+            var right = HologramElementCatalog.parts(after, false);
+            if (left.size() != right.size()) return false;
+            for (int i = 0; i < left.size(); i++) {
+                var a = left.get(i);
+                var b = right.get(i);
+                if (a == b) continue;
+                if (a.getClass() != b.getClass() || a == StructureUtility.isAir() || b == StructureUtility.isAir()
+                    || a == StructureUtility.notAir() || b == StructureUtility.notAir()) return false;
+                var factory = HologramDeclarationWrappers.factory(a.getClass());
+                if (factory == null || factory.getDeclaringClass() != StructureUtility.class) continue;
+                try {
+                    if ("withChannel".equals(factory.getName()) && !Objects.equals(
+                        HologramDeclarationWrappers.channel(a),
+                        HologramDeclarationWrappers.channel(b))) return false;
+                    if ("ofBlocksTiered".equals(factory.getName())
+                        && !Objects.equals(
+                            HologramDeclarationWrappers.captured(a, "val$hints"),
+                            HologramDeclarationWrappers.captured(b, "val$hints"))) return false;
+                    if ("ofBlock".equals(factory.getName())
+                        && (HologramDeclarationWrappers.captured(a, "val$block") != HologramDeclarationWrappers
+                            .captured(b, "val$block") || !HologramDeclarationWrappers.captured(a, "val$meta")
+                                .equals(HologramDeclarationWrappers.captured(b, "val$meta")))) return false;
+                } catch (ReflectiveOperationException unavailable) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
@@ -172,6 +238,8 @@ public final class HologramFormedStructure {
     /** Binds the original authority to the pieces actually accepted by this single detached check. */
     static void requireSameStockLayout(HologramProjectorSimulation detached, Layout source) throws IOException {
         if (!(detached.context instanceof MTEEnhancedMultiBlockBase<?>machine)) throw new IOException(UNAVAILABLE);
+        // A fresh controller may accept the same piece names at the same anchors but declare fewer cells.
+        if (source.definition().getClass() == StructureDefinition.class) source.requireDefinition(machine);
         var previous = DETACHED_CHECK.get();
         var tracker = new Tracker();
         tracker.begin();
