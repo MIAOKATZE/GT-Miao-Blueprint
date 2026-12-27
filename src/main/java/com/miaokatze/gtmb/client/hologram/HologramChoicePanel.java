@@ -14,6 +14,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import org.lwjgl.opengl.GL11;
 
 import com.cleanroommc.modularui.utils.Platform;
+import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 import com.miaokatze.miaokatzecore.client.camera.CameraOverlay;
 
 /** One list for the two native declaration editors. Actions always go back through their live receipt. */
@@ -152,7 +153,15 @@ final class HologramChoicePanel implements CameraOverlay {
             break;
         }
         var dock = HologramDock.INSTANCE;
-        if (!layout(w, h, HologramFieldScreen.panelTop(), dock.x(), dock.y(), dock.shownHeight())) return false;
+        if (!layout(
+            w,
+            h,
+            HologramFieldScreen.panelTop(),
+            dock.x(),
+            dock.y(),
+            dock.shownHeight(),
+            dock.sliceBar(),
+            dock.minimapBounds())) return false;
         if (!keepPage && (hatch || !input.focused()) && (changed || previous != current))
             offset = current < 0 ? 0 : current / rows * rows;
         offset = Math.max(0, Math.min(offset, Math.max(0, count - rows)));
@@ -198,19 +207,39 @@ final class HologramChoicePanel implements CameraOverlay {
     }
 
     boolean layout(int w, int h, int inset, int dockX, int dockY, int dockHeight) {
-        width = columnWidth(w);
-        left = 8;
+        return layout(w, h, inset, dockX, dockY, dockHeight, null, null);
+    }
+
+    boolean layout(int w, int h, int inset, int dockX, int dockY, int dockHeight, ViewportCoordinates bar,
+        ViewportCoordinates map) {
+        // The palette owns clicks before Core. Keep the height strip out of its entire hit rectangle.
+        left = bar == null ? 8 : (int) Math.ceil(bar.x() + bar.width()) + 4;
+        width = Math.min(columnWidth(w), w - left - 8);
+        if (width < 100) {
+            height = 0;
+            return false;
+        }
         top = Math.max(40, inset);
         if (inventory && inset == 0)
             top = Math.min(top, Math.max(4, h - 36 - 47 - tray.height(INVENTORY_MODEL.records())));
         int bottom = h - 36;
+        final int overhead = (hatch ? 98 : 60) + (fitsTray() ? 19 : 0);
         if (dockHeight > 0 && dockX < left + width
             && dockX + HologramDockFace.WIDTH > left
             && dockY < bottom
             && dockY + dockHeight > top) {
             int above = dockY - 4;
             int below = dockY + dockHeight + 4;
-            if (above - top >= bottom - below) bottom = above;
+            int minimum = inventory ? 47 + tray.height(INVENTORY_MODEL.records()) : overhead + 19;
+            // A full-height dock dragged to the left can leave neither vertical gap usable.
+            int right = w - width - 8;
+            if (Math.max(above - top, bottom - below) < minimum && right >= dockX + HologramDockFace.WIDTH + 4) {
+                left = right;
+                if (map != null && map.x() + map.width() > left && map.x() < left + width) {
+                    int under = (int) Math.ceil(map.y() + map.height()) + 4;
+                    if (bottom - under >= minimum) top = Math.max(top, under);
+                }
+            } else if (above - top >= bottom - below) bottom = above;
             else top = below;
         }
         if (inventory && width >= HologramHatchTray.WIDTH + 8) {
@@ -222,7 +251,6 @@ final class HologramChoicePanel implements CameraOverlay {
             }
         }
         if (inventory) closeInventory();
-        final int overhead = (hatch ? 98 : 60) + (fitsTray() ? 19 : 0);
         if (bottom - top < overhead + 19) {
             // Do not cover the hotbar or slide over the miniature when no row fits.
             height = 0;

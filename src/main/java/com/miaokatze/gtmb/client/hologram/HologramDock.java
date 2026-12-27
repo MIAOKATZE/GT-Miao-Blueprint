@@ -54,6 +54,14 @@ public final class HologramDock implements CameraOverlay {
         return face;
     }
 
+    ViewportCoordinates sliceBar() {
+        return sliceBar;
+    }
+
+    ViewportCoordinates minimapBounds() {
+        return minimap.sample(screenW, screenH);
+    }
+
     int shownHeight() {
         return reveal;
     }

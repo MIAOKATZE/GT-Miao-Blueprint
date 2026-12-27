@@ -346,8 +346,12 @@ final class HologramIsometricCamera implements WorldCameras.Source {
     void openFromKey() {
         if (active() || transitioning()) return;
         open();
-        if (lease != null) HologramDockActions.interacted();
-        if (lease != null && HologramAnimationConfig.isometricEntry()) WorldCameraHooks.enterFromKey(lease);
+        if (lease == null) return;
+        HologramDockActions.interacted();
+        // Keep the target seen before entry. The new ray may otherwise land on the roof we need to cut.
+        int[] shown = HologramDockActions.anchor(HologramDockActions.Context.MOVING);
+        if (shown != null && Mouse.isCreated()) holdPlacement(shown);
+        if (HologramAnimationConfig.isometricEntry()) WorldCameraHooks.enterFromKey(lease);
     }
 
     void open() {

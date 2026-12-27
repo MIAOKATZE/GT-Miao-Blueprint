@@ -11,6 +11,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 
 import com.miaokatze.gtmb.testutil.MinecraftTestBootstrap;
+import com.miaokatze.miaokatzecore.api.camera.ViewportCoordinates;
 
 public final class HologramPaletteDetailRegression {
 
@@ -331,6 +332,17 @@ public final class HologramPaletteDetailRegression {
         check(
             panel.layout(640, 360, 40, 8, 250, 60) && panel.applyY() < 250,
             "left card stays above a dock dragged to the lower left");
+        var bar = new ViewportCoordinates(12, 12, 72, 220);
+        var map = new ViewportCoordinates(540, 5, 96, 101);
+        check(
+            panel.layout(640, 360, 0, 19, 104, 165, null, map) && panel.centerX() > 320
+                && panel.facingY() > 106
+                && panel.contains(panel.centerX(), panel.facingY()),
+            "EBF facing stays clickable after the dock was dragged left");
+        for (int dockX : new int[] { 90, 490 }) {
+            check(panel.layout(640, 360, 0, dockX, 104, 165, bar, map), "palette fits beside slice controls");
+            for (int x = 12; x < 84; x++) check(!panel.contains(x, panel.facingY()), "Core owns its height strip");
+        }
     }
 
     private static void dockOwnership() throws Exception {
