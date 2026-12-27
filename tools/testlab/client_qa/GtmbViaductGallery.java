@@ -55,7 +55,7 @@ public final class GtmbViaductGallery {
     private FileChannel recording;
     private ByteBuffer pixels;
     private int width,height,texture,denseFrames;
-    private long nextFrame,openAfter;
+    private long nextFrame,openAfter,frameInterval;
     private boolean reviewOpen;
     private int privateFocusReturns, materialRenderTicks, materialWorldTicks, materialUiTicks;
     private String materialStartOwner, lastMaterialFrame;
@@ -67,6 +67,8 @@ public final class GtmbViaductGallery {
     private final boolean hatchEdit = "hatches".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
     private volatile Object cutawayProbe;
     private final boolean cutaway = "cutaway".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
+    private final boolean motion = cutaway && "1".equals(System.getenv("GTMB_TESTLAB_MOTION"));
+    private int motionClips;
     private final boolean editorOnly = cutaway || hatchEdit || "1".equals(System.getenv("GTMB_TESTLAB_ISO_EDITOR_ONLY"));
 
     public GtmbViaductGallery(HostClientQa qa) {
@@ -330,10 +332,20 @@ public final class GtmbViaductGallery {
         String shot=(String)call(editorProbe,"advance");
         if(shot==null)return;
         if(cutaway) {
-            if("done".equals(shot)) {
-                verifyCutawayTextures();
+            if(motion && shot.startsWith("roll-")) {
+                require(recording==null && shot.matches("roll-[a-z0-9][a-z0-9-]{0,47}"),"Invalid motion film: "+shot);
+                beginFilm("motion-"+shot.substring(5));
+                clip.addProperty("runId",host.run);
+            } else if(motion && "cut".equals(shot)) {
+                require(recording!=null && framesNs.size()>1,"Missing motion frames");
+                finishFilm(new String[0]);
+                motionClips++;
+            } else if("done".equals(shot)) {
+                if(motion) require(recording==null && motionClips>0,"Incomplete motion recording");
+                else verifyCutawayTextures();
                 host.check("gallery.cutaway",host.result.getAsJsonObject("editor").get("verified").getAsBoolean(),
-                    "Player occlusion, settings, independent layer selection and mesh reuse");
+                    motion?"Player movement and camera rotation in recorded cutaway scenes":
+                        "Player occlusion, settings, independent layer selection and mesh reuse");
                 site.stop=true;
             } else {
                 String path="cutaway-"+shot+".png";
@@ -611,7 +623,10 @@ public final class GtmbViaductGallery {
         materialStartOwner=lastMaterialFrame=null;
         materialTransitions=new JsonArray();
         clip.addProperty("width",width);clip.addProperty("height",height);
-        clip.addProperty("targetFps",slowFilm()?15:36);
+        if(motion)require(width==1280 && height==720,"Expected the registered 1280x720 motion framebuffer");
+        int fps=motion?30:slowFilm()?15:36;
+        clip.addProperty("targetFps",fps);
+        frameInterval=Math.round(1_000_000_000d/fps);
         if("field-5d".equals(name)) {
             require(width>0 && width<=1280 && height>0 && height<=720,"5D RGBA exceeds the registered 1280x720 budget");
             clip.addProperty("rawByteLimit",FIELD_RAW_LIMIT);
@@ -694,8 +709,14 @@ public final class GtmbViaductGallery {
     @SubscribeEvent(priority=EventPriority.LOWEST)
     public void record(TickEvent.RenderTickEvent event) {
         if(site.stop)return;
-        if(cutawayProbe!=null && event.phase==TickEvent.Phase.END)
-            ((java.util.function.LongConsumer)cutawayProbe).accept(System.nanoTime());
+        // A sampled frame and its camera telemetry share the exact same render-end timestamp.
+        if(motion && cutawayProbe!=null && event.phase==TickEvent.Phase.START)try {
+            call(cutawayProbe,"renderMotion",event.renderTickTime);
+        } catch(Throwable error){fail(error);return;}
+        long rendered=event.phase==TickEvent.Phase.END && cutawayProbe!=null ? System.nanoTime() : 0L;
+        if(cutawayProbe!=null && event.phase==TickEvent.Phase.END)try {
+            ((LongConsumer)cutawayProbe).accept(rendered);
+        } catch(Throwable error){fail(error);return;}
         if("timing".equals(fieldMode)){
             if(fieldTiming!=null && event.phase==TickEvent.Phase.END)try{fieldTiming.accept(System.nanoTime());}
                 catch(Throwable error){fail(error);}
@@ -718,7 +739,7 @@ public final class GtmbViaductGallery {
             }catch(Throwable t){fail(t);}
             return;
         }
-        long now=System.nanoTime();
+        long now=motion?rendered:System.nanoTime();
         try {
             Throwable frameError=null;
             boolean dense=false;
@@ -773,8 +794,7 @@ public final class GtmbViaductGallery {
             if(dense)denseFrames++;
             if(frameError!=null){clip.addProperty("failedFrame",framesNs.size()-1);throw frameError;}
             // The candidate dialog needs settled click/readback frames, not full-rate camera-motion frames.
-            long interval=slowFilm()?66666667L:27777778L;
-            nextFrame=dense || framesNs.size()==1?now+interval:Math.max(now,nextFrame+interval);
+            nextFrame=dense || framesNs.size()==1?now+frameInterval:Math.max(now,nextFrame+frameInterval);
         } catch(Throwable t){fail(t);}
     }
 

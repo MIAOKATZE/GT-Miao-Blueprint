@@ -24,6 +24,7 @@ import com.google.gson.JsonObject;
 import com.miaokatze.gtmb.client.hologram.HologramDockFace.Action;
 import com.miaokatze.gtmb.hologram.HologramMaterials;
 import com.miaokatze.gtmb.hologram.HologramService;
+import com.miaokatze.gtmb.hologram.TestLabCommonOps;
 import com.miaokatze.miaokatzecore.api.camera.HeightSlice;
 import com.miaokatze.miaokatzecore.client.camera.CameraFrame;
 import com.miaokatze.miaokatzecore.client.camera.CameraSettings.Automatic;
@@ -51,6 +52,9 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
     private int samples, turns;
     private long first, previous, initialSurveys, initialRebuilds, settledAt, scheduled = -1;
     private final int dimension, x, y, z;
+    private static final int STAIRS = 10, ROOMS = 11, MOUTH = 12, FINISH = 13;
+    private final boolean filming = "1".equals(System.getenv("GTMB_TESTLAB_MOTION"));
+    private HologramMotionProbe motion;
     private final HologramNetherSurvey nether = new HologramNetherSurvey();
     private final List<Placed> fixture = new ArrayList<>();
     private volatile int request, built = -1;
@@ -100,11 +104,15 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
     }
 
     private void place(WorldServer w, int dx, int dy, int dz, Block block) {
+        place(w, dx, dy, dz, block, 0);
+    }
+
+    private void place(WorldServer w, int dx, int dy, int dz, Block block, int meta) {
         int px = x + dx, py = y + dy, pz = z + dz;
         require(
             w.blockExists(px, py, pz) && w.getBlock(px, py, pz) == Blocks.air && w.getTileEntity(px, py, pz) == null,
             "Test site occupied " + px + "/" + py + "/" + pz);
-        require(w.setBlock(px, py, pz, block, 0, 2), "Could not stage cutaway");
+        require(w.setBlock(px, py, pz, block, meta, 2), "Could not stage cutaway");
         fixture.add(new Placed(px, py, pz, block));
     }
 
@@ -118,13 +126,13 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
         require(actor.equals(player.getUniqueID()) && !player.capabilities.isCreativeMode, "Lost private actor");
         if (stopping || request == HologramNetherSurvey.RETURN) {
             nether.back(player, world);
-        } else if (request >= HologramNetherSurvey.LOW) {
+        } else if (request >= HologramNetherSurvey.LOW && request <= HologramNetherSurvey.WALK) {
             require(fixture.isEmpty(), "Restore the plot before leaving");
             if (nether.visit(request, player, world)) built = request;
             return;
         }
         require(player.worldObj == world, "Lost private world");
-        if (stopping || request == 3 || request == 2) {
+        if (stopping || request == 3 || request == 2 || request == ROOMS || request == MOUTH || request == FINISH) {
             for (int i = fixture.size() - 1; i >= 0; i--) {
                 Placed p = fixture.get(i);
                 if (!stopping && request == 2 && p.y != y + 6) continue;
@@ -140,6 +148,23 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
             HologramService
                 .initializeHeldProjectorIdentity(player, world, player.inventory.currentItem, player.getHeldItem());
             player.inventoryContainer.detectAndSendChanges();
+        } else if (request == STAIRS || request == ROOMS) {
+            require(filming && fixture.isEmpty(), "Unexpected motion scene");
+            TestLabCommonOps.transfer(player, world, x - 9.5, y, z + .5);
+            HologramMotionFixture
+                .build(request == STAIRS, (a, b, c, block, meta) -> place(world, a, b, c, block, meta));
+        } else if (request == MOUTH) {
+            require(filming && fixture.isEmpty(), "Unexpected cliff scene");
+            TestLabCommonOps.transfer(player, world, x - 9.5, y, z + .5);
+            // Unlike the Nether, this control has open sky. Test both acquisition and release.
+            for (int dx = -3; dx <= 17; dx++) for (int dz = -14; dz <= 14; dz++) {
+                for (int dy = 7; dy <= 13; dy++)
+                    place(world, dx, dy, dz, dy == 7 && dx == -3 ? Blocks.stonebrick : Blocks.stone);
+                if (Math.abs(dz) == 6) for (int dy = 0; dy < 7; dy++)
+                    place(world, dx, dy, dz, dy == 2 && (dx + 3) % 5 == 0 ? Blocks.glowstone : Blocks.stone);
+            }
+        } else if (request == FINISH) {
+            TestLabCommonOps.transfer(player, world, x + .5, y, z + .5);
         } else if (request == 1) {
             for (int dx = -5; dx <= 12; dx++) for (int dz = -5; dz <= 5; dz++) {
                 place(world, dx, 4, dz, dx > 5 ? Blocks.brick_block : Blocks.planks);
@@ -314,8 +339,13 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
             "Layer rebuilt native lists");
     }
 
+    public void renderMotion(float partial) {
+        if (motion != null) motion.render(partial);
+    }
+
     @Override
     public void accept(long now) {
+        if (motion != null) motion.observe(now);
         if (first == 0) return;
         if (previous != 0 && samples < gaps.length) gaps[samples++] = now - previous;
         previous = now;
@@ -383,7 +413,7 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
 
     public String advance() throws Exception {
         long ms = (System.nanoTime() - since) / 1_000_000L;
-        if (ms > (step >= 33 ? 120_000 : 32_000)) throw new IllegalStateException(
+        if (ms > (filming || step >= 33 ? 120_000 : 32_000)) throw new IllegalStateException(
             "Cutaway step " + step
                 + " stalled, world="
                 + built
@@ -395,6 +425,7 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
                 + frame()
                 + " shots="
                 + frames);
+        if (filming) return advanceMotion(ms);
         if (ms < 650 || request != built) return null;
         if (step >= 33) return netherStep(ms);
         if (step >= 29) return insetStep();
@@ -727,6 +758,86 @@ public final class HologramCutawayProbe implements AutoCloseable, LongConsumer {
             "Inset layer leaked into the main world");
         report.addProperty("insetIndependent", true);
         return next("inset-single");
+    }
+
+    private String advanceMotion(long ms) {
+        if (request != built || mc.thePlayer == null || mc.currentScreen != null) return null;
+        var player = mc.thePlayer;
+        require(actor.equals(player.getUniqueID()), "Wrong motion actor");
+        HologramIsoProjectionProbe.editFocus(true);
+        if (step == 0) {
+            if (ms < 700
+                || !HologramLibraryClient.canonicalProjectorId(HologramLibraryClient.projectorId(player.getHeldItem())))
+                return null;
+            request = HologramNetherSurvey.WALK;
+            return next(null);
+        }
+        if (request == HologramNetherSurvey.RETURN || request == FINISH) {
+            if (player.dimension != dimension || !HologramClient.projectorWorld()
+                || Math.abs(player.posX - x - .5) > .25
+                || Math.abs(player.posZ - z - .5) > .25
+                || ms < 900) return null;
+            if (request == FINISH) {
+                require(fixture.isEmpty() && !nether.away(), "Motion scene was not restored");
+                report.addProperty("verified", true);
+                return "done";
+            }
+            report.addProperty("netherReturned", true);
+            request = STAIRS;
+            step = 0;
+            return next(null);
+        }
+        boolean cave = request == HologramNetherSurvey.WALK;
+        if (step == 1) {
+            int a = cave ? nether.walkX : x - 10, b = cave ? nether.walkZ : z;
+            if (ms < 1000 || camera.transitioning()
+                || !HologramClient.projectorWorld()
+                || player.dimension != (cave ? -1 : dimension)
+                || Math.abs(player.posX - a - .5) > .12
+                || Math.abs(player.posZ - b - .5) > .12
+                || !player.onGround) return null;
+            if (!cave && mc.theWorld.getBlock(x, y + (request == STAIRS ? 9 : 7), z) == Blocks.air) return null;
+            camera.open();
+            camera.applyVisibility(Automatic.TERRAIN_AND_ROOFS, false);
+            return next(null);
+        }
+        if (step == 2) {
+            if (ms < 850 || frame() == null) return null;
+            motion = cave ? new HologramMotionProbe("nether", nether.walkDX, nether.walkDZ, nether.walkLength, report)
+                : new HologramMotionProbe(
+                    request == STAIRS ? "stairs" : request == ROOMS ? "roofs" : "mouth",
+                    1,
+                    0,
+                    20,
+                    report);
+            if (cave) {
+                report.addProperty("low", nether.walkLow);
+                report.addProperty("high", nether.walkHigh);
+            }
+            return next(null);
+        }
+        if (step == 3) {
+            if (ms < (cave ? 5200 : 2500) || frame() == null) return null;
+            require(
+                frame().sliceSupported() && !frame().requestedSlice()
+                    .enabled(),
+                "Automatic slice required");
+            motion.start();
+            next(null);
+            return "roll-" + motion.name;
+        }
+        if (step == 4) {
+            if (!motion.move()) return null;
+            motion = null;
+            next(null);
+            return "cut";
+        }
+        require(step == 5, "Motion state");
+        if (ms < 300) return null;
+        camera.close();
+        request = cave ? HologramNetherSurvey.RETURN : request == STAIRS ? ROOMS : request == ROOMS ? MOUTH : FINISH;
+        step = 0;
+        return next(null);
     }
 
     private String netherStep(long ms) {
