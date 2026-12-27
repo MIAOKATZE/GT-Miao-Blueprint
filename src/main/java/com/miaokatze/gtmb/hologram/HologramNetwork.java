@@ -111,6 +111,7 @@ public final class HologramNetwork {
         stockNativeServer.reset();
         HologramNativePresetStock.reset();
         HologramMaterialStockWire.reset();
+        HologramPrivateNativeWire.reset();
         HologramControllerSelection.reset();
         HologramAttachmentUpload.clearServer();
         retiredPlacementGate.clear();

@@ -780,8 +780,9 @@ public final class HologramNativeSavedWorldRegression {
         private final HologramPrivateNativeWire.Server handler = new HologramPrivateNativeWire.Server();
         boolean firstTerminal = true;
         public int bytes, prepares, begins, needs, ready, complete, cancelled, failed, progress, frames;
-        private java.util.UUID latestPrepared;
-        HologramPrivateNativeWire.Request lastBegin;
+        public int cancels;
+        private HologramPrivateNativeWire.Request lastPrepare, lastBegin;
+        public HologramPrivateNativeWire.Reply lastFailure;
 
         NativeRemoteBridge(ConnectedWorld world, Path root,
             java.util.function.Consumer<HologramPrivateNativeWire.Reply> receive) {
@@ -798,7 +799,10 @@ public final class HologramNativeSavedWorldRegression {
                     if (decoded.op == HologramPrivateNativeWire.COMPLETE) complete++;
                     if (decoded.op == HologramPrivateNativeWire.PROGRESS) progress++;
                     if (decoded.op == HologramPrivateNativeWire.CANCELLED) cancelled++;
-                    if (decoded.op == HologramPrivateNativeWire.FAILED) failed++;
+                    if (decoded.op == HologramPrivateNativeWire.FAILED) {
+                        failed++;
+                        lastFailure = decoded;
+                    }
                     receive.accept(decoded);
                     if (firstTerminal && decoded.op == HologramPrivateNativeWire.COMPLETE) {
                         firstTerminal = false;
@@ -829,30 +833,38 @@ public final class HologramNativeSavedWorldRegression {
             }
         }
 
-        public void send(HologramPrivateNativeWire.Request m) {
+        private static HologramPrivateNativeWire.Request copy(HologramPrivateNativeWire.Request m) {
             ByteBuf buf = Unpooled.buffer();
             try {
                 m.toBytes(buf);
                 var req = new HologramPrivateNativeWire.Request();
                 req.fromBytes(buf);
-                if (req.op == HologramPrivateNativeWire.PREPARE) {
-                    prepares++;
-                    latestPrepared = req.id;
-                } else if (req.op == HologramPrivateNativeWire.BEGIN) {
-                    require(
-                        req.id.equals(latestPrepared) && req.sha.isEmpty() && req.length == 0,
-                        "confirmed BEGIN references the previous file preparation and carries no file payload");
-                    begins++;
-                    lastBegin = req;
-                } else if (req.op == HologramPrivateNativeWire.DATA) {
-                    require(needs > 0, "no source body before cache miss");
-                    bytes += req.bytes.length;
-                    frames++;
-                }
-                handler.onMessage(req, incoming);
+                return req;
             } finally {
                 buf.release();
             }
+        }
+
+        public void send(HologramPrivateNativeWire.Request m) {
+            var req = copy(m);
+            if (req.op == HologramPrivateNativeWire.PREPARE) {
+                prepares++;
+                lastPrepare = req;
+            } else if (req.op == HologramPrivateNativeWire.BEGIN) {
+                require(
+                    req.id.equals(lastPrepare.id) && req.sha.isEmpty() && req.length == 0,
+                    "confirmed BEGIN references the previous file preparation and carries no file payload");
+                begins++;
+                lastBegin = req;
+            } else if (req.op == HologramPrivateNativeWire.CANCEL) {
+                require(req.id.equals(lastPrepare.id), "cancel releases the exact preparation");
+                cancels++;
+            } else if (req.op == HologramPrivateNativeWire.DATA) {
+                require(needs > 0, "no source body before cache miss");
+                bytes += req.bytes.length;
+                frames++;
+            }
+            handler.onMessage(req, incoming);
         }
 
         public void checkVoucher(boolean expected) {
@@ -869,13 +881,40 @@ public final class HologramNativeSavedWorldRegression {
 
         public void replayLast() {
             int writes = world.writes(), stock = world.stock(), before = complete;
-            service.accept(
-                HologramWorkspace.captureActionEndpoint(world.fixture.player.playerNetServerHandler),
-                lastBegin);
+            handler.onMessage(lastBegin, incoming);
+            world.serverQueue();
             require(
                 complete == before + 1 && world.writes() == writes && world.stock() == stock,
                 "replayed BEGIN reproduces terminal receipt without starting or paying");
             complete--; // count distinct successful tasks, not replayed replies
+        }
+
+        public void checkSaturation() throws InterruptedException {
+            int writes = world.writes(), stock = world.stock(), commits = complete, refusals = failed, pins = ready;
+            for (int i = 0; i < 4; i++) handler.onMessage(lastBegin, incoming);
+            for (int i = 0; i < 4; i++) world.serverQueue();
+            require(complete == commits + 4 && failed == refusals, "overloaded replay preserves the committed receipt");
+
+            // Get a genuine READY first. The refusal needs a newer sequence and must release that pin.
+            var prepare = copy(lastPrepare);
+            var next = copy(lastBegin);
+            prepare.id = next.id = UUID.randomUUID();
+            next.intent++;
+            next.x = 24;
+            handler.onMessage(prepare, incoming);
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (ready == pins && System.nanoTime() < deadline) {
+                world.serverQueue();
+                Thread.sleep(1);
+            }
+            require(ready == pins + 1, "fresh request has an unconfirmed cache pin");
+            for (int i = 0; i < 3; i++) handler.onMessage(lastBegin, incoming);
+            handler.onMessage(next, incoming);
+            for (int i = 0; i < 4; i++) world.serverQueue();
+            require(
+                complete == commits + 7 && failed == refusals + 1 && next.id.equals(lastFailure.id)
+                    && lastFailure.seq > 1 && world.writes() == writes && world.stock() == stock && !world.pendingPayment(),
+                "a saturated new BEGIN receives its own refusal without a second charge or write");
         }
 
         public void tick() {

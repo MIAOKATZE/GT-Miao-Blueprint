@@ -235,6 +235,7 @@ public final class HologramClientSavedPlacementRegression {
         }
 
         void nativeRemote(ConnectedWorld server) throws Exception {
+            var worker = (ThreadPoolExecutor) field(HologramLibraryClient.class, "worker").get(owner);
             var actor = server.nativeActor();
             actor.getHeldItem()
                 .getTagCompound()
@@ -288,6 +289,7 @@ public final class HologramClientSavedPlacementRegression {
                         src = owner.readSavedDisplaySource(id, lib.savedDisplayPath(id), false, 0, 0);
                     }
                     int progressBefore = bridge.progress, needsBefore = bridge.needs;
+                    int preparesBefore = bridge.prepares, cancelsBefore = bridge.cancels;
                     boolean superseded = false, newProjection = false;
                     HologramState newerDisplay = null;
                     Object newerLease = null;
@@ -323,6 +325,16 @@ public final class HologramClientSavedPlacementRegression {
                         confirmed != null && !HologramLibraryMaterialReviewScreen
                             .dispatchRefused(LocalAction.SUBMIT, () -> confirmed, placement::submitFrozen),
                         "real remote saved-source material submit is enabled");
+                    if (round == 5) {
+                        // The retry PREPARE is still queued. Force the replacement CANCEL, PREPARE and
+                        // BEGIN onto that same connection before the next server tick, regardless of I/O speed.
+                        worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
+                        client.drain();
+                        SimpleAssert.that(
+                            bridge.cancels == cancelsBefore + 1 && bridge.prepares == preparesBefore + 1
+                                && bridge.begins == round + 1,
+                            "all four requests precede the next server drain");
+                    }
                     if (round == 0) {
                         var remote = field(HologramClientRemoteNativePlacement.class, "active").get(null);
                         SimpleAssert.that(
@@ -371,7 +383,14 @@ public final class HologramClientSavedPlacementRegression {
                     if (round == 6) SimpleAssert.that(superseded, "source replaced on the first cache miss");
                     server.serverQueue();
                     bridge.tick();
+                    if (round == 4) worker.submit(() -> {}).get(5, TimeUnit.SECONDS);
                     client.drain();
+                    if (round == 4) SimpleAssert.that(
+                        bridge.prepares == preparesBefore + 2,
+                        "permission refusal queues a fresh preparation for retry");
+                    if (round == 5) SimpleAssert.that(
+                        bridge.lastFailure != null && bridge.lastFailure.total == 3,
+                        "the replacement BEGIN must reach the three-cell job before shortage refusal");
                     int jobs = Math.min(round + 1, 3);
                     SimpleAssert.that(
                         !HologramBackgroundTasks.busy()
@@ -466,6 +485,7 @@ public final class HologramClientSavedPlacementRegression {
                             + " "
                             + HologramBackgroundTasks.status());
                 }
+                bridge.checkSaturation();
                 System.out.println(
                     "[GTMB-NATIVE-REMOTE] creative=3 real placements zero stock/zero voucher; server survival rejects mismatched client mode");
                 System.out.println(
