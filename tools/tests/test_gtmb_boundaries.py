@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import warnings
 import zipfile
 
 VERIFIER_PATH = Path(__file__).resolve().parents[1] / "verify_gtmb_boundaries.py"
@@ -293,100 +294,51 @@ class GtmbBoundariesTests(unittest.TestCase):
                 {f"src/main/resources/assets/gtmb/{rel}" for rel in orphans},
             )
 
-    def test_verify_jars_clean_pair_and_violation_detection(self) -> None:
-        def make_jar(path: Path, entries: dict[str, bytes]) -> None:
-            with zipfile.ZipFile(path, "w") as zf:
-                for name, data in entries.items():
-                    zf.writestr(name, data)
-
+    def test_ordinary_jar_does_not_need_a_companion(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "repo"
-            root.mkdir()
+            root = Path(tmp)
             _seed_gtmb(root)
-            testlab_probe_src = root / "src/testlab/java/com/miaokatze/gtmb/client/hologram/HologramClientSmoke.java"
-            testlab_probe_src.parent.mkdir(parents=True, exist_ok=True)
-            testlab_probe_src.write_text("package com.miaokatze.gtmb.client.hologram;\nclass HologramClientSmoke {}\n", encoding="utf-8")
-            normal = Path(tmp) / "gtmb.jar"
-            testlab = Path(tmp) / "gtmb-testlab.jar"
+            jar = root / "gtmb.jar"
+            with zipfile.ZipFile(jar, "w") as zf:
+                zf.writestr("META-INF/MANIFEST.MF", "Miaokatze-Source-Dirty: false\r\n"
+                            + "Miaokatze-Source-Commit: " + "b" * 40 + "\r\n\r\n")
+                zf.writestr(VERIFIER.MOD_ENTRY, b"gtmb")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(0, VERIFIER.main(["--repo", tmp, "--verify-jar", str(jar), "--require-clean"]))
 
-            clean_normal_mf = (
-                b"Manifest-Version: 1.0\r\n"
-                b"FMLCorePluginContainsFMLMod: true\r\n"
-                b"ForceLoadAsMod: true\r\n"
-                b"TweakClass: org.spongepowered.asm.launch.MixinTweaker\r\n"
-                b"MixinConfigs: mixins.gtmb.json\r\n"
-                b"Miaokatze-Source-Dirty: false\r\n\r\n"
-            )
-            clean_testlab_mf = (
-                b"Manifest-Version: 1.0\r\n"
-                b"FMLCorePluginContainsFMLMod: true\r\n"
-                b"ForceLoadAsMod: true\r\n"
-                b"Miaokatze-Source-Dirty: false\r\n"
-                b"Miaokatze-Testlab-Variant: replacement\r\n"
-                b"FMLCorePlugin: com.miaokatze.gtmb.testlab.world.GtmbFormedCenterWorldEarlyMixinLoader\r\n\r\n"
-            )
-            make_jar(
-                normal,
-                {
-                    "META-INF/MANIFEST.MF": clean_normal_mf,
-                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
-                },
-            )
-            make_jar(
-                testlab,
-                {
-                    "META-INF/MANIFEST.MF": clean_testlab_mf,
-                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
-                    "com/miaokatze/gtmb/testlab/Probe.class": b"CAFEBABE-LAB",
-                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke.class": b"CAFEBABE-SMOKE",
-                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class": b"CAFEBABE-INNER",
-                },
-            )
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = VERIFIER.main(["--repo", str(root), "--verify-jars", str(normal), str(testlab), "--require-clean"])
-            self.assertEqual(rc, 0, msg=err.getvalue())
-            self.assertIn("GTMB_BOUNDARIES_OK", out.getvalue())
+    def test_legacy_entry_and_copied_instructions_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _seed_gtmb(root)
+            (root / "src/testlab").mkdir()
+            (root / "dependencies.gradle").write_text("testImplementation('core:1.0:testlab-dev')")
+            (root / "src/main/Legacy.java").write_text('String flag = "gtmb.hologram.cutNativeClient";')
+            findings = VERIFIER.verify_gtmb_repo(root)
+            self.assertEqual({"legacy.runner", "legacy.hook"}, {f.rule for f in findings})
+            self.assertEqual(2, sum(f.rule == "legacy.hook" for f in findings))
+            jar = root / "gtmb.jar"
+            self.assertEqual(["jar.invalid_archive"], [f.rule for f in VERIFIER.verify_jar(jar)])
+            with zipfile.ZipFile(jar, "w") as zf:
+                zf.writestr("META-INF/MANIFEST.MF", b"Miaokatze-Testlab-Variant: true\r\n\r\n")
+                zf.writestr("com/miaokatze/gtmb/testlab/Probe.class", b"legacy")
+                zf.writestr("Hologram.class", b"gtmb.hologram.previewCaptureWitness")
+                zf.writestr("ClientSmoke$Nested.class", b"legacy")
+            findings = VERIFIER.verify_jar(jar, require_clean=True)
+            self.assertEqual(4, sum(f.rule == "jar.legacy" for f in findings))
+            self.assertEqual({"jar.legacy", "jar.source_dirty", "jar.entry", "jar.source_commit"},
+                             {f.rule for f in findings})
 
-            # Violate: dirty manifest, shared class mismatch, testlab class (both package & source-derived) & manifest in normal jar, extra non-testlab class in testlab jar
-            make_jar(
-                normal,
-                {
-                    "META-INF/MANIFEST.MF": (
-                        b"Manifest-Version: 1.0\r\n"
-                        b"Miaokatze-Source-Dirty: true\r\n"
-                        b"Miaokatze-Testlab-Variant: replacement\r\n"
-                        b"TestLab-Extra: yes\r\n"
-                        b"FMLCorePlugin: com.miaokatze.gtmb.testlab.world.GtmbFormedCenterWorldEarlyMixinLoader\r\n\r\n"
-                    ),
-                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-1",
-                    "com/miaokatze/gtmb/testlab/Leaked.class": b"LEAK",
-                    "com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class": b"LEAK-INNER",
-                },
-            )
-            make_jar(
-                testlab,
-                {
-                    "META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\r\n\r\n",
-                    "com/miaokatze/gtmb/main/GTMiaoBlueprint.class": b"CAFEBABE-2",
-                    "com/miaokatze/gtmb/hologram/UnlistedExtra.class": b"EXTRA",
-                },
-            )
-            findings = VERIFIER.verify_jar_pair(normal, testlab, repo=root, require_clean=True)
-            rules = {f.rule for f in findings}
-            self.assertIn("jar.normal_contains_testlab_class", rules)
-            self.assertIn("jar.normal_has_testlab_manifest", rules)
-            self.assertIn("jar.shared_class_mismatch", rules)
-            self.assertIn("jar.extra_non_testlab_class", rules)
-            self.assertIn("jar.source_dirty", rules)
-            leaked_paths = {f.path for f in findings if f.rule == "jar.normal_contains_testlab_class"}
-            self.assertEqual(
-                leaked_paths,
-                {
-                    f"{normal.name}!com/miaokatze/gtmb/testlab/Leaked.class",
-                    f"{normal.name}!com/miaokatze/gtmb/client/hologram/HologramClientSmoke$Inner.class",
-                },
-            )
+    def test_dirty_or_ambiguous_jar_is_never_a_clean_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            jar = Path(tmp) / "gtmb.jar"
+            with zipfile.ZipFile(jar, "w") as zf:
+                zf.writestr("META-INF/MANIFEST.MF", b"Miaokatze-Source-Dirty: true\r\n\r\n")
+                zf.writestr(VERIFIER.MOD_ENTRY, b"gtmb")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    zf.writestr(VERIFIER.MOD_ENTRY, b"other")
+            self.assertEqual({"jar.duplicate", "jar.source_dirty", "jar.source_commit"},
+                             {f.rule for f in VERIFIER.verify_jar(jar, require_clean=True)})
 
 
 if __name__ == "__main__":

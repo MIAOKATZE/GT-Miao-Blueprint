@@ -3,8 +3,16 @@
 ## 核心边界
 1. 版本与依赖以 `gradle.properties`（`RELEASE_VERSION`、`miaokatzeCoreVersion`）和 `dependencies.gradle` 为准，不硬编码旧版本。
 2. `com.miaokatze.gtmb.api.*` 是唯一对外扩展面，严禁暴露 `HologramSession`、`HologramWorkspace`、`HologramEditState` 或客户端/GL 类型。
-3. 复用 `MIAOKATZE-Core`，不在 GTMB 另造轮子：`ExtensionCatalog`、`AtomicFilePublisher.publishAtomic`（施工/预付 journal）、`WorldCameras`/`SliceBackend`、`MiaoVisonLite*`、`LabRegistry`/`LabWorldPolicy`、`NativeItemIds`/`Deadline`。
-4. 门禁：`python -B -X utf8 tools/verify_gtmb_boundaries.py`（单仓独立检出；CodeGT 全仓工作区加 `--with-mod-lint`）、`python -B -X utf8 -m unittest discover -s tools/tests`、`python -B -X utf8 -m unittest tools/hologram/test_runtime.py` 及 `gradlew check`；实机场景见 [TESTLAB.md](TESTLAB.md) 与 [tools/testlab/profile.py](tools/testlab/profile.py)。
+3. 复用 `MIAOKATZE-Core`，不在 GTMB 另造轮子：`ExtensionCatalog`、`AtomicFilePublisher.publishAtomic`（施工/预付 journal）、`WorldCameras`/`SliceBackend`、`MiaoVisonLite*`、`NativeItemIds`/`Deadline`。
+4. CodeGT 工作区首行加 `--with-mod-lint`，干净构建后再加 `--verify-jar <普通包> --require-clean`。
+
+```bash
+python -B -X utf8 tools/verify_gtmb_boundaries.py
+python -B -X utf8 -m unittest discover -s tools/tests
+./gradlew check
+```
+
+5. 实机用 [MiaoTestLab](MiaoTestLab/README.md)，与 `plan/` 并列的独立私仓。普通包和 Core 重锁后隔离测并恢复。探针与场景只进私仓，禁内置测试维度及分类包。
 
 ## 内部主入口
 - 引擎：`com.miaokatze.gtmb.hologram.{HologramService,HologramWorkspace,HologramWorkspaceScheduler,HologramActionDispatcher}`

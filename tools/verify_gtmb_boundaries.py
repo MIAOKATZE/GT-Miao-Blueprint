@@ -8,13 +8,13 @@ Mechanically enforces boundaries previously buried in ENGINE.md / API.md / AGENT
 3. Legal license files remain intact.
 4. No tracked markdown chronicles under tools/hologram/followup/**.
 5. API.md (when present) does not hardcode obsolete 0.2.x / 0.3.10 / RC-2 versions.
+6. Production source, build scripts and the selected ordinary JAR stay free of legacy harness hooks.
 """
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
 import fnmatch
-import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -25,14 +25,12 @@ CLIENT_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?(net\.minecraft\.clie
 CLIENT_FQN_RE = re.compile(r"\b(net\.minecraft\.client\.|org\.lwjgl\.)")
 INTERNAL_LEAK_RE = re.compile(r"\b(HologramSession|HologramWorkspace|HologramEditState)\b")
 STALE_API_DOC_RE = re.compile(r"\b0\.2\.\d+\b|0\.3\.10|RC-?2|5\.09\.54\.205")
-TESTLAB_CLASS_PREFIX = "com/miaokatze/gtmb/testlab/"
-TESTLAB_MANIFEST_ATTRS = (
-    "Miaokatze-Testlab-Variant",
-    "FMLCorePlugin",
-)
-TESTLAB_MANIFEST_PREFIXES = (
-    "miaokatze-testlab",
-    "testlab-",
+MOD_ENTRY = "com/miaokatze/gtmb/main/GTMiaoBlueprint.class"
+LEGACY_HOOKS = re.compile(
+    rb"testlab|smoke|HologramUiDiagnostics|previewCaptureWitness|cutNativeClient|cutRenderStateWitness"
+    rb"|HologramLocalSaveTrace|HologramLocalHistoryTrace|watchLocalHistory"
+    rb"|actualTaskWitness|actualSaveWitness|actualSaveState|lastCaptureWitness|capturedRenderSmokeAction",
+    re.IGNORECASE,
 )
 REQUIRED_LEGAL_FILES = (
     "LICENSE",
@@ -69,6 +67,19 @@ def _git_ls(repo: Path, *paths: str) -> tuple[list[str], str | None]:
 def verify_gtmb_repo(repo: Path, *, allow_followup_md: bool = False) -> list[GtmbFinding]:
     repo = repo.resolve()
     findings: list[GtmbFinding] = []
+
+    for rel in ("src/testlab", "tools/testlab", "tools/hologram"):
+        if (repo / rel).exists():
+            findings.append(GtmbFinding("legacy.runner", rel, "Keep the game harness outside the mod"))
+    sources = [*repo.glob("src/main/**/*.java"), *repo.glob("src/mixin/**/*.java"),
+               *repo.glob("*.gradle*"), *repo.glob("gradle/*.gradle*")]
+    for source in sources:
+        if not source.is_file():
+            continue
+        hit = LEGACY_HOOKS.search(source.read_bytes())
+        if hit:
+            findings.append(GtmbFinding("legacy.hook", source.relative_to(repo).as_posix(),
+                                        f"Legacy harness reference {hit.group().decode()}"))
 
     # 1. Gradle properties & legal files
     props_file = repo / "gradle.properties"
@@ -255,133 +266,34 @@ def _parse_jar_manifest(zf: zipfile.ZipFile) -> dict[str, str]:
     return attrs
 
 
-def _is_testlab_manifest_attr(key: str) -> bool:
-    lower = key.lower()
-    return (
-        any(lower == attr.lower() for attr in TESTLAB_MANIFEST_ATTRS)
-        or lower.startswith(TESTLAB_MANIFEST_PREFIXES)
-    )
-
-
-def _collect_testlab_class_stems(repo: Path | None) -> set[str]:
-    if repo is None:
-        return set()
-    testlab_src = repo / "src" / "testlab" / "java"
-    if not testlab_src.is_dir():
-        return set()
-    return {fp.relative_to(testlab_src).with_suffix("").as_posix() for fp in testlab_src.rglob("*.java")}
-
-
-def _is_testlab_class(entry_name: str, testlab_stems: set[str]) -> bool:
-    if entry_name.startswith(TESTLAB_CLASS_PREFIX):
-        return True
-    if not entry_name.endswith(".class"):
-        return False
-    top_level = entry_name[:-6].split("$", 1)[0]
-    return top_level in testlab_stems
-
-
-def verify_jar_pair(
-    normal_jar: Path,
-    testlab_jar: Path,
-    *,
-    repo: Path | None = None,
-    require_clean: bool = False,
-) -> list[GtmbFinding]:
+def verify_jar(jar: Path, *, require_clean: bool = False) -> list[GtmbFinding]:
+    """Inspect the one ordinary reobfuscated jar. No companion or private checkout is needed."""
     findings: list[GtmbFinding] = []
-    for label, jar_path in (("normal", normal_jar), ("testlab", testlab_jar)):
-        if not jar_path.is_file():
-            findings.append(GtmbFinding("jar.missing_file", str(jar_path), f"Missing {label} jar: {jar_path}"))
-    if findings:
-        return findings
-
-    testlab_stems = _collect_testlab_class_stems(repo)
-
     try:
-        with zipfile.ZipFile(normal_jar, "r") as nzf, zipfile.ZipFile(testlab_jar, "r") as tzf:
-            normal_manifest = _parse_jar_manifest(nzf)
-            testlab_manifest = _parse_jar_manifest(tzf)
-
-            normal_classes: dict[str, str] = {}
-            for info in nzf.infolist():
-                if info.is_dir():
+        with zipfile.ZipFile(jar) as zf:
+            seen: set[str] = set()
+            for entry in zf.infolist():
+                name = entry.filename
+                if name in seen:
+                    findings.append(GtmbFinding("jar.duplicate", name, "Duplicate entry"))
+                seen.add(name)
+                if entry.is_dir():
                     continue
-                name = info.filename
-                if _is_testlab_class(name, testlab_stems):
-                    findings.append(
-                        GtmbFinding(
-                            "jar.normal_contains_testlab_class",
-                            f"{normal_jar.name}!{name}",
-                            "Normal jar must not contain TestLab-only classes",
-                        )
-                    )
-                elif name.endswith(".class"):
-                    normal_classes[name] = hashlib.sha256(nzf.read(name)).hexdigest()
-
-            for attr in sorted(normal_manifest):
-                if _is_testlab_manifest_attr(attr):
-                    findings.append(
-                        GtmbFinding(
-                            "jar.normal_has_testlab_manifest",
-                            f"{normal_jar.name}!META-INF/MANIFEST.MF",
-                            f"Normal jar manifest must not declare TestLab attribute '{attr}'",
-                        )
-                    )
-
-            testlab_classes: dict[str, str] = {}
-            for info in tzf.infolist():
-                if info.is_dir():
-                    continue
-                name = info.filename
-                if name.endswith(".class"):
-                    testlab_classes[name] = hashlib.sha256(tzf.read(name)).hexdigest()
-
-            for name, digest in sorted(normal_classes.items()):
-                other = testlab_classes.get(name)
-                if other is None:
-                    findings.append(
-                        GtmbFinding(
-                            "jar.missing_shared_class",
-                            f"{testlab_jar.name}!{name}",
-                            "Shared production class from normal jar is missing in testlab jar",
-                        )
-                    )
-                elif other != digest:
-                    findings.append(
-                        GtmbFinding(
-                            "jar.shared_class_mismatch",
-                            name,
-                            f"Shared production class SHA-256 differs between normal ({digest[:12]}) and testlab ({other[:12]})",
-                        )
-                    )
-
-            for name in sorted(set(testlab_classes) - set(normal_classes)):
-                if not _is_testlab_class(name, testlab_stems):
-                    findings.append(
-                        GtmbFinding(
-                            "jar.extra_non_testlab_class",
-                            f"{testlab_jar.name}!{name}",
-                            "Testlab jar contains non-testlab production class absent from normal jar",
-                        )
-                    )
-
-            if require_clean:
-                for label, jar_path, manifest in (
-                    ("normal", normal_jar, normal_manifest),
-                    ("testlab", testlab_jar, testlab_manifest),
-                ):
-                    dirty_val = manifest.get("Miaokatze-Source-Dirty")
-                    if dirty_val is None or dirty_val.lower() != "false":
-                        findings.append(
-                            GtmbFinding(
-                                "jar.source_dirty",
-                                f"{jar_path.name}!META-INF/MANIFEST.MF",
-                                f"{label} jar requires Miaokatze-Source-Dirty=false, got {dirty_val!r}",
-                            )
-                        )
-    except zipfile.BadZipFile as exc:
-        findings.append(GtmbFinding("jar.invalid_archive", f"{normal_jar} / {testlab_jar}", f"Invalid JAR archive: {exc}"))
-
+                contents = name.encode()
+                if name.endswith(".class") or name.upper() == "META-INF/MANIFEST.MF":
+                    contents += b"\0" + zf.read(entry)
+                hit = LEGACY_HOOKS.search(contents)
+                if hit:
+                    findings.append(GtmbFinding("jar.legacy", name, f"Found {hit.group().decode()}"))
+            if MOD_ENTRY not in seen:
+                findings.append(GtmbFinding("jar.entry", jar.name, "Missing GTMB entry point"))
+            manifest = _parse_jar_manifest(zf)
+            if require_clean and manifest.get("Miaokatze-Source-Dirty") != "false":
+                findings.append(GtmbFinding("jar.source_dirty", jar.name, "Expected Miaokatze-Source-Dirty=false"))
+            if require_clean and not re.fullmatch(r"[a-f0-9]{40}", manifest.get("Miaokatze-Source-Commit", "")):
+                findings.append(GtmbFinding("jar.source_commit", jar.name, "Expected complete source commit"))
+    except (OSError, zipfile.BadZipFile) as error:
+        findings.append(GtmbFinding("jar.invalid_archive", str(jar), str(error)))
     return findings
 
 
@@ -398,32 +310,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=str(Path(__file__).resolve().parents[1]), help="GTMB repo root")
     parser.add_argument("--allow-followup-md", action="store_true")
     parser.add_argument("--with-mod-lint", action="store_true", help="Also invoke sibling CodeGT tools/mod_lint.py")
-    parser.add_argument(
-        "--verify-jars",
-        nargs=2,
-        metavar=("NORMAL_JAR", "TESTLAB_JAR"),
-        help="Verify byte-identical shared production classes and TestLab isolation across normal & testlab jars",
-    )
-    parser.add_argument(
-        "--require-clean",
-        action="store_true",
-        help="Require Miaokatze-Source-Dirty=false in both jars verified by --verify-jars",
-    )
+    parser.add_argument("--verify-jar", type=Path, help="Inspect the ordinary GTMB jar for harness residue")
+    parser.add_argument("--require-clean", action="store_true", help="Validate clean source provenance")
     args = parser.parse_args(argv)
-    if args.require_clean and not args.verify_jars:
-        parser.error("--require-clean requires --verify-jars")
+    if args.require_clean and not args.verify_jar:
+        parser.error("--require-clean requires --verify-jar")
 
     repo = Path(args.repo).resolve()
     findings = verify_gtmb_repo(repo, allow_followup_md=args.allow_followup_md)
-    if args.verify_jars:
-        findings.extend(
-            verify_jar_pair(
-                Path(args.verify_jars[0]),
-                Path(args.verify_jars[1]),
-                repo=repo,
-                require_clean=args.require_clean,
-            )
-        )
+    if args.verify_jar:
+        findings.extend(verify_jar(args.verify_jar, require_clean=args.require_clean))
     if findings:
         for f in findings:
             print(f"[ERROR] {f.rule} {f.path}: {f.message}", file=sys.stderr)
