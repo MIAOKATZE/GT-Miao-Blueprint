@@ -158,6 +158,10 @@ LittleTiles microblocks turn lettering and pixel art into signs, logos and three
 
 The library supports local collections, 3D previews and server sharing. Public exports filter out sensitive coordinates, player identities and private network settings. Stored cuts stay separate in the original save.
 
+## Developer testing
+
+Maintainers use regular JARs with the private suite in `MiaoTestLab/README.md`. Linux sessions support script hot reload. Resubmit edits without restarting the client or server. Capture frames on demand and verify changes independently from a clean starting state.
+
 ## License &amp; Origin
 
 Code is licensed under [AGPLv3](LICENSE) with [reasonable additional terms](AGPL-ADDITIONAL-TERMS.md); designated standalone assets are licensed under [CC BY-NC-ND 4.0](ASSET-LICENSE.md). Both licenses apply separately starting from v0.3.21; existing valid grants remain unaffected. [Attribution, Third-Party Exceptions &amp; Compliance Notice](NOTICE.md) · [Asset Scope](LICENSES/asset-scope.json)

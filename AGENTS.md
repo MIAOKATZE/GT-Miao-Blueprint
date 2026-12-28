@@ -12,7 +12,7 @@ python -B -X utf8 -m unittest discover -s tools/tests
 ./gradlew check
 ```
 
-5. 实机用 [MiaoTestLab](MiaoTestLab/README.md)，与 `plan/` 并列的独立私仓。普通包和 Core 重锁后隔离测并恢复。探针与场景只进私仓，禁内置测试维度及分类包。
+5. 实机用 [MiaoTestLab](MiaoTestLab/README.md) 私仓。普通包和 Core 重锁后隔离复验并恢复。脚本支持热重载，无需重启客户端或服务器。探针与场景只进私仓，禁内置测试维度及分类包。
 
 ## 内部主入口
 - 引擎：`com.miaokatze.gtmb.hologram.{HologramService,HologramWorkspace,HologramWorkspaceScheduler,HologramActionDispatcher}`
